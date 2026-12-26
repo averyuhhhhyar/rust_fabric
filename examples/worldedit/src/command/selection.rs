@@ -8,12 +8,8 @@ use super::{
     feedback::{GOLD, GRAY, PURPLE, YELLOW, rich},
 };
 use crate::local_session::{Placement, PlacementType};
-use crate::{
-    Error, Result, edit_session, function::split_state, math::BlockVector3 as Point,
-    regions::CuboidRegion,
-};
+use crate::{Error, Result, edit_session, math::BlockVector3 as Point, regions::CuboidRegion};
 use fabric::server::chat::{Click, RichSpan};
-use std::collections::BTreeMap;
 
 pub(super) fn position(call: &mut Call, args: &mut Arguments) -> Result<()> {
     call.require_world()?;
@@ -223,73 +219,6 @@ pub(super) fn count(call: &mut Call, args: &mut Arguments) -> Result<()> {
         count += usize::from(mask.test(&mut call.state.blocks, call.source, state)?);
     }
     call.info(format!("Counted: {count}"))
-}
-
-pub(super) fn distribution(call: &mut Call, args: &mut Arguments) -> Result<()> {
-    args.finish()?;
-    let region = call.region()?;
-    let mut mask = args
-        .option('m')
-        .map(|spec| call.mask(spec, "[-m <sourceMask>]"))
-        .transpose()?;
-    let mut histogram = BTreeMap::<String, usize>::new();
-    let mut total = 0;
-    for state in edit_session::read(call.source, region)? {
-        if let Some(filter) = &mut mask
-            && !filter.test(&mut call.state.blocks, call.source, state)?
-        {
-            continue;
-        }
-        let info = call.state.blocks.info(call.source, state)?;
-        let id = if args.flag('d') {
-            &info.name
-        } else {
-            split_state(&info.name).0
-        };
-        *histogram.entry(id.to_owned()).or_default() += 1;
-        total += 1;
-    }
-    let mut rows: Vec<_> = histogram.into_iter().collect();
-    rows.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
-    let mut lines = Vec::new();
-    for (id, count) in rows {
-        let pct = 100. * count as f64 / total as f64;
-        let name = id
-            .trim_start_matches("minecraft:")
-            .split('_')
-            .map(|s| {
-                let mut chars = s.chars();
-                match chars.next() {
-                    Some(c) => format!("{}{}", c.to_uppercase(), chars.as_str()),
-                    None => String::new(),
-                }
-            })
-            .collect::<Vec<_>>()
-            .join(" ");
-        lines.push((format!("{pct:.3}%  "), format!("{count}  "), name, id));
-    }
-    let total = total.to_string();
-    let rule = rich("-------------", YELLOW).strikethrough();
-    let mut parts = vec![
-        rule,
-        rich(" ", PURPLE),
-        rich("Block Distribution", PURPLE),
-        rich(" ", PURPLE),
-        rule,
-        rich("\n", PURPLE),
-        rich("Total Block Count: ", GRAY),
-        rich(&total, GRAY),
-    ];
-    for (percent, count, name, id) in &lines {
-        parts.extend([
-            rich("\n", PURPLE),
-            rich(percent, GOLD),
-            rich(count, YELLOW),
-            rich(name, PURPLE).hover(id, Some(GRAY)),
-        ]);
-    }
-    call.source.reply_rich(&parts)?;
-    Ok(())
 }
 
 pub(super) fn global_mask(call: &mut Call, args: &mut Arguments) -> Result<()> {

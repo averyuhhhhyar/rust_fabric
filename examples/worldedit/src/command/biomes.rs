@@ -103,7 +103,7 @@ pub(super) fn list(call: &mut Call, args: &mut Arguments) -> Result<()> {
             rich(")", PURPLE),
         ]
     });
-    page.reply(call, "Available Biomes", "/biomelist", rows)
+    page.reply(call, "Available Biomes", "/biomelist -p %page%", rows)
 }
 
 pub(super) fn info(call: &mut Call, args: &mut Arguments) -> Result<()> {

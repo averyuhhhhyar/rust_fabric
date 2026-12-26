@@ -3,8 +3,8 @@
 //! Brigadier strips the first slash. The strings below are Piston literals,
 //! which may themselves start with another slash.
 use super::{
-    Handler, Spec, clipboard, generation, history, liquid, navigation, nearby, region, schematic,
-    selection, tool, utility,
+    Handler, Spec, clipboard, distribution, generation, history, liquid, navigation, nearby,
+    region, schematic, selection, tool, utility,
 };
 
 macro_rules! command {
@@ -281,7 +281,7 @@ pub(super) const COMMANDS: &[Spec] = &[
         ["/distr"],
         "analysis.distr",
         "[-cd] [-p <page>] [-m <sourceMask>]",
-        selection::distribution
+        distribution::run
     ),
     command!(
         ["gmask", "/gmask"],

@@ -9,6 +9,7 @@ mod catalog;
 mod clipboard;
 mod completion;
 pub mod context;
+pub(crate) mod distribution;
 mod feedback;
 mod generation;
 mod history;

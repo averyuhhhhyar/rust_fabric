@@ -42,17 +42,28 @@ fn link<'a>(caption: &'static str, command: &'a str) -> RichSpan<'a> {
 pub(super) struct Page {
     index: usize,
     pages: usize,
+    start: usize,
     end: usize,
 }
 
 impl Page {
     /// Choose a window before building any hover text or other per-row data.
     pub fn select(call: &mut Call, page: i32, rows: usize) -> Result<Option<Self>> {
+        Self::with_rows(call, page, rows, PER_PAGE)
+    }
+
+    pub fn with_rows(
+        call: &mut Call,
+        page: i32,
+        rows: usize,
+        per_page: usize,
+    ) -> Result<Option<Self>> {
+        let per_page = if call.is_player { per_page } else { 20 };
         if page == 1 && rows == 0 {
             call.info("No results found.")?;
             return Ok(None);
         }
-        let pages = rows.div_ceil(PER_PAGE);
+        let pages = rows.div_ceil(per_page);
         if page < 1 || page as usize > pages {
             call.source.reply_styled(&[
                 span("An error occurred", RED),
@@ -65,28 +76,29 @@ impl Page {
         Ok(Some(Self {
             index,
             pages,
-            end: rows.min((index + 1) * PER_PAGE),
+            start: index * per_page,
+            end: rows.min((index + 1) * per_page),
         }))
     }
 
     pub fn range(&self) -> std::ops::Range<usize> {
-        self.index * PER_PAGE..self.end
+        self.start..self.end
     }
 
-    pub fn reply<'a, const N: usize>(
+    pub fn reply<'a, Row: IntoIterator<Item = RichSpan<'a>>>(
         &self,
         call: &mut Call,
         title: &str,
         command: &str,
-        rows: impl Iterator<Item = [RichSpan<'a>; N]>,
+        rows: impl Iterator<Item = Row>,
     ) -> Result<()> {
         let index = self.index;
         let pages = self.pages;
         let title_border = border(title.encode_utf16().count());
         let number = (index + 1).to_string();
         let count = pages.to_string();
-        let previous = format!("{command} -p {index}");
-        let next = format!("{command} -p {}", index + 2);
+        let previous = command.replace("%page%", &index.to_string());
+        let next = command.replace("%page%", &(index + 2).to_string());
         let mut out = Vec::new();
         side(&mut out, title_border, true);
         out.push(rich(title, PURPLE));
