@@ -547,8 +547,33 @@ pub fn package(
         result["sources"]["commands"] = json!(source.strip_prefix(&project.target)?);
     }
     result["build"] = serde_json::to_value(&project.compiler)?;
-    result["hooks"]=json!(m.hooks.iter().filter(|(id,h)| h.action!="reflect" || plan.full() || plan.includes(&format!("reflect.{id}")))
-        .map(|(id,h)|json!({"id":id,"function":h.function,"action":h.action,"signature":h.signature})).collect::<Vec<_>>());
+    let hooks = m
+        .hooks
+        .iter()
+        .filter(|(id, h)| {
+            h.action != "reflect" || plan.full() || plan.includes(&format!("reflect.{id}"))
+        })
+        .map(|(id, h)| {
+            let mut entry =
+                json!({"id":id,"function":h.function,"action":h.action,"signature":h.signature});
+            if h.panama() {
+                entry["abi"] = json!("panama");
+                if let Some(name) = h.segment_name() {
+                    entry["segments"] = json!({"name": name, "signature": h.segment_descriptor()});
+                }
+                if let Some(writes) = h.options.get("writes") {
+                    entry["writes"] = json!(
+                        writes
+                            .split(',')
+                            .filter_map(|s| s.parse::<usize>().ok())
+                            .collect::<Vec<_>>()
+                    );
+                }
+            }
+            entry
+        })
+        .collect::<Vec<_>>();
+    result["hooks"] = json!(hooks);
     result["platforms"] = json!(libs.iter().map(|lib| &lib.platform).collect::<Vec<_>>());
     result["jar_sha256"] = json!(digest(&fs::read(jar.path())?));
     fs::write(&report, serde_json::to_vec_pretty(&result)?)?;

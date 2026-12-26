@@ -18,6 +18,8 @@ use std::{
 };
 use zip::ZipArchive;
 
+mod panama;
+
 pub fn mixins(m: &Mod) -> bool {
     m.vulkan || m.hooks.values().any(|h| h.action == "mixin")
 }
@@ -113,78 +115,6 @@ pub fn source(root: &Path, class: &str, body: &str, cmd: &mut Command) -> Result
     Ok(())
 }
 
-fn panama_wrapper(id: &str, ns: &str, sig: &Signature) -> String {
-    let layout = |name: &str| format!("JAVA_{}", name.to_ascii_uppercase());
-    let mut layouts = vec!["JAVA_INT".into()]; // C status return
-    let mut values = Vec::new();
-    let (mut slot, finish) = if sig.result == "void" {
-        (String::new(), String::new())
-    } else {
-        layouts.push("ADDRESS".into());
-        values.push("out".to_owned());
-        let ty = layout(&sig.result);
-        (
-            format!("var out = arena.allocate({ty});"),
-            format!("return out.get({ty}, 0);"),
-        )
-    };
-    for (i, name) in sig.params.iter().enumerate() {
-        if let Some(element) = name.strip_suffix("[]") {
-            let ty = layout(element);
-            layouts.extend(["ADDRESS".into(), "JAVA_INT".into()]);
-            // A conditional expression passed directly to invokeExact is
-            // inferred as Object, even when both arms are MemorySegments.
-            slot.push_str(&format!(
-                "\n            MemorySegment segment{i} = a{i}.length == 0 ? MemorySegment.NULL : arena.allocateFrom({ty}, a{i});"
-            ));
-            values.push(format!("segment{i}"));
-            values.push(format!("a{i}.length"));
-        } else {
-            layouts.push(layout(name));
-            values.push(format!("a{i}"));
-        }
-    }
-    let scope = if layouts.iter().any(|l| l == "ADDRESS") {
-        " (var arena = Arena.ofConfined())"
-    } else {
-        ""
-    };
-    let args = values.join(", ");
-    let descriptor = layouts.join(", ");
-    let params = sig.parameters();
-    let ret = &sig.result;
-    format!(
-        r#"
-import java.lang.foreign.*;
-import java.lang.invoke.MethodHandle;
-import static java.lang.foreign.ValueLayout.*;
-
-public final class H{id} {{
-    private H{id}() {{}}
-    private static final MethodHandle HANDLE = link();
-    @SuppressWarnings("restricted")
-    private static MethodHandle link() {{
-        {ns}.NativeBridge.ensureLoaded();
-        return Linker.nativeLinker().downcallHandle(
-            SymbolLookup.loaderLookup().findOrThrow("rustfabric_panama_{id}"),
-            FunctionDescriptor.of({descriptor}));
-    }}
-    public static {ret} call({params}) {{
-        try{scope} {{
-            {slot}
-            int status = (int) HANDLE.invokeExact({args});
-            if (status != 0) throw new IllegalStateException("Rust downcall {id} failed (" + status + ")");
-            {finish}
-        }} catch (RuntimeException | Error e) {{
-            throw e;
-        }} catch (Throwable e) {{
-            throw new IllegalStateException("Invalid Panama adapter {id}", e);
-        }}
-    }}
-}}"#
-    )
-}
-
 // One table controls source generation, the client mixin list and JAR
 // verification. Adding an optional hook cannot silently enable another one.
 fn vulkan_classes(m: &Mod) -> impl Iterator<Item = (&'static str, &'static str, bool)> {
@@ -217,6 +147,14 @@ fn vulkan_classes(m: &Mod) -> impl Iterator<Item = (&'static str, &'static str, 
 }
 
 pub fn compile(m: &Mod, tmp: &Path, cmd: &mut Command, classpath: &[PathBuf]) -> Result<()> {
+    if m.hooks.values().any(|hook| hook.segment_name().is_some()) {
+        source(
+            tmp,
+            &format!("{}.SegmentChecks", m.namespace),
+            include_str!("../../../../java/bridge/SegmentChecks.java.in"),
+            cmd,
+        )?;
+    }
     for (class, template, selected) in vulkan_classes(m) {
         if selected {
             let body = template
@@ -248,7 +186,7 @@ pub fn compile(m: &Mod, tmp: &Path, cmd: &mut Command, classpath: &[PathBuf]) ->
         let wrapper = format!("org.rustfabric.generated.H{id}");
         let ns = &m.namespace;
         let implementation = if hook.panama() {
-            panama_wrapper(id, ns, &sig)
+            panama::wrapper(id, ns, hook, &sig)
         } else {
             format!(
                 r#"
@@ -265,10 +203,12 @@ public final class H{id} {{
         source(tmp, &wrapper, &implementation, cmd)?;
         if hook.action == "export" {
             let class = hook.get("class", "");
-            let name = hook.get("name", "");
-            exports.entry(class).or_default().push_str(&format!(
-                "    public static {ret} {name}({params}) {{ {give}{wrapper}.call({args}); }}\n"
-            ));
+            for (name, descriptor) in hook.exports() {
+                let params = Signature::parse(&descriptor)?.parameters();
+                exports.entry(class).or_default().push_str(&format!(
+                    "    public static {ret} {name}({params}) {{ {give}{wrapper}.call({args}); }}\n"
+                ));
+            }
         } else {
             let class = format!("{ns}.mixin.M{id}");
             source(
@@ -777,6 +717,14 @@ pub fn inspect(
     }
     let parsed =
         cafebabe::parse_class_with_options(bridge, ParseOptions::default().parse_bytecode(false))?;
+    ensure!(
+        archive
+            .index_for_name(&format!("{prefix}/SegmentChecks.class"))
+            .is_some()
+            == m.hooks.values().any(|hook| hook.segment_name().is_some()),
+        "unexpected or missing Panama segment validation"
+    );
+    let mut exports = BTreeMap::<String, Vec<(&str, String)>>::new();
     for (id, hook) in &m.hooks {
         if hook.action == "reflect" {
             let retained = plan.full() || plan.includes(&format!("reflect.{id}"));
@@ -817,17 +765,55 @@ pub fn inspect(
                     && m.descriptor.to_string() == invoke),
             "generated Java hook ABI mismatch for {id}"
         );
-        let adapter = if hook.action == "export" {
-            hook.get("class", "").replace('.', "/")
-        } else {
-            format!("{prefix}/mixin/M{id}")
-        };
+        if let Some(descriptor) = hook.segment_descriptor() {
+            ensure!(
+                class.methods.iter().any(|method| *method.name == *"call"
+                    && method
+                        .access_flags
+                        .contains(MethodAccessFlags::PUBLIC | MethodAccessFlags::STATIC)
+                    && !method.access_flags.contains(MethodAccessFlags::NATIVE)
+                    && method.descriptor.to_string() == descriptor),
+                "generated segment ABI mismatch for {id}"
+            );
+        }
+        if hook.action == "export" {
+            let adapter = hook.get("class", "").replace('.', "/");
+            exports.entry(adapter).or_default().extend(hook.exports());
+            continue;
+        }
+        let adapter = format!("{prefix}/mixin/M{id}");
         ensure!(
             archive
                 .index_for_name(&format!("{adapter}.class"))
                 .is_some(),
             "missing Java adapter {adapter}"
         );
+    }
+    for (adapter, methods) in exports {
+        let mut bytes = Vec::new();
+        archive
+            .by_name(&format!("{adapter}.class"))
+            .with_context(|| format!("missing Java export class {adapter}"))?
+            .read_to_end(&mut bytes)?;
+        let class = cafebabe::parse_class_with_options(
+            &bytes,
+            ParseOptions::default().parse_bytecode(false),
+        )?;
+        ensure!(
+            *class.this_class == adapter,
+            "unexpected export class {adapter}"
+        );
+        for (name, descriptor) in methods {
+            ensure!(
+                class.methods.iter().any(|method| *method.name == *name
+                    && method
+                        .access_flags
+                        .contains(MethodAccessFlags::PUBLIC | MethodAccessFlags::STATIC)
+                    && !method.access_flags.contains(MethodAccessFlags::NATIVE)
+                    && method.descriptor.to_string() == descriptor),
+                "missing Java export {adapter}.{name}{descriptor}"
+            );
+        }
     }
     Ok(())
 }

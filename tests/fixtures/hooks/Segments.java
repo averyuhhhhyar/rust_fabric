@@ -1,0 +1,105 @@
+import dev.example.Mesh;
+import java.lang.foreign.Arena;
+import java.lang.foreign.MemorySegment;
+import java.nio.ByteOrder;
+import java.util.Arrays;
+import java.util.concurrent.CompletableFuture;
+import static java.lang.foreign.ValueLayout.*;
+
+final class Segments {
+    static void check(boolean condition) {
+        if (!condition) throw new AssertionError();
+    }
+
+    static void reject(Class<? extends RuntimeException> expected, Runnable action) {
+        try {
+            action.run();
+            throw new AssertionError("Accepted invalid call, expected " + expected);
+        } catch (RuntimeException error) {
+            if (!expected.isInstance(error)) throw new AssertionError("Wrong rejection", error);
+        }
+    }
+
+    static void arrays() {
+        var target = new int[]{1, 2, 3};
+        var left = new int[]{42, -1, 0};
+        check(Mesh.accumulate(left, new int[]{3, 2, 1}, target) == 41);
+        check(Arrays.equals(target, new int[]{40, -1, 2}));
+        check(Mesh.accumulate(left, left, target) == 41);
+        reject(IllegalArgumentException.class, () -> Mesh.accumulate(target, left, target));
+        var empty = new int[0];
+        check(Mesh.accumulate(empty, empty, empty) == 0);
+        reject(IllegalStateException.class, () -> Mesh.ordinary(target));
+        check(target[0] == 40); // A failed array copy never commits staged writes.
+        byte[] bytes = {0};
+        short[] shorts = {0};
+        char[] chars = {0};
+        long[] longs = {0};
+        float[] floats = {0};
+        double[] doubles = {0};
+        Mesh.mutate(bytes, shorts, chars, longs, floats, doubles);
+        check(bytes[0] == -53 && shorts[0] == -1234 && chars[0] == 0xd83d);
+        check(longs[0] == Long.MIN_VALUE && floats[0] == -1.5f && doubles[0] == Double.MAX_VALUE);
+    }
+
+    static void confined() {
+        MemorySegment closed;
+        try (var arena = Arena.ofConfined(); var shared = Arena.ofShared()) {
+            var slab = arena.allocate(128, Long.BYTES);
+            var a = slab.asSlice(0, 32);
+            var b = slab.asSlice(32, 32);
+            var dst = slab.asSlice(64, 32);
+            closed = a;
+            Mesh.fill(a, 57);
+            Mesh.fill(b, 8);
+            Mesh.fill(dst, -11);
+            check(Mesh.accumulate(a.asReadOnly(), b, dst) == 304);
+            check(Mesh.accumulate(a, a, dst) == 304);
+            for (int i = 0; i < 8; ++i) check(dst.getAtIndex(JAVA_INT, i) == 38);
+            var alias = slab.asSlice(28, 32);
+            reject(IllegalArgumentException.class, () -> Mesh.accumulate(a, b, alias));
+            reject(IllegalArgumentException.class, () -> Mesh.accumulate(dst, b, dst));
+            reject(IllegalArgumentException.class, () -> Mesh.fill(dst.asReadOnly(), 0));
+            reject(IllegalArgumentException.class, () -> Mesh.fill(slab.asSlice(1, 4), 0));
+            reject(IllegalArgumentException.class, () -> Mesh.fill(slab.asSlice(0, 3), 0));
+            reject(IllegalArgumentException.class, () -> Mesh.fill(shared.allocate(4, 4), 0));
+            reject(IllegalArgumentException.class, () -> Mesh.fill(MemorySegment.ofArray(new int[1]), 0));
+            reject(NullPointerException.class, () -> Mesh.fill((MemorySegment) null, 0));
+            Mesh.fill(MemorySegment.NULL, 0);
+            CompletableFuture.runAsync(() -> reject(WrongThreadException.class, () -> Mesh.fill(a, 0))).join();
+            // Alignment and byte order constraints apply to typed elements only.
+            var opposite = ByteOrder.nativeOrder() == ByteOrder.BIG_ENDIAN
+                ? ByteOrder.LITTLE_ENDIAN : ByteOrder.BIG_ENDIAN;
+            var raw = JAVA_INT_UNALIGNED.withOrder(opposite);
+            a.set(raw, 1, 0xdeadbeef);
+            Mesh.copy(a.asSlice(1, 4), b.asSlice(3, 4), 2, 2);
+            check(b.get(raw, 3) == 0xdeadbeef);
+            Mesh.copy(MemorySegment.NULL, MemorySegment.NULL, 0, 5);
+            reject(IllegalStateException.class, () -> Mesh.copy(a, b, 900, 128));
+            Mesh.fill(b, 99);
+            check(b.get(JAVA_INT, 0) == 99); // Panic released the native borrow.
+        }
+        reject(IllegalStateException.class, () -> Mesh.fill(closed, 0));
+    }
+
+    public static void main(String[] args) {
+        arrays();
+        confined();
+        var workers = new CompletableFuture<?>[8];
+        for (int w = 0; w < workers.length; ++w) {
+            int worker = w;
+            workers[w] = CompletableFuture.runAsync(() -> {
+                try (var arena = Arena.ofConfined()) {
+                    var data = arena.allocate(4096L * Integer.BYTES, Integer.BYTES);
+                    for (int i = 0; i < 1024; ++i) {
+                        int value = (worker << 16) + i;
+                        Mesh.fill(data, value);
+                        check(data.getAtIndex(JAVA_INT, i * 4) == value);
+                    }
+                }
+            });
+        }
+        CompletableFuture.allOf(workers).join();
+        System.out.println("8192 concurrent confined transfers passed");
+    }
+}
