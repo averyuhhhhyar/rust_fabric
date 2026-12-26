@@ -16,12 +16,21 @@ pub enum Click<'a> {
     Run(&'a str),
 }
 
+/// Maximum number of child spans in a single tooltip.
+pub const MAX_HOVER_SPANS: usize = 4096;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Hover<'a> {
+    Literal(Span<'a>),
+    Styled(&'a [Span<'a>]),
+}
+
 /// One styled span of a message. Unspecified styles inherit the
 /// normal chat style. Hover text may have a separate color.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RichSpan<'a> {
     body: Span<'a>,
-    hover: Option<Span<'a>>,
+    hover: Option<Hover<'a>>,
     click: Option<Click<'a>>,
     flags: i32,
 }
@@ -50,7 +59,16 @@ impl<'a> RichSpan<'a> {
     }
 
     pub const fn hover(mut self, text: &'a str, color: Option<u32>) -> Self {
-        self.hover = Some(Span { text, color });
+        self.hover = Some(Hover::Literal(Span { text, color }));
+        self
+    }
+
+    /// Attach a tooltip with individually colored text spans.
+    /// An empty slice sends an empty tooltip. The last call to this or
+    /// [Self::hover] replaces any previous tooltip. [Context::reply_rich]
+    /// rejects a tooltip longer than [MAX_HOVER_SPANS] spans.
+    pub const fn hover_styled(mut self, spans: &'a [Span<'a>]) -> Self {
+        self.hover = Some(Hover::Styled(spans));
         self
     }
 
@@ -89,18 +107,50 @@ fn color(rgb: Option<u32>) -> i32 {
 // JNI local reference per fragment. -1 distinguishes an absent hover from "".
 fn encode(spans: &[RichSpan<'_>]) -> Result<(String, Vec<i32>)> {
     let mut text = String::new();
-    let mut runs = Vec::with_capacity(spans.len() * 6);
+    const HEADER: usize = 6;
+    const STYLED: i32 = 128;
+    let capacity = spans
+        .len()
+        .checked_mul(HEADER)
+        .filter(|&n| n <= i32::MAX as usize)
+        .ok_or_else(invalid)?;
+    let mut runs = Vec::with_capacity(capacity);
     let mut units = 0usize;
     let mut append = |value: &str| -> Result<i32> {
-        units += value.encode_utf16().count();
+        units = units
+            .checked_add(value.encode_utf16().count())
+            .ok_or_else(invalid)?;
         let end = i32::try_from(units).map_err(|_| invalid())?;
         text.push_str(value);
         Ok(end)
     };
     for span in spans {
         let end = append(span.body.text)?;
+        // Each ordinary run is still six words. For a styled hover,
+        // use the tint word as the count, followed by (end, tint) pairs.
+        let header = runs.len();
+        if header > i32::MAX as usize - HEADER {
+            return Err(invalid());
+        }
+        let mut flags = span.flags;
         let (hover, tint) = match span.hover {
-            Some(h) => (append(h.text)?, color(h.color)),
+            Some(Hover::Literal(h)) => (append(h.text)?, color(h.color)),
+            Some(Hover::Styled(children)) => {
+                if children.len() > MAX_HOVER_SPANS {
+                    return Err(invalid());
+                }
+                if header + HEADER > i32::MAX as usize - 2 * children.len() {
+                    return Err(invalid());
+                }
+                flags |= STYLED;
+                runs.resize(header + HEADER, 0);
+                let mut hover_end = end;
+                for child in children {
+                    hover_end = append(child.text)?;
+                    runs.extend([hover_end, color(child.color)]);
+                }
+                (hover_end, children.len() as i32)
+            }
             None => (-1, -1),
         };
         let (action, arg) = match span.click {
@@ -109,14 +159,19 @@ fn encode(spans: &[RichSpan<'_>]) -> Result<(String, Vec<i32>)> {
             Some(Click::Run(value)) => (3, value),
             None => (0, ""),
         };
-        runs.extend([
+        let words = [
             end,
             hover,
             append(arg)?,
             color(span.body.color),
             tint,
-            span.flags | action,
-        ]);
+            flags | action,
+        ];
+        if flags & STYLED == 0 {
+            runs.extend(words);
+        } else {
+            runs[header..header + HEADER].copy_from_slice(&words);
+        }
     }
     Ok((text, runs))
 }
@@ -146,6 +201,52 @@ impl Context<'_, '_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hover_children_keep_offsets_for_actions_and_following_spans() {
+        let children = [
+            Span {
+                text: "🔥",
+                color: Some(0x55ff55),
+            },
+            Span {
+                text: "軸",
+                color: None,
+            },
+        ];
+        let (text, runs) = encode(&[
+            RichSpan::new("A")
+                .hover_styled(&children)
+                .click(Click::Run("/β")),
+            RichSpan::new("B").hover_styled(&[]),
+            RichSpan::new("C")
+                .hover_styled(&children)
+                .hover("last", None),
+        ])
+        .unwrap();
+        assert_eq!(text, "A🔥軸/βBClast");
+        assert_eq!(
+            runs,
+            [
+                1, 4, 6, -1, 2, 131, 3, 0x55ff55, 4, -1, 7, 7, 7, -1, 0, 128, 8, 12, 12, -1, -1, 0
+            ]
+        );
+    }
+
+    #[test]
+    fn hover_child_count_is_bounded_before_encoding() {
+        let children = vec![
+            Span {
+                text: "",
+                color: None
+            };
+            MAX_HOVER_SPANS + 1
+        ];
+        assert!(encode(&[RichSpan::new("a").hover_styled(&children)]).is_err());
+        let (_, runs) =
+            encode(&[RichSpan::new("b").hover_styled(&children[..MAX_HOVER_SPANS])]).unwrap();
+        assert_eq!(runs.len(), 6 + 2 * MAX_HOVER_SPANS);
+    }
 
     #[test]
     fn translation_keys_remain_distinct_from_equivalent_literals() {

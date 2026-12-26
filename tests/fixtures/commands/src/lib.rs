@@ -213,9 +213,20 @@ fn exercise_chat(source: &mut Context<'_, '_>) -> Result<()> {
             .hover("Ω", None)
             .click(Click::Copy("🚀")),
         RichSpan::new(" greet")
+            .hover_styled(&[])
             .italic()
             .click(Click::Suggest("/say hello")),
         RichSpan::new(" help")
+            .hover_styled(&[
+                Span {
+                    text: "Click ",
+                    color: None,
+                },
+                Span {
+                    text: "🛠",
+                    color: Some(0x55ff55),
+                },
+            ])
             .underlined()
             .click(Click::Run("/help")),
         RichSpan::new("!")

@@ -4,25 +4,52 @@
         int start = 0;
         // Offsets are UTF-16 code units, including the hidden payloads.
         for (int i = 0; i < runs.length; i += 6) {
+            if (runs.length - i < 6) throw new IllegalArgumentException("Incomplete feedback run");
             int end = runs[i];
             int hoverEnd = runs[i + 1];
             int next = runs[i + 2];
             int rgb = runs[i + 3];
             int tint = runs[i + 4];
             int flags = runs[i + 5];
+            int actionStart = hoverEnd < 0 ? end : hoverEnd;
+            if (end < start || hoverEnd < -1 || actionStart < end || next < actionStart
+                    || next > text.length() || (flags & ~255) != 0) {
+                throw new IllegalArgumentException("Invalid feedback offsets or flags");
+            }
             var style = net.minecraft.network.chat.Style.EMPTY;
             if (rgb >= 0) style = style.withColor(rgb);
             if ((flags & 4) != 0) style = style.withBold(true);
             if ((flags & 8) != 0) style = style.withItalic(true);
             if ((flags & 16) != 0) style = style.withUnderlined(true);
             if ((flags & 32) != 0) style = style.withStrikethrough(true);
-            if (hoverEnd >= 0) {
+            if ((flags & 128) != 0) {
+                int count = tint;
+                if (hoverEnd < 0 || count < 0 || count > 4096 || count > (runs.length - i - 6) / 2) {
+                    throw new IllegalArgumentException("Invalid hover count");
+                }
+                var hover = Component.empty();
+                int from = end;
+                for (int j = 0; j < count; ++j) {
+                    int to = runs[i + 6];
+                    int color = runs[i + 7];
+                    if (to < from || to > hoverEnd || color < -1 || color > 0xffffff) {
+                        throw new IllegalArgumentException("Invalid hover child");
+                    }
+                    var child = Component.literal(text.substring(from, to));
+                    if (color >= 0) child.withColor(color);
+                    hover.append(child);
+                    from = to;
+                    i += 2;
+                }
+                if (from != hoverEnd) throw new IllegalArgumentException("Incomplete hover");
+                style = style.withHoverEvent(new net.minecraft.network.chat.HoverEvent.ShowText(hover));
+            } else if (hoverEnd >= 0) {
                 var hover = Component.literal(text.substring(end, hoverEnd));
                 if (tint >= 0) hover.withColor(tint);
                 style = style.withHoverEvent(new net.minecraft.network.chat.HoverEvent.ShowText(hover));
             }
             if ((flags & 3) != 0) {
-                String arg = text.substring(hoverEnd < 0 ? end : hoverEnd, next);
+                String arg = text.substring(actionStart, next);
                 style = style.withClickEvent(switch (flags & 3) {
                     case 1 -> new net.minecraft.network.chat.ClickEvent.CopyToClipboard(arg);
                     case 2 -> new net.minecraft.network.chat.ClickEvent.SuggestCommand(arg);

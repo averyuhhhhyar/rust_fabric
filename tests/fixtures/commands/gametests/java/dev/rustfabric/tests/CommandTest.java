@@ -128,7 +128,52 @@ public final class CommandTest {
                 || style.getColor() == null || style.getColor().getValue() != 0xff55ff) {
             throw new AssertionError("translated feedback did not preserve keys, color and hover");
         }
+        var empty = spans.get(1).getStyle().getHoverEvent();
+        if (!(empty instanceof HoverEvent.ShowText blank) || !blank.value().getString().isEmpty()) {
+            throw new AssertionError("expected empty tooltip");
+        }
+        var help = spans.get(2).getStyle();
+        if (!(help.getHoverEvent() instanceof HoverEvent.ShowText tooltip)
+                || !(help.getClickEvent() instanceof net.minecraft.network.chat.ClickEvent.RunCommand click)
+                || !click.command().equals("/help") || !help.isUnderlined()) {
+            throw new AssertionError("missing hover or action");
+        }
+        var parts = tooltip.value().getSiblings();
+        if (parts.size() != 2 || !parts.getFirst().getString().equals("Click ")
+                || !parts.getLast().getString().equals("🛠")
+                || parts.getLast().getStyle().getColor().getValue() != 0x55ff55) {
+            throw new AssertionError("tooltip did not retain text and colors");
+        }
+        malformedFeedback(source);
+        test.assertTrue(messages.size() == 1, "malformed feedback leaked a message");
         test.succeed();
+    }
+
+    private static void malformedFeedback(net.minecraft.commands.CommandSourceStack source) throws Exception {
+        var adapter = Class.forName("dev.rustfabric.rust_0fabric_0commands.ServerCommands");
+        var constructor = adapter.getDeclaredConstructor(net.minecraft.commands.CommandSourceStack.class);
+        constructor.setAccessible(true);
+        var context = constructor.newInstance(source);
+        var reply = adapter.getDeclaredMethod("replyRich", String.class, int[].class);
+        reply.setAccessible(true);
+        for (int[] runs : new int[][] {
+                {1, 2, 2, -1, 1},
+                {1, 2, 2, -1, -1, 128},
+                {1, 2, 2, -1, Integer.MAX_VALUE, 128},
+                {1, 2, 2, -1, 1, 128},
+                {1, 2, 2, -1, 0, 128},
+                {1, 2, 2, -1, 1, 128, 0, -1},
+                {1, 2, 2, -1, 1, 128, 3, -1},
+                {1, 2, 2, -1, 1, 128, 2, -2},
+                {1, 2, 2, -1, 1, 128, 2, 0x1000000}
+        }) {
+            try {
+                reply.invoke(context, "ab", runs);
+                throw new AssertionError("invalid feedback accepted");
+            } catch (java.lang.reflect.InvocationTargetException expected) {
+                if (!(expected.getCause() instanceof IllegalArgumentException)) throw expected;
+            }
+        }
     }
 
     @GameTest
