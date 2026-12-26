@@ -88,9 +88,9 @@ The next six-fork run passed the same checks. Each variant ran for 0.20 seconds 
 
 | Pattern | Streams ns | Scratch ns | Change in time | P99 batch ns before → after |
 | --- | ---: | ---: | ---: | ---: |
-| Empty | 36.05 | 25.95 | −28.01% [−30.45, −26.21] | 931 → 572 |
-| Sparse | 600.43 | 74.08 | −87.59% [−87.77, −85.96] | 14,174 → 1,789 |
-| Full | 1,978.64 | 328.62 | −83.41% [−83.58, −81.31] | 40,277 → 8,010 |
-| Emoji | 2,272.18 | 604.21 | −73.39% [−73.52, −73.26] | 44,921 → 11,994 |
+| Empty | 36.05 | 25.95 | −28.01% [−30.45, −26.21] | 931.0 → 571.5 |
+| Sparse | 600.43 | 74.08 | −87.59% [−87.77, −85.96] | 11,742.5 → 1,788.5 |
+| Full | 1,978.64 | 328.62 | −83.41% [−83.58, −81.31] | 40,277.0 → 8,010.0 |
+| Emoji | 2,272.18 | 604.21 | −73.39% [−73.52, −73.26] | 44,920.5 → 11,993.5 |
 
 The four caller-allocation medians matched the separate diagnostic. The physical disk was busy 1.09% during sampled windows versus 1.78% in the idle control. The benchmark cgroup spent 0.07% of measured time fully stalled on I/O versus 0.06% at idle. System-wide I/O pressure remained high in both periods, 35.68% during measurement and 53.51% at idle. No disk counter anomalies were recorded. This short experiment supports bounded scratch on this serializer and host. It does not measure game event latency or guarantee the same effect on other JVMs.
