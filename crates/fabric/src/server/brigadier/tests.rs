@@ -134,3 +134,21 @@ fn arbitrary_unicode_input_either_makes_progress_or_returns_a_bounded_error() {
         }
     }
 }
+
+#[test]
+fn decoding_outer_escapes_never_rewrites_nested_data() {
+    for (raw, decoded) in [
+        (r#"a\ b{key:"c\\d"}"#, r#"a b{key:"c\\d"}"#),
+        (r#"a\ b[foo={k:"x\"}\\y"}]"#, r#"a b[foo={k:"x\"}\\y"}]"#),
+        (r#"x\["c\\d"\]\ z"#, r#"x["c\\d"] z"#),
+        (r#"\"x\ y\"{a:\}b\\c}"#, r#""x y"{a:\}b\\c}"#),
+        (r#""a \"bracket]\" \\ b""#, r#"a "bracket]" \ b"#),
+        (r#"pre'c\\d'\ post"#, r#"pre'c\\d' post"#),
+    ] {
+        let mut input = Input::new(raw);
+        let token = input.required().unwrap();
+        assert_eq!(token.value(), decoded, "{raw:?}");
+        assert_eq!(token.raw(), raw);
+        assert!(input.finish().is_ok());
+    }
+}

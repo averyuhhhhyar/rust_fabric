@@ -60,7 +60,7 @@ impl<'a> Token<'a> {
         self.start..self.start + self.raw.len()
     }
 
-    /// Decode an outer quoted string or escaped whitespace on demand.
+    /// Decode an outer quoted string or escaped delimiters on demand.
     /// Nested strings in block expressions and NBT stay intact.
     pub fn value(self) -> Cow<'a, str> {
         let text = if self.quoted {
@@ -72,16 +72,35 @@ impl<'a> Token<'a> {
             return Cow::Borrowed(text);
         }
         let mut decoded = String::with_capacity(text.len());
-        let mut chars = text.chars().peekable();
-        let quote = self.quoted.then(|| char::from(self.raw.as_bytes()[0]));
+        let mut chars = text.chars();
+        let outer = self.quoted.then(|| char::from(self.raw.as_bytes()[0]));
+        let mut depth = 0;
+        let mut quote = None;
         while let Some(ch) = chars.next() {
             if ch == '\\'
-                && let Some(next) = chars.next_if(|&next| {
-                    Some(next) == quote || next.is_ascii_whitespace() || next == '\\'
-                })
+                && let Some(next) = chars.next()
             {
+                let delimiter = next.is_ascii_whitespace()
+                    || next == '\\'
+                    || Some(next) == outer
+                    || (outer.is_none() && "()[]{}\"'".contains(next));
+                if !delimiter || depth != 0 || quote.is_some() {
+                    decoded.push('\\');
+                }
                 decoded.push(next);
                 continue;
+            }
+            // Only a validated, balanced Token reaches this pass. Escaped
+            // delimiters were consumed above, so they cannot change depth.
+            if outer.is_none() {
+                match (quote, ch) {
+                    (Some(stop), _) if ch == stop => quote = None,
+                    (Some(_), _) => {}
+                    (_, '"' | '\'') => quote = Some(ch),
+                    (_, '(' | '[' | '{') => depth += 1,
+                    (_, ')' | ']' | '}') => depth -= 1,
+                    _ => {}
+                }
             }
             decoded.push(ch);
         }
