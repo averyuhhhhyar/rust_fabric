@@ -194,6 +194,13 @@ pub fn api(events: &[Event]) -> Result<String> {
                     }
                 });
                 quote!(pub const #name: tick::Tick<#id, #ty> = tick::Tick::new();)
+            } else if crate::filters::supports_interaction(event) {
+                defs.push(quote! {
+                    impl<const SIDE: u8, const HAND: u8> action::Source<#id, SIDE, HAND> for #ty {
+                        const EVENT: &'static Self = &#ty(action::key::<#id, SIDE, HAND>(#label));
+                    }
+                });
+                quote!(pub const #name: action::Action<#id, #ty> = action::Action::new();)
             } else {
                 quote!(pub const #name: #ty = #ty(Key::new(#id, #label));)
             };

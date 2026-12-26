@@ -13,23 +13,84 @@ fn checked_event_filters() -> Result<()> {
     ensure!(plan.events.len() == 2 && plan.filters.len() == 2);
     ensure!(!plan.includes("table.items") && !plan.includes("table.blocks"));
     let jar = bridge::package(&tools, &project, &[lib], "-checked")?;
+    execute(
+        &tools,
+        &project,
+        jar,
+        "ticks",
+        "dev.rustfabric.ticks.Check",
+        &[
+            "entry",
+            "history",
+            "dynamic",
+            "nested",
+            "predicate",
+            "once",
+            "cooldown",
+            "phase",
+            "exit",
+            "sparse",
+            "snapshot",
+            "parallel",
+            "guards",
+            "servers",
+            "ready",
+        ],
+    )
+}
+
+#[test]
+#[ignore = "checks production interaction filters on a dedicated checked JVM"]
+fn checked_interaction_filters() -> Result<()> {
+    let tools = Tools::new(false)?;
+    let project = Project::find(Some("interactions-fixture"), None)?;
+    let lib = project.build(&tools, &tools::platform(), true, false)?;
+    let plan = lib.metadata.selection()?.plan()?;
+    ensure!(!plan.full() && plan.filtered_interactions() && !plan.filtered_ticks());
+    ensure!(plan.events.len() == 3 && plan.filters.len() == 3);
+    // Different call orders and 130 identical listeners retain one group each.
+    ensure!(plan.filters[&109].len() == 3);
+    ensure!(!plan.includes("table.items") && !plan.includes("table.blocks"));
+    let jar = bridge::package(&tools, &project, &[lib], "-checked")?;
+    execute(
+        &tools,
+        &project,
+        jar,
+        "interactions",
+        "dev.rustfabric.actions.Check",
+        &["hands"],
+    )
+}
+
+fn execute(
+    tools: &Tools,
+    project: &Project,
+    jar: std::path::PathBuf,
+    fixture: &str,
+    main: &str,
+    modes: &[&str],
+) -> Result<()> {
     let work = tempfile::tempdir_in(&project.target)?;
-    let source = std::fs::read_to_string(jar.with_extension("java"))?;
+    let source_text = std::fs::read_to_string(jar.with_extension("java"))?;
     ensure!(
-        source.matches("int result = dispatch(").count() == 1,
+        source_text.matches("int result = dispatch(").count() == 1,
         "changed dispatch site requires updating test instrumentation"
     );
     ensure!(
-        !source.contains("START_CLIENT_TICK") && !source.contains("class ItemTable"),
+        !source_text.contains("START_CLIENT_TICK") && !source_text.contains("class ItemTable"),
         "unused tick or registry table survived selection"
     );
-    let instrumented = source.replace(
+    let instrumented = source_text.replace(
         "int result = dispatch(",
         "Check.transitions.incrementAndGet(); int result = dispatch(",
     );
     let bridge = work.path().join("NativeBridge.java");
     std::fs::write(&bridge, instrumented)?;
-    let source = project.root.join("tests/fixtures/ticks/java");
+    let source = project
+        .root
+        .join("tests/fixtures")
+        .join(fixture)
+        .join("java");
     let shared = project
         .root
         .join("tests/fixtures/interop/java/net/fabricmc/fabric/api");
@@ -44,29 +105,20 @@ fn checked_event_filters() -> Result<()> {
         .arg("-sourcepath")
         .arg(&source)
         .arg(&bridge)
-        .arg(shared.join("event/Event.java"))
-        .arg(shared.join("client/event/lifecycle/v1/ClientTickEvents.java"));
+        .arg(shared.join("event/Event.java"));
+    if fixture == "ticks" {
+        javac.arg(shared.join("client/event/lifecycle/v1/ClientTickEvents.java"));
+    } else {
+        ensure!(
+            !source_text.contains("TickContexts"),
+            "unexpected tick contexts"
+        );
+    }
     include_sources(&source, &mut javac)?;
     tools::run(&mut javac)?;
     classpath.insert(0, work.path().to_owned());
     let classpath = env::join_paths(classpath)?;
-    for mode in [
-        "entry",
-        "history",
-        "dynamic",
-        "nested",
-        "predicate",
-        "once",
-        "cooldown",
-        "phase",
-        "exit",
-        "sparse",
-        "snapshot",
-        "parallel",
-        "guards",
-        "servers",
-        "ready",
-    ] {
+    for mode in modes {
         let result = tools
             .java("java")?
             .args([
@@ -77,7 +129,7 @@ fn checked_event_filters() -> Result<()> {
             .arg(format!("-Drustfabric.cache={}", work.path().display()))
             .arg("-cp")
             .arg(&classpath)
-            .arg("dev.rustfabric.ticks.Check")
+            .arg(main)
             .arg(mode)
             .env("RUST_FABRIC_TICKS", mode)
             .output()?;
@@ -89,7 +141,7 @@ fn checked_event_filters() -> Result<()> {
                 && !out.contains("WARNING")
                 && !err.contains("WARNING")
                 && !err.contains("Exception in thread"),
-            "checked tick filters {mode} failed: {out} {err}"
+            "checked {fixture} filters {mode} failed: {out} {err}"
         );
         print!("{out}");
     }

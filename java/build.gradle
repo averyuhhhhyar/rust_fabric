@@ -51,6 +51,9 @@ if (providers.gradleProperty('modJar').isPresent()) {
     def runRoot = file(providers.gradleProperty('gameDir').get())
     def harness = providers.gradleProperty('testSources')
     if (harness.isPresent()) {
+        // Let a test call the mod's generated Java exports directly. The
+        // production launcher still loads the selected mod JAR exactly once.
+        dependencies { compileOnly files(modJar) }
         sourceSets.main.java.setSrcDirs([file(harness.get() + '/java')])
         sourceSets.main.resources.setSrcDirs([file(harness.get() + '/resources')])
     }

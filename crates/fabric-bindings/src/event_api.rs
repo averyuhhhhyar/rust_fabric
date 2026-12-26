@@ -851,6 +851,16 @@ pub mod server {
         BlockPos), arg4 : [fabric_bindings::Direction] =>
         fabric_bindings::Direction::from_ordinal(args.scalars[1usize] as i32)
     );
+    impl<const SIDE: u8, const HAND: u8> action::Source<105i32, SIDE, HAND>
+    for AttackBlockCallbackEvent {
+        const EVENT: &'static Self = &AttackBlockCallbackEvent(
+            action::key::<
+                105i32,
+                SIDE,
+                HAND,
+            >("__rustfabric_use_v2[event.AttackBlockCallback.EVENT]__"),
+        );
+    }
     event_api!(
         AttackEntityCallbackEvent, [InteractionResult], shared, [Send, Sync],
         ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
@@ -862,6 +872,16 @@ pub mod server {
         Entity), arg4 : [Option < & fabric_bindings::EntityHitResult < 'frame, 'local >>]
         => optional_arg!(args, 3usize, EntityHitResult)
     );
+    impl<const SIDE: u8, const HAND: u8> action::Source<106i32, SIDE, HAND>
+    for AttackEntityCallbackEvent {
+        const EVENT: &'static Self = &AttackEntityCallbackEvent(
+            action::key::<
+                106i32,
+                SIDE,
+                HAND,
+            >("__rustfabric_use_v2[event.AttackEntityCallback.EVENT]__"),
+        );
+    }
     event_api!(
         UseBlockCallbackEvent, [InteractionResult], shared, [Send, Sync],
         ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
@@ -872,6 +892,16 @@ pub mod server {
         : [& fabric_bindings::BlockHitResult < 'frame, 'local >] => object_arg!(args,
         2usize, BlockHitResult)
     );
+    impl<const SIDE: u8, const HAND: u8> action::Source<107i32, SIDE, HAND>
+    for UseBlockCallbackEvent {
+        const EVENT: &'static Self = &UseBlockCallbackEvent(
+            action::key::<
+                107i32,
+                SIDE,
+                HAND,
+            >("__rustfabric_use_v2[event.UseBlockCallback.EVENT]__"),
+        );
+    }
     event_api!(
         UseEntityCallbackEvent, [InteractionResult], shared, [Send, Sync],
         ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
@@ -883,6 +913,16 @@ pub mod server {
         Entity), arg4 : [& fabric_bindings::EntityHitResult < 'frame, 'local >] =>
         object_arg!(args, 3usize, EntityHitResult)
     );
+    impl<const SIDE: u8, const HAND: u8> action::Source<108i32, SIDE, HAND>
+    for UseEntityCallbackEvent {
+        const EVENT: &'static Self = &UseEntityCallbackEvent(
+            action::key::<
+                108i32,
+                SIDE,
+                HAND,
+            >("__rustfabric_use_v2[event.UseEntityCallback.EVENT]__"),
+        );
+    }
     event_api!(
         UseItemCallbackEvent, [InteractionResult], shared, [Send, Sync],
         ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
@@ -891,6 +931,16 @@ pub mod server {
         Level), arg2 : [fabric_bindings::InteractionHand] =>
         fabric_bindings::InteractionHand::from_ordinal(args.scalars[0usize] as i32)
     );
+    impl<const SIDE: u8, const HAND: u8> action::Source<109i32, SIDE, HAND>
+    for UseItemCallbackEvent {
+        const EVENT: &'static Self = &UseItemCallbackEvent(
+            action::key::<
+                109i32,
+                SIDE,
+                HAND,
+            >("__rustfabric_use_v2[event.UseItemCallback.EVENT]__"),
+        );
+    }
     event_api!(
         ItemEventsUseOn, [Option < InteractionResult >], shared, [Send, Sync],
         ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
@@ -933,16 +983,12 @@ pub mod server {
     pub struct AttackBlockCallback;
     impl AttackBlockCallback {
         ///net.fabricmc.fabric.api.event.player.AttackBlockCallback.EVENT from fabric-events-interaction-v0. Callback arguments are `player`, `level`, `hand`, `pos`, `direction`. Policy is `FirstNonPass`.
-        pub const EVENT: AttackBlockCallbackEvent = AttackBlockCallbackEvent(
-            Key::new(105i32, "__rustfabric_use_v2[event.AttackBlockCallback.EVENT]__"),
-        );
+        pub const EVENT: action::Action<105i32, AttackBlockCallbackEvent> = action::Action::new();
     }
     pub struct AttackEntityCallback;
     impl AttackEntityCallback {
         ///net.fabricmc.fabric.api.event.player.AttackEntityCallback.EVENT from fabric-events-interaction-v0. Callback arguments are `player`, `level`, `hand`, `entity`, `hitResult`. Policy is `FirstNonPass`.
-        pub const EVENT: AttackEntityCallbackEvent = AttackEntityCallbackEvent(
-            Key::new(106i32, "__rustfabric_use_v2[event.AttackEntityCallback.EVENT]__"),
-        );
+        pub const EVENT: action::Action<106i32, AttackEntityCallbackEvent> = action::Action::new();
     }
     pub struct BlockEvents;
     impl BlockEvents {
@@ -1417,22 +1463,16 @@ pub mod server {
     pub struct UseBlockCallback;
     impl UseBlockCallback {
         ///net.fabricmc.fabric.api.event.player.UseBlockCallback.EVENT from fabric-events-interaction-v0. Callback arguments are `player`, `level`, `hand`, `hitResult`. Policy is `FirstNonPass`.
-        pub const EVENT: UseBlockCallbackEvent = UseBlockCallbackEvent(
-            Key::new(107i32, "__rustfabric_use_v2[event.UseBlockCallback.EVENT]__"),
-        );
+        pub const EVENT: action::Action<107i32, UseBlockCallbackEvent> = action::Action::new();
     }
     pub struct UseEntityCallback;
     impl UseEntityCallback {
         ///net.fabricmc.fabric.api.event.player.UseEntityCallback.EVENT from fabric-events-interaction-v0. Callback arguments are `player`, `level`, `hand`, `entity`, `hitResult`. Policy is `FirstNonPass`.
-        pub const EVENT: UseEntityCallbackEvent = UseEntityCallbackEvent(
-            Key::new(108i32, "__rustfabric_use_v2[event.UseEntityCallback.EVENT]__"),
-        );
+        pub const EVENT: action::Action<108i32, UseEntityCallbackEvent> = action::Action::new();
     }
     pub struct UseItemCallback;
     impl UseItemCallback {
         ///net.fabricmc.fabric.api.event.player.UseItemCallback.EVENT from fabric-events-interaction-v0. Callback arguments are `player`, `level`, `hand`. Policy is `FirstNonPass`.
-        pub const EVENT: UseItemCallbackEvent = UseItemCallbackEvent(
-            Key::new(109i32, "__rustfabric_use_v2[event.UseItemCallback.EVENT]__"),
-        );
+        pub const EVENT: action::Action<109i32, UseItemCallbackEvent> = action::Action::new();
     }
 }

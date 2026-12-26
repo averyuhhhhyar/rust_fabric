@@ -470,6 +470,8 @@ macro_rules! event_api {
     };
 }
 
+mod action;
+pub use action::Action;
 mod tick;
 #[cfg(feature = "parallel")]
 pub use tick::ReadyTick;
