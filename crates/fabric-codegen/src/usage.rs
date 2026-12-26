@@ -286,6 +286,9 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
         graph.insert(key.clone(), vec![]);
     }
     graph.insert("client.nearby_blocks".into(), vec![]);
+    graph.insert("section.read".into(), vec![]);
+    graph.insert("section.stream".into(), vec!["section.read".into()]);
+    graph.insert("section.clip".into(), vec!["section.read".into()]);
     graph.insert("server.commands".into(), vec![]);
     for method in [
         "chat",
@@ -304,9 +307,12 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
         "server.transfer_bytes".into(),
         vec!["server.transfers".into()],
     );
-    for op in ["snapshot", "apply"] {
-        graph.insert(format!("server.{op}"), vec!["server.blocks".into()]);
-        graph.insert(format!("server.{op}_into"), vec!["server.transfers".into()]);
+    for (suffix, base) in [("", "server.blocks"), ("_into", "server.transfers")] {
+        graph.insert(format!("server.apply{suffix}"), vec![base.into()]);
+        graph.insert(
+            format!("server.snapshot{suffix}"),
+            vec![base.into(), "section.clip".into()],
+        );
     }
     graph.insert("vulkan.dispatch".into(), vec![]);
     for operation in ["frame", "ray_query", "world", "prepare"] {
@@ -601,6 +607,11 @@ mod tests {
             assert!(!copy.includes("server.transfers"));
             assert!(!into.includes(&array));
             assert!(!blocks.includes(&array));
+            for selection in [copy, into] {
+                assert_eq!(selection.includes("section.read"), op == "snapshot");
+                assert_eq!(selection.includes("section.clip"), op == "snapshot");
+                assert!(!selection.includes("section.stream"));
+            }
         }
         assert!(!select(&[])?.includes("server.commands"));
         Ok(())

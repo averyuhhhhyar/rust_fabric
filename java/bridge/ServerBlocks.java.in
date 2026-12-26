@@ -82,8 +82,54 @@
         return count;
     }
 
+    // Only read already-loaded, ordinary sections. If a chunk needs loading,
+    // restart in the original order so callbacks see the same world operations.
+    private static boolean readLoaded(net.minecraft.server.level.ServerLevel world,
+            int x0, int y0, int z0, int width, int height, int depth, MemorySegment states) {
+        if (world.getClass() != net.minecraft.server.level.ServerLevel.class) return false;
+        var at = new net.minecraft.core.BlockPos.MutableBlockPos(x0, y0, z0);
+        if (!world.isInWorldBounds(at) || !world.isInValidBounds(at)) return false;
+        at.set(x0 + (width - 1), y0 + (height - 1), z0 + (depth - 1));
+        if (!world.isInWorldBounds(at) || !world.isInValidBounds(at)) return false;
+        int plane = width * depth;
+        for (int dz = 0; dz < depth; ) {
+            int z = z0 + dz;
+            int nz = Math.min(depth - dz, 16 - (z & 15));
+            for (int dx = 0; dx < width; ) {
+                int x = x0 + dx;
+                int nx = Math.min(width - dx, 16 - (x & 15));
+                var chunk = world.getChunkSource().getChunkNow(x >> 4, z >> 4);
+                if (chunk == null || chunk.getClass() != net.minecraft.world.level.chunk.LevelChunk.class)
+                    return false;
+                for (int dy = 0; dy < height; ) {
+                    int y = y0 + dy;
+                    int ny = Math.min(height - dy, 16 - (y & 15));
+                    int index = chunk.getSectionIndex(y);
+                    if (index < 0 || index >= chunk.getSections().length) return false;
+                    var section = chunk.getSection(index);
+                    int start = dx + dz * width + dy * plane;
+                    if (section.hasOnlyAir()) {
+                        // LevelChunk canonicalizes even an all-cave-air section to AIR.
+                        int air = net.minecraft.world.level.block.Block.getId(
+                            net.minecraft.world.level.block.Blocks.AIR.defaultBlockState());
+                        SectionRead.fill(air, states, start, width, plane, nx, ny, nz);
+                    } else {
+                        SectionRead.clip(section, states, start, width, plane,
+                            x & 15, y & 15, z & 15,
+                            (x & 15) + nx, (y & 15) + ny, (z & 15) + nz);
+                    }
+                    dy += ny;
+                }
+                dx += nx;
+            }
+            dz += nz;
+        }
+        return true;
+    }
+
     private void readVolume(int x0, int y0, int z0, int width, int height, int depth, MemorySegment states) {
         var world = level();
+        if (readLoaded(world, x0, y0, z0, width, height, depth, states)) return;
         var at = new net.minecraft.core.BlockPos.MutableBlockPos();
         int i = 0;
         for (int y = 0; y < height; ++y) {

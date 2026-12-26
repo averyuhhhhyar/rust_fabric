@@ -254,6 +254,7 @@ impl Tools {
     pub fn bridge_classpath(&self, plan: &fabric_codegen::usage::Plan) -> Result<Vec<PathBuf>> {
         let commands = plan.includes("server.commands");
         let game = commands
+            || plan.includes("section.read")
             || plan.includes("client.nearby_blocks")
             || !plan.events.is_empty()
             || plan.includes("table.items")
