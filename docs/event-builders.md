@@ -1,0 +1,156 @@
+# Event builders
+
+Use a builder when a callback only matters at certain times. The existing `register` form still handles every tick. This example selects the survival inventory at entry and avoids a Rust-side open flag.
+
+```rust
+use fabric::client::event::ClientTickEvents;
+use fabric::event::filter::Screen;
+use fabric::minecraft::client::gui::InventoryScreen;
+
+ClientTickEvents::END_CLIENT_TICK
+    .require_player()
+    .when(Screen::is::<InventoryScreen>())
+    .on_enter()
+    .register(|client| {
+        let items = client.player().inventory()?.snapshot()?;
+        for (slot, stack) in items.iter().enumerate() {
+            if !stack.is_empty() {
+                println!("Slot {slot}: {} x{}", stack.name(), stack.count());
+            }
+        }
+        Ok(())
+    });
+```
+
+Use the marker `fabric::event::filter::Screen` for a generated predicate. If you already have a borrowed GUI screen during a callback, its `screen.is::<T>()?` method performs a live check. The first form lets the adapter reject ticks before calling Rust. The second makes sense for a decision based on a change you just applied.
+
+## Choose a tick source
+
+Use `ClientTickEvents` from `fabric::client::event` or `ServerTickEvents` from `fabric::event`. Start and end ticks of a client, server or level support frequency, limit and cooldown controls. Client ticks that receive `Minecraft` additionally support player, world, screen, connection, focus, dimension and transition tests. Unsupported methods are absent from the corresponding type.
+
+```rust
+use fabric::client::event::ClientTickEvents;
+use fabric::event::{ServerTickEvents, filter::{Overworld, Player}};
+
+ServerTickEvents::END_SERVER_TICK.every::<100>().register_local(|server| {
+    let _ = server;
+    Ok(())
+});
+
+ClientTickEvents::END_CLIENT_TICK
+    .require_player()
+    .require_world()
+    .in_dimension::<Overworld>()
+    .while_focused()
+    .when(Player::is_sneaking() & Player::is_on_ground() & !Player::is_in_water())
+    .unless(Player::is_spectator() | Player::is_creative())
+    .every::<20>()
+    .offset::<3>()
+    .register_local(|client| {
+        let id = client.player().id()?;
+        let world = client.world();
+        let _ = (id, world);
+        Ok(())
+    });
+```
+
+The client view dereferences to `Minecraft`. A call to `require_player()` adds an infallible `player()` reference. A call to `require_world()` adds a `world()` reference. Both use the objects captured by Java at the start of this event. If a preceding callback replaces the player, the old reference remains valid until the event ends. Its fields can still change. To retain data after dispatch, copy the fields you need into owned Rust values.
+
+## Combine predicates
+
+- Chain `when` clauses for a conjunction. Use `&`, `|`, `!` and parentheses inside a clause. The generated predicates evaluate in short-circuit order.
+- Player tests include `is_sneaking`, `is_sprinting`, `is_on_ground`, `is_in_water`, `is_creative` and `is_spectator`. Each positive player test rejects a missing player. Negating one can admit a missing player. Add `require_player()` when the callback needs that player.
+- `singleplayer()` requires a client world and a local integrated server. `multiplayer()` requires a client world with no local integrated server. `in_dimension::<Overworld>()`, `in_dimension::<Nether>()` and `in_dimension::<TheEnd>()` compare the active level's key.
+- For a runtime setting use `.when_rust(move |client| Ok(enabled.load(Ordering::Acquire)))` after the static filter. Put cheap static checks first. The runtime test receives the same captured input as the callback. It runs in Rust after Java decides to dispatch and counts towards the selected timing budget.
+
+## Timing semantics
+
+Builder order expresses a policy. Java advances it in the following sequence on each source tick.
+
+1. Select this event's owner by identity on the game thread. A client player or level replacement clears that owner's timer and change history. Missing required objects reject the tick.
+2. Advance the frequency phase and the cooldown. `every::<N>()` selects ticks N, 2N and so on. `offset::<K>()` selects ticks whose remainder is K and must follow `every` with K below N. The phase resets at N and never relies on Minecraft's wrapping tick counter.
+3. Test the combined condition. `debounce::<N>()` alone requires N consecutive positive observations. With an edge it accepts each new state after N consecutive observations. The initial state is false. `on_enter()` selects false to true, `on_exit()` true to false and `on_change()` either edge. With `require_player()`, `on_exit()` only fires while the same player and world remain present. Losing or replacing that player clears the history without emitting an exit. Use a disconnect handler to release session resources.
+4. `require_player().changed(Player::selected_slot())` compares the selected inventory slot with the preceding tick. The other selectors are `block_position()` and `chunk_position()`. The first observation establishes a baseline. Multiple transitions are independent for each actual registration.
+5. Apply frequency and cooldown to the result. Edges and changes observe off-phase ticks too. A filtered-out edge is consumed. `skip::<N>()` discards the first N remaining matches. `take::<N>()` stops after N delivered matches. `once()` means `take::<1>()`. `cooldown::<N>()` keeps successful matches at least N source ticks apart.
+
+Counts are positive `u32` constants, except that zero is valid for an offset. Duplicate limits, conflicting transitions and out-of-range offsets fail during compilation. A single filter may use up to 239 bytes of discovery metadata. Move unusually long or runtime-dependent tails to a Rust guard.
+
+A screen resize or resource reload that keeps the same matching screen type does not create another entry. After a tick without that screen, reopening it creates a fresh entry. Disconnects, world changes, server changes and player replacements establish a new client context. Level ticks have independent state per level and server ticks per server. Callbacks registered while another callback runs do not join the current invocation. Their first eligible invocation starts from a fresh history. Listener removal is currently unsupported.
+
+### Nested events
+
+Each invocation captures its player, level and current registration count before selecting listeners. A predicate getter supplied by another mod can fire a nested tick. That tick completes synchronously with a fresh predicate cache and eligibility mask. Within one session a slot reserves its phase when visited. It commits the observed transition and remaining delivery budget after its getters return. Thus a nested tick can see an earlier slot's committed transition while the current slot still waits for a getter. A nested match may consume the last delivery of `once()` or start a cooldown before the outer getter returns. The outer selection checks those limits again.
+
+A new player or world observed by a nested tick starts its own session. Completing the interrupted selection with its captured values cannot modify the replacement session's timers. An exception from a Java getter interrupts selection and propagates to its caller. Prior observations and reservations are never rolled back.
+
+## Where the work runs
+
+The Rust builder is a zero-sized type. Only a reachable registration leaves a marker in the compiler's discovery library. Cargo Fabric validates the marker, generates a matching Java adapter and assigns a group number in the final Rust library. The proc macro does no downloads. A helper in another module can accept a generic tick. Selection follows the instantiated Rust code even across module boundaries.
+
+```rust
+use fabric::client::event::ClientEvent;
+use fabric::event::Tick;
+
+fn periodic<const ID: i32>(tick: Tick<ID, ClientEvent>) {
+    tick.every::<20>().register(|_| Ok(()));
+}
+```
+
+Java registers one Fabric adapter for an active event. It reads the group list once during installation. A private read-only native segment exposes a registration count so later registrations can refresh that list even after a long run of rejected ticks. The actual groups are copied under a Rust lock only on setup or refresh. Java never receives a pointer to callback storage.
+
+On the Minecraft thread the generated adapter evaluates predicates and timing, using shared primitive flags for repeated tests. It sends the first 64 eligible slots in one word. A reusable array carries extra words for larger sets. Rust snapshots those words before running code that might reenter Java. When the selection is empty, the adapter returns without a native event dispatch.
+
+Local callbacks run first in their registration order. One eligible ordinary callback runs inline. Multiple ordinary notification callbacks can use the existing Rayon pool and scoped game-thread reader. Use `register_local` when ordering matters or several writes must stay together. Nested events run inline. Rust never moves a live Java reference to a worker thread.
+
+## Filter a player interaction
+
+`AttackBlockCallback`, `AttackEntityCallback`, `UseBlockCallback`, `UseEntityCallback` and `UseItemCallback` expose `server_side()`, `client_side()`, `main_hand()` and `off_hand()`. Choose at most one side and one hand. Omit either guard to allow both. This shared registration handles a main-hand block attack on the logical server, including single player.
+
+```rust
+use fabric::{event::AttackBlockCallback, minecraft::InteractionResult};
+
+AttackBlockCallback::EVENT
+    .server_side()
+    .main_hand()
+    .register_local(|_player, _level, _hand, _position, _face| {
+        Ok(InteractionResult::Pass)
+    });
+```
+
+The generated adapter precomputes one eligibility mask per selected combination of hand and side. A hand-only filter never calls the level getter. An empty route immediately returns Fabric's `Pass`. Rust visits selected callbacks in registration order and stops at the first other result. These decisions are synchronous. Check mutable conditions, such as a held stack or targeted block, inside the callback so earlier callbacks' changes remain visible. Never use a hand check to authorize a world edit.
+
+The adapter captures the current registration list before reading the logical side. A new callback registered by a nested invocation becomes visible on a subsequent event. Integrated servers and clients can fire the same adapter on different threads. They share immutable masks and keep player and level references scoped to each invocation.
+
+## Bring worker results back to a game thread
+
+With the `parallel` feature, `fabric::tasks::BoundedTasks<T>` runs an owned CPU calculation on the same bounded Rayon pool used by ordinary notifications. Use a thread-local queue for a server thread and a static readiness signal for its tick registration.
+
+```rust
+use fabric::{event::ServerTickEvents, tasks::{BoundedTasks, Ready}};
+
+static RESULTS: Ready = Ready::new();
+thread_local! {
+    static COUNTS: BoundedTasks<usize> = BoundedTasks::new(8).notify(&RESULTS);
+}
+
+fn submit(blocks: Vec<u32>, wanted: u32) -> bool {
+    COUNTS.with(|queue| queue.try_submit_cpu(move || {
+        blocks.into_iter().filter(|&id| id == wanted).count()
+    }).is_ok())
+}
+
+fn register_delivery() {
+    ServerTickEvents::END_SERVER_TICK.when_ready(&RESULTS).register_local(|_| {
+        COUNTS.with(|queue| {
+            for count in queue.drain_ready() {
+                println!("{count} matching blocks");
+            }
+        });
+        Ok(())
+    });
+}
+```
+
+Call both the submitter and the drain on the same server thread. `submit` returns false when the queue is full or the worker pool cannot accept work. Capacity includes running jobs and undelivered results. Drain in completion order and confirm that the player, permissions and destination are still valid before changing a world. The shared readiness signal is a hint. Another server or queue can wake the listener when this queue is empty. A dedicated readiness listener avoids native event dispatch when no subscribed signal has results.
+
+Call `COUNTS.with(BoundedTasks::cancel_all)` when a session ends. Already-running CPU work may finish, but delivery is suppressed. Jobs awaiting cancellation occupy capacity until released. Futures on Tokio accept only owned data. A CPU worker must never block waiting for an action on the originating game thread.

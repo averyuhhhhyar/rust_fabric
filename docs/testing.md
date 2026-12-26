@@ -51,6 +51,8 @@ Run from the framework root. For a prebuilt JAR, use `--jar <file>` in place of 
 | Code generation | `cargo fabric generate --check` | The checked-in API matches the pinned source and class descriptors |
 | Distribution | `cargo test -p cargo-fabric checked_distribution -- --ignored --nocapture` | Reproducible packaging and rejection of a wrong mod, missing initializer or adapter, incorrect dispatcher signature, missing or altered libraries and incorrect architectures |
 | JVM interop | `cargo test -p cargo-fabric checked_jni -- --ignored --nocapture` | One Java adapter, one or 1,000 ordinary callbacks, 1,000 local listeners, nested dispatch, exception and panic recovery, 100,000 temporary references |
+| Event filters | `cargo test -p cargo-fabric event_filters -- --ignored --nocapture` | Release adapters on checked JVMs, full-API compilation, rejected ticks and decisions, late registration, overflow masks, concurrent sides and reentry |
+| Interaction filters | `cargo fabric test -p interactions-fixture --production --client --server` | Both hands and logical sides, online subscription growth and the first non-pass decision in real Fabric |
 | HelloWorld | `cargo fabric test -p hello-world --production --client --server` | Three inventory entries including resize and reconnect, native dispatch counts, dedicated-server isolation |
 | Initializers and events | `cargo fabric test -p lifecycle-fixture --production --client --server` | All three entrypoints, 36 selected events, ordered and concurrent callbacks, async work, live reads, writes and owned snapshots |
 | Complete catalog registration | `cargo fabric test -p all-events-fixture --client --server` | Every adapter registers in the client JVM. The dedicated server loads only shared adapters. The log lists actual invocations |
@@ -73,6 +75,10 @@ Slot 9: Apple x1
 ```
 
 The test mod counts generated bridge calls separately from Fabric ticks. The [unfiltered baseline](../benchmarks/events/inventory/README.md) exercises the same world test and output assertions. The counters stay outside the release JAR.
+
+The [interaction fixture](../tests/fixtures/interactions/src/lib.rs) registers shared Rust callbacks. Its client and dedicated tests invoke real Fabric events with a player in the active level. They call a generated Panama export to inspect the Rust counters. The test harness compiles against the selected mod JAR. Loader receives that JAR separately and the harness contains only test classes.
+
+Use the [builder guide](event-builders.md) to check predicate, change and session semantics. The [inventory benchmark](../benchmarks/events/inventory/README.md) compares warmed listener overhead with the previous Rust example and a direct Java listener. Keep timed forks separate from the client GameTests.
 
 The [lifecycle fixture](../tests/fixtures/lifecycle/src/lib.rs) checks physical-side isolation, registration on a later tick, player lists and names, overloaded methods, snapshot order, async thread identity, independent registry initialization, and cache invalidation after a server write. The [extended event checks](../tests/fixtures/lifecycle/src/expanded.rs) cover level and chunk ticks, entity loading, network joins, screen dimensions, nullable block entities and Unicode messages. [Interaction checks](../tests/fixtures/lifecycle/src/interaction.rs) use [Fabric invokers in the running game](../tests/fixtures/lifecycle/gametests/java/dev/rustfabric/tests/FabricEventsTest.java) to exercise return policies, enum arguments, nullable hit results and six object arguments in one call. The integrated server exercises the message-of-the-day write and restore. The dedicated test also accepts the nullable case.
 
