@@ -113,6 +113,10 @@ ClientTickEvents::END_CLIENT_TICK
     .require_player()
     .changed(Player::selected_slot())
     .snapshot(Player::inventory())
+    .ordered()
+    .queue::<4>()
+    .cancel_on_disconnect()
+    .timeout(std::time::Duration::from_secs(2))
     .register_async(|slots| async move {
         let occupied = slots.iter().filter(|stack| !stack.is_empty()).count();
         println!("{occupied} occupied slots");
@@ -120,11 +124,24 @@ ClientTickEvents::END_CLIENT_TICK
     .expect("start Tokio");
 ```
 
-`register_async` requires the default `async` feature. It admits one pending future per listener and skips later submissions while busy. Java still captures matching snapshots before this Rust check. Stopping the client requests cancellation. A future already polling can finish that poll, so validate identity before applying results to a new session. Use `register_local` for immediate ordered changes on the game thread.
+### Bound async work per listener
+
+`register_async` requires the default `async` feature. By default it starts at most one future per registration and drops later inputs while that future runs. Configure an owned snapshot before registering it to change admission. The example processes one inventory at a time and keeps up to four more waiting. Use this pattern when the future will await I/O. For a small synchronous computation like counting slots alone, prefer `register_local` and avoid starting a task.
+
+- `ordered()` limits the registration to one running future. Choose `max_concurrency::<N>()` instead to allow up to N running futures. Concurrent futures can complete out of order.
+- `queue::<K>()` keeps up to K additional inputs in arrival order. New inputs are dropped while full. `keep_latest()` replaces the one waiting input with the newest snapshot. `skip_if_busy()` discards an input when all running slots are occupied. Choose one policy per listener.
+- `timeout(duration)` starts the timer when execution starts. Time in a queue does not count. A timeout, client stop or opt-in disconnect requests cooperative cancellation. A running poll can finish, and its slot stays occupied until the future is dropped. Verify the session and target again before applying results on the game thread.
+- `cancel_on_disconnect()` scopes queued and running inputs to a client connection. Disconnecting one client leaves another client's inputs intact. An outer tick suspended during a nested disconnect cannot submit new work for that retired session. Changing dimensions alone does not request cancellation.
+
+Register on the client thread. Fabric can deliver a disconnect on a network thread. Java retires the exact connection before notifying Rust. A late disconnect for a previous connection leaves the new one active. Cleanup runs before your lifecycle callbacks, even when a callback fails. Unscoped workers continue across disconnects until client shutdown.
+
+Capacity belongs to a registration across sessions. For example, with `ordered()` a running poll from the old connection can temporarily occupy the only slot. A waiting slot can hold the new session's first input until that poll exits. Dropping a future cannot undo external side effects or cancel independently spawned tasks. Keep the work inside the registered future and validate its target again before applying a result.
+
+For explicit `skip_if_busy()` and `queue::<K>()`, Java checks the first 64 registration slots before requesting snapshot data. A full listener still advances its edge, cooldown and delivery counters. Rust checks capacity again on submission, including for later slots, nested events and ordinary default admission. A match may therefore consume a `take` allowance without starting work. Use `register_local` to apply immediate ordered changes on the game thread.
 
 ## Where the work runs
 
-The Rust builder is a zero-sized type. Only a reachable registration leaves a marker in the compiler's discovery library. Cargo Fabric validates the marker, generates a matching Java adapter and assigns a group number in the final Rust library. The proc macro does no downloads. A helper in another module can accept a generic tick. Selection follows the instantiated Rust code even across module boundaries.
+The Rust builder is zero-sized unless it carries a runtime timeout. Only a reachable registration leaves a marker in the compiler's discovery library. Cargo Fabric validates the marker, generates a matching Java adapter and assigns a group number in the final Rust library. The proc macro does no downloads. A helper in another module can accept a generic tick. Selection follows the instantiated Rust code even across module boundaries.
 
 ```rust
 use fabric::client::event::ClientEvent;
