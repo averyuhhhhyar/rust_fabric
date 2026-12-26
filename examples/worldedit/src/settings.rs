@@ -17,6 +17,8 @@ pub(crate) struct Settings {
     pub navigation_distance: u32,
     pub vertical_height: i32,
     pub max_radius: i32,
+    pub snapshot_dir: String,
+    pub experimental_snapshots: bool,
     pub navigation_glass: bool,
     pub calculation_timeout: i32,
     pub max_calculation_timeout: i32,
@@ -36,6 +38,8 @@ impl Default for Settings {
             navigation_distance: NAVIGATION_DISTANCE,
             vertical_height: VERTICAL_HEIGHT,
             max_radius: MAX_RADIUS,
+            snapshot_dir: String::new(),
+            experimental_snapshots: true,
             navigation_glass: true,
             calculation_timeout: CALCULATION_TIMEOUT,
             max_calculation_timeout: MAX_CALCULATION_TIMEOUT,
@@ -152,6 +156,10 @@ impl Settings {
         let key = unescape(key);
         let value = unescape(value);
         match key.as_str() {
+            "snapshots-dir" => self.snapshot_dir = value,
+            "snapshots-experimental" => {
+                self.experimental_snapshots = value.eq_ignore_ascii_case("true") || value == "1"
+            }
             "wand-item" => self.selection = item_id(&value),
             "nav-wand-item" => self.navigation = item_id(&value),
             "nav-use-glass" => {
@@ -226,6 +234,17 @@ fn unescape(input: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn backups_default_off_and_read_only_admin_configured_directory() {
+        let options = super::Settings::default();
+        assert!(options.snapshot_dir.is_empty() && options.experimental_snapshots);
+        let options =
+            super::Settings::read(&b"snapshots-dir=game backups\nsnapshots-experimental=0\n"[..])
+                .unwrap();
+        assert_eq!(options.snapshot_dir, "game backups");
+        assert!(!options.experimental_snapshots);
+    }
+
     #[test]
     fn radius_is_inclusive_and_extinguish_uses_bounded_default() {
         let mut config = super::Settings::default();

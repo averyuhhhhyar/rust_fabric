@@ -23,6 +23,8 @@ pub struct LocalSession {
     pub(crate) blocks: BlockCatalog,
     pub(crate) distribution: Option<std::sync::Arc<[crate::command::distribution::Count]>>,
     pub(crate) mask: Option<Mask>,
+    pub(crate) snapshot: Option<String>,
+    pub(crate) timezone: String,
     placement: Placement,
 }
 

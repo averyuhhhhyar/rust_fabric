@@ -1,0 +1,235 @@
+// SPDX-FileCopyrightText: sk89q, WorldEdit team and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! SnapshotCommands. Only decoded, relative ids enter a session. Opening an
+//! archive or a region file is scoped to the command using it.
+mod query;
+mod time;
+
+use super::{
+    Arguments, Call,
+    arguments::integer,
+    feedback::{GOLD, PURPLE, rich},
+    pagination::Page,
+};
+use crate::{
+    Error, Result,
+    internal::command::escape,
+    settings,
+    world::snapshot::experimental::fs::{FileSystemSnapshotDatabase, Snapshot},
+};
+use fabric::server::chat::Click;
+use time::Timestamp;
+
+const UNCONFIGURED: &str = "Snapshot/backup restore is not configured.";
+const UNAVAILABLE: &str = "That snapshot does not exist or is not available.";
+
+struct Repository {
+    database: FileSystemSnapshotDatabase,
+    world: String,
+}
+
+fn io_error(error: std::io::Error) -> Error {
+    eprintln!("WorldEdit snapshot read failed: {error}");
+    Error::message(UNAVAILABLE)
+}
+
+impl Repository {
+    fn open(call: &mut Call) -> Result<Self> {
+        call.require_world()?;
+        let options = settings::load(call.source)?;
+        if options.snapshot_dir.is_empty() || !options.experimental_snapshots {
+            return Err(Error::message(UNCONFIGURED));
+        }
+        // This location comes only from the server owner's properties.
+        // Snapshot names from commands are always resolved below that root.
+        let database = std::fs::create_dir_all(&options.snapshot_dir)
+            .and_then(|()| FileSystemSnapshotDatabase::new(&options.snapshot_dir))
+            .map_err(|err| {
+                eprintln!("WorldEdit could not open snapshot database: {err}");
+                Error::message(UNCONFIGURED)
+            })?;
+        let current = call.source.dimension()?;
+        let world = call
+            .source
+            .levels()?
+            .into_iter()
+            .find(|level| level.dimension == current)
+            .ok_or_else(|| Error::message(super::NEED_WORLD))?
+            .name;
+        Ok(Self { database, world })
+    }
+
+    fn all(&self, call: &mut Call) -> Result<Vec<(Timestamp, String)>> {
+        let entries = self
+            .database
+            .get_snapshot_infos(&self.world)
+            .map_err(io_error)?;
+        time::newest_first(call.source, entries)
+    }
+
+    fn read(&self, id: &str) -> Result<Snapshot> {
+        self.database
+            .get_snapshot(id)
+            .map_err(io_error)?
+            .ok_or_else(|| Error::message(UNAVAILABLE))
+    }
+
+    fn none(&self) -> Error {
+        Error::message(format!(
+            "No snapshots were found for world '{}'.",
+            self.world
+        ))
+    }
+}
+
+pub(super) fn list(call: &mut Call, args: &mut Arguments) -> Result<()> {
+    let number = args
+        .option('p')
+        .map_or(Ok(1), |s| integer(s, "[-p <page>]"))?;
+    args.finish()?;
+    let repo = Repository::open(call)?;
+    let entries = repo.all(call)?;
+    if entries.is_empty() {
+        return Err(repo.none());
+    }
+    let Some(page) = Page::select(call, number, entries.len())? else {
+        return Ok(());
+    };
+    let selected = page
+        .range()
+        .map(|index| {
+            let name = entries[index].1.as_str();
+            (
+                format!("{}. ", index + 1),
+                name,
+                format!("/snap use {}", escape(name)),
+            )
+        })
+        .collect::<Vec<_>>();
+    let rows = selected.iter().map(|(n, name, command)| {
+        [
+            rich(n, GOLD),
+            rich(name, PURPLE)
+                .hover("Click to use", None)
+                .click(Click::Run(command)),
+        ]
+    });
+    page.reply(
+        call,
+        &format!("Snapshots for: {}", repo.world),
+        "/snap list -p %page%",
+        rows,
+    )
+}
+
+fn choose(call: &mut Call, id: String) -> Result<()> {
+    call.info(format!("Snapshot set to: {id}"))?;
+    call.state.snapshot = Some(id);
+    Ok(())
+}
+
+/// The filesystem database accepts unqualified names and its own scheme
+/// only. Preserve literal spaces and percent signs in unqualified names.
+fn database_id(raw: &str) -> Result<&str> {
+    let id = if raw.contains("://") {
+        raw.strip_prefix("snapfs://")
+            .ok_or_else(|| Error::message(UNAVAILABLE))?
+    } else {
+        raw
+    };
+    Ok(id.trim_start_matches('/'))
+}
+
+pub(super) fn use_name(call: &mut Call, args: &mut Arguments) -> Result<()> {
+    let name = args.required("<name>")?;
+    args.finish()?;
+    let repo = Repository::open(call)?;
+    if name.eq_ignore_ascii_case("latest") {
+        if repo
+            .database
+            .get_snapshot_infos(&repo.world)
+            .map_err(io_error)?
+            .is_empty()
+        {
+            return Err(Error::message("No snapshots were found for this world."));
+        }
+        call.state.snapshot = None;
+        call.info("Now using newest snapshot.")
+    } else {
+        let id = database_id(name)?;
+        let snapshot = repo.read(id)?;
+        call.state.snapshot = Some(snapshot.info().id.clone());
+        call.info(format!("Snapshot set to: {name}"))
+    }
+}
+
+pub(super) fn select(call: &mut Call, args: &mut Arguments) -> Result<()> {
+    let index = integer(args.required("<index>")?, "<index>")?;
+    args.finish()?;
+    let repo = Repository::open(call)?;
+    if index < 1 {
+        return Err(Error::message(
+            "Invalid index, must be greater than or equal to 1.",
+        ));
+    }
+    let entries = repo.all(call)?;
+    let total = entries.len();
+    let (_, id) = entries
+        .into_iter()
+        .nth(index as usize - 1)
+        .ok_or_else(|| Error::message(format!("Invalid index, must be between 1 and {total}.")))?;
+    choose(call, id)
+}
+
+pub(super) fn by_date(call: &mut Call, args: &mut Arguments) -> Result<()> {
+    let raw = args.required("<date>")?;
+    args.finish()?;
+    let (limit, display) = time::parse(call.source, &call.state.timezone, raw)?;
+    let repo = Repository::open(call)?;
+    let mut entries = repo.all(call)?.into_iter();
+    // Strict comparison. The after case traverses the list oldest first.
+    let choice = match call.literal {
+        "before" => entries.find(|&(at, _)| at < limit),
+        _ => entries.rfind(|&(at, _)| at > limit),
+    };
+    let (_, name) = choice.ok_or_else(|| {
+        Error::message(format!(
+            "Couldn't find a snapshot {} {display}.",
+            call.literal
+        ))
+    })?;
+    choose(call, name)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn names_preserve_literal_escapes_and_reject_unknown_schemes() {
+        assert_eq!(
+            database_id("///backup one/world").unwrap(),
+            "backup one/world"
+        );
+        assert_eq!(database_id("snapfs:///local/world").unwrap(), "local/world");
+        assert_eq!(
+            database_id("archive%2Fsnapshot").unwrap(),
+            "archive%2Fsnapshot"
+        );
+        assert!(database_id("file:///world").is_err());
+    }
+}
+
+#[fabric::java_method(class = "dev.rustfabric.worldedit.SnapshotTime", name = "zone")]
+fn zone(java: &mut fabric::java::Java, name: &str) -> fabric::Result<String> {}
+
+pub(super) fn timezone(call: &mut Call, args: &mut Arguments) -> Result<()> {
+    let name = args.required("<timezone>")?;
+    args.finish()?;
+    let result = call.source.with_java(|java| zone(java, name))?;
+    let (display, now) = result
+        .split_once('\n')
+        .ok_or_else(|| Error::message("Invalid timezone"))?;
+    call.state.timezone = name.to_owned();
+    call.info(format!("Timezone set for this session to: {display}"))?;
+    call.info(format!("The current time in that timezone is: {now}"))
+}

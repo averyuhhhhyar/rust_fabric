@@ -41,6 +41,39 @@ const TOOLS: &[Spec] = &[
     command!(["navwand"], "setwand", "", tool::bind),
 ];
 
+const SNAPSHOTS: &[Spec] = &[
+    command!(
+        ["after"],
+        "snapshots.restore",
+        "<date>",
+        super::snapshot::by_date
+    ),
+    command!(
+        ["before"],
+        "snapshots.restore",
+        "<date>",
+        super::snapshot::by_date
+    ),
+    command!(
+        ["list"],
+        "snapshots.list",
+        "[-p <page>]",
+        super::snapshot::list
+    ),
+    command!(
+        ["sel"],
+        "snapshots.restore",
+        "<index>",
+        super::snapshot::select
+    ),
+    command!(
+        ["use"],
+        "snapshots.restore",
+        "<name>",
+        super::snapshot::use_name
+    ),
+];
+
 const SCHEMATIC: &[Spec] = &[
     command!(
         ["delete", "d"],
@@ -80,7 +113,20 @@ const SCHEMATIC: &[Spec] = &[
     ),
 ];
 
+const WORLD_EDIT: &[Spec] = &[command!(
+    ["tz"],
+    "",
+    "<timezone>",
+    super::snapshot::timezone
+)];
 pub(super) const COMMANDS: &[Spec] = &[
+    group!(["worldedit", "we"], "", "<tz>", WORLD_EDIT),
+    group!(
+        ["snapshot", "snap"],
+        "snapshots.list" | "snapshots.restore",
+        "<after|before|list|sel|use>",
+        SNAPSHOTS
+    ),
     command!(
         ["biomelist", "biomels"],
         "biome.list",

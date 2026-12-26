@@ -23,6 +23,7 @@ mod registry_order;
 mod schematic;
 mod selection;
 mod smooth;
+mod snapshot;
 mod target_block;
 pub(crate) mod tool;
 mod utility;
