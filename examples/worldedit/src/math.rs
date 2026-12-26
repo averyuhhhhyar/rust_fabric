@@ -88,6 +88,32 @@ impl BlockVector3 {
         )
     }
 
+    /// BlockVector3 placement and distance are signed Java int arithmetic.
+    /// Region allocation bounds continue to use checked lengths.
+    pub(crate) fn wrapping_add(self, offset: Self) -> Self {
+        Self::new(
+            self.x.wrapping_add(offset.x),
+            self.y.wrapping_add(offset.y),
+            self.z.wrapping_add(offset.z),
+        )
+    }
+
+    pub(crate) fn wrapping_mul(self, factor: i32) -> Self {
+        Self::new(
+            self.x.wrapping_mul(factor),
+            self.y.wrapping_mul(factor),
+            self.z.wrapping_mul(factor),
+        )
+    }
+
+    pub(crate) fn distance(self, other: Self) -> f64 {
+        let square = |a: i32, b: i32| a.wrapping_sub(b).wrapping_pow(2);
+        let distance = square(self.x, other.x)
+            .wrapping_add(square(self.y, other.y))
+            .wrapping_add(square(self.z, other.z));
+        f64::from(distance).sqrt()
+    }
+
     pub fn squared_length(self) -> f64 {
         let (x, y, z) = (f64::from(self.x), f64::from(self.y), f64::from(self.z));
         x * x + y * y + z * z
@@ -170,7 +196,14 @@ impl Mul<i32> for BlockVector3 {
 mod tests {
     use super::*;
     #[test]
-    fn extreme_coordinates_never_wrap_into_the_world() {
+    fn worldedit_distance_can_report_nan_without_altering_operation_bounds() {
+        let p = BlockVector3::new(30_000_001, 1024, -30_000_000);
+        assert!(p.distance(-p).is_nan());
+        assert_eq!(BlockVector3::ZERO.distance(BlockVector3::new(0, 3, -4)), 5.);
+    }
+
+    #[test]
+    fn extent_bounds_do_not_wrap_into_the_world() {
         let p = BlockVector3::new(i32::MAX, 0, i32::MIN);
         assert_eq!(p + BlockVector3::EAST, p);
         assert_eq!(p * 2, p);

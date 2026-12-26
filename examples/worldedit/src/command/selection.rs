@@ -104,7 +104,7 @@ pub(super) fn size(call: &mut Call, args: &mut Arguments) -> Result<()> {
         region
     };
     call.info(format!("Size: {}", r.size()))?;
-    let distance = (r.pos2 - r.pos1).squared_length().sqrt();
+    let distance = r.pos2.distance(r.pos1);
     call.info(format!("Cuboid distance: {distance:?}"))?;
     call.info(format!("# of blocks: {}", r.volume()))
 }
@@ -314,6 +314,8 @@ pub(super) fn toggle_place(call: &mut Call, args: &mut Arguments) -> Result<()> 
     )
 }
 
+pub(super) const PLACEMENT_TYPES: &[&str] = &["world", "player", "here", "pos1", "min", "max"];
+
 pub(super) fn placement(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let input = args.required("<placementType>")?;
     let kind = match input.to_ascii_lowercase().as_str() {
@@ -324,10 +326,10 @@ pub(super) fn placement(call: &mut Call, args: &mut Arguments) -> Result<()> {
         "min" => PlacementType::Min,
         "max" => PlacementType::Max,
         _ => {
-            return Err(Error::bad_value(
+            return Err(Error::invalid(
                 "<placementType>",
-                "",
-                "world, player, here, pos1, min, max",
+                format!("Not a valid argument: {input}"),
+                crate::Expected::Choices(PLACEMENT_TYPES),
             ));
         }
     };
@@ -340,9 +342,20 @@ pub(super) fn placement(call: &mut Call, args: &mut Arguments) -> Result<()> {
     };
     let offset = match args.next() {
         None => Point::ZERO,
-        Some(value) if value.contains(',') => coordinates(value, "[offset]")?,
-        value => direction(value, call.pos)?,
-    } * multiplier;
+        Some(value) => direction(Some(value), call.pos)
+            .or_else(|_| coordinates(value, "[offset]"))
+            .map_err(|_| {
+                Error::invalid(
+                    "[offset]",
+                    format!("Unknown direction: {value}"),
+                    crate::Expected::Alternatives(&[
+                        "`me` to use facing direction, or any direction",
+                        "any block vector in the form x,y,z",
+                    ]),
+                )
+            })?,
+    }
+    .wrapping_mul(multiplier);
     args.finish()?;
     place(call, Placement { kind, offset })
 }

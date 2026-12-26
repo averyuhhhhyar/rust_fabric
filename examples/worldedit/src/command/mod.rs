@@ -145,6 +145,11 @@ fn execute(source: &mut Context, literal: &str, input: &str) -> fabric::Result<i
         source.reply("An operation is already in progress.", feedback::RED)?;
         return Ok(0);
     };
+    // SessionManager forces a non-locatable actor back to position 1
+    // on every command, including /toggleplace.
+    if player.is_none() {
+        state.set_place_at_pos1(true);
+    }
     let pos = source.position()?;
     let mut call = Call {
         source,
@@ -177,7 +182,7 @@ impl Call<'_, '_, '_> {
     }
     fn origin(&self) -> Result<Point> {
         self.state
-            .placement_position(Some(Point::floor(self.pos)))
+            .placement_position(self.is_player.then(|| Point::floor(self.pos)))
             .ok_or_else(|| Error::message("Make a region selection first."))
     }
     fn region(&self) -> Result<CuboidRegion> {

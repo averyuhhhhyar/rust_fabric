@@ -37,14 +37,14 @@ impl Placement {
             PlacementType::Max => primary?.max(secondary?),
             PlacementType::Here => return None,
         };
-        Some(base + self.offset)
+        Some(base.wrapping_add(self.offset))
     }
 
     pub(crate) fn resolve(self, player: Option<Point>) -> Option<Self> {
         match self.kind {
             PlacementType::Here => Some(Self {
                 kind: PlacementType::World,
-                offset: player? + self.offset,
+                offset: player?.wrapping_add(self.offset),
             }),
             PlacementType::Player if player.is_none() => None,
             _ => Some(self),
@@ -154,6 +154,21 @@ mod tests {
         assert_eq!(session.placement_position(None), Some(primary));
         assert!(!session.toggle_placement_position());
         assert_eq!(session.placement(), Placement::default());
+    }
+
+    #[test]
+    fn world_and_here_offsets_follow_java_signed_multiplication_and_addition() {
+        let extreme = Point::new(i32::MAX, i32::MIN, 0);
+        assert_eq!(extreme.wrapping_mul(2), Point::new(-2, 0, 0));
+        let request = Placement {
+            kind: PlacementType::Here,
+            offset: Point::new(1, 1, 1).wrapping_mul(i32::MAX),
+        };
+        let placement = request.resolve(Some(Point::new(32, 160, 32))).unwrap();
+        assert_eq!(
+            placement.info(),
+            "Now placing at (-2147483617, -2147483489, -2147483617)."
+        );
     }
 
     #[test]

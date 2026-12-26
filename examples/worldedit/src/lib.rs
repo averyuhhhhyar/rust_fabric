@@ -48,8 +48,15 @@ enum Error {
     Invalid {
         arg: String,
         reason: String,
-        expected: String,
+        expected: Expected,
     },
+}
+
+#[derive(Debug)]
+enum Expected {
+    Text(String),
+    Choices(&'static [&'static str]),
+    Alternatives(&'static [&'static str]),
 }
 
 type Result<T> = std::result::Result<T, Error>;
@@ -62,10 +69,14 @@ impl Error {
         Self::Usage(text.into())
     }
     fn bad_value(arg: &str, reason: impl Into<String>, expected: &str) -> Self {
+        Self::invalid(arg, reason, Expected::Text(expected.to_owned()))
+    }
+
+    fn invalid(arg: &str, reason: impl Into<String>, expected: Expected) -> Self {
         Self::Invalid {
             arg: arg.to_owned(),
             reason: reason.into(),
-            expected: expected.to_owned(),
+            expected,
         }
     }
 }

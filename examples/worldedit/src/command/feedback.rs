@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: sk89q, WorldEdit team and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Piston's error and usage colors, kept as literal spans all the way to chat.
-use crate::Error;
+use crate::{Error, Expected};
 use fabric::server::{
     chat::RichSpan,
     commands::{Context, Span},
@@ -50,6 +50,23 @@ fn usage_parts<'a>(mut text: &'a str, spans: &mut Vec<Span<'a>>) {
     }
 }
 
+fn expected_parts<'a>(expected: &'a Expected, parts: &mut Vec<Span<'a>>) {
+    let (words, separator, tint) = match expected {
+        Expected::Text(text) => {
+            parts.push(span(text, RED));
+            return;
+        }
+        Expected::Choices(words) => (*words, span("|", YELLOW), GOLD),
+        Expected::Alternatives(words) => (*words, span(", or ", RED), RED),
+    };
+    for (i, word) in words.iter().enumerate() {
+        if i != 0 {
+            parts.push(separator);
+        }
+        parts.push(span(word, tint));
+    }
+}
+
 pub(super) fn send_error(
     source: &mut Context,
     literal: &str,
@@ -77,7 +94,8 @@ pub(super) fn send_error(
             if !reason.is_empty() {
                 parts.push(span(&why, RED));
             }
-            parts.extend([span(", acceptable values are ", RED), span(&expected, RED)]);
+            parts.push(span(", acceptable values are ", RED));
+            expected_parts(&expected, &mut parts);
             source.reply_styled(&parts)?;
         }
     }
@@ -93,6 +111,28 @@ pub(super) fn send_error(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn accepted_enums_and_alternatives_keep_their_component_colors() {
+        let mut parts = Vec::new();
+        let choices = Expected::Choices(&["here", "world"]);
+        expected_parts(&choices, &mut parts);
+        assert_eq!(
+            parts,
+            [span("here", GOLD), span("|", YELLOW), span("world", GOLD)]
+        );
+        let mut parts = Vec::new();
+        let alternatives = Expected::Alternatives(&["direction", "vector"]);
+        expected_parts(&alternatives, &mut parts);
+        assert_eq!(
+            parts,
+            [
+                span("direction", RED),
+                span(", or ", RED),
+                span("vector", RED)
+            ]
+        );
+    }
+
     #[test]
     fn usage_flag_arguments_keep_the_nested_delimiters_yellow() {
         let mut parts = Vec::new();
