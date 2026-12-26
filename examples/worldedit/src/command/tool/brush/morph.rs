@@ -19,6 +19,19 @@ struct Cell {
     open: bool,
 }
 
+fn padded_bounds(origin: Point, radius: f64) -> Result<Option<CuboidRegion>> {
+    let r = (radius.ceil() as i32).saturating_add(1);
+    if r < 1 {
+        return Ok(None);
+    }
+    let delta = Point::new(r, r, r);
+    let bounds = CuboidRegion::new(origin - delta, origin + delta);
+    // Check the full allocation, including the one-cell border outside
+    // the world. Clipping the read to the build height would hide overflow.
+    bounds.checked_len()?;
+    Ok(Some(bounds))
+}
+
 impl Morph {
     pub(super) fn parse(literal: &str, args: &mut Arguments) -> Result<Self> {
         let (erode, dilate) = match literal {
@@ -42,13 +55,9 @@ impl Morph {
         radius: f64,
         mut mask: Option<&mut Mask>,
     ) -> Result<()> {
-        let r = (radius.ceil() as i32).saturating_add(1);
-        if r < 1 {
+        let Some(bounds) = padded_bounds(origin, radius)? else {
             return Ok(());
-        }
-        let delta = Point::new(r, r, r);
-        let bounds = CuboidRegion::new(origin - delta, origin + delta);
-        bounds.checked_len()?;
+        };
         let area = bounds.bounded(call.pos);
         let states = edit_session::read(call.source, area)?;
         let air = call.block("air")?;
@@ -160,6 +169,21 @@ fn replacement(old: Cell, neighbors: [Cell; 6], minimum: i32) -> Cell {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn padded_volume_is_bounded_even_without_a_configured_brush_maximum() {
+        let center = Point::new(29_999_999, 319, -29_999_999);
+        for radius in [128., f64::from(i32::MAX), f64::MAX] {
+            assert!(padded_bounds(center, radius).is_err());
+        }
+        assert_eq!(
+            padded_bounds(center, 2.)
+                .unwrap()
+                .unwrap()
+                .checked_len()
+                .unwrap(),
+            343
+        );
+    }
     fn cell(raw: i32, open: bool) -> Cell {
         Cell {
             state: StateId::from_raw(raw).unwrap(),

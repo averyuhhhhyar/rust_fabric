@@ -209,6 +209,15 @@ pub(super) fn biome(
 mod tests {
     use super::*;
     #[test]
+    fn saturated_bounds_are_rejected_before_sampling_any_cells() {
+        let center = Point::new(-29_999_999, -64, 29_999_999);
+        for shape in [Geometry::Cuboid, Geometry::Cylinder, Geometry::Sphere] {
+            for radius in [2147483647., f64::MAX] {
+                assert!(shape.bounds(center, radius).is_err());
+            }
+        }
+    }
+    #[test]
     fn inclusive_radii_and_fractional_bounds_match_region_factories() {
         let center = Point::new(-37, 91, 10);
         for (shape, n) in [
