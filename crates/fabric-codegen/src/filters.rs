@@ -14,6 +14,7 @@ pub type Groups = BTreeMap<i32, Vec<Filter>>;
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Atom {
+    Ready,
     Screen(String),
     Sneaking,
     Sprinting,
@@ -174,6 +175,12 @@ fn parse(api: &Projection, event: &Event, key: &str, ops: &str) -> Result<Filter
         predicate: Predicate::Constant(true),
         timing: Timing::default(),
     };
+    // Delivery hints cannot be combined with temporal limits. Signals
+    // shared by several queues may wake a listener with an empty queue.
+    if ops == "ready" {
+        filter.predicate = Predicate::Test(Atom::Ready);
+        return Ok(filter);
+    }
     let t = &mut filter.timing;
     let mut stack = Vec::new();
     for token in ops.split('.') {

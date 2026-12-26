@@ -162,3 +162,65 @@ fn cancellation_drops_results_after_unlocking() {
     stale.finish(Verify(Arc::clone(&queue.shared)));
     assert_eq!(queue.pending(), 0);
 }
+
+#[test]
+fn ready_signals_count_unique_sources_and_clear_on_cancel_drop_and_drain() {
+    use crate::events::eligibility::ready_count;
+    static A: Ready = Ready::new();
+    static B: Ready = Ready::new();
+    let one = BoundedTasks::new(3).notify(&A);
+    let two = BoundedTasks::new(1).notify(&A);
+    let other = BoundedTasks::new(1).notify(&B);
+    let held = one.reserve().unwrap();
+    assert!(!A.is_ready());
+    one.reserve().unwrap().finish(1);
+    one.reserve().unwrap().finish(2);
+    assert!(A.is_ready());
+    // Adding a listener after the first completion must not miss its wakeup.
+    A.subscribe(254);
+    A.subscribe(254);
+    A.subscribe(253);
+    B.subscribe(254);
+    two.reserve().unwrap().finish(3);
+    assert_eq!(ready_count(254), 1);
+    assert_eq!(ready_count(253), 1);
+    other.reserve().unwrap().finish(4);
+    assert_eq!(ready_count(254), 2);
+    assert_eq!(ready_count(253), 1);
+    one.cancel_all();
+    held.finish(5);
+    assert_eq!(ready_count(254), 2);
+    assert_eq!(two.drain_ready().collect::<Vec<_>>(), [3]);
+    assert!(!A.is_ready());
+    assert_eq!(ready_count(254), 1);
+    assert_eq!(ready_count(253), 0);
+    drop(other);
+    assert!(!B.is_ready());
+    assert_eq!(ready_count(254), 0);
+}
+
+#[test]
+fn racing_ready_signals_recover_after_concurrent_drains_and_cancellation() {
+    use crate::events::eligibility::ready_count;
+    static ACTIVE: Ready = Ready::new();
+    ACTIVE.subscribe(252);
+    thread::scope(|scope| {
+        for i in 0..8 {
+            scope.spawn(move || {
+                let queue = BoundedTasks::new(4).notify(&ACTIVE);
+                for n in 0..1000 {
+                    queue.reserve().unwrap().finish(n);
+                    assert!(ACTIVE.is_ready());
+                    assert_eq!(ready_count(252), 1);
+                    if (n + i) % 2 == 0 {
+                        assert_eq!(queue.drain_ready().next(), Some(n));
+                    } else {
+                        queue.cancel_all();
+                    }
+                }
+            });
+        }
+    });
+    assert!(!ACTIVE.is_ready());
+    assert_eq!(ready_count(252), 0);
+}

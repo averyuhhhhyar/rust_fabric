@@ -175,6 +175,7 @@ fn expression(atom: &Atom, player: bool, world: bool, screen: bool) -> String {
     let active = if world { "" } else { "world != null && " };
     let connected = if player { "" } else { "player != null && " };
     match atom {
+        Atom::Ready => "Registrations.count(256 + EVENT) != 0".to_owned(),
         Atom::Screen(class) => {
             let value = if screen {
                 "screen"
@@ -506,6 +507,16 @@ mod tests {
         assert!(!source.contains("phase["));
         assert!(!source.contains("remaining["));
         assert!(source.contains("fire(63, source, tail, first)"));
+        Ok(())
+    }
+
+    #[test]
+    fn ready_listener_reads_only_the_event_signal_count() -> Result<()> {
+        let source = selected(&["filter.63.ready"])?;
+        assert!(source.contains("Registrations.count(256 + EVENT) != 0"));
+        assert!(!source.contains("source.player"));
+        assert!(!source.contains("long[] phase;"));
+        assert_eq!(source.matches(".register(").count(), 1);
         Ok(())
     }
 

@@ -471,6 +471,8 @@ macro_rules! event_api {
 }
 
 mod tick;
+#[cfg(feature = "parallel")]
+pub use tick::ReadyTick;
 pub use tick::{Captured, Guarded, Tick};
 
 include!("../../fabric-bindings/src/event_api.rs");

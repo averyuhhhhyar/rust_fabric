@@ -6,7 +6,8 @@
     private static final class Registrations {
         private static final java.lang.invoke.VarHandle WORD = ValueLayout.JAVA_INT.varHandle();
         // The library and this private view have the same loading class.
-        // Rust stores 256 AtomicI32 words and publishes after registry insertion.
+        // 256 registration counts followed by 256 completed-work signals.
+        // The Rust publisher stores native-order AtomicI32 values.
         private static final java.lang.foreign.MemorySegment COUNTS = counts();
 
         @SuppressWarnings("restricted")
@@ -16,7 +17,7 @@
                 throw new LinkageError("Invalid Rust Fabric registration table");
             }
             return java.lang.foreign.MemorySegment.ofAddress(address)
-                .reinterpret(256L * Integer.BYTES).asReadOnly();
+                .reinterpret(512L * Integer.BYTES).asReadOnly();
         }
 
         private static int count(int event) {

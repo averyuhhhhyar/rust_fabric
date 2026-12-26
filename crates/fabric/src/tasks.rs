@@ -11,6 +11,9 @@ use std::{
     sync::{Arc, Mutex, MutexGuard, PoisonError},
 };
 
+mod signal;
+pub use signal::Ready;
+
 /// No submission slot is available. The caller may skip this request or
 /// report backpressure immediately, without waiting on a worker.
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
@@ -34,6 +37,18 @@ struct State<T> {
     generation: Arc<()>,
     jobs: usize,
     ready: Vec<T>,
+    signal: Option<&'static Ready>,
+}
+
+impl<T> State<T> {
+    fn take_ready(&mut self) -> Vec<T> {
+        if !self.ready.is_empty()
+            && let Some(signal) = self.signal
+        {
+            signal.change(false);
+        }
+        std::mem::take(&mut self.ready)
+    }
 }
 
 impl<T> BoundedTasks<T> {
@@ -45,8 +60,25 @@ impl<T> BoundedTasks<T> {
                 generation: Arc::new(()),
                 jobs: 0,
                 ready: Vec::new(),
+                signal: None,
             })),
         }
+    }
+
+    /// Associate a signal with this queue. Replacing a signal moves any
+    /// already available results to the new signal without a lost wakeup.
+    pub fn notify(self, signal: &'static Ready) -> Self {
+        {
+            let mut state = self.state();
+            let old = state.signal.replace(signal);
+            if !state.ready.is_empty() {
+                signal.change(true);
+                if let Some(previous) = old {
+                    previous.change(false);
+                }
+            }
+        }
+        self
     }
 
     fn state(&self) -> MutexGuard<'_, State<T>> {
@@ -75,7 +107,7 @@ impl<T> BoundedTasks<T> {
     /// Take a snapshot in completion order. Later results wait for the next
     /// drain. The iterator owns its values and holds no lock on the queue.
     pub fn drain_ready(&self) -> std::vec::IntoIter<T> {
-        std::mem::take(&mut self.state().ready).into_iter()
+        self.state().take_ready().into_iter()
     }
 
     /// Invalidate waiting and running jobs and drop all undelivered outputs.
@@ -88,7 +120,7 @@ impl<T> BoundedTasks<T> {
             if state.jobs != 0 {
                 state.generation = Arc::new(());
             }
-            std::mem::take(&mut state.ready)
+            state.take_ready()
         };
         drop(previous);
     }
@@ -148,6 +180,11 @@ impl<T> Permit<T> {
         let mut state = self.shared.lock().unwrap_or_else(PoisonError::into_inner);
         if Arc::ptr_eq(&state.generation, &self.generation) {
             state.ready.push(value);
+            if state.ready.len() == 1
+                && let Some(signal) = state.signal
+            {
+                signal.change(true);
+            }
         }
         state.jobs -= 1;
         self.reserved = false;

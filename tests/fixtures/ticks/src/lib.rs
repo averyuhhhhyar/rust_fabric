@@ -42,6 +42,7 @@ impl ClientModInitializer for TickChecks {
             "parallel" => parallel(),
             "guards" => guards(),
             "servers" => servers(),
+            "ready" => ready(),
             _ => panic!("unknown mode"),
         }
     }
@@ -266,4 +267,42 @@ fn servers() {
             hit(1);
             Ok(())
         });
+}
+
+static LEFT: fabric::tasks::Ready = fabric::tasks::Ready::new();
+static RIGHT: fabric::tasks::Ready = fabric::tasks::Ready::new();
+thread_local! {
+    static REPLIES: [fabric::tasks::BoundedTasks<usize>; 2] = [
+        fabric::tasks::BoundedTasks::new(2).notify(&LEFT),
+        fabric::tasks::BoundedTasks::new(2).notify(&RIGHT),
+    ];
+}
+
+fn ready() {
+    for (index, signal) in [&LEFT, &RIGHT].into_iter().enumerate() {
+        ServerTickEvents::END_SERVER_TICK
+            .when_ready(signal)
+            .register_local(move |_| {
+                hit(index);
+                REPLIES.with(|queues| {
+                    for result in queues[index].drain_ready() {
+                        hit(result);
+                    }
+                });
+                Ok(())
+            });
+    }
+}
+
+#[fabric::java_export(class = "dev.rustfabric.ticks.Trace", abi = "panama")]
+fn submit(command: i32) -> i32 {
+    REPLIES.with(|queues| match command {
+        0 | 1 => {
+            let index = command as usize;
+            queues[index].try_submit_cpu(move || index + 2).unwrap();
+        }
+        2 => queues[0].cancel_all(),
+        _ => {}
+    });
+    i32::from(LEFT.is_ready()) + 2 * i32::from(RIGHT.is_ready())
 }

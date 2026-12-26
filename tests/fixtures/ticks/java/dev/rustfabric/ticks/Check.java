@@ -221,6 +221,38 @@ public final class Check {
         counts(2, 1, 1);
     }
 
+    private static void awaitReady(int expected) throws InterruptedException {
+        long start = System.nanoTime();
+        while (Trace.submit(-1) != expected) {
+            check(System.nanoTime() - start < 5_000_000_000L, "completion deadline");
+            Thread.sleep(1L);
+        }
+    }
+
+    private static void ready() throws InterruptedException {
+        var tick = END_SERVER_TICK.handler();
+        var server = new MinecraftServer();
+        for (int n = 0; n < 512; ++n) tick.onEndTick(server);
+        counts(0, 0, 0, 0, 0);
+        Trace.submit(0);
+        Trace.submit(0);
+        awaitReady(1);
+        Trace.submit(2);
+        for (int n = 0; n < 512; ++n) tick.onEndTick(server);
+        counts(0, 0, 0, 0, 0);
+        Trace.submit(1);
+        awaitReady(2);
+        tick.onEndTick(server);
+        counts(1, 0, 1, 0, 1);
+        Trace.submit(0);
+        Trace.submit(1);
+        awaitReady(3);
+        tick.onEndTick(server);
+        for (int n = 0; n < 512; ++n) tick.onEndTick(server);
+        counts(2, 1, 2, 1, 2);
+    }
+
+
     private static void servers() throws InterruptedException {
         var tick = END_SERVER_TICK.handler();
         var a = new MinecraftServer();
@@ -248,8 +280,9 @@ public final class Check {
         mod.onInitializeClient();
         String mode = args[0];
         check(!START_CLIENT_TICK.registered(), "unused start adapter");
-        check(END_CLIENT_TICK.registered() != mode.equals("servers"), "active client event");
-        check(END_SERVER_TICK.registered() == mode.equals("servers"), "active server event");
+        boolean server = mode.equals("servers") || mode.equals("ready");
+        check(END_CLIENT_TICK.registered() != server, "active client event");
+        check(END_SERVER_TICK.registered() == server, "active server event");
         var client = new Minecraft();
         switch (mode) {
             case "entry" -> entry(client);
@@ -262,6 +295,7 @@ public final class Check {
             case "parallel" -> parallel(client);
             case "guards" -> guards(client);
             case "servers" -> servers();
+            case "ready" -> ready();
             default -> throw new AssertionError(mode);
         }
         System.out.println(mode + " passed with " + transitions + " native entries");

@@ -21,8 +21,11 @@ use std::{
 
 /// Matches the runtime's eight 32-bit subscription words.
 const EVENTS: usize = 256;
+// The first half publishes registration counts and the second half
+// counts distinct readiness signals with at least one completed queue.
+const WORDS: usize = EVENTS * 2;
 struct Registrations {
-    counts: [AtomicI32; EVENTS],
+    counts: [AtomicI32; WORDS],
     groups: RwLock<BTreeMap<i32, Vec<i32>>>,
 }
 static PUBLISHED: Registrations = Registrations::new();
@@ -30,7 +33,7 @@ static PUBLISHED: Registrations = Registrations::new();
 impl Registrations {
     const fn new() -> Self {
         Self {
-            counts: [const { AtomicI32::new(0) }; EVENTS],
+            counts: [const { AtomicI32::new(0) }; WORDS],
             groups: RwLock::new(BTreeMap::new()),
         }
     }
@@ -58,8 +61,19 @@ impl Registrations {
     }
 }
 
+#[cfg(feature = "parallel")]
+pub(crate) fn signal(event: i32, ready: bool) {
+    let delta = if ready { 1 } else { -1 };
+    PUBLISHED.counts[EVENTS + event as usize].fetch_add(delta, Ordering::Release);
+}
+
+#[cfg(all(test, feature = "parallel"))]
+pub(crate) fn ready_count(event: i32) -> i32 {
+    PUBLISHED.counts[EVENTS + event as usize].load(Ordering::Acquire)
+}
+
 /// The native library outlives its loading class. Java restricts this address
-/// to a private read-only segment of exactly EVENTS native-order 32-bit words.
+/// to a private read-only segment of exactly WORDS native-order 32-bit words.
 /// Only the publication counters are shared. The actual group list is copied
 /// under the Rust read lock so an older observation can only defer a refresh.
 #[doc(hidden)]

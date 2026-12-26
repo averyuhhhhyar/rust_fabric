@@ -115,6 +115,13 @@ impl<P: Program, E: Program> Program for Step<P, When<E>> {
     const CODE: Code = P::CODE.concat(E::CODE).token("when");
 }
 
+#[cfg(feature = "parallel")]
+pub struct IsReady;
+#[cfg(feature = "parallel")]
+impl Program for Step<(), IsReady> {
+    const CODE: Code = Code::word("ready");
+}
+
 pub struct RequirePlayer;
 pub struct RequireWorld;
 impl<P: Program> Program for Step<P, RequirePlayer> {

@@ -275,6 +275,61 @@ listeners!(server::ServerEvent, false, false, shared [Send, Sync], ['a, 'f, 'l],
 listeners!(server::ServerTickEventsStartLevelTick, false, false, shared [Send, Sync], ['a, 'f, 'l], args,
     &'a ServerLevel<'f, 'l> => object_arg!(args, 0, ServerLevel));
 
+/// A local delivery handler owns its work on the game thread. A readiness
+/// hint never authorizes use of another queue's results or game references.
+#[cfg(feature = "parallel")]
+#[must_use]
+pub struct ReadyTick<const ID: i32, E> {
+    signal: &'static crate::tasks::Ready,
+    _source: PhantomData<fn() -> E>,
+}
+
+#[cfg(feature = "parallel")]
+impl<const ID: i32, E> Tick<ID, E> {
+    /// Skip native event dispatch while no registered completion queue is ready.
+    pub fn when_ready(self, signal: &'static crate::tasks::Ready) -> ReadyTick<ID, E> {
+        ReadyTick {
+            signal,
+            _source: PhantomData,
+        }
+    }
+}
+
+#[cfg(feature = "parallel")]
+macro_rules! ready_listener {
+    ($source:ty, $view:ident $(, $bound:ident)*) => {
+        impl<const ID: i32> ReadyTick<ID, $source> {
+            /// Inspect the queue on its owning game thread. Another queue
+            /// sharing this signal may have woken the event.
+            pub fn register_local(
+                self,
+                listener: impl Fn(&$view<'_, '_>) -> Result<()> + 'static $(+ $bound)*,
+            ) {
+                let signal = self.signal;
+                signal.subscribe(ID);
+                Tick::<ID, $source, Step<(), IsReady>>::new().register_local(move |view| {
+                    if signal.is_ready() { listener(view)?; }
+                    Ok(())
+                });
+            }
+        }
+    };
+}
+
+#[cfg(feature = "parallel")]
+ready_listener!(client::ClientEvent, Minecraft);
+#[cfg(feature = "parallel")]
+ready_listener!(client::ClientTickEventsStartLevelTick, ClientLevel);
+#[cfg(feature = "parallel")]
+ready_listener!(server::ServerEvent, MinecraftServer, Send, Sync);
+#[cfg(feature = "parallel")]
+ready_listener!(
+    server::ServerTickEventsStartLevelTick,
+    ServerLevel,
+    Send,
+    Sync
+);
+
 #[cfg(test)]
 mod tests {
     use super::{client::ClientTickEvents, filter::Player, server::ServerTickEvents};
