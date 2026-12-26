@@ -1,0 +1,104 @@
+import java.lang.foreign.MemorySegment;
+import java.lang.foreign.ValueLayout;
+// @if section.stream
+import java.util.BitSet;
+// @end
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.LevelChunkSection;
+
+/** A read borrows one game-thread section and writes native-order state IDs. */
+public final class SectionRead {
+    private SectionRead() {}
+
+    // @if section.stream
+    public interface Observer {
+        void first(BlockState state, int id, int x, int y, int z);
+    }
+
+    /** Return the word count. A missing section writes nothing. */
+    public static int pack(LevelChunkSection section, MemorySegment out, int offset,
+            int sectionX, int sectionY, int sectionZ, BitSet known, Observer observer) {
+        if (section == null) return 0;
+        boolean uniform = section.getStates().bitsPerEntry() == 0;
+        int count = uniform ? 1 : 4096;
+        if (offset < 0 || (long) offset + count > Math.min(Integer.MAX_VALUE, out.byteSize() / Integer.BYTES))
+            throw new IndexOutOfBoundsException("Section output range");
+        int size = uniform ? 1 : 16;
+        copy(section, out, offset, 16, 256,
+            known, observer, sectionX << 4, sectionY << 4, sectionZ << 4,
+            0, 0, 0, size, size, size);
+        return count;
+    }
+    // @end
+
+    // @if section.clip
+    /** Copy a nonempty, half-open local box. All offsets and strides are in words. */
+    public static void clip(LevelChunkSection section, MemorySegment out, int offset,
+            int strideZ, int strideY, int x0, int y0, int z0, int x1, int y1, int z1) {
+        if (x0 < 0 || y0 < 0 || z0 < 0 || x1 > 16 || y1 > 16 || z1 > 16
+                || x0 >= x1 || y0 >= y1 || z0 >= z1)
+            throw new IllegalArgumentException("Invalid section bounds");
+        int width = x1 - x0;
+        long plane = width + (z1 - z0 - 1L) * strideZ;
+        long end = offset + plane + (y1 - y0 - 1L) * strideY;
+        if (offset < 0 || strideZ < width || strideY < plane
+                || end > Math.min(Integer.MAX_VALUE, out.byteSize() / Integer.BYTES))
+            throw new IndexOutOfBoundsException("Section output range");
+        if (section.getStates().bitsPerEntry() == 0) {
+            int id = Block.getId(section.getBlockState(x0, y0, z0));
+            fill(id, out, offset, strideZ, strideY, width, y1 - y0, z1 - z0);
+            return;
+        }
+        copy(section, out, offset, strideZ, strideY,
+            // @if section.stream
+            null, null, 0, 0, 0,
+            // @end
+            x0, y0, z0, x1, y1, z1);
+    }
+
+    static void fill(int id, MemorySegment out, int offset,
+            int strideZ, int strideY, int width, int height, int depth) {
+        for (int y = 0; y < height; ++y) {
+            int row = offset;
+            for (int z = 0; z < depth; ++z) {
+                for (int i = 0; i < width; ++i) out.setAtIndex(ValueLayout.JAVA_INT, row + i, id);
+                row += strideZ;
+            }
+            offset += strideY;
+        }
+    }
+    // @end
+
+    private static void copy(LevelChunkSection section, MemorySegment out, int offset,
+            int strideZ, int strideY,
+            // @if section.stream
+            BitSet known, Observer observer, int baseX, int baseY, int baseZ,
+            // @end
+            int x0, int y0, int z0, int x1, int y1, int z1) {
+        BlockState last = null;
+        int id = -1;
+        for (int y = y0; y < y1; ++y) {
+            int row = offset;
+            for (int z = z0; z < z1; ++z) {
+                int index = row;
+                for (int x = x0; x < x1; ++x) {
+                    BlockState state = section.getBlockState(x, y, z);
+                    if (state != last) {
+                        id = Block.getId(state);
+                        last = state;
+                        // @if section.stream
+                        if (observer != null && !known.get(id)) {
+                            observer.first(state, id, baseX + x, baseY + y, baseZ + z);
+                            known.set(id);
+                        }
+                        // @end
+                    }
+                    out.setAtIndex(ValueLayout.JAVA_INT, index++, id);
+                }
+                row += strideZ;
+            }
+            offset += strideY;
+        }
+    }
+}

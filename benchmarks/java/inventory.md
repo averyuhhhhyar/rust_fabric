@@ -88,6 +88,6 @@ The inspection started at `84cc5a6` with Minecraft 26.4.1, Fabric API 0.170.1, L
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Inventory | Local builds above | Class-file site counter | Sizes above | Java 25 compilation and scan | Development tool. Bytecode counts cannot determine runtime allocation | Used for initial audit | Approved `ccb2ead` |
 | M2 control | Volatile primitive store | Publish a fresh 256-byte array | 0 and 272 measured B/op on this JVM | 6 short validation forks, result checks, JIT, GC, JFR and NMT output, report unit tests | Integration instrument. Recheck controls on other JVMs. No application speed claim | Benchmark fixtures | Approved `7b0f694` |
-| D1 development | Hand-built classpath | CLI verifies the selected lock closure | Four groups resolved online and offline, JMH help loaded | Unit tests cover cycles, conflicts, offline corruption and class shadowing | Adopted in tooling. No external library qualifies for bundling yet | Isolated development JVMs | Pending |
+| D1 development | Hand-built classpath | CLI verifies the selected lock closure | Four groups resolved online and offline, JMH help loaded | Unit tests cover cycles, conflicts, offline corruption and class shadowing | Adopted in tooling. No external library qualifies for bundling yet | Isolated development JVMs | Approved `a165e01` |
 
 Candidate families still await paired measurements or a documented reason for exclusion. Do not infer a speedup from the inventory.

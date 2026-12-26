@@ -5,3 +5,4 @@
 **/run/
 *.hprof
 hs_err_pid*.log
+.codex/
