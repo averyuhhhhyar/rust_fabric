@@ -2,8 +2,8 @@
   "prefixes": ["Player inventory:", "Slot ", "RUST_FABRIC_INVENTORY_TEST_"],
   "lines": [
     "Player inventory:", "Slot 3: Diamond x3", "Slot 9: Apple x1",
-    "Player inventory:", "Slot 3: Diamond x3", "Slot 9: Apple x1",
-    "Player inventory:", "Slot 3: Diamond x3", "Slot 9: Apple x1",
+    "Player inventory:", "Slot 3: Diamond x5", "Slot 10: Apple x1",
+    "Player inventory:",
     "RUST_FABRIC_INVENTORY_TEST_COMPLETE"
   ]
 }
