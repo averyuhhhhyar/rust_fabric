@@ -1,13 +1,16 @@
 package dev.rustfabric.worldedit.replay;
 
 import com.sk89q.worldedit.util.eventbus.EventBus;
+import com.sk89q.worldedit.util.eventbus.EventHandler;
 import com.sk89q.worldedit.util.eventbus.EventHandler.Priority;
 import com.sk89q.worldedit.util.eventbus.MethodEventHandler;
 import com.sk89q.worldedit.util.eventbus.MethodHandleEventHandler;
 import com.sk89q.worldedit.util.eventbus.Subscribe;
+import java.io.Serializable;
 import java.lang.invoke.MethodHandles;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -48,6 +51,95 @@ public final class EventBusChecks {
         bus.post(new Notice(true));
         assert count.get() == 2 : count;
         System.out.println("RF_RESULT equal targets " + count);
+    }
+
+    private static void customOrdering() {
+        var events = new ArrayList<String>();
+        class Handler extends EventHandler {
+            private final String name;
+            private Priority priority;
+
+            Handler(String name, Priority priority) {
+                super(Priority.NORMAL);
+                this.name = name;
+                this.priority = priority;
+            }
+
+            @Override public Priority getPriority() {
+                if (priority == null) throw new AssertionError("Unrelated event");
+                return priority;
+            }
+
+            @Override public int compareTo(EventHandler other) {
+                return other.getPriority().compareTo(getPriority());
+            }
+
+            @Override public void dispatch(Object event) { events.add(name); }
+            @Override public int hashCode() { return System.identityHashCode(this); }
+            @Override public boolean equals(Object other) { return this == other; }
+        }
+        var bus = new EventBus();
+        var first = new Handler("first", Priority.EARLY);
+        bus.subscribe(Notice.class, first);
+        bus.subscribe(Message.class, new Handler("second", Priority.NORMAL));
+        bus.subscribe(String.class, new Handler("unrelated", null));
+        bus.post(new Notice(false));
+        first.priority = Priority.LATE;
+        bus.post(new Notice(true));
+        assert events.equals(List.of("second", "first", "first", "second")) : events;
+    }
+
+    private static void tiedBuckets() {
+        var events = new ArrayList<Integer>();
+        class Handler extends EventHandler {
+            private final int hash;
+
+            Handler(int hash) {
+                super(Priority.NORMAL);
+                this.hash = hash;
+            }
+
+            @Override public void dispatch(Object event) { events.add(hash); }
+            @Override public int hashCode() { return hash; }
+            @Override public boolean equals(Object other) { return this == other; }
+        }
+        for (int order : List.of(0, 1)) {
+            var bus = new EventBus();
+            bus.subscribe(Notice.class, new Handler(order));
+            bus.subscribe(Notice.class, new Handler(1 - order));
+            bus.post(new Notice(false));
+            assert events.equals(List.of(0, 1)) : events;
+            events.clear();
+        }
+    }
+
+    private static void tiedHierarchy() {
+        var events = new ArrayList<Class<?>>();
+        var bus = new EventBus();
+        bus.register(new Object() {
+            @Subscribe public void notice(Notice e) { events.add(Notice.class); }
+            @Subscribe public void message(Message e) { events.add(Message.class); }
+            @Subscribe public void recordEvent(Record e) { events.add(Record.class); }
+            @Subscribe public void object(Object e) { events.add(Object.class); }
+            @Subscribe public void strings(String[] e) { events.add(String[].class); }
+            @Subscribe public void objects(Object[] e) { events.add(Object[].class); }
+            @Subscribe public void copyable(Cloneable e) { events.add(Cloneable.class); }
+            @Subscribe public void serializable(Serializable e) { events.add(Serializable.class); }
+        });
+        // Class identity hashes can differ between the two JVMs. Build the
+        // expected hash iteration order separately in each process.
+        var notice = new HashSet<Class<?>>();
+        notice.addAll(List.of(Notice.class, Record.class, Message.class, Object.class));
+        var array = new HashSet<Class<?>>();
+        array.addAll(List.of(String[].class, Object.class, Cloneable.class, Serializable.class));
+        for (int i = 0; i < 2; i++) {
+            bus.post(new Notice(false));
+            assert events.equals(List.copyOf(notice)) : events;
+            events.clear();
+            bus.post(new String[0]);
+            assert events.equals(List.copyOf(array)) : events;
+            events.clear();
+        }
     }
 
     private static void reentry() {
@@ -109,6 +201,9 @@ public final class EventBusChecks {
 
     public static void main(String[] args) throws Exception {
         identity();
+        customOrdering();
+        tiedBuckets();
+        tiedHierarchy();
         reentry();
         concurrentUnregister();
     }
