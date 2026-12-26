@@ -19,6 +19,7 @@ mod liquid;
 mod navigation;
 mod nearby;
 mod pagination;
+mod performance;
 mod region;
 mod registry_order;
 mod schematic;
@@ -274,6 +275,9 @@ impl Call<'_, '_, '_> {
     }
     fn edit(&mut self, action: impl FnOnce(&mut EditSession) -> Result<()>) -> Result<usize> {
         self.require_world()?;
-        EditSession::run(self.source, self.state, self.pos, action)
+        let policy = performance::policy(self.state.effects);
+        self.source.with_block_updates(policy, |source| {
+            Ok(EditSession::run(source, self.state, self.pos, action))
+        })?
     }
 }

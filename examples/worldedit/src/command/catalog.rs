@@ -227,6 +227,13 @@ pub(super) const COMMANDS: &[Spec] = &[
         "[limit]",
         super::calculate::set_timeout
     ),
+    command!(["/fast"], "fast", "[fastMode]", super::performance::fast),
+    command!(
+        ["/perf"],
+        "perf",
+        "[-h] [sideEffect] [newState]",
+        super::performance::perf
+    ),
     command!(["/world"], "world", "[world]", super::world::select),
     group!(["tool"], "", "<selwand|navwand|none>", TOOLS),
     command!(["none"], "", "", tool::bind),

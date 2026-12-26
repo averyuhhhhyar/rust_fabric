@@ -201,6 +201,17 @@ fn choices(
         "load" | "delete" if spec.usage.contains("<schematic>") => {
             schematic::suggest(source, &prefix)
         }
+        "/fast" if preceding.is_empty() => starting_with(&super::performance::STATES, &prefix),
+        "/perf" => {
+            let mut words = preceding.iter().filter(|word| word.text != "-h");
+            match (words.next(), words.next()) {
+                (None, _) => super::performance::suggestions(&prefix),
+                (Some(arg), None) if super::performance::effect(&arg.text).is_some() => {
+                    starting_with(&super::performance::STATES, &prefix)
+                }
+                _ => Vec::new(),
+            }
+        }
         "placement" if preceding.is_empty() => {
             starting_with(super::selection::PLACEMENT_TYPES, &prefix)
         }

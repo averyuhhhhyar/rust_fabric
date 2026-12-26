@@ -24,13 +24,18 @@ pub(super) fn undo_redo(call: &mut Call, args: &mut Arguments) -> Result<()> {
         return Err(Error::message(format!("Unable to find session for {name}")));
     }
     let redo = call.literal == "redo";
-    let mut done = 0;
-    for _ in 0..times {
-        if !call.state.history.step(call.source, redo)? {
-            break;
+    let policy = super::performance::policy(call.state.effects);
+    let done = call.source.with_block_updates(policy, |source| {
+        let mut done = 0;
+        for _ in 0..times {
+            match call.state.history.step(source, redo) {
+                Ok(true) => done += 1,
+                Ok(false) => break,
+                Err(error) => return Ok(Err(error)),
+            }
         }
-        done += 1;
-    }
+        Ok(Ok(done))
+    })??;
     if done == 0 {
         return Err(Error::message(format!("Nothing left to {}.", call.literal)));
     }
