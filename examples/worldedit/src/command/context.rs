@@ -14,7 +14,25 @@ pub struct CommandContext<'a> {
     values: HashMap<char, &'a str>,
 }
 
-fn words(input: &str) -> Vec<(usize, &str)> {
+/// Scan raw fields for a matching endpoint. A single-character quote
+/// cannot close a span. Empty fields inside even an unmatched span cause
+/// the legacy parser to read the last character of an empty string.
+/// Each caller supplies offsets in its own units (UTF-8 bytes or array slots).
+pub(crate) fn quote_end(
+    first: u16,
+    fields: impl Iterator<Item = (usize, Option<u16>)>,
+) -> Result<Option<usize>, usize> {
+    if first == u16::from(b'\'') || first == u16::from(b'"') {
+        for (end, last) in fields {
+            if last.ok_or(end)? == first {
+                return Ok(Some(end));
+            }
+        }
+    }
+    Ok(None)
+}
+
+fn words(input: &str) -> Result<Vec<(usize, &str)>, String> {
     let mut result = Vec::new();
     let mut originals = Vec::new();
     let mut i = input.find(' ').unwrap_or(input.len());
@@ -27,20 +45,22 @@ fn words(input: &str) -> Vec<(usize, &str)> {
         if !value.is_empty() {
             originals.push(i);
         }
-        if let Some(q @ ('"' | '\'')) = value.chars().next() {
-            let mut at = i;
-            loop {
-                let stop = input[at..].find(' ').map_or(input.len(), |n| at + n);
-                let tail = &input[at..stop];
-                if tail.len() > 1 && tail.ends_with(q) {
-                    value = &input[i + 1..stop - 1];
-                    end = stop;
-                    break;
-                }
-                if stop == input.len() {
-                    break;
-                }
-                at = stop + 1;
+        if let Some(&first) = value.as_bytes().first() {
+            let mut offset = i;
+            let fields = input[i..].split(' ').map(|part| {
+                let stop = offset + part.len();
+                offset = stop + 1;
+                let last = part
+                    .as_bytes()
+                    .last()
+                    .map(|&c| if part.len() == 1 { 0 } else { u16::from(c) });
+                (stop, last)
+            });
+            if let Some(stop) = quote_end(first.into(), fields)
+                .map_err(|_| "Index -1 out of bounds for length 0".to_owned())?
+            {
+                value = &input[i + 1..stop - 1];
+                end = stop;
             }
         }
         if !value.is_empty() {
@@ -48,7 +68,7 @@ fn words(input: &str) -> Vec<(usize, &str)> {
         }
         i = end;
     }
-    originals.into_iter().zip(result).collect()
+    Ok(originals.into_iter().zip(result).collect())
 }
 
 impl<'a> CommandContext<'a> {
@@ -61,7 +81,7 @@ impl<'a> CommandContext<'a> {
             flags: HashSet::new(),
             values: HashMap::new(),
         };
-        let mut tokens = words(input).into_iter();
+        let mut tokens = words(input)?.into_iter();
         while let Some((start, word)) = tokens.next() {
             // Match the original flag grammar exactly. Negative numbers,
             // single '-' and '--' are each positional arguments.
@@ -148,12 +168,15 @@ mod tests {
 
     #[test]
     fn unmatched_quotes_and_empty_fields_follow_legacy_behavior() {
-        let command = CommandContext::parse("r \"a b -f  -2 -- ''", &[]).unwrap();
+        let malformed = CommandContext::parse("r \"a b -f  -2 -- ''", &[]).unwrap_err();
+        assert_eq!(malformed, "Index -1 out of bounds for length 0");
+        assert!(CommandContext::parse("r 'a  b'", &[]).is_err());
+        let command = CommandContext::parse("r  \"a b -f -2 -- ''", &[]).unwrap();
         assert_eq!(command.args(), ["\"a", "b", "-2", "--"]);
         assert!(command.has_flag('f'));
         assert_eq!(
             command.slice(0),
-            ["r", "\"a", "b", "-f", "", "-2", "--", "''"]
+            ["r", "", "\"a", "b", "-f", "-2", "--", "''"]
         );
         assert!(CommandContext::parse("r -a", &['a']).is_err());
         assert!(CommandContext::parse("r -a x -a y", &['a']).is_err());

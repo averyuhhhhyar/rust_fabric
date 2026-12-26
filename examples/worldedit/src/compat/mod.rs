@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! JVM compatibility adapters for existing WorldEdit callers.
 
+mod context;
 mod convolution;
 mod eventbus;
 mod side_effects;

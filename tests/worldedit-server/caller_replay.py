@@ -18,6 +18,7 @@ OBSERVATIONS = {
     "EventBusChecks": 3,
     "PathChecks": 14,
     "StringChecks": 8,
+    "ContextChecks": 8,
 }
 CHECKS = {
     "ConvolutionChecks": [
@@ -41,6 +42,15 @@ CHECKS = {
     ],
     "PathChecks": ["com.sk89q.worldedit.util.io.file.MorePaths"],
     "StringChecks": ["com.sk89q.util.StringUtil"],
+    "ContextChecks": [
+        "com.sk89q.minecraft.util.commands." + name
+        for name in (
+            "CommandContext",
+            "CommandLocals",
+            "SuggestionContext",
+            "CommandException",
+        )
+    ],
 }
 
 

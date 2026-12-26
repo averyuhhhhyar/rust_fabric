@@ -48,7 +48,7 @@ Check `tests.json` and `suites.jsonl` for every suite's discovered count, indivi
 
 ## Replay callers compiled against the published JAR
 
-The supplemental checks exercise public JVM entrypoints for height-map filters, side effects, event dispatch, paths and string operations. Run the source baseline and both core diagnostics above first. The stock diagnostic must pass. A failed candidate diagnostic can still provide a verified JAR and declaration inventory for individual caller checks.
+The supplemental checks exercise public JVM entrypoints for height-map filters, side effects, event dispatch, paths, string operations and legacy command contexts. Run the source baseline and both core diagnostics above first. The stock diagnostic must pass. A failed candidate diagnostic can still provide a verified JAR and declaration inventory for individual caller checks.
 
 ```bash
 python3 "$suite/caller_replay.py" --baseline "$out/source" \
@@ -57,4 +57,4 @@ python3 "$suite/caller_replay.py" --baseline "$out/source" \
 
 Use `--check ConvolutionChecks` to isolate one caller. Repeat `--check` for other callers. Keep `--source` consistent when using a custom checkout. The runner verifies the stock release digest, the ordered runtime dependencies, the test inputs and the direct declarations of each selected owner. It compiles the callers once against stock with the managed JDK. The distribution manifest names twelve optional adjacent JARs. The runner checks those names and requires those files to be absent before suppressing javac's path warnings. A candidate may omit the manifest classpath. Any declared classpath must meet the same checks as the distribution.
 
-Each selected caller runs in a separate JVM against each artifact with assertions and checked JNI enabled. The bytecode must stay unchanged. The output includes class origins and the ordered observations in `callers.json`. The five checks together produce 99 result lines on Unix and 102 on Windows. The managed JVM host determines whether the path checks include three Windows-specific cases. They cover the exercised calls only. Report them separately from upstream JUnit tests and in-game checks.
+Each selected caller runs in a separate JVM against each artifact with assertions and checked JNI enabled. The bytecode must stay unchanged. The output includes class origins and the ordered observations in `callers.json`. The six checks together produce 107 result lines on Unix and 110 on Windows. The managed JVM host determines whether the path checks include three Windows-specific cases. They cover the exercised calls only. Report them separately from upstream JUnit tests and in-game checks.
