@@ -530,6 +530,12 @@ pub(super) const COMMANDS: &[Spec] = &[
         region::center
     ),
     command!(
+        ["/deform"],
+        "region.deform",
+        "[-clor] <expression...>",
+        super::formula::deform
+    ),
+    command!(
         ["/hollow"],
         "region.hollow",
         "[thickness] [pattern]",

@@ -101,6 +101,7 @@ public final class EditingTest {
         checkChest(test, center);
         run.accept("//schem delete " + schematic + ".schem");
         run.accept("/clearclipboard");
+        deformation(test, run, center);
         treePlacement(test, run, center.above(20));
         sideEffects(test, run, center.above(20));
         changeLimit(test, run, center.above(20));
@@ -213,6 +214,37 @@ public final class EditingTest {
             run.accept("//perf on");
             run.accept("//perf validation off");
             run.accept("//perf entity_ai off");
+        }
+    }
+
+    private static void deformation(GameTestHelper test, Consumer<String> run, BlockPos first) {
+        var level = test.getLevel();
+        var second = first.east();
+        var original = level.getBlockState(second);
+        try {
+            level.setBlockAndUpdate(second, Blocks.STONE.defaultBlockState());
+            checkChest(test, first);
+            run.accept("//pos1 " + first.getX() + "," + first.getY() + "," + first.getZ());
+            run.accept("//pos2 " + second.getX() + "," + second.getY() + "," + second.getZ());
+            run.accept("//copy");
+            run.accept("//deform x=-x");
+            check(test, first, Blocks.STONE);
+            checkChest(test, second);
+            run.accept("//undo");
+            checkChest(test, first);
+            check(test, second, Blocks.STONE);
+            run.accept("//set glass");
+            run.accept("//deform -l x=-x");
+            check(test, first, Blocks.STONE);
+            checkChest(test, second);
+            run.accept("//undo");
+            check(test, first, Blocks.GLASS);
+            check(test, second, Blocks.GLASS);
+            run.accept("//undo");
+            checkChest(test, first);
+            run.accept("/clearclipboard");
+        } finally {
+            level.setBlockAndUpdate(second, original);
         }
     }
 
