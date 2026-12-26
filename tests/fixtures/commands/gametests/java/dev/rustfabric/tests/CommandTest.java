@@ -25,16 +25,17 @@ public final class CommandTest {
         var level = test.getLevel();
         var server = level.getServer();
         var source = server.createCommandSourceStack(level);
-        for (String value : new String[] {"-27", "bad", "27"}) {
+        for (String value : new String[] {"generated -27", "generated bad", "generated 27",
+                                         "level 27", "level bad", "level 27"}) {
             var command = server.getCommands().parseBox()
-                .parse("/rf_bulk generated " + value, ParseContext.of(source))
+                .parse("/rf_bulk " + value, ParseContext.of(source))
                 .unpack().getTopContext().copyFor(source);
             try {
-                if (command.getCommand().run(command) != 27 || value.equals("bad")) {
+                if (command.getCommand().run(command) != 27 || value.endsWith(" bad")) {
                     throw new AssertionError("wrong return from scoped Java call");
                 }
             } catch (NumberFormatException expected) {
-                if (!value.equals("bad") || !expected.getMessage().contains(value)) throw expected;
+                if (!value.endsWith(" bad") || !expected.getMessage().contains("bad")) throw expected;
             }
         }
         test.succeed();

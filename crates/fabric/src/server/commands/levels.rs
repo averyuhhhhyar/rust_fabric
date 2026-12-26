@@ -1,6 +1,9 @@
 //! Borrow another loaded dimension without moving an actor or holding a level reference.
 use super::{Context, invalid};
-use crate::Result;
+use crate::{
+    Result,
+    java::{JObject, Java},
+};
 use jni::{
     JValue, jni_sig, jni_str,
     objects::{Auto, JObjectArray, JString},
@@ -52,6 +55,55 @@ impl Context<'_, '_> {
             });
         }
         Ok(levels)
+    }
+
+    /// Call a typed Java binding with this command's current Minecraft
+    /// `ServerLevel`. Inside [`Self::with_level`] this is the selected level,
+    /// even when the player stays in another dimension.
+    ///
+    /// The callback runs exclusively on the owning server thread with a
+    /// fresh JNI local frame. Only return owned data. Propagate errors
+    /// immediately so a pending Java exception reaches the original caller.
+    /// Java code can mutate this level. Check permissions before invoking it.
+    ///
+    /// ```compile_fail
+    /// use fabric::{Result, java::JObject, server::commands::Context};
+    /// fn escape(source: &mut Context) -> Result<JObject<'static>> {
+    ///     source.with_level_java(|java, level| java.env.new_local_ref(level))
+    /// }
+    /// ```
+    /// ```compile_fail
+    /// use fabric::{Result, server::commands::Context};
+    /// fn reenter(source: &mut Context) -> Result<String> {
+    ///     source.with_level_java(|_, _| source.dimension())
+    /// }
+    /// ```
+    pub fn with_level_java<R>(
+        &mut self,
+        run: impl for<'local> FnOnce(&mut Java<'_, 'local>, &JObject<'local>) -> Result<R>,
+    ) -> Result<R> {
+        if !fabric_bindings::SERVER_LEVEL_JAVA {
+            // Discovery must also retain generated methods inside the closure.
+            fabric_bindings::omitted::<()>("__rustfabric_use_v2[server.level_java]__")?;
+        }
+        self.env.with_local_frame(16, |env| {
+            let level = env
+                .call_method(
+                    self.raw,
+                    jni_str!("commandLevel"),
+                    jni_sig!("()Lnet/minecraft/server/level/ServerLevel;"),
+                    &[],
+                )?
+                .l()?;
+            let bridge = env.new_local_ref(self.bridge)?;
+            run(
+                &mut Java {
+                    env,
+                    bridge: &bridge,
+                },
+                &level,
+            )
+        })
     }
 
     /// Read or edit another loaded dimension for the duration of a callback.

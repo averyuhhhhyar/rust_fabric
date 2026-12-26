@@ -1,6 +1,6 @@
 use fabric::{
     ModInitializer, Result,
-    java::Java,
+    java::{JObject, Java},
     server::commands::{self, Command, Context, Permission, Span},
 };
 
@@ -65,6 +65,13 @@ impl ModInitializer for CommandFixture {
     }
 }
 
+#[fabric::java_method(
+    class = "net.minecraft.server.level.ServerLevel",
+    name = "getMinY",
+    kind = "virtual"
+)]
+fn minimum_y(java: &mut Java, level: &JObject<'_>) -> Result<i32> {}
+
 #[fabric::java_method(class = "java.lang.Math", name = "abs")]
 fn absolute(java: &mut Java, value: i32) -> Result<i32> {}
 
@@ -74,6 +81,25 @@ fn parse_int(java: &mut Java, value: &str) -> Result<i32> {}
 fn bulk(source: &mut Context<'_, '_>, name: &str, args: &str) -> Result<i32> {
     assert_eq!(name, "/rf_bulk");
     assert_eq!(source.redirected(), matches!(args, "" | "  space  β"));
+    if let Some(value) = args.strip_prefix("level ") {
+        let original = source.dimension()?;
+        let other = source
+            .levels()?
+            .into_iter()
+            .find(|other| other.dimension != original && other.dimension == "minecraft:the_nether")
+            .expect("missing Nether");
+        let start = source.with_level_java(minimum_y)?;
+        let result = source.with_level(&other.dimension, |nested| {
+            let expected = nested.position()?.min_y;
+            assert_ne!(expected, start);
+            nested.with_level_java(|java, level| {
+                assert_eq!(minimum_y(java, level)?, expected);
+                parse_int(java, value)
+            })
+        })?;
+        assert_eq!(original, source.dimension()?);
+        return Ok(result.expect("Nether stays loaded"));
+    }
     if let Some(value) = args.strip_prefix("generated ") {
         let current = source.dimension()?;
         let result = source.with_level(&current, |nested| {

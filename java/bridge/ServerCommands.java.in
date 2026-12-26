@@ -195,6 +195,15 @@ final class ServerCommands {
     }
     // @end
 
+    // @if server.level_java
+    private net.minecraft.server.level.ServerLevel commandLevel() {
+        if (!source.getServer().isSameThread()) {
+            throw new IllegalStateException("Server level requested off the owning thread");
+        }
+        return source.getLevel();
+    }
+    // @end
+
     // @if server.with_level
     private Object withLevel(String key) {
         var id = Identifier.tryParse(key);

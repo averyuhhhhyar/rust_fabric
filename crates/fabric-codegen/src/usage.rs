@@ -343,6 +343,7 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
         "player_name",
         "levels",
         "with_level",
+        "level_java",
         "player_context",
         "permissions",
         "online_player",
@@ -476,6 +477,7 @@ pub fn prepare(dir: &Path, selection: &Selection) -> Result<PathBuf> {
         ("server_player_name", plan.includes("server.player_name")),
         ("server_levels", plan.includes("server.levels")),
         ("server_with_level", plan.includes("server.with_level")),
+        ("server_level_java", plan.includes("server.level_java")),
         (
             "server_player_context",
             plan.includes("server.player_context"),
@@ -727,6 +729,7 @@ mod tests {
             "server.player_name",
             "server.levels",
             "server.with_level",
+            "server.level_java",
             "server.player_context",
             "server.permissions",
             "server.online_player",

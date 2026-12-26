@@ -29,6 +29,7 @@ fn main() {
         "server_player_name",
         "server_levels",
         "server_with_level",
+        "server_level_java",
         "server_player_context",
         "server_permissions",
         "server_online_player",

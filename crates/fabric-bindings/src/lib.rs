@@ -99,6 +99,8 @@ pub const SERVER_LEVELS: bool = cfg!(rf_server_levels) || FULL;
 #[doc(hidden)]
 pub const SERVER_WITH_LEVEL: bool = cfg!(rf_server_with_level) || FULL;
 #[doc(hidden)]
+pub const SERVER_LEVEL_JAVA: bool = cfg!(rf_server_level_java) || FULL;
+#[doc(hidden)]
 pub const SERVER_PLAYER_NAME: bool = cfg!(rf_server_player_name) || FULL;
 #[doc(hidden)]
 pub const SERVER_ONLINE_PLAYER: bool = cfg!(rf_server_online_player) || FULL;
