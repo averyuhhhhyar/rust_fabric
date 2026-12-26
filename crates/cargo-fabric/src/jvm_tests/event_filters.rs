@@ -63,7 +63,7 @@ fn checked_interaction_filters() -> Result<()> {
 }
 
 #[test]
-#[ignore = "checks five release payloads and the full-API adapter with the managed JDK"]
+#[ignore = "checks five selected and one full release payload with the managed JDK"]
 fn checked_snapshot_filters() -> Result<()> {
     let tools = Tools::new(false)?;
     let mut project = Project::find(Some("samples-fixture"), None)?;
@@ -101,7 +101,7 @@ fn checked_snapshot_filters() -> Result<()> {
     }
     project.full_api = true;
     project.features = vec!["mixed".into()];
-    let lib = project.build(&tools, &tools::platform(), false, false)?;
+    let lib = project.build(&tools, &tools::platform(), true, false)?;
     let plan = lib.metadata.selection()?.plan()?;
     ensure!(plan.full() && plan.filters.contains_key(&38));
     ensure!((plan.layout.objects, plan.layout.scalars) == (6, 4));
@@ -110,7 +110,14 @@ fn checked_snapshot_filters() -> Result<()> {
     ensure!(source.matches("Tick38::accept").count() == 1);
     ensure!(source.matches("stackData(player.getInventory())").count() == 1);
     ensure!(source.contains("frame.values = new long[4]"));
-    Ok(())
+    execute(
+        &tools,
+        &project,
+        jar,
+        "samples",
+        "dev.rustfabric.samples.Check",
+        &["full"],
+    )
 }
 
 fn execute(
@@ -123,22 +130,6 @@ fn execute(
 ) -> Result<()> {
     let work = tempfile::tempdir_in(&project.target)?;
     let source_text = std::fs::read_to_string(jar.with_extension("java"))?;
-    ensure!(
-        source_text.matches("int result = dispatch(").count() == 1,
-        "changed dispatch site requires updating test instrumentation"
-    );
-    ensure!(
-        !source_text.contains("START_CLIENT_TICK")
-            && source_text.contains("class ItemTable")
-                == (fixture == "samples" && modes == ["identity"]),
-        "unused tick or registry table survived selection"
-    );
-    let instrumented = source_text.replace(
-        "int result = dispatch(",
-        "Check.transitions.incrementAndGet(); int result = dispatch(",
-    );
-    let bridge = work.path().join("NativeBridge.java");
-    std::fs::write(&bridge, instrumented)?;
     let source = project
         .root
         .join("tests/fixtures")
@@ -157,8 +148,26 @@ fn execute(
         .arg(env::join_paths(&classpath)?)
         .arg("-sourcepath")
         .arg(&source)
-        .arg(&bridge)
         .arg(shared.join("event/Event.java"));
+    if modes != ["full"] {
+        ensure!(
+            source_text.matches("int result = dispatch(").count() == 1,
+            "changed dispatch site requires updating test instrumentation"
+        );
+        ensure!(
+            !source_text.contains("START_CLIENT_TICK")
+                && source_text.contains("class ItemTable")
+                    == (fixture == "samples" && modes == ["identity"]),
+            "unused tick or registry table survived selection"
+        );
+        let instrumented = source_text.replace(
+            "int result = dispatch(",
+            "Check.transitions.incrementAndGet(); int result = dispatch(",
+        );
+        let bridge = work.path().join("NativeBridge.java");
+        std::fs::write(&bridge, instrumented)?;
+        javac.arg(&bridge);
+    }
     if fixture == "samples" {
         let usage = project.root.join("tests/fixtures/usage/java/net/minecraft");
         for name in [

@@ -11,5 +11,8 @@ public final class ItemStack {
     public boolean isEmpty() { return empty; }
     public Item getItem() { ++items; return BuiltInRegistries.TEST_ITEM; }
     public int getCount() { ++counts; return count; }
+    public int getDamageValue() { return 0; }
+    public int getMaxDamage() { return 0; }
+    public boolean isStackable() { return true; }
     public Component getHoverName() { ++names; return () -> "Pick ⛏ 🟨"; }
 }

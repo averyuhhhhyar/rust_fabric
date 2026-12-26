@@ -11,6 +11,7 @@ import static net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents
 
 public final class Check {
     static final AtomicLong transitions = new AtomicLong();
+    private static boolean full;
 
     private static void expect(String name, long actual, long expected) {
         if (actual != expected) throw new AssertionError(name + " got " + actual + " expected " + expected);
@@ -21,7 +22,10 @@ public final class Check {
     }
 
     private static void totals(long events, long... counters) {
-        expect("dispatches", transitions.get(), events);
+        // The full build runs the original packaged bridge. Count its
+        // always-eligible live handler independently of the instrumented runs.
+        if (full) expect("live handler executions", Trace.total(0), events);
+        else expect("dispatches", transitions.get(), events);
         for (int i = 0; i < counters.length; i++) expect("slot " + i, Trace.total(i), counters[i]);
     }
 
@@ -117,7 +121,7 @@ public final class Check {
         tick(client);
         totals(8, 8, 39, 33, 46, 65 * 39, 13);
         reads(next, 2, 4, 3, 3);
-        expect("unused catalog", BuiltInRegistries.itemReads, 0);
+        expect("item catalog", BuiltInRegistries.itemReads, full ? 1 : 0);
     }
 
     private static void await(int slot, int expected) throws InterruptedException {
@@ -141,6 +145,7 @@ public final class Check {
     }
 
     public static void main(String[] args) throws InterruptedException {
+        full = args[0].equals("full");
         new SamplesClient().onInitializeClient();
         var client = new Minecraft();
         for (int iteration = 0; iteration < 128; iteration++) tick(client);
@@ -150,10 +155,11 @@ public final class Check {
             case "count" -> inventory(client, false);
             case "identity" -> inventory(client, true);
             case "motion" -> motion(client);
-            case "mixed" -> mixed(client);
+            case "mixed", "full" -> mixed(client);
             case "pending" -> pending(client);
             default -> throw new AssertionError("Unknown snapshot case");
         }
-        System.out.println(args[0] + " passed with " + transitions + " native entries");
+        if (full) System.out.println("full passed with " + Trace.total(0) + " live callbacks on the packaged bridge");
+        else System.out.println(args[0] + " passed with " + transitions + " native entries");
     }
 }
