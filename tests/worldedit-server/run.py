@@ -373,6 +373,46 @@ def verify_reference(plan, rows, out):
         )
         for group in ("negative unloaded to local", "positive unloaded to local"):
             check(group, "//paste", 100, "100 blocks affected")
+    elif plan["script"] == digest(HERE / "paging.txt"):
+        first, changed, checked, restored = rows[:4]
+        if (
+            first["volume"] != restored["volume"]
+            or first["volume"]["biomes"] == changed["volume"]["biomes"]
+            or checked["volume"]["biomes"] != changed["volume"]["biomes"]
+        ):
+            raise ValueError("Biome change or restoration failed between groups")
+        check(
+            "biome reset initial",
+            "/execute if biome 30 160 30 minecraft:desert",
+            0,
+            "Test passed",
+        )
+        for command, page, links in (
+            ("/biomelist", "Page 1 of 9 >>>", [2]),
+            ("/biomelist -p 2", "<<< Page 2 of 9 >>>", [1, 3]),
+            ("//distr", "Page 1 of 2", []),
+            ("//distr -p 2", "Page 2 of 2", []),
+        ):
+            (row,) = (r for r in rows if r["input"] == command)
+            (message,) = row["messages"]
+            targets = [
+                span["style"]["click_event"]["command"]
+                for span in message["spans"]
+                if ">>>" in span["text"] or "<<<" in span["text"]
+            ]
+            if (
+                row["actor"] != "console"
+                or message["text"].splitlines()[-1].strip(" -") != page
+                or targets != [f"/biomelist -p {n}" for n in links]
+                or (not links and len(row["volume"]["blocks"]) != 23)
+            ):
+                raise ValueError(f"Unexpected stock console pagination for {command}")
+        check(
+            "console pagination",
+            "//distr -p 3",
+            0,
+            "An error occurred: Invalid page number",
+        )
     elif plan["script"] == digest(HERE / "placement.txt"):
         check(
             "player placement",

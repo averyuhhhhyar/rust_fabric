@@ -183,20 +183,38 @@ def probe_coverage(report, file, script):
     if data != expected or script.read_bytes() != scripts[suite]:
         raise ValueError("Generated probes differ from the installed command catalog")
     steps = {}
+    groups = {}
     for line, text in enumerate(script.read_text().splitlines(), 1):
-        if text.strip() and not text.startswith(("#", "[")):
+        if text.startswith("["):
+            command = text.removeprefix(f"[{suite} ").removesuffix("]")
+            groups[command] = set()
+        elif text.strip() and not text.startswith("#"):
             steps[line] = len(steps) + 1
+            groups[command].add(steps[line])
     if report["steps"] != len(steps):
         raise ValueError("The report does not cover the complete script")
     failures = {row["step"] for row in report["mismatches"]}
     cases = data["suites"][suite]["cases"]
+    probe_steps = {steps[case["line"]] for case in cases}
     for case in cases:
         step = steps[case["line"]]
-        case.update(step=step, matches=step not in failures)
+        setup = groups[case["command"]] - probe_steps
+        case.update(
+            step=step,
+            matches=step not in failures,
+            setup_matches=setup.isdisjoint(failures),
+        )
     return {
         "suite": suite,
+        "handlers": len(groups),
+        "matching_handlers": sum(
+            group.isdisjoint(failures) for group in groups.values()
+        ),
         "count": len(cases),
         "matching": sum(case["matches"] for case in cases),
+        "matching_with_setup": sum(
+            case["matches"] and case["setup_matches"] for case in cases
+        ),
         "cases": cases,
     }
 
@@ -208,6 +226,10 @@ def print_summary(report, limit):
     if probes := report.get("probes"):
         print(
             f"{probes['matching']}/{probes['count']} {probes['suite']} probes match, excluding setup"
+        )
+        print(
+            f"{probes['matching_with_setup']}/{probes['count']} probes and "
+            f"{probes['matching_handlers']}/{probes['handlers']} handlers match including setup"
         )
     for group, count in report["groups"].items():
         print(f"  {group}: {count['matching']}/{count['steps']}")

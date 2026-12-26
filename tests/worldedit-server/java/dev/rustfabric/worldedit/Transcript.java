@@ -74,7 +74,7 @@ final class Transcript implements AutoCloseable {
                 closePlayers();
                 group = action.substring(1, action.length() - 1);
                 groups++;
-                region.reset();
+                region.resetGroup();
                 continue;
             }
             if (group == null) throw new IllegalArgumentException("Expected [case] before command " + line);
