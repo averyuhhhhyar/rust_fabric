@@ -27,6 +27,7 @@ mod client;
 mod commands;
 mod hooks;
 mod nested;
+mod sections;
 #[cfg(test)]
 mod tests;
 
@@ -376,6 +377,7 @@ fn compile(
     }
     client::compile(m, plan, tmp, &mut javac)?;
     commands::compile(m, plan, tmp, &mut javac)?;
+    sections::compile(m, plan, tmp, &mut javac)?;
     hooks::compile(m, tmp, &mut javac, &cp)?;
     run(&mut javac)?;
     Ok(classes)
@@ -753,6 +755,7 @@ fn inspect(project: &Project, jar: &Path) -> Result<String> {
         "unexpected or missing server transfer helper"
     );
     client::inspect(&mut archive, &prefix, &plan)?;
+    sections::inspect(&mut archive, &prefix, &plan)?;
     nested::inspect(&project.package, &m.id, &mut archive)?;
     hooks::inspect(&mut archive, &m, &plan, &class)?;
     for (side, expected) in [

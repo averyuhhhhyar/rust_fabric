@@ -72,6 +72,8 @@ context.apply_into(&edits, &mut previous)?;
 
 Each operation makes one synchronous JNI call. A generated Java adapter borrows the Rust memory through a confined Panama arena. It reads edits through a read-only segment and fills the result using native-endian 32-bit integers. The arena closes before Rust regains access, including on exceptions. An exception can leave a partially written result, so discard the output on error. The packager omits the native transfer adapter for mods using only ordinary arrays. Measure the workload before choosing between the two paths.
 
+The two snapshot methods share a read-only section reader for ordinary loaded chunks. It uses section-local half-open coordinates, writes X first, then Z and Y, and expands a uniform palette using one raw state ID. An all-air section returns normal air, matching `LevelChunk.getBlockState`. A mixed section retains each raw state, including cave and void air. Missing chunks, custom level or chunk subclasses and out-of-world boxes use the original position-by-position read. Partial results from probing loaded chunks are overwritten before return. The fast path never loads a missing chunk. Edits still call the normal game mutation APIs.
+
 ### Preserving block entities
 
 For a clipboard or undo log, call `context.snapshot_with_entities(volume)`. Its `BlockBatch` contains the same X/Z/Y-ordered IDs and a sparse `BlockEntities` table. Each table entry pairs a row index with a shared, uncompressed big-endian NBT compound. The compound includes the Minecraft entity type ID and components. Coordinates come from the destination row so a copied chest retains its inventory at a new location.
@@ -83,6 +85,8 @@ Check `batch.next_row` after each write. The adapter sizes each old tag immediat
 Plain blocks cause no extra NBT transfer. The packager includes the NBT adapter only for mods using the extended methods. The existing state-only methods remain available for callers that intentionally omit entity data.
 
 ## Verification
+
+`cargo test -p cargo-fabric checked_sections -- --ignored --nocapture` compiles the clipped, streaming and combined readers with the managed JDK and selected game JARs. It runs the compiled helper against deterministic stand-ins, checking every output word, padding, invalid ranges, arena closure, nested reads and palette notifications. Run the server tests below to cover real world access.
 
 `cargo fabric test -p commands-fixture --server -F transfers` also exercises both transfer paths on the same section, including repeated edits, invalid positions, unmodified guard words and mismatched lengths.
 
