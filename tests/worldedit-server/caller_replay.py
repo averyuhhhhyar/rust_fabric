@@ -19,6 +19,7 @@ OBSERVATIONS = {
     "PathChecks": 14,
     "StringChecks": 8,
     "ContextChecks": 16,
+    "VectorChecks": 9,
 }
 CHECKS = {
     "ConvolutionChecks": [
@@ -39,6 +40,10 @@ CHECKS = {
             "MethodEventHandler",
             "MethodHandleEventHandler",
         )
+    ],
+    "VectorChecks": [
+        "com.sk89q.worldedit.math." + name
+        for name in ("BitMath", "BlockVector2", "BlockVector3", "Vector2", "Vector3")
     ],
     "PathChecks": ["com.sk89q.worldedit.util.io.file.MorePaths"],
     "StringChecks": ["com.sk89q.util.StringUtil"],
