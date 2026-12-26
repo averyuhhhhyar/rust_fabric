@@ -378,6 +378,13 @@ pub(super) const COMMANDS: &[Spec] = &[
         "<single|area|recursive>",
         PICKAXES
     ),
+    command!(["chunkinfo"], "chunkinfo", "", super::chunks::info),
+    command!(
+        ["listchunks"],
+        "listchunks",
+        "[-p <page>]",
+        super::chunks::list
+    ),
     command!(["/fast"], "fast", "[fastMode]", super::performance::fast),
     command!(
         ["/perf"],
