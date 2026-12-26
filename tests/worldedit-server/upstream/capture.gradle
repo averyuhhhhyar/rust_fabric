@@ -1,0 +1,36 @@
+// Keep the pinned tests and bundled resources unmodified. Isolate reports by invocation.
+allprojects { module ->
+    def opts = gradle.startParameter.projectProperties
+    if (rootProject.name != 'worldedit' || !opts.containsKey('rfResults')) return
+    plugins.withId('java') {
+        tasks.withType(Test).configureEach { test ->
+            def moduleName = module.path.substring(1).replace(':', '/')
+            def target = new File(opts.rfResults, moduleName + '/' + test.name)
+            reports.junitXml.outputLocation.set(new File(target, 'xml'))
+            reports.html.required.set(false)
+            outputs.upToDateWhen { false }
+            def sources = module.sourceSets.test
+            def candidate = module.name == 'worldedit-bukkit' && opts.rfBukkit ? opts.rfBukkit : opts.rfJar
+            if (candidate != null) {
+                // Link tests against the original signatures. At runtime the only
+                // implementation available to these test classes is the supplied JAR.
+                def original = test.classpath
+                def projectRoot = rootDir.toPath()
+                def minecraft = projectRoot.resolve('.gradle/loom-cache/minecraftMaven/net/minecraft')
+                // Keep the upstream test classes first. Even a JAR carrying
+                // copies of its tests must not shadow the unmodified fixtures.
+                test.classpath = sources.output + files(candidate) + original.filter { entry ->
+                    entry.toPath().startsWith(minecraft) || !entry.toPath().startsWith(projectRoot)
+                }
+                jvmArgs '--enable-native-access=ALL-UNNAMED',
+                    "-Drustfabric.cache=$target/natives".toString()
+            }
+            jvmArgs "-Xlog:class+load=info:file=$target/classes-%p.log:level,tags".toString()
+            doFirst {
+                target.mkdirs()
+                new File(target, 'compile.txt').text = sources.compileClasspath.asPath
+                new File(target, 'runtime.txt').text = test.classpath.asPath
+            }
+        }
+    }
+}
