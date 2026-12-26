@@ -92,9 +92,7 @@ pub(super) fn list(call: &mut Call, args: &mut Arguments) -> Result<()> {
     if entries.is_empty() {
         return Err(repo.none());
     }
-    let Some(page) = Page::select(call, number, entries.len())? else {
-        return Ok(());
-    };
+    let page = Page::snapshots(number, entries.len())?;
     let selected = page
         .range()
         .map(|index| {

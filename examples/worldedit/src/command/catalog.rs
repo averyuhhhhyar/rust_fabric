@@ -199,7 +199,7 @@ pub(super) const COMMANDS: &[Spec] = &[
     group!(
         ["snapshot", "snap"],
         "snapshots.list" | "snapshots.restore",
-        "<after|before|list|sel|use>",
+        "<before|use|sel|after|list>",
         SNAPSHOTS
     ),
     command!(
