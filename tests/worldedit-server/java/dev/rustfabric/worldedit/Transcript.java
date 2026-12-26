@@ -3,7 +3,6 @@ package dev.rustfabric.worldedit;
 import com.mojang.brigadier.StringReader;
 import com.mojang.brigadier.suggestion.Suggestions;
 import com.google.gson.JsonElement;
-import com.mojang.serialization.JsonOps;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
@@ -11,14 +10,12 @@ import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.TreeMap;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import net.minecraft.commands.ServerPlayerSuggestionContext;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.gamerules.GameRules;
-import net.minecraft.world.item.ItemStack;
 
 /** Each group gets a clean volume and new player sessions. Preserve the text of every command. */
 final class Transcript implements AutoCloseable {
@@ -134,7 +131,7 @@ final class Transcript implements AutoCloseable {
         return true;
     }
 
-    private static String expectedReply(String input) {
+    static String expectedReply(String input) {
         String[] parts = input.split(" +", 3);
         return switch (parts[0]) {
             case "/schem", "//schem", "/schematic", "//schematic" -> parts.length < 2 ? null : switch (parts[1]) {
@@ -158,15 +155,7 @@ final class Transcript implements AutoCloseable {
     private void record(String kind, String outcome, List<Feedback.Message> messages, List<Match> suggestions) {
         if (outcome.equals("timeout")) timeouts++;
         ServerPlayer player = current.player;
-        Map<Integer, JsonElement> items = new TreeMap<>();
-        var inventory = player.getInventory();
-        for (int i = 0; i < inventory.getContainerSize(); i++) {
-            var stack = inventory.getItem(i);
-            if (!stack.isEmpty()) {
-                var ops = player.registryAccess().createSerializationContext(JsonOps.INSTANCE);
-                items.put(i, ItemStack.CODEC.encodeStart(ops, stack).getOrThrow());
-            }
-        }
+        var items = Observations.items(player);
         report.append(new Row(kind, group, ++steps, actor, input, outcome, messages, suggestions, region.capture(),
             List.of(player.getX(), player.getY(), player.getZ()), items));
         current.drain();

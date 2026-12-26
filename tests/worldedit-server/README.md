@@ -65,6 +65,22 @@ Run `--commands "$suite/edge-cases.txt" --host dedicated --eula-accepted` with e
 
 These correctness tests disable random ticks to stop covered grass from decaying between observations. Scheduled ticks, command callbacks and player interactions remain active. Keep normal random ticks enabled for performance measurements.
 
+## Connected player tests
+
+Run both JARs sequentially on a graphical host. The ordinary player launches use the integrated server. To exercise a dedicated server over loopback, replace `singleplayer` with `multiplayer` and add `--eula-accepted` to both launches after accepting the Minecraft EULA. Keep results from different hosts in separate directories.
+
+```bash
+python3 "$suite/run.py" --host singleplayer --stock --out "$out/client-java"
+python3 "$suite/run.py" --host singleplayer --jar "$candidate" --out "$out/client-rust"
+python3 "$suite/compare.py" "$out/client-java" "$out/client-rust"
+```
+
+The Fabric client test sends [commands and clicks](connected.txt) using Minecraft's connection and interaction manager. It records inbound client messages independently of outgoing server packets. It requires the inventory and block states in the observed volume to converge on the client after every operation. The multiplayer test uses Fabric's offline test server on IPv4 loopback with one whitelisted player. The standalone dedicated host keeps normal authentication.
+
+Custom client scripts start with `[connected]` and use that single player for every action. Prefixes for other actors and completion requests apply only to the server harness. The reference WorldEdit session saver can take about a minute to exit after disconnect. The test allows that non-daemon worker to finish normally before closing the client.
+
+The client fixtures request 1920×1080, render distance 16, simulation distance 12, unlimited FPS and disabled VSync. GameTest controls time and world generation. Use these runs for correctness only.
+
 ## What a passing result means
 
 The test mod connects real server players through in-memory channels, enters commands through Minecraft's server dispatcher and observes outgoing system chat packets. Each row in `trace.jsonl` includes chat text, styled spans including click and hover metadata, player position, serialized item stacks and a SHA-256 digest of the exact occupied coordinates and block states in the test area. Block entity data and a biome digest are compared separately. The comparison merges adjacent runs of identical styles and accepts named colors and their RGB equivalents. A count in chat may include duplicate writes. For example, the reference reports 312 writes for `//sphere gold_block 3` and changes 179 distinct positions. The tests check both.

@@ -11,14 +11,14 @@ import java.util.Map;
 import java.util.TreeMap;
 import net.minecraft.commands.arguments.blocks.BlockStateParser;
 import net.minecraft.core.BlockPos;
-import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 
 /** Compare exact block positions and properties as well as totals reported in chat. */
 final class Region {
-    private final ServerLevel level;
+    private final Level level;
     private final int minX;
     private final int minY;
     private final int minZ;
@@ -32,7 +32,7 @@ final class Region {
     record State(int changed, int occupied, String hash, String biomes, Map<String, Integer> blocks,
                  Map<String, String> blockEntities, List<String> sample) {}
 
-    Region(ServerLevel level, int minX, int minY, int minZ, int width, int height, int length) {
+    Region(Level level, int minX, int minY, int minZ, int width, int height, int length) {
         this.level = level;
         this.minX = minX;
         this.minY = minY;

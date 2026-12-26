@@ -6,7 +6,7 @@ from collections import Counter
 from pathlib import Path
 
 from matrix import plan as matrix_plan
-from run import HERE, REFERENCE, digest
+from run import CLIENTS, HERE, REFERENCE, digest
 
 # net.minecraft.network.chat.TextColor permits the same color as a name or RGB.
 COLORS = {
@@ -57,6 +57,11 @@ def load(folder):
         or any(row["outcome"] == "timeout" for row in observations)
     ):
         raise ValueError(f"{folder} has an incomplete or incompatible trace")
+    if plan["host"] in CLIENTS and (
+        not plan.get("client_options")
+        or any("serverMessages" not in row for row in observations)
+    ):
+        raise ValueError(f"{folder} lacks independent client and server observations")
     return plan, env, observations
 
 
@@ -112,7 +117,13 @@ def styles(spans):
 
 def fields(row):
     messages = row["messages"]
+    server = {}
+    if "serverMessages" in row:
+        server["serverMessages"] = [
+            [m["text"], m["overlay"], styles(m["spans"])] for m in row["serverMessages"]
+        ]
     return {
+        **server,
         "outcome": row["outcome"],
         "messages": [[m["text"], m["overlay"]] for m in messages],
         "style": [styles(m["spans"]) for m in messages],

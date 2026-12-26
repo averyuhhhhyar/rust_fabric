@@ -1,12 +1,9 @@
 package dev.rustfabric.worldedit;
 
 import com.google.gson.JsonElement;
-import com.mojang.serialization.JsonOps;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 import java.util.concurrent.ConcurrentLinkedQueue;
-import net.minecraft.network.chat.Style;
 import net.minecraft.network.protocol.game.ClientboundSystemChatPacket;
 import net.minecraft.server.level.ServerPlayer;
 
@@ -68,17 +65,7 @@ public final class Feedback {
         List<Message> result = new ArrayList<>();
         for (var arrival : arrivals) {
             var packet = arrival.packet();
-            List<Run> spans = new ArrayList<>();
-            packet.content().visit((style, text) -> {
-                if (!text.isEmpty()) {
-                    // Use the game's registry-aware codec to include click, hover,
-                    // insertion, fonts and shadow color, including nested components.
-                    var ops = sender.registryAccess().createSerializationContext(JsonOps.INSTANCE);
-                    spans.add(new Run(text, Style.Serializer.CODEC.encodeStart(ops, style).getOrThrow()));
-                }
-                return Optional.empty();
-            }, true, Style.EMPTY);
-            result.add(new Message(packet.content().getString(), packet.overlay(), spans));
+            result.add(Observations.message(sender, packet.content(), packet.overlay()));
         }
         return result;
     }

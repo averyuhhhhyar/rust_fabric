@@ -1,4 +1,4 @@
-"""Launch one isolated production Fabric server with the requested WorldEdit JAR."""
+"""Launch an isolated Fabric fixture with the requested WorldEdit JAR."""
 
 import argparse
 import hashlib
@@ -20,6 +20,16 @@ REFERENCE = (
     "f7c8faf714137169540b0df4e81c8fa4b2220e8836de57649e4b50e6d308534b"
     "809f79225bacbf98685d1ca15997d0309d2a82c8c11cc064a7e0e2968a61bd3e"
 )
+CLIENTS = {"singleplayer", "multiplayer"}
+DEDICATED = {"dedicated", "multiplayer"}
+CLIENT_OPTIONS = """enableVsync:false
+maxFps:260
+pauseOnLostFocus:false
+renderDistance:16
+simulationDistance:12
+overrideWidth:1920
+overrideHeight:1080
+"""
 PROPERTIES = """server-ip=127.0.0.1
 server-port=0
 enable-status=false
@@ -125,20 +135,22 @@ def launch(args, folder, java, gradle):
         HERE / "fixture.gradle",
         "-p",
         ROOT / "java",
-        "fabricServer",
+        "fabricClient" if args.host in CLIENTS else "fabricServer",
         "--console=plain",
         f"-PmodJar={stage_jar}",
         f"-PgameDir={game}",
         f"-PtestHost={args.host}",
         f"-PtestSources={HERE}",
     ]
-    if args.host == "dedicated":
+    if args.host in CLIENTS:
+        (game / "options.txt").write_text(CLIENT_OPTIONS, encoding="ascii")
+    if args.host in DEDICATED:
         if not args.eula_accepted:
             raise SystemExit(
                 "Dedicated runs require your explicit Minecraft EULA acceptance"
             )
         (game / "eula.txt").write_text("eula=true\n", encoding="ascii")
-    else:
+    if args.host != "dedicated":
         command.append("-PgameTest")
     if args.catalog:
         command.append("-PtestCatalog")
@@ -154,6 +166,8 @@ def launch(args, folder, java, gradle):
         "properties": digest(game / "server.properties"),
         "schematic": imported,
     }
+    if args.host in CLIENTS:
+        plan["client_options"] = digest(game / "options.txt")
     out = args.out
     (out / "plan.json").write_text(json.dumps(plan, indent=2) + "\n")
     env = {**os.environ, "JAVA_HOME": str(java)}
@@ -182,10 +196,7 @@ def launch(args, folder, java, gradle):
         raise SystemExit(f"Fabric run failed. See {log}")
     if args.catalog and not (out / "catalog.json").is_file():
         raise SystemExit("Missing stock WorldEdit command catalog")
-    if (
-        args.host == "dedicated"
-        and "Starting Minecraft server on 127.0.0.1:" not in text
-    ):
+    if args.host in DEDICATED and "Starting Minecraft server on 127.0.0.1:" not in text:
         raise SystemExit("Missing loopback binding confirmation")
     trace = out / "trace.jsonl"
     # /worldedit report prints this random temporary installation path. Keep the
@@ -245,7 +256,41 @@ def verify_reference(plan, rows, out):
                 return row
         raise ValueError(f"Unexpected stock behavior for {group} {command}")
 
-    if plan["script"] == digest(HERE / "commands.txt"):
+    if plan["host"] in CLIENTS and any(
+        row["serverMessages"] != row["messages"] for row in rows
+    ):
+        raise ValueError(
+            "The stock client did not receive the expected server feedback"
+        )
+    if plan["script"] == digest(HERE / "connected.txt"):
+        wand = check(
+            "connected",
+            "//wand",
+            0,
+            "Left click: select pos #1; Right click: select pos #2",
+        )
+        if wand["items"]["0"]["id"] != "minecraft:wooden_axe":
+            raise ValueError("The reference client did not receive the wand")
+        check(
+            "connected",
+            "click left 31 160 34 north",
+            0,
+            "First position set to (31, 160, 34).",
+        )
+        check(
+            "connected",
+            "click right 33 161 34 north",
+            0,
+            "Second position set to (33, 161, 34) (6).",
+        )
+        check("connected", "//set glass", 6, "Operation completed (6 blocks affected).")
+        check(
+            "connected",
+            "//schem save -f rf_client",
+            0,
+            "rf_client saved (overwriting previous file).",
+        )
+    elif plan["script"] == digest(HERE / "commands.txt"):
         denied = check(
             "permissions",
             "//pos1",
@@ -321,8 +366,12 @@ def main():
         required=True,
         help="New directory for logs and observations",
     )
-    parser.add_argument("--host", choices=["gametest", "dedicated"], default="gametest")
-    parser.add_argument("--commands", type=Path, default=HERE / "commands.txt")
+    parser.add_argument(
+        "--host",
+        choices=["gametest", "dedicated", "singleplayer", "multiplayer"],
+        default="gametest",
+    )
+    parser.add_argument("--commands", type=Path)
     parser.add_argument(
         "--catalog",
         action="store_true",
@@ -343,17 +392,19 @@ def main():
         help="Retain the disposable test installation",
     )
     args = parser.parse_args()
-    if (
-        args.commands is not None
-        and args.host != "dedicated"
-        and digest(args.commands) == digest(HERE / "edge-cases.txt")
+    if args.catalog and (not args.stock or args.host != "gametest"):
+        parser.error("--catalog requires --stock and the gametest host")
+    if args.commands is None:
+        args.commands = HERE / (
+            "connected.txt" if args.host in CLIENTS else "commands.txt"
+        )
+    if args.host != "dedicated" and digest(args.commands) == digest(
+        HERE / "edge-cases.txt"
     ):
         parser.error(
             "--commands edge-cases.txt requires the dedicated superflat server"
         )
-    if args.catalog and (not args.stock or args.host != "gametest"):
-        parser.error("--catalog requires --stock and the gametest host")
-    if args.host == "dedicated" and not args.eula_accepted:
+    if args.host in DEDICATED and not args.eula_accepted:
         parser.error(
             "Read https://aka.ms/MinecraftEULA and pass --eula-accepted only if you accept it"
         )

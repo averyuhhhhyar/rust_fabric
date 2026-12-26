@@ -15,7 +15,9 @@ allprojects {
                 compileOnly files(providers.gradleProperty('modJar').get())
             }
         }
-        tasks.named('fabricServer').configure {
+        def client = mode in ['singleplayer', 'multiplayer']
+        tasks.named(client ? 'fabricClient' : 'fabricServer').configure {
+            if (client) programArgs.addAll(['--username', 'RFOperator'])
             if (catalog) jvmArgs.add('-Drustfabric.tests.catalog=true')
             if (mode == 'dedicated') {
                 mods.from(tasks.named('jar'))

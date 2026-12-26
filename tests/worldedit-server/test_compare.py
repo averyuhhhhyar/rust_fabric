@@ -62,6 +62,15 @@ class Comparison(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "script order"):
                 compare([left], [changed])
 
+    def test_client_and_server_feedback_compared_independently(self):
+        left = dict(observation(), serverMessages=observation()["messages"])
+        changed_server = dict(left, serverMessages=[])
+        changed_client = dict(left, messages=[])
+        self.assertEqual(
+            compare([left], [changed_server])["counts"], {"serverMessages": 1}
+        )
+        self.assertEqual(compare([left], [changed_client])["counts"], {"messages": 1})
+
     def test_same_rgb_still_checks_click_targets(self):
         left = observation()
         right = observation()
