@@ -7,10 +7,7 @@ use super::{
     navigation, span,
 };
 use crate::{Error, Result, command::clipboard, history::BATCH};
-use fabric::server::{
-    blocks::{StateId, Volume},
-    commands::Context,
-};
+use fabric::server::{blocks::StateId, commands::Context};
 use std::{collections::BTreeMap, sync::Arc};
 
 #[derive(Default)]
@@ -27,52 +24,16 @@ impl Plan {
         self.states.push(state);
     }
 
-    fn read(&mut self, source: &mut Context, mut points: &[Point], air: StateId) -> Result<()> {
-        while !points.is_empty() {
-            let (row, rest) = points.split_at(run_length(points));
-            let a = row[0];
-            let b = row[row.len() - 1];
-            let batch = source.snapshot_with_entities(Volume {
-                min: a.min(b).into(),
-                max: a.max(b).into(),
-            })?;
-            for i in 0..row.len() {
-                let index = if a == b {
-                    0
-                } else if a > b {
-                    row.len() - 1 - i
-                } else {
-                    i
-                };
-                self.push(
-                    StateId::from_raw(batch.states[index]).unwrap_or(air),
-                    batch.entities.get(index),
-                );
-            }
-            points = rest;
+    fn read(&mut self, source: &mut Context, points: &[[i32; 3]], air: StateId) -> Result<()> {
+        let batch = source.snapshot_points_with_entities(points)?;
+        for (row, raw) in batch.states.into_iter().enumerate() {
+            self.push(
+                StateId::from_raw(raw).unwrap_or(air),
+                batch.entities.get(row),
+            );
         }
         Ok(())
     }
-}
-
-// Group contiguous forward, reverse and repeated samples. Never expand
-// sparse reads into a bounding volume that could load unrelated chunks.
-fn run_length(points: &[Point]) -> usize {
-    let [a, b, ..] = points else {
-        return points.len();
-    };
-    let step = *b - *a;
-    if u64::from(step.x.unsigned_abs())
-        + u64::from(step.y.unsigned_abs())
-        + u64::from(step.z.unsigned_abs())
-        > 1
-    {
-        return 1;
-    }
-    1 + points
-        .windows(2)
-        .take_while(|pair| pair[1] - pair[0] == step)
-        .count()
 }
 
 fn output(formula: &Formula, transform: Coordinates) -> Result<Point> {
@@ -132,7 +93,7 @@ pub(in crate::command) fn deform(call: &mut Call, args: &mut Arguments) -> Resul
                 plan.push(air, None);
             }
         } else {
-            batch.push(sample);
+            batch.push([sample.x, sample.y, sample.z]);
             if batch.len() == BATCH {
                 plan.read(call.source, &batch, air)?;
                 batch.clear();
@@ -189,21 +150,5 @@ mod tests {
             1.
         );
         assert_eq!(output(&formula, source).unwrap(), copied.max());
-    }
-
-    #[test]
-    fn runs_keep_repeated_reversed_and_sparse_samples_separate() {
-        let p = Point::ZERO;
-        let x = Point::EAST;
-        let y = Point::UP;
-        assert_eq!(run_length(&[p, p, p, x]), 3);
-        assert_eq!(run_length(&[x, p, -x, p]), 3);
-        assert_eq!(run_length(&[p, y, y + y]), 3);
-        assert_eq!(run_length(&[p, x + y]), 1);
-        assert_eq!(run_length(&[p, x + x]), 1);
-        assert_eq!(
-            run_length(&[p, Point::new(i32::MIN, i32::MIN, i32::MIN)]),
-            1
-        );
     }
 }
