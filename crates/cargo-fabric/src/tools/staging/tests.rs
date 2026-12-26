@@ -144,10 +144,22 @@ fn validate_relative_license_links_and_reject_external_targets() -> Result<()> {
 fn offline_linker_restores_missing_inputs() -> Result<()> {
     let temp = tempdir()?;
     let tools = Tools::in_directory(temp.path(), true)?;
-    let home = tools.link_inputs("macos-aarch64")?;
-    fs::remove_file(home.join("libm.tbd"))?;
-    assert_eq!(tools.link_inputs("macos-aarch64")?, home);
-    assert!(home.join("libm.tbd").is_file());
+    for target in ["macos-x86_64", "macos-aarch64"] {
+        let home = tools.link_inputs(target)?;
+        for name in ["libm.tbd", "libiconv.tbd"] {
+            let input = home.join(name);
+            let original = fs::read_to_string(&input)?;
+            let library = if name == "libm.tbd" {
+                "libSystem.B"
+            } else {
+                "libiconv.2"
+            };
+            assert!(original.contains(&format!("install-name: '/usr/lib/{library}.dylib'")));
+            fs::remove_file(&input)?;
+            assert_eq!(tools.link_inputs(target)?, home);
+            assert_eq!(fs::read_to_string(input)?, original);
+        }
+    }
     assert!(tools.link_inputs("other").is_err());
     Ok(())
 }

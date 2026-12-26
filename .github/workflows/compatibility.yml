@@ -87,6 +87,8 @@ jobs:
           cargo fabric package -p hello-world
           cp target/fabric/hello-world-*.jar dist/cross.jar
       - run: cargo test -p cargo-fabric --locked checked_distribution -- --ignored --nocapture
+      - name: Cross-link and verify the filesystem and math imports used by WorldEdit
+        run: cargo fabric test -p worldedit --production
       - name: Prepare a software display
         run: |
           sudo apt-get update

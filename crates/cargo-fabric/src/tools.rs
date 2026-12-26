@@ -248,7 +248,8 @@ impl Tools {
     }
     /// Prepare only linker inputs. Never run a foreign installer or ship the SDK in a mod.
     pub fn link_inputs(&self, target: &str) -> Result<PathBuf> {
-        let darwin = include_str!("../templates/libSystem.tbd");
+        let system = include_str!("../templates/libSystem.tbd");
+        let iconv = include_str!("../templates/libiconv.tbd");
         let key = match target {
             "linux-x86_64" => digest(
                 self.manifest
@@ -259,7 +260,7 @@ impl Tools {
                     .as_bytes(),
             ),
             "windows-x86_64" => self.manifest.windows.1.clone(),
-            _ => digest(darwin.as_bytes()),
+            _ => digest(format!("{system}\0{iconv}").as_bytes()),
         };
         let slot = format!("link-{target}-{}", &key[..16]);
         let required: &[&str] = match target {
@@ -275,7 +276,9 @@ impl Tools {
                 "librt.so",
                 "libutil.so",
             ],
-            "macos-x86_64" | "macos-aarch64" => &["libc.tbd", "libm.tbd", "libSystem.tbd"],
+            "macos-x86_64" | "macos-aarch64" => {
+                &["libc.tbd", "libm.tbd", "libSystem.tbd", "libiconv.tbd"]
+            }
             _ => bail!("unsupported linker target {target}"),
         };
         staging::publish(&self.root, &slot, required, |tmp| {
@@ -300,10 +303,12 @@ impl Tools {
                 }
                 _ => {
                     // On Apple hosts use the platform SDK. Elsewhere use a small
-                    // text-based interface for the libSystem calls used by std.
+                    // text-based interface for the calls used by std and libc.
                     for name in ["libc.tbd", "libm.tbd", "libSystem.tbd"] {
-                        fs::write(tmp.join(name), darwin)?;
+                        fs::write(tmp.join(name), system)?;
                     }
+                    // libc requests -liconv even when the final mod uses no converters.
+                    fs::write(tmp.join("libiconv.tbd"), iconv)?;
                 }
             }
             Ok(tmp.to_owned())
