@@ -61,7 +61,7 @@ impl Registrations {
     }
 }
 
-#[cfg(feature = "parallel")]
+#[cfg(any(feature = "parallel", feature = "async"))]
 pub(crate) fn signal(event: i32, ready: bool) {
     let delta = if ready { 1 } else { -1 };
     PUBLISHED.counts[EVENTS + event as usize].fetch_add(delta, Ordering::Release);

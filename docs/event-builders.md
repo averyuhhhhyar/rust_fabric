@@ -153,4 +153,8 @@ fn register_delivery() {
 
 Call both the submitter and the drain on the same server thread. `submit` returns false when the queue is full or the worker pool cannot accept work. Capacity includes running jobs and undelivered results. Drain in completion order and confirm that the player, permissions and destination are still valid before changing a world. The shared readiness signal is a hint. Another server or queue can wake the listener when this queue is empty. A dedicated readiness listener avoids native event dispatch when no subscribed signal has results.
 
-Call `COUNTS.with(BoundedTasks::cancel_all)` when a session ends. Already-running CPU work may finish, but delivery is suppressed. Jobs awaiting cancellation occupy capacity until released. Futures on Tokio accept only owned data. A CPU worker must never block waiting for an action on the originating game thread.
+With the `async` feature use `queue.try_submit_async(future)` for I/O. The future must own its input and return `T`. Tokio polls it on the same runtime that drives `register_async`. CPU and async submissions to the same queue share its capacity. Keep CPU-heavy loops on Rayon so parked I/O can resume promptly.
+
+If applying a result can fail, use `queue.try_for_each_ready(|result| apply(result))`. The attempted result is consumed. After an error or panic, the remaining results stay queued for the next tick. Delivery never holds the queue lock. A nested delivery attempt returns immediately.
+
+Call `COUNTS.with(BoundedTasks::cancel_all)` when a session ends. Parked futures wake and are dropped. An in-progress poll may finish. The queue discards results from that generation even after fresh work starts. Already-running CPU work may finish, but delivery is suppressed. Jobs awaiting cancellation occupy capacity until released. Futures on Tokio accept only owned data. A CPU worker must never block waiting for an action on the originating game thread.

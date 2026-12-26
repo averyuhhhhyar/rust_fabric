@@ -1,4 +1,4 @@
-//! Bounded CPU work with game-thread completion.
+//! Bounded CPU and asynchronous work with game-thread completion.
 //!
 //! Copy the input while the game references are valid. Submit only owned work,
 //! then drain its outputs on the appropriate client or server thread. Keep a
@@ -11,6 +11,13 @@ use std::{
     panic::AssertUnwindSafe,
     sync::{Arc, Mutex, MutexGuard, PoisonError},
 };
+
+// A new identity makes completed work from a cancelled generation stale.
+// Notify additionally wakes parked futures, without retaining task handles.
+#[cfg(feature = "async")]
+type Generation = tokio::sync::Notify;
+#[cfg(not(feature = "async"))]
+type Generation = ();
 
 mod signal;
 pub use signal::Ready;
@@ -35,7 +42,7 @@ pub struct BoundedTasks<T> {
 }
 
 struct State<T> {
-    generation: Arc<()>,
+    generation: Arc<Generation>,
     jobs: usize,
     ready: VecDeque<T>,
     // Some(n) means that a consumer is delivering the first n results.
@@ -64,7 +71,7 @@ impl<T> BoundedTasks<T> {
         Self {
             capacity,
             shared: Arc::new(Mutex::new(State {
-                generation: Arc::new(()),
+                generation: Arc::default(),
                 jobs: 0,
                 ready: VecDeque::new(),
                 delivering: None,
@@ -143,18 +150,54 @@ impl<T> BoundedTasks<T> {
     /// Cancelled jobs retain a slot until their worker releases the input,
     /// keeping repeated cancel/submit cycles bounded too.
     pub fn cancel_all(&self) {
-        let previous = {
+        let (previous, running) = {
             let mut state = self.state();
-            if state.jobs != 0 {
-                state.generation = Arc::new(());
-            }
-            state.take_ready()
+            let running = if state.jobs == 0 {
+                None
+            } else {
+                Some(std::mem::take(&mut state.generation))
+            };
+            (state.take_ready(), running)
         };
+        #[cfg(feature = "async")]
+        if let Some(cancelled) = running {
+            cancelled.notify_waiters();
+        }
+        #[cfg(not(feature = "async"))]
+        drop(running);
         drop(previous);
     }
 }
 
 impl<T: Send + 'static> BoundedTasks<T> {
+    /// Start one owned future on the mod's Tokio runtime. A full queue or
+    /// unavailable runtime rejects immediately. Successful outputs share the
+    /// same game-thread delivery and capacity limits as CPU work.
+    ///
+    /// Unfinished futures are dropped on cancellation. Their slots remain
+    /// occupied until that drop completes. An in-progress poll may finish, so
+    /// revalidate the target of any external side effect inside the future.
+    ///
+    /// ~~~compile_fail
+    /// use fabric::{client::event::ClientTickEvents, tasks::BoundedTasks};
+    /// let queue = BoundedTasks::new(2);
+    /// ClientTickEvents::END_CLIENT_TICK.register(move |client| {
+    ///     queue.try_submit_async(async move { client.player().is_ok() }).unwrap();
+    ///     Ok(())
+    /// });
+    /// ~~~
+    #[cfg(feature = "async")]
+    pub fn try_submit_async(
+        &self,
+        future: impl Future<Output = T> + Send + 'static,
+    ) -> Result<(), Full> {
+        let permit = self.reserve()?;
+        let runtime = crate::asynchronous::runtime().map_err(|_| Full)?;
+        permit.spawn(runtime, future);
+        Ok(())
+    }
+
+    #[cfg(feature = "parallel")]
     /// Submit a CPU calculation to the existing Rayon pool. No worker may
     /// wait for a response from the game thread. A panic runs the panic hook
     /// and frees its slot without unwinding into Rayon's detached task handler.
@@ -221,7 +264,7 @@ impl<T> Drop for Batch<'_, T> {
 /// as cancellation when publishing the result.
 struct Permit<T> {
     shared: Arc<Mutex<State<T>>>,
-    generation: Arc<()>,
+    generation: Arc<Generation>,
     reserved: bool,
 }
 
@@ -246,6 +289,53 @@ impl<T> Permit<T> {
     }
 }
 
+#[cfg(feature = "async")]
+impl<T: Send + 'static> Permit<T> {
+    fn spawn(
+        self,
+        runtime: &tokio::runtime::Runtime,
+        future: impl Future<Output = T> + Send + 'static,
+    ) {
+        // The future owns the permit even if shutdown discards it before
+        // its first poll. A completed but cancelled result is discarded again
+        // at publication under the same lock as generation replacement.
+        drop(runtime.spawn(async move {
+            let value = self.until_cancelled(future).await;
+            if let Some(value) = value {
+                self.finish(value);
+            }
+        }));
+    }
+
+    fn until_cancelled(
+        &self,
+        future: impl Future<Output = T> + 'static,
+    ) -> impl Future<Output = Option<T>> + '_ {
+        use std::{future::poll_fn, pin::pin, task::Poll};
+
+        // Subscribe before checking identity. notify_waiters reaches even an
+        // unpolled Notified created before cancellation. If cancellation won
+        // before subscription, the generation check catches it instead.
+        let cancelled = self.generation.notified();
+        let active = self.active();
+        async move {
+            if !active {
+                return None;
+            }
+            let mut cancelled = pin!(cancelled);
+            let mut work = pin!(future);
+            poll_fn(|cx| {
+                if cancelled.as_mut().poll(cx).is_ready() {
+                    return Poll::Ready(None);
+                }
+                fabric_runtime::contain_unwind(AssertUnwindSafe(|| work.as_mut().poll(cx)))
+                    .map_or(Poll::Ready(None), |outcome| outcome.map(Some))
+            })
+            .await
+        }
+    }
+}
+
 impl<T> Drop for Permit<T> {
     fn drop(&mut self) {
         if self.reserved {
@@ -257,5 +347,7 @@ impl<T> Drop for Permit<T> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "async"))]
+mod async_tests;
+#[cfg(all(test, feature = "parallel"))]
 mod tests;

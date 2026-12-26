@@ -312,8 +312,12 @@ public final class Check {
         tick.onEndTick(server);
         for (int n = 0; n < 512; ++n) tick.onEndTick(server);
         counts(2, 1, 2, 1, 2);
+        Trace.submit(3);
+        awaitReady(1);
+        tick.onEndTick(server);
+        for (int n = 0; n < 512; ++n) tick.onEndTick(server);
+        counts(3, 2, 2, 1, 2, 1);
     }
-
 
     private static void servers() throws InterruptedException {
         var tick = END_SERVER_TICK.handler();
