@@ -161,7 +161,7 @@ impl<'a, 'env, 'local> EditSession<'a, 'env, 'local> {
         region.checked_len()?;
         if self.state.mask.is_none() && filter.is_none() {
             for p in region.points() {
-                if selection.round.is_some_and(|shape| !shape.contains(p)) {
+                if !selection.contains(p) {
                     continue;
                 }
                 self.set(p, pattern.next())?;
@@ -172,7 +172,7 @@ impl<'a, 'env, 'local> EditSession<'a, 'env, 'local> {
             let points = CuboidRegion::new(tile.min.into(), tile.max.into()).points();
             let snapshot = self.source.snapshot(tile)?;
             for (p, raw) in points.zip(snapshot) {
-                if selection.round.is_some_and(|shape| !shape.contains(p)) {
+                if !selection.contains(p) {
                     continue;
                 }
                 let Some(current) = StateId::from_raw(raw) else {

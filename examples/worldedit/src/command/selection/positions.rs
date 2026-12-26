@@ -74,7 +74,7 @@ pub(in crate::command) fn run(call: &mut Call, args: &mut Arguments) -> Result<(
         selector.update(true, point);
     }
     let selection = selector.selection()?;
-    describe_position(call, selection)?;
+    describe_position(call, &selection)?;
     call.info("Positions updated.")
 }
 

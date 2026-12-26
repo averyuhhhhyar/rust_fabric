@@ -46,6 +46,7 @@ pub(super) fn select(call: &mut Call, args: &mut Arguments) -> Result<()> {
                 let code = match mode {
                     crate::regions::SelectionMode::Cuboid => "CUBOID",
                     crate::regions::SelectionMode::Extend => "EXTENDING_CUBOID",
+                    SelectionMode::Polygon { .. } => "POLYGON",
                     SelectionMode::Round(Kind::Sphere) => "SPHERE",
                     SelectionMode::Round(Kind::Ellipsoid) => "ELLIPSOID",
                     SelectionMode::Round(Kind::Cylinder) => "CYLINDER",
@@ -93,7 +94,10 @@ fn modes(call: &mut Call) -> Result<()> {
     Ok(())
 }
 
-fn describe_position(call: &mut Call, selection: Selection) -> Result<()> {
+fn describe_position(call: &mut Call, selection: &Selection) -> Result<()> {
+    if let Some(n) = selection.polygon_count() {
+        return call.info(format!("# points: {n}"));
+    }
     if let Some(shape) = selection.round {
         let [x, y, z] = shape.center();
         copy_point(
@@ -141,9 +145,13 @@ pub(super) fn size(call: &mut Call, args: &mut Arguments) -> Result<()> {
         Selection::from(clip.data.region)
     } else {
         let selection = call.selection()?;
-        let name = selection.round.map_or("cuboid", |shape| shape.kind.name());
+        let name = if selection.polygon_count().is_some() {
+            "2Dx1D polygon"
+        } else {
+            selection.round.map_or("cuboid", |shape| shape.kind.name())
+        };
         call.info(format!("Type: {name}"))?;
-        describe_position(call, selection)?;
+        describe_position(call, &selection)?;
         selection
     };
     let r = selection.bounds;

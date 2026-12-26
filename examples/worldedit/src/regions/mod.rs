@@ -4,24 +4,35 @@
 //! are normalized only when an operation needs them.
 mod cuboid_region;
 pub(crate) mod round;
+use polygonal_2d::Polygon;
 use round::{Kind, Round};
 
 /// The dense storage layout remains cuboidal, even for curved selections.
 /// Check membership before consuming a pattern or emitting a mutation.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Selection {
     pub bounds: CuboidRegion,
     pub round: Option<Round>,
+    polygon: Option<Polygon>,
 }
 
 impl Selection {
-    pub fn contains(self, point: Point) -> bool {
+    pub fn polygon_count(&self) -> Option<usize> {
+        self.polygon.as_ref().map(Polygon::len)
+    }
+    pub fn contains(&self, point: Point) -> bool {
+        if let Some(poly) = &self.polygon {
+            return poly.contains(point);
+        }
         self.round.map_or_else(
             || self.bounds.contains(point),
             |shape| shape.contains(point),
         )
     }
-    pub fn volume(self) -> u64 {
+    pub fn volume(&self) -> u64 {
+        if let Some(poly) = &self.polygon {
+            return poly.volume();
+        }
         self.round
             .map_or_else(|| self.bounds.volume(), Round::volume)
     }
@@ -31,6 +42,7 @@ impl From<CuboidRegion> for Selection {
         Self {
             bounds,
             round: None,
+            polygon: None,
         }
     }
 }
@@ -46,6 +58,9 @@ pub(crate) enum SelectionMode {
     Cuboid,
     Extend,
     Round(Kind),
+    Polygon {
+        extend: bool,
+    },
 }
 
 impl SelectionMode {
@@ -53,6 +68,8 @@ impl SelectionMode {
         match key.to_ascii_lowercase().as_str() {
             "cuboid" => Some(Self::Cuboid),
             "extend" => Some(Self::Extend),
+            "poly" => Some(Self::Polygon { extend: false }),
+            "polyextend" => Some(Self::Polygon { extend: true }),
             "ellipsoid" => Some(Self::Round(Kind::Ellipsoid)),
             "cyl" => Some(Self::Round(Kind::Cylinder)),
             "sphere" => Some(Self::Round(Kind::Sphere)),
@@ -62,6 +79,12 @@ impl SelectionMode {
 
     pub const fn message(self) -> &'static str {
         match self {
+            Self::Polygon { extend: false } => {
+                "2D polygon selector: Left/right click to add a point."
+            }
+            Self::Polygon { extend: true } => {
+                "2D polygon selector: left click for a starting point, right click to extend"
+            }
             Self::Round(kind) => kind.message(),
             Self::Cuboid => "Cuboid: left click for point 1, right click for point 2",
             Self::Extend => "Cuboid: left click for a starting point, right click to extend",
@@ -69,24 +92,35 @@ impl SelectionMode {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct Selector {
     mode: SelectionMode,
+    polygon: Option<Polygon>,
     round: Option<Round>,
     pub primary: Option<Point>,
     pub secondary: Option<Point>,
 }
 
 impl Selector {
-    pub fn region(self) -> Result<CuboidRegion> {
+    pub fn region(&self) -> Result<CuboidRegion> {
         let selection = self.selection()?;
-        if selection.round.is_some() {
+        if selection.round.is_some() || selection.polygon.is_some() {
             return Err(Error::message("A cuboid selection is required."));
         }
         Ok(selection.bounds)
     }
 
-    pub fn selection(self) -> Result<Selection> {
+    pub fn selection(&self) -> Result<Selection> {
+        if let Some(poly) = &self.polygon {
+            if poly.len() < 3 {
+                return Err(Error::message("Make a region selection first."));
+            }
+            return Ok(Selection {
+                bounds: poly.bounds(),
+                round: None,
+                polygon: Some(poly.clone()),
+            });
+        }
         let (a, b) = self
             .primary
             .zip(self.secondary)
@@ -96,11 +130,16 @@ impl Selector {
                 .round
                 .map_or_else(|| CuboidRegion::new(a, b), Round::bounds),
             round: self.round,
+            polygon: None,
         })
     }
 
     pub fn select(&mut self, region: CuboidRegion) {
-        if self.round.is_some() || matches!(self.mode, SelectionMode::Round(_)) {
+        if matches!(
+            self.mode,
+            SelectionMode::Round(_) | SelectionMode::Polygon { .. }
+        ) {
+            self.polygon = None;
             self.mode = SelectionMode::Cuboid;
             self.round = None;
         }
@@ -109,6 +148,7 @@ impl Selector {
     }
 
     pub fn clear(&mut self) {
+        self.polygon = None;
         self.round = None;
         self.primary = None;
         self.secondary = None;
@@ -118,11 +158,24 @@ impl Selector {
         if self.mode == mode {
             return;
         }
+        if matches!(
+            (self.mode, mode),
+            (SelectionMode::Polygon { .. }, SelectionMode::Polygon { .. })
+        ) {
+            self.mode = mode;
+            return;
+        }
         let old = self.selection().ok();
         let previous = self.round;
         self.mode = mode;
         self.clear();
-        if let SelectionMode::Round(kind) = mode {
+        if matches!(mode, SelectionMode::Polygon { .. }) {
+            if let Some(selection) = old {
+                self.polygon = Some(Polygon::from_box(selection.bounds));
+                self.primary = Some(selection.bounds.min());
+                self.secondary = Some(selection.bounds.max());
+            }
+        } else if let SelectionMode::Round(kind) = mode {
             if let Some(shape) = previous
                 && shape.kind != Kind::Cylinder
                 && kind == Kind::Ellipsoid
@@ -130,7 +183,7 @@ impl Selector {
                 let mut next = shape;
                 next.kind = kind;
                 self.round = Some(next);
-            } else if let Some(selection) = old {
+            } else if let Some(ref selection) = old {
                 self.round = Some(Round::from_bounds(kind, selection.bounds));
             }
             if let Some(shape) = self.round {
@@ -146,7 +199,26 @@ impl Selector {
     }
 
     pub fn update(&mut self, secondary: bool, point: Point) -> bool {
-        if let SelectionMode::Round(kind) = self.mode {
+        if let SelectionMode::Polygon { extend } = self.mode {
+            if secondary {
+                if let Some(poly) = &mut self.polygon {
+                    if !poly.add(point, extend) {
+                        return false;
+                    }
+                } else {
+                    self.polygon = Some(Polygon::start(point));
+                }
+                self.secondary = Some(point);
+            } else {
+                if self.primary == Some(point) {
+                    return false;
+                }
+                self.primary = Some(point);
+                self.secondary = None;
+                self.polygon = Some(Polygon::start(point));
+            }
+            true
+        } else if let SelectionMode::Round(kind) = self.mode {
             if secondary {
                 let Some(shape) = self.round.as_mut() else {
                     return false;
@@ -191,6 +263,13 @@ impl Selector {
             return Err(Error::message("Position already set."));
         }
         let kind = match (self.mode, secondary) {
+            (SelectionMode::Polygon { .. }, false) => {
+                return Ok(format!("Starting a new polygon at {point}."));
+            }
+            (SelectionMode::Polygon { .. }, true) => {
+                let n = self.polygon.as_ref().map_or(0, Polygon::len);
+                return Ok(format!("Added point #{n} at {point}."));
+            }
             (SelectionMode::Round(_), _) => {
                 return self
                     .round

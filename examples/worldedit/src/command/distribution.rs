@@ -114,7 +114,7 @@ fn count(
             call.source.snapshot_into(tile, &mut states)?;
             let tile_bounds = crate::regions::CuboidRegion::new(tile.min.into(), tile.max.into());
             for (point, &raw) in tile_bounds.points().zip(&states) {
-                if selection.round.is_some_and(|shape| !shape.contains(point)) {
+                if !selection.contains(point) {
                     continue;
                 }
                 add(
