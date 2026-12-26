@@ -22,6 +22,7 @@ mod pagination;
 mod region;
 mod registry_order;
 mod schematic;
+mod search;
 mod selection;
 mod smooth;
 mod snapshot;

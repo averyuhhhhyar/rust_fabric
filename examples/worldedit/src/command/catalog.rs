@@ -121,6 +121,12 @@ const WORLD_EDIT: &[Spec] = &[command!(
 )];
 pub(super) const COMMANDS: &[Spec] = &[
     command!(
+        ["searchitem", "/searchitem", "/l", "/search"],
+        "searchitem",
+        "[-bi] [-p <page>] <query...>",
+        super::search::search_item
+    ),
+    command!(
         ["restore", "/restore"],
         "snapshots.restore",
         "[snapshot]",
