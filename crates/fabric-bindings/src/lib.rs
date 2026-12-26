@@ -300,6 +300,16 @@ impl<'frame, 'local> Minecraft<'frame, 'local> {
     }
 }
 
+mod projected {
+    pub trait Screen {}
+}
+
+/// Only projected screen markers can participate in generated Java filters.
+#[doc(hidden)]
+pub trait EventScreen: ScreenType + projected::Screen {
+    const NAME: &'static str;
+}
+
 pub trait ScreenType {
     fn matches(screen: &Screen<'_, '_>) -> Result<bool>;
 }

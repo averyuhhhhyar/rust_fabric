@@ -220,6 +220,23 @@ fn parse(api: &Projection, event: &Event, key: &str, ops: &str) -> Result<Filter
     Ok(filter)
 }
 
+/// References captured by the Java guard. Every registration of this
+/// event shares one nullable slot per requested reference at event entry.
+pub(super) fn captures(groups: &[Filter]) -> impl Iterator<Item = crate::Argument> {
+    [
+        (groups.iter().any(|g| g.player), "LocalPlayer", "player"),
+        (groups.iter().any(|g| g.world), "ClientLevel", "world"),
+    ]
+    .into_iter()
+    .filter(|(needed, _, _)| *needed)
+    .map(|(_, ty, name)| crate::Argument {
+        ty: ty.to_owned(),
+        name: name.to_owned(),
+        by_value: false,
+        nullable: true,
+    })
+}
+
 pub(super) fn collect<'a>(
     api: &Projection,
     events: &[Event],
@@ -241,12 +258,7 @@ pub(super) fn collect<'a>(
             .context("unknown event filter id")?;
         let filter = parse(api, event, key, ops).with_context(|| format!("invalid {key:?}"))?;
         let mut deps = vec![event.key()];
-        if filter.player {
-            deps.push("type.LocalPlayer".to_owned());
-        }
-        if filter.world {
-            deps.push("type.ClientLevel".to_owned());
-        }
+        deps.extend(captures(std::slice::from_ref(&filter)).map(|arg| format!("type.{}", arg.ty)));
         graph.insert(key.clone(), deps);
         groups.entry(id).or_default().push(filter);
     }

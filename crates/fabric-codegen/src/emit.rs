@@ -45,6 +45,10 @@ pub fn bindings(
                 let label = marker(&format!("screen.{class}"));
                 omitted.push(quote! {
                     pub enum #ty {}
+                    impl projected::Screen for #ty {}
+                    impl EventScreen for #ty {
+                        const NAME:&'static str=stringify!(#ty);
+                    }
                     #[cfg(all(rf_facade,not(rf_live=#type_key)))]
                     impl ScreenType for #ty {
                         fn matches(_: &Screen<'_,'_>)->Result<bool> { omitted(#label) }
@@ -244,7 +248,35 @@ pub fn bindings(
             prettyplease::unparse(&file)
         ));
     }
-    let roots = super::events::roots(&plan.events)?;
+    // Decode captured Java references alongside the original event roots.
+    // Mask words are consumed by the dispatcher before Arguments::decode.
+    let mut wire = plan.events.clone();
+    let mut masks = vec![];
+    let mut registrations = vec![];
+    for event in &mut wire {
+        let id = event.id;
+        if let Some(groups) = plan.filters.get(&id) {
+            event.args.extend(super::filters::captures(groups));
+            let super::usage::Layout { objects, scalars } = super::usage::Layout::arguments(event);
+            masks.push(quote!(#id=>Some((#objects,#scalars))));
+            for group in groups {
+                let key = &group.key;
+                registrations.push(quote!((#id,#key)));
+            }
+        }
+    }
+    let mask = if masks.is_empty() {
+        quote!(
+            pub const fn event_mask(_: i32) -> Option<(usize, usize)> {
+                None
+            }
+        )
+    } else {
+        quote!(pub const fn event_mask(id:i32)->Option<(usize,usize)>{
+            match id {#(#masks,)* _=>None}
+        })
+    };
+    let roots = super::events::roots(&wire)?;
     let event_ids: Vec<_> = plan.events.iter().map(|e| e.id).collect();
     let full = plan.full();
     let export = super::events::export(plan);
@@ -259,6 +291,8 @@ pub fn bindings(
         }
         pub const FULL:bool=#full;
         pub const ENABLED:&[i32]=&[#(#event_ids),*];
+        pub const FILTERS:&[(i32,&str)]=&[#(#registrations),*];
+        #mask
         #(#views)*
         #roots
     })?;

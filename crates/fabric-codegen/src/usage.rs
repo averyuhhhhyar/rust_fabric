@@ -50,7 +50,11 @@ pub fn markers(bytes: &[u8]) -> Result<BTreeSet<String>> {
                 .windows(SUFFIX.len())
                 .position(|part| part == SUFFIX.as_bytes())
                 .context("truncated Fabric usage marker")?;
-            ensure!(n > 0 && n < 240, "malformed Fabric usage marker");
+            ensure!(n > 0, "empty Fabric usage marker");
+            ensure!(
+                n < 240,
+                "Fabric usage marker is {n} bytes, limit 239. For a long tick predicate, move part of the condition to when_rust()"
+            );
             keys.insert(std::str::from_utf8(&value[..n])?.to_owned());
             rest = &value[n + SUFFIX.len()..];
         } else {
@@ -117,14 +121,32 @@ pub struct Layout {
     pub scalars: usize,
 }
 impl Layout {
-    fn new(events: &[Event]) -> Self {
+    fn new(events: &[Event], filters: &crate::filters::Groups) -> Result<Self> {
         let mut layout = Self::default();
         for event in events {
-            let count = event.args.iter().filter(|a| a.scalar()).count();
-            layout.scalars = layout.scalars.max(count);
-            layout.objects = layout.objects.max(event.args.len() - count);
+            let mut width = Self::arguments(event);
+            if let Some(groups) = filters.get(&event.id) {
+                // The first 64 eligibility bits cross as a scalar. An optional
+                // long[] carries overflow words only when registrations exceed 64.
+                width.objects += crate::filters::captures(groups).count() + 1;
+                width.scalars += 1;
+            }
+            layout.scalars = layout.scalars.max(width.scalars);
+            layout.objects = layout.objects.max(width.objects);
         }
-        layout
+        ensure!(
+            layout.objects <= 6 && layout.scalars <= 4,
+            "event exceeds the native argument layout"
+        );
+        Ok(layout)
+    }
+
+    pub(super) fn arguments(event: &Event) -> Self {
+        let scalars = event.args.iter().filter(|a| a.scalar()).count();
+        Self {
+            objects: event.args.len() - scalars,
+            scalars,
+        }
     }
 }
 
@@ -147,6 +169,7 @@ pub(super) fn schema_fingerprint(catalog: &str) -> String {
     // The generated method catalog alone cannot distinguish incompatible
     // wire formats used by the hand-written Java and Rust bulk helpers.
     digest.update(b"rust-fabric:slots-v2:presence:commands-v3:scoped-spans-v1:server-feedback-v1");
+    digest.update(b":tick-filters-v1:mask64:captures");
     for key in STACK_FIELDS {
         digest.update(key);
     }
@@ -374,7 +397,7 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
         .cloned()
         .collect();
     Ok(Plan {
-        layout: Layout::new(&events),
+        layout: Layout::new(&events, &filters)?,
         filters,
         selection,
         retained,
@@ -495,6 +518,50 @@ mod tests {
             calls: BTreeSet::new(),
         };
         assert!(previous.plan().is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn tick_capture_layout_matches_the_generated_mask_coordinates() -> Result<()> {
+        let choices = [
+            "filter.38.player.enter",
+            "filter.38.world.every_2",
+            "filter.63.once",
+        ];
+        assert!(select(&choices).is_err()); // once is normalized to take_1 by the builder.
+        let plan = select(&[choices[0], choices[1], "filter.63.take_1"])?;
+        assert_eq!(
+            plan.layout,
+            Layout {
+                objects: 4,
+                scalars: 1
+            }
+        );
+        assert!(plan.has_type("LocalPlayer") && plan.has_type("ClientLevel"));
+        assert!(!plan.includes("method.Minecraft.player"));
+        let output = emit::bindings(&projection(), &catalog(), &plan, false)?;
+        let tokens: String = output.split_whitespace().collect();
+        assert!(tokens.contains("38i32=>Some((3usize,0usize))"));
+        assert!(tokens.contains("63i32=>Some((1usize,0usize))"));
+        assert!(tokens.contains("Stored::LocalPlayer"));
+        assert!(tokens.contains("Stored::ClientLevel"));
+
+        let simple = select(&["event.ClientTickEvents.END_CLIENT_TICK"])?;
+        assert_eq!(
+            simple.layout,
+            Layout {
+                objects: 1,
+                scalars: 0
+            }
+        );
+        assert!(simple.filters.is_empty());
+        let too_long = marker(&"a".repeat(240));
+        assert!(
+            markers(too_long.as_bytes())
+                .unwrap_err()
+                .to_string()
+                .contains("239")
+        );
         Ok(())
     }
 
