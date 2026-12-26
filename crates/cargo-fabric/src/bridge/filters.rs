@@ -250,6 +250,7 @@ fn switches(count: usize, methods: &mut String) -> String {
 #[derive(Default)]
 struct Invocation {
     fields: String,
+    scratch: String,
     grow: String,
     prepare: String,
     params: Vec<String>,
@@ -350,28 +351,29 @@ impl Invocation {
         if state.tests.is_empty() {
             return;
         }
-        assert!(
-            state.tests.len() <= 64,
-            "tick predicate cache exceeds one word"
-        );
         let player = groups.iter().all(|g| g.player);
         let world = groups.iter().all(|g| g.world);
-        self.fields
-            .push_str("            private long evaluated, matched;\n");
-        self.prepare
-            .push_str("                if (groups.length > 1) evaluated = matched = 0L;\n");
+        for word in 0..state.tests.len().div_ceil(64) {
+            writeln!(
+                self.scratch,
+                "                private long evaluated{word}, matched{word};"
+            )
+            .unwrap();
+            writeln!(self.prepare, "                if (frame.size > 1) frame.evaluated{word} = frame.matched{word} = 0L;").unwrap();
+        }
         for (atom, id) in &state.tests {
             let code = expression(atom, player, world, screen);
+            let (word, bit) = (id / 64, id % 64);
             writeln!(
                 state.methods,
                 r"
             private boolean test{id}(@TEST_PARAMS@) {{
-                long bit = 1L << {id};
-                if (groups.length > 1 && (evaluated & bit) != 0L) return (matched & bit) != 0L;
+                long bit = 1L << {bit};
+                if (frame.size > 1 && (frame.evaluated{word} & bit) != 0L) return (frame.matched{word} & bit) != 0L;
                 boolean result = {code};
-                if (groups.length > 1) {{
-                    if (result) matched |= bit;
-                    evaluated |= bit;
+                if (frame.size > 1) {{
+                    if (result) frame.matched{word} |= bit;
+                    frame.evaluated{word} |= bit;
                 }}
                 return result;
             }}"
@@ -429,6 +431,7 @@ pub(super) fn tick(event: &Event, groups: &[Filter], layout: Layout) -> String {
         .replace("@NAME@", &event.name)
         .replace("@SOURCE@", source)
         .replace("@FIELDS@", invocation.fields.trim_end())
+        .replace("@SCRATCH@", invocation.scratch.trim_end())
         .replace("@GROW@", invocation.grow.trim_end())
         .replace("@PREPARE@", invocation.prepare.trim_end())
         .replace("@FIRE@", &fire(event, groups, layout))
@@ -482,6 +485,17 @@ mod tests {
         assert!(!source.contains("InventoryScreen"));
         assert!(!source.contains("Object[]"));
         assert!(!source.contains("ValueLayout.JAVA_LONG"));
+        Ok(())
+    }
+
+    #[test]
+    fn nested_selections_keep_distinct_test_words_and_listener_prefixes() -> Result<()> {
+        let source = selected(&["filter.38.sneaking.when"])?;
+        assert!(source.contains("caller == null ? firstFrame : caller.nested()"));
+        assert!(source.contains("long[] tail = frame.begin(size)"));
+        assert!(source.contains("offset < size"));
+        assert!(source.contains("frame.evaluated0"));
+        assert!(!source.contains("frame.evaluated1"));
         Ok(())
     }
 

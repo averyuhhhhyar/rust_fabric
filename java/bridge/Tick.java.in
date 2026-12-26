@@ -4,8 +4,30 @@
             private static final ThreadLocal<TickContexts<Tick@ID@>> STATES =
                 ThreadLocal.withInitial(TickContexts::new);
             private int[] groups;
-            private long[] tail;
+            private final Scratch firstFrame = new Scratch();
+            private Scratch frame;
 @FIELDS@
+            // A modded getter can fire this event before predicate evaluation
+            // finishes. Reuse scratch by nesting depth, never across active calls.
+            private static final class Scratch {
+                private Scratch next;
+                private long[] words;
+                private int size;
+@SCRATCH@
+                private Scratch nested() {
+                    if (next == null) next = new Scratch();
+                    return next;
+                }
+
+                private long[] begin(int count) {
+                    size = count;
+                    if (size <= 64) return null;
+                    int length = (size - 1) >>> 6;
+                    if (words == null || words.length != length) words = new long[length];
+                    return words;
+                }
+            }
+
             private Tick@ID@() {
                 grow(INITIAL);
             }
@@ -20,24 +42,37 @@
 
             private void grow(int[] next) {
                 int size = next.length;
-                tail = size > 64 ? new long[(size - 1) >>> 6] : null;
 @GROW@
                 groups = next;
             }
 
             private void invoke(@SOURCE@ source) {
+                var caller = frame;
+                frame = caller == null ? firstFrame : caller.nested();
+                try {
+                    select(source);
+                } finally {
+                    frame = caller;
+                }
+            }
+
+            private void select(@SOURCE@ source) {
                 if (Registrations.count(EVENT) != groups.length) grow(Registrations.read(EVENT));
+                // Group numbers are append-only. A nested registration may
+                // grow the table but cannot enter this invocation's prefix.
+                int size = groups.length;
+                long[] tail = frame.begin(size);
 @PREPARE@
                 long first;
-                if (groups.length == 1) {
+                if (size == 1) {
                     if (!accepts(0@ARGS@)) return;
                     first = 1L;
                 } else {
                     first = 0L;
                     long any = 0L;
-                    for (int offset = 0; offset < groups.length;) {
+                    for (int offset = 0; offset < size;) {
                         long mask = 0L;
-                        int end = offset + Math.min(64, groups.length - offset);
+                        int end = offset + Math.min(64, size - offset);
                         for (int slot = offset; slot < end; ++slot) {
                             if (accepts(slot@ARGS@)) mask |= 1L << (slot - offset);
                         }
@@ -48,8 +83,7 @@
                     }
                     if (any == 0L) return;
                 }
-                // Rust copies overflow words before calling any listener. A
-                // synchronous reentry can safely overwrite this event's masks.
+                // Rust copies overflow words before invoking any listener.
                 @FIRE@;
             }
 
