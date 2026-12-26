@@ -11,7 +11,7 @@ use crate::{
 };
 use fabric::server::{
     chat::{Click, RichSpan},
-    commands::BlockUpdates,
+    commands::{BlockUpdates, Span},
 };
 
 // CoreMcPlatform only advertises these five effects. The converter accepts
@@ -175,27 +175,34 @@ pub(super) fn fast(call: &mut Call, args: &mut Arguments) -> Result<()> {
 fn box_message(call: &mut Call) -> Result<()> {
     let commands =
         SUPPORTED.map(|effect| STATES.map(|value| format!("//perf -h {} {value}", effect.name())));
+    let hints = [State::Off, State::On].map(|choice| {
+        [
+            Span {
+                text: "Click to set to ",
+                color: None,
+            },
+            Span {
+                text: label(choice),
+                color: None,
+            },
+        ]
+    });
     let border = rich("----------------", YELLOW).strikethrough();
     let space = RichSpan::new(" ");
     let mut parts = vec![border, space, RichSpan::new("Side Effects"), space, border];
     for (effect, actions) in SUPPORTED.into_iter().zip(&commands) {
         parts.push(RichSpan::new("\n"));
         parts.push(rich(display(effect), YELLOW).hover(description(effect), None));
-        for (choice, command) in [State::Off, State::On].into_iter().zip(actions) {
-            let current = call.state.effects.state(effect) == choice;
-            let hover = if current {
-                "Current"
-            } else if choice == State::Off {
-                "Click to set to Off"
+        for ((choice, command), hint) in
+            [State::Off, State::On].into_iter().zip(actions).zip(&hints)
+        {
+            let button = if call.state.effects.state(effect) == choice {
+                rich(label(choice), 0xffffff).hover("Current", None)
             } else {
-                "Click to set to On"
+                rich(label(choice), GRAY).hover_styled(hint)
             };
             parts.push(space);
-            parts.push(
-                rich(label(choice), if current { 0xffffff } else { GRAY })
-                    .hover(hover, None)
-                    .click(Click::Run(command)),
-            );
+            parts.push(button.click(Click::Run(command)));
         }
     }
     call.source.reply_rich(&parts)?;
