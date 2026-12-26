@@ -25,13 +25,13 @@ use crate::{
 use arguments::Arguments;
 use fabric::server::{
     blocks::StateId,
-    commands::{self, Command, Context, Position},
+    brigadier::Suggestions,
+    commands::{self, Command, Context, Permission, Position},
 };
 
 struct Spec {
     literals: &'static [&'static str],
-    permission: &'static str,
-    alternatives: &'static [&'static str],
+    permissions: &'static [&'static str],
     usage: &'static str,
     handler: Handler,
 }
@@ -43,10 +43,10 @@ enum Handler {
 
 impl Spec {
     fn permitted(&self, source: &mut Context) -> fabric::Result<bool> {
-        if self.permission.is_empty() || source.has_permission(self.permission)? {
+        if self.permissions.is_empty() {
             return Ok(true);
         }
-        for node in self.alternatives {
+        for node in self.permissions {
             if source.has_permission(node)? {
                 return Ok(true);
             }
@@ -63,21 +63,28 @@ fn lookup(literal: &str) -> Option<&'static Spec> {
 
 pub(crate) fn install() {
     for spec in catalog::COMMANDS {
-        for literal in spec.literals {
-            let command = Command::new(literal, execute).suggestions(suggest);
-            let command = if spec.permission.is_empty() {
-                command.public()
-            } else {
-                command.permission(spec.permission)
-            };
-            if let Err(error) = commands::register(command) {
-                eprintln!("WorldEdit command registration failed: {error}");
-            }
+        let permission = match spec.permissions {
+            [] => Permission::Public,
+            [node] => Permission::Node(node),
+            nodes => Permission::AnyOf(nodes),
+        };
+        let command = Command::new(spec.literals[0], execute)
+            .aliases(&spec.literals[1..])
+            .requires(permission)
+            .complete(complete);
+        if let Err(error) = commands::register(command) {
+            eprintln!("WorldEdit command registration failed: {error}");
         }
     }
 }
 
 fn execute(source: &mut Context, literal: &str, input: &str) -> fabric::Result<i32> {
+    // CoreMcCommandWrapper forwards the full outer input to Piston.
+    // An /execute redirect starts with the vanilla literal, which Piston
+    // does not handle. Never apply an edit in that case.
+    if source.redirected() {
+        return Ok(0);
+    }
     let Some(mut spec) = lookup(literal) else {
         return Ok(0);
     };
@@ -108,7 +115,10 @@ fn execute(source: &mut Context, literal: &str, input: &str) -> fabric::Result<i
             return Ok(0);
         };
         if !next.permitted(source)? {
-            source.reply("You are not permitted to do that.", feedback::RED)?;
+            source.reply(
+                "You are not permitted to do that. Are you in the right mode?",
+                feedback::RED,
+            )?;
             return Ok(0);
         }
         command.to_mut().push(' ');
@@ -136,6 +146,12 @@ fn execute(source: &mut Context, literal: &str, input: &str) -> fabric::Result<i
     }
     // WorldEdit's CoreMcCommandWrapper does not propagate command-specific counts.
     Ok(0)
+}
+
+fn complete(source: &mut Context, literal: &str, input: &str) -> fabric::Result<Suggestions> {
+    let choices = suggest(source, literal, input)?;
+    let start = input.rfind([' ', ',']).map_or(0, |last| last + 1);
+    Ok(Suggestions::replace(start, choices))
 }
 
 fn suggest(source: &mut Context, literal: &str, input: &str) -> fabric::Result<Vec<String>> {

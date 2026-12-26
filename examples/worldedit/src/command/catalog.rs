@@ -10,20 +10,22 @@ macro_rules! command {
     ([$($literal:literal),+], $permission:literal $(| $alternative:literal)*, $usage:literal, $run:path) => {
         Spec {
             literals: &[$($literal),+],
-            permission: if $permission.is_empty() {""} else {concat!("worldedit:",$permission)},
+            permissions: if $permission.is_empty() {&[]} else {
+                &[concat!("worldedit:",$permission),$(concat!("worldedit:",$alternative)),*]
+            },
             usage: $usage,
-            alternatives: &[$(concat!("worldedit:",$alternative)),*],
             handler: Handler::Run($run),
         }
     }
 }
 
 macro_rules! group {
-    ([$($literal:literal),+], $permission:literal, $usage:literal, $children:expr) => {
+    ([$($literal:literal),+], $permission:literal $(| $alternative:literal)*, $usage:literal, $children:expr) => {
         Spec {
             literals: &[$($literal),+],
-            permission: concat!("worldedit:", $permission),
-            alternatives: &[],
+            permissions: if $permission.is_empty() {&[]} else {
+                &[concat!("worldedit:",$permission),$(concat!("worldedit:",$alternative)),*]
+            },
             usage: $usage,
             handler: Handler::Group($children),
         }
@@ -72,7 +74,15 @@ const SCHEMATIC: &[Spec] = &[
 pub(super) const COMMANDS: &[Spec] = &[
     group!(
         ["schematic", "schem", "/schematic", "/schem"],
-        "schematic.list",
+        "schematic.list"
+            | "schematic.formats"
+            | "schematic.delete"
+            | "schematic.load"
+            | "clipboard.load"
+            | "schematic.save"
+            | "clipboard.save"
+            | "schematic.share"
+            | "clipboard.share",
         "<list|formats|load|delete|save|share>",
         SCHEMATIC
     ),
@@ -308,15 +318,31 @@ mod tests {
     use std::collections::HashSet;
 
     #[test]
+    fn schematic_access_includes_each_childs_permission_aliases() {
+        let root = COMMANDS
+            .iter()
+            .find(|spec| spec.literals.contains(&"schem"))
+            .unwrap();
+        let Handler::Group(children) = root.handler else {
+            panic!("expected a command group");
+        };
+        let expected: HashSet<_> = children
+            .iter()
+            .flat_map(|child| child.permissions)
+            .collect();
+        assert_eq!(root.permissions.iter().collect::<HashSet<_>>(), expected);
+    }
+
+    #[test]
     fn piston_permissions_and_literals_are_unambiguous() {
         let mut entries = HashSet::new();
         for spec in COMMANDS {
             for name in spec.literals {
                 assert!(entries.insert(name), "duplicate alias {name}");
             }
-            if !spec.permission.is_empty() {
-                let dotted = spec.permission.replace(':', ".");
-                assert_eq!(identifier(&dotted).as_deref(), Some(spec.permission));
+            for &node in spec.permissions {
+                let dotted = node.replace(':', ".");
+                assert_eq!(identifier(&dotted).as_deref(), Some(node));
             }
         }
     }

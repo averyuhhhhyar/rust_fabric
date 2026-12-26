@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package dev.rustfabric.worldedit.tests;
 
+import com.mojang.brigadier.StringReader;
 import java.util.function.Consumer;
+import net.minecraft.commands.ParseContext;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -15,7 +17,7 @@ import net.minecraft.world.phys.Vec3;
 
 public final class EditingTest {
     @GameTest
-    public void commandHistory(GameTestHelper test) {
+    public void commandHistory(GameTestHelper test) throws Exception {
         var level = test.getLevel();
         var server = level.getServer();
         var center = test.absolutePos(new BlockPos(2, 2, 2));
@@ -30,7 +32,18 @@ public final class EditingTest {
         server.getCommands().performPrefixedCommand(source.withPermission(PermissionSet.NO_PERMISSIONS),
             "//set obsidian");
         check(test, center, Blocks.STONE);
-        run.accept("//replace stone oak_log[axis=z]");
+        // The stock wrapper passes the complete command into Piston, which
+        // cannot resolve an outer vanilla execute literal.
+        run.accept("/execute positioned ~ ~ ~ run /set obsidian");
+        check(test, center, Blocks.STONE);
+
+        // A network reader may still contain a skipped slash. It is direct,
+        // and an alias must accept exactly the same arguments as the primary.
+        var reader = new StringReader("//rep stone oak_log[axis=z]");
+        reader.skip();
+        var direct = server.getCommands().parseBox().parse(reader, ParseContext.of(source))
+            .unpack().getTopContext().copyFor(source);
+        direct.getCommand().run(direct);
         check(test, center, Blocks.OAK_LOG);
         run.accept("//undo");
         check(test, other, Blocks.STONE);
