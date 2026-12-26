@@ -124,6 +124,33 @@ impl Context<'_, '_> {
         self.string(value).map(Some)
     }
 
+    /// Request a change in the executing player's current flight state.
+    /// Never grants the ability to fly. Returns false for commands without
+    /// a player or when flight is not allowed.
+    pub fn set_flying(&mut self, enabled: bool) -> Result<bool> {
+        if !fabric_bindings::SERVER_FLIGHT {
+            return fabric_bindings::omitted("__rustfabric_use_v2[server.flight]__");
+        }
+        self.env
+            .call_method(
+                self.raw,
+                jni_str!("setFlying"),
+                jni_sig!("(Z)Z"),
+                &[JValue::Bool(enabled)],
+            )?
+            .z()
+    }
+
+    /// Game time in the executing dimension, measured in ticks.
+    pub fn game_time(&mut self) -> Result<i64> {
+        if !fabric_bindings::SERVER_GAME_TIME {
+            return fabric_bindings::omitted("__rustfabric_use_v2[server.game_time]__");
+        }
+        self.env
+            .call_method(self.raw, jni_str!("gameTime"), jni_sig!("()J"), &[])?
+            .j()
+    }
+
     /// Offer one default stack to the executing player's inventory using
     /// Minecraft's normal insertion rules. Return the number consumed by the
     /// inventory, including creative-mode discards. Unknown items, oversized

@@ -78,6 +78,26 @@
     }
     // @end
 
+    // @if server.flight
+    private boolean setFlying(boolean enabled) {
+        var player = source.getPlayer();
+        if (player == null) return false;
+        var abilities = player.getAbilities();
+        if (enabled && !abilities.mayfly) return false;
+        if (abilities.flying != enabled) {
+            abilities.flying = enabled;
+            player.onUpdateAbilities();
+        }
+        return true;
+    }
+    // @end
+
+    // @if server.game_time
+    private long gameTime() {
+        return source.getLevel().getGameTime();
+    }
+    // @end
+
     // @if server.give_item
     private int giveItem(String key, int count) {
         var player = source.getPlayer();

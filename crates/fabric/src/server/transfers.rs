@@ -69,6 +69,30 @@ impl Context<'_, '_> {
             .v()
     }
 
+    /// Read sparse XYZ points in input order. A repeated point produces
+    /// another result, and an out-of-bounds point produces -1. Native spans
+    /// are borrowed for this synchronous call only, including subslices.
+    /// Use snapshot_into for a contiguous cuboid.
+    pub fn snapshot_points_into(&mut self, points: &[[i32; 3]], states: &mut [i32]) -> Result<()> {
+        if !fabric_bindings::SERVER_SNAPSHOT_POINTS_INTO {
+            return fabric_bindings::omitted("__rustfabric_use_v2[server.snapshot_points_into]__");
+        }
+        validate(Some(points.len()), states.len())?;
+        if points.is_empty() {
+            return Ok(());
+        }
+        let [coords, words] = input(points.as_flattened())?;
+        let [results, count] = output(states)?;
+        self.env
+            .call_method(
+                self.raw,
+                jni_str!("snapshotPointsInto"),
+                jni_sig!("(JIJI)V"),
+                &[coords, words, results, count],
+            )?
+            .v()
+    }
+
     /// Apply records in their original order, including repeated coordinates.
     /// Fill one previous state per record, or -1 for an unchanged, rejected
     /// or invalid write. As with apply(), a Java exception may leave partial

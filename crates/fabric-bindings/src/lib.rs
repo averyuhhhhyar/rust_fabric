@@ -101,6 +101,10 @@ pub const SERVER_ONLINE_PLAYER: bool = cfg!(rf_server_online_player) || FULL;
 #[doc(hidden)]
 pub const SERVER_ITEM_NAME: bool = cfg!(rf_server_item_name) || FULL;
 #[doc(hidden)]
+pub const SERVER_FLIGHT: bool = cfg!(rf_server_flight) || FULL;
+#[doc(hidden)]
+pub const SERVER_GAME_TIME: bool = cfg!(rf_server_game_time) || FULL;
+#[doc(hidden)]
 pub const SERVER_HELD_NAME: bool = cfg!(rf_server_held_name) || FULL;
 #[doc(hidden)]
 pub const SERVER_HELD_ITEM: bool = cfg!(rf_server_held_item) || FULL;
@@ -118,6 +122,8 @@ pub const SERVER_SNAPSHOT: bool = cfg!(rf_server_snapshot) || FULL;
 pub const SERVER_APPLY: bool = cfg!(rf_server_apply) || FULL;
 #[doc(hidden)]
 pub const SERVER_SNAPSHOT_INTO: bool = cfg!(rf_server_snapshot_into) || FULL;
+#[doc(hidden)]
+pub const SERVER_SNAPSHOT_POINTS_INTO: bool = cfg!(rf_server_snapshot_points_into) || FULL;
 #[doc(hidden)]
 pub const SERVER_APPLY_INTO: bool = cfg!(rf_server_apply_into) || FULL;
 
