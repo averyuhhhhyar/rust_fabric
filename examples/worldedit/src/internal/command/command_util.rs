@@ -11,11 +11,18 @@ pub struct Suggestion<'a> {
     pub end: usize,
 }
 
+// Java regionMatches(true) compares simple upper/lower case mappings.
+// Full uppercasing can expand one character to many (for example ß → SS).
+fn simple_case(c: char) -> char {
+    let mut upper = c.to_uppercase();
+    let first = upper.next().unwrap_or(c);
+    let upper = if upper.next().is_some() { c } else { first };
+    // Simple lowercase maps İ directly to i, without its combining dot.
+    upper.to_lowercase().next().unwrap_or(upper)
+}
+
 fn same_prefix(a: &str, b: &str) -> bool {
-    a.eq_ignore_ascii_case(b)
-        || a.chars()
-            .flat_map(char::to_uppercase)
-            .eq(b.chars().flat_map(char::to_uppercase))
+    a.eq_ignore_ascii_case(b) || a.chars().map(simple_case).eq(b.chars().map(simple_case))
 }
 
 pub fn fix_suggestions(arguments: &str, suggestions: &[Suggestion<'_>]) -> Vec<String> {
@@ -56,6 +63,32 @@ pub fn fix_suggestions(arguments: &str, suggestions: &[Suggestion<'_>]) -> Vec<S
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn partial_replacements_use_simple_case_without_expansions() {
+        for (original, suggested, accepted) in [
+            ("K", "k", true),
+            ("İ", "i", true),
+            ("ẞ", "ß", true),
+            ("ßs", "sß", false),
+        ] {
+            let input = format!("{original} cu");
+            let text = format!("{suggested} cube");
+            let found = fix_suggestions(
+                &input,
+                &[Suggestion {
+                    text: &text,
+                    start: 0,
+                    end: input.encode_utf16().count(),
+                }],
+            );
+            if accepted {
+                assert_eq!(found, ["cube"]);
+            } else {
+                assert!(found.is_empty());
+            }
+        }
+    }
 
     #[test]
     fn adjust_overlapping_ranges_and_skip_changed_prefixes() {

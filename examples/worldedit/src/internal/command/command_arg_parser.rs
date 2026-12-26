@@ -207,6 +207,15 @@ mod tests {
     use super::*;
 
     #[test]
+    fn repeated_group_separators_do_not_fold_into_the_child() {
+        for completion in [false, true] {
+            let parsed = parse("/schem  load   'my world' ", completion).unwrap();
+            let parts: Vec<_> = parsed.iter().map(|arg| arg.text.as_ref()).collect();
+            assert_eq!(parts, ["/schem", "", "load", "", "", "my world", ""]);
+        }
+    }
+
+    #[test]
     fn ranges_preserve_empty_arguments_and_java_whitespace() {
         let tokens = parse(" \u{1d}𝄞\u{a0}x ", false).unwrap();
         let actual: Vec<_> = tokens

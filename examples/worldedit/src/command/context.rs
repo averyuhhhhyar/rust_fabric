@@ -16,11 +16,17 @@ pub struct CommandContext<'a> {
 
 fn words(input: &str) -> Vec<(usize, &str)> {
     let mut result = Vec::new();
+    let mut originals = Vec::new();
     let mut i = input.find(' ').unwrap_or(input.len());
     while i < input.len() {
         i += 1;
         let mut end = input[i..].find(' ').map_or(input.len(), |n| i + n);
         let mut value = &input[i..end];
+        // CommandContext records originalArgIndices before unquoting. An
+        // empty quoted argument contributes an index but no parsed value.
+        if !value.is_empty() {
+            originals.push(i);
+        }
         if let Some(q @ ('"' | '\'')) = value.chars().next() {
             let mut at = i;
             loop {
@@ -38,11 +44,11 @@ fn words(input: &str) -> Vec<(usize, &str)> {
             }
         }
         if !value.is_empty() {
-            result.push((i, value));
+            result.push(value);
         }
         i = end;
     }
-    result
+    originals.into_iter().zip(result).collect()
 }
 
 impl<'a> CommandContext<'a> {
@@ -112,6 +118,14 @@ impl<'a> CommandContext<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quoted_empty_fields_still_shift_the_legacy_joined_index() {
+        let cmd = CommandContext::parse("r '' alpha  beta", &[]).unwrap();
+        assert_eq!(cmd.args(), ["alpha", "beta"]);
+        assert_eq!(cmd.joined_strings(0), Some("'' alpha  beta"));
+        assert_eq!(cmd.joined_strings(1), Some("alpha  beta"));
+    }
 
     #[test]
     fn combined_flags_consume_distinct_values_and_keep_original_spacing() {
