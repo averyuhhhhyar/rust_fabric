@@ -62,6 +62,12 @@ fn held() {
                             && ctx.publish_items(&WANDS, ["minecraft:stick"])?
                     }
                     "no-tools" => ctx.publish_items(&TOOLS, std::iter::empty::<String>())?,
+                    "override" => {
+                        ctx.with_level("minecraft:the_nether", |other| {
+                            other.publish_items(&TOOLS, ["minecraft:stick"])
+                        })? == Some(false)
+                    }
+                    "foreign" => !ctx.publish_items(&TOOLS, ["minecraft:stick"])?,
                     "missing" => !ctx.publish_items(&TOOLS, ["rustfabric:not_registered"])?,
                     "forget" => {
                         ctx.forget_items(&TOOLS)?;

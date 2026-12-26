@@ -26,9 +26,10 @@ impl Context<'_, '_> {
     /// Publish the complete list of held items of interest to this player.
     /// An empty list disables that slot until republished or forgotten.
     ///
-    /// Returns false if there is no selected slot or player, a key is unknown, or the list
-    /// exceeds 1024 keys or 512 bytes per key. Invalid input forgets the old
-    /// rule so callbacks can perform their own live checks again.
+    /// Returns false if there is no selected slot or player, the command
+    /// runs in another level, a key is unknown, or the list exceeds 1024
+    /// keys or 512 bytes per key. A level mismatch or invalid list forgets
+    /// the old rule so callbacks can perform their own live checks again.
     pub fn publish_items<const SLOT: u16>(
         &mut self,
         target: &HeldItems<SLOT>,
