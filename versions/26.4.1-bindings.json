@@ -1,0 +1,44 @@
+{
+  "game": {
+    "digest": "cd1d30a6324706a06a19fad28fec2c216034a6afdee99447d3e9318c318f35ef",
+    "expanded": 78454211,
+    "files": 33835
+  },
+  "game_sources": {
+    "digest": "2ea77e2e3bb804753dc1964c2e0fbd3a172b2f61ae70d6f45cdc399bb696a0b3",
+    "expanded": 31457255,
+    "files": 7537
+  },
+  "modules": {
+    "fabric-entity-events-v1": {
+      "version": "6.0.12+d014d2f6ed",
+      "classes": "4f2ce9c18e0475fe6f4c42e0b37a06c9226281d1a971a3af4b2ba2db0e4251c0",
+      "sources": "9ff1cc81c66b0bc416238f17ac473bb449f07445dc4cce532d7a8a7787048fb2"
+    },
+    "fabric-events-interaction-v0": {
+      "version": "5.3.24+d014d2f6ed",
+      "classes": "ad4f7002dac49bec9bac1ee6390aa0dbb867d8a1c29605a7581098fde54e7bcb",
+      "sources": "7b5d3bad15a5f717858fc31926aa4fb383250794411de0a7ebb9e48e15364c21"
+    },
+    "fabric-lifecycle-events-v1": {
+      "version": "4.1.16+d014d2f6ed",
+      "classes": "ad64709ca8139daa49b439fafdd76a54486588d2b221d9d1cf42641b7b1dd05b",
+      "sources": "197529c054e5128ab58c03ef546d33c90917475b01c162bb383937dd491de122"
+    },
+    "fabric-message-api-v1": {
+      "version": "7.1.5+d014d2f6ed",
+      "classes": "ed7dec94dddc80b2a843a841a4ea7afbad179d9cb2cc3660c20e60274d974f2e",
+      "sources": "69ad8dd6dc82a5a77cbc7d5d89f7d9f75418403361b17402ccf3ed3336ebe353"
+    },
+    "fabric-networking-api-v1": {
+      "version": "6.4.11+d014d2f6ed",
+      "classes": "61ca6a1345f05b2b02844882a3b42b1523ded72b18ed0322824529fcb98bc85b",
+      "sources": "a8716949fc46aa65044f994ebd26bbea71dd8d1c50523dd095c226f71fd5fc4f"
+    },
+    "fabric-screen-api-v1": {
+      "version": "6.0.9+d014d2f6ed",
+      "classes": "6ecb1ce30495ff653bbda9eaa49f7450622fed03ecad6458d00d3a8feb3943ce",
+      "sources": "0602461c4e2ed97f203621f0b08da7b8dbb0cee24eb82888e18e6b2856ad49b7"
+    }
+  }
+}
