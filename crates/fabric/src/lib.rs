@@ -51,6 +51,8 @@ mod events;
 #[cfg(feature = "parallel")]
 pub mod parallel;
 pub mod server;
+#[cfg(feature = "parallel")]
+pub mod tasks;
 #[cfg(feature = "adapters")]
 pub use fabric_adapters as adapters;
 pub use fabric_bindings::java;

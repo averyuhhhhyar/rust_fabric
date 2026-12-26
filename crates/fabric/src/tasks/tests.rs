@@ -1,0 +1,144 @@
+use super::*;
+use std::{
+    sync::{Barrier, mpsc},
+    thread,
+    time::{Duration, Instant},
+};
+
+const DEADLINE: Duration = Duration::from_secs(8);
+
+fn wait_for(mut observed: impl FnMut() -> bool) {
+    let start = Instant::now();
+    while !observed() {
+        assert!(start.elapsed() < DEADLINE, "worker deadline");
+        thread::sleep(Duration::from_millis(1));
+    }
+}
+
+#[test]
+fn completed_results_consume_capacity_until_detached_by_drain() {
+    let queue = BoundedTasks::new(2);
+    queue.reserve().unwrap().finish(1);
+    queue.reserve().unwrap().finish(2);
+    assert!(matches!(queue.reserve(), Err(Full)));
+    assert_eq!(queue.pending(), 2);
+    let ready = queue.drain_ready();
+    assert_eq!(queue.pending(), 0);
+    queue.reserve().unwrap().finish(3);
+    assert_eq!(ready.collect::<Vec<_>>(), [1, 2]);
+    assert_eq!(queue.drain_ready().collect::<Vec<_>>(), [3]);
+    assert_eq!(BoundedTasks::<()>::new(0).try_submit_cpu(|| ()), Err(Full));
+}
+
+#[test]
+fn pending_work_cannot_publish_after_cancellation_or_cross_generations() {
+    let queue = BoundedTasks::new(2);
+    let stale = queue.reserve().unwrap();
+    queue.reserve().unwrap().finish(1);
+    queue.cancel_all();
+    assert!(!stale.active());
+    assert_eq!(queue.pending(), 1);
+    let current = queue.reserve().unwrap();
+    assert!(current.active());
+    assert!(matches!(queue.reserve(), Err(Full)));
+    stale.finish(2);
+    current.finish(3);
+    assert_eq!(queue.drain_ready().collect::<Vec<_>>(), [3]);
+    assert_eq!(queue.pending(), 0);
+}
+
+#[test]
+fn a_running_job_finishes_off_thread_without_delivering_after_shutdown() {
+    let (started, observed) = mpsc::channel();
+    let (resume, blocked) = mpsc::channel();
+    let queue = BoundedTasks::new(1);
+    queue
+        .try_submit_cpu(move || {
+            started.send(thread::current().id()).unwrap();
+            blocked.recv_timeout(DEADLINE).unwrap();
+            42
+        })
+        .unwrap();
+    assert_ne!(
+        thread::current().id(),
+        observed.recv_timeout(DEADLINE).unwrap()
+    );
+    queue.cancel_all();
+    assert_eq!(queue.try_submit_cpu(|| 2), Err(Full));
+    resume.send(()).unwrap();
+    wait_for(|| queue.pending() == 0);
+    assert_eq!(queue.drain_ready().count(), 0);
+    queue.try_submit_cpu(|| 3).unwrap();
+    wait_for(|| queue.drain_ready().next() == Some(3));
+}
+
+#[test]
+fn concurrent_producers_never_exceed_capacity_or_duplicate_outputs() {
+    let queue = BoundedTasks::new(17);
+    let barrier = Barrier::new(8);
+    let mut accepted = thread::scope(|scope| {
+        let workers: Vec<_> = (0..8)
+            .map(|worker| {
+                let queue = &queue;
+                let barrier = &barrier;
+                scope.spawn(move || {
+                    barrier.wait();
+                    let mut accepted = Vec::new();
+                    for n in 0..128 {
+                        let value = worker * 128 + n;
+                        if queue.try_submit_cpu(move || value).is_ok() {
+                            accepted.push(value);
+                        }
+                    }
+                    accepted
+                })
+            })
+            .collect();
+        workers
+            .into_iter()
+            .flat_map(|worker| worker.join().unwrap())
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(accepted.len(), 17);
+    assert_eq!(queue.pending(), 17);
+    let mut actual = Vec::new();
+    wait_for(|| {
+        actual.extend(queue.drain_ready());
+        actual.len() == 17
+    });
+    accepted.sort_unstable();
+    actual.sort_unstable();
+    assert_eq!(accepted, actual);
+    assert_eq!(queue.pending(), 0);
+}
+
+#[test]
+fn panic_releases_capacity_and_the_pool_remains_usable() {
+    let queue = BoundedTasks::new(1);
+    queue
+        .try_submit_cpu(|| panic!("deliberate task failure"))
+        .unwrap();
+    wait_for(|| queue.pending() == 0);
+    queue.try_submit_cpu(|| 7).unwrap();
+    wait_for(|| queue.drain_ready().next() == Some(7));
+}
+
+#[test]
+fn cancellation_drops_results_after_unlocking() {
+    struct Verify(Arc<Mutex<State<Verify>>>);
+    impl Drop for Verify {
+        fn drop(&mut self) {
+            assert!(self.0.try_lock().is_ok());
+        }
+    }
+    let queue = BoundedTasks::new(1);
+    queue
+        .reserve()
+        .unwrap()
+        .finish(Verify(Arc::clone(&queue.shared)));
+    queue.cancel_all();
+    let stale = queue.reserve().unwrap();
+    queue.cancel_all();
+    stale.finish(Verify(Arc::clone(&queue.shared)));
+    assert_eq!(queue.pending(), 0);
+}
