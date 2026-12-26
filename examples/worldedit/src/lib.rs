@@ -15,6 +15,7 @@ mod platform {
     pub(crate) mod permissions;
 }
 pub mod regions;
+mod settings;
 pub mod util;
 pub mod world {
     pub mod registry;
@@ -34,6 +35,7 @@ impl ModInitializer for WorldEdit {
         command::install();
         ServerLifecycleEvents::SERVER_STOPPED.register_local(|_| {
             local_session::clear();
+            settings::clear();
             Ok(())
         });
     }

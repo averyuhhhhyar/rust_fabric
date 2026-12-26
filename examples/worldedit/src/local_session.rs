@@ -17,6 +17,7 @@ use std::{cell::RefCell, collections::HashMap, rc::Rc};
 pub struct LocalSession {
     pub(crate) selector: Selector,
     pub(crate) wands: Wands,
+    pub(crate) last_interaction: Option<(i64, bool)>,
     pub(crate) clipboard: Option<ClipboardHolder>,
     pub(crate) history: History,
     pub(crate) blocks: BlockCatalog,

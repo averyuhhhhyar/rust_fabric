@@ -35,6 +35,12 @@ macro_rules! group {
     }
 }
 
+const TOOLS: &[Spec] = &[
+    command!(["none", "unbind"], "", "", tool::bind),
+    command!(["selwand"], "setwand", "", tool::bind),
+    command!(["navwand"], "setwand", "", tool::bind),
+];
+
 const SCHEMATIC: &[Spec] = &[
     command!(
         ["delete", "d"],
@@ -75,6 +81,10 @@ const SCHEMATIC: &[Spec] = &[
 ];
 
 pub(super) const COMMANDS: &[Spec] = &[
+    group!(["tool"], "", "<selwand|navwand|none>", TOOLS),
+    command!(["none"], "", "", tool::bind),
+    command!(["selwand", "/selwand"], "setwand", "", tool::bind),
+    command!(["navwand", "/navwand"], "setwand", "", tool::bind),
     command!(["/hpos1"], "selection.hpos", "", navigation::hpos),
     command!(["/hpos2"], "selection.hpos", "", navigation::hpos),
     command!(
