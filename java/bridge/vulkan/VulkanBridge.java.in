@@ -18,7 +18,12 @@ public final class VulkanBridge {
     // No initialization of LWJGL's Vulkan classes on OpenGL.
     private static final class Renderer {
         static final long PROC = procAddress();
-        static final MethodHandle RENDER = link();
+        static final MethodHandle DEVICE = link("@SYMBOL@_device",
+            FunctionDescriptor.of(JAVA_INT, JAVA_LONG, JAVA_LONG, JAVA_LONG, JAVA_LONG,
+                JAVA_LONG, JAVA_INT, JAVA_INT));
+        static final MethodHandle RENDER = link("@SYMBOL@",
+            FunctionDescriptor.of(JAVA_INT, JAVA_LONG, JAVA_LONG, JAVA_LONG, JAVA_LONG,
+                JAVA_INT, JAVA_INT, JAVA_INT, JAVA_INT));
 
         // Read the pointer already resolved by the pinned LWJGL loader once.
         // Resolving a second system Vulkan library could mix dispatch tables.
@@ -36,53 +41,87 @@ public final class VulkanBridge {
         }
 
         @SuppressWarnings("restricted")
-        private static MethodHandle link() {
+        private static MethodHandle link(String symbol, FunctionDescriptor descriptor) {
             NativeBridge.ensureLoaded();
             return Linker.nativeLinker().downcallHandle(
-                SymbolLookup.loaderLookup().findOrThrow("@SYMBOL@"),
-                FunctionDescriptor.of(JAVA_INT, JAVA_LONG, JAVA_LONG, JAVA_LONG, JAVA_LONG,
-                    JAVA_LONG, JAVA_LONG, JAVA_LONG, JAVA_LONG,
-                    JAVA_INT, JAVA_INT, JAVA_INT, JAVA_INT, JAVA_INT, JAVA_INT, JAVA_LONG));
+                SymbolLookup.loaderLookup().findOrThrow(symbol), descriptor);
         }
     }
 
+    // RenderPearl owns one encoder per device. All accesses, including
+    // shutdown, are on its render thread. Never cache its command buffer.
+    private static VulkanAccess encoder;
+    private static long deviceHandle;
     private static boolean prepared;
+    private static volatile int passes = 3;
+
+    /** Optional per-mod gate. Device setup and shutdown must still run. */
+    public static void setPasses(boolean world, boolean post) {
+        passes = (world ? 1 : 0) | (post ? 2 : 0);
+    }
+
+    public static boolean worldEnabled() {
+        return (passes & 1) != 0;
+    }
+
+    public static boolean postEnabled() {
+        return (passes & 2) != 0;
+    }
 
     public static void prepare(RenderTarget target) {
         if (!prepared) prepared = draw(target, 2, 0) == 1;
     }
 
-    public static int draw(RenderTarget target, int stage, long packet) {
-        if (!(target.getColorTexture() instanceof VulkanGpuTexture color)
-                || !(RenderSystem.getDevice().createCommandEncoder() instanceof FrontendCommandEncoder front)
-                || !(front.backend() instanceof VulkanAccess access)) return 0;
-        if ((color.usage() & 1) == 0) throw new IllegalStateException("Missing color transfer usage");
+    private static VulkanAccess open() {
+        if (!(RenderSystem.getDevice().createCommandEncoder() instanceof FrontendCommandEncoder front)
+                || !(front.backend() instanceof VulkanAccess access)) return null;
         var backend = access.rf$@ID@$device();
         var queue = backend.graphicsQueue();
         var device = backend.vkDevice();
-        return invoke(Renderer.PROC, backend.instance().vkInstance().address(),
-            device.getPhysicalDevice().address(), device.address(), queue.vkQueue().address(),
-            access.rf$@ID@$commands().address(), color.vkImage(), access.rf$@ID@$submission(),
-            queue.queueFamilyIndex(), color.getWidth(0), color.getHeight(0), VulkanConst.toVk(color.getFormat()),
-            @FEATURES@, stage, packet);
+        long handle = device.address();
+        lifecycle(Renderer.PROC, backend.instance().vkInstance().address(),
+            device.getPhysicalDevice().address(), handle, queue.vkQueue().address(),
+            queue.queueFamilyIndex(), @FEATURES@);
+        deviceHandle = handle;
+        encoder = access;
+        return access;
     }
 
-    public static void close(long device) {
-        prepared = false;
-        invoke(0, 0, 0, device, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-    }
-
-    private static int invoke(long proc, long instance, long physical, long device,
-            long queue, long commands, long image, long submit, int family, int width, int height, int format, int features,
-            int stage, long packet) {
+    public static int draw(RenderTarget target, int stage, long packet) {
+        if (!(target.getColorTexture() instanceof VulkanGpuTexture color)) return 0;
+        if ((color.usage() & 1) == 0) throw new IllegalStateException("Missing color transfer usage");
+        VulkanAccess active = encoder;
+        if (active == null && (active = open()) == null) return 0;
         int result;
         try {
-            result = (int) Renderer.RENDER.invokeExact(proc, instance, physical, device,
-                queue, commands, image, submit, family, width, height, format, features, stage, packet);
+            result = (int) Renderer.RENDER.invokeExact(
+                active.rf$@ID@$commands().address(), color.vkImage(), active.rf$@ID@$submission(), packet,
+                color.getWidth(0), color.getHeight(0), VulkanConst.toVk(color.getFormat()), stage);
         } catch (Throwable e) {
             throw new IllegalStateException("Vulkan frame downcall failed", e);
         }
         if (result < 0) throw new IllegalStateException("Rust Vulkan frame failed (" + result + ")");
         return result;
+    }
+
+    public static void close(VulkanAccess closing) {
+        if (closing != encoder) return;
+        encoder = null;
+        prepared = false;
+        long handle = deviceHandle;
+        deviceHandle = 0;
+        lifecycle(0, 0, 0, handle, 0, 0, 0);
+    }
+
+    private static void lifecycle(long proc, long instance, long physical, long device,
+            long queue, int family, int features) {
+        int result;
+        try {
+            result = (int) Renderer.DEVICE.invokeExact(proc, instance, physical, device,
+                queue, family, features);
+        } catch (Throwable e) {
+            throw new IllegalStateException("Vulkan device downcall failed", e);
+        }
+        if (result != 0) throw new IllegalStateException("Rust Vulkan device failed (" + result + ")");
     }
 }

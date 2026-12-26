@@ -70,7 +70,7 @@ impl Frame {
         draw(resource.downcast_mut::<T>().expect("resource type key"))
     }
 
-    unsafe fn load(raw: &Handles) -> Self {
+    unsafe fn load(raw: &DeviceHandles) -> Self {
         // SAFETY: the generated bridge borrows LWJGL's live loader and device
         // together. The supported targets use a 64-bit system ABI.
         let (instance, device) = unsafe {
@@ -124,77 +124,100 @@ impl Drop for Restore<'_> {
 
 #[doc(hidden)]
 #[derive(Default)]
-pub struct Handles {
+pub struct DeviceHandles {
     pub proc: u64,
     pub instance: u64,
     pub physical: u64,
     pub device: u64,
     pub queue: u64,
+    pub family: u32,
+    pub features: u32,
+}
+
+#[doc(hidden)]
+#[derive(Default)]
+pub struct FrameHandles {
     pub commands: u64,
     pub color: u64,
     pub submission: u64,
-    pub family: u32,
+    pub world: u64,
     pub width: u32,
     pub height: u32,
     pub format: i32,
-    pub features: u32,
     pub stage: u32,
-    pub world: u64,
 }
 
-/// # Safety
-/// Called exclusively from the generated Panama adapter. All nonzero handles
-/// must belong to the same live Vulkan context. A close call must arrive after
-/// queue idle, before device destruction, with only the device handle set.
-/// A world call must include a live, aligned, initialized scene packet.
-#[doc(hidden)]
-pub unsafe fn enter(raw: Handles) -> i32 {
-    catch_unwind(AssertUnwindSafe(|| {
-        if raw.device == 0 {
-            return -1;
-        }
+fn exclusive(f: impl FnOnce(&mut Option<Box<Frame>>) -> i32) -> i32 {
+    match catch_unwind(AssertUnwindSafe(|| {
         let mut cached = match CACHED.try_lock() {
             Ok(state) => state,
             Err(std::sync::TryLockError::Poisoned(err)) => err.into_inner(),
             Err(std::sync::TryLockError::WouldBlock) => return -2,
         };
-        if cached
-            .as_ref()
-            .is_some_and(|f| f.device.handle().as_raw() != raw.device)
-        {
-            return -3;
+        f(&mut cached)
+    })) {
+        Ok(status) => status,
+        Err(payload) => {
+            // A user panic payload may itself panic in Drop. Never unwind into FFM.
+            std::mem::forget(payload);
+            -4
         }
-        if raw.commands == 0 && raw.proc == 0 {
+    }
+}
+
+/// # Safety
+/// Open once with matching handles for the live device and loader. Retain
+/// them until a close call with only `device` set, after waiting for the
+/// graphics queue to drain and before destroying the device.
+#[doc(hidden)]
+pub unsafe fn device(raw: DeviceHandles) -> i32 {
+    exclusive(|cached| {
+        if raw.device == 0 {
+            return -1;
+        }
+        if raw.proc == 0 {
+            if cached
+                .as_ref()
+                .is_none_or(|f| f.device.handle().as_raw() != raw.device)
+            {
+                return -3;
+            }
             drop(cached.take());
             return 0;
         }
-        if [
-            raw.proc,
-            raw.instance,
-            raw.physical,
-            raw.queue,
-            raw.commands,
-            raw.color,
-        ]
-        .contains(&0)
-            || raw.width == 0
-            || raw.height == 0
-            || raw.format <= 0
-        {
+        if cached.is_some() {
+            return -3;
+        }
+        if [raw.instance, raw.physical, raw.queue].contains(&0) || raw.features & !1 != 0 {
             return -1;
         }
-        if raw.stage > 2 || (raw.stage == 1) != (raw.world != 0) {
-            return -1;
-        }
-        // SAFETY: enter's caller owns all handles until the close notification.
-        let frame = cached.get_or_insert_with(|| Box::new(unsafe { Frame::load(&raw) }));
-        if frame.instance.handle().as_raw() != raw.instance
-            || frame.physical_device.as_raw() != raw.physical
-            || frame.queue.as_raw() != raw.queue
-            || frame.queue_family != raw.family
-            || frame.ray_query.is_some() != (raw.features & 1 != 0)
-            || frame.submission > raw.submission
-        {
+        // SAFETY: the caller retains this device and loader until close.
+        *cached = Some(Box::new(unsafe { Frame::load(&raw) }));
+        0
+    })
+}
+
+/// # Safety
+/// Called synchronously from the render thread of the active encoder.
+/// Commands and color must belong to the opened device. A world call must
+/// include a live, aligned, initialized scene packet for this call only.
+#[doc(hidden)]
+pub unsafe fn enter(raw: FrameHandles) -> i32 {
+    if raw.commands == 0
+        || raw.color == 0
+        || raw.width == 0
+        || raw.height == 0
+        || raw.format <= 0
+        || raw.stage > 2
+        || (raw.stage == 1) != (raw.world != 0)
+    {
+        return -1;
+    }
+    exclusive(|cached| {
+        let Some(frame) = cached.as_mut() else {
+            return -3;
+        };
+        if frame.submission > raw.submission {
             return -3;
         }
         frame.commands = vk::CommandBuffer::from_raw(raw.commands);
@@ -206,7 +229,7 @@ pub unsafe fn enter(raw: Handles) -> i32 {
         };
         frame.submission = raw.submission;
         ACTIVE.set(cached.take());
-        let _restore = Restore(&mut cached);
+        let _restore = Restore(cached);
         with_frame(|frame| match raw.stage {
             0 => {
                 callbacks::draw(frame);
@@ -224,53 +247,62 @@ pub unsafe fn enter(raw: Handles) -> i32 {
             _ => -1,
         })
         .unwrap_or(-2)
-    }))
-    .unwrap_or(-4)
+    })
 }
 
 #[doc(hidden)]
 #[macro_export]
 macro_rules! export_vulkan {
     ($name:literal) => {
-        // SAFETY: one per-mod, namespace-qualified downcall. Both sides use
-        // eight u64 handles, six 32-bit fields and a u64 packet address.
-        #[unsafe(export_name = $name)]
-        pub unsafe extern "C" fn rustfabric_vulkan_frame(
+        // SAFETY: per-mod symbols. The setup descriptor is five 64-bit handles
+        // followed by two 32-bit fields. Only the device survives into close.
+        #[unsafe(export_name = concat!($name, "_device"))]
+        pub unsafe extern "C" fn rustfabric_vulkan_device(
             proc: u64,
             instance: u64,
             physical: u64,
             device: u64,
             queue: u64,
-            commands: u64,
-            color: u64,
-            submission: u64,
             family: u32,
-            width: u32,
-            height: u32,
-            format: i32,
             features: u32,
-            stage: u32,
-            world: u64,
         ) -> i32 {
-            // SAFETY: only the generated adapter invokes this FFM entrypoint
-            // while the matching RenderPearl device and encoder are live.
+            // SAFETY: the generated adapter pairs setup and teardown.
             unsafe {
-                $crate::enter($crate::Handles {
+                $crate::device($crate::DeviceHandles {
                     proc,
                     instance,
                     physical,
                     device,
                     queue,
+                    family,
+                    features,
+                })
+            }
+        }
+
+        // SAFETY: the pass descriptor is four 64-bit and four 32-bit fields.
+        #[unsafe(export_name = $name)]
+        pub unsafe extern "C" fn rustfabric_vulkan_frame(
+            commands: u64,
+            color: u64,
+            submission: u64,
+            world: u64,
+            width: u32,
+            height: u32,
+            format: i32,
+            stage: u32,
+        ) -> i32 {
+            // SAFETY: scoped render-thread call from the matching encoder.
+            unsafe {
+                $crate::enter($crate::FrameHandles {
                     commands,
                     color,
                     submission,
-                    family,
+                    world,
                     width,
                     height,
                     format,
-                    features,
                     stage,
-                    world,
                 })
             }
         }
@@ -282,19 +314,54 @@ mod tests {
     use super::*;
 
     #[test]
-    fn inactive_and_incomplete_frames_do_not_resolve_any_symbols() {
+    fn invalid_frames_cannot_open_a_device_or_resolve_symbols() {
         assert!(with_frame(|_| ()).is_none());
-        // SAFETY: a missing required address is rejected before dispatch.
+        // SAFETY: no complete device handles, so no loader or pointer access.
         unsafe {
-            assert_eq!(enter(Handles::default()), -1);
+            assert_eq!(device(DeviceHandles::default()), -1);
             assert_eq!(
-                enter(Handles {
+                device(DeviceHandles {
                     device: 1,
-                    commands: 1,
-                    ..Handles::default()
+                    proc: 1,
+                    ..DeviceHandles::default()
                 }),
                 -1
             );
+            assert_eq!(
+                device(DeviceHandles {
+                    device: 1,
+                    ..DeviceHandles::default()
+                }),
+                -3
+            );
+            assert_eq!(enter(FrameHandles::default()), -1);
+            let mut frame = FrameHandles {
+                commands: 1,
+                color: 2,
+                width: 10,
+                height: 10,
+                format: 37,
+                ..FrameHandles::default()
+            };
+            frame.stage = 1;
+            assert_eq!(enter(frame), -1);
+            assert_eq!(
+                enter(FrameHandles {
+                    commands: 1,
+                    color: 2,
+                    width: 10,
+                    height: 10,
+                    format: 37,
+                    ..FrameHandles::default()
+                }),
+                -3
+            );
         }
+        assert_eq!(exclusive(|_| exclusive(|_| unreachable!())), -2);
+        assert_eq!(
+            exclusive(|_| panic!("simulate driver callback failure")),
+            -4
+        );
+        assert_eq!(exclusive(|_| 0), 0);
     }
 }

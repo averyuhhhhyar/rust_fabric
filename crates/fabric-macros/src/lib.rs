@@ -124,7 +124,7 @@ fn expand(args: Tokens, item: ItemStruct) -> syn::Result<Tokens> {
     meta.insert("class".into(), class);
     meta.insert("symbol".into(), format!("rustfabric_{prefix}_initialize"));
     let initialize = &meta["symbol"];
-    let vulkan = format!("rustfabric_{prefix}_vulkan_v3");
+    let vulkan = format!("rustfabric_{prefix}_vulkan_v4");
     let dispatch = format!("Java_{prefix}_NativeBridge_dispatch");
     let command = format!("Java_{prefix}_NativeBridge_commandDispatch");
     let record = format!("rustfabric_{prefix}_metadata");

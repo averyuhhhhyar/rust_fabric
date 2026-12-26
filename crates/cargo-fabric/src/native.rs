@@ -52,7 +52,7 @@ pub struct Mod {
 
 impl Mod {
     pub fn vulkan_symbol(&self) -> String {
-        format!("{}_vulkan_v3", self.symbol.trim_end_matches("_initialize"))
+        format!("{}_vulkan_v4", self.symbol.trim_end_matches("_initialize"))
     }
     pub fn selection(&self) -> Result<&Selection> {
         self.selection
@@ -187,6 +187,10 @@ impl Library {
             })
         };
         metadata.vulkan = exported(&metadata.vulkan_symbol());
+        symbols.push((
+            format!("{}_device", metadata.vulkan_symbol()),
+            metadata.vulkan,
+        ));
         metadata.ray_query = metadata.vulkan && plan.includes("vulkan.ray_query");
         metadata.world = metadata.vulkan && plan.includes("vulkan.world");
         metadata.prepare = metadata.vulkan && plan.includes("vulkan.prepare");

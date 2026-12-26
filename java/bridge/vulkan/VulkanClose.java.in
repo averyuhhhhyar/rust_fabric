@@ -9,6 +9,6 @@ abstract class VulkanClose {
     // RenderPearl waited for the graphics queue here. The device is still alive.
     @Inject(method = "destroy()V", at = @At("RETURN"))
     private void rf$@ID@$close(CallbackInfo ci) {
-        @PACKAGE@.VulkanBridge.close(((VulkanAccess) this).rf$@ID@$device().vkDevice().address());
+        @PACKAGE@.VulkanBridge.close((VulkanAccess) this);
     }
 }
