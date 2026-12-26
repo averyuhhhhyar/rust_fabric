@@ -45,3 +45,16 @@ python3 "$suite/core_replay.py" --baseline "$out/source" --jar "$candidate" --ou
 Supply the same `--source` path for all commands when using a custom checkout. The diagnostic verifies test bytecode, resources and ordered dependency digests before and after execution. It excludes the upstream implementation from the runtime path. It launches the test classes in a shared JVM with a separate JUnit discovery request per class. Static state can persist across requests.
 
 Check `tests.json` and `suites.jsonl` for every suite's discovered count, individual unique IDs, statuses and failures. A disabled class contributes its discovered tests as skips. Cases absent due to a discovery error do not count as skips or successes. The diagnostic exits unsuccessfully if the inventory or statuses differ from the pinned reference. Compare `surface.json` for public class headers and directly declared public and protected JVM members under `com.sk89q`. These declarations alone cannot establish runtime compatibility. Keep this diagnostic separate from the complete Gradle result.
+
+## Replay callers compiled against the published JAR
+
+The supplemental checks exercise public JVM entrypoints for height-map filters, side effects, event dispatch, paths and string operations. Run the source baseline and both core diagnostics above first. The stock diagnostic must pass. A failed candidate diagnostic can still provide a verified JAR and declaration inventory for individual caller checks.
+
+```bash
+python3 "$suite/caller_replay.py" --baseline "$out/source" \
+    --stock "$out/control-core" --candidate "$out/rust-core" --out "$out/callers"
+```
+
+Use `--check ConvolutionChecks` to isolate one caller. Repeat `--check` for other callers. Keep `--source` consistent when using a custom checkout. The runner verifies the stock release digest, the ordered runtime dependencies, the test inputs and the direct declarations of each selected owner. It compiles the callers once against stock with the managed JDK. The distribution manifest names twelve optional adjacent JARs. The runner checks those names and requires those files to be absent before suppressing javac's path warnings. A candidate may omit the manifest classpath. Any declared classpath must meet the same checks as the distribution.
+
+Each selected caller runs in a separate JVM against each artifact with assertions and checked JNI enabled. The bytecode must stay unchanged. The output includes class origins and the ordered observations in `callers.json`. The five checks together produce 99 result lines on Unix and 102 on Windows. The managed JVM host determines whether the path checks include three Windows-specific cases. They cover the exercised calls only. Report them separately from upstream JUnit tests and in-game checks.

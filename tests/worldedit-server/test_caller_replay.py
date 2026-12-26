@@ -1,0 +1,101 @@
+"""Negative controls for the supplemental WorldEdit caller checks."""
+
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+
+from caller_replay import (
+    CHECKS,
+    OBSERVATIONS,
+    check_declarations,
+    check_output,
+    verify_manifest,
+)
+
+
+class Replay(unittest.TestCase):
+    def test_missing_classes_or_changed_output_count_fail_each_check(self):
+        self.assertEqual(set(CHECKS), set(OBSERVATIONS))
+        for name, loaded in CHECKS.items():
+            lines = ["result"] * OBSERVATIONS[name]
+            check_output(name, lines, loaded, windows=False)
+            for output, origins in (
+                (lines[1:], loaded),
+                (lines + lines, loaded),
+                (lines, loaded[1:]),
+            ):
+                with (
+                    self.subTest(name=name),
+                    self.assertRaisesRegex(ValueError, "Incomplete caller"),
+                ):
+                    check_output(name, output, origins, windows=False)
+
+    def test_path_count_must_match_managed_jvm_host(self):
+        name = "PathChecks"
+        for windows, wanted in ((False, 14), (True, 17)):
+            for count in (13, 14, 15, 16, 17, 18):
+                with self.subTest(windows=windows, count=count):
+                    lines = ["result"] * count
+                    if count == wanted:
+                        check_output(name, lines, CHECKS[name], windows=windows)
+                    else:
+                        with self.assertRaisesRegex(ValueError, "Incomplete caller"):
+                            check_output(name, lines, CHECKS[name], windows=windows)
+
+    def test_candidate_can_omit_manifest_or_classpath(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            jar = Path(tmp) / "candidate.jar"
+            for manifest in (None, "Manifest-Version: 1.0\n"):
+                with zipfile.ZipFile(jar, "w") as archive:
+                    if manifest:
+                        archive.writestr("META-INF/MANIFEST.MF", manifest)
+                verify_manifest(jar, stock=False)
+                with self.assertRaisesRegex(ValueError, "Unexpected distribution"):
+                    verify_manifest(jar, stock=True)
+            with zipfile.ZipFile(jar, "w") as archive:
+                archive.writestr("META-INF/MANIFEST.MF", "cLaSs-PaTh: extra\n .jar\n")
+            with self.assertRaisesRegex(ValueError, "Unexpected distribution"):
+                verify_manifest(jar, stock=False)
+
+    def test_every_covered_owner_must_have_direct_declarations(self):
+        name = "SideEffectsChecks"
+        headers = {owner.replace(".", "/") + " class" for owner in CHECKS[name]}
+        fewer = set(headers)
+        fewer.pop()
+        check_declarations(name, headers, headers | {"unrelated class"})
+        for source, actual in ((fewer, fewer), (headers, fewer), (fewer, headers)):
+            with (
+                self.subTest(actual=actual),
+                self.assertRaisesRegex(ValueError, "Public declarations"),
+            ):
+                check_declarations(name, source, actual)
+
+    def test_ignored_path_warnings_are_limited_to_known_absent_entries(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp) / "stock"
+            directory.mkdir()
+            jar = directory / "worldedit.jar"
+            paths = [
+                f"{prefix}{library}.jar"
+                for library in ("truezip", "truevfs", "js")
+                for prefix in ("", "WorldEdit/", "../", "../WorldEdit/")
+            ]
+
+            def write(entries):
+                with zipfile.ZipFile(jar, "w") as archive:
+                    archive.writestr(
+                        "META-INF/MANIFEST.MF",
+                        "Class-Path: " + " ".join(entries) + "\r\n",
+                    )
+
+            for stock in (True, False):
+                write(paths + ["extra.jar"])
+                with self.assertRaisesRegex(ValueError, "Unexpected distribution"):
+                    verify_manifest(jar, stock=stock)
+                write(paths)
+                verify_manifest(jar, stock=stock)
+            (directory.parent / "js.jar").touch()
+            for stock in (True, False):
+                with self.assertRaisesRegex(ValueError, "must be absent"):
+                    verify_manifest(jar, stock=stock)
