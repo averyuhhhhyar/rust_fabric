@@ -4,6 +4,7 @@ mod access;
 mod commands;
 mod kernels;
 mod ordered;
+mod schedule;
 
 use fabric::__private::contain_unwind;
 use jni::{
