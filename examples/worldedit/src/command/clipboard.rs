@@ -61,9 +61,9 @@ pub(super) fn copy_cut(call: &mut Call, args: &mut Arguments) -> Result<()> {
     };
     let filter = filter(call, args, false)?;
     args.finish()?;
-    let region = call.region()?;
+    let selection = call.selection()?;
     let origin = call.origin()?;
-    let mut data = BlockArrayClipboard::capture(call.source, region, origin)?;
+    let mut data = BlockArrayClipboard::capture(call.source, selection, origin)?;
     let palette = data.palette(
         call.source,
         &mut call.state.blocks,
@@ -244,12 +244,17 @@ pub(super) fn revolve(call: &mut Call, args: &mut Arguments) -> Result<()> {
     if count < 2 {
         return Err(Error::message("Paste count must be at least 2."));
     }
-    let region = call.region()?;
-    if region.checked_len()?.saturating_mul(count as usize) > 16 * 1024 * 1024 {
+    let selection = call.selection()?;
+    if selection
+        .bounds
+        .checked_len()?
+        .saturating_mul(count as usize)
+        > 16 * 1024 * 1024
+    {
         return Err(Error::message("Too many blocks in the operation."));
     }
     let origin = call.origin()?;
-    let mut data = BlockArrayClipboard::capture(call.source, region, origin)?;
+    let mut data = BlockArrayClipboard::capture(call.source, selection, origin)?;
     if args.flag('b') {
         data.capture_biomes(call.source, None)?;
     }

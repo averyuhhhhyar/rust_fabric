@@ -98,7 +98,7 @@ fn count(
     };
     if clipboard {
         let holder = clipboard::holder(call)?;
-        for &state in &holder.data.states {
+        for state in holder.data.selected_states() {
             add(call, state)?;
         }
     } else {

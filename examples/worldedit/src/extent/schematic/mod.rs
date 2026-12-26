@@ -50,7 +50,7 @@ impl Schematic {
             cells.push(id);
         }
         Ok(Self {
-            region: data.region,
+            region: data.selection.bounds,
             origin: data.origin,
             palette,
             cells,
@@ -76,7 +76,7 @@ impl Schematic {
             .collect();
         Ok(BlockArrayClipboard {
             biomes: self.biomes,
-            region: self.region,
+            selection: self.region.into(),
             origin: self.origin,
             states,
             entities: self.entities,
@@ -123,7 +123,7 @@ impl ClipboardHolder {
         }
         Ok(Arc::new(BlockArrayClipboard {
             biomes: biomes.map(Arc::new),
-            region,
+            selection: region.into(),
             origin,
             states,
             entities,
@@ -157,7 +157,7 @@ mod tests {
                     .into(),
                 cells: vec![1, 1, 0, 1, 0, 1, 0, 0],
             })),
-            region: CuboidRegion::new(Point::new(-4, 64, 22), Point::new(-3, 65, 23)),
+            selection: CuboidRegion::new(Point::new(-4, 64, 22), Point::new(-3, 65, 23)).into(),
             origin: Point::new(1, 62, 22),
             states: [3, 1, 1, 2, 1, 1, 3, 2].map(state).into(),
             entities: BTreeMap::from([(6, Arc::from(fastnbt::to_bytes(&raw).unwrap()))]),
@@ -179,7 +179,7 @@ mod tests {
         assert_eq!(result.states, data.states);
         assert_eq!(result.biomes, data.biomes);
         assert_eq!(result.origin, data.origin);
-        assert_eq!(result.region, data.region);
+        assert_eq!(result.selection.bounds, data.selection.bounds);
         assert_eq!(
             nbt::read::<HashMap<String, Value>>(&result.entities[&6]).unwrap(),
             raw

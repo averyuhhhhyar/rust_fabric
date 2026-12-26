@@ -147,7 +147,7 @@ pub(super) fn size(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let selection = if args.flag('c') {
         let clip = super::clipboard::holder(call)?;
         call.info(format!("Offset: {}", clip.data.origin))?;
-        Selection::from(clip.data.region)
+        clip.data.selection.clone()
     } else {
         let selection = call.selection()?;
         let name = if selection.hull_counts().is_some() {
