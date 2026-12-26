@@ -154,6 +154,22 @@ const BRUSHES: &[Spec] = &[
         tool::brush::equip
     ),
 ];
+const PICKAXES: &[Spec] = &[
+    command!(["single"], "superpickaxe", "", tool::pickaxe::select),
+    command!(
+        ["area"],
+        "superpickaxe.area",
+        "<range>",
+        tool::pickaxe::select
+    ),
+    command!(
+        ["recursive", "recur"],
+        "superpickaxe.recursive",
+        "<range>",
+        tool::pickaxe::select
+    ),
+];
+
 const TOOLS: &[Spec] = &[
     command!(["info"], "tool.info", "", tool::bind),
     command!(["tree"], "tool.tree", "[type]", tool::bind),
@@ -349,6 +365,18 @@ pub(super) const COMMANDS: &[Spec] = &[
         "timeout",
         "[limit]",
         super::calculate::set_timeout
+    ),
+    command!(
+        ["/", ","],
+        "superpickaxe",
+        "[superPickaxe]",
+        tool::pickaxe::toggle
+    ),
+    group!(
+        ["superpickaxe", "pickaxe", "sp"],
+        "",
+        "<single|area|recursive>",
+        PICKAXES
     ),
     command!(["/fast"], "fast", "[fastMode]", super::performance::fast),
     command!(

@@ -4,6 +4,7 @@
 //! batches. Java counts write attempts (including repeated symmetry points)
 //! separately from actual world changes.
 pub(crate) mod biomes;
+pub(crate) mod mining;
 use crate::{
     Error, Result,
     function::{BlockCatalog, Mask, Pattern},

@@ -10,15 +10,15 @@ use crate::{
     regions::CuboidRegion,
 };
 
-fn visit(
+pub(super) fn visit(
     origin: Point,
-    radius: i32,
+    radius: f64,
     bounds: CuboidRegion,
     mut apply: impl FnMut(Point, usize) -> Result<bool>,
 ) -> Result<()> {
     let mut seen = vec![false; bounds.checked_len()?];
     let mut stack = vec![origin];
-    let limit = f64::from(radius).powi(2);
+    let limit = radius.powi(2);
     while let Some(p) = stack.pop() {
         let Some(index) = bounds.index(p) else {
             continue;
@@ -69,7 +69,7 @@ pub(super) fn apply(
         return Ok(());
     }
     match call.edit(|edit| {
-        visit(origin, radius, bounds, |p, index| {
+        visit(origin, radius.into(), bounds, |p, index| {
             let state = cells[index];
             if state != cells[center] {
                 let (source, blocks) = edit.registry();
@@ -97,7 +97,7 @@ mod tests {
         let extent = Point::new(2, 2, 2);
         let bounds = CuboidRegion::new(p - extent, p + extent);
         let mut visits = Vec::new();
-        visit(p, 1, bounds, |at, _| {
+        visit(p, 1., bounds, |at, _| {
             visits.push(at - p);
             Ok(true)
         })
@@ -115,7 +115,7 @@ mod tests {
             ]
         );
         visits.clear();
-        visit(p, 2, bounds, |at, _| {
+        visit(p, 2., bounds, |at, _| {
             visits.push(at - p);
             Ok(at != p + Point::EAST)
         })

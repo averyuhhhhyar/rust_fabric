@@ -68,7 +68,7 @@ pub(super) fn complete(
             let mut names = Vec::new();
             for command in children {
                 if command.permitted(source)? {
-                    let literals = if spec.literals[0] == "tool" {
+                    let literals = if matches!(spec.literals[0], "tool" | "superpickaxe") {
                         &command.literals[..1]
                     } else {
                         command.literals
@@ -311,7 +311,9 @@ fn choices(
         "load" | "delete" if spec.usage.contains("<schematic>") => {
             schematic::suggest(source, &prefix)
         }
-        "/fast" if preceding.is_empty() => starting_with(&super::performance::STATES, &prefix),
+        "/fast" | "/" if preceding.is_empty() => {
+            starting_with(&super::performance::STATES, &prefix)
+        }
         "/perf" => {
             let mut words = preceding.iter().filter(|word| word.text != "-h");
             match (words.next(), words.next()) {

@@ -7,6 +7,7 @@ mod cycle;
 mod flood;
 mod info;
 mod lrbuild;
+pub(super) mod pickaxe;
 mod repl;
 mod stack;
 mod trees;
@@ -179,6 +180,7 @@ impl Tool {
 /// Only one tool handles an item at a time. The most recent bind wins.
 #[derive(Debug, Default)]
 pub(crate) struct Wands {
+    pickaxe: pickaxe::Pickaxe,
     active: HashMap<String, Wand>,
     tools: HashMap<String, Rc<std::cell::RefCell<Tool>>>,
     brushes: HashMap<String, Rc<std::cell::RefCell<brush::Brush>>>,
@@ -319,6 +321,20 @@ pub(super) fn toggle(call: &mut Call, args: &mut Arguments) -> Result<()> {
     Ok(())
 }
 
+fn check_range(call: &mut Call, radius: f64) -> Result<bool> {
+    let max = settings::load(call.source)?.max_super_pickaxe_size;
+    if radius <= f64::from(max) {
+        return Ok(true);
+    }
+    use super::feedback::{RED, span};
+    call.source.reply_styled(&[
+        span("Maximum range is ", RED),
+        span(&max.to_string(), RED),
+        span(".", RED),
+    ])?;
+    Ok(false)
+}
+
 /// ToolCommands delegates all standalone forms through a deprecated wrapper.
 /// The global aliases retain their replacement links even on an invalid item.
 pub(super) fn bind(call: &mut Call, args: &mut Arguments) -> Result<()> {
@@ -373,17 +389,10 @@ pub(super) fn bind(call: &mut Call, args: &mut Arguments) -> Result<()> {
             rich(" instead.", GOLD),
         ])?;
     }
-    if let Some(Tool::Flood(_, radius)) = &tool {
-        let max = settings::load(call.source)?.max_super_pickaxe_size;
-        if *radius > max {
-            use super::feedback::{RED, span};
-            call.source.reply_styled(&[
-                span("Maximum range is ", RED),
-                span(&max.to_string(), RED),
-                span(".", RED),
-            ])?;
-            return Ok(());
-        }
+    if let Some(Tool::Flood(_, radius)) = &tool
+        && !check_range(call, f64::from(*radius))?
+    {
+        return Ok(());
     }
     let item = call
         .source
@@ -491,6 +500,32 @@ fn click(
             return Ok(false);
         };
         state.wands.prepare(source)?;
+        if !right
+            && let Some(at) = point
+            && let Some(mode) = state.wands.pickaxe.held(&item)
+            && source.has_permission(mode.permission())?
+        {
+            let pos = source.position()?;
+            let now = source.game_time()?;
+            let mut call = Call {
+                source,
+                state: &mut state,
+                pos,
+                is_player: true,
+                has_world: true,
+                literal: "superpickaxe",
+                child_command: true,
+            };
+            let handled = match mode.act(&mut call, at) {
+                Ok(value) => value,
+                Err(error) => {
+                    super::feedback::send_error(call.source, "superpickaxe", "", error)?;
+                    true
+                }
+            };
+            state.last_interaction = Some((now, handled));
+            return Ok(handled);
+        }
         let wand = state.wands.active.get(&item).copied();
         let tool = state.wands.tools.get(&item).cloned();
         let brush = state.wands.brushes.get(&item).cloned();

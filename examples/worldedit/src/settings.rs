@@ -19,6 +19,8 @@ pub(crate) struct Settings {
     pub max_radius: i32,
     pub max_brush_radius: i32,
     pub max_super_pickaxe_size: i32,
+    pub pickaxe_drop: bool,
+    pub pickaxe_many_drop: bool,
     pub snapshot_dir: String,
     pub experimental_snapshots: bool,
     pub navigation_glass: bool,
@@ -48,6 +50,8 @@ impl Default for Settings {
             max_radius: MAX_RADIUS,
             max_brush_radius: MAX_BRUSH_RADIUS,
             max_super_pickaxe_size: MAX_SUPER_PICKAXE_SIZE,
+            pickaxe_drop: true,
+            pickaxe_many_drop: true,
             snapshot_dir: String::new(),
             experimental_snapshots: true,
             navigation_glass: true,
@@ -179,6 +183,12 @@ impl Settings {
             }
             // PropertiesConfiguration.getInt reads only the last entry.
             // An invalid duplicate falls back to the original setting.
+            "super-pickaxe-drop-items" => {
+                self.pickaxe_drop = value.eq_ignore_ascii_case("true") || value == "1"
+            }
+            "super-pickaxe-many-drop-items" => {
+                self.pickaxe_many_drop = value.eq_ignore_ascii_case("true") || value == "1"
+            }
             "max-super-pickaxe-size" => {
                 self.max_super_pickaxe_size =
                     crate::util::numbers::integer(&value).unwrap_or(MAX_SUPER_PICKAXE_SIZE)
