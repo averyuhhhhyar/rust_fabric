@@ -22,6 +22,4 @@ remains the regression suite for selection and lazy data.
 - [x] Exercise generated mixins, early entrypoints and bidirectional Java interop.
 - [x] Verify frame-scoped Vulkan hooks on a real device and the inactive path on OpenGL.
 - [x] Compare the compute raytracer with a deterministic reference and test resource lifetime.
-- [ ] Verify the separate private Sodium migration against its upstream compatibility matrix.
-- [ ] Measure both renderers with repeated controlled runs and publish the local comparison.
 - [ ] Verify standalone setup, generated agent skill and final release checks.

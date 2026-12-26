@@ -1,12 +1,20 @@
 # Rust Fabric
 
-Write a Fabric mod as a Rust 2024 library, then build one JAR for Linux x86-64, Windows x86-64, Intel macOS and Apple Silicon. The first supported Minecraft version is **26.4.1**, using official names and the `mc-26-4-1` Cargo feature.
+Build Minecraft Fabric mods in Rust 2024. Cargo Fabric generates a Java entrypoint from the initializer traits you implement, selects the bindings your code uses and packages the native libraries into one JAR.
 
-The example logs nonempty inventory slots once each time the survival inventory opens. The Rust API covers 115 Fabric events and 527 members on 64 selected game and Fabric types. Packaging selects the bindings your mod can call. See the [supported API and tests](docs/testing.md).
+**Development preview for Minecraft 26.4.1.** The `mc-26-4-1` feature uses official names. The [tested API](docs/testing.md) includes 115 Fabric events and 527 members across 64 selected types. APIs can change between commits.
+
+## Try an example
+
+| Example | What to try |
+| --- | --- |
+| [HelloWorld](examples/hello-world/src/lib.rs) | Open the survival inventory. Each opening prints the occupied slots once. |
+| [WorldEdit](examples/worldedit/README.md) | Test selections, block edits and undo on a disposable world. This is a partial port with its own [GPL license](examples/worldedit/resources/LICENSE.txt) and [notices](examples/worldedit/resources/NOTICE.txt). |
+| [Ray tracing](examples/raytrace/src/lib.rs) | Try hardware ray queries on a compatible Vulkan device. See the [rendering tests and limits](docs/testing.md). |
 
 ## Build HelloWorld
 
-Install a current stable Rust toolchain through rustup, the normal host linker for Rust, and Git. The first package needs internet access. The CLI provisions the matching JDK, compile-time libraries, missing Rust targets and cross-linker inputs. Packaging requires no system JDK, Gradle or shell wrapper.
+Install a current stable Rust toolchain through rustup, the normal host linker for Rust, and Git. Run the following commands from the repository root. The first build needs internet access. The CLI provisions the matching JDK, compile-time libraries, missing Rust targets and cross-linker inputs. Packaging requires no system JDK, Gradle or shell wrapper.
 
 ```sh
 cargo fabric package
@@ -24,7 +32,7 @@ cargo install --locked --path crates/cargo-fabric
 cd ..
 cargo fabric new my-mod
 cd my-mod
-cargo fabric build
+cargo fabric build --debug
 cargo fabric package
 ```
 
@@ -32,24 +40,33 @@ Use `cargo fabric init` inside an existing crate. It preserves existing Rust sou
 
 Both commands install a mod-author [Agent Skill](https://agentskills.io/specification) at `.agents/skills/cargo-fabric/SKILL.md`. Run `cargo fabric skill [path]` to install just the skill. It preserves local edits unless you use `--force`. No Node.js installation is required.
 
+For example, this client initializer asks the generated Java adapter to check the screen before collecting an inventory snapshot. The closure receives owned Rust data.
+
 ```rust
 use fabric::client::event::ClientTickEvents;
+use fabric::event::filter::{Player, Screen};
+use fabric::minecraft::client::gui::InventoryScreen;
 use fabric::prelude::*;
 
-#[fabric::init(id = "my-mod", group = "org.example", artifact = "my-mod")]
+#[fabric::init(id = "my-mod", group = "org.example")]
 pub struct MyMod;
 
 impl ClientModInitializer for MyMod {
     fn on_initialize_client() {
-        let mut joined = false;
-        ClientTickEvents::END_CLIENT_TICK.register(move |client| {
-            let in_world = client.player()?.is_some();
-            if in_world && !joined {
-                println!("Joined a world");
-            }
-            joined = in_world;
-            Ok(())
-        });
+        ClientTickEvents::END_CLIENT_TICK
+            .require_player()
+            .when(Screen::is::<InventoryScreen>())
+            .on_enter()
+            .snapshot(Player::inventory())
+            .register(|inventory| {
+                println!("Player inventory:");
+                for (index, stack) in inventory.iter().enumerate() {
+                    if !stack.is_empty() {
+                        println!("Slot {index}: {} x{}", stack.name(), stack.count());
+                    }
+                }
+                Ok(())
+            });
     }
 }
 ```
@@ -98,16 +115,16 @@ The callback receives borrowed, typed views and a Rust `InteractionHand` enum. T
 
 ## Events and data
 
-There is one Fabric listener per subscribed event per mod. Each event makes one JNI dispatch into Rust. Accessing Java getters may require additional calls. Java's Foreign Function and Memory API (Project Panama) handles the native initialization handshake. JNI carries the live event arguments. Primitive values cross directly and enums cross by ordinal.
+There is one Fabric listener per subscribed event per mod. The adapter makes one JNI dispatch for eligible listeners. [Generated tick filters](docs/event-builders.md) can skip that call entirely. Reading live Java objects from Rust can require additional calls. Java's Foreign Function and Memory API (Project Panama) handles the native initialization handshake. JNI carries the live event arguments. Primitive values cross directly and enums cross by ordinal.
 
 **Decision events** return a boolean, `InteractionResult` or `Option<InteractionResult>`. Both `register` and `register_local` run synchronously in registration order. The event's Fabric policy determines when listeners can stop. The offline catalog prints that policy.
 
 **Notification events** return `Ok(())`. Choose a registration method based on the work.
 
 - **`register`** accepts an independent `FnMut` listener that can own ordinary Rust state. One listener runs inline. Multiple listeners run through a bounded Rayon pool and join before the event returns. The crate serializes concurrent access to each listener's state, including from the client and integrated server. Game reads go through the originating thread and share a per-event cache. Game writes use exclusive access and invalidate the cache.
-- **`register_local`** runs before ordinary listeners, in registration order, on the game thread. Use it for ordered changes, a read-modify-write operation that must stay together, or client-only `Rc` and `Cell` state. Register client-local handlers on the client thread. They are visible only on that thread.
+- **`register_local`** runs in registration order before ordinary notification listeners. Use it for changes that must stay together on the event thread. Client tick handlers can keep `Rc` or `Cell` state on the client thread. Network callbacks can run on a different thread. Defer game changes to a tick and verify the current session first.
 - **`parallel` and `parallel_collect`** let you take one owned snapshot and give it to multiple workers. The latter returns results to the game thread in registration order. Prefer this approach for CPU work that would otherwise query many Java objects.
-- **`register_async`** takes an async function or a closure returning a `Send + 'static` future. Tokio runs it without blocking the tick. **`register_async_with`** captures owned input on the game thread first. While one invocation is pending, subsequent events skip that listener. Use a later game-thread callback to apply any results.
+- **`register_async`** takes an async function or a closure returning a `Send + 'static` future. Tokio runs it without blocking the tick. **`register_async_with`** captures owned input on the game thread first. By default, the listener skips new work while a future is pending. See [event builders](docs/event-builders.md) for capacity options and cancellation. Apply results in a later game-thread callback.
 
 ```rust
 async fn refresh_cache() {
@@ -187,8 +204,8 @@ Use `--features a,b` and `--no-default-features` to control mod features. For re
 | `cargo fabric cache clean [--dry-run]` | Remove interrupted operations whose installer has exited |
 | `cargo fabric api [query] [--json]` | Search supported types, members, helpers and callback signatures offline |
 | `cargo fabric doctor` | Check the managed compiler, classpath and installed Rust targets |
-| `cargo fabric build` | Host-only debug JAR with local CPU settings |
-| `cargo fabric package` | Portable release for all four platforms |
+| `cargo fabric build --debug` | Host-only debug JAR with local CPU settings |
+| `cargo fabric build` or `cargo fabric package` | Portable release for Linux and Windows x86-64, Intel Mac and Apple Silicon |
 | `cargo fabric package --native` | CPU-specific release for this host |
 | `cargo fabric package --target windows-x86_64` | One portable library and JAR |
 | `cargo fabric native --out native` | Export the host library with revision, lockfile and digest information. Add `--target windows-x86_64` to export another platform |

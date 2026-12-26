@@ -6,3 +6,19 @@
 *.hprof
 hs_err_pid*.log
 .codex/
+
+# Private workspace settings, development tools and reports
+/.agents/skills/
+/.rf-dev
+/HANDOFF.local.md
+.ruff_cache/
+__pycache__/
+*.py[cod]
+*.jfr
+*.jar
+*.class
+*.so
+*.dylib
+*.dll
+.env
+.env.local
