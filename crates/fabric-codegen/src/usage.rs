@@ -11,7 +11,6 @@ use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
-    io::Write,
     path::{Path, PathBuf},
 };
 
@@ -546,13 +545,7 @@ pub fn prepare(dir: &Path, selection: &Selection) -> Result<PathBuf> {
         ("options", options),
         ("report.json", serde_json::to_string_pretty(&plan)?),
     ] {
-        let file = path.join(name);
-        if fs::read_to_string(&file).is_ok_and(|old| old == text) {
-            continue;
-        }
-        let mut staged = tempfile::NamedTempFile::new_in(&path)?;
-        staged.write_all(text.as_bytes())?;
-        staged.persist(&file)?;
+        crate::write_if_changed(&path.join(name), text.as_bytes())?;
     }
     Ok(path)
 }

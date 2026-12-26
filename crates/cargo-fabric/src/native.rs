@@ -565,9 +565,11 @@ impl Project {
         );
         let provenance = self.provenance(lib)?;
         fs::create_dir_all(dir)?;
-        fs::write(dir.join(format!("{}.bin", lib.platform)), &lib.bytes)?;
-        fs::write(dir.join(format!("{}.txt", lib.platform)), provenance)?;
-        Ok(())
+        fabric_codegen::write_if_changed(&dir.join(format!("{}.bin", lib.platform)), &lib.bytes)?;
+        fabric_codegen::write_if_changed(
+            &dir.join(format!("{}.txt", lib.platform)),
+            provenance.as_bytes(),
+        )
     }
     pub fn import(&self, platform: &str, dir: &Path) -> Result<Library> {
         let mut lib = Library::inspect(platform, fs::read(dir.join(format!("{platform}.bin")))?)?;
