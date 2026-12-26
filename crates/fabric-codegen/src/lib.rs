@@ -119,17 +119,18 @@ pub fn modules() -> Vec<String> {
         .collect()
 }
 
-#[derive(Deserialize)]
-struct Inputs {
-    game: PathBuf,
-    game_sources: PathBuf,
-    modules: BTreeMap<String, Module>,
+/// Resolved bytecode and matching sources, checked by the packager before parsing.
+#[derive(Serialize, Deserialize)]
+pub struct BindingInputs {
+    pub game: PathBuf,
+    pub game_sources: PathBuf,
+    pub modules: BTreeMap<String, BindingModule>,
 }
 
-#[derive(Deserialize)]
-struct Module {
-    classes: PathBuf,
-    sources: PathBuf,
+#[derive(Serialize, Deserialize)]
+pub struct BindingModule {
+    pub classes: PathBuf,
+    pub sources: PathBuf,
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -254,7 +255,23 @@ fn write_checked(path: &Path, generated: &str, check: bool) -> Result<()> {
 
 /// The checked-in schema keeps regular builds independent of Java and Loom.
 pub fn generate(inputs_file: &Path, output: &Path, check: bool) -> Result<()> {
-    let inputs: Inputs = serde_json::from_slice(&fs::read(inputs_file)?)?;
+    let inputs: BindingInputs = serde_json::from_slice(&fs::read(inputs_file)?)?;
+    generate_resolved(
+        inputs,
+        &inputs_file.with_extension("report.json"),
+        output,
+        check,
+    )
+}
+
+/// Generate from the exact verified paths selected by the caller. A concurrent
+/// update of the project's diagnostic manifest cannot redirect this invocation.
+pub fn generate_resolved(
+    inputs: BindingInputs,
+    report_file: &Path,
+    output: &Path,
+    check: bool,
+) -> Result<()> {
     let mut game = Jars::new(&inputs.game, &inputs.game_sources)?;
     let mut jars = BTreeMap::new();
     for (name, module) in inputs.modules {
@@ -300,8 +317,7 @@ pub fn generate(inputs_file: &Path, output: &Path, check: bool) -> Result<()> {
             report.unsupported.push(format!("{}: {e:#}", family.owner));
         }
     }
-    let report_file = inputs_file.with_extension("report.json");
-    write_if_changed(&report_file, &serde_json::to_vec_pretty(&report)?)?;
+    write_if_changed(report_file, &serde_json::to_vec_pretty(&report)?)?;
     ensure!(
         report.unsupported.is_empty(),
         "binding validation failed:\n{}",

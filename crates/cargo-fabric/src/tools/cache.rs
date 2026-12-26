@@ -152,10 +152,14 @@ impl Tools {
             let label = if verify { "Verified" } else { "Published" };
             println!("{label} {} downloads, {} bytes", data.count, data.bytes);
             if verify {
+                if crate::loom::inputs::verify(&self.root)? {
+                    println!("Verified shared Fabric and Minecraft binding inputs");
+                }
                 return Ok(());
             }
             let mut tools = Usage::default();
             let mut linkers = Usage::default();
+            let mut bindings = Usage::default();
             for entry in fs::read_dir(&self.root)? {
                 let entry = entry?;
                 if !entry.file_type()?.is_dir() {
@@ -167,8 +171,14 @@ impl Tools {
                     tools.add(&entry.path())?;
                 } else if name.starts_with(b"link-") {
                     linkers.add(&entry.path())?;
+                } else if name.starts_with(b"bindings-v1-") {
+                    bindings.add(&entry.path())?;
                 }
             }
+            println!(
+                "Published {} binding input sets, {} bytes",
+                bindings.count, bindings.bytes
+            );
             println!(
                 "Installed {} toolchains, {} bytes",
                 tools.count, tools.bytes

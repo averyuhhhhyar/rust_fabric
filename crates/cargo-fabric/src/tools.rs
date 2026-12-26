@@ -1,7 +1,7 @@
 //! Private, content-pinned tool cache. No process-global JAVA_HOME or PATH edits.
 mod cache;
 mod dependencies;
-mod staging;
+pub(crate) mod staging;
 
 pub use cache::CacheAction;
 

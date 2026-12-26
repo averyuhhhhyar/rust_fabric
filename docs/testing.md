@@ -37,6 +37,19 @@ The scope follows Fabric mod authoring. Specialized entrypoints, arbitrary Java 
 4. Keep new derived datasets independently lazy. Add dependency edges in [usage.rs](../crates/fabric-codegen/src/usage.rs), implement the corresponding Rust and Java gates, and extend the first-use fixture.
 5. Run `cargo fabric generate --check`, the projection tests and relevant GameTests. Check in the catalog, signatures, event API and generated Rust sources together. Keep downloaded game inputs in the cache.
 
+## Shared binding inputs
+
+`cargo fabric generate` and the static coverage scanner share the Minecraft classes and sources and the selected Fabric module pairs. The [input manifest](../versions/26.4.1-bindings.json) pins SHA-256 digests for each pair. The CLI verifies every file before reuse. On a miss it tries the existing project's Loom outputs, then uses the managed JDK and Gradle to resolve the exact inputs. Only a validated set is published under the cache lock. Each worktree keeps its own report and generated sources, including `target/fabric/bindings/inputs.report.json`. Changing the projection still reruns the parser and descriptor checks.
+
+Check a warm installation with `cargo fabric --offline cache verify` and `cargo fabric --offline generate --check`. Ordinary mod packaging uses the checked-in schema. The cache stores local development inputs and must stay out of Git and distributed JARs.
+
+For a version update, compare each Fabric module's classes and sources against its published [Fabric Maven](https://maven.fabricmc.net/net/fabricmc/fabric-api/) digests. For Minecraft, independently resolve and compare the complete class and source sets. Loom outputs can vary in ordering and timestamps. The importer validates the archive, bounds the expanded bytes and file count, then stores files in byte-sorted path order with fixed ZIP metadata and no compression. Recompute the two normalized hashes with the following command, using an independently generated Loom input list. The test prints both hashes and fails on a mismatch. Review the differences before changing pins.
+
+```sh
+RUST_FABRIC_BINDING_INPUTS="$PWD/target/fabric/bindings/inputs.json" \
+  cargo test --locked -p cargo-fabric checked_loom_hashes -- --ignored --nocapture
+```
+
 ## Test matrix
 
 Run from the framework root. For a prebuilt JAR, use `--jar <file>` in place of `--production`. The plain `test` command builds a host development JAR unless given one of these options.

@@ -1,4 +1,6 @@
 //! Managed Gradle is used only for generating bindings and launching games.
+pub(crate) mod inputs;
+
 use crate::{
     native::Project,
     tools::{Tools, run},
@@ -48,14 +50,13 @@ pub fn generate(tools: &Tools, check: bool, output: Option<PathBuf>) -> Result<(
             cache.join("generated.rs")
         }
     });
-    run(gradle(tools, &cache)?
-        .arg("bindingInputs")
-        .arg(format!(
-            "-PbindingModules={}",
-            fabric_codegen::modules().join(",")
-        ))
-        .arg(format!("-PbindingInputsFile={}", inputs.display())))?;
-    fabric_codegen::generate(&inputs, &out, check)?;
+    let resolved = inputs::prepare(tools, &inputs)?;
+    fabric_codegen::generate_resolved(
+        resolved,
+        &inputs.with_extension("report.json"),
+        &out,
+        check,
+    )?;
     crate::coverage::signatures(tools, &out.with_file_name("statics.rs"), check)
 }
 
@@ -204,31 +205,8 @@ pub fn launch(
 }
 
 pub fn merged_jar(tools: &Tools) -> Result<PathBuf> {
-    let cache = std::env::current_dir()?.join("target/fabric/bindings");
-    let inputs = cache.join("inputs.json");
-    let read = || -> Result<PathBuf> {
-        let value: serde_json::Value = serde_json::from_slice(&fs::read(&inputs)?)?;
-        Ok(PathBuf::from(
-            value["game"].as_str().context("missing merged classes")?,
-        ))
-    };
-    if let Ok(path) = read()
-        && path.is_file()
-        && path
-            .to_string_lossy()
-            .contains(crate::tools::versions()["minecraft"])
-    {
-        return Ok(path);
-    }
-    run(gradle(tools, &cache)?
-        .arg("bindingInputs")
-        .arg(format!(
-            "-PbindingModules={}",
-            fabric_codegen::modules().join(",")
-        ))
-        .arg(format!("-PbindingInputsFile={}", inputs.display()))
-        .stdout(Stdio::null()))?;
-    read()
+    let inputs = std::env::current_dir()?.join("target/fabric/bindings/inputs.json");
+    Ok(inputs::prepare(tools, &inputs)?.game)
 }
 
 #[cfg(test)]

@@ -118,12 +118,22 @@ pub(super) fn publish(
     required: &[&str],
     extract: impl FnOnce(&Path) -> Result<PathBuf>,
 ) -> Result<PathBuf> {
+    publish_checked(home, name, |dir| ready(dir, required), extract)
+}
+
+/// Validate both existing and newly assembled content using the same contract.
+pub(crate) fn publish_checked(
+    home: &Path,
+    name: &str,
+    validate: impl Fn(&Path) -> Result<bool>,
+    extract: impl FnOnce(&Path) -> Result<PathBuf>,
+) -> Result<PathBuf> {
     let dest = home.join(name);
-    if ready(&dest, required)? {
+    if validate(&dest)? {
         return Ok(dest);
     }
     let entry = Entry::acquire(home, name)?;
-    if ready(&dest, required)? {
+    if validate(&dest)? {
         return Ok(dest);
     }
     let temp = entry.stage()?;
@@ -131,7 +141,7 @@ pub(super) fn publish(
     fs::create_dir(&unpack)?;
     let source = extract(&unpack)?;
     ensure!(
-        source.starts_with(&unpack) && ready(&source, required)?,
+        source.starts_with(&unpack) && validate(&source)?,
         "incomplete {name} archive"
     );
     // Only a failed validation reaches this branch. Retain an incomplete
