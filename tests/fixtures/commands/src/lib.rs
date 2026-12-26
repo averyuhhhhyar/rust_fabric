@@ -9,7 +9,20 @@ pub struct CommandFixture;
 
 impl ModInitializer for CommandFixture {
     fn on_initialize() {
-        use fabric::minecraft::InteractionResult;
+        use fabric::minecraft::{Direction, InteractionResult};
+        fabric::event::UseBlockCallback::EVENT.register(|player, _, _, hit| {
+            let face = hit.direction()?;
+            let result = commands::with_player(player, |context| {
+                // A sibling view shares the borrowed environment. A nested
+                // getter fails before JNI and leaves the context usable.
+                assert!(matches!(hit.direction(), Err(fabric::FabricError::TryLock)));
+                assert_eq!(face, Direction::East);
+                assert_eq!(context.player_name()?.as_deref(), Some("test-mock-player"));
+                Ok(InteractionResult::Consume)
+            })?;
+            assert_eq!(hit.direction()?, face);
+            Ok(result.unwrap_or(InteractionResult::Pass))
+        });
         fabric::event::AttackBlockCallback::EVENT.register(|player, _, _, _, _| {
             let result = commands::with_player(player, |context| {
                 use fabric::server::player::Hand;

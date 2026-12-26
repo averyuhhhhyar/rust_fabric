@@ -8,7 +8,7 @@ use jni::{
     objects::{Auto, JClass, JObject},
     refs::{LoaderContext, Reference},
 };
-use std::cell::RefCell;
+use std::cell::{Ref, RefCell, RefMut};
 
 /// Opt-in, stateless computations for the pinned, unmodified game.
 /// Use the Java API for class initialization or runtime-transformed behavior.
@@ -265,6 +265,21 @@ impl<'frame, 'local> Context<'frame, 'local> {
             off_owner,
         }
     }
+
+    // Views from one event share a JNI environment. A callback using
+    // with_java or with_player can still capture a sibling view, but must
+    // finish its exclusive borrow before that view can make another call.
+    fn env(&self) -> Result<Ref<'_, &'frame mut Env<'local>>> {
+        self.env
+            .try_borrow()
+            .map_err(|_| jni::errors::Error::TryLock)
+    }
+
+    fn env_mut(&self) -> Result<RefMut<'_, &'frame mut Env<'local>>> {
+        self.env
+            .try_borrow_mut()
+            .map_err(|_| jni::errors::Error::TryLock)
+    }
 }
 
 type Frame<'frame, 'local> = &'frame Context<'frame, 'local>;
@@ -283,15 +298,14 @@ impl<'frame, 'local, T: Into<JObject<'local>>> View<'frame, 'local, T> {
     /// Access Java on the original callback thread. A worker proxy returns
     /// an error, so use register_local for reflection on live views.
     /// Raw access is disabled during off-owner network callbacks.
+    /// Read other views first. While the closure holds the environment,
+    /// another access to the same event frame returns `Error::TryLock`.
     pub fn with_java<R>(
         &self,
         run: impl FnOnce(&mut java::Java<'_, 'local>, &T) -> Result<R>,
     ) -> Result<R> {
         let (frame, object) = self.local()?;
-        let mut env = frame
-            .env
-            .try_borrow_mut()
-            .map_err(|_| jni::errors::Error::TryLock)?;
+        let mut env = frame.env_mut()?;
         run(
             &mut java::Java {
                 env: &mut env,
@@ -426,7 +440,7 @@ impl Screen<'_, '_> {
             });
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let class = T::lookup_class(&env, &LoaderContext::None)?;
         env.is_instance_of(raw, &**class)
     }

@@ -254,6 +254,8 @@ pub struct Context<'frame, 'local> {
 ///
 /// Read any other event views before calling this helper. It borrows the
 /// current JNI frame exclusively and cannot be used on parallel workers.
+/// A nested read of another view from this frame returns `FabricError::TryLock`.
+/// Calls through the supplied command context can still use the environment.
 pub fn with_player<R>(
     player: &fabric_bindings::Player<'_, '_>,
     run: impl FnOnce(&mut Context<'_, '_>) -> Result<R>,

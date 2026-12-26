@@ -181,9 +181,9 @@ pub fn bindings(
                         || class_for(projection, p)
                             .is_some_and(|name| projection.classes[name].by_value)
                 }) {
-                quote!(let mut env = frame.env.borrow_mut();)
+                quote!(let mut env = frame.env_mut()?;)
             } else {
-                quote!(let env = frame.env.borrow();)
+                quote!(let env = frame.env()?;)
             };
             let receiver = if is_reference {
                 quote!(&mut env)

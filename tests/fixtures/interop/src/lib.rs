@@ -95,6 +95,19 @@ impl ClientModInitializer for Interop {
                 if i == 0 {
                     match MODE.get() {
                         1 => {
+                            // The raw callback has exclusive access. Both a scalar read
+                            // and a reference getter must fail without invoking JNI.
+                            client.with_java(|_, _| {
+                                assert!(matches!(
+                                    client.has_singleplayer_server(),
+                                    Err(jni::errors::Error::TryLock)
+                                ));
+                                assert!(matches!(
+                                    client.player(),
+                                    Err(jni::errors::Error::TryLock)
+                                ));
+                                Ok(())
+                            })?;
                             assert!(client.player()?.is_none());
                             ClientTickEvents::START_CLIENT_TICK.register(|_| {
                                 CALLS.set(CALLS.get().wrapping_add(1));

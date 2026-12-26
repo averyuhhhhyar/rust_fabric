@@ -28,14 +28,14 @@ pub fn roots(events: &[Event], filters: &crate::filters::Groups) -> Result<Token
             let ty = format_ident!("{}", arg.ty);
             let read = if arg.ty == "String" {
                 quote!({
-                    let env = frame.env.borrow();
+                    let env = frame.env()?;
                     let string = Auto::new(env.cast_local::<jni::objects::JString>(value)?);
                     Stored::Text(string.try_to_string(&env)?.into())
                 })
             } else {
                 roots.insert(ty.clone());
                 quote!({
-                    let raw=frame.env.borrow_mut().cast_local::<raw::#ty>(value)?;
+                    let raw = frame.env_mut()?.cast_local::<raw::#ty>(value)?;
                     Stored::#ty(View::new(frame,raw))
                 })
             };

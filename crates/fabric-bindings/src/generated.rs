@@ -904,7 +904,7 @@ impl<'frame, 'local> Block<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.name(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -932,7 +932,7 @@ impl<'frame, 'local> Block<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.default_block_state(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -960,7 +960,7 @@ impl<'frame, 'local> Block<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.as_item(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -983,7 +983,7 @@ impl<'frame, 'local> Block<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.description_id(&mut env)?;
         Ok({
             let string = Auto::new(value);
@@ -1019,7 +1019,7 @@ impl<'frame, 'local> BlockEntity<'frame, 'local> {
                 .map(|id| id.map(|i| View::remote(reader.child(i))));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.level(&mut env)?;
         if value.is_null() {
             return Ok(None);
@@ -1045,7 +1045,7 @@ impl<'frame, 'local> BlockEntity<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.has_level(&env)?;
         Ok(value)
     }
@@ -1073,7 +1073,7 @@ impl<'frame, 'local> BlockEntity<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.block_pos(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -1101,7 +1101,7 @@ impl<'frame, 'local> BlockEntity<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.block_state(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -1124,7 +1124,7 @@ impl<'frame, 'local> BlockEntity<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_removed(&env)?;
         Ok(value)
     }
@@ -1154,7 +1154,7 @@ impl<'frame, 'local> BlockHitResult<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.block_pos(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -1177,7 +1177,7 @@ impl<'frame, 'local> BlockHitResult<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.direction(&mut env)?;
         Ok({
             let value = Auto::new(value);
@@ -1203,7 +1203,7 @@ impl<'frame, 'local> BlockHitResult<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.type_(&mut env)?;
         Ok({
             let value = Auto::new(value);
@@ -1229,7 +1229,7 @@ impl<'frame, 'local> BlockHitResult<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_inside(&env)?;
         Ok(value)
     }
@@ -1252,7 +1252,7 @@ impl<'frame, 'local> BlockHitResult<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_world_border_hit(&env)?;
         Ok(value)
     }
@@ -1280,7 +1280,7 @@ impl<'frame, 'local> BlockHitResult<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.location(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -1305,7 +1305,7 @@ impl<'frame, 'local> BlockPos<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.as_long(&env)?;
         Ok(value)
     }
@@ -1333,7 +1333,7 @@ impl<'frame, 'local> BlockPos<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.above(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -1361,7 +1361,7 @@ impl<'frame, 'local> BlockPos<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.above_with_int(&mut env, arg0)?;
         Ok(View::new(frame, value))
     }
@@ -1389,7 +1389,7 @@ impl<'frame, 'local> BlockPos<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.below(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -1417,7 +1417,7 @@ impl<'frame, 'local> BlockPos<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.below_with_int(&mut env, arg0)?;
         Ok(View::new(frame, value))
     }
@@ -1445,7 +1445,7 @@ impl<'frame, 'local> BlockPos<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.north(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -1473,7 +1473,7 @@ impl<'frame, 'local> BlockPos<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.north_with_int(&mut env, arg0)?;
         Ok(View::new(frame, value))
     }
@@ -1501,7 +1501,7 @@ impl<'frame, 'local> BlockPos<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.south(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -1529,7 +1529,7 @@ impl<'frame, 'local> BlockPos<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.south_with_int(&mut env, arg0)?;
         Ok(View::new(frame, value))
     }
@@ -1557,7 +1557,7 @@ impl<'frame, 'local> BlockPos<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.west(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -1585,7 +1585,7 @@ impl<'frame, 'local> BlockPos<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.west_with_int(&mut env, arg0)?;
         Ok(View::new(frame, value))
     }
@@ -1613,7 +1613,7 @@ impl<'frame, 'local> BlockPos<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.east(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -1641,7 +1641,7 @@ impl<'frame, 'local> BlockPos<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.east_with_int(&mut env, arg0)?;
         Ok(View::new(frame, value))
     }
@@ -1664,7 +1664,7 @@ impl<'frame, 'local> BlockPos<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.x(&env)?;
         Ok(value)
     }
@@ -1687,7 +1687,7 @@ impl<'frame, 'local> BlockPos<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.y(&env)?;
         Ok(value)
     }
@@ -1710,7 +1710,7 @@ impl<'frame, 'local> BlockPos<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.z(&env)?;
         Ok(value)
     }
@@ -1733,7 +1733,7 @@ impl<'frame, 'local> BlockPos<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.to_short_string(&mut env)?;
         Ok({
             let string = Auto::new(value);
@@ -1766,7 +1766,7 @@ impl<'frame, 'local> BlockState<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.block(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -1789,7 +1789,7 @@ impl<'frame, 'local> BlockState<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_solid(&env)?;
         Ok(value)
     }
@@ -1812,7 +1812,7 @@ impl<'frame, 'local> BlockState<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.light_emission(&env)?;
         Ok(value)
     }
@@ -1835,7 +1835,7 @@ impl<'frame, 'local> BlockState<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_air(&env)?;
         Ok(value)
     }
@@ -1858,7 +1858,7 @@ impl<'frame, 'local> BlockState<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_signal_source(&env)?;
         Ok(value)
     }
@@ -1881,7 +1881,7 @@ impl<'frame, 'local> BlockState<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.has_block_entity(&env)?;
         Ok(value)
     }
@@ -1917,7 +1917,7 @@ impl<'frame, 'local> ChunkPos<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.pack(&env)?;
         Ok(value)
     }
@@ -1940,7 +1940,7 @@ impl<'frame, 'local> ChunkPos<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.middle_block_x(&env)?;
         Ok(value)
     }
@@ -1963,7 +1963,7 @@ impl<'frame, 'local> ChunkPos<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.middle_block_z(&env)?;
         Ok(value)
     }
@@ -1986,7 +1986,7 @@ impl<'frame, 'local> ChunkPos<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.min_block_x(&env)?;
         Ok(value)
     }
@@ -2009,7 +2009,7 @@ impl<'frame, 'local> ChunkPos<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.min_block_z(&env)?;
         Ok(value)
     }
@@ -2032,7 +2032,7 @@ impl<'frame, 'local> ChunkPos<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.max_block_x(&env)?;
         Ok(value)
     }
@@ -2055,7 +2055,7 @@ impl<'frame, 'local> ChunkPos<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.max_block_z(&env)?;
         Ok(value)
     }
@@ -2078,7 +2078,7 @@ impl<'frame, 'local> ChunkPos<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.region_x(&env)?;
         Ok(value)
     }
@@ -2101,7 +2101,7 @@ impl<'frame, 'local> ChunkPos<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.region_z(&env)?;
         Ok(value)
     }
@@ -2129,7 +2129,7 @@ impl<'frame, 'local> ChunkPos<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.world_position(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -2155,7 +2155,7 @@ impl<'frame, 'local> ClientConfigurationPacketListenerImpl<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_accepting_messages(&env)?;
         Ok(value)
     }
@@ -2180,7 +2180,7 @@ impl<'frame, 'local> ClientLevel<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.entity_count(&env)?;
         Ok(value)
     }
@@ -2208,7 +2208,7 @@ impl<'frame, 'local> ClientLevel<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.level_data(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -2231,7 +2231,7 @@ impl<'frame, 'local> ClientLevel<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.server_simulation_distance(&env)?;
         Ok(value)
     }
@@ -2254,7 +2254,7 @@ impl<'frame, 'local> ClientLevel<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.sea_level(&env)?;
         Ok(value)
     }
@@ -2277,7 +2277,7 @@ impl<'frame, 'local> ClientLevel<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_client_side(&env)?;
         Ok(value)
     }
@@ -2312,7 +2312,7 @@ impl<'frame, 'local> ClientLevel<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let arg0 = arg0.local()?.1;
         let value = raw.block_state(&mut env, arg0)?;
         Ok(View::new(frame, value))
@@ -2336,7 +2336,7 @@ impl<'frame, 'local> ClientLevel<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_bright_outside(&env)?;
         Ok(value)
     }
@@ -2359,7 +2359,7 @@ impl<'frame, 'local> ClientLevel<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_dark_outside(&env)?;
         Ok(value)
     }
@@ -2397,7 +2397,7 @@ impl<'frame, 'local> ClientLevel<'frame, 'local> {
                 .map(|id| id.map(|i| View::remote(reader.child(i))));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let arg0 = arg0.local()?.1;
         let value = raw.block_entity(&mut env, arg0)?;
         if value.is_null() {
@@ -2424,7 +2424,7 @@ impl<'frame, 'local> ClientLevel<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_thundering(&env)?;
         Ok(value)
     }
@@ -2447,7 +2447,7 @@ impl<'frame, 'local> ClientLevel<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_raining(&env)?;
         Ok(value)
     }
@@ -2470,7 +2470,7 @@ impl<'frame, 'local> ClientLevel<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.sky_darken(&env)?;
         Ok(value)
     }
@@ -2497,7 +2497,7 @@ impl<'frame, 'local> ClientLevel<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let arg0 = arg0.local()?.1;
         let value = raw.is_empty_block(&env, arg0)?;
         Ok(value)
@@ -2523,7 +2523,7 @@ impl<'frame, 'local> ClientLevelData<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.game_time(&env)?;
         Ok(value)
     }
@@ -2546,7 +2546,7 @@ impl<'frame, 'local> ClientLevelData<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_hardcore(&env)?;
         Ok(value)
     }
@@ -2569,7 +2569,7 @@ impl<'frame, 'local> ClientLevelData<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_difficulty_locked(&env)?;
         Ok(value)
     }
@@ -2594,7 +2594,7 @@ impl<'frame, 'local> ClientPacketListener<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.online_mode(&env)?;
         Ok(value)
     }
@@ -2617,7 +2617,7 @@ impl<'frame, 'local> ClientPacketListener<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_accepting_messages(&env)?;
         Ok(value)
     }
@@ -2645,7 +2645,7 @@ impl<'frame, 'local> ClientPacketListener<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.level(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -2668,7 +2668,7 @@ impl<'frame, 'local> ClientPacketListener<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.has_client_loaded(&env)?;
         Ok(value)
     }
@@ -2699,7 +2699,7 @@ impl<'frame, 'local> CommandSourceStack<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.display_name(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -2722,7 +2722,7 @@ impl<'frame, 'local> CommandSourceStack<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.text_name(&mut env)?;
         Ok({
             let string = Auto::new(value);
@@ -2753,7 +2753,7 @@ impl<'frame, 'local> CommandSourceStack<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.position(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -2781,7 +2781,7 @@ impl<'frame, 'local> CommandSourceStack<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.level(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -2812,7 +2812,7 @@ impl<'frame, 'local> CommandSourceStack<'frame, 'local> {
                 .map(|id| id.map(|i| View::remote(reader.child(i))));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.entity(&mut env)?;
         if value.is_null() {
             return Ok(None);
@@ -2846,7 +2846,7 @@ impl<'frame, 'local> CommandSourceStack<'frame, 'local> {
                 .map(|id| id.map(|i| View::remote(reader.child(i))));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.player(&mut env)?;
         if value.is_null() {
             return Ok(None);
@@ -2872,7 +2872,7 @@ impl<'frame, 'local> CommandSourceStack<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_player(&env)?;
         Ok(value)
     }
@@ -2900,7 +2900,7 @@ impl<'frame, 'local> CommandSourceStack<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.server(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -2925,7 +2925,7 @@ impl<'frame, 'local> Component<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.string(&mut env)?;
         Ok({
             let string = Auto::new(value);
@@ -2954,7 +2954,7 @@ impl<'frame, 'local> Component<'frame, 'local> {
                 .map(|ids| ids.map(|id| View::remote(reader.child(id))).collect());
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.siblings(&mut env)?;
         Ok({
             let list = Auto::new(value);
@@ -3006,7 +3006,7 @@ impl<'frame, 'local> DamageSource<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.food_exhaustion(&env)?;
         Ok(value)
     }
@@ -3029,7 +3029,7 @@ impl<'frame, 'local> DamageSource<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_direct(&env)?;
         Ok(value)
     }
@@ -3060,7 +3060,7 @@ impl<'frame, 'local> DamageSource<'frame, 'local> {
                 .map(|id| id.map(|i| View::remote(reader.child(i))));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.direct_entity(&mut env)?;
         if value.is_null() {
             return Ok(None);
@@ -3094,7 +3094,7 @@ impl<'frame, 'local> DamageSource<'frame, 'local> {
                 .map(|id| id.map(|i| View::remote(reader.child(i))));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.entity(&mut env)?;
         if value.is_null() {
             return Ok(None);
@@ -3120,7 +3120,7 @@ impl<'frame, 'local> DamageSource<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.msg_id(&mut env)?;
         Ok({
             let string = Auto::new(value);
@@ -3146,7 +3146,7 @@ impl<'frame, 'local> DamageSource<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.scales_with_difficulty(&env)?;
         Ok(value)
     }
@@ -3169,7 +3169,7 @@ impl<'frame, 'local> DamageSource<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_creative_player(&env)?;
         Ok(value)
     }
@@ -3200,7 +3200,7 @@ impl<'frame, 'local> DamageSource<'frame, 'local> {
                 .map(|id| id.map(|i| View::remote(reader.child(i))));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.source_position(&mut env)?;
         if value.is_null() {
             return Ok(None);
@@ -3233,7 +3233,7 @@ impl<'frame, 'local> EffectEventContext<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_from_command(&env)?;
         Ok(value)
     }
@@ -3258,7 +3258,7 @@ impl<'frame, 'local> Entity<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.id(&env)?;
         Ok(value)
     }
@@ -3281,7 +3281,7 @@ impl<'frame, 'local> Entity<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.pose(&mut env)?;
         Ok({
             let value = Auto::new(value);
@@ -3307,7 +3307,7 @@ impl<'frame, 'local> Entity<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.on_ground(&env)?;
         Ok(value)
     }
@@ -3330,7 +3330,7 @@ impl<'frame, 'local> Entity<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_in_water(&env)?;
         Ok(value)
     }
@@ -3353,7 +3353,7 @@ impl<'frame, 'local> Entity<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.x_rot_with_float(&env, arg0)?;
         Ok(value)
     }
@@ -3376,7 +3376,7 @@ impl<'frame, 'local> Entity<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.y_rot_with_float(&env, arg0)?;
         Ok(value)
     }
@@ -3399,7 +3399,7 @@ impl<'frame, 'local> Entity<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_alive(&env)?;
         Ok(value)
     }
@@ -3422,7 +3422,7 @@ impl<'frame, 'local> Entity<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_on_fire(&env)?;
         Ok(value)
     }
@@ -3445,7 +3445,7 @@ impl<'frame, 'local> Entity<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_passenger(&env)?;
         Ok(value)
     }
@@ -3468,7 +3468,7 @@ impl<'frame, 'local> Entity<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_vehicle(&env)?;
         Ok(value)
     }
@@ -3491,7 +3491,7 @@ impl<'frame, 'local> Entity<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_shift_key_down(&env)?;
         Ok(value)
     }
@@ -3514,7 +3514,7 @@ impl<'frame, 'local> Entity<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_crouching(&env)?;
         Ok(value)
     }
@@ -3537,7 +3537,7 @@ impl<'frame, 'local> Entity<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_sprinting(&env)?;
         Ok(value)
     }
@@ -3560,7 +3560,7 @@ impl<'frame, 'local> Entity<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_invisible(&env)?;
         Ok(value)
     }
@@ -3583,7 +3583,7 @@ impl<'frame, 'local> Entity<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.max_air_supply(&env)?;
         Ok(value)
     }
@@ -3606,7 +3606,7 @@ impl<'frame, 'local> Entity<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.air_supply(&env)?;
         Ok(value)
     }
@@ -3634,7 +3634,7 @@ impl<'frame, 'local> Entity<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.name(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -3665,7 +3665,7 @@ impl<'frame, 'local> Entity<'frame, 'local> {
                 .map(|id| id.map(|i| View::remote(reader.child(i))));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.custom_name(&mut env)?;
         if value.is_null() {
             return Ok(None);
@@ -3691,7 +3691,7 @@ impl<'frame, 'local> Entity<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.has_custom_name(&env)?;
         Ok(value)
     }
@@ -3714,7 +3714,7 @@ impl<'frame, 'local> Entity<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let arg0 = Auto::new(arg0.java(&mut env)?);
         let value = raw.eye_height_with_pose(&env, &*arg0)?;
         Ok(value)
@@ -3738,7 +3738,7 @@ impl<'frame, 'local> Entity<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.eye_height(&env)?;
         Ok(value)
     }
@@ -3769,7 +3769,7 @@ impl<'frame, 'local> Entity<'frame, 'local> {
                 .map(|id| id.map(|i| View::remote(reader.child(i))));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.vehicle(&mut env)?;
         if value.is_null() {
             return Ok(None);
@@ -3795,7 +3795,7 @@ impl<'frame, 'local> Entity<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.bb_width(&env)?;
         Ok(value)
     }
@@ -3818,7 +3818,7 @@ impl<'frame, 'local> Entity<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.bb_height(&env)?;
         Ok(value)
     }
@@ -3846,7 +3846,7 @@ impl<'frame, 'local> Entity<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.position(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -3874,7 +3874,7 @@ impl<'frame, 'local> Entity<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.block_position(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -3902,7 +3902,7 @@ impl<'frame, 'local> Entity<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.delta_movement(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -3925,7 +3925,7 @@ impl<'frame, 'local> Entity<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.block_x(&env)?;
         Ok(value)
     }
@@ -3948,7 +3948,7 @@ impl<'frame, 'local> Entity<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.x(&env)?;
         Ok(value)
     }
@@ -3971,7 +3971,7 @@ impl<'frame, 'local> Entity<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.x_with_double(&env, arg0)?;
         Ok(value)
     }
@@ -3994,7 +3994,7 @@ impl<'frame, 'local> Entity<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.block_y(&env)?;
         Ok(value)
     }
@@ -4017,7 +4017,7 @@ impl<'frame, 'local> Entity<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.y(&env)?;
         Ok(value)
     }
@@ -4040,7 +4040,7 @@ impl<'frame, 'local> Entity<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.y_with_double(&env, arg0)?;
         Ok(value)
     }
@@ -4063,7 +4063,7 @@ impl<'frame, 'local> Entity<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.block_z(&env)?;
         Ok(value)
     }
@@ -4086,7 +4086,7 @@ impl<'frame, 'local> Entity<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.z(&env)?;
         Ok(value)
     }
@@ -4109,7 +4109,7 @@ impl<'frame, 'local> Entity<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.z_with_double(&env, arg0)?;
         Ok(value)
     }
@@ -4132,7 +4132,7 @@ impl<'frame, 'local> Entity<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.y_rot(&env)?;
         Ok(value)
     }
@@ -4155,7 +4155,7 @@ impl<'frame, 'local> Entity<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.x_rot(&env)?;
         Ok(value)
     }
@@ -4178,7 +4178,7 @@ impl<'frame, 'local> Entity<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_removed(&env)?;
         Ok(value)
     }
@@ -4208,7 +4208,7 @@ impl<'frame, 'local> EntityHitResult<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.entity(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -4231,7 +4231,7 @@ impl<'frame, 'local> EntityHitResult<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.type_(&mut env)?;
         Ok({
             let value = Auto::new(value);
@@ -4262,7 +4262,7 @@ impl<'frame, 'local> EntityHitResult<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.location(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -4287,7 +4287,7 @@ impl<'frame, 'local> EquipmentSlot<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.index(&env)?;
         Ok(value)
     }
@@ -4310,7 +4310,7 @@ impl<'frame, 'local> EquipmentSlot<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.index_with_int(&env, arg0)?;
         Ok(value)
     }
@@ -4333,7 +4333,7 @@ impl<'frame, 'local> EquipmentSlot<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.id(&env)?;
         Ok(value)
     }
@@ -4356,7 +4356,7 @@ impl<'frame, 'local> EquipmentSlot<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.name(&mut env)?;
         Ok({
             let string = Auto::new(value);
@@ -4382,7 +4382,7 @@ impl<'frame, 'local> EquipmentSlot<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_armor(&env)?;
         Ok(value)
     }
@@ -4405,7 +4405,7 @@ impl<'frame, 'local> EquipmentSlot<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.serialized_name(&mut env)?;
         Ok({
             let string = Auto::new(value);
@@ -4433,7 +4433,7 @@ impl<'frame, 'local> FoodData<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.food_level(&env)?;
         Ok(value)
     }
@@ -4456,7 +4456,7 @@ impl<'frame, 'local> FoodData<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.needs_food(&env)?;
         Ok(value)
     }
@@ -4479,7 +4479,7 @@ impl<'frame, 'local> FoodData<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.saturation_level(&env)?;
         Ok(value)
     }
@@ -4497,7 +4497,7 @@ impl<'frame, 'local> FoodData<'frame, 'local> {
                 });
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         raw.set_food_level(&env, arg0)
     }
     ///Java net.minecraft.world.food.FoodData.setSaturation (F)V
@@ -4514,7 +4514,7 @@ impl<'frame, 'local> FoodData<'frame, 'local> {
                 });
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         raw.set_saturation(&env, arg0)
     }
 }
@@ -4551,7 +4551,7 @@ impl<'frame, 'local> Gui<'frame, 'local> {
                 .map(|id| id.map(|i| View::remote(reader.child(i))));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.screen(&mut env)?;
         if value.is_null() {
             return Ok(None);
@@ -4579,7 +4579,7 @@ impl<'frame, 'local> IntegratedServer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.server_version(&mut env)?;
         Ok({
             let string = Auto::new(value);
@@ -4605,7 +4605,7 @@ impl<'frame, 'local> IntegratedServer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.player_count(&env)?;
         Ok(value)
     }
@@ -4633,7 +4633,7 @@ impl<'frame, 'local> IntegratedServer<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.player_list(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -4656,7 +4656,7 @@ impl<'frame, 'local> IntegratedServer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.tick_count(&env)?;
         Ok(value)
     }
@@ -4693,7 +4693,7 @@ impl<'frame, 'local> Inventory<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.selected_slot(&env)?;
         Ok(value)
     }
@@ -4711,7 +4711,7 @@ impl<'frame, 'local> Inventory<'frame, 'local> {
                 });
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         raw.set_selected_slot(&env, arg0)
     }
     ///Java net.minecraft.world.entity.player.Inventory.getSelectedItem ()Lnet/minecraft/world/item/ItemStack;
@@ -4738,7 +4738,7 @@ impl<'frame, 'local> Inventory<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.selected_item(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -4761,7 +4761,7 @@ impl<'frame, 'local> Inventory<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.size(&env)?;
         Ok(value)
     }
@@ -4784,7 +4784,7 @@ impl<'frame, 'local> Inventory<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_empty(&env)?;
         Ok(value)
     }
@@ -4812,7 +4812,7 @@ impl<'frame, 'local> Inventory<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.stack(&mut env, arg0)?;
         Ok(View::new(frame, value))
     }
@@ -4835,7 +4835,7 @@ impl<'frame, 'local> Inventory<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.times_changed(&env)?;
         Ok(value)
     }
@@ -4865,7 +4865,7 @@ impl<'frame, 'local> Item<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.default_max_stack_size(&env)?;
         Ok(value)
     }
@@ -4888,7 +4888,7 @@ impl<'frame, 'local> Item<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.description_id(&mut env)?;
         Ok({
             let string = Auto::new(value);
@@ -4919,7 +4919,7 @@ impl<'frame, 'local> Item<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.default_instance(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -4944,7 +4944,7 @@ impl<'frame, 'local> ItemStack<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_empty(&env)?;
         Ok(value)
     }
@@ -4972,7 +4972,7 @@ impl<'frame, 'local> ItemStack<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.item(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -4995,7 +4995,7 @@ impl<'frame, 'local> ItemStack<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_stackable(&env)?;
         Ok(value)
     }
@@ -5018,7 +5018,7 @@ impl<'frame, 'local> ItemStack<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_damageable_item(&env)?;
         Ok(value)
     }
@@ -5041,7 +5041,7 @@ impl<'frame, 'local> ItemStack<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_damaged(&env)?;
         Ok(value)
     }
@@ -5064,7 +5064,7 @@ impl<'frame, 'local> ItemStack<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.damage_value(&env)?;
         Ok(value)
     }
@@ -5082,7 +5082,7 @@ impl<'frame, 'local> ItemStack<'frame, 'local> {
                 });
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         raw.set_damage_value(&env, arg0)
     }
     ///Java net.minecraft.world.item.ItemStack.getMaxDamage ()I
@@ -5104,7 +5104,7 @@ impl<'frame, 'local> ItemStack<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.max_damage(&env)?;
         Ok(value)
     }
@@ -5127,7 +5127,7 @@ impl<'frame, 'local> ItemStack<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_bar_visible(&env)?;
         Ok(value)
     }
@@ -5150,7 +5150,7 @@ impl<'frame, 'local> ItemStack<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.bar_width(&env)?;
         Ok(value)
     }
@@ -5173,7 +5173,7 @@ impl<'frame, 'local> ItemStack<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.bar_color(&env)?;
         Ok(value)
     }
@@ -5201,7 +5201,7 @@ impl<'frame, 'local> ItemStack<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.name(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -5232,7 +5232,7 @@ impl<'frame, 'local> ItemStack<'frame, 'local> {
                 .map(|id| id.map(|i| View::remote(reader.child(i))));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.custom_name(&mut env)?;
         if value.is_null() {
             return Ok(None);
@@ -5263,7 +5263,7 @@ impl<'frame, 'local> ItemStack<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.item_name(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -5286,7 +5286,7 @@ impl<'frame, 'local> ItemStack<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.has_foil(&env)?;
         Ok(value)
     }
@@ -5309,7 +5309,7 @@ impl<'frame, 'local> ItemStack<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_enchantable(&env)?;
         Ok(value)
     }
@@ -5332,7 +5332,7 @@ impl<'frame, 'local> ItemStack<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_enchanted(&env)?;
         Ok(value)
     }
@@ -5355,7 +5355,7 @@ impl<'frame, 'local> ItemStack<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.pop_time(&env)?;
         Ok(value)
     }
@@ -5378,7 +5378,7 @@ impl<'frame, 'local> ItemStack<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.count(&env)?;
         Ok(value)
     }
@@ -5396,7 +5396,7 @@ impl<'frame, 'local> ItemStack<'frame, 'local> {
                 });
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         raw.set_count(&env, arg0)
     }
     ///Java net.minecraft.world.item.ItemStack.grow (I)V
@@ -5413,7 +5413,7 @@ impl<'frame, 'local> ItemStack<'frame, 'local> {
                 });
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         raw.grow(&env, arg0)
     }
     ///Java net.minecraft.world.item.ItemStack.shrink (I)V
@@ -5430,7 +5430,7 @@ impl<'frame, 'local> ItemStack<'frame, 'local> {
                 });
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         raw.shrink(&env, arg0)
     }
 }
@@ -5454,7 +5454,7 @@ impl<'frame, 'local> Level<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_client_side(&env)?;
         Ok(value)
     }
@@ -5489,7 +5489,7 @@ impl<'frame, 'local> Level<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let arg0 = arg0.local()?.1;
         let value = raw.block_state(&mut env, arg0)?;
         Ok(View::new(frame, value))
@@ -5513,7 +5513,7 @@ impl<'frame, 'local> Level<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_bright_outside(&env)?;
         Ok(value)
     }
@@ -5536,7 +5536,7 @@ impl<'frame, 'local> Level<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_dark_outside(&env)?;
         Ok(value)
     }
@@ -5574,7 +5574,7 @@ impl<'frame, 'local> Level<'frame, 'local> {
                 .map(|id| id.map(|i| View::remote(reader.child(i))));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let arg0 = arg0.local()?.1;
         let value = raw.block_entity(&mut env, arg0)?;
         if value.is_null() {
@@ -5606,7 +5606,7 @@ impl<'frame, 'local> Level<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.level_data(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -5629,7 +5629,7 @@ impl<'frame, 'local> Level<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_thundering(&env)?;
         Ok(value)
     }
@@ -5652,7 +5652,7 @@ impl<'frame, 'local> Level<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_raining(&env)?;
         Ok(value)
     }
@@ -5675,7 +5675,7 @@ impl<'frame, 'local> Level<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.sky_darken(&env)?;
         Ok(value)
     }
@@ -5698,7 +5698,7 @@ impl<'frame, 'local> Level<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.sea_level(&env)?;
         Ok(value)
     }
@@ -5725,7 +5725,7 @@ impl<'frame, 'local> Level<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let arg0 = arg0.local()?.1;
         let value = raw.is_empty_block(&env, arg0)?;
         Ok(value)
@@ -5751,7 +5751,7 @@ impl<'frame, 'local> LevelChunk<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_empty(&env)?;
         Ok(value)
     }
@@ -5779,7 +5779,7 @@ impl<'frame, 'local> LevelChunk<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.level(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -5802,7 +5802,7 @@ impl<'frame, 'local> LevelChunk<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.full_status(&mut env)?;
         Ok({
             let value = Auto::new(value);
@@ -5833,7 +5833,7 @@ impl<'frame, 'local> LevelChunk<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.pos(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -5856,7 +5856,7 @@ impl<'frame, 'local> LevelChunk<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_unsaved(&env)?;
         Ok(value)
     }
@@ -5879,7 +5879,7 @@ impl<'frame, 'local> LevelChunk<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.inhabited_time(&env)?;
         Ok(value)
     }
@@ -5902,7 +5902,7 @@ impl<'frame, 'local> LevelChunk<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_light_correct(&env)?;
         Ok(value)
     }
@@ -5925,7 +5925,7 @@ impl<'frame, 'local> LevelChunk<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.min_y(&env)?;
         Ok(value)
     }
@@ -5950,7 +5950,7 @@ impl<'frame, 'local> LevelData<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.game_time(&env)?;
         Ok(value)
     }
@@ -5973,7 +5973,7 @@ impl<'frame, 'local> LevelData<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_hardcore(&env)?;
         Ok(value)
     }
@@ -5996,7 +5996,7 @@ impl<'frame, 'local> LevelData<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_difficulty_locked(&env)?;
         Ok(value)
     }
@@ -6021,7 +6021,7 @@ impl<'frame, 'local> LivingEntity<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.health(&env)?;
         Ok(value)
     }
@@ -6039,7 +6039,7 @@ impl<'frame, 'local> LivingEntity<'frame, 'local> {
                 });
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         raw.set_health(&env, arg0)
     }
     ///Java net.minecraft.world.entity.LivingEntity.isDeadOrDying ()Z
@@ -6061,7 +6061,7 @@ impl<'frame, 'local> LivingEntity<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_dead_or_dying(&env)?;
         Ok(value)
     }
@@ -6084,7 +6084,7 @@ impl<'frame, 'local> LivingEntity<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_alive(&env)?;
         Ok(value)
     }
@@ -6107,7 +6107,7 @@ impl<'frame, 'local> LivingEntity<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.armor_value(&env)?;
         Ok(value)
     }
@@ -6130,7 +6130,7 @@ impl<'frame, 'local> LivingEntity<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.max_health(&env)?;
         Ok(value)
     }
@@ -6158,7 +6158,7 @@ impl<'frame, 'local> LivingEntity<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.main_hand_item(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -6186,7 +6186,7 @@ impl<'frame, 'local> LivingEntity<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.offhand_item(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -6217,7 +6217,7 @@ impl<'frame, 'local> LivingEntity<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let arg0 = Auto::new(arg0.java(&mut env)?);
         let value = raw.item_in_hand(&mut env, &*arg0)?;
         Ok(View::new(frame, value))
@@ -6253,7 +6253,7 @@ impl<'frame, 'local> LivingEntity<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let arg0 = arg0.local()?.1;
         let value = raw.item_by_slot(&mut env, arg0)?;
         Ok(View::new(frame, value))
@@ -6277,7 +6277,7 @@ impl<'frame, 'local> LivingEntity<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.absorption_amount(&env)?;
         Ok(value)
     }
@@ -6300,7 +6300,7 @@ impl<'frame, 'local> LivingEntity<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_using_item(&env)?;
         Ok(value)
     }
@@ -6328,7 +6328,7 @@ impl<'frame, 'local> LivingEntity<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.use_item(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -6351,7 +6351,7 @@ impl<'frame, 'local> LivingEntity<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_sleeping(&env)?;
         Ok(value)
     }
@@ -6374,7 +6374,7 @@ impl<'frame, 'local> LivingEntity<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.id(&env)?;
         Ok(value)
     }
@@ -6397,7 +6397,7 @@ impl<'frame, 'local> LivingEntity<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.on_ground(&env)?;
         Ok(value)
     }
@@ -6420,7 +6420,7 @@ impl<'frame, 'local> LivingEntity<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_in_water(&env)?;
         Ok(value)
     }
@@ -6443,7 +6443,7 @@ impl<'frame, 'local> LivingEntity<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.x_rot_with_float(&env, arg0)?;
         Ok(value)
     }
@@ -6466,7 +6466,7 @@ impl<'frame, 'local> LivingEntity<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.y_rot_with_float(&env, arg0)?;
         Ok(value)
     }
@@ -6489,7 +6489,7 @@ impl<'frame, 'local> LivingEntity<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_on_fire(&env)?;
         Ok(value)
     }
@@ -6512,7 +6512,7 @@ impl<'frame, 'local> LivingEntity<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_passenger(&env)?;
         Ok(value)
     }
@@ -6535,7 +6535,7 @@ impl<'frame, 'local> LivingEntity<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_vehicle(&env)?;
         Ok(value)
     }
@@ -6558,7 +6558,7 @@ impl<'frame, 'local> LivingEntity<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_shift_key_down(&env)?;
         Ok(value)
     }
@@ -6581,7 +6581,7 @@ impl<'frame, 'local> LivingEntity<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_crouching(&env)?;
         Ok(value)
     }
@@ -6604,7 +6604,7 @@ impl<'frame, 'local> LivingEntity<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_sprinting(&env)?;
         Ok(value)
     }
@@ -6627,7 +6627,7 @@ impl<'frame, 'local> LivingEntity<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_invisible(&env)?;
         Ok(value)
     }
@@ -6650,7 +6650,7 @@ impl<'frame, 'local> LivingEntity<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.max_air_supply(&env)?;
         Ok(value)
     }
@@ -6673,7 +6673,7 @@ impl<'frame, 'local> LivingEntity<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.air_supply(&env)?;
         Ok(value)
     }
@@ -6701,7 +6701,7 @@ impl<'frame, 'local> LivingEntity<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.name(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -6732,7 +6732,7 @@ impl<'frame, 'local> LivingEntity<'frame, 'local> {
                 .map(|id| id.map(|i| View::remote(reader.child(i))));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.custom_name(&mut env)?;
         if value.is_null() {
             return Ok(None);
@@ -6758,7 +6758,7 @@ impl<'frame, 'local> LivingEntity<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.has_custom_name(&env)?;
         Ok(value)
     }
@@ -6781,7 +6781,7 @@ impl<'frame, 'local> LivingEntity<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let arg0 = Auto::new(arg0.java(&mut env)?);
         let value = raw.eye_height_with_pose(&env, &*arg0)?;
         Ok(value)
@@ -6805,7 +6805,7 @@ impl<'frame, 'local> LivingEntity<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.eye_height(&env)?;
         Ok(value)
     }
@@ -6836,7 +6836,7 @@ impl<'frame, 'local> LivingEntity<'frame, 'local> {
                 .map(|id| id.map(|i| View::remote(reader.child(i))));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.vehicle(&mut env)?;
         if value.is_null() {
             return Ok(None);
@@ -6862,7 +6862,7 @@ impl<'frame, 'local> LivingEntity<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.bb_width(&env)?;
         Ok(value)
     }
@@ -6885,7 +6885,7 @@ impl<'frame, 'local> LivingEntity<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.bb_height(&env)?;
         Ok(value)
     }
@@ -6913,7 +6913,7 @@ impl<'frame, 'local> LivingEntity<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.position(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -6941,7 +6941,7 @@ impl<'frame, 'local> LivingEntity<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.block_position(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -6969,7 +6969,7 @@ impl<'frame, 'local> LivingEntity<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.delta_movement(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -6992,7 +6992,7 @@ impl<'frame, 'local> LivingEntity<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.block_x(&env)?;
         Ok(value)
     }
@@ -7015,7 +7015,7 @@ impl<'frame, 'local> LivingEntity<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.x(&env)?;
         Ok(value)
     }
@@ -7038,7 +7038,7 @@ impl<'frame, 'local> LivingEntity<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.x_with_double(&env, arg0)?;
         Ok(value)
     }
@@ -7061,7 +7061,7 @@ impl<'frame, 'local> LivingEntity<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.block_y(&env)?;
         Ok(value)
     }
@@ -7084,7 +7084,7 @@ impl<'frame, 'local> LivingEntity<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.y(&env)?;
         Ok(value)
     }
@@ -7107,7 +7107,7 @@ impl<'frame, 'local> LivingEntity<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.y_with_double(&env, arg0)?;
         Ok(value)
     }
@@ -7130,7 +7130,7 @@ impl<'frame, 'local> LivingEntity<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.block_z(&env)?;
         Ok(value)
     }
@@ -7153,7 +7153,7 @@ impl<'frame, 'local> LivingEntity<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.z(&env)?;
         Ok(value)
     }
@@ -7176,7 +7176,7 @@ impl<'frame, 'local> LivingEntity<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.z_with_double(&env, arg0)?;
         Ok(value)
     }
@@ -7199,7 +7199,7 @@ impl<'frame, 'local> LivingEntity<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.y_rot(&env)?;
         Ok(value)
     }
@@ -7222,7 +7222,7 @@ impl<'frame, 'local> LivingEntity<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.x_rot(&env)?;
         Ok(value)
     }
@@ -7245,7 +7245,7 @@ impl<'frame, 'local> LivingEntity<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_removed(&env)?;
         Ok(value)
     }
@@ -7270,7 +7270,7 @@ impl<'frame, 'local> LocalPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_using_item(&env)?;
         Ok(value)
     }
@@ -7293,7 +7293,7 @@ impl<'frame, 'local> LocalPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_shift_key_down(&env)?;
         Ok(value)
     }
@@ -7316,7 +7316,7 @@ impl<'frame, 'local> LocalPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_crouching(&env)?;
         Ok(value)
     }
@@ -7339,7 +7339,7 @@ impl<'frame, 'local> LocalPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.experience_level(&env)?;
         Ok(value)
     }
@@ -7362,7 +7362,7 @@ impl<'frame, 'local> LocalPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.total_experience(&env)?;
         Ok(value)
     }
@@ -7385,7 +7385,7 @@ impl<'frame, 'local> LocalPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.experience_progress(&env)?;
         Ok(value)
     }
@@ -7408,7 +7408,7 @@ impl<'frame, 'local> LocalPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.score(&env)?;
         Ok(value)
     }
@@ -7436,7 +7436,7 @@ impl<'frame, 'local> LocalPlayer<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.inventory(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -7464,7 +7464,7 @@ impl<'frame, 'local> LocalPlayer<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.food_data(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -7492,7 +7492,7 @@ impl<'frame, 'local> LocalPlayer<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.name(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -7515,7 +7515,7 @@ impl<'frame, 'local> LocalPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_spectator(&env)?;
         Ok(value)
     }
@@ -7538,7 +7538,7 @@ impl<'frame, 'local> LocalPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_creative(&env)?;
         Ok(value)
     }
@@ -7561,7 +7561,7 @@ impl<'frame, 'local> LocalPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.absorption_amount(&env)?;
         Ok(value)
     }
@@ -7584,7 +7584,7 @@ impl<'frame, 'local> LocalPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.attack_strength_scale(&env, arg0)?;
         Ok(value)
     }
@@ -7607,7 +7607,7 @@ impl<'frame, 'local> LocalPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.health(&env)?;
         Ok(value)
     }
@@ -7625,7 +7625,7 @@ impl<'frame, 'local> LocalPlayer<'frame, 'local> {
                 });
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         raw.set_health(&env, arg0)
     }
     ///Java net.minecraft.world.entity.LivingEntity.isDeadOrDying ()Z
@@ -7647,7 +7647,7 @@ impl<'frame, 'local> LocalPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_dead_or_dying(&env)?;
         Ok(value)
     }
@@ -7670,7 +7670,7 @@ impl<'frame, 'local> LocalPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_alive(&env)?;
         Ok(value)
     }
@@ -7693,7 +7693,7 @@ impl<'frame, 'local> LocalPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.armor_value(&env)?;
         Ok(value)
     }
@@ -7716,7 +7716,7 @@ impl<'frame, 'local> LocalPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.max_health(&env)?;
         Ok(value)
     }
@@ -7744,7 +7744,7 @@ impl<'frame, 'local> LocalPlayer<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.main_hand_item(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -7772,7 +7772,7 @@ impl<'frame, 'local> LocalPlayer<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.offhand_item(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -7803,7 +7803,7 @@ impl<'frame, 'local> LocalPlayer<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let arg0 = Auto::new(arg0.java(&mut env)?);
         let value = raw.item_in_hand(&mut env, &*arg0)?;
         Ok(View::new(frame, value))
@@ -7839,7 +7839,7 @@ impl<'frame, 'local> LocalPlayer<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let arg0 = arg0.local()?.1;
         let value = raw.item_by_slot(&mut env, arg0)?;
         Ok(View::new(frame, value))
@@ -7868,7 +7868,7 @@ impl<'frame, 'local> LocalPlayer<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.use_item(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -7891,7 +7891,7 @@ impl<'frame, 'local> LocalPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_sleeping(&env)?;
         Ok(value)
     }
@@ -7914,7 +7914,7 @@ impl<'frame, 'local> LocalPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.id(&env)?;
         Ok(value)
     }
@@ -7937,7 +7937,7 @@ impl<'frame, 'local> LocalPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.on_ground(&env)?;
         Ok(value)
     }
@@ -7960,7 +7960,7 @@ impl<'frame, 'local> LocalPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_in_water(&env)?;
         Ok(value)
     }
@@ -7983,7 +7983,7 @@ impl<'frame, 'local> LocalPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.x_rot_with_float(&env, arg0)?;
         Ok(value)
     }
@@ -8006,7 +8006,7 @@ impl<'frame, 'local> LocalPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.y_rot_with_float(&env, arg0)?;
         Ok(value)
     }
@@ -8029,7 +8029,7 @@ impl<'frame, 'local> LocalPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_on_fire(&env)?;
         Ok(value)
     }
@@ -8052,7 +8052,7 @@ impl<'frame, 'local> LocalPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_passenger(&env)?;
         Ok(value)
     }
@@ -8075,7 +8075,7 @@ impl<'frame, 'local> LocalPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_vehicle(&env)?;
         Ok(value)
     }
@@ -8098,7 +8098,7 @@ impl<'frame, 'local> LocalPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_sprinting(&env)?;
         Ok(value)
     }
@@ -8121,7 +8121,7 @@ impl<'frame, 'local> LocalPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_invisible(&env)?;
         Ok(value)
     }
@@ -8144,7 +8144,7 @@ impl<'frame, 'local> LocalPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.max_air_supply(&env)?;
         Ok(value)
     }
@@ -8167,7 +8167,7 @@ impl<'frame, 'local> LocalPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.air_supply(&env)?;
         Ok(value)
     }
@@ -8198,7 +8198,7 @@ impl<'frame, 'local> LocalPlayer<'frame, 'local> {
                 .map(|id| id.map(|i| View::remote(reader.child(i))));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.custom_name(&mut env)?;
         if value.is_null() {
             return Ok(None);
@@ -8224,7 +8224,7 @@ impl<'frame, 'local> LocalPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.has_custom_name(&env)?;
         Ok(value)
     }
@@ -8247,7 +8247,7 @@ impl<'frame, 'local> LocalPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let arg0 = Auto::new(arg0.java(&mut env)?);
         let value = raw.eye_height_with_pose(&env, &*arg0)?;
         Ok(value)
@@ -8271,7 +8271,7 @@ impl<'frame, 'local> LocalPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.eye_height(&env)?;
         Ok(value)
     }
@@ -8302,7 +8302,7 @@ impl<'frame, 'local> LocalPlayer<'frame, 'local> {
                 .map(|id| id.map(|i| View::remote(reader.child(i))));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.vehicle(&mut env)?;
         if value.is_null() {
             return Ok(None);
@@ -8328,7 +8328,7 @@ impl<'frame, 'local> LocalPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.bb_width(&env)?;
         Ok(value)
     }
@@ -8351,7 +8351,7 @@ impl<'frame, 'local> LocalPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.bb_height(&env)?;
         Ok(value)
     }
@@ -8379,7 +8379,7 @@ impl<'frame, 'local> LocalPlayer<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.position(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -8407,7 +8407,7 @@ impl<'frame, 'local> LocalPlayer<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.block_position(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -8435,7 +8435,7 @@ impl<'frame, 'local> LocalPlayer<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.delta_movement(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -8458,7 +8458,7 @@ impl<'frame, 'local> LocalPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.block_x(&env)?;
         Ok(value)
     }
@@ -8481,7 +8481,7 @@ impl<'frame, 'local> LocalPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.x(&env)?;
         Ok(value)
     }
@@ -8504,7 +8504,7 @@ impl<'frame, 'local> LocalPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.x_with_double(&env, arg0)?;
         Ok(value)
     }
@@ -8527,7 +8527,7 @@ impl<'frame, 'local> LocalPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.block_y(&env)?;
         Ok(value)
     }
@@ -8550,7 +8550,7 @@ impl<'frame, 'local> LocalPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.y(&env)?;
         Ok(value)
     }
@@ -8573,7 +8573,7 @@ impl<'frame, 'local> LocalPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.y_with_double(&env, arg0)?;
         Ok(value)
     }
@@ -8596,7 +8596,7 @@ impl<'frame, 'local> LocalPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.block_z(&env)?;
         Ok(value)
     }
@@ -8619,7 +8619,7 @@ impl<'frame, 'local> LocalPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.z(&env)?;
         Ok(value)
     }
@@ -8642,7 +8642,7 @@ impl<'frame, 'local> LocalPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.z_with_double(&env, arg0)?;
         Ok(value)
     }
@@ -8665,7 +8665,7 @@ impl<'frame, 'local> LocalPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.y_rot(&env)?;
         Ok(value)
     }
@@ -8688,7 +8688,7 @@ impl<'frame, 'local> LocalPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.x_rot(&env)?;
         Ok(value)
     }
@@ -8711,7 +8711,7 @@ impl<'frame, 'local> LocalPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_removed(&env)?;
         Ok(value)
     }
@@ -8741,7 +8741,7 @@ impl<'frame, 'local> Minecraft<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.gui(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -8772,7 +8772,7 @@ impl<'frame, 'local> Minecraft<'frame, 'local> {
                 .map(|id| id.map(|i| View::remote(reader.child(i))));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.level(&mut env)?;
         if value.is_null() {
             return Ok(None);
@@ -8806,7 +8806,7 @@ impl<'frame, 'local> Minecraft<'frame, 'local> {
                 .map(|id| id.map(|i| View::remote(reader.child(i))));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.player(&mut env)?;
         if value.is_null() {
             return Ok(None);
@@ -8832,7 +8832,7 @@ impl<'frame, 'local> Minecraft<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.fps(&env)?;
         Ok(value)
     }
@@ -8855,7 +8855,7 @@ impl<'frame, 'local> Minecraft<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.frame_time_ns(&env)?;
         Ok(value)
     }
@@ -8886,7 +8886,7 @@ impl<'frame, 'local> Minecraft<'frame, 'local> {
                 .map(|id| id.map(|i| View::remote(reader.child(i))));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.connection(&mut env)?;
         if value.is_null() {
             return Ok(None);
@@ -8912,7 +8912,7 @@ impl<'frame, 'local> Minecraft<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.has_singleplayer_server(&env)?;
         Ok(value)
     }
@@ -8945,7 +8945,7 @@ impl<'frame, 'local> Minecraft<'frame, 'local> {
                 .map(|id| id.map(|i| View::remote(reader.child(i))));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.singleplayer_server(&mut env)?;
         if value.is_null() {
             return Ok(None);
@@ -8971,7 +8971,7 @@ impl<'frame, 'local> Minecraft<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_paused(&env)?;
         Ok(value)
     }
@@ -8996,7 +8996,7 @@ impl<'frame, 'local> MinecraftServer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_hardcore(&env)?;
         Ok(value)
     }
@@ -9019,7 +9019,7 @@ impl<'frame, 'local> MinecraftServer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_running(&env)?;
         Ok(value)
     }
@@ -9047,7 +9047,7 @@ impl<'frame, 'local> MinecraftServer<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.overworld(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -9070,7 +9070,7 @@ impl<'frame, 'local> MinecraftServer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.server_version(&mut env)?;
         Ok({
             let string = Auto::new(value);
@@ -9096,7 +9096,7 @@ impl<'frame, 'local> MinecraftServer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.player_count(&env)?;
         Ok(value)
     }
@@ -9119,7 +9119,7 @@ impl<'frame, 'local> MinecraftServer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.player_names(&mut env)?;
         Ok({
             let array = Auto::new(value);
@@ -9151,7 +9151,7 @@ impl<'frame, 'local> MinecraftServer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.port(&env)?;
         Ok(value)
     }
@@ -9174,7 +9174,7 @@ impl<'frame, 'local> MinecraftServer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_singleplayer(&env)?;
         Ok(value)
     }
@@ -9197,7 +9197,7 @@ impl<'frame, 'local> MinecraftServer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_dedicated_server(&env)?;
         Ok(value)
     }
@@ -9220,7 +9220,7 @@ impl<'frame, 'local> MinecraftServer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.motd(&mut env)?;
         if value.is_null() {
             return Ok(None);
@@ -9247,7 +9247,7 @@ impl<'frame, 'local> MinecraftServer<'frame, 'local> {
                 });
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let arg0 = Auto::new(env.new_string(arg0)?);
         raw.set_motd(&env, &*arg0)
     }
@@ -9275,7 +9275,7 @@ impl<'frame, 'local> MinecraftServer<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.player_list(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -9298,7 +9298,7 @@ impl<'frame, 'local> MinecraftServer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_published(&env)?;
         Ok(value)
     }
@@ -9321,7 +9321,7 @@ impl<'frame, 'local> MinecraftServer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.tick_count(&env)?;
         Ok(value)
     }
@@ -9344,7 +9344,7 @@ impl<'frame, 'local> MinecraftServer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.hides_online_players(&env)?;
         Ok(value)
     }
@@ -9367,7 +9367,7 @@ impl<'frame, 'local> MinecraftServer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.player_idle_timeout(&env)?;
         Ok(value)
     }
@@ -9385,7 +9385,7 @@ impl<'frame, 'local> MinecraftServer<'frame, 'local> {
                 });
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         raw.set_player_idle_timeout(&env, arg0)
     }
     ///Java net.minecraft.server.MinecraftServer.getAverageTickTimeNanos ()J
@@ -9407,7 +9407,7 @@ impl<'frame, 'local> MinecraftServer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.average_tick_time_nanos(&env)?;
         Ok(value)
     }
@@ -9430,7 +9430,7 @@ impl<'frame, 'local> MinecraftServer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.tick_times_nanos(&mut env)?;
         Ok({
             let array = Auto::new(value);
@@ -9460,7 +9460,7 @@ impl<'frame, 'local> MobEffectInstance<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_infinite_duration(&env)?;
         Ok(value)
     }
@@ -9483,7 +9483,7 @@ impl<'frame, 'local> MobEffectInstance<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.duration(&env)?;
         Ok(value)
     }
@@ -9506,7 +9506,7 @@ impl<'frame, 'local> MobEffectInstance<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.amplifier(&env)?;
         Ok(value)
     }
@@ -9529,7 +9529,7 @@ impl<'frame, 'local> MobEffectInstance<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_ambient(&env)?;
         Ok(value)
     }
@@ -9552,7 +9552,7 @@ impl<'frame, 'local> MobEffectInstance<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_visible(&env)?;
         Ok(value)
     }
@@ -9575,7 +9575,7 @@ impl<'frame, 'local> MobEffectInstance<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.show_icon(&env)?;
         Ok(value)
     }
@@ -9603,7 +9603,7 @@ impl<'frame, 'local> MutableComponent<'frame, 'local> {
                 .map(|ids| ids.map(|id| View::remote(reader.child(id))).collect());
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.siblings(&mut env)?;
         Ok({
             let list = Auto::new(value);
@@ -9638,7 +9638,7 @@ impl<'frame, 'local> MutableComponent<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.string(&mut env)?;
         Ok({
             let string = Auto::new(value);
@@ -9670,7 +9670,7 @@ impl<'frame, 'local> PacketSender<'frame, 'local> {
                 });
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let arg0 = arg0.local()?.1;
         raw.disconnect(&env, arg0)
     }
@@ -9700,7 +9700,7 @@ impl<'frame, 'local> Player<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.experience_level(&env)?;
         Ok(value)
     }
@@ -9723,7 +9723,7 @@ impl<'frame, 'local> Player<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.total_experience(&env)?;
         Ok(value)
     }
@@ -9746,7 +9746,7 @@ impl<'frame, 'local> Player<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.experience_progress(&env)?;
         Ok(value)
     }
@@ -9769,7 +9769,7 @@ impl<'frame, 'local> Player<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.score(&env)?;
         Ok(value)
     }
@@ -9797,7 +9797,7 @@ impl<'frame, 'local> Player<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.inventory(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -9825,7 +9825,7 @@ impl<'frame, 'local> Player<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.food_data(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -9853,7 +9853,7 @@ impl<'frame, 'local> Player<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.name(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -9876,7 +9876,7 @@ impl<'frame, 'local> Player<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_spectator(&env)?;
         Ok(value)
     }
@@ -9899,7 +9899,7 @@ impl<'frame, 'local> Player<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_creative(&env)?;
         Ok(value)
     }
@@ -9922,7 +9922,7 @@ impl<'frame, 'local> Player<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.absorption_amount(&env)?;
         Ok(value)
     }
@@ -9945,7 +9945,7 @@ impl<'frame, 'local> Player<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.attack_strength_scale(&env, arg0)?;
         Ok(value)
     }
@@ -9968,7 +9968,7 @@ impl<'frame, 'local> Player<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.health(&env)?;
         Ok(value)
     }
@@ -9986,7 +9986,7 @@ impl<'frame, 'local> Player<'frame, 'local> {
                 });
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         raw.set_health(&env, arg0)
     }
     ///Java net.minecraft.world.entity.LivingEntity.isDeadOrDying ()Z
@@ -10008,7 +10008,7 @@ impl<'frame, 'local> Player<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_dead_or_dying(&env)?;
         Ok(value)
     }
@@ -10031,7 +10031,7 @@ impl<'frame, 'local> Player<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_alive(&env)?;
         Ok(value)
     }
@@ -10054,7 +10054,7 @@ impl<'frame, 'local> Player<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.armor_value(&env)?;
         Ok(value)
     }
@@ -10077,7 +10077,7 @@ impl<'frame, 'local> Player<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.max_health(&env)?;
         Ok(value)
     }
@@ -10105,7 +10105,7 @@ impl<'frame, 'local> Player<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.main_hand_item(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -10133,7 +10133,7 @@ impl<'frame, 'local> Player<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.offhand_item(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -10164,7 +10164,7 @@ impl<'frame, 'local> Player<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let arg0 = Auto::new(arg0.java(&mut env)?);
         let value = raw.item_in_hand(&mut env, &*arg0)?;
         Ok(View::new(frame, value))
@@ -10200,7 +10200,7 @@ impl<'frame, 'local> Player<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let arg0 = arg0.local()?.1;
         let value = raw.item_by_slot(&mut env, arg0)?;
         Ok(View::new(frame, value))
@@ -10224,7 +10224,7 @@ impl<'frame, 'local> Player<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_using_item(&env)?;
         Ok(value)
     }
@@ -10252,7 +10252,7 @@ impl<'frame, 'local> Player<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.use_item(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -10275,7 +10275,7 @@ impl<'frame, 'local> Player<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_sleeping(&env)?;
         Ok(value)
     }
@@ -10298,7 +10298,7 @@ impl<'frame, 'local> Player<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.id(&env)?;
         Ok(value)
     }
@@ -10321,7 +10321,7 @@ impl<'frame, 'local> Player<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.on_ground(&env)?;
         Ok(value)
     }
@@ -10344,7 +10344,7 @@ impl<'frame, 'local> Player<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_in_water(&env)?;
         Ok(value)
     }
@@ -10367,7 +10367,7 @@ impl<'frame, 'local> Player<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.x_rot_with_float(&env, arg0)?;
         Ok(value)
     }
@@ -10390,7 +10390,7 @@ impl<'frame, 'local> Player<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.y_rot_with_float(&env, arg0)?;
         Ok(value)
     }
@@ -10413,7 +10413,7 @@ impl<'frame, 'local> Player<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_on_fire(&env)?;
         Ok(value)
     }
@@ -10436,7 +10436,7 @@ impl<'frame, 'local> Player<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_passenger(&env)?;
         Ok(value)
     }
@@ -10459,7 +10459,7 @@ impl<'frame, 'local> Player<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_vehicle(&env)?;
         Ok(value)
     }
@@ -10482,7 +10482,7 @@ impl<'frame, 'local> Player<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_shift_key_down(&env)?;
         Ok(value)
     }
@@ -10505,7 +10505,7 @@ impl<'frame, 'local> Player<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_crouching(&env)?;
         Ok(value)
     }
@@ -10528,7 +10528,7 @@ impl<'frame, 'local> Player<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_sprinting(&env)?;
         Ok(value)
     }
@@ -10551,7 +10551,7 @@ impl<'frame, 'local> Player<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_invisible(&env)?;
         Ok(value)
     }
@@ -10574,7 +10574,7 @@ impl<'frame, 'local> Player<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.max_air_supply(&env)?;
         Ok(value)
     }
@@ -10597,7 +10597,7 @@ impl<'frame, 'local> Player<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.air_supply(&env)?;
         Ok(value)
     }
@@ -10628,7 +10628,7 @@ impl<'frame, 'local> Player<'frame, 'local> {
                 .map(|id| id.map(|i| View::remote(reader.child(i))));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.custom_name(&mut env)?;
         if value.is_null() {
             return Ok(None);
@@ -10654,7 +10654,7 @@ impl<'frame, 'local> Player<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.has_custom_name(&env)?;
         Ok(value)
     }
@@ -10677,7 +10677,7 @@ impl<'frame, 'local> Player<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let arg0 = Auto::new(arg0.java(&mut env)?);
         let value = raw.eye_height_with_pose(&env, &*arg0)?;
         Ok(value)
@@ -10701,7 +10701,7 @@ impl<'frame, 'local> Player<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.eye_height(&env)?;
         Ok(value)
     }
@@ -10732,7 +10732,7 @@ impl<'frame, 'local> Player<'frame, 'local> {
                 .map(|id| id.map(|i| View::remote(reader.child(i))));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.vehicle(&mut env)?;
         if value.is_null() {
             return Ok(None);
@@ -10758,7 +10758,7 @@ impl<'frame, 'local> Player<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.bb_width(&env)?;
         Ok(value)
     }
@@ -10781,7 +10781,7 @@ impl<'frame, 'local> Player<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.bb_height(&env)?;
         Ok(value)
     }
@@ -10809,7 +10809,7 @@ impl<'frame, 'local> Player<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.position(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -10837,7 +10837,7 @@ impl<'frame, 'local> Player<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.block_position(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -10865,7 +10865,7 @@ impl<'frame, 'local> Player<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.delta_movement(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -10888,7 +10888,7 @@ impl<'frame, 'local> Player<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.block_x(&env)?;
         Ok(value)
     }
@@ -10911,7 +10911,7 @@ impl<'frame, 'local> Player<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.x(&env)?;
         Ok(value)
     }
@@ -10934,7 +10934,7 @@ impl<'frame, 'local> Player<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.x_with_double(&env, arg0)?;
         Ok(value)
     }
@@ -10957,7 +10957,7 @@ impl<'frame, 'local> Player<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.block_y(&env)?;
         Ok(value)
     }
@@ -10980,7 +10980,7 @@ impl<'frame, 'local> Player<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.y(&env)?;
         Ok(value)
     }
@@ -11003,7 +11003,7 @@ impl<'frame, 'local> Player<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.y_with_double(&env, arg0)?;
         Ok(value)
     }
@@ -11026,7 +11026,7 @@ impl<'frame, 'local> Player<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.block_z(&env)?;
         Ok(value)
     }
@@ -11049,7 +11049,7 @@ impl<'frame, 'local> Player<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.z(&env)?;
         Ok(value)
     }
@@ -11072,7 +11072,7 @@ impl<'frame, 'local> Player<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.z_with_double(&env, arg0)?;
         Ok(value)
     }
@@ -11095,7 +11095,7 @@ impl<'frame, 'local> Player<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.y_rot(&env)?;
         Ok(value)
     }
@@ -11118,7 +11118,7 @@ impl<'frame, 'local> Player<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.x_rot(&env)?;
         Ok(value)
     }
@@ -11141,7 +11141,7 @@ impl<'frame, 'local> Player<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_removed(&env)?;
         Ok(value)
     }
@@ -11166,7 +11166,7 @@ impl<'frame, 'local> PlayerChatMessage<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.signed_content(&mut env)?;
         Ok({
             let string = Auto::new(value);
@@ -11197,7 +11197,7 @@ impl<'frame, 'local> PlayerChatMessage<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.decorated_content(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -11220,7 +11220,7 @@ impl<'frame, 'local> PlayerChatMessage<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.salt(&env)?;
         Ok(value)
     }
@@ -11243,7 +11243,7 @@ impl<'frame, 'local> PlayerChatMessage<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_system(&env)?;
         Ok(value)
     }
@@ -11266,7 +11266,7 @@ impl<'frame, 'local> PlayerChatMessage<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.has_signature(&env)?;
         Ok(value)
     }
@@ -11289,7 +11289,7 @@ impl<'frame, 'local> PlayerChatMessage<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_fully_filtered(&env)?;
         Ok(value)
     }
@@ -11326,7 +11326,7 @@ impl<'frame, 'local> PlayerList<'frame, 'local> {
                 .map(|id| id.map(|i| View::remote(reader.child(i))));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let arg0 = Auto::new(env.new_string(arg0)?);
         let value = raw.player_by_name(&mut env, &*arg0)?;
         if value.is_null() {
@@ -11353,7 +11353,7 @@ impl<'frame, 'local> PlayerList<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.max_players(&env)?;
         Ok(value)
     }
@@ -11376,7 +11376,7 @@ impl<'frame, 'local> PlayerList<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.view_distance(&env)?;
         Ok(value)
     }
@@ -11399,7 +11399,7 @@ impl<'frame, 'local> PlayerList<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.simulation_distance(&env)?;
         Ok(value)
     }
@@ -11425,7 +11425,7 @@ impl<'frame, 'local> PlayerList<'frame, 'local> {
                 .map(|ids| ids.map(|id| View::remote(reader.child(id))).collect());
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.players(&mut env)?;
         Ok({
             let list = Auto::new(value);
@@ -11489,7 +11489,7 @@ impl<'frame, 'local> Screen<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.width(&env)?;
         Ok(value)
     }
@@ -11512,7 +11512,7 @@ impl<'frame, 'local> Screen<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.height(&env)?;
         Ok(value)
     }
@@ -11540,7 +11540,7 @@ impl<'frame, 'local> Screen<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.title(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -11566,7 +11566,7 @@ impl<'frame, 'local> ServerConfigurationPacketListenerImpl<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_accepting_messages(&env)?;
         Ok(value)
     }
@@ -11592,7 +11592,7 @@ impl<'frame, 'local> ServerGamePacketListenerImpl<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_accepting_messages(&env)?;
         Ok(value)
     }
@@ -11621,7 +11621,7 @@ impl<'frame, 'local> ServerGamePacketListenerImpl<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.player(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -11645,7 +11645,7 @@ impl<'frame, 'local> ServerGamePacketListenerImpl<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.has_client_loaded(&env)?;
         Ok(value)
     }
@@ -11670,7 +11670,7 @@ impl<'frame, 'local> ServerLevel<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_handling_tick(&env)?;
         Ok(value)
     }
@@ -11701,7 +11701,7 @@ impl<'frame, 'local> ServerLevel<'frame, 'local> {
                 .map(|id| id.map(|i| View::remote(reader.child(i))));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.random_player(&mut env)?;
         if value.is_null() {
             return Ok(None);
@@ -11727,7 +11727,7 @@ impl<'frame, 'local> ServerLevel<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.logical_height(&env)?;
         Ok(value)
     }
@@ -11755,7 +11755,7 @@ impl<'frame, 'local> ServerLevel<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.server(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -11781,7 +11781,7 @@ impl<'frame, 'local> ServerLevel<'frame, 'local> {
                 .map(|ids| ids.map(|id| View::remote(reader.child(id))).collect());
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.players(&mut env)?;
         Ok({
             let list = Auto::new(value);
@@ -11817,7 +11817,7 @@ impl<'frame, 'local> ServerLevel<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_flat(&env)?;
         Ok(value)
     }
@@ -11840,7 +11840,7 @@ impl<'frame, 'local> ServerLevel<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.seed(&env)?;
         Ok(value)
     }
@@ -11863,7 +11863,7 @@ impl<'frame, 'local> ServerLevel<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.sea_level(&env)?;
         Ok(value)
     }
@@ -11886,7 +11886,7 @@ impl<'frame, 'local> ServerLevel<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_client_side(&env)?;
         Ok(value)
     }
@@ -11921,7 +11921,7 @@ impl<'frame, 'local> ServerLevel<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let arg0 = arg0.local()?.1;
         let value = raw.block_state(&mut env, arg0)?;
         Ok(View::new(frame, value))
@@ -11945,7 +11945,7 @@ impl<'frame, 'local> ServerLevel<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_bright_outside(&env)?;
         Ok(value)
     }
@@ -11968,7 +11968,7 @@ impl<'frame, 'local> ServerLevel<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_dark_outside(&env)?;
         Ok(value)
     }
@@ -12006,7 +12006,7 @@ impl<'frame, 'local> ServerLevel<'frame, 'local> {
                 .map(|id| id.map(|i| View::remote(reader.child(i))));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let arg0 = arg0.local()?.1;
         let value = raw.block_entity(&mut env, arg0)?;
         if value.is_null() {
@@ -12038,7 +12038,7 @@ impl<'frame, 'local> ServerLevel<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.level_data(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -12061,7 +12061,7 @@ impl<'frame, 'local> ServerLevel<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_thundering(&env)?;
         Ok(value)
     }
@@ -12084,7 +12084,7 @@ impl<'frame, 'local> ServerLevel<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_raining(&env)?;
         Ok(value)
     }
@@ -12107,7 +12107,7 @@ impl<'frame, 'local> ServerLevel<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.sky_darken(&env)?;
         Ok(value)
     }
@@ -12134,7 +12134,7 @@ impl<'frame, 'local> ServerLevel<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let arg0 = arg0.local()?.1;
         let value = raw.is_empty_block(&env, arg0)?;
         Ok(value)
@@ -12160,7 +12160,7 @@ impl<'frame, 'local> ServerPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.ip_address(&mut env)?;
         Ok({
             let string = Auto::new(value);
@@ -12186,7 +12186,7 @@ impl<'frame, 'local> ServerPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.experience_level(&env)?;
         Ok(value)
     }
@@ -12209,7 +12209,7 @@ impl<'frame, 'local> ServerPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.total_experience(&env)?;
         Ok(value)
     }
@@ -12232,7 +12232,7 @@ impl<'frame, 'local> ServerPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.experience_progress(&env)?;
         Ok(value)
     }
@@ -12255,7 +12255,7 @@ impl<'frame, 'local> ServerPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.score(&env)?;
         Ok(value)
     }
@@ -12283,7 +12283,7 @@ impl<'frame, 'local> ServerPlayer<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.inventory(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -12311,7 +12311,7 @@ impl<'frame, 'local> ServerPlayer<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.food_data(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -12339,7 +12339,7 @@ impl<'frame, 'local> ServerPlayer<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.name(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -12362,7 +12362,7 @@ impl<'frame, 'local> ServerPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_spectator(&env)?;
         Ok(value)
     }
@@ -12385,7 +12385,7 @@ impl<'frame, 'local> ServerPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_creative(&env)?;
         Ok(value)
     }
@@ -12408,7 +12408,7 @@ impl<'frame, 'local> ServerPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.absorption_amount(&env)?;
         Ok(value)
     }
@@ -12431,7 +12431,7 @@ impl<'frame, 'local> ServerPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.attack_strength_scale(&env, arg0)?;
         Ok(value)
     }
@@ -12454,7 +12454,7 @@ impl<'frame, 'local> ServerPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.block_interaction_range(&env)?;
         Ok(value)
     }
@@ -12477,7 +12477,7 @@ impl<'frame, 'local> ServerPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.entity_interaction_range(&env)?;
         Ok(value)
     }
@@ -12500,7 +12500,7 @@ impl<'frame, 'local> ServerPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.health(&env)?;
         Ok(value)
     }
@@ -12518,7 +12518,7 @@ impl<'frame, 'local> ServerPlayer<'frame, 'local> {
                 });
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         raw.set_health(&env, arg0)
     }
     ///Java net.minecraft.world.entity.LivingEntity.isDeadOrDying ()Z
@@ -12540,7 +12540,7 @@ impl<'frame, 'local> ServerPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_dead_or_dying(&env)?;
         Ok(value)
     }
@@ -12563,7 +12563,7 @@ impl<'frame, 'local> ServerPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_alive(&env)?;
         Ok(value)
     }
@@ -12586,7 +12586,7 @@ impl<'frame, 'local> ServerPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.armor_value(&env)?;
         Ok(value)
     }
@@ -12609,7 +12609,7 @@ impl<'frame, 'local> ServerPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.max_health(&env)?;
         Ok(value)
     }
@@ -12637,7 +12637,7 @@ impl<'frame, 'local> ServerPlayer<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.main_hand_item(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -12665,7 +12665,7 @@ impl<'frame, 'local> ServerPlayer<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.offhand_item(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -12696,7 +12696,7 @@ impl<'frame, 'local> ServerPlayer<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let arg0 = Auto::new(arg0.java(&mut env)?);
         let value = raw.item_in_hand(&mut env, &*arg0)?;
         Ok(View::new(frame, value))
@@ -12732,7 +12732,7 @@ impl<'frame, 'local> ServerPlayer<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let arg0 = arg0.local()?.1;
         let value = raw.item_by_slot(&mut env, arg0)?;
         Ok(View::new(frame, value))
@@ -12756,7 +12756,7 @@ impl<'frame, 'local> ServerPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_using_item(&env)?;
         Ok(value)
     }
@@ -12784,7 +12784,7 @@ impl<'frame, 'local> ServerPlayer<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.use_item(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -12807,7 +12807,7 @@ impl<'frame, 'local> ServerPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_sleeping(&env)?;
         Ok(value)
     }
@@ -12830,7 +12830,7 @@ impl<'frame, 'local> ServerPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.id(&env)?;
         Ok(value)
     }
@@ -12853,7 +12853,7 @@ impl<'frame, 'local> ServerPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.on_ground(&env)?;
         Ok(value)
     }
@@ -12876,7 +12876,7 @@ impl<'frame, 'local> ServerPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_in_water(&env)?;
         Ok(value)
     }
@@ -12899,7 +12899,7 @@ impl<'frame, 'local> ServerPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.x_rot_with_float(&env, arg0)?;
         Ok(value)
     }
@@ -12922,7 +12922,7 @@ impl<'frame, 'local> ServerPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.y_rot_with_float(&env, arg0)?;
         Ok(value)
     }
@@ -12945,7 +12945,7 @@ impl<'frame, 'local> ServerPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_on_fire(&env)?;
         Ok(value)
     }
@@ -12968,7 +12968,7 @@ impl<'frame, 'local> ServerPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_passenger(&env)?;
         Ok(value)
     }
@@ -12991,7 +12991,7 @@ impl<'frame, 'local> ServerPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_vehicle(&env)?;
         Ok(value)
     }
@@ -13014,7 +13014,7 @@ impl<'frame, 'local> ServerPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_shift_key_down(&env)?;
         Ok(value)
     }
@@ -13037,7 +13037,7 @@ impl<'frame, 'local> ServerPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_crouching(&env)?;
         Ok(value)
     }
@@ -13060,7 +13060,7 @@ impl<'frame, 'local> ServerPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_sprinting(&env)?;
         Ok(value)
     }
@@ -13083,7 +13083,7 @@ impl<'frame, 'local> ServerPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_invisible(&env)?;
         Ok(value)
     }
@@ -13106,7 +13106,7 @@ impl<'frame, 'local> ServerPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.max_air_supply(&env)?;
         Ok(value)
     }
@@ -13129,7 +13129,7 @@ impl<'frame, 'local> ServerPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.air_supply(&env)?;
         Ok(value)
     }
@@ -13160,7 +13160,7 @@ impl<'frame, 'local> ServerPlayer<'frame, 'local> {
                 .map(|id| id.map(|i| View::remote(reader.child(i))));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.custom_name(&mut env)?;
         if value.is_null() {
             return Ok(None);
@@ -13186,7 +13186,7 @@ impl<'frame, 'local> ServerPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.has_custom_name(&env)?;
         Ok(value)
     }
@@ -13209,7 +13209,7 @@ impl<'frame, 'local> ServerPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let arg0 = Auto::new(arg0.java(&mut env)?);
         let value = raw.eye_height_with_pose(&env, &*arg0)?;
         Ok(value)
@@ -13233,7 +13233,7 @@ impl<'frame, 'local> ServerPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.eye_height(&env)?;
         Ok(value)
     }
@@ -13264,7 +13264,7 @@ impl<'frame, 'local> ServerPlayer<'frame, 'local> {
                 .map(|id| id.map(|i| View::remote(reader.child(i))));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.vehicle(&mut env)?;
         if value.is_null() {
             return Ok(None);
@@ -13290,7 +13290,7 @@ impl<'frame, 'local> ServerPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.bb_width(&env)?;
         Ok(value)
     }
@@ -13313,7 +13313,7 @@ impl<'frame, 'local> ServerPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.bb_height(&env)?;
         Ok(value)
     }
@@ -13341,7 +13341,7 @@ impl<'frame, 'local> ServerPlayer<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.position(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -13369,7 +13369,7 @@ impl<'frame, 'local> ServerPlayer<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.block_position(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -13397,7 +13397,7 @@ impl<'frame, 'local> ServerPlayer<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.delta_movement(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -13420,7 +13420,7 @@ impl<'frame, 'local> ServerPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.block_x(&env)?;
         Ok(value)
     }
@@ -13443,7 +13443,7 @@ impl<'frame, 'local> ServerPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.x(&env)?;
         Ok(value)
     }
@@ -13466,7 +13466,7 @@ impl<'frame, 'local> ServerPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.x_with_double(&env, arg0)?;
         Ok(value)
     }
@@ -13489,7 +13489,7 @@ impl<'frame, 'local> ServerPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.block_y(&env)?;
         Ok(value)
     }
@@ -13512,7 +13512,7 @@ impl<'frame, 'local> ServerPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.y(&env)?;
         Ok(value)
     }
@@ -13535,7 +13535,7 @@ impl<'frame, 'local> ServerPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.y_with_double(&env, arg0)?;
         Ok(value)
     }
@@ -13558,7 +13558,7 @@ impl<'frame, 'local> ServerPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.block_z(&env)?;
         Ok(value)
     }
@@ -13581,7 +13581,7 @@ impl<'frame, 'local> ServerPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.z(&env)?;
         Ok(value)
     }
@@ -13604,7 +13604,7 @@ impl<'frame, 'local> ServerPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.z_with_double(&env, arg0)?;
         Ok(value)
     }
@@ -13627,7 +13627,7 @@ impl<'frame, 'local> ServerPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.y_rot(&env)?;
         Ok(value)
     }
@@ -13650,7 +13650,7 @@ impl<'frame, 'local> ServerPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.x_rot(&env)?;
         Ok(value)
     }
@@ -13673,7 +13673,7 @@ impl<'frame, 'local> ServerPlayer<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_removed(&env)?;
         Ok(value)
     }
@@ -13708,7 +13708,7 @@ impl<'frame, 'local> UseOnContext<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.clicked_pos(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -13736,7 +13736,7 @@ impl<'frame, 'local> UseOnContext<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.clicked_block_state(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -13759,7 +13759,7 @@ impl<'frame, 'local> UseOnContext<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.clicked_face(&mut env)?;
         Ok({
             let value = Auto::new(value);
@@ -13790,7 +13790,7 @@ impl<'frame, 'local> UseOnContext<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.click_location(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -13813,7 +13813,7 @@ impl<'frame, 'local> UseOnContext<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_inside(&env)?;
         Ok(value)
     }
@@ -13841,7 +13841,7 @@ impl<'frame, 'local> UseOnContext<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.item_in_hand(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -13872,7 +13872,7 @@ impl<'frame, 'local> UseOnContext<'frame, 'local> {
                 .map(|id| id.map(|i| View::remote(reader.child(i))));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.player(&mut env)?;
         if value.is_null() {
             return Ok(None);
@@ -13898,7 +13898,7 @@ impl<'frame, 'local> UseOnContext<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.hand(&mut env)?;
         Ok({
             let value = Auto::new(value);
@@ -13929,7 +13929,7 @@ impl<'frame, 'local> UseOnContext<'frame, 'local> {
                 .map(|id| View::remote(reader.child(id)));
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.level(&mut env)?;
         Ok(View::new(frame, value))
     }
@@ -13952,7 +13952,7 @@ impl<'frame, 'local> UseOnContext<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let mut env = frame.env.borrow_mut();
+        let mut env = frame.env_mut()?;
         let value = raw.horizontal_direction(&mut env)?;
         Ok({
             let value = Auto::new(value);
@@ -13978,7 +13978,7 @@ impl<'frame, 'local> UseOnContext<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_secondary_use_active(&env)?;
         Ok(value)
     }
@@ -14001,7 +14001,7 @@ impl<'frame, 'local> UseOnContext<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.rotation(&env)?;
         Ok(value)
     }
@@ -14026,7 +14026,7 @@ impl<'frame, 'local> Vec3<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.length(&env)?;
         Ok(value)
     }
@@ -14049,7 +14049,7 @@ impl<'frame, 'local> Vec3<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.length_sqr(&env)?;
         Ok(value)
     }
@@ -14072,7 +14072,7 @@ impl<'frame, 'local> Vec3<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.horizontal_distance(&env)?;
         Ok(value)
     }
@@ -14095,7 +14095,7 @@ impl<'frame, 'local> Vec3<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.horizontal_distance_sqr(&env)?;
         Ok(value)
     }
@@ -14118,7 +14118,7 @@ impl<'frame, 'local> Vec3<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.x(&env)?;
         Ok(value)
     }
@@ -14141,7 +14141,7 @@ impl<'frame, 'local> Vec3<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.y(&env)?;
         Ok(value)
     }
@@ -14164,7 +14164,7 @@ impl<'frame, 'local> Vec3<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.z(&env)?;
         Ok(value)
     }
@@ -14187,7 +14187,7 @@ impl<'frame, 'local> Vec3<'frame, 'local> {
                 );
         }
         let (frame, raw) = self.local()?;
-        let env = frame.env.borrow();
+        let env = frame.env()?;
         let value = raw.is_finite(&env)?;
         Ok(value)
     }
@@ -14235,8 +14235,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::LivingEntity>(value)?;
                         Stored::LivingEntity(View::new(frame, raw))
                     }
@@ -14251,10 +14250,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::BlockPos>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::BlockPos>(value)?;
                         Stored::BlockPos(View::new(frame, raw))
                     }
                 };
@@ -14272,8 +14268,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::LivingEntity>(value)?;
                         Stored::LivingEntity(View::new(frame, raw))
                     }
@@ -14288,10 +14283,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::BlockPos>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::BlockPos>(value)?;
                         Stored::BlockPos(View::new(frame, raw))
                     }
                 };
@@ -14308,10 +14300,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::Player>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::Player>(value)?;
                         Stored::Player(View::new(frame, raw))
                     }
                 };
@@ -14328,10 +14317,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::Player>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::Player>(value)?;
                         Stored::Player(View::new(frame, raw))
                     }
                 };
@@ -14345,10 +14331,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::BlockPos>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::BlockPos>(value)?;
                         Stored::BlockPos(View::new(frame, raw))
                     }
                 };
@@ -14366,8 +14349,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::ServerLevel>(value)?;
                         Stored::ServerLevel(View::new(frame, raw))
                     }
@@ -14382,10 +14364,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::Entity>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::Entity>(value)?;
                         Stored::Entity(View::new(frame, raw))
                     }
                 };
@@ -14400,8 +14379,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::LivingEntity>(value)?;
                         Stored::LivingEntity(View::new(frame, raw))
                     }
@@ -14417,8 +14395,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::DamageSource>(value)?;
                         Stored::DamageSource(View::new(frame, raw))
                     }
@@ -14436,10 +14413,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::Entity>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::Entity>(value)?;
                         Stored::Entity(View::new(frame, raw))
                     }
                 };
@@ -14453,10 +14427,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::Entity>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::Entity>(value)?;
                         Stored::Entity(View::new(frame, raw))
                     }
                 };
@@ -14471,8 +14442,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::ServerLevel>(value)?;
                         Stored::ServerLevel(View::new(frame, raw))
                     }
@@ -14488,8 +14458,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::ServerLevel>(value)?;
                         Stored::ServerLevel(View::new(frame, raw))
                     }
@@ -14508,8 +14477,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::ServerPlayer>(value)?;
                         Stored::ServerPlayer(View::new(frame, raw))
                     }
@@ -14525,8 +14493,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::ServerLevel>(value)?;
                         Stored::ServerLevel(View::new(frame, raw))
                     }
@@ -14542,8 +14509,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::ServerLevel>(value)?;
                         Stored::ServerLevel(View::new(frame, raw))
                     }
@@ -14562,8 +14528,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::LivingEntity>(value)?;
                         Stored::LivingEntity(View::new(frame, raw))
                     }
@@ -14579,8 +14544,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::DamageSource>(value)?;
                         Stored::DamageSource(View::new(frame, raw))
                     }
@@ -14599,8 +14563,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::LivingEntity>(value)?;
                         Stored::LivingEntity(View::new(frame, raw))
                     }
@@ -14616,8 +14579,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::DamageSource>(value)?;
                         Stored::DamageSource(View::new(frame, raw))
                     }
@@ -14636,8 +14598,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::LivingEntity>(value)?;
                         Stored::LivingEntity(View::new(frame, raw))
                     }
@@ -14653,8 +14614,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::DamageSource>(value)?;
                         Stored::DamageSource(View::new(frame, raw))
                     }
@@ -14673,8 +14633,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::LivingEntity>(value)?;
                         Stored::LivingEntity(View::new(frame, raw))
                     }
@@ -14690,8 +14649,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::DamageSource>(value)?;
                         Stored::DamageSource(View::new(frame, raw))
                     }
@@ -14710,8 +14668,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::ServerPlayer>(value)?;
                         Stored::ServerPlayer(View::new(frame, raw))
                     }
@@ -14727,8 +14684,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::ServerPlayer>(value)?;
                         Stored::ServerPlayer(View::new(frame, raw))
                     }
@@ -14747,8 +14703,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::ServerPlayer>(value)?;
                         Stored::ServerPlayer(View::new(frame, raw))
                     }
@@ -14764,8 +14719,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::ServerPlayer>(value)?;
                         Stored::ServerPlayer(View::new(frame, raw))
                     }
@@ -14784,8 +14738,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::ServerPlayer>(value)?;
                         Stored::ServerPlayer(View::new(frame, raw))
                     }
@@ -14804,8 +14757,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::ServerPlayer>(value)?;
                         Stored::ServerPlayer(View::new(frame, raw))
                     }
@@ -14824,8 +14776,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::MobEffectInstance>(value)?;
                         Stored::MobEffectInstance(View::new(frame, raw))
                     }
@@ -14841,8 +14792,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::LivingEntity>(value)?;
                         Stored::LivingEntity(View::new(frame, raw))
                     }
@@ -14858,8 +14808,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::EffectEventContext>(value)?;
                         Stored::EffectEventContext(View::new(frame, raw))
                     }
@@ -14878,8 +14827,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::MobEffectInstance>(value)?;
                         Stored::MobEffectInstance(View::new(frame, raw))
                     }
@@ -14895,8 +14843,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::LivingEntity>(value)?;
                         Stored::LivingEntity(View::new(frame, raw))
                     }
@@ -14912,8 +14859,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::EffectEventContext>(value)?;
                         Stored::EffectEventContext(View::new(frame, raw))
                     }
@@ -14932,8 +14878,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::MobEffectInstance>(value)?;
                         Stored::MobEffectInstance(View::new(frame, raw))
                     }
@@ -14949,8 +14894,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::LivingEntity>(value)?;
                         Stored::LivingEntity(View::new(frame, raw))
                     }
@@ -14966,8 +14910,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::EffectEventContext>(value)?;
                         Stored::EffectEventContext(View::new(frame, raw))
                     }
@@ -14986,8 +14929,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::MobEffectInstance>(value)?;
                         Stored::MobEffectInstance(View::new(frame, raw))
                     }
@@ -15003,8 +14945,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::LivingEntity>(value)?;
                         Stored::LivingEntity(View::new(frame, raw))
                     }
@@ -15020,8 +14961,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::EffectEventContext>(value)?;
                         Stored::EffectEventContext(View::new(frame, raw))
                     }
@@ -15040,8 +14980,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::MobEffectInstance>(value)?;
                         Stored::MobEffectInstance(View::new(frame, raw))
                     }
@@ -15057,8 +14996,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::LivingEntity>(value)?;
                         Stored::LivingEntity(View::new(frame, raw))
                     }
@@ -15074,8 +15012,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::EffectEventContext>(value)?;
                         Stored::EffectEventContext(View::new(frame, raw))
                     }
@@ -15094,8 +15031,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::MobEffectInstance>(value)?;
                         Stored::MobEffectInstance(View::new(frame, raw))
                     }
@@ -15111,8 +15047,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::LivingEntity>(value)?;
                         Stored::LivingEntity(View::new(frame, raw))
                     }
@@ -15128,8 +15063,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::EffectEventContext>(value)?;
                         Stored::EffectEventContext(View::new(frame, raw))
                     }
@@ -15147,10 +15081,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::Inventory>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::Inventory>(value)?;
                         Stored::Inventory(View::new(frame, raw))
                     }
                 };
@@ -15167,10 +15098,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::Inventory>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::Inventory>(value)?;
                         Stored::Inventory(View::new(frame, raw))
                     }
                 };
@@ -15187,10 +15115,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::Inventory>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::Inventory>(value)?;
                         Stored::Inventory(View::new(frame, raw))
                     }
                 };
@@ -15208,8 +15133,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::ClientLevel>(value)?;
                         Stored::ClientLevel(View::new(frame, raw))
                     }
@@ -15225,8 +15149,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::LocalPlayer>(value)?;
                         Stored::LocalPlayer(View::new(frame, raw))
                     }
@@ -15241,10 +15164,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::BlockPos>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::BlockPos>(value)?;
                         Stored::BlockPos(View::new(frame, raw))
                     }
                 };
@@ -15258,10 +15178,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::BlockState>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::BlockState>(value)?;
                         Stored::BlockState(View::new(frame, raw))
                     }
                 };
@@ -15278,10 +15195,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::Level>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::Level>(value)?;
                         Stored::Level(View::new(frame, raw))
                     }
                 };
@@ -15295,10 +15209,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::Player>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::Player>(value)?;
                         Stored::Player(View::new(frame, raw))
                     }
                 };
@@ -15312,10 +15223,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::BlockPos>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::BlockPos>(value)?;
                         Stored::BlockPos(View::new(frame, raw))
                     }
                 };
@@ -15329,10 +15237,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::BlockState>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::BlockState>(value)?;
                         Stored::BlockState(View::new(frame, raw))
                     }
                 };
@@ -15342,8 +15247,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                 } else {
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::BlockEntity>(value)?;
                         Stored::BlockEntity(View::new(frame, raw))
                     }
@@ -15361,10 +15265,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::Level>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::Level>(value)?;
                         Stored::Level(View::new(frame, raw))
                     }
                 };
@@ -15378,10 +15279,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::Player>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::Player>(value)?;
                         Stored::Player(View::new(frame, raw))
                     }
                 };
@@ -15395,10 +15293,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::BlockPos>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::BlockPos>(value)?;
                         Stored::BlockPos(View::new(frame, raw))
                     }
                 };
@@ -15412,10 +15307,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::BlockState>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::BlockState>(value)?;
                         Stored::BlockState(View::new(frame, raw))
                     }
                 };
@@ -15425,8 +15317,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                 } else {
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::BlockEntity>(value)?;
                         Stored::BlockEntity(View::new(frame, raw))
                     }
@@ -15444,10 +15335,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::Level>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::Level>(value)?;
                         Stored::Level(View::new(frame, raw))
                     }
                 };
@@ -15461,10 +15349,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::Player>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::Player>(value)?;
                         Stored::Player(View::new(frame, raw))
                     }
                 };
@@ -15478,10 +15363,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::BlockPos>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::BlockPos>(value)?;
                         Stored::BlockPos(View::new(frame, raw))
                     }
                 };
@@ -15495,10 +15377,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::BlockState>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::BlockState>(value)?;
                         Stored::BlockState(View::new(frame, raw))
                     }
                 };
@@ -15508,8 +15387,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                 } else {
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::BlockEntity>(value)?;
                         Stored::BlockEntity(View::new(frame, raw))
                     }
@@ -15528,8 +15406,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::BlockEntity>(value)?;
                         Stored::BlockEntity(View::new(frame, raw))
                     }
@@ -15545,8 +15422,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::ClientLevel>(value)?;
                         Stored::ClientLevel(View::new(frame, raw))
                     }
@@ -15565,8 +15441,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::BlockEntity>(value)?;
                         Stored::BlockEntity(View::new(frame, raw))
                     }
@@ -15582,8 +15457,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::ClientLevel>(value)?;
                         Stored::ClientLevel(View::new(frame, raw))
                     }
@@ -15602,8 +15476,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::ClientLevel>(value)?;
                         Stored::ClientLevel(View::new(frame, raw))
                     }
@@ -15618,10 +15491,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::LevelChunk>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::LevelChunk>(value)?;
                         Stored::LevelChunk(View::new(frame, raw))
                     }
                 };
@@ -15639,8 +15509,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::ClientLevel>(value)?;
                         Stored::ClientLevel(View::new(frame, raw))
                     }
@@ -15655,10 +15524,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::LevelChunk>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::LevelChunk>(value)?;
                         Stored::LevelChunk(View::new(frame, raw))
                     }
                 };
@@ -15675,10 +15541,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::Entity>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::Entity>(value)?;
                         Stored::Entity(View::new(frame, raw))
                     }
                 };
@@ -15693,8 +15556,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::ClientLevel>(value)?;
                         Stored::ClientLevel(View::new(frame, raw))
                     }
@@ -15712,10 +15574,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::Entity>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::Entity>(value)?;
                         Stored::Entity(View::new(frame, raw))
                     }
                 };
@@ -15730,8 +15589,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::ClientLevel>(value)?;
                         Stored::ClientLevel(View::new(frame, raw))
                     }
@@ -15749,10 +15607,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::Minecraft>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::Minecraft>(value)?;
                         Stored::Minecraft(View::new(frame, raw))
                     }
                 };
@@ -15767,8 +15622,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::ClientLevel>(value)?;
                         Stored::ClientLevel(View::new(frame, raw))
                     }
@@ -15786,10 +15640,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::Minecraft>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::Minecraft>(value)?;
                         Stored::Minecraft(View::new(frame, raw))
                     }
                 };
@@ -15806,10 +15657,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::Minecraft>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::Minecraft>(value)?;
                         Stored::Minecraft(View::new(frame, raw))
                     }
                 };
@@ -15826,10 +15674,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::Minecraft>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::Minecraft>(value)?;
                         Stored::Minecraft(View::new(frame, raw))
                     }
                 };
@@ -15846,10 +15691,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::Minecraft>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::Minecraft>(value)?;
                         Stored::Minecraft(View::new(frame, raw))
                     }
                 };
@@ -15867,8 +15709,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::ClientLevel>(value)?;
                         Stored::ClientLevel(View::new(frame, raw))
                     }
@@ -15887,8 +15728,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::ClientLevel>(value)?;
                         Stored::ClientLevel(View::new(frame, raw))
                     }
@@ -15907,8 +15747,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::RegistryAccess>(value)?;
                         Stored::RegistryAccess(View::new(frame, raw))
                     }
@@ -15927,8 +15766,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::BlockEntity>(value)?;
                         Stored::BlockEntity(View::new(frame, raw))
                     }
@@ -15944,8 +15782,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::ServerLevel>(value)?;
                         Stored::ServerLevel(View::new(frame, raw))
                     }
@@ -15964,8 +15801,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::BlockEntity>(value)?;
                         Stored::BlockEntity(View::new(frame, raw))
                     }
@@ -15981,8 +15817,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::ServerLevel>(value)?;
                         Stored::ServerLevel(View::new(frame, raw))
                     }
@@ -16001,8 +15836,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::ServerLevel>(value)?;
                         Stored::ServerLevel(View::new(frame, raw))
                     }
@@ -16017,10 +15851,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::LevelChunk>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::LevelChunk>(value)?;
                         Stored::LevelChunk(View::new(frame, raw))
                     }
                 };
@@ -16038,8 +15869,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::ServerLevel>(value)?;
                         Stored::ServerLevel(View::new(frame, raw))
                     }
@@ -16054,10 +15884,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::LevelChunk>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::LevelChunk>(value)?;
                         Stored::LevelChunk(View::new(frame, raw))
                     }
                 };
@@ -16075,8 +15902,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::ServerLevel>(value)?;
                         Stored::ServerLevel(View::new(frame, raw))
                     }
@@ -16091,10 +15917,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::LevelChunk>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::LevelChunk>(value)?;
                         Stored::LevelChunk(View::new(frame, raw))
                     }
                 };
@@ -16111,10 +15934,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::Entity>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::Entity>(value)?;
                         Stored::Entity(View::new(frame, raw))
                     }
                 };
@@ -16129,8 +15949,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::ServerLevel>(value)?;
                         Stored::ServerLevel(View::new(frame, raw))
                     }
@@ -16148,10 +15967,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::Entity>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::Entity>(value)?;
                         Stored::Entity(View::new(frame, raw))
                     }
                 };
@@ -16166,8 +15982,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::ServerLevel>(value)?;
                         Stored::ServerLevel(View::new(frame, raw))
                     }
@@ -16185,10 +16000,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::Entity>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::Entity>(value)?;
                         Stored::Entity(View::new(frame, raw))
                     }
                 };
@@ -16203,8 +16015,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::ServerLevel>(value)?;
                         Stored::ServerLevel(View::new(frame, raw))
                     }
@@ -16223,8 +16034,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::LivingEntity>(value)?;
                         Stored::LivingEntity(View::new(frame, raw))
                     }
@@ -16240,8 +16050,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::EquipmentSlot>(value)?;
                         Stored::EquipmentSlot(View::new(frame, raw))
                     }
@@ -16256,10 +16065,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::ItemStack>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::ItemStack>(value)?;
                         Stored::ItemStack(View::new(frame, raw))
                     }
                 };
@@ -16273,10 +16079,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::ItemStack>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::ItemStack>(value)?;
                         Stored::ItemStack(View::new(frame, raw))
                     }
                 };
@@ -16294,8 +16097,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::MinecraftServer>(value)?;
                         Stored::MinecraftServer(View::new(frame, raw))
                     }
@@ -16311,8 +16113,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::ServerLevel>(value)?;
                         Stored::ServerLevel(View::new(frame, raw))
                     }
@@ -16331,8 +16132,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::MinecraftServer>(value)?;
                         Stored::MinecraftServer(View::new(frame, raw))
                     }
@@ -16348,8 +16148,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::ServerLevel>(value)?;
                         Stored::ServerLevel(View::new(frame, raw))
                     }
@@ -16368,8 +16167,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::MinecraftServer>(value)?;
                         Stored::MinecraftServer(View::new(frame, raw))
                     }
@@ -16388,8 +16186,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::MinecraftServer>(value)?;
                         Stored::MinecraftServer(View::new(frame, raw))
                     }
@@ -16408,8 +16205,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::MinecraftServer>(value)?;
                         Stored::MinecraftServer(View::new(frame, raw))
                     }
@@ -16428,8 +16224,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::MinecraftServer>(value)?;
                         Stored::MinecraftServer(View::new(frame, raw))
                     }
@@ -16448,8 +16243,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::ServerPlayer>(value)?;
                         Stored::ServerPlayer(View::new(frame, raw))
                     }
@@ -16468,8 +16262,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::MinecraftServer>(value)?;
                         Stored::MinecraftServer(View::new(frame, raw))
                     }
@@ -16485,8 +16278,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::CloseableResourceManager>(value)?;
                         Stored::CloseableResourceManager(View::new(frame, raw))
                     }
@@ -16505,8 +16297,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::MinecraftServer>(value)?;
                         Stored::MinecraftServer(View::new(frame, raw))
                     }
@@ -16522,8 +16313,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::CloseableResourceManager>(value)?;
                         Stored::CloseableResourceManager(View::new(frame, raw))
                     }
@@ -16542,8 +16332,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::MinecraftServer>(value)?;
                         Stored::MinecraftServer(View::new(frame, raw))
                     }
@@ -16562,8 +16351,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::MinecraftServer>(value)?;
                         Stored::MinecraftServer(View::new(frame, raw))
                     }
@@ -16582,8 +16370,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::MinecraftServer>(value)?;
                         Stored::MinecraftServer(View::new(frame, raw))
                     }
@@ -16602,8 +16389,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::MinecraftServer>(value)?;
                         Stored::MinecraftServer(View::new(frame, raw))
                     }
@@ -16622,8 +16408,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::ServerLevel>(value)?;
                         Stored::ServerLevel(View::new(frame, raw))
                     }
@@ -16642,8 +16427,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::ServerLevel>(value)?;
                         Stored::ServerLevel(View::new(frame, raw))
                     }
@@ -16661,10 +16445,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::Component>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::Component>(value)?;
                         Stored::Component(View::new(frame, raw))
                     }
                 };
@@ -16681,10 +16462,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::Component>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::Component>(value)?;
                         Stored::Component(View::new(frame, raw))
                     }
                 };
@@ -16701,10 +16479,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::Component>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::Component>(value)?;
                         Stored::Component(View::new(frame, raw))
                     }
                 };
@@ -16721,10 +16496,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::Component>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::Component>(value)?;
                         Stored::Component(View::new(frame, raw))
                     }
                 };
@@ -16741,10 +16513,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::Component>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::Component>(value)?;
                         Stored::Component(View::new(frame, raw))
                     }
                 };
@@ -16761,10 +16530,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::Component>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::Component>(value)?;
                         Stored::Component(View::new(frame, raw))
                     }
                 };
@@ -16781,10 +16547,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::Component>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::Component>(value)?;
                         Stored::Component(View::new(frame, raw))
                     }
                 };
@@ -16801,10 +16564,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::Component>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::Component>(value)?;
                         Stored::Component(View::new(frame, raw))
                     }
                 };
@@ -16821,10 +16581,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::Component>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::Component>(value)?;
                         Stored::Component(View::new(frame, raw))
                     }
                 };
@@ -16842,7 +16599,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let env = frame.env.borrow();
+                        let env = frame.env()?;
                         let string = Auto::new(
                             env.cast_local::<jni::objects::JString>(value)?,
                         );
@@ -16862,7 +16619,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let env = frame.env.borrow();
+                        let env = frame.env()?;
                         let string = Auto::new(
                             env.cast_local::<jni::objects::JString>(value)?,
                         );
@@ -16882,7 +16639,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let env = frame.env.borrow();
+                        let env = frame.env()?;
                         let string = Auto::new(
                             env.cast_local::<jni::objects::JString>(value)?,
                         );
@@ -16902,7 +16659,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let env = frame.env.borrow();
+                        let env = frame.env()?;
                         let string = Auto::new(
                             env.cast_local::<jni::objects::JString>(value)?,
                         );
@@ -16922,7 +16679,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let env = frame.env.borrow();
+                        let env = frame.env()?;
                         let string = Auto::new(
                             env.cast_local::<jni::objects::JString>(value)?,
                         );
@@ -16942,7 +16699,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let env = frame.env.borrow();
+                        let env = frame.env()?;
                         let string = Auto::new(
                             env.cast_local::<jni::objects::JString>(value)?,
                         );
@@ -16963,8 +16720,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::PlayerChatMessage>(value)?;
                         Stored::PlayerChatMessage(View::new(frame, raw))
                     }
@@ -16980,8 +16736,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::ServerPlayer>(value)?;
                         Stored::ServerPlayer(View::new(frame, raw))
                     }
@@ -16997,8 +16752,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::ChatTypeBound>(value)?;
                         Stored::ChatTypeBound(View::new(frame, raw))
                     }
@@ -17017,8 +16771,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::MinecraftServer>(value)?;
                         Stored::MinecraftServer(View::new(frame, raw))
                     }
@@ -17033,10 +16786,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::Component>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::Component>(value)?;
                         Stored::Component(View::new(frame, raw))
                     }
                 };
@@ -17054,8 +16804,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::PlayerChatMessage>(value)?;
                         Stored::PlayerChatMessage(View::new(frame, raw))
                     }
@@ -17071,8 +16820,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::CommandSourceStack>(value)?;
                         Stored::CommandSourceStack(View::new(frame, raw))
                     }
@@ -17088,8 +16836,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::ChatTypeBound>(value)?;
                         Stored::ChatTypeBound(View::new(frame, raw))
                     }
@@ -17108,8 +16855,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::PlayerChatMessage>(value)?;
                         Stored::PlayerChatMessage(View::new(frame, raw))
                     }
@@ -17125,8 +16871,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::ServerPlayer>(value)?;
                         Stored::ServerPlayer(View::new(frame, raw))
                     }
@@ -17142,8 +16887,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::ChatTypeBound>(value)?;
                         Stored::ChatTypeBound(View::new(frame, raw))
                     }
@@ -17162,8 +16906,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::MinecraftServer>(value)?;
                         Stored::MinecraftServer(View::new(frame, raw))
                     }
@@ -17178,10 +16921,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::Component>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::Component>(value)?;
                         Stored::Component(View::new(frame, raw))
                     }
                 };
@@ -17199,8 +16939,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::PlayerChatMessage>(value)?;
                         Stored::PlayerChatMessage(View::new(frame, raw))
                     }
@@ -17216,8 +16955,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::CommandSourceStack>(value)?;
                         Stored::CommandSourceStack(View::new(frame, raw))
                     }
@@ -17233,8 +16971,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::ChatTypeBound>(value)?;
                         Stored::ChatTypeBound(View::new(frame, raw))
                     }
@@ -17253,8 +16990,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<
                                 raw::ClientConfigurationPacketListenerImpl,
                             >(value)?;
@@ -17273,10 +17009,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::Minecraft>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::Minecraft>(value)?;
                         Stored::Minecraft(View::new(frame, raw))
                     }
                 };
@@ -17294,8 +17027,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<
                                 raw::ClientConfigurationPacketListenerImpl,
                             >(value)?;
@@ -17314,10 +17046,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::Minecraft>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::Minecraft>(value)?;
                         Stored::Minecraft(View::new(frame, raw))
                     }
                 };
@@ -17335,8 +17064,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<
                                 raw::ClientConfigurationPacketListenerImpl,
                             >(value)?;
@@ -17355,10 +17083,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::Minecraft>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::Minecraft>(value)?;
                         Stored::Minecraft(View::new(frame, raw))
                     }
                 };
@@ -17376,8 +17101,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<
                                 raw::ClientConfigurationPacketListenerImpl,
                             >(value)?;
@@ -17396,10 +17120,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::Minecraft>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::Minecraft>(value)?;
                         Stored::Minecraft(View::new(frame, raw))
                     }
                 };
@@ -17417,8 +17138,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::ClientPacketListener>(value)?;
                         Stored::ClientPacketListener(View::new(frame, raw))
                     }
@@ -17433,10 +17153,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::Minecraft>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::Minecraft>(value)?;
                         Stored::Minecraft(View::new(frame, raw))
                     }
                 };
@@ -17454,8 +17171,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::ClientPacketListener>(value)?;
                         Stored::ClientPacketListener(View::new(frame, raw))
                     }
@@ -17471,8 +17187,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::PacketSender>(value)?;
                         Stored::PacketSender(View::new(frame, raw))
                     }
@@ -17487,10 +17202,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::Minecraft>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::Minecraft>(value)?;
                         Stored::Minecraft(View::new(frame, raw))
                     }
                 };
@@ -17508,8 +17220,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::ClientPacketListener>(value)?;
                         Stored::ClientPacketListener(View::new(frame, raw))
                     }
@@ -17524,10 +17235,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::Minecraft>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::Minecraft>(value)?;
                         Stored::Minecraft(View::new(frame, raw))
                     }
                 };
@@ -17544,10 +17252,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::Entity>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::Entity>(value)?;
                         Stored::Entity(View::new(frame, raw))
                     }
                 };
@@ -17562,8 +17267,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::ServerPlayer>(value)?;
                         Stored::ServerPlayer(View::new(frame, raw))
                     }
@@ -17581,10 +17285,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::Entity>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::Entity>(value)?;
                         Stored::Entity(View::new(frame, raw))
                     }
                 };
@@ -17599,8 +17300,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::ServerPlayer>(value)?;
                         Stored::ServerPlayer(View::new(frame, raw))
                     }
@@ -17619,8 +17319,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<
                                 raw::ServerConfigurationPacketListenerImpl,
                             >(value)?;
@@ -17640,8 +17339,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::MinecraftServer>(value)?;
                         Stored::MinecraftServer(View::new(frame, raw))
                     }
@@ -17660,8 +17358,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<
                                 raw::ServerConfigurationPacketListenerImpl,
                             >(value)?;
@@ -17681,8 +17378,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::MinecraftServer>(value)?;
                         Stored::MinecraftServer(View::new(frame, raw))
                     }
@@ -17701,8 +17397,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<
                                 raw::ServerConfigurationPacketListenerImpl,
                             >(value)?;
@@ -17722,8 +17417,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::MinecraftServer>(value)?;
                         Stored::MinecraftServer(View::new(frame, raw))
                     }
@@ -17742,8 +17436,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::ServerGamePacketListenerImpl>(value)?;
                         Stored::ServerGamePacketListenerImpl(View::new(frame, raw))
                     }
@@ -17759,8 +17452,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::MinecraftServer>(value)?;
                         Stored::MinecraftServer(View::new(frame, raw))
                     }
@@ -17779,8 +17471,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::ServerGamePacketListenerImpl>(value)?;
                         Stored::ServerGamePacketListenerImpl(View::new(frame, raw))
                     }
@@ -17796,8 +17487,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::PacketSender>(value)?;
                         Stored::PacketSender(View::new(frame, raw))
                     }
@@ -17813,8 +17503,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::MinecraftServer>(value)?;
                         Stored::MinecraftServer(View::new(frame, raw))
                     }
@@ -17833,8 +17522,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::ServerGamePacketListenerImpl>(value)?;
                         Stored::ServerGamePacketListenerImpl(View::new(frame, raw))
                     }
@@ -17850,8 +17538,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::MinecraftServer>(value)?;
                         Stored::MinecraftServer(View::new(frame, raw))
                     }
@@ -17869,10 +17556,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::Minecraft>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::Minecraft>(value)?;
                         Stored::Minecraft(View::new(frame, raw))
                     }
                 };
@@ -17886,10 +17570,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::Screen>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::Screen>(value)?;
                         Stored::Screen(View::new(frame, raw))
                     }
                 };
@@ -17906,10 +17587,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::Minecraft>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::Minecraft>(value)?;
                         Stored::Minecraft(View::new(frame, raw))
                     }
                 };
@@ -17923,10 +17601,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::Screen>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::Screen>(value)?;
                         Stored::Screen(View::new(frame, raw))
                     }
                 };
@@ -17943,10 +17618,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::Player>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::Player>(value)?;
                         Stored::Player(View::new(frame, raw))
                     }
                 };
@@ -17960,10 +17632,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::Level>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::Level>(value)?;
                         Stored::Level(View::new(frame, raw))
                     }
                 };
@@ -17977,10 +17646,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::BlockPos>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::BlockPos>(value)?;
                         Stored::BlockPos(View::new(frame, raw))
                     }
                 };
@@ -17997,10 +17663,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::Player>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::Player>(value)?;
                         Stored::Player(View::new(frame, raw))
                     }
                 };
@@ -18014,10 +17677,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::Level>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::Level>(value)?;
                         Stored::Level(View::new(frame, raw))
                     }
                 };
@@ -18031,10 +17691,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::Entity>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::Entity>(value)?;
                         Stored::Entity(View::new(frame, raw))
                     }
                 };
@@ -18044,8 +17701,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                 } else {
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::EntityHitResult>(value)?;
                         Stored::EntityHitResult(View::new(frame, raw))
                     }
@@ -18063,10 +17719,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::Player>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::Player>(value)?;
                         Stored::Player(View::new(frame, raw))
                     }
                 };
@@ -18080,10 +17733,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::Level>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::Level>(value)?;
                         Stored::Level(View::new(frame, raw))
                     }
                 };
@@ -18098,8 +17748,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::BlockHitResult>(value)?;
                         Stored::BlockHitResult(View::new(frame, raw))
                     }
@@ -18117,10 +17766,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::Player>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::Player>(value)?;
                         Stored::Player(View::new(frame, raw))
                     }
                 };
@@ -18134,10 +17780,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::Level>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::Level>(value)?;
                         Stored::Level(View::new(frame, raw))
                     }
                 };
@@ -18151,10 +17794,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::Entity>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::Entity>(value)?;
                         Stored::Entity(View::new(frame, raw))
                     }
                 };
@@ -18169,8 +17809,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::EntityHitResult>(value)?;
                         Stored::EntityHitResult(View::new(frame, raw))
                     }
@@ -18188,10 +17827,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::Player>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::Player>(value)?;
                         Stored::Player(View::new(frame, raw))
                     }
                 };
@@ -18205,10 +17841,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::Level>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::Level>(value)?;
                         Stored::Level(View::new(frame, raw))
                     }
                 };
@@ -18224,8 +17857,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::UseOnContext>(value)?;
                         Stored::UseOnContext(View::new(frame, raw))
                     }
@@ -18241,10 +17873,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::Level>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::Level>(value)?;
                         Stored::Level(View::new(frame, raw))
                     }
                 };
@@ -18256,10 +17885,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::Player>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::Player>(value)?;
                         Stored::Player(View::new(frame, raw))
                     }
                 };
@@ -18276,10 +17902,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::ItemStack>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::ItemStack>(value)?;
                         Stored::ItemStack(View::new(frame, raw))
                     }
                 };
@@ -18293,10 +17916,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::BlockState>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::BlockState>(value)?;
                         Stored::BlockState(View::new(frame, raw))
                     }
                 };
@@ -18310,10 +17930,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::Level>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::Level>(value)?;
                         Stored::Level(View::new(frame, raw))
                     }
                 };
@@ -18327,10 +17944,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::BlockPos>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::BlockPos>(value)?;
                         Stored::BlockPos(View::new(frame, raw))
                     }
                 };
@@ -18344,10 +17958,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::Player>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::Player>(value)?;
                         Stored::Player(View::new(frame, raw))
                     }
                 };
@@ -18362,8 +17973,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::BlockHitResult>(value)?;
                         Stored::BlockHitResult(View::new(frame, raw))
                     }
@@ -18381,10 +17991,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::BlockState>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::BlockState>(value)?;
                         Stored::BlockState(View::new(frame, raw))
                     }
                 };
@@ -18398,10 +18005,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::Level>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::Level>(value)?;
                         Stored::Level(View::new(frame, raw))
                     }
                 };
@@ -18415,10 +18019,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::BlockPos>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::BlockPos>(value)?;
                         Stored::BlockPos(View::new(frame, raw))
                     }
                 };
@@ -18432,10 +18033,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::Player>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::Player>(value)?;
                         Stored::Player(View::new(frame, raw))
                     }
                 };
@@ -18450,8 +18048,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::BlockHitResult>(value)?;
                         Stored::BlockHitResult(View::new(frame, raw))
                     }
@@ -18469,10 +18066,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                         );
                     }
                     {
-                        let raw = frame
-                            .env
-                            .borrow_mut()
-                            .cast_local::<raw::Minecraft>(value)?;
+                        let raw = frame.env_mut()?.cast_local::<raw::Minecraft>(value)?;
                         Stored::Minecraft(View::new(frame, raw))
                     }
                 };
@@ -18487,8 +18081,7 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                     {
                         let raw = frame
-                            .env
-                            .borrow_mut()
+                            .env_mut()?
                             .cast_local::<raw::LocalPlayer>(value)?;
                         Stored::LocalPlayer(View::new(frame, raw))
                     }

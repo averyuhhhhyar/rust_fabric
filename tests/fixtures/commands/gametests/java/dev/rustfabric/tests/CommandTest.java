@@ -197,6 +197,13 @@ public final class CommandTest {
                 || !player.getInventory().getItem(2).is(Items.STICK)) {
             throw new AssertionError("event actor context or inventory changes missing");
         }
+        var hit = new net.minecraft.world.phys.BlockHitResult(player.position(),
+                net.minecraft.core.Direction.EAST, player.blockPosition(), false);
+        var used = net.fabricmc.fabric.api.event.player.UseBlockCallback.EVENT.invoker()
+                .interact(player, level, net.minecraft.world.InteractionHand.MAIN_HAND, hit);
+        if (used != net.minecraft.world.InteractionResult.CONSUME) {
+            throw new AssertionError("event view access did not recover after borrowing the actor");
+        }
         test.succeed();
     }
 

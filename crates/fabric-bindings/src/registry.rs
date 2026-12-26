@@ -181,13 +181,8 @@ macro_rules! registry_view {
                     });
                 }
                 let frame = self.local()?.0;
-                table(
-                    &mut frame.env.borrow_mut(),
-                    &frame.bridge,
-                    &$cache,
-                    jni_str!($method),
-                    $id,
-                )
+                let mut env = frame.env_mut()?;
+                table(&mut env, &frame.bridge, &$cache, jni_str!($method), $id)
             }
         }
     };
@@ -373,8 +368,7 @@ fn decode(
 #[cfg(any(rf_inventory, rf_stack))]
 fn stacks(frame: Frame<'_, '_>, source: &JObject<'_>) -> Result<InventorySnapshot> {
     let data = frame
-        .env
-        .borrow_mut()
+        .env_mut()?
         .call_static_method(
             &frame.bridge,
             jni_str!("stackData"),
@@ -393,14 +387,17 @@ pub(super) fn inventory_payload(
     data: JObject<'_>,
 ) -> Result<InventorySnapshot> {
     #[cfg(rf_field_item)]
-    let items = table(
-        &mut frame.env.borrow_mut(),
-        &frame.bridge,
-        &ITEMS,
-        jni_str!("itemKeys"),
-        ItemId,
-    )?;
-    let env = frame.env.borrow();
+    let items = {
+        let mut env = frame.env_mut()?;
+        table(
+            &mut env,
+            &frame.bridge,
+            &ITEMS,
+            jni_str!("itemKeys"),
+            ItemId,
+        )?
+    };
+    let env = frame.env()?;
     let array = Auto::new(env.cast_local::<JByteArray>(data)?);
     decode(
         &env.convert_byte_array(&*array)?,
