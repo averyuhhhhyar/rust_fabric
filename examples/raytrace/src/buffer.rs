@@ -18,11 +18,19 @@ impl Buffer {
     }
 
     pub fn upload<T: Copy>(frame: &Frame, data: &[T]) -> Result<Self, vk::Result> {
+        Self::mapped(
+            frame,
+            data,
+            Usage::ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_KHR,
+        )
+    }
+
+    pub fn mapped<T: Copy>(frame: &Frame, data: &[T], usage: Usage) -> Result<Self, vk::Result> {
         let size = size_of_val(data) as u64;
         let buffer = Self::new(
             frame,
             size,
-            Usage::ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_KHR,
+            usage,
             Memory::HOST_VISIBLE | Memory::HOST_COHERENT,
         )?;
         // SAFETY: this freshly allocated coherent buffer has exactly enough

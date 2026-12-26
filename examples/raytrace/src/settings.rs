@@ -1,28 +1,59 @@
-//! One atomic snapshot per frame. No locks or partial UI updates.
+//! One atomic snapshot per frame. The UI cannot publish a partial update.
 use std::sync::atomic::{AtomicU32, Ordering};
+
+pub const ENABLED: u32 = 1 << 6;
+pub const DEMO: u32 = 1 << 5;
+const LOCAL_LIGHTS: u32 = 1 << 7;
+const EFFECTS: u32 = (DEMO - 1) | LOCAL_LIGHTS;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Quality {
     pub rays: u32,
     pub bounces: u32,
+    pub flags: u32,
+    pub scale: u32,
 }
 
 impl Quality {
     pub const DEFAULT: Self = Self {
         rays: 4,
         bounces: 2,
+        flags: ENABLED | EFFECTS,
+        scale: 2,
     };
 
-    pub fn read() -> Self {
-        let bits = ACTIVE.load(Ordering::Relaxed);
+    fn decode(bits: u32) -> Self {
+        let rays = bits & 0xff;
         Self {
-            rays: bits & 0xff,
-            bounces: (bits >> 8) & 0xff,
+            rays: if matches!(rays, 1 | 2 | 4 | 8 | 16) {
+                rays
+            } else {
+                Self::DEFAULT.rays
+            },
+            bounces: ((bits >> 8) & 0xff).min(8),
+            flags: (bits >> 16) & (ENABLED | DEMO | EFFECTS),
+            scale: (bits >> 24).clamp(1, 3),
         }
     }
 
+    pub fn publish(self) {
+        ACTIVE.store(self.pack(), Ordering::Relaxed);
+    }
+
+    pub fn read() -> Self {
+        Self::decode(ACTIVE.load(Ordering::Relaxed))
+    }
+
     const fn pack(self) -> u32 {
-        self.rays | (self.bounces << 8)
+        self.rays | (self.bounces << 8) | (self.flags << 16) | (self.scale << 24)
+    }
+
+    pub fn enabled(self) -> bool {
+        self.flags & ENABLED != 0
+    }
+
+    pub fn show_demo(self) -> bool {
+        self.enabled() && self.flags & DEMO != 0
     }
 
     pub fn constants(self) -> [u8; 8] {
@@ -34,3 +65,20 @@ impl Quality {
 }
 
 static ACTIVE: AtomicU32 = AtomicU32::new(Quality::DEFAULT.pack());
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn quality_is_always_bounded_and_round_trips() {
+        for byte in 0..=255 {
+            let q = Quality::decode(byte * 0x01010101);
+            assert!(matches!(q.rays, 1 | 2 | 4 | 8 | 16));
+            assert!(q.bounces <= 8);
+            assert!((1..=3).contains(&q.scale));
+            assert_eq!(Quality::decode(q.pack()), q);
+        }
+        assert_eq!(Quality::decode(Quality::DEFAULT.pack()), Quality::DEFAULT);
+    }
+}

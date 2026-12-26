@@ -1,0 +1,251 @@
+package dev.rustfabric.tests;
+
+import com.mojang.blaze3d.systems.RenderSystem;
+import java.awt.image.BufferedImage;
+import java.io.IOException;
+import java.nio.file.Path;
+import javax.imageio.ImageIO;
+import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
+import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.AbstractSliderButton;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.client.gui.screens.options.OptionsScreen;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.client.input.MouseButtonInfo;
+
+public final class RaytraceTest implements FabricClientGameTest {
+    private static final MouseButtonInfo LEFT = new MouseButtonInfo(0, 0);
+
+    // The validation-only export packs world entries in the high word
+    // and demo entries in the low word. Regular release JARs omit the export.
+    private static long calls() {
+        try {
+            return (long) Class.forName("dev.rustfabric.raytrace.Native")
+                .getMethod("renderCalls").invoke(null);
+        } catch (NoSuchMethodException e) {
+            return -1;
+        } catch (ReflectiveOperationException e) {
+            throw new AssertionError(e);
+        }
+    }
+
+    private static void verifyIdle(ClientGameTestContext context) {
+        long before = calls();
+        context.waitTicks(12);
+        if (before == -1) return;
+        if (calls() != before) throw new AssertionError("Disabled frame entered Rust");
+        System.out.println("RT_IDLE transitions=0");
+    }
+
+    private static Button find(Minecraft client, String prefix) {
+        return client.gui.screen().children().stream().filter(Button.class::isInstance)
+            .map(Button.class::cast).filter(b -> b.getMessage().getString().startsWith(prefix))
+            .findFirst().orElseThrow(() -> new AssertionError("Missing " + prefix));
+    }
+
+    private static void press(ClientGameTestContext context, String prefix) {
+        context.runOnClient(client -> {
+            var button = find(client, prefix);
+            if (!button.active) throw new AssertionError("Inactive " + prefix);
+            button.onPress(LEFT);
+        });
+    }
+
+    private static void options(ClientGameTestContext context) {
+        context.runOnClient(client ->
+            client.gui.setScreen(new OptionsScreen(client.gui.screen(), client.options)));
+        press(context, "Ray tracing...");
+    }
+
+    private static void closeOptions(ClientGameTestContext context) {
+        context.clickScreenButton("gui.done");
+        context.waitForScreen(OptionsScreen.class);
+        context.clickScreenButton("gui.done");
+    }
+
+    private static void exerciseSettings(ClientGameTestContext context) {
+        options(context);
+        press(context, "Defaults");
+        context.waitTicks(2);
+        context.takeScreenshot("rt-settings");
+        press(context, "Rays per pixel");
+        context.runOnClient(client -> {
+            var slider = client.gui.screen().children().stream()
+                .filter(AbstractSliderButton.class::isInstance).map(AbstractSliderButton.class::cast)
+                .findFirst().orElseThrow();
+            slider.onClick(new MouseButtonEvent(slider.getX()+4, slider.getY()+5, LEFT), false);
+            if (!slider.getMessage().getString().endsWith("0")) throw new AssertionError("bounce control");
+        });
+        closeOptions(context);
+        options(context);
+        context.runOnClient(client -> {
+            if (!find(client, "Rays per pixel").getMessage().getString().endsWith("8"))
+                throw new AssertionError("ray count was lost");
+        });
+        press(context, "Defaults");
+        press(context, "Demo inset");
+        closeOptions(context);
+    }
+
+    private static int changed(Path a, Path b, int threshold, int fromPercent, int toPercent) {
+        try {
+            BufferedImage before = ImageIO.read(a.toFile());
+            BufferedImage after = ImageIO.read(b.toFile());
+            if (after.getWidth() != before.getWidth() || after.getHeight() != before.getHeight())
+                throw new AssertionError("Comparison requires the same window dimensions");
+            int first = before.getWidth() * fromPercent / 100;
+            int end = before.getWidth() * toPercent / 100;
+            int count = 0;
+            for (int y = 0; y < before.getHeight(); y++) {
+                for (int x = first; x < end; x++) {
+                    int p = before.getRGB(x,y), q = after.getRGB(x,y);
+                    int delta = 0;
+                    for (int c = 0; c < 24; c += 8)
+                        delta += Math.abs((p >> c & 255) - (q >> c & 255));
+                    if (delta > threshold) count++;
+                }
+            }
+            return count;
+        } catch (IOException e) {
+            throw new AssertionError(e);
+        }
+    }
+
+    private static Path capture(ClientGameTestContext context, String image, int ticks, String... controls) {
+        options(context);
+        press(context, "Defaults");
+        for (var control : controls) press(context, control);
+        closeOptions(context);
+        context.waitTicks(ticks);
+        return context.takeScreenshot("rt-" + image);
+    }
+
+    private static void checkEffect(ClientGameTestContext context, Path lit, String effect,
+                                    int threshold, int start, int end) {
+        // Keep water animation outside the comparison region of unrelated effects.
+        var without = capture(context, "no-" + effect.replace(' ', '-'), 8, effect);
+        int pixels = changed(lit, without, threshold, start, end);
+        System.out.println("RT_EFFECT " + effect + " changed=" + pixels);
+        if (pixels < 64) throw new AssertionError("No visible " + effect + " response");
+    }
+
+    @Override
+    public void runTest(ClientGameTestContext context) {
+        boolean available = context.computeOnClient(c ->
+            RenderSystem.getDevice().getDeviceInfo().backendName().equalsIgnoreCase("Vulkan")
+            && !Boolean.getBoolean("rustfabric.vulkan.disableRayQuery"));
+        context.waitFor(c -> c.gui.screen() != null
+            && c.gui.screen().getClass().getSimpleName().equals("Startup"));
+        context.waitTicks(2);
+        context.takeScreenshot(available ? "rt-startup" : "rt-unavailable");
+        if (!available) {
+            context.runOnClient(c -> find(c,"Quit"));
+            press(context,"Continue");
+        }
+        context.waitForScreen(TitleScreen.class);
+        if (available) {
+            exerciseSettings(context);
+        } else {
+            context.runOnClient(c -> {
+                var title = c.gui.screen();
+                c.gui.setScreen(new OptionsScreen(title, c.options));
+                if (find(c, "Ray tracing...").active) throw new AssertionError("Continue left RT enabled");
+                c.gui.setScreen(title);
+            });
+            System.out.println("RT_DISABLED");
+        }
+
+        try (var world = context.worldBuilder().create()) {
+            world.getConnection().waitForChunksRender();
+            if (available) {
+                var server = world.getServer();
+                for (String cmd : new String[] {
+                    "gamerule advance_time false", "time set 8300", "weather clear",
+                    "gamemode spectator @a", "tp @a 0.5 67 -9.5 0 18",
+                    "fill -18 57 -14 18 61 27 smooth_quartz",
+                    "fill -15 62 13 15 69 13 dark_prismarine",
+                    "fill -8 62 9 -6 67 11 copper_block",
+                    "fill 5 62 9 7 68 11 red_concrete",
+                    "fill 1 62 -1 8 65 -1 glass",
+                    "fill 3 62 4 6 66 4 orange_stained_glass",
+                    "fill -10 60 -4 -1 61 8 water",
+                    "fill -10 59 -4 -1 59 -3 dark_prismarine",
+                    "fill -10 59 1 -1 59 2 dark_prismarine",
+                    "fill -10 59 5 -1 59 6 dark_prismarine",
+                    "fill -4 60 0 -3 60 4 cut_copper",
+                    "fill -8 62 0 -6 64 1 sea_lantern",
+                    "fill -2 62 7 2 68 8 quartz_pillar",
+                    "fill -12 69 8 12 69 12 stone_bricks",
+                    "fill 0 69 0 7 69 4 light_blue_stained_glass",
+                    "setblock 3 63 3 glowstone",
+                    "setblock -4 62 10 soul_lantern",
+                    "setblock 9 62 0 lantern"
+                }) server.runCommand(cmd);
+                context.waitFor(c -> c.player != null && c.player.getY() > 66);
+                world.getConnection().waitForChunksRender();
+                context.runOnClient(c -> {
+                    if (!c.gui.hud.isHidden()) c.gui.hud.toggle();
+                    if (Boolean.getBoolean("rustfabric.tests.fullHd")) {
+                        c.getWindow().setWindowed(1920, 1080);
+                    }
+                });
+                context.waitTicks(35);
+                context.takeScreenshot("rt-preview");
+                long preview = calls();
+                Path lit = capture(context, "world", 40);
+                long start = calls();
+                context.waitTicks(8);
+                long end = calls();
+                if (start != -1 && ((int)preview == 0 || (int)end != (int)start || (end >>> 32) <= (start >>> 32)))
+                    throw new AssertionError("Unexpected demo/world transition counts");
+                checkEffect(context, lit, "Sun shadows", 8, 0, 48);
+                checkEffect(context, lit, "Ambient occlusion", 5, 0, 48);
+                checkEffect(context, lit, "Glass", 8, 0, 48);
+                checkEffect(context, lit, "Water", 12, 54, 100);
+                checkEffect(context, lit, "Sun shafts", 0, 0, 48);
+                capture(context, "native", 36, "Resolution", "Resolution");
+                capture(context, "economy", 36, "Resolution", "Rays per pixel", "Rays per pixel", "Rays per pixel");
+                Path off = capture(context, "off", 10, "Ray tracing  ");
+                verifyIdle(context);
+                int pixels = changed(lit, off, 12, 0, 100);
+                System.out.println("RT_IMAGE changed=" + pixels);
+                if (pixels < 1000) throw new AssertionError("Missing visible world illumination");
+                Path restored = capture(context, "restored", 32);
+                if (changed(lit, restored, 10, 0, 48) > 300)
+                    throw new AssertionError("Re-enabled lighting differed on static terrain");
+                server.runCommand("time set 10900");
+                context.waitTicks(16);
+                context.takeScreenshot("rt-sunset");
+                server.runCommand("time set 15000");
+                context.waitTicks(16);
+                var night = context.takeScreenshot("rt-night");
+                checkEffect(context, night, "Local lights", 4, 0, 48);
+                capture(context, "night-restored", 8);
+                server.runCommand("setblock 3 63 3 air");
+                server.runCommand("setblock 9 62 0 air");
+                context.waitTicks(24);
+                var dark = context.takeScreenshot("rt-lamps-removed");
+                if (changed(night, dark, 10, 0, 48) < 80) throw new AssertionError("Lamp edits were invisible");
+                server.runCommand("time set 12000");
+                server.runCommand("tp @a 2.5 62.15 -3.5 63 4");
+                context.waitTicks(18);
+                context.takeScreenshot("rt-waterline");
+                // Dirty a section, cross the water surface, and resize on
+                // consecutive frames. The renderer has two frames in flight.
+                server.runCommand("fill -4 60 0 -3 60 4 sea_lantern");
+                server.runCommand("tp @a -4.5 59.95 -2.5 8 -17");
+                context.runOnClient(c -> c.getWindow().setWindowed(1003, 593));
+                context.waitTicks(24);
+                context.takeScreenshot("rt-underwater");
+                context.runOnClient(c -> { if (c.gui.hud.isHidden()) c.gui.hud.toggle(); });
+            } else {
+                context.waitTicks(8);
+                verifyIdle(context);
+                context.takeScreenshot("rt-continued");
+            }
+        }
+        System.out.println("RF_RAYTRACE_TEST_COMPLETE");
+    }
+}

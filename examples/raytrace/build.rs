@@ -57,8 +57,28 @@ fn query_shader(words: &[u32]) -> Vec<u32> {
 }
 
 fn main() {
-    println!("cargo::rerun-if-changed=src/scene.wgsl");
-    let source = include_str!("src/scene.wgsl");
+    for file in ["scene", "world", "camera", "rays", "optics", "resolve"] {
+        println!("cargo::rerun-if-changed=src/{file}.wgsl");
+    }
+    compile("scene", include_str!("src/scene.wgsl"), true);
+    let camera = include_str!("src/camera.wgsl");
+    let world = [
+        "enable wgpu_ray_query;",
+        camera,
+        include_str!("src/rays.wgsl"),
+        include_str!("src/optics.wgsl"),
+        include_str!("src/world.wgsl"),
+    ]
+    .join("\n");
+    compile("world", &world, true);
+    compile(
+        "resolve",
+        &[camera, include_str!("src/resolve.wgsl")].join("\n"),
+        false,
+    );
+}
+
+fn compile(name: &str, source: &str, trace: bool) {
     let module = wgsl::parse_str(source).unwrap_or_else(|e| panic!("{}", e.emit_to_string(source)));
     let info = Validator::new(
         ValidationFlags::all(),
@@ -72,12 +92,15 @@ fn main() {
         fake_missing_bindings: false,
         ..Default::default()
     };
-    for binding in [0, 1] {
+    for (_, variable) in module.global_variables.iter() {
+        let Some(binding) = variable.binding else {
+            continue;
+        };
         options.binding_map.insert(
-            naga::ResourceBinding { group: 0, binding },
+            binding,
             spv::BindingInfo {
-                descriptor_set: 0,
-                binding,
+                descriptor_set: binding.group,
+                binding: binding.binding,
                 binding_array_size: None,
                 external_texture: false,
             },
@@ -86,8 +109,8 @@ fn main() {
     let shader = spv::write_vec(&module, &info, &options, None).expect("SPIR-V generation");
     let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").expect("cargo build directory"));
     std::fs::write(
-        out.join("scene.spv"),
-        query_shader(&shader)
+        out.join(format!("{name}.spv")),
+        (if trace { query_shader(&shader) } else { shader })
             .into_iter()
             .flat_map(u32::to_le_bytes)
             .collect::<Vec<_>>(),

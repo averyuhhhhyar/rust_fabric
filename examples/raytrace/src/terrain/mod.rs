@@ -1,0 +1,239 @@
+//! Live voxel snapshots and asynchronous surface extraction. Only owned
+//! numbers cross the client, worker and render thread boundaries.
+mod geometry;
+mod index;
+mod lights;
+mod material;
+
+use fabric::client::sections::{Change, Stream};
+
+use crate::mesh::Mesh;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::{Arc, Mutex, mpsc},
+    thread,
+};
+
+pub use index::Index;
+type Pos = [i32; 3];
+type Cells = [u32; 4096];
+const AXES: [Pos; 6] = [
+    [-1, 0, 0],
+    [1, 0, 0],
+    [0, -1, 0],
+    [0, 1, 0],
+    [0, 0, -1],
+    [0, 0, 1],
+];
+
+#[derive(Default)]
+struct Region {
+    cells: BTreeMap<Pos, Arc<Cells>>,
+    dirty: BTreeSet<Pos>,
+    epoch: u64,
+}
+
+impl Region {
+    const fn new() -> Self {
+        Self {
+            cells: BTreeMap::new(),
+            dirty: BTreeSet::new(),
+            epoch: 0,
+        }
+    }
+
+    fn update(&mut self, at: Pos, data: Option<Arc<Cells>>) {
+        if self.cells.get(&at) == data.as_ref() {
+            return;
+        }
+        if let Some(data) = data {
+            self.cells.insert(at, data);
+        } else {
+            self.cells.remove(&at);
+        }
+        self.dirty.insert(at);
+        for step in AXES {
+            let neighbor = std::array::from_fn(|i| at[i] + step[i]);
+            if self.cells.contains_key(&neighbor) {
+                self.dirty.insert(neighbor);
+            }
+        }
+    }
+
+    fn changes(&mut self) -> Self {
+        Self {
+            epoch: self.epoch,
+            cells: self.cells.clone(),
+            dirty: std::mem::take(&mut self.dirty),
+        }
+    }
+
+    fn adjacent(&self, at: Pos, cell: Pos, face: usize) -> u32 {
+        let mut local = cell;
+        let axis = face / 2;
+        local[axis] += AXES[face][axis];
+        let mut section = at;
+        if !(0..16).contains(&local[axis]) {
+            section[axis] += AXES[face][axis];
+            local[axis] &= 15;
+        }
+        self.cells
+            .get(&section)
+            .map_or(0, |cells| cells[offset(local)])
+    }
+}
+
+fn offset([x, y, z]: Pos) -> usize {
+    (x | z << 4 | y << 8) as usize
+}
+
+static WORLD: Mutex<Region> = Mutex::new(Region::new());
+
+fn current() -> std::sync::MutexGuard<'static, Region> {
+    WORLD.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+pub fn install() {
+    Stream {
+        radius: 2,
+        per_tick: 10,
+        map: material::classify,
+        changed: update,
+    }
+    .install();
+}
+
+fn update(change: Change) {
+    let mut region = current();
+    match change {
+        Change::Reset => {
+            *region = Region {
+                epoch: region.epoch.wrapping_add(1),
+                ..Region::new()
+            };
+        }
+        Change::Remove(at) => region.update(at, None),
+        Change::Replace(at, cells) => {
+            let visible = cells.iter().any(|&cell| cell != 0);
+            region.update(at, visible.then_some(cells));
+        }
+    }
+}
+
+struct Surface {
+    mesh: Mesh,
+    // Two triangles per quad. The shader indexes by primitive_index / 2.
+    faces: Vec<u32>,
+}
+
+struct Changes {
+    epoch: u64,
+    sections: Vec<(Pos, Option<Surface>)>,
+    lights: lights::Grid,
+}
+
+struct Worker {
+    submit: Option<mpsc::SyncSender<Region>>,
+    receive: mpsc::Receiver<Changes>,
+    handle: Option<thread::JoinHandle<()>>,
+    pending: bool,
+}
+
+impl Worker {
+    fn start() -> std::io::Result<Self> {
+        let (submit, work) = mpsc::sync_channel::<Region>(1);
+        let (done, receive) = mpsc::sync_channel(1);
+        let handle = thread::Builder::new()
+            .name("raytrace-terrain".into())
+            .spawn(move || {
+                let mut sources = lights::Sources::default();
+                while let Ok(region) = work.recv() {
+                    let sections = region
+                        .dirty
+                        .iter()
+                        .map(|&at| (at, Surface::extract(&region, at)))
+                        .collect();
+                    if done
+                        .send(Changes {
+                            epoch: region.epoch,
+                            sections,
+                            lights: sources.rebuild(&region),
+                        })
+                        .is_err()
+                    {
+                        break;
+                    }
+                }
+            })?;
+        let mut region = current();
+        let Region { dirty, cells, .. } = &mut *region;
+        dirty.extend(cells.keys().copied());
+        Ok(Self {
+            submit: Some(submit),
+            receive,
+            handle: Some(handle),
+            pending: false,
+        })
+    }
+
+    // Exactly one batch in flight. While it runs, newer writes to the same
+    // section coalesce. Never wait for a meshing worker on a live frame.
+    fn poll(&mut self, epoch: u64) -> Option<Changes> {
+        let result = match self.receive.try_recv() {
+            Ok(value) => {
+                self.pending = false;
+                Some(value)
+            }
+            Err(mpsc::TryRecvError::Empty) => None,
+            Err(mpsc::TryRecvError::Disconnected) => panic!("terrain worker stopped"),
+        };
+        let mut region = current();
+        if !self.pending && !region.dirty.is_empty() {
+            self.submit
+                .as_ref()
+                .expect("live worker")
+                .try_send(region.changes())
+                .expect("one outstanding request");
+            self.pending = true;
+        }
+        if epoch != region.epoch {
+            // Never draw the previous dimension while its replacement loads.
+            return Some(Changes {
+                epoch: region.epoch,
+                sections: Vec::new(),
+                lights: lights::Grid::default(),
+            });
+        }
+        result.filter(|v| v.epoch == region.epoch)
+    }
+}
+
+impl Drop for Worker {
+    fn drop(&mut self) {
+        drop(self.submit.take());
+        if let Some(worker) = self.handle.take() {
+            let _ = worker.join();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn changing_or_unloading_a_section_invalidates_both_sides_of_its_seam() {
+        let mut region = Region::new();
+        let left = [-1, 0, 0];
+        let right = [0; 3];
+        let data = Arc::new([0x01778899; 4096]);
+        region.update(left, Some(data.clone()));
+        assert_eq!(region.changes().dirty, BTreeSet::from([left]));
+        region.update(right, Some(data.clone()));
+        assert_eq!(region.changes().dirty, BTreeSet::from([left, right]));
+        region.update(right, Some(data));
+        assert!(region.dirty.is_empty());
+        region.update(right, None);
+        assert_eq!(region.dirty, BTreeSet::from([left, right]));
+    }
+}

@@ -1,16 +1,17 @@
-//! Build two triangle BLASes and their three TLAS instances on Minecraft's
-//! existing graphics queue. No host-side traversal or private queue submission.
+//! Record triangle BLAS builds together, followed by one TLAS build. The
+//! render queue owns all commands. Unchanged instances retain their BLAS.
 use crate::{buffer::Buffer, mesh::Mesh};
 use fabric::client::vulkan::{
     Frame,
     ash::{khr::acceleration_structure::Device, vk},
 };
+use std::sync::Arc;
 use vk::{
     AccelerationStructureGeometryKHR as Geometry, AccelerationStructureTypeKHR as Level,
     AccessFlags as Access, BufferUsageFlags as Usage, PipelineStageFlags as Stage,
 };
 
-struct Structure {
+pub struct Structure {
     api: Device,
     handle: vk::AccelerationStructureKHR,
     _storage: Buffer,
@@ -79,13 +80,11 @@ impl Build {
         })
     }
 
-    fn instances(frame: &Frame, sphere: &Structure, floor: &Structure) -> Result<Self, vk::Result> {
-        let transforms = [
-            sphere.instance(1, 0.83, [-0.80, 0.83, 0.]),
-            sphere.instance(2, 0.65, [0.85, 0.65, 0.23]),
-            floor.instance(3, 1., [0.; 3]),
-        ];
-        let data = Buffer::upload(frame, &transforms)?;
+    fn instances(
+        frame: &Frame,
+        transforms: &[vk::AccelerationStructureInstanceKHR],
+    ) -> Result<Self, vk::Result> {
+        let data = Buffer::upload(frame, transforms)?;
         if !data.address.is_multiple_of(16) {
             return Err(vk::Result::ERROR_FEATURE_NOT_PRESENT);
         }
@@ -126,7 +125,7 @@ impl Build {
                 &[self.count],
                 &mut sizes,
             );
-            *scratch = (*scratch).max(sizes.build_scratch_size);
+            *scratch = sizes.build_scratch_size;
             let storage = Buffer::local(
                 frame,
                 sizes.acceleration_structure_size,
@@ -144,44 +143,41 @@ impl Build {
         }
     }
 
-    fn record(&self, frame: &Frame, target: &Structure, scratch: u64) {
-        let info = self
-            .info()
+    fn commands(
+        &self,
+        target: &Structure,
+        scratch: u64,
+    ) -> vk::AccelerationStructureBuildGeometryInfoKHR<'_> {
+        self.info()
             .dst_acceleration_structure(target.handle)
             .scratch_data(vk::DeviceOrHostAddressKHR {
                 device_address: scratch,
-            });
-        let range =
-            vk::AccelerationStructureBuildRangeInfoKHR::default().primitive_count(self.count);
-        // SAFETY: recorded on the owning queue into the matching storage.
-        // Scratch reuse and the BLAS/TLAS dependency are ordered below.
-        unsafe {
-            target
-                .api
-                .cmd_build_acceleration_structures(frame.commands, &[info], &[&[range]]);
-        }
+            })
+    }
+
+    fn range(&self) -> [vk::AccelerationStructureBuildRangeInfoKHR; 1] {
+        [vk::AccelerationStructureBuildRangeInfoKHR::default().primitive_count(self.count)]
     }
 }
 
-struct Preparation {
-    sphere: Build,
-    floor: Build,
-    scene: Build,
-    _scratch: Buffer,
-    address: u64,
-    submitted: Option<u64>,
+struct BottomBuild {
+    build: Build,
+    target: Arc<Structure>,
+    offset: u64,
 }
 
-pub struct Acceleration {
-    // Drop in this order. Instances cannot outlive the BLASes they reference.
-    top: Structure,
-    sphere: Structure,
-    floor: Structure,
-    preparation: Option<Preparation>,
+pub struct Batch<'a> {
+    frame: &'a Frame,
+    api: &'a Device,
+    alignment: u64,
+    bytes: u64,
+    bottom: Vec<BottomBuild>,
+    transforms: Vec<vk::AccelerationStructureInstanceKHR>,
+    instances: Vec<Arc<Structure>>,
 }
 
-impl Acceleration {
-    pub fn new(frame: &Frame, api: &Device) -> Result<Self, vk::Result> {
+impl<'a> Batch<'a> {
+    pub fn new(frame: &'a Frame, api: &'a Device) -> Self {
         let mut props = vk::PhysicalDeviceAccelerationStructurePropertiesKHR::default();
         let mut detail = vk::PhysicalDeviceProperties2::default().push_next(&mut props);
         // SAFETY: the device negotiated VK_KHR_acceleration_structure.
@@ -190,34 +186,94 @@ impl Acceleration {
                 .instance
                 .get_physical_device_properties2(frame.physical_device, &mut detail)
         };
-        let alignment = u64::from(props.min_acceleration_structure_scratch_offset_alignment);
-        let mut bytes = 0;
-        let ball = Build::triangles(frame, Mesh::sphere())?;
-        let ground = Build::triangles(frame, Mesh::ground())?;
-        let sphere = ball.allocate(frame, api, &mut bytes)?;
-        let floor = ground.allocate(frame, api, &mut bytes)?;
-        let scene = Build::instances(frame, &sphere, &floor)?;
-        let top = scene.allocate(frame, api, &mut bytes)?;
-        let scratch = Buffer::local(frame, bytes + alignment - 1, Usage::STORAGE_BUFFER)?;
-        let address = scratch.address.next_multiple_of(alignment);
-        println!(
-            "RUST_RAYTRACE_ACCELERATION triangles={} instances={} scratch_bytes={bytes}",
-            ball.count + ground.count,
-            scene.count
-        );
-        Ok(Self {
+        Self {
+            frame,
+            api,
+            alignment: u64::from(props.min_acceleration_structure_scratch_offset_alignment),
+            bytes: 0,
+            bottom: Vec::new(),
+            transforms: Vec::new(),
+            instances: Vec::new(),
+        }
+    }
+
+    pub fn upload(&mut self, mesh: Mesh) -> Result<Arc<Structure>, vk::Result> {
+        let build = Build::triangles(self.frame, mesh)?;
+        let mut size = 0;
+        let target = Arc::new(build.allocate(self.frame, self.api, &mut size)?);
+        let offset = self.bytes.next_multiple_of(self.alignment);
+        self.bytes = offset + size;
+        self.bottom.push(BottomBuild {
+            build,
+            target: target.clone(),
+            offset,
+        });
+        Ok(target)
+    }
+
+    pub fn instance(
+        &mut self,
+        target: &Arc<Structure>,
+        material: u32,
+        scale: f32,
+        offset: [f32; 3],
+    ) {
+        assert!(material <= 0x00ff_ffff);
+        self.transforms
+            .push(target.instance(material, scale, offset));
+        self.instances.push(target.clone());
+    }
+
+    pub fn finish(self) -> Result<Acceleration, vk::Result> {
+        let build = Build::instances(self.frame, &self.transforms)?;
+        let mut top_bytes = 0;
+        let top = build.allocate(self.frame, self.api, &mut top_bytes)?;
+        let bytes = top_bytes.max(self.bytes) + self.alignment - 1;
+        let scratch = Buffer::local(self.frame, bytes, Usage::STORAGE_BUFFER)?;
+        let address = scratch.address.next_multiple_of(self.alignment);
+        Ok(Acceleration {
             top,
-            sphere,
-            floor,
+            _instances: self.instances,
             preparation: Some(Preparation {
-                sphere: ball,
-                floor: ground,
-                scene,
+                bottom: self.bottom,
+                build,
                 address,
                 _scratch: scratch,
                 submitted: None,
             }),
         })
+    }
+}
+
+struct Preparation {
+    bottom: Vec<BottomBuild>,
+    build: Build,
+    _scratch: Buffer,
+    address: u64,
+    submitted: Option<u64>,
+}
+
+pub struct Acceleration {
+    // Drop in this order. Instances cannot outlive the BLASes they reference.
+    top: Structure,
+    _instances: Vec<Arc<Structure>>,
+    preparation: Option<Preparation>,
+}
+
+impl Acceleration {
+    pub fn demo(frame: &Frame, api: &Device) -> Result<Self, vk::Result> {
+        let mut batch = Batch::new(frame, api);
+        let sphere = batch.upload(Mesh::sphere())?;
+        let floor = batch.upload(Mesh::ground())?;
+        batch.instance(&sphere, 1, 0.83, [-0.80, 0.83, 0.]);
+        batch.instance(&sphere, 2, 0.65, [0.85, 0.65, 0.23]);
+        batch.instance(&floor, 3, 1., [0.; 3]);
+        let triangles: u32 = batch.bottom.iter().map(|part| part.build.count).sum();
+        println!(
+            "RUST_RAYTRACE_ACCELERATION triangles={triangles} instances=3 scratch_bytes={}",
+            batch.bytes
+        );
+        batch.finish()
     }
 
     pub fn tlas(&self) -> vk::AccelerationStructureKHR {
@@ -255,12 +311,28 @@ impl Acceleration {
                 );
             }
         };
+        let api = &self.top.api;
         barrier(Stage::HOST, stage, Access::HOST_WRITE, Access::SHADER_READ);
-        build.sphere.record(frame, &self.sphere, build.address);
+        if !build.bottom.is_empty() {
+            let infos: Vec<_> = build
+                .bottom
+                .iter()
+                .map(|b| b.build.commands(&b.target, build.address + b.offset))
+                .collect();
+            let ranges: Vec<_> = build.bottom.iter().map(|b| b.build.range()).collect();
+            let slices: Vec<_> = ranges.iter().map(|r| r.as_slice()).collect();
+            // SAFETY: all targets and scratch slices are disjoint. Vertex,
+            // index and scratch buffers stay alive through the submission.
+            unsafe { api.cmd_build_acceleration_structures(frame.commands, &infos, &slices) };
+        }
+        // Also cover pre-existing BLASes from previous submissions.
         barrier(stage, stage, write, read | write);
-        build.floor.record(frame, &self.floor, build.address);
-        barrier(stage, stage, write, read | write);
-        build.scene.record(frame, &self.top, build.address);
+        let top = build.build.commands(&self.top, build.address);
+        // SAFETY: the scratch area may be reused after the preceding barrier.
+        // All referenced BLASes are built and retained in self._instances.
+        unsafe {
+            api.cmd_build_acceleration_structures(frame.commands, &[top], &[&build.build.range()])
+        };
         barrier(stage, Stage::COMPUTE_SHADER, write, read);
         build.submitted = Some(frame.submission);
     }

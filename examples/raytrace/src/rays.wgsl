@@ -1,0 +1,91 @@
+@group(0) @binding(0) var lighting: texture_storage_2d<rgba16float, write>;
+@group(0) @binding(1) var terrain: acceleration_structure;
+@group(0) @binding(4) var<storage, read> surfaces: array<u32>;
+@group(0) @binding(5) var<storage, read> lamps: array<vec4u>;
+
+const SUN = 1u;
+const OCCLUSION = 2u;
+const GLASS = 4u;
+const WATER = 8u;
+const SHAFTS = 16u;
+const LOCAL_LIGHTS = 128u;
+const AIR = 0u;
+const WINDOW = 2u;
+const LAMP = 3u;
+const LIQUID = 4u;
+const EPS = 0.002;
+const TAU = 6.28318530718;
+
+// One instance per immutable chunk section. Surface records are shared by
+// the two hardware triangles that form each quad.
+fn trace(p: vec3f, d: vec3f, limit: f32) -> vec2u {
+    var q: ray_query;
+    rayQueryInitialize(&q, terrain, RayDesc(RAY_FLAG_NONE, 255u, EPS, limit, p, d));
+    while rayQueryProceed(&q) {}
+    let hit = rayQueryGetCommittedIntersection(&q);
+    if hit.kind == RAY_QUERY_INTERSECTION_NONE {
+        return vec2u(bitcast<u32>(limit), 0u);
+    }
+    let index = hit.instance_custom_data + hit.primitive_index / 2u;
+    return vec2u(bitcast<u32>(hit.t), surfaces[index]);
+}
+
+fn occluded(p: vec3f, d: vec3f, limit: f32) -> bool {
+    var q: ray_query;
+    let flags = RAY_FLAG_TERMINATE_ON_FIRST_HIT;
+    rayQueryInitialize(&q, terrain, RayDesc(flags, 255u, EPS, limit, p, d));
+    while rayQueryProceed(&q) {}
+    return rayQueryGetCommittedIntersection(&q).kind != RAY_QUERY_INTERSECTION_NONE;
+}
+
+fn kind(material: u32) -> u32 {
+    return (material >> 24u) & 15u;
+}
+
+fn tint(material: u32) -> vec3f {
+    let channels = (vec3u(material) >> vec3u(16u, 8u, 0u)) & vec3u(255u);
+    return vec3f(channels) / 255.0;
+}
+
+fn normal(material: u32) -> vec3f {
+    let face = material >> 28u;
+    let sign = select(-1.0, 1.0, (face & 1u) != 0u);
+    return select(vec3f(0), vec3f(sign), vec3u(face / 2u) == vec3u(0u, 1u, 2u));
+}
+
+fn noise(pixel: vec2u) -> f32 {
+    var h = pixel.x * 0x8da6b343u ^ pixel.y * 0xd8163841u;
+    h = (h ^ (h >> 16u)) * 0x7feb352du;
+    h = (h ^ (h >> 15u)) * 0x846ca68bu;
+    return f32(h >> 8u) / 16777216.0;
+}
+
+fn hemisphere(n: vec3f, angle: f32, radius_squared: f32) -> vec3f {
+    let t = normalize(cross(n, select(vec3f(0,1,0), vec3f(1,0,0), abs(n.y) > 0.95)));
+    let b = cross(t, n);
+    return n * sqrt(1.0 - radius_squared) +
+        (t * cos(angle) + b * sin(angle)) * sqrt(radius_squared);
+}
+
+fn occlusion(p: vec3f, n: vec3f, rotation: f32) -> f32 {
+    if !enabled(OCCLUSION) { return 1.0; }
+    var count = 0.0;
+    let rays = view.options.x;
+    for (var i = 0u; i < rays; i++) {
+        let radius = (0.5 + f32(i)) / f32(rays);
+        let d = hemisphere(n, rotation * TAU + f32(i) * 2.39996323, radius);
+        if occluded(p, d, 1.65) { count += 1.0; }
+    }
+    return 1.0 - 0.43 * count / f32(rays);
+}
+
+fn sun_color() -> vec3f {
+    return mix(vec3f(1.0, 0.52, 0.23), vec3f(1.0, 0.954, 0.86), smoothstep(0.0, 0.56, view.sun.y));
+}
+
+fn sky(ray: vec3f) -> vec3f {
+    let horizon = mix(vec3f(0.75, 0.86, 0.99), vec3f(0.11, 0.36, 0.75), sqrt(max(ray.y, 0.0)));
+    let disk = pow(max(dot(view.sun.xyz, ray), 0.0), 1200.0);
+    return mix(vec3f(0.026, 0.046, 0.10), horizon, view.sun.w)
+        + view.sun.w * sun_color() * disk * 4.0;
+}

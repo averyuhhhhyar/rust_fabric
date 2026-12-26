@@ -4,6 +4,9 @@ version.workspace = true
 edition.workspace = true
 description = "Vulkan KHR hardware ray queries in Minecraft's world view."
 
+[package.metadata.fabric]
+gametests = "../../tests/gametests/raytrace"
+
 [lib]
 crate-type = ["cdylib"]
 
