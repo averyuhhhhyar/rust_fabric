@@ -4,7 +4,7 @@ Run the same player commands on two fresh Minecraft 26.4.1 installations. The re
 
 ## Run a comparison
 
-From the repository root, use Python 3.11 or newer. The first run can fetch the pinned reference. Use `--stock path/to/reference.jar` to supply it yourself and `--offline` once dependencies are cached. Each output path must be new. Only run one Minecraft process at a time.
+From the repository root, use Python 3.11 or newer. The first run can fetch the pinned reference. Use `--stock path/to/reference.jar` to supply it yourself and `--offline` once dependencies are cached. Each output path must be new. Only run one Minecraft process at a time. In a shared checkout, the runner uses the trusted queue script configured by `RF_MC_QUEUE`, or the local `.rf-dev/mc_queue.py` when present. It reserves the game lane through process exit, including failed launches. Without a configured queue, standalone CI must serialize launches itself.
 
 ```bash
 suite=tests/worldedit-server

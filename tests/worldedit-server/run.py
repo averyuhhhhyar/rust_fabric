@@ -11,6 +11,8 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
+from game_queue import reservation
+
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 CACHE = ROOT / "target" / "worldedit-server"
@@ -172,7 +174,7 @@ def launch(args, folder, java, gradle):
     (out / "plan.json").write_text(json.dumps(plan, indent=2) + "\n")
     env = {**os.environ, "JAVA_HOME": str(java)}
     log = out / "launch.log"
-    with log.open("w") as stream:
+    with reservation(f"worldedit-{args.host}") as lease, log.open("w") as stream:
         process = subprocess.run(
             command,
             check=False,
@@ -182,6 +184,7 @@ def launch(args, folder, java, gradle):
             stdout=stream,
             stderr=subprocess.STDOUT,
             timeout=600,
+            pass_fds=lease or (),
         )
     for file in [
         game / "trace.jsonl",
