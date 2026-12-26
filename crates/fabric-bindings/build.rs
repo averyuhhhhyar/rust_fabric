@@ -22,6 +22,12 @@ fn main() {
     };
     for key in [
         "commands",
+        "server_chat",
+        "server_player_name",
+        "server_online_player",
+        "server_held_item",
+        "server_give_item",
+        "server_config_dir",
         "server_blocks",
         "server_entities",
         "server_snapshot",

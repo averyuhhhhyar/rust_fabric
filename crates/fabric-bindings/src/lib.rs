@@ -89,6 +89,18 @@ pub const fn retains_reflection(id: &str) -> bool {
 #[doc(hidden)]
 pub const COMMANDS: bool = cfg!(rf_commands) || FULL;
 #[doc(hidden)]
+pub const SERVER_CHAT: bool = cfg!(rf_server_chat) || FULL;
+#[doc(hidden)]
+pub const SERVER_PLAYER_NAME: bool = cfg!(rf_server_player_name) || FULL;
+#[doc(hidden)]
+pub const SERVER_ONLINE_PLAYER: bool = cfg!(rf_server_online_player) || FULL;
+#[doc(hidden)]
+pub const SERVER_HELD_ITEM: bool = cfg!(rf_server_held_item) || FULL;
+#[doc(hidden)]
+pub const SERVER_GIVE_ITEM: bool = cfg!(rf_server_give_item) || FULL;
+#[doc(hidden)]
+pub const SERVER_CONFIG_DIR: bool = cfg!(rf_server_config_dir) || FULL;
+#[doc(hidden)]
 pub const SERVER_BLOCKS: bool = cfg!(rf_server_blocks) || FULL;
 #[doc(hidden)]
 pub const SERVER_ENTITIES: bool = cfg!(rf_server_entities) || FULL;

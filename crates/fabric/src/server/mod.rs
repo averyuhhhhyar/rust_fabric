@@ -13,5 +13,7 @@
 //! ```
 pub mod blocks;
 pub mod brigadier;
+pub mod chat;
 pub mod commands;
+pub mod player;
 mod transfers;

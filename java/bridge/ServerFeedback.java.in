@@ -1,0 +1,84 @@
+    // @if server.chat
+    private void replyRich(String text, int[] runs) {
+        var message = Component.empty();
+        int start = 0;
+        // Offsets are UTF-16 code units, including the hidden payloads.
+        for (int i = 0; i < runs.length; i += 6) {
+            int end = runs[i];
+            int hoverEnd = runs[i + 1];
+            int next = runs[i + 2];
+            int rgb = runs[i + 3];
+            int tint = runs[i + 4];
+            int flags = runs[i + 5];
+            var style = net.minecraft.network.chat.Style.EMPTY;
+            if (rgb >= 0) style = style.withColor(rgb);
+            if ((flags & 4) != 0) style = style.withBold(true);
+            if ((flags & 8) != 0) style = style.withItalic(true);
+            if ((flags & 16) != 0) style = style.withUnderlined(true);
+            if ((flags & 32) != 0) style = style.withStrikethrough(true);
+            if (hoverEnd >= 0) {
+                var hover = Component.literal(text.substring(end, hoverEnd));
+                if (tint >= 0) hover.withColor(tint);
+                style = style.withHoverEvent(new net.minecraft.network.chat.HoverEvent.ShowText(hover));
+            }
+            if ((flags & 3) != 0) {
+                String arg = text.substring(hoverEnd < 0 ? end : hoverEnd, next);
+                style = style.withClickEvent(switch (flags & 3) {
+                    case 1 -> new net.minecraft.network.chat.ClickEvent.CopyToClipboard(arg);
+                    case 2 -> new net.minecraft.network.chat.ClickEvent.SuggestCommand(arg);
+                    default -> new net.minecraft.network.chat.ClickEvent.RunCommand(arg);
+                });
+            }
+            message.append(Component.literal(text.substring(start, end)).setStyle(style));
+            start = next;
+        }
+        source.sendSystemMessage(message);
+    }
+    // @end
+
+    // @if server.player_name
+    private String playerName() {
+        var player = source.getPlayer();
+        return player == null ? null : player.getPlainTextName();
+    }
+    // @end
+
+    // @if server.online_player
+    private String onlinePlayerId(String name) {
+        var player = source.getServer().getPlayerList().getPlayerByName(name);
+        return player == null ? null : player.getUUID().toString();
+    }
+    // @end
+
+    // @if server.held_item
+    private String heldItem(boolean offHand) {
+        var player = source.getPlayer();
+        if (player == null) return null;
+        var stack = offHand ? player.getOffhandItem() : player.getMainHandItem();
+        if (stack.isEmpty()) return null;
+        return net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
+    }
+    // @end
+
+    // @if server.give_item
+    private int giveItem(String key, int count) {
+        var player = source.getPlayer();
+        if (player == null || count <= 0) return 0;
+        var id = Identifier.tryParse(key);
+        if (id == null) return 0;
+        var item = net.minecraft.core.registries.BuiltInRegistries.ITEM.getOptional(id).orElse(null);
+        if (item == null) return 0;
+        var stack = item.getDefaultInstance();
+        if (stack.isEmpty() || count > stack.getMaxStackSize()) return 0;
+        stack.setCount(count);
+        player.getInventory().add(stack);
+        return count - stack.getCount();
+    }
+    // @end
+
+    // @if server.config_dir
+    private String configDir() {
+        return net.fabricmc.loader.api.FabricLoader.getInstance()
+            .getConfigDir().toAbsolutePath().normalize().toString();
+    }
+    // @end

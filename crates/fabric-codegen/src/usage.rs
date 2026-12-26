@@ -146,7 +146,7 @@ pub(super) fn schema_fingerprint(catalog: &str) -> String {
     let mut digest = Sha256::new();
     // The generated method catalog alone cannot distinguish incompatible
     // wire formats used by the hand-written Java and Rust bulk helpers.
-    digest.update(b"rust-fabric:slots-v2:presence:commands-v3:scoped-spans-v1");
+    digest.update(b"rust-fabric:slots-v2:presence:commands-v3:scoped-spans-v1:server-feedback-v1");
     for key in STACK_FIELDS {
         digest.update(key);
     }
@@ -287,6 +287,16 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
     }
     graph.insert("client.nearby_blocks".into(), vec![]);
     graph.insert("server.commands".into(), vec![]);
+    for method in [
+        "chat",
+        "player_name",
+        "online_player",
+        "held_item",
+        "give_item",
+        "config_dir",
+    ] {
+        graph.insert(format!("server.{method}"), vec!["server.commands".into()]);
+    }
     graph.insert("server.blocks".into(), vec!["server.commands".into()]);
     graph.insert("server.block_entities".into(), vec!["server.blocks".into()]);
     graph.insert("server.transfers".into(), vec!["server.blocks".into()]);
@@ -383,6 +393,15 @@ pub fn prepare(dir: &Path, selection: &Selection) -> Result<PathBuf> {
     let mut options = [
         ("subset", true),
         ("commands", plan.includes("server.commands")),
+        ("server_chat", plan.includes("server.chat")),
+        ("server_player_name", plan.includes("server.player_name")),
+        (
+            "server_online_player",
+            plan.includes("server.online_player"),
+        ),
+        ("server_held_item", plan.includes("server.held_item")),
+        ("server_give_item", plan.includes("server.give_item")),
+        ("server_config_dir", plan.includes("server.config_dir")),
         ("server_blocks", plan.includes("server.blocks")),
         ("server_entities", plan.includes("server.block_entities")),
         ("server_snapshot", plan.includes("server.snapshot")),
@@ -534,6 +553,28 @@ mod tests {
         assert_eq!(plan.retained.len(), 1);
         assert!(plan.events.is_empty());
         assert!(!select(&[])?.includes("client.nearby_blocks"));
+        Ok(())
+    }
+
+    #[test]
+    fn actor_and_message_methods_are_selected_independently() -> Result<()> {
+        let methods = [
+            "server.chat",
+            "server.player_name",
+            "server.online_player",
+            "server.held_item",
+            "server.give_item",
+            "server.config_dir",
+        ];
+        for method in methods {
+            let plan = select(&[method])?;
+            assert!(plan.includes("server.commands"));
+            assert!(!plan.includes("server.blocks"));
+            assert!(!plan.includes("table.items"));
+            for other in methods {
+                assert_eq!(plan.includes(other), method == other);
+            }
+        }
         Ok(())
     }
 
