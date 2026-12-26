@@ -162,3 +162,20 @@ pub fn sum<'local>(
     env.with_env(|env| env.convert_byte_array(&data).map(|bytes| sum_bytes(&bytes)))
         .resolve::<ThrowRuntimeExAndDefault>()
 }
+
+// A panic payload may run arbitrary code when dropped at the native boundary.
+#[fabric::java_export(class = "dev.rustfabric.interop.FailureProbe", abi = "panama")]
+fn payload(trigger: i32) -> i32 {
+    static DROPS: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+    struct Failure;
+    impl Drop for Failure {
+        fn drop(&mut self) {
+            DROPS.fetch_add(1, Ordering::Relaxed);
+            panic!("deliberate panic in Panama payload destructor");
+        }
+    }
+    if trigger != 0 {
+        std::panic::panic_any(Failure);
+    }
+    DROPS.load(Ordering::Relaxed)
+}

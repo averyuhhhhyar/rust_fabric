@@ -124,6 +124,26 @@ fn panic_releases_capacity_and_the_pool_remains_usable() {
 }
 
 #[test]
+fn panicking_payload_destructor_cannot_escape_the_detached_worker() {
+    struct Failure(mpsc::Sender<()>);
+    impl Drop for Failure {
+        fn drop(&mut self) {
+            self.0.send(()).unwrap();
+            panic!("deliberate panic when the payload is dropped");
+        }
+    }
+    let (dropped, observed) = mpsc::channel();
+    let queue = BoundedTasks::new(1);
+    queue
+        .try_submit_cpu(move || std::panic::panic_any(Failure(dropped)))
+        .unwrap();
+    observed.recv_timeout(DEADLINE).unwrap();
+    assert_eq!(queue.pending(), 0);
+    queue.try_submit_cpu(|| 42).unwrap();
+    wait_for(|| queue.drain_ready().next() == Some(42));
+}
+
+#[test]
 fn cancellation_drops_results_after_unlocking() {
     struct Verify(Arc<Mutex<State<Verify>>>);
     impl Drop for Verify {

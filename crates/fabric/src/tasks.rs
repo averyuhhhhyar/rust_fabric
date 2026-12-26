@@ -7,7 +7,7 @@
 //! a result. A disconnect can happen while an expression is being evaluated.
 use std::{
     fmt,
-    panic::{AssertUnwindSafe, catch_unwind},
+    panic::AssertUnwindSafe,
     sync::{Arc, Mutex, MutexGuard, PoisonError},
 };
 
@@ -113,7 +113,7 @@ impl<T: Send + 'static> BoundedTasks<T> {
         let permit = self.reserve()?;
         let pool = crate::parallel::workers().ok_or(Full)?;
         pool.spawn_fifo(move || {
-            let _ = catch_unwind(AssertUnwindSafe(move || {
+            let _ = fabric_runtime::contain_unwind(AssertUnwindSafe(move || {
                 if permit.active() {
                     permit.finish(work());
                 }
