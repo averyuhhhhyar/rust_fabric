@@ -171,6 +171,7 @@ pub(super) fn schema_fingerprint(catalog: &str) -> String {
     digest.update(b"rust-fabric:slots-v2:presence:commands-v3:scoped-spans-v1:server-feedback-v1");
     digest.update(b":tick-filters-v1:mask64:captures");
     digest.update(b":tick-ready-v1:512-publication-words");
+    digest.update(b":interactions-v1:side-hand-mask64");
     for key in STACK_FIELDS {
         digest.update(key);
     }
@@ -198,6 +199,20 @@ impl Selection {
 }
 
 impl Plan {
+    pub fn filtered_interactions(&self) -> bool {
+        self.filters
+            .values()
+            .flatten()
+            .any(|filter| filter.interaction.is_some())
+    }
+
+    pub fn filtered_ticks(&self) -> bool {
+        self.filters
+            .values()
+            .flatten()
+            .any(|filter| filter.interaction.is_none())
+    }
+
     pub fn includes(&self, key: &str) -> bool {
         self.retained.contains_key(key)
     }

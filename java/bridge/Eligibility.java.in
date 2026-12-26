@@ -41,6 +41,7 @@
         }
     }
 
+    // @if ticks
     // Minecraft normally runs one client, one server and a few active levels
     // per game thread. Compare by identity even when a level mod overrides
     // equals/hashCode. Values hold no strong references back to their owner.
@@ -73,3 +74,4 @@
             return head;
         }
     }
+    // @end

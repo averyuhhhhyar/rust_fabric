@@ -25,12 +25,12 @@ use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
 
 mod client;
 mod commands;
+mod filter_validation;
 mod filters;
 mod hooks;
 mod nested;
 #[cfg(test)]
 mod tests;
-mod tick_validation;
 
 const TEMPLATE: &str = include_str!("../../../java/bridge/NativeBridge.java.in");
 const INITIALIZERS: [(&str, &str, &str, &str); 4] = [
@@ -218,8 +218,13 @@ fn adapters(plan: &Plan) -> String {
             let id = event.id;
             ids.push(id.to_string());
             if let Some(groups) = plan.filters.get(&id) {
-                ticks.push(filters::tick(event, groups, plan.layout));
-                cases.push(format!("                case {id} -> Tick{id}.install();"));
+                if fabric_codegen::filters::supports_interaction(event) {
+                    let action = fabric_codegen::interaction_adapter(event, plan.layout, groups);
+                    cases.push(format!("                {action}"));
+                } else {
+                    ticks.push(filters::tick(event, groups, plan.layout));
+                    cases.push(format!("                case {id} -> Tick{id}.install();"));
+                }
             } else {
                 cases.push(format!(
                     "                {}",
@@ -261,20 +266,32 @@ fn adapters(plan: &Plan) -> String {
         }
     }
     let interaction = if plan.includes("type.InteractionResult") {
-        include_str!("../../../java/bridge/Interaction.java.in")
+        selected(
+            include_str!("../../../java/bridge/Interaction.java.in"),
+            |key| match key {
+                "filtered" => plan.filtered_interactions(),
+                _ => panic!("unknown interaction helper {key}"),
+            },
+        )
     } else {
-        ""
+        String::new()
     };
     let eligibility = if plan.filters.is_empty() {
-        ""
+        String::new()
     } else {
-        include_str!("../../../java/bridge/Eligibility.java.in")
+        selected(
+            include_str!("../../../java/bridge/Eligibility.java.in"),
+            |key| match key {
+                "ticks" => plan.filtered_ticks(),
+                _ => panic!("unknown eligibility helper {key}"),
+            },
+        )
     };
     include_str!("../../../java/bridge/Events.java.in")
-        .replace("@ELIGIBILITY@", eligibility)
+        .replace("@ELIGIBILITY@", &eligibility)
         .replace("@PARAMETERS@", &params.join(", "))
         .replace("@ARGUMENTS@", &args.join(", "))
-        .replace("@INTERACTION@", interaction)
+        .replace("@INTERACTION@", &interaction)
         .replace("@WORDS@", &words.join(", "))
         .replace("@ROUTES@", &routes.join("\n"))
         .replace("@ADAPTERS@", &classes.join("\n"))
@@ -778,7 +795,7 @@ fn inspect(project: &Project, jar: &Path) -> Result<String> {
         "unexpected or missing server transfer helper"
     );
     client::inspect(&mut archive, &prefix, &plan)?;
-    tick_validation::inspect(&mut archive, &prefix, &plan)?;
+    filter_validation::inspect(&mut archive, &prefix, &plan)?;
     nested::inspect(&project.package, &m.id, &mut archive)?;
     hooks::inspect(&mut archive, &m, &plan, &class)?;
     for (side, expected) in [

@@ -226,6 +226,57 @@ pub fn api(events: &[Event]) -> Result<String> {
 /// Java forwards the live objects and primitive bits without a temporary
 /// Object[] or boxing. The return value carries both a vote and a revision.
 pub fn adapter(event: &Event, layout: Layout) -> String {
+    render_adapter(event, layout, None)
+}
+
+/// Only two stable facts distinguish hand interactions. Compile the combinations
+/// once per registration. Reading a side or comparing a hand is unnecessary for
+/// an event whose subscriptions never select on that fact.
+pub fn interaction_adapter(
+    event: &Event,
+    layout: Layout,
+    groups: &[crate::filters::Filter],
+) -> String {
+    use crate::filters::{Hand, Side};
+    let filters: Vec<_> = groups
+        .iter()
+        .map(|g| g.interaction.expect("validated interaction"))
+        .collect();
+    let side = filters.iter().any(|g| g.side.is_some());
+    let hand = filters.iter().any(|g| g.hand.is_some());
+    let mut routes = vec![(Side::Client, Hand::Main)];
+    if hand {
+        routes.push((Side::Client, Hand::Off));
+    }
+    if side {
+        routes.push((Side::Server, Hand::Main));
+        if hand {
+            routes.push((Side::Server, Hand::Off));
+        }
+    }
+    let mut outcomes = vec![((1u8 << routes.len()) - 1).to_string()]; // group 0 admits all routes
+    for filter in filters {
+        let mut mask = 0u8;
+        for (bit, &(s, h)) in routes.iter().enumerate() {
+            if filter.accepts(s, h) {
+                mask |= 1 << bit;
+            }
+        }
+        outcomes.push(mask.to_string());
+    }
+    let mut index = Vec::new();
+    if side {
+        let bit = if hand { 2 } else { 1 };
+        index.push(format!("(a1.isClientSide() ? 0 : {bit})"));
+    }
+    if hand {
+        index.push("(a2 == net.minecraft.world.InteractionHand.MAIN_HAND ? 0 : 1)".to_owned());
+    }
+    let params = format!("{}, {}, {}", event.id, routes.len(), outcomes.join(", "));
+    render_adapter(event, layout, Some((params, index.join(" | "))))
+}
+
+fn render_adapter(event: &Event, layout: Layout, routes: Option<(String, String)>) -> String {
     let mut sources = vec![];
     let mut scalars = vec![];
     let mut params = vec![];
@@ -251,6 +302,10 @@ pub fn adapter(event: &Event, layout: Layout) -> String {
             _ => p,
         });
     }
+    if routes.is_some() {
+        sources.push("selected.tail".to_owned());
+        scalars.push("selected.first".to_owned());
+    }
     sources.resize(layout.objects, "null".to_owned());
     scalars.resize(layout.scalars, "0L".to_owned());
     let forwarded = std::iter::once(event.id.to_string())
@@ -263,6 +318,22 @@ pub fn adapter(event: &Event, layout: Layout) -> String {
         Behavior::FirstNonPass | Behavior::FirstNonNull => format!("Interactions.result({fire})"),
         _ => format!("{fire} != 0"),
     };
+    if let Some((groups, index)) = routes {
+        return format!(
+            "case {} -> {{
+                    var routes = new Interactions.Routes({groups});
+                    {}.{}.register(({}) -> {{
+                        var selected = routes.current()[{index}];
+                        if (selected == null) return net.minecraft.world.InteractionResult.PASS;
+                        return {body};
+                    }});
+                }}",
+            event.id,
+            event.owner,
+            event.name,
+            params.join(", ")
+        );
+    }
     format!(
         "case {} -> {}.{}.register(({}) -> {body});",
         event.id,

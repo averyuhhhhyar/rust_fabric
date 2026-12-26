@@ -1,4 +1,73 @@
     private static final class Interactions {
+        // @if filtered
+        // The hand and the source level's logical side cannot change as a
+        // result of an earlier Rust callback. Never preselect mutable stack,
+        // player or block values here.
+        private static final class Mask {
+            private long first;
+            private long[] tail;
+
+            private void include(int slot, int listeners) {
+                if (slot < 64) {
+                    first |= 1L << slot;
+                } else {
+                    if (tail == null) tail = new long[(listeners - 1) >>> 6];
+                    tail[(slot >>> 6) - 1] |= 1L << (slot & 63);
+                }
+            }
+        }
+
+        private static final class Routes {
+            private final int event;
+            private final int variants;
+            private final int[] outcomes;
+            private record Plan(int listeners, Mask[] byRoute) {}
+            private volatile Plan plan;
+
+            private Routes(int event, int variants, int... outcomes) {
+                this.event = event;
+                this.variants = variants;
+                this.outcomes = outcomes;
+                this.plan = compile();
+            }
+
+            // One precomputed bitset per distinct side/hand combination.
+            // No references to the player, world or object registry survive.
+            private Plan compile() {
+                int[] groups = Registrations.read(event);
+                var masks = new Mask[variants];
+                for (int slot = 0; slot < groups.length; ++slot) {
+                    int group = groups[slot];
+                    if (group < 0 || group >= outcomes.length) {
+                        throw new LinkageError("Invalid interaction group " + group);
+                    }
+                    int bits = outcomes[group];
+                    while (bits != 0) {
+                        int route = Integer.numberOfTrailingZeros(bits);
+                        bits &= bits - 1;
+                        if (masks[route] == null) masks[route] = new Mask();
+                        masks[route].include(slot, groups.length);
+                    }
+                }
+                return new Plan(groups.length, masks);
+            }
+
+            private Mask[] current() {
+                var snapshot = plan;
+                if (Registrations.count(event) != snapshot.listeners()) return refresh();
+                return snapshot.byRoute();
+            }
+
+            // A client and its integrated server can call the same adapter
+            // concurrently. Publish only complete plans. No lock is held
+            // while reading a level or calling any listener.
+            private synchronized Mask[] refresh() {
+                if (Registrations.count(event) != plan.listeners()) plan = compile();
+                return plan.byRoute();
+            }
+        }
+        // @end
+
         static net.minecraft.world.InteractionResult result(int result) {
             return switch (result) {
                 case 0 -> null;
