@@ -155,6 +155,12 @@ const BRUSHES: &[Spec] = &[
     ),
 ];
 const TOOLS: &[Spec] = &[
+    command!(
+        ["lrbuild"],
+        "tool.lrbuild",
+        "<primary> <secondary>",
+        tool::bind
+    ),
     command!(["cycler"], "tool.data-cycler", "", tool::bind),
     command!(["farwand"], "tool.farwand", "", tool::bind),
     command!(["repl"], "tool.replacer", "<pattern>", tool::bind),
@@ -353,7 +359,7 @@ pub(super) const COMMANDS: &[Spec] = &[
     group!(
         ["tool"],
         "",
-        "<floodfill|none|navwand|farwand|selwand|cycler|repl|stacker>",
+        "<floodfill|none|navwand|farwand|selwand|cycler|repl|stacker|lrbuild>",
         TOOLS
     ),
     command!(
@@ -371,6 +377,12 @@ pub(super) const COMMANDS: &[Spec] = &[
     command!(["repl"], "tool.replacer", "<pattern>", tool::bind),
     command!(["farwand"], "tool.farwand", "", tool::bind),
     command!(["cycler"], "tool.data-cycler", "", tool::bind),
+    command!(
+        ["lrbuild", "/lrbuild"],
+        "tool.lrbuild",
+        "<primary> <secondary>",
+        tool::bind
+    ),
     command!(["none"], "", "", tool::bind),
     command!(["selwand", "/selwand"], "setwand", "", tool::bind),
     command!(["navwand", "/navwand"], "setwand", "", tool::bind),

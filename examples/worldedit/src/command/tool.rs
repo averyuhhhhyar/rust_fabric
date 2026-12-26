@@ -5,6 +5,7 @@
 pub(super) mod brush;
 mod cycle;
 mod flood;
+mod lrbuild;
 mod repl;
 mod stack;
 use super::{
@@ -75,6 +76,7 @@ impl Trace {
 
 #[derive(Debug)]
 enum Tool {
+    Build(Trace, Box<lrbuild::Build>),
     Cycle(Option<String>),
     Distance(Trace),
     Replace(repl::Replacer),
@@ -87,6 +89,7 @@ impl Tool {
             Self::Distance(_) => "worldedit:selection.pos",
             Self::Replace(_) => "worldedit:tool.replacer",
             Self::Cycle(_) => "worldedit:tool.data-cycler",
+            Self::Build(..) => "worldedit:tool.lrbuild",
             Self::Stack(..) => "worldedit:tool.stack",
             Self::Flood(..) => "worldedit:tool.flood-fill",
         }
@@ -96,6 +99,7 @@ impl Tool {
             Self::Distance(_) => "Far wand tool",
             Self::Replace(_) => "Block replacer tool",
             Self::Cycle(_) => "Block data cycler tool",
+            Self::Build(..) => "Long-range building tool",
             Self::Stack(..) => "Stack tool",
             Self::Flood(..) => "Block flood fill tool",
         }
@@ -118,6 +122,10 @@ impl Tool {
             Self::Cycle(property) => {
                 let Some(at) = point else { return Ok(false) };
                 cycle::cycle(call, at, right, property)
+            }
+            Self::Build(trace, build) => {
+                let at = trace.target(call)?;
+                build.act(call, at, right)
             }
             Self::Replace(replacer) => {
                 let Some(at) = point else { return Ok(false) };
@@ -287,6 +295,15 @@ pub(super) fn toggle(call: &mut Call, args: &mut Arguments) -> Result<()> {
 pub(super) fn bind(call: &mut Call, args: &mut Arguments) -> Result<()> {
     player(call)?;
     let tool = match call.literal {
+        "lrbuild" => {
+            let primary = args.required("<primary>")?;
+            let secondary = args.required("<secondary>")?;
+            let build = lrbuild::Build {
+                primary: call.parse_pattern(primary, "<primary>")?,
+                secondary: call.parse_pattern(secondary, "<secondary>")?,
+            };
+            Some(Tool::Build(Trace::default(), Box::new(build)))
+        }
         "cycler" => Some(Tool::Cycle(None)),
         "farwand" => Some(Tool::Distance(Trace::default())),
         "repl" => Some(Tool::Replace(repl::Replacer::Pattern(call.pattern(args)?))),
@@ -353,14 +370,15 @@ pub(super) fn bind(call: &mut Call, args: &mut Arguments) -> Result<()> {
     if call.source.blocks()?.id(&item).is_some() {
         return Err(block_item_error(&name));
     }
+    let mut describe = None;
     let caption = if let Some(tool) = tool {
         let tools = &mut call.state.wands;
         tools.active.remove(&item);
         tools.brushes.remove(&item);
         let caption = tool.caption();
-        tools
-            .tools
-            .insert(item, Rc::new(std::cell::RefCell::new(tool)));
+        let binding = Rc::new(std::cell::RefCell::new(tool));
+        describe = Some(Rc::clone(&binding));
+        tools.tools.insert(item, binding);
         caption
     } else {
         let wand = if call.literal == "navwand" {
@@ -375,12 +393,22 @@ pub(super) fn bind(call: &mut Call, args: &mut Arguments) -> Result<()> {
             "Selection wand"
         }
     };
-    call.info(format!("{caption} bound to {name}."))?;
+    call.source.reply_rich(&[
+        rich(&format!("{caption} bound to "), PURPLE),
+        rich(&name, PURPLE),
+        rich(".", PURPLE),
+    ])?;
     call.source.reply_rich(&[
         rich("Run ", GRAY),
         rich("/tool unbind", AQUA).click(Click::Suggest("/tool unbind")),
         rich(" while holding the item to unbind it.", GRAY),
     ])?;
+    if let Some(binding) = describe
+        && let Ok(tool) = binding.try_borrow()
+        && let Tool::Build(_, build) = &*tool
+    {
+        build.describe(call)?;
+    }
     Ok(())
 }
 

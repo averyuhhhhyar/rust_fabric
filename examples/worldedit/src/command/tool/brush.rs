@@ -614,7 +614,7 @@ pub(in crate::command) fn option(call: &mut Call, args: &mut Arguments) -> Resul
     }
     if let Some(tool) = call.state.wands.tools.get(&key).cloned()
         && let Ok(mut tool) = tool.try_borrow_mut()
-        && let super::Tool::Distance(trace) = &mut *tool
+        && let super::Tool::Distance(trace) | super::Tool::Build(trace, _) = &mut *tool
     {
         let result = match change {
             Change::Range(value) => {

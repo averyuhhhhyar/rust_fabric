@@ -319,6 +319,7 @@ fn choices(
             ],
             &prefix,
         ),
+        "lrbuild" if preceding.len() < 2 => blocks::pattern(source, last)?,
         _ if spec.usage.contains("pattern") || spec.usage.contains("<to>") => {
             blocks::pattern(source, last)?
         }
