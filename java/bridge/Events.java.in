@@ -11,6 +11,7 @@
         return result & 0xff;
     }
 @INTERACTION@
+@ELIGIBILITY@
     private static synchronized void install(int revision) {
         if (revision <= installedRevision) return;
         for (int word : new int[] { @WORDS@ }) {

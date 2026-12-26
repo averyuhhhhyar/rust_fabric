@@ -25,6 +25,7 @@ use zip::ZipArchive;
 
 mod client;
 mod commands;
+mod filters;
 mod hooks;
 mod jar;
 mod javac;
@@ -33,6 +34,7 @@ mod nested;
 mod sections;
 #[cfg(test)]
 mod tests;
+mod tick_validation;
 
 const TEMPLATE: &str = include_str!("../../../java/bridge/NativeBridge.java.in");
 const INITIALIZERS: [(&str, &str, &str, &str); 4] = [
@@ -215,12 +217,19 @@ fn adapters(plan: &Plan) -> String {
     for (client, side) in [(true, "Client"), (false, "Server")] {
         let mut ids = vec![];
         let mut cases = vec![];
+        let mut ticks = vec![];
         for event in plan.events.iter().filter(|e| e.client == client) {
-            ids.push(event.id.to_string());
-            cases.push(format!(
-                "                {}",
-                fabric_codegen::adapter(event, plan.layout)
-            ));
+            let id = event.id;
+            ids.push(id.to_string());
+            if let Some(groups) = plan.filters.get(&id) {
+                ticks.push(filters::tick(event, groups, plan.layout));
+                cases.push(format!("                case {id} -> Tick{id}.install();"));
+            } else {
+                cases.push(format!(
+                    "                {}",
+                    fabric_codegen::adapter(event, plan.layout)
+                ));
+            }
         }
         if ids.is_empty() {
             continue;
@@ -232,6 +241,7 @@ fn adapters(plan: &Plan) -> String {
         classes.push(
             include_str!("../../../java/bridge/Adapters.java.in")
                 .replace("@SIDE@", side)
+                .replace("@TICKS@", &ticks.join("\n"))
                 .replace("@CASES@", &cases.join("\n")),
         );
     }
@@ -259,7 +269,13 @@ fn adapters(plan: &Plan) -> String {
     } else {
         ""
     };
+    let eligibility = if plan.filters.is_empty() {
+        ""
+    } else {
+        include_str!("../../../java/bridge/Eligibility.java.in")
+    };
     include_str!("../../../java/bridge/Events.java.in")
+        .replace("@ELIGIBILITY@", eligibility)
         .replace("@PARAMETERS@", &params.join(", "))
         .replace("@ARGUMENTS@", &args.join(", "))
         .replace("@INTERACTION@", interaction)
@@ -651,6 +667,14 @@ pub fn package(
     Ok(output)
 }
 
+fn dispatch_descriptor(layout: usage::Layout) -> String {
+    format!(
+        "(I{}{})I",
+        "Ljava/lang/Object;".repeat(layout.objects),
+        "J".repeat(layout.scalars)
+    )
+}
+
 /// Read the same resource names and SHA-256 values that javac embedded in
 /// NativeBridge. The JVM may use a warm cache or only load one platform.
 fn check_native_resources(
@@ -665,13 +689,11 @@ fn check_native_resources(
         *bridge.this_class == format!("{prefix}/NativeBridge"),
         "wrong Java bridge class"
     );
-    let dispatch = format!(
-        "(I{}{})I",
-        "Ljava/lang/Object;".repeat(plan.layout.objects),
-        "J".repeat(plan.layout.scalars)
-    );
+    let dispatch = dispatch_descriptor(plan.layout);
     for (name, required, descriptor) in [
         ("dispatch", !plan.events.is_empty(), dispatch.as_str()),
+        ("dispatchCounts", !plan.filters.is_empty(), "()J"),
+        ("dispatchGroups", !plan.filters.is_empty(), "(I)[I"),
         (
             "commandDispatch",
             plan.includes("server.commands"),
@@ -692,7 +714,10 @@ fn check_native_resources(
             ensure!(
                 method.access_flags.contains(Method::STATIC)
                     && method.access_flags.contains(Method::NATIVE)
-                        == matches!(name, "dispatch" | "commandDispatch")
+                        == matches!(
+                            name,
+                            "dispatch" | "dispatchCounts" | "dispatchGroups" | "commandDispatch"
+                        )
                     && method.descriptor.to_string() == descriptor,
                 "wrong Java signature for {name}"
             );
@@ -823,6 +848,7 @@ fn inspect(project: &Project, jar: &Path) -> Result<String> {
     );
     client::inspect(&mut archive, &m, &prefix, &plan)?;
     sections::inspect(&mut archive, &prefix, &plan)?;
+    tick_validation::inspect(&mut archive, &prefix, &plan)?;
     nested::inspect(&project.package, &m.id, &mut archive)?;
     hooks::inspect(&mut archive, &m, &plan, &class)?;
     for (side, expected) in [

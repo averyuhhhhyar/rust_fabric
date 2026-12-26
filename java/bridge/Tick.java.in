@@ -1,0 +1,99 @@
+        private static final class Tick@ID@ {
+            private static final int EVENT = @ID@;
+            private static final int[] INITIAL = Registrations.read(EVENT);
+            private static final ThreadLocal<TickContexts<Tick@ID@>> STATES =
+                ThreadLocal.withInitial(TickContexts::new);
+            private int[] groups;
+            private final Scratch firstFrame = new Scratch();
+            private Scratch frame;
+@FIELDS@
+            // A modded getter can fire this event before predicate evaluation
+            // finishes. Reuse scratch by nesting depth, never across active calls.
+            private static final class Scratch {
+                private Scratch next;
+                private long[] words;
+                private int size;
+@SCRATCH@
+                private Scratch nested() {
+                    if (next == null) next = new Scratch();
+                    return next;
+                }
+
+                private long[] begin(int count) {
+                    size = count;
+                    if (size <= 64) return null;
+                    int length = (size - 1) >>> 6;
+                    if (words == null || words.length != length) words = new long[length];
+                    return words;
+                }
+            }
+
+            private Tick@ID@() {
+                grow(INITIAL);
+            }
+
+            private static void install() {
+                @OWNER@.@NAME@.register(Tick@ID@::accept);
+            }
+
+            private static void accept(@SOURCE@ source) {
+                var entry = STATES.get().entry(source, Tick@ID@::new);
+                var state = entry.state;
+@CONTEXT@
+                state.invoke(source@CONTEXT_ARGS@);
+            }
+
+            private void grow(int[] next) {
+                int size = next.length;
+@GROW@
+                groups = next;
+            }
+
+            private void invoke(@SOURCE@ source@CONTEXT_PARAMS@) {
+                var caller = frame;
+                frame = caller == null ? firstFrame : caller.nested();
+                try {
+                    select(source@CONTEXT_ARGS@);
+                } finally {
+                    frame = caller;
+                }
+            }
+
+            private void select(@SOURCE@ source@CONTEXT_PARAMS@) {
+                if (Registrations.count(EVENT) != groups.length) grow(Registrations.read(EVENT));
+                // Group numbers are append-only. A nested registration may
+                // grow the table but cannot enter this invocation's prefix.
+                int size = groups.length;
+                long[] tail = frame.begin(size);
+@PREPARE@
+                long first;
+                if (size == 1) {
+                    if (!accepts(0@ARGS@)) return;
+                    first = 1L;
+                } else {
+                    first = 0L;
+                    long any = 0L;
+                    for (int offset = 0; offset < size;) {
+                        long mask = 0L;
+                        int end = offset + Math.min(64, size - offset);
+                        for (int slot = offset; slot < end; ++slot) {
+                            if (accepts(slot@ARGS@)) mask |= 1L << (slot - offset);
+                        }
+                        if (offset == 0) first = mask;
+                        else tail[(offset >>> 6) - 1] = mask;
+                        any |= mask;
+                        offset = end;
+                    }
+                    if (any == 0L) return;
+                }
+                // Rust copies overflow words before invoking any listener.
+                @FIRE@;
+            }
+
+            private boolean accepts(int slot@PARAMS@) {
+                int group = groups[slot];
+                if (group == 0) return true;
+@SELECT@
+            }
+@METHODS@
+        }

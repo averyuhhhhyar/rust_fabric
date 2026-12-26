@@ -185,7 +185,13 @@ impl Library {
         let selection = metadata.selection()?;
         let plan = selection.plan()?;
         let has_dispatch = plan.probing() || !plan.events.is_empty();
-        let mut symbols = vec![(metadata.symbol.clone(), true), (dispatch, has_dispatch)];
+        let filters = !plan.filters.is_empty();
+        let mut symbols = vec![
+            (metadata.symbol.clone(), true),
+            (format!("{dispatch}Counts"), filters),
+            (format!("{dispatch}Groups"), filters),
+            (dispatch, has_dispatch),
+        ];
         symbols.push((
             format!("Java_{prefix}_NativeBridge_commandDispatch"),
             plan.probing() || plan.includes("server.commands"),
@@ -362,6 +368,13 @@ impl Project {
         };
         let mut lib = self.compile(tools, platform, release, native, &selection)?;
         let mut remaining = lib.usage()?;
+        if !remaining.is_empty() && remaining.iter().all(|key| key.starts_with("filter.")) {
+            // Full API builds skip the initial probe. A filter is a particular
+            // generic instantiation and therefore cannot be enumerated a priori.
+            selection.calls.append(&mut remaining);
+            lib = self.compile(tools, platform, release, native, &selection)?;
+            remaining = lib.usage()?;
+        }
         if !remaining.is_empty() && selection.mode != Mode::Full {
             // Optimization can differ with a real method body. A reachable
             // discovery guard must never become a runtime error in a mod.

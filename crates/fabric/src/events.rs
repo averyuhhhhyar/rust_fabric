@@ -1,10 +1,14 @@
 //! Take a cheap snapshot before dispatch. Only registration while a snapshot
 //! is live copies the listener list. Registry locks are released before running user code.
+pub(crate) mod eligibility;
+pub mod filter;
+mod program;
+use eligibility::{Eligible, Registered, publish};
 use fabric_bindings::{Arguments, Policy, Stored};
 use fabric_runtime::{
     EnvUnowned, JClass, JObject,
     jni::errors::{Error, Result, ThrowRuntimeExAndDefault},
-    subscribe, subscriptions,
+    subscriptions,
 };
 use std::{
     cell::{Cell, RefCell},
@@ -16,7 +20,8 @@ use std::{
 type Ordinary = dyn FnMut(&Arguments<'_, '_>) -> Result<u8> + Send;
 type ClientLocal = dyn Fn(&Arguments<'_, '_>) -> Result<()>;
 type ServerLocal = dyn Fn(&Arguments<'_, '_>) -> Result<()> + Send + Sync;
-type Registry<T> = RwLock<BTreeMap<i32, List<T>>>;
+type Entries<T> = BTreeMap<i32, List<Registered<T>>>;
+type Registry<T> = RwLock<Entries<T>>;
 
 /// The common single-listener case has neither a vector nor a worker pool.
 /// Snapshotting only bumps one reference count, even with many listeners.
@@ -48,23 +53,24 @@ impl<T: Clone> List<T> {
 }
 
 thread_local! {
-    static CLIENT_LOCAL: RefCell<BTreeMap<i32, List<Rc<ClientLocal>>>> = const { RefCell::new(BTreeMap::new()) };
+    static CLIENT_LOCAL: RefCell<Entries<Rc<ClientLocal>>> = const { RefCell::new(BTreeMap::new()) };
     static DISPATCHING: Cell<bool> = const { Cell::new(false) };
 }
 static SERVER_LOCAL: Registry<Arc<ServerLocal>> = RwLock::new(BTreeMap::new());
 static ORDINARY: Registry<Arc<Mutex<Ordinary>>> = RwLock::new(BTreeMap::new());
 
-fn add<T: Clone>(registry: &Registry<T>, event: i32, listener: T) {
-    registry
-        .write()
-        .unwrap_or_else(PoisonError::into_inner)
-        .entry(event)
-        .or_default()
-        .push(listener);
-    subscribe(event);
+fn add<T: Clone>(registry: &Registry<T>, key: Key, listener: T) {
+    publish(key, listener, |registered| {
+        registry
+            .write()
+            .unwrap_or_else(PoisonError::into_inner)
+            .entry(key.id)
+            .or_default()
+            .push(registered);
+    });
 }
 
-fn listeners<T: Clone>(registry: &Registry<T>, event: i32) -> List<T> {
+fn listeners<T: Clone>(registry: &Registry<T>, event: i32) -> List<Registered<T>> {
     registry
         .read()
         .unwrap_or_else(PoisonError::into_inner)
@@ -103,6 +109,7 @@ fn invoke(listener: &Mutex<Ordinary>, args: &Arguments<'_, '_>, nested: bool) ->
 pub(crate) struct Key {
     id: i32,
     label: &'static str,
+    group: i32,
 }
 impl Key {
     const fn new(id: i32, label: &'static str) -> Self {
@@ -110,11 +117,19 @@ impl Key {
         let mut index = 0;
         while index < ids.len() {
             if ids[index] == id {
-                return Self { id, label: "" };
+                return Self {
+                    id,
+                    label: "",
+                    group: 0,
+                };
             }
             index += 1;
         }
-        Self { id, label }
+        Self {
+            id,
+            label,
+            group: 0,
+        }
     }
 
     #[inline]
@@ -124,23 +139,22 @@ impl Key {
         }
     }
     fn register(self, handler: impl FnMut(&Arguments<'_, '_>) -> Result<u8> + Send + 'static) {
-        self.track();
-        add(&ORDINARY, self.id, Arc::new(Mutex::new(handler)));
+        add(&ORDINARY, self, Arc::new(Mutex::new(handler)));
     }
 }
 
 fn client_local(key: Key, handler: impl Fn(&Arguments<'_, '_>) -> Result<()> + 'static) {
-    key.track();
-    CLIENT_LOCAL.with_borrow_mut(|map| map.entry(key.id).or_default().push(Rc::new(handler)));
-    subscribe(key.id);
+    let callback: Rc<ClientLocal> = Rc::new(handler);
+    publish(key, callback, |registered| {
+        CLIENT_LOCAL.with_borrow_mut(|map| map.entry(key.id).or_default().push(registered));
+    });
 }
 
 fn shared_local(
     key: Key,
     handler: impl Fn(&Arguments<'_, '_>) -> Result<()> + Send + Sync + 'static,
 ) {
-    key.track();
-    add(&SERVER_LOCAL, key.id, Arc::new(handler));
+    add(&SERVER_LOCAL, key, Arc::new(handler));
 }
 
 /// The standard interaction outcomes for Fabric item, block and entity callbacks.
@@ -175,17 +189,21 @@ impl Reply for Option<InteractionResult> {
     }
 }
 
+fn neutral(policy: Policy) -> u8 {
+    match policy {
+        Policy::StopOnFalse | Policy::AllTrue => 1,
+        Policy::FirstNonPass => InteractionResult::Pass.code(),
+        Policy::StopOnTrue | Policy::FirstNonNull => 0,
+        Policy::Notify => unreachable!("notifications have no result"),
+    }
+}
+
 fn decide<T: Clone>(
     callbacks: &List<T>,
     policy: Policy,
     mut vote: impl FnMut(&T) -> Result<u8>,
 ) -> Result<u8> {
-    let initial = match policy {
-        Policy::StopOnFalse | Policy::AllTrue => 1,
-        Policy::FirstNonPass => InteractionResult::Pass.code(),
-        Policy::StopOnTrue | Policy::FirstNonNull => 0,
-        Policy::Notify => unreachable!("notifications have no result"),
-    };
+    let initial = neutral(policy);
     let items = match callbacks {
         List::Empty => return Ok(initial),
         List::One(f) => return vote(f),
@@ -205,19 +223,57 @@ fn decide<T: Clone>(
     Ok(result)
 }
 
-fn run(event: i32, args: Arguments<'_, '_>, client: bool, policy: Policy) -> Result<u8> {
+fn run(
+    event: i32,
+    args: Arguments<'_, '_>,
+    client: bool,
+    policy: Policy,
+    mask: &Eligible,
+) -> Result<u8> {
     let guard = DispatchGuard {
         nested: DISPATCHING.replace(true),
     };
     let callbacks = listeners(&ORDINARY, event);
+    let active = |slot| fabric_bindings::FILTERS.is_empty() || mask.contains(slot);
     if policy != Policy::Notify {
-        return decide(&callbacks, policy, |f| invoke(f, &args, guard.nested));
+        return decide(&callbacks, policy, |f| {
+            if active(f.slot) {
+                invoke(&f.callback, &args, guard.nested)
+            } else {
+                Ok(neutral(policy))
+            }
+        });
     }
     if client {
         let local = CLIENT_LOCAL.with_borrow(|map| map.get(&event).cloned().unwrap_or_default());
-        local.call(|f| f(&args))?;
+        local.call(|f| {
+            if active(f.slot) {
+                (f.callback)(&args)
+            } else {
+                Ok(())
+            }
+        })?;
     } else {
-        listeners(&SERVER_LOCAL, event).call(|f| f(&args))?;
+        listeners(&SERVER_LOCAL, event).call(|f| {
+            if active(f.slot) {
+                (f.callback)(&args)
+            } else {
+                Ok(())
+            }
+        })?;
+    }
+    // A sparse match can turn a large fan-out into a direct callback. Check
+    // before acquiring the pool or creating a scoped game-thread reader.
+    if fabric_bindings::event_mask(event).is_some()
+        && let List::Many(group) = &callbacks
+    {
+        let mut selected = group.iter().filter(|f| active(f.slot));
+        let Some(first) = selected.next() else {
+            return Ok(0);
+        };
+        if selected.next().is_none() {
+            return invoke(&first.callback, &args, guard.nested);
+        }
     }
     #[cfg(feature = "parallel")]
     if !guard.nested
@@ -228,11 +284,17 @@ fn run(event: i32, args: Arguments<'_, '_>, client: bool, policy: Policy) -> Res
         fabric_bindings::threaded::drive(args, pool, |reader| {
             group
                 .par_iter()
-                .try_for_each(|f| invoke(f, &reader.arguments(), false).map(|_| ()))
+                .filter(|f| active(f.slot))
+                .try_for_each(|f| invoke(&f.callback, &reader.arguments(), false).map(|_| ()))
         })?;
         return Ok(0);
     }
-    callbacks.call(|f| invoke(f, &args, guard.nested).map(|_| ()))?;
+    callbacks.call(|f| {
+        if active(f.slot) {
+            invoke(&f.callback, &args, guard.nested)?;
+        }
+        Ok(())
+    })?;
     Ok(0)
 }
 
@@ -242,14 +304,15 @@ pub fn dispatch<'local>(
     mut unowned: EnvUnowned<'local>,
     class: JClass<'local>,
     event: i32,
-    inputs: [JObject<'local>; 6],
+    mut inputs: [JObject<'local>; 6],
     scalars: [i64; 4],
 ) -> i32 {
     unowned
         .with_env(|env| -> Result<i32> {
+            let mask = Eligible::capture(env, event, &mut inputs, &scalars)?;
             let frame = fabric_bindings::Context::new(env, class);
             let (args, client, policy) = Arguments::decode(&frame, event, inputs, scalars)?;
-            let result = run(event, args, client, policy)?;
+            let result = run(event, args, client, policy, &mask)?;
             Ok((subscriptions() << 8) | i32::from(result))
         })
         .resolve::<ThrowRuntimeExAndDefault>()
@@ -406,6 +469,11 @@ macro_rules! event_api {
         }
     };
 }
+
+mod tick;
+#[cfg(feature = "parallel")]
+pub use tick::ReadyTick;
+pub use tick::{Captured, Guarded, Tick};
 
 include!("../../fabric-bindings/src/event_api.rs");
 

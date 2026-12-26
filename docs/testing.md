@@ -51,7 +51,7 @@ Run from the framework root. For a prebuilt JAR, use `--jar <file>` in place of 
 | Code generation | `cargo fabric generate --check` | The checked-in API matches the pinned source and class descriptors |
 | Distribution | `cargo test -p cargo-fabric checked_distribution -- --ignored --nocapture` | Reproducible packaging and rejection of a wrong mod, missing initializer or adapter, incorrect dispatcher signature, missing or altered libraries and incorrect architectures |
 | JVM interop | `cargo test -p cargo-fabric checked_jni -- --ignored --nocapture` | One Java adapter, one or 1,000 ordinary callbacks, 1,000 local listeners, nested dispatch, exception and panic recovery, 100,000 temporary references |
-| HelloWorld | `cargo fabric test -p hello-world --production --client --server` | Inventory opened twice with exact slot output, client-only mod isolation on a dedicated server |
+| HelloWorld | `cargo fabric test -p hello-world --production --client --server` | Three inventory entries including resize and reconnect, native dispatch counts, dedicated-server isolation |
 | Initializers and events | `cargo fabric test -p lifecycle-fixture --production --client --server` | All three entrypoints, 36 selected events, ordered and concurrent callbacks, async work, live reads, writes and owned snapshots |
 | Complete catalog registration | `cargo fabric test -p all-events-fixture --client --server` | Every adapter registers in the client JVM. The dedicated server loads only shared adapters. The log lists actual invocations |
 | Reuse cached tools | `cargo fabric --offline package` | All four binaries build with warm tool, target and Cargo caches |
@@ -64,13 +64,15 @@ The JVM test runs a small instrumented Java fixture under `-Xcheck:jni` with a 5
 
 The launcher uses [Fabric's automated testing APIs](https://docs.fabricmc.net/develop/automatic-testing). The [shared client test](../tests/gametests/java/dev/rustfabric/tests/ClientSmoke.java) creates an integrated world. The [server test](../tests/gametests/java/dev/rustfabric/tests/ServerSmoke.java) exercises a dedicated GameTest server. Add mod-specific Java tests under `gametests/java`, their test mod metadata under `gametests/resources`, and exact filtered output expectations in `gametests/client-output.json` or `gametests/server-output.json`. These tests live outside the distribution JAR.
 
-[HelloWorld's test](../examples/hello-world/gametests/java/dev/rustfabric/tests/InventoryTest.java) clears the inventory, places diamonds and an apple in nonadjacent slots, and waits for the changes to reach the client. It holds the inventory open for six ticks, closes it and repeats. The following three lines must appear exactly twice, once per opening.
+[HelloWorld's test](../examples/hello-world/gametests/java/dev/rustfabric/tests/InventoryTest.java) clears the inventory, places diamonds and an apple in nonadjacent slots, and waits for the changes to reach the client. It keeps the inventory open across two resizes, closes and reopens it, then reconnects to the saved world and opens it again. The following lines must appear exactly three times, once per opening.
 
 ```text
 Player inventory:
 Slot 3: Diamond x3
 Slot 9: Apple x1
 ```
+
+The test mod counts generated bridge calls separately from Fabric ticks. The [unfiltered baseline](../benchmarks/events/inventory/README.md) exercises the same world test and output assertions. The counters stay outside the release JAR.
 
 The [lifecycle fixture](../tests/fixtures/lifecycle/src/lib.rs) checks physical-side isolation, registration on a later tick, player lists and names, overloaded methods, snapshot order, async thread identity, independent registry initialization, and cache invalidation after a server write. The [extended event checks](../tests/fixtures/lifecycle/src/expanded.rs) cover level and chunk ticks, entity loading, network joins, screen dimensions, nullable block entities and Unicode messages. [Interaction checks](../tests/fixtures/lifecycle/src/interaction.rs) use [Fabric invokers in the running game](../tests/fixtures/lifecycle/gametests/java/dev/rustfabric/tests/FabricEventsTest.java) to exercise return policies, enum arguments, nullable hit results and six object arguments in one call. The integrated server exercises the message-of-the-day write and restore. The dedicated test also accepts the nullable case.
 
@@ -82,7 +84,7 @@ Logs live at `target/fabric/loom/<package>/tests/<side>/test.log`. The dedicated
 
 The compiler builds the mod twice with matching features and target. Discovery links lightweight method and registration guards. The CLI reads their markers from linked data sections, follows receiver, parameter and return types, then emits a smaller Rust implementation and Java bridge. Rust still needs signatures for unused source code to type-check. Shared declarations provide those signatures, while the generated JNI implementations follow the selection. The CLI rejects stale catalogs, inconsistent targets and surviving discovery guards. A residual guard triggers a full rebuild before packaging. Use `--full-api` if calls are determined outside compiled Rust. A runtime branch can retain both paths.
 
-The `.bindings.json` file next to a JAR records the mode, direct calls, dependencies, event signatures, maximum object and scalar arguments, source paths and SHA-256. Paths in `sources` are relative to `target/fabric/`. An empty mod has no dispatch export, adapters or game JNI methods. A tick-only mod has one adapter with one object argument. HelloWorld uses four JNI members, one screen test and an inventory snapshot. It ships neither registry table.
+The `.bindings.json` file next to a JAR records the mode, direct calls, dependencies, event signatures, maximum object and scalar arguments, source paths and SHA-256. Paths in `sources` are relative to `target/fabric/`. An empty mod has no dispatch export, adapters or game JNI methods. An unfiltered tick-only mod has one adapter with one object argument. HelloWorld uses one generated JNI member for `LocalPlayer.inventory` and one bulk inventory transfer per opening. Java filters by player presence and inventory screen before dispatch. The selected mod ships neither registry table.
 
 Run `cargo test --locked -p cargo-fabric checked_usage -- --ignored --nocapture` to write `target/fabric/usage-matrix.json`. The [Rust fixture](../tests/fixtures/usage/src/lib.rs) exercises Cargo features, a generic dependency, a macro, a trait object and an explicit reflection fallback. The [Java harness](../tests/fixtures/usage/java/dev/rustfabric/usage/Measure.java) runs each artifact in three fresh JVMs under `-Xcheck:jni`. It verifies zero registry reads during initialization, one installation per subscribed event, three tick messages for each active case, exact registry traversals and the Java field reads below.
 
@@ -109,7 +111,7 @@ These Linux x86-64 release measurements used Rust 1.100.1, the managed JDK 25, w
 
 All five selected JARs were smaller. The full builds after the first reused one compiled binding set. Selected builds paid for discovery and the change in bindings between fixtures. Small timing and memory differences may vary across runs. The measurements do not establish a general startup or gameplay speedup.
 
-For HelloWorld, the selected Rust implementation was 9,544 bytes and the full generated implementation was 756,461 bytes. Those numbers exclude shared type declarations. The single-platform Linux JAR was 478,863 bytes with selection and 584,570 bytes with `--full-api`, a reduction of 18.1%. The four-platform JAR shrank from 2,138,232 bytes to 1,776,776 bytes, a reduction of 16.9%. The selected universal JAR and both full-API controls produced the exact inventory output above. The catalog smoke session observed 47 distinct events on the client and 18 on the dedicated server, with 49 distinct events across both. The number fired can vary by world.
+For the earlier unfiltered HelloWorld, the selected Rust implementation was 9,544 bytes and the full generated implementation was 756,461 bytes. Those numbers exclude shared type declarations. The single-platform Linux JAR was 478,863 bytes with selection and 584,570 bytes with `--full-api`, a reduction of 18.1%. The four-platform JAR shrank from 2,138,232 bytes to 1,776,776 bytes, a reduction of 16.9%. The selected universal JAR and both full-API controls produced the exact inventory output above. The catalog smoke session observed 47 distinct events on the client and 18 on the dedicated server, with 49 distinct events across both. The number fired can vary by world.
 
 ## Distribution checks
 

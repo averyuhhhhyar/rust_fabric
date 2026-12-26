@@ -1,0 +1,565 @@
+//! Java emission for compiler-selected tick groups. The only dynamic
+//! metadata is the group number of each actual registration in Rust.
+use fabric_codegen::{
+    Event,
+    filters::{Atom, Change, Edge, Filter, Predicate},
+    usage::Layout,
+};
+use std::{collections::BTreeMap, fmt::Write};
+
+const CLIENT: &str = "net.minecraft.client.Minecraft";
+const PLAYER: &str = "net.minecraft.client.player.LocalPlayer";
+const WORLD: &str = "net.minecraft.client.multiplayer.ClientLevel";
+const LEVEL: &str = "net.minecraft.world.level.Level";
+
+/// Do not emit a switch with every registration in one Java method. Each
+/// range dispatches independently and identical registrations share a case.
+const SWITCH_WIDTH: usize = 32;
+
+#[derive(Default)]
+struct State {
+    fields: BTreeMap<&'static str, &'static str>,
+    tests: BTreeMap<Atom, usize>,
+    methods: String,
+}
+
+impl State {
+    fn count(&mut self, name: &'static str) {
+        self.fields.insert(name, "long");
+    }
+    fn flag(&mut self, name: &'static str) {
+        self.fields.insert(name, "boolean");
+    }
+
+    fn predicate(&mut self, test: &Predicate) -> String {
+        match test {
+            Predicate::Constant(value) => value.to_string(),
+            Predicate::Test(atom) => {
+                let next = self.tests.len();
+                let id = self.tests.entry(atom.clone()).or_insert(next);
+                format!("test{id}(@TEST_ARGS@)")
+            }
+            Predicate::Not(inner) => format!("!({})", self.predicate(inner)),
+            Predicate::All(left, right) => {
+                format!("({} && {})", self.predicate(left), self.predicate(right))
+            }
+            Predicate::Any(left, right) => {
+                format!("({} || {})", self.predicate(left), self.predicate(right))
+            }
+        }
+    }
+
+    /// Advance all time bases before testing frequency. Edge detection and
+    /// changed values observe every source tick, even off-phase or cooling down.
+    fn timer(&mut self, filter: &Filter, body: &mut String) -> String {
+        let t = &filter.timing;
+        let mut reject = Vec::new();
+        if let Some(limit) = t.take {
+            self.count("delivered");
+            writeln!(body, "if (delivered[slot] >= {limit}L) return false;").unwrap();
+        }
+        if let Some(period) = t.every.filter(|n| *n > 1) {
+            self.count("phase");
+            writeln!(body, "if (++phase[slot] == {period}L) phase[slot] = 0L;").unwrap();
+            reject.push(format!("phase[slot] != {}L", t.offset.unwrap_or(0)));
+        }
+        if t.cooldown.is_some_and(|n| n > 1) {
+            self.count("remaining");
+            body.push_str("if (remaining[slot] != 0L) --remaining[slot];\n");
+            reject.push("remaining[slot] != 0L".into());
+        }
+        reject.join(" || ")
+    }
+
+    fn transition(&mut self, filter: &Filter, body: &mut String) {
+        let t = &filter.timing;
+        if let Some(edge) = t.edge {
+            self.flag("previous");
+            body.push_str("boolean before = previous[slot];\n");
+            if let Some(n) = t.debounce.filter(|n| *n > 1) {
+                self.count("stable");
+                writeln!(
+                    body,
+                    "if (pass != before && ++stable[slot] < {n}L) pass = before;"
+                )
+                .unwrap();
+                body.push_str("else stable[slot] = 0L;\n");
+            }
+            body.push_str("previous[slot] = pass;\n");
+            body.push_str(match edge {
+                Edge::Enter => "pass = pass && !before;\n",
+                Edge::Exit => "pass = !pass && before;\n",
+                Edge::Change => "pass = pass != before;\n",
+            });
+        } else if let Some(n) = t.debounce.filter(|n| *n > 1) {
+            self.count("stable");
+            body.push_str("if (!pass) stable[slot] = 0L;\n");
+            writeln!(body, "else if (stable[slot] < {n}L) ++stable[slot];").unwrap();
+            writeln!(body, "pass = stable[slot] == {n}L;").unwrap();
+        }
+        if t.changed.is_some() {
+            self.flag("observed");
+            self.count("last");
+            body.push_str("pass = pass && observed[slot] && last[slot] != value;\n");
+            body.push_str("observed[slot] = true;\nlast[slot] = value;\n");
+        }
+    }
+
+    fn group(&mut self, index: usize, filter: &Filter) {
+        let mut body = String::new();
+        if filter.player {
+            body.push_str("if (player == null) return false;\n");
+        }
+        if filter.world {
+            body.push_str("if (world == null) return false;\n");
+        }
+        let t = &filter.timing;
+        let tracks = t.edge.is_some() || t.changed.is_some() || t.debounce.is_some_and(|n| n > 1);
+        let reject = self.timer(filter, &mut body);
+        if !reject.is_empty() {
+            if tracks {
+                // A getter may synchronously fire more ticks. Keep this slot's
+                // phase reservation even when the nested call moves the clock.
+                writeln!(body, "boolean blocked = {reject};").unwrap();
+            } else {
+                writeln!(body, "if ({reject}) return false;").unwrap();
+            }
+        }
+        if tracks {
+            writeln!(
+                body,
+                "boolean pass = {};",
+                self.predicate(&filter.predicate)
+            )
+            .unwrap();
+            if let Some(change) = t.changed {
+                let read = match change {
+                    Change::SelectedSlot => "player.getInventory().getSelectedSlot()",
+                    Change::BlockPosition => "player.blockPosition().asLong()",
+                    Change::ChunkPosition => "player.chunkPosition().pack()",
+                };
+                writeln!(body, "long value = {read};").unwrap();
+            }
+            self.transition(filter, &mut body);
+            if reject.is_empty() {
+                body.push_str("if (!pass) return false;\n");
+            } else {
+                body.push_str("if (!pass || blocked) return false;\n");
+            }
+        } else if filter.predicate != Predicate::Constant(true) {
+            writeln!(
+                body,
+                "if (!({})) return false;",
+                self.predicate(&filter.predicate)
+            )
+            .unwrap();
+        }
+        // A nested invocation in a getter can consume the last delivery or
+        // start a cooldown. Commit the slot only after all its reads return.
+        if !matches!(filter.predicate, Predicate::Constant(_)) || t.changed.is_some() {
+            if let Some(limit) = t.take {
+                writeln!(body, "if (delivered[slot] >= {limit}L) return false;").unwrap();
+            }
+            if t.cooldown.is_some_and(|n| n > 1) {
+                body.push_str("if (remaining[slot] != 0L) return false;\n");
+            }
+        }
+        if let Some(skip) = t.skip {
+            self.count("skipped");
+            writeln!(body, "if (skipped[slot] < {skip}L) {{").unwrap();
+            body.push_str("    ++skipped[slot];\n    return false;\n}\n");
+        }
+        if let Some(cooldown) = t.cooldown.filter(|n| *n > 1) {
+            writeln!(body, "remaining[slot] = {cooldown}L;").unwrap();
+        }
+        if t.take.is_some() {
+            body.push_str("++delivered[slot];\n");
+        }
+        body.push_str("return true;\n");
+        writeln!(
+            self.methods,
+            "\n            private boolean group{index}(int slot@PARAMS@) {{"
+        )
+        .unwrap();
+        for line in body.lines() {
+            writeln!(self.methods, "                {line}").unwrap();
+        }
+        self.methods.push_str("            }\n");
+    }
+}
+
+fn expression(atom: &Atom, player: bool, world: bool, screen: bool) -> String {
+    let active = if world { "" } else { "world != null && " };
+    let connected = if player { "" } else { "player != null && " };
+    match atom {
+        Atom::Ready => "Registrations.count(256 + EVENT) != 0".to_owned(),
+        Atom::Screen(class) => {
+            let value = if screen {
+                "screen"
+            } else {
+                "source.gui.screen()"
+            };
+            format!("{value} instanceof {class}")
+        }
+        Atom::Focused => "source.isWindowActive()".to_owned(),
+        Atom::Singleplayer => format!("{active}source.hasSingleplayerServer()"),
+        Atom::Multiplayer => format!("{active}!source.hasSingleplayerServer()"),
+        Atom::Overworld => format!("{active}world.dimension() == {LEVEL}.OVERWORLD"),
+        Atom::Nether => format!("{active}world.dimension() == {LEVEL}.NETHER"),
+        Atom::End => format!("{active}world.dimension() == {LEVEL}.END"),
+        Atom::Sneaking => format!("{connected}player.isShiftKeyDown()"),
+        Atom::Sprinting => format!("{connected}player.isSprinting()"),
+        Atom::OnGround => format!("{connected}player.onGround()"),
+        Atom::InWater => format!("{connected}player.isInWater()"),
+        Atom::Creative => format!("{connected}player.isCreative()"),
+        Atom::Spectator => format!("{connected}player.isSpectator()"),
+    }
+}
+
+fn switches(count: usize, methods: &mut String) -> String {
+    const UNKNOWN: &str = "throw new LinkageError(\"Unknown tick registration \" + group)";
+    if count == 1 {
+        return format!(
+            "                if (group == 1) return group1(slot@ARGS@);\n                {UNKNOWN};"
+        );
+    }
+    let mut select = String::new();
+    let pages = count.div_ceil(SWITCH_WIDTH);
+    if pages > 1 {
+        writeln!(
+            select,
+            "                return switch ((group - 1) / {SWITCH_WIDTH}) {{"
+        )
+        .unwrap();
+    }
+    for page in 0..pages {
+        let mut branches = String::from("                return switch (group) {\n");
+        let first = page * SWITCH_WIDTH + 1;
+        for n in first..=count.min(first + SWITCH_WIDTH - 1) {
+            writeln!(
+                branches,
+                "                    case {n} -> group{n}(slot@ARGS@);"
+            )
+            .unwrap();
+        }
+        writeln!(
+            branches,
+            "                    default -> {UNKNOWN};\n                }};"
+        )
+        .unwrap();
+        if pages == 1 {
+            return branches;
+        }
+        writeln!(
+            select,
+            "                    case {page} -> page{page}(group, slot@ARGS@);"
+        )
+        .unwrap();
+        writeln!(methods, "\n            private boolean page{page}(int group, int slot@PARAMS@) {{\n{branches}            }}").unwrap();
+    }
+    writeln!(
+        select,
+        "                    default -> {UNKNOWN};\n                }};"
+    )
+    .unwrap();
+    select
+}
+
+#[derive(Default)]
+struct Invocation {
+    fields: String,
+    context: String,
+    scratch: String,
+    grow: String,
+    prepare: String,
+    params: Vec<String>,
+    args: Vec<&'static str>,
+}
+
+impl Invocation {
+    fn parameter(&mut self, ty: &str, name: &'static str, value: Option<&str>) {
+        self.params.push(format!("{ty} {name}"));
+        self.args.push(name);
+        if let Some(value) = value {
+            writeln!(self.prepare, "                var {name} = {value};").unwrap();
+        }
+    }
+
+    fn inputs(&mut self, state: &State, groups: &[Filter], epoch: bool, screen: bool) {
+        let player = groups.iter().any(|g| g.player)
+            || state.tests.keys().any(|atom| {
+                matches!(
+                    atom,
+                    Atom::Sneaking
+                        | Atom::Sprinting
+                        | Atom::OnGround
+                        | Atom::InWater
+                        | Atom::Creative
+                        | Atom::Spectator
+                )
+            });
+        let world = groups.iter().any(|g| g.world)
+            || state.tests.keys().any(|atom| {
+                matches!(
+                    atom,
+                    Atom::Singleplayer
+                        | Atom::Multiplayer
+                        | Atom::Overworld
+                        | Atom::Nether
+                        | Atom::End
+                )
+            });
+        let source = state.tests.keys().any(|atom| {
+            matches!(atom, Atom::Focused | Atom::Singleplayer | Atom::Multiplayer)
+                || !screen && matches!(atom, Atom::Screen(_))
+        });
+        if source {
+            self.parameter(CLIENT, "source", None);
+        }
+        if player {
+            self.parameter(PLAYER, "player", (!epoch).then_some("source.player"));
+        }
+        if world {
+            self.parameter(WORLD, "world", (!epoch).then_some("source.level"));
+        }
+        if screen {
+            self.parameter(
+                "net.minecraft.client.gui.screens.Screen",
+                "screen",
+                Some("source.gui.screen()"),
+            );
+        }
+    }
+
+    fn timers(&mut self, state: &State, epoch: bool) {
+        let mut reset = String::new();
+        for (name, ty) in &state.fields {
+            writeln!(self.fields, "            private {ty}[] {name};").unwrap();
+            writeln!(self.grow, "                {name} = {name} == null ? new {ty}[size] : java.util.Arrays.copyOf({name}, size);").unwrap();
+            let zero = if *ty == "boolean" { "false" } else { "0L" };
+            writeln!(
+                reset,
+                "                    java.util.Arrays.fill(state.{name}, {zero});"
+            )
+            .unwrap();
+        }
+        if epoch {
+            self.fields.push_str(
+                "            private java.lang.ref.WeakReference<Object> lastPlayer, lastWorld;\n",
+            );
+            self.context.push_str(
+                r"                var player = source.player;
+                var world = source.level;
+                if ((player == null ? state.lastPlayer != null : state.lastPlayer == null || !state.lastPlayer.refersTo(player))
+                        || (world == null ? state.lastWorld != null : state.lastWorld == null || !state.lastWorld.refersTo(world))) {
+                    // A getter can fire a nested tick in a new world. Leave the
+                    // suspended session intact, including its in-flight limits.
+                    if (state.frame != null) state = entry.state = new Tick@ID@();
+                    state.lastPlayer = player == null ? null : new java.lang.ref.WeakReference<>(player);
+                    state.lastWorld = world == null ? null : new java.lang.ref.WeakReference<>(world);
+",
+            );
+            self.context.push_str(&reset);
+            self.context.push_str("                }\n");
+        }
+    }
+
+    /// Each generated test runs on demand in ordinary short-circuit order.
+    /// Bits exist only for predicates actually present in this event.
+    fn tests(&mut self, state: &mut State, groups: &[Filter], screen: bool) {
+        if state.tests.is_empty() {
+            return;
+        }
+        let player = groups.iter().all(|g| g.player);
+        let world = groups.iter().all(|g| g.world);
+        for word in 0..state.tests.len().div_ceil(64) {
+            writeln!(
+                self.scratch,
+                "                private long evaluated{word}, matched{word};"
+            )
+            .unwrap();
+            writeln!(self.prepare, "                if (frame.size > 1) frame.evaluated{word} = frame.matched{word} = 0L;").unwrap();
+        }
+        for (atom, id) in &state.tests {
+            let code = expression(atom, player, world, screen);
+            let (word, bit) = (id / 64, id % 64);
+            writeln!(
+                state.methods,
+                r"
+            private boolean test{id}(@TEST_PARAMS@) {{
+                long bit = 1L << {bit};
+                if (frame.size > 1 && (frame.evaluated{word} & bit) != 0L) return (frame.matched{word} & bit) != 0L;
+                boolean result = {code};
+                if (frame.size > 1) {{
+                    if (result) frame.matched{word} |= bit;
+                    frame.evaluated{word} |= bit;
+                }}
+                return result;
+            }}"
+            )
+            .unwrap();
+        }
+    }
+}
+
+fn fire(event: &Event, groups: &[Filter], layout: Layout) -> String {
+    let mut args = vec!["source"];
+    if groups.iter().any(|g| g.player) {
+        args.push("player");
+    }
+    if groups.iter().any(|g| g.world) {
+        args.push("world");
+    }
+    args.push("tail");
+    args.resize(layout.objects, "null");
+    args.push("first");
+    args.resize(layout.objects + layout.scalars, "0L");
+    format!("fire({}, {})", event.id, args.join(", "))
+}
+
+pub(super) fn tick_source(event: &Event) -> &'static str {
+    match event.args[0].ty.as_str() {
+        "Minecraft" => CLIENT,
+        "MinecraftServer" => "net.minecraft.server.MinecraftServer",
+        "ClientLevel" => WORLD,
+        "ServerLevel" => "net.minecraft.server.level.ServerLevel",
+        _ => unreachable!("validated tick source"),
+    }
+}
+
+pub(super) fn tick(event: &Event, groups: &[Filter], layout: Layout) -> String {
+    let source = tick_source(event);
+    let mut state = State::default();
+    for (index, filter) in groups.iter().enumerate() {
+        state.group(index + 1, filter);
+    }
+    let epoch = source == CLIENT && !state.fields.is_empty();
+    let screen = state
+        .tests
+        .keys()
+        .filter(|atom| matches!(atom, Atom::Screen(_)))
+        .count()
+        > 1;
+    let mut invocation = Invocation::default();
+    invocation.inputs(&state, groups, epoch, screen);
+    invocation.timers(&state, epoch);
+    invocation.tests(&mut state, groups, screen);
+    let select = switches(groups.len(), &mut state.methods);
+    let args = invocation.args.join(", ");
+    let params = invocation.params.join(", ");
+    let comma = if args.is_empty() { "" } else { ", " };
+    let (context_args, context_params) = if epoch {
+        (
+            ", player, world",
+            format!(", {PLAYER} player, {WORLD} world"),
+        )
+    } else {
+        ("", String::new())
+    };
+    include_str!("../../../../java/bridge/Tick.java.in")
+        .replace("@CONTEXT@", invocation.context.trim_end())
+        .replace("@CONTEXT_ARGS@", context_args)
+        .replace("@CONTEXT_PARAMS@", &context_params)
+        .replace("@ID@", &event.id.to_string())
+        .replace("@OWNER@", &event.owner)
+        .replace("@NAME@", &event.name)
+        .replace("@SOURCE@", source)
+        .replace("@FIELDS@", invocation.fields.trim_end())
+        .replace("@SCRATCH@", invocation.scratch.trim_end())
+        .replace("@GROW@", invocation.grow.trim_end())
+        .replace("@PREPARE@", invocation.prepare.trim_end())
+        .replace("@FIRE@", &fire(event, groups, layout))
+        .replace("@SELECT@", &select)
+        .replace("@METHODS@", &state.methods)
+        .replace("@ARGS@", &format!("{comma}{args}"))
+        .replace("@PARAMS@", &format!("{comma}{params}"))
+        .replace("@TEST_ARGS@", &args)
+        .replace("@TEST_PARAMS@", &params)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::adapters;
+    use anyhow::Result;
+    use fabric_codegen::usage::{Mode, Selection};
+
+    fn selected(keys: &[&str]) -> Result<String> {
+        let calls = keys.iter().copied().map(str::to_owned).collect();
+        Ok(adapters(&Selection::new(Mode::Selected, calls).plan()?))
+    }
+
+    #[test]
+    fn unfiltered_owner_has_no_control_symbols_or_state_tables() -> Result<()> {
+        let source = selected(&["event.ClientTickEvents.END_CLIENT_TICK"])?;
+        assert!(!source.contains("dispatchCounts"));
+        assert!(!source.contains("Registrations"));
+        assert!(!source.contains("class Tick38"));
+        assert_eq!(source.matches(".register(").count(), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn multiple_guards_capture_fields_once_and_keep_only_selected_state() -> Result<()> {
+        let source = selected(&[
+            "filter.38.player.sneaking.when",
+            "filter.38.player.sneaking.when.every_20",
+            "filter.38.player.sprinting.when",
+        ])?;
+        assert_eq!(source.matches(".register(").count(), 1);
+        assert_eq!(source.matches("source.player").count(), 1);
+        assert_eq!(source.matches("player.isShiftKeyDown()").count(), 1);
+        assert_eq!(source.matches("player.isSprinting()").count(), 1);
+        assert!(source.contains("fire(38, source, player, tail, first)"));
+        assert!(source.contains("long[] phase;"));
+        assert!(source.contains("address % ValueLayout.JAVA_INT.byteAlignment()"));
+        assert!(source.contains("WORD.getAcquire(COUNTS"));
+        assert!(source.contains("Reference.reachabilityFence(NativeBridge.class)"));
+        assert!(!source.contains("skipped"));
+        assert!(!source.contains("boolean[] previous;"));
+        assert!(!source.contains("InventoryScreen"));
+        assert!(!source.contains("Object[]"));
+        assert!(!source.contains("ValueLayout.JAVA_LONG"));
+        Ok(())
+    }
+
+    #[test]
+    fn nested_selections_keep_distinct_test_words_and_listener_prefixes() -> Result<()> {
+        let source = selected(&["filter.38.sneaking.when"])?;
+        assert!(source.contains("caller == null ? firstFrame : caller.nested()"));
+        assert!(source.contains("long[] tail = frame.begin(size)"));
+        assert!(source.contains("offset < size"));
+        assert!(source.contains("frame.evaluated0"));
+        assert!(!source.contains("frame.evaluated1"));
+        Ok(())
+    }
+
+    #[test]
+    fn server_ticks_emit_no_client_references_and_remove_identity_intervals() -> Result<()> {
+        let source = selected(&["filter.63.every_1.cooldown_1"])?;
+        assert!(!source.contains("net.minecraft.client"));
+        assert!(!source.contains("phase["));
+        assert!(!source.contains("remaining["));
+        assert!(source.contains("fire(63, source, tail, first)"));
+        Ok(())
+    }
+
+    #[test]
+    fn ready_listener_reads_only_the_event_signal_count() -> Result<()> {
+        let source = selected(&["filter.63.ready"])?;
+        assert!(source.contains("Registrations.count(256 + EVENT) != 0"));
+        assert!(!source.contains("source.player"));
+        assert!(!source.contains("long[] phase;"));
+        assert_eq!(source.matches(".register(").count(), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn large_conditions_route_through_bounded_java_methods() -> Result<()> {
+        let calls = (1..=1024).map(|n| format!("filter.38.every_{n}")).collect();
+        let source = adapters(&Selection::new(Mode::Selected, calls).plan()?);
+        assert_eq!(source.matches("private boolean page").count(), 32);
+        assert_eq!(source.matches("private boolean group").count(), 1024);
+        assert_eq!(source.matches(".register(").count(), 1);
+        Ok(())
+    }
+}

@@ -84,17 +84,10 @@ pub(super) fn expand(
         // The matching Java adapter uses the same C ABI and types.
         #[unsafe(export_name = #symbol)]
         pub unsafe extern "C" fn __rustfabric_invoke(#out #(#args),*) -> i32 {
-            match ::std::panic::catch_unwind(|| {
+            ::fabric::__private::contain_unwind(|| {
                 #(#checks)*
                 #run
-            }) {
-                Ok(status) => status,
-                Err(payload) => {
-                    // A panic payload may itself panic on drop.
-                    ::std::mem::forget(payload);
-                    -1
-                }
-            }
+            }).unwrap_or(-1)
         }
     }
 }

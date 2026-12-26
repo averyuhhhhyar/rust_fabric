@@ -1,0 +1,247 @@
+//! Per-mod registration order shared by local, ordinary and async listeners.
+//! Only filtered event types publish a table. Java observes a read-only count
+//! and requests a fresh copy of the group numbers only after registration.
+use super::Key;
+use fabric_runtime::{
+    EnvUnowned, JObject,
+    jni::{
+        Env,
+        errors::{Error, Result, ThrowRuntimeExAndDefault},
+        objects::{JIntArray, JLongArray},
+    },
+};
+use std::{
+    cell::Cell,
+    collections::BTreeMap,
+    sync::{
+        PoisonError, RwLock,
+        atomic::{AtomicI32, Ordering},
+    },
+};
+
+/// Matches the runtime's eight 32-bit subscription words.
+const EVENTS: usize = 256;
+// The first half publishes registration counts and the second half
+// counts distinct readiness signals with at least one completed queue.
+const WORDS: usize = EVENTS * 2;
+struct Registrations {
+    counts: [AtomicI32; WORDS],
+    groups: RwLock<BTreeMap<i32, Vec<i32>>>,
+}
+static PUBLISHED: Registrations = Registrations::new();
+
+impl Registrations {
+    const fn new() -> Self {
+        Self {
+            counts: [const { AtomicI32::new(0) }; WORDS],
+            groups: RwLock::new(BTreeMap::new()),
+        }
+    }
+
+    fn insert(&self, event: i32, group: i32, add: impl FnOnce(usize)) {
+        let count = &self.counts[event as usize];
+        let mut groups = self.groups.write().unwrap_or_else(PoisonError::into_inner);
+        let event_groups = groups.entry(event).or_default();
+        let next = i32::try_from(event_groups.len() + 1).expect("too many Fabric listeners");
+        // Reserve before changing the callback registry. The slot is visible
+        // to Rust first and cannot match an already computed Java mask.
+        event_groups.reserve(1);
+        add(event_groups.len());
+        event_groups.push(group);
+        count.store(next, Ordering::Release);
+    }
+
+    fn snapshot(&self, event: i32) -> Result<Vec<i32>> {
+        self.groups
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&event)
+            .cloned()
+            .ok_or(Error::WrongObjectType)
+    }
+}
+
+#[cfg(feature = "parallel")]
+pub(crate) fn signal(event: i32, ready: bool) {
+    let delta = if ready { 1 } else { -1 };
+    PUBLISHED.counts[EVENTS + event as usize].fetch_add(delta, Ordering::Release);
+}
+
+#[cfg(all(test, feature = "parallel"))]
+pub(crate) fn ready_count(event: i32) -> i32 {
+    PUBLISHED.counts[EVENTS + event as usize].load(Ordering::Acquire)
+}
+
+/// The native library outlives its loading class. Java restricts this address
+/// to a private read-only segment of exactly WORDS native-order 32-bit words.
+/// Only the publication counters are shared. The actual group list is copied
+/// under the Rust read lock so an older observation can only defer a refresh.
+#[doc(hidden)]
+pub fn counts() -> i64 {
+    PUBLISHED.counts.as_ptr().expose_provenance() as i64
+}
+
+#[doc(hidden)]
+pub fn groups<'local>(mut unowned: EnvUnowned<'local>, event: i32) -> JIntArray<'local> {
+    unowned
+        .with_env(|env| -> Result<_> {
+            let snapshot = PUBLISHED.snapshot(event)?;
+            let array = JIntArray::new(env, snapshot.len())?;
+            array.set_region(env, 0, &snapshot)?;
+            Ok(array)
+        })
+        .resolve::<ThrowRuntimeExAndDefault>()
+}
+
+#[derive(Clone)]
+pub(super) struct Registered<T> {
+    pub slot: usize,
+    pub callback: T,
+}
+
+pub(super) fn publish<T>(key: Key, callback: T, insert: impl FnOnce(Registered<T>)) {
+    key.track();
+    let add = |slot| insert(Registered { slot, callback });
+    if fabric_bindings::event_mask(key.id).is_some() {
+        PUBLISHED.insert(key.id, key.group, add);
+    } else {
+        add(0);
+    }
+    fabric_runtime::subscribe(key.id);
+}
+
+thread_local! {
+    // Moving the scratch space out before dispatch makes nested calls safe.
+    static SPARE: Cell<Vec<i64>> = const { Cell::new(Vec::new()) };
+}
+
+/// Snapshot before invoking a callback. Nested Java events may immediately
+/// reuse their own mask storage, including when a callback fails or panics.
+pub(super) struct Eligible {
+    first: u64,
+    tail: Vec<i64>,
+}
+
+impl Eligible {
+    pub(super) fn capture<'local>(
+        env: &mut Env<'local>,
+        event: i32,
+        inputs: &mut [JObject<'local>; 6],
+        scalars: &[i64; 4],
+    ) -> Result<Self> {
+        let Some((object, scalar)) = fabric_bindings::event_mask(event) else {
+            return Ok(Self {
+                first: u64::MAX,
+                tail: Vec::new(),
+            });
+        };
+        let mut mask = Self {
+            first: scalars[scalar] as u64,
+            tail: Vec::new(),
+        };
+        if !inputs[object].is_null() {
+            let value = std::mem::replace(&mut inputs[object], JObject::null());
+            let array = env.cast_local::<JLongArray>(value)?;
+            let len = array.len(env)?;
+            let count = PUBLISHED.counts[event as usize].load(Ordering::Acquire) as usize;
+            if len > count.saturating_sub(64).div_ceil(64) {
+                return Err(Error::WrongObjectType);
+            }
+            mask.tail = SPARE.take();
+            mask.tail.resize(len, 0);
+            array.get_region(env, 0, &mut mask.tail)?;
+        }
+        Ok(mask)
+    }
+
+    #[inline]
+    pub(super) fn contains(&self, slot: usize) -> bool {
+        if slot < 64 {
+            self.first & (1 << slot) != 0
+        } else {
+            self.tail
+                .get(slot / 64 - 1)
+                .is_some_and(|word| word & (1 << (slot % 64)) != 0)
+        }
+    }
+}
+
+impl Drop for Eligible {
+    fn drop(&mut self) {
+        // Keep at most 8 KiB per calling thread (65,600 listener slots).
+        if !self.tail.is_empty() && self.tail.capacity() <= 1024 {
+            SPARE.set(std::mem::take(&mut self.tail));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Mutex;
+
+    #[test]
+    fn appending_a_registration_never_sets_a_bit_in_a_previous_selection() {
+        let selected = [0, 3, 63, 64, 66, 127, 128, 255, 1023];
+        let mut mask = Eligible {
+            first: 0,
+            tail: vec![0; 15],
+        };
+        for index in selected {
+            if index < 64 {
+                mask.first |= 1 << index;
+            } else {
+                mask.tail[index / 64 - 1] |= 1 << (index % 64);
+            }
+        }
+        for index in 0..2048 {
+            assert_eq!(mask.contains(index), selected.contains(&index));
+        }
+    }
+
+    #[test]
+    fn concurrent_registrations_publish_in_actual_callback_order() {
+        let table = Registrations::new();
+        let callbacks = Mutex::new(Vec::new());
+        std::thread::scope(|scope| {
+            for group in 0..8 {
+                let table = &table;
+                let callbacks = &callbacks;
+                scope.spawn(move || {
+                    for _ in 0..128 {
+                        table.insert(38, group, |slot| {
+                            let mut callbacks = callbacks.lock().unwrap();
+                            assert_eq!(slot, callbacks.len());
+                            callbacks.push(group);
+                        });
+                        let published = table.counts[38].load(Ordering::Acquire);
+                        let groups = table.snapshot(38).unwrap();
+                        let callbacks = callbacks.lock().unwrap();
+                        assert!(groups.len() >= published as usize);
+                        assert_eq!(&callbacks[..groups.len()], &groups);
+                    }
+                });
+            }
+        });
+        assert_eq!(table.counts[38].load(Ordering::Acquire), 1024);
+        assert_eq!(table.counts[37].load(Ordering::Acquire), 0);
+    }
+
+    #[test]
+    fn nested_masks_keep_their_own_storage() {
+        let outer = Eligible {
+            first: 0,
+            tail: vec![1],
+        };
+        {
+            let inner = Eligible {
+                first: 1,
+                tail: vec![2],
+            };
+            assert!(inner.contains(65));
+            assert!(!inner.contains(64));
+        }
+        assert!(outer.contains(64));
+        assert!(!outer.contains(65));
+    }
+}

@@ -51,6 +51,8 @@ mod events;
 #[cfg(feature = "parallel")]
 pub mod parallel;
 pub mod server;
+#[cfg(feature = "parallel")]
+pub mod tasks;
 #[cfg(feature = "adapters")]
 pub use fabric_adapters as adapters;
 pub use fabric_bindings::java;
@@ -164,7 +166,10 @@ pub mod client {
     }
 }
 pub mod event {
+    #[cfg(feature = "parallel")]
+    pub use crate::events::ReadyTick;
     pub use crate::events::server::*;
+    pub use crate::events::{Captured, Guarded, Tick, filter};
 }
 pub mod networking {
     pub use fabric_bindings::PacketSender;
@@ -184,6 +189,7 @@ macro_rules! export_vulkan {
 pub mod __private {
     pub use crate::client::{sections as client_sections, ui as client_ui};
     pub use crate::events::dispatch;
+    pub use crate::events::eligibility::{counts, groups};
     #[cfg(not(feature = "vulkan"))]
     pub use crate::export_vulkan;
     pub use crate::server::commands::dispatch as dispatch_command;
@@ -193,8 +199,8 @@ pub mod __private {
     };
     pub use fabric_runtime::jni;
     pub use fabric_runtime::{
-        Entries, EnvUnowned, JClass, JObject, Missing, Probe, Segment, flags, initialize,
-        with_segments,
+        Entries, EnvUnowned, JClass, JObject, Missing, Probe, Segment, contain_unwind, flags,
+        initialize, with_segments,
     };
     #[cfg(feature = "vulkan")]
     pub use fabric_vulkan::export_vulkan;

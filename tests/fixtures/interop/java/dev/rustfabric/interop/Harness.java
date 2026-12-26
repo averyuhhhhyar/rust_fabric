@@ -103,6 +103,13 @@ public final class Harness {
             client.fail = false;
             tick.onEndTick(client);
             check(calls() == count, "Dispatcher failed to recover");
+            try {
+                FailureProbe.payload(1);
+                throw new AssertionError("Expected a contained Panama panic");
+            } catch (IllegalStateException expected) {
+                check(expected.getMessage().endsWith("failed (-1)"), expected.toString());
+            }
+            check(FailureProbe.payload(0) == 1, "Panic payload was leaked or dropped twice");
             System.out.println("JNI checks passed with " + count + " listeners");
             return;
         }

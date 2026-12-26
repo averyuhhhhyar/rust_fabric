@@ -83,13 +83,63 @@ fn checked_distribution() -> Result<()> {
     ZipArchive::new(fs::File::open(&jar)?)?
         .by_name(&bridge)?
         .read_to_end(&mut class)?;
-    let signature = b"(ILjava/lang/Object;)I";
-    let start = class
-        .windows(signature.len())
-        .position(|s| s == signature)
-        .context("missing one-object dispatcher")?;
-    class[start + signature.len() - 1] = b'J';
-    rejected(&bridge, Some(&class), "wrong Java signature for dispatch")?;
+    let plan = m.selection()?.plan()?;
+    let dispatch = dispatch_descriptor(plan.layout);
+    let corrupt = |original: &[u8], key: &[u8], replacement: u8| -> Result<Vec<u8>> {
+        let mut altered = original.to_vec();
+        let start = altered
+            .windows(key.len())
+            .position(|s| s == key)
+            .with_context(|| format!("missing constant {:?}", String::from_utf8_lossy(key)))?;
+        altered[start + key.len() - 1] = replacement;
+        Ok(altered)
+    };
+    let bad_signature = corrupt(&class, dispatch.as_bytes(), b'J')?;
+    rejected(
+        &bridge,
+        Some(&bad_signature),
+        "wrong Java signature for dispatch",
+    )?;
+    let missing_count = corrupt(&class, b"dispatchCounts", b'X')?;
+    rejected(
+        &bridge,
+        Some(&missing_count),
+        "missing Java method dispatchCounts",
+    )?;
+    let missing_groups = corrupt(&class, b"dispatchGroups", b'X')?;
+    rejected(
+        &bridge,
+        Some(&missing_groups),
+        "missing Java method dispatchGroups",
+    )?;
+    let event = plan
+        .events
+        .iter()
+        .find(|event| event.name == "END_CLIENT_TICK")
+        .context("missing inventory event")?;
+    ensure!(
+        plan.filters.contains_key(&event.id),
+        "inventory filtering was not selected"
+    );
+    let tick = format!("{prefix}/NativeBridge$ClientAdapters$Tick{}", event.id);
+    let adapter = format!("{tick}.class");
+    let mut bytes = Vec::new();
+    ZipArchive::new(fs::File::open(&jar)?)?
+        .by_name(&adapter)?
+        .read_to_end(&mut bytes)?;
+    let altered = corrupt(&bytes, b"\0\x06accept", b'X')?;
+    rejected(&adapter, Some(&altered), "incorrect tick adapter")?;
+    rejected(&adapter, Some(&class), "wrong tick helper class")?;
+    rejected(
+        &format!("{tick}$Scratch.class"),
+        None,
+        "missing tick helper",
+    )?;
+    rejected(
+        &format!("{prefix}/NativeBridge$Registrations.class"),
+        None,
+        "missing tick helper",
+    )?;
     rejected(
         &format!("{prefix}/NativeBridge$ClientAdapters.class"),
         None,

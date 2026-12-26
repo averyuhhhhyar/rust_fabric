@@ -79,6 +79,31 @@ pub fn subscriptions() -> i32 {
     SUBSCRIPTIONS.revision()
 }
 
+/// Prevent a panic, including a second panic from dropping its payload, from
+/// escaping a native entrypoint or a detached worker. Callers remain responsible
+/// for the consistency of any mutable state left by the interrupted operation.
+#[doc(hidden)]
+#[inline]
+pub fn contain_unwind<T>(run: impl FnOnce() -> T + std::panic::UnwindSafe) -> Option<T> {
+    match std::panic::catch_unwind(run) {
+        Ok(value) => Some(value),
+        Err(payload) => {
+            discard_panic(payload);
+            None
+        }
+    }
+}
+
+#[cold]
+fn discard_panic(payload: Box<dyn std::any::Any + Send>) {
+    // The payload is owned and cannot be observed again. A second arbitrary
+    // destructor could repeat indefinitely. Only leak the secondary payload.
+    if let Err(secondary) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| drop(payload)))
+    {
+        std::mem::forget(secondary);
+    }
+}
+
 /// Panama ABI. Zero checks the ABI and entrypoints. Negative selectors
 /// read unsigned subscription words. Positive selectors invoke initializers.
 pub fn initialize(entries: &Entries, kind: i32) -> i32 {
@@ -97,10 +122,7 @@ pub fn initialize(entries: &Entries, kind: i32) -> i32 {
     }) else {
         return -1;
     };
-    match std::panic::catch_unwind(entry) {
-        Ok(()) => subscriptions(),
-        Err(_) => -2,
-    }
+    contain_unwind(entry).map_or(-2, |()| subscriptions())
 }
 
 #[cfg(test)]
@@ -144,6 +166,26 @@ mod tests {
         assert_eq!(initialize(&entries, !1), 1);
         assert_eq!(initialize(&entries, !3), 1 << 11);
         assert_eq!(initialize(&entries, i32::MIN), 0);
+    }
+    #[test]
+    fn an_initializer_cannot_unwind_while_dropping_a_panic_payload() {
+        static DROPS: AtomicU32 = AtomicU32::new(0);
+        struct Failure;
+        impl Drop for Failure {
+            fn drop(&mut self) {
+                DROPS.fetch_add(1, Ordering::Relaxed);
+                std::panic::panic_any(Failure);
+            }
+        }
+        let table: Entries = [
+            Some(|| std::panic::panic_any(Failure)),
+            Some(|| {}),
+            None,
+            None,
+        ];
+        assert_eq!(initialize(&table, 1), -2);
+        assert_eq!(DROPS.load(Ordering::Relaxed), 1);
+        assert!(initialize(&table, 2) >= 0);
     }
     #[test]
     fn contains_panics_and_rejects_unknown_selectors() {
