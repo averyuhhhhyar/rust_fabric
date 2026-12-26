@@ -530,22 +530,28 @@ pub fn classes(
                 .to_str()
                 .context("invalid class path")?
                 .replace('\\', "/");
-            let bytes = fs::read(&path)?;
-            let class = cafebabe::parse_class_with_options(
-                &bytes,
-                ParseOptions::default().parse_bytecode(false),
-            )
-            .with_context(|| format!("invalid Java adapter class {key}"))?;
-            ensure!(
-                format!("{}.class", class.this_class) == key
-                    && !key.starts_with("META-INF/")
-                    && !key.starts_with("natives/"),
-                "unexpected Java class path {key}"
-            );
-            ensure!(!files.contains_key(&key), "duplicate Java class {key}");
-            files.insert(key, std::borrow::Cow::Owned(bytes));
+            insert_class(key, fs::read(&path)?, files)?;
         }
     }
+    Ok(())
+}
+
+pub(super) fn insert_class(
+    key: String,
+    bytes: Vec<u8>,
+    files: &mut BTreeMap<String, std::borrow::Cow<'_, [u8]>>,
+) -> Result<()> {
+    let class =
+        cafebabe::parse_class_with_options(&bytes, ParseOptions::default().parse_bytecode(false))
+            .with_context(|| format!("invalid Java adapter class {key}"))?;
+    ensure!(
+        format!("{}.class", class.this_class) == key
+            && !key.starts_with("META-INF/")
+            && !key.starts_with("natives/"),
+        "unexpected Java class path {key}"
+    );
+    ensure!(!files.contains_key(&key), "duplicate Java class {key}");
+    files.insert(key, std::borrow::Cow::Owned(bytes));
     Ok(())
 }
 
@@ -587,7 +593,11 @@ fn local_directory(package: &cargo_metadata::Package, key: &str) -> Result<Optio
 
 /// JVM-only interfaces and Mixin plugins need a real class definition.
 /// Opt this directory in explicitly to keep fixtures and tests out of mods.
-pub fn java_sources(package: &cargo_metadata::Package, cmd: &mut Command) -> Result<bool> {
+pub fn java_sources(
+    package: &cargo_metadata::Package,
+    tmp: &Path,
+    cmd: &mut Command,
+) -> Result<bool> {
     let Some(root) = local_directory(package, "java-sources")? else {
         return Ok(false);
     };
@@ -613,7 +623,16 @@ pub fn java_sources(package: &cargo_metadata::Package, cmd: &mut Command) -> Res
         "no Java sources under {}",
         root.display()
     );
-    cmd.args(paths);
+    // Freeze the actual bytes passed to javac. A concurrent editor cannot
+    // associate output from one version with another version's fingerprint.
+    for path in paths {
+        let staged = tmp
+            .join(super::javac::AUTHOR_INPUTS)
+            .join(path.strip_prefix(&root)?);
+        fs::create_dir_all(staged.parent().context("missing Java source root")?)?;
+        fs::write(&staged, fs::read(path)?)?;
+        cmd.arg(staged);
+    }
     Ok(true)
 }
 

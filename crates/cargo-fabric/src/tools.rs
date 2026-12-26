@@ -38,7 +38,7 @@ pub fn platform() -> String {
     format!("{}-{}", env::consts::OS, env::consts::ARCH)
 }
 
-fn file_hash(path: &Path) -> Result<String> {
+pub(crate) fn file_hash(path: &Path) -> Result<String> {
     let mut file = File::open(path)?;
     let mut sha = Sha256::new();
     let mut buf = [0; 65536];
@@ -68,6 +68,10 @@ impl Tools {
             })
             .context("set RUST_FABRIC_HOME to a cache directory")?;
         fs::create_dir_all(&root)?;
+        Self::in_directory(&root, offline)
+    }
+
+    pub(crate) fn in_directory(root: &Path, offline: bool) -> Result<Self> {
         Ok(Self {
             root: root.canonicalize()?,
             manifest: serde_json::from_str(include_str!("../../../versions/26.4.1-tools.json"))?,
@@ -141,6 +145,44 @@ impl Tools {
         }
         ensure!(dir.join(executable).is_file(), "invalid {name} archive");
         Ok(dir)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn test_classpath(&self) -> Vec<PathBuf> {
+        self.manifest
+            .classpath
+            .iter()
+            .take(2)
+            .map(|Download(url, sha)| {
+                self.root
+                    .join("downloads")
+                    .join(sha)
+                    .join(url.rsplit('/').next().unwrap())
+            })
+            .collect()
+    }
+
+    pub fn jdk_pin(&self) -> Result<&str> {
+        self.manifest
+            .jdk
+            .get(&platform())
+            .map(|jdk| jdk.1.as_str())
+            .context("missing managed compiler pin")
+    }
+
+    // Only paths produced by download() qualify. That method checks the
+    // full digest on every resolution, including offline cache hits.
+    pub fn classpath_pin(&self, path: &Path) -> Option<&str> {
+        let relative = path.strip_prefix(self.root.join("downloads")).ok()?;
+        let pin = relative.parent()?.to_str()?;
+        let filename = relative.file_name()?.to_str()?;
+        self.manifest
+            .classpath
+            .iter()
+            .chain(&self.manifest.mixin)
+            .chain(&self.manifest.vulkan)
+            .find(|dep| dep.1 == pin && dep.0.rsplit('/').next() == Some(filename))
+            .map(|dep| dep.1.as_str())
     }
 
     pub fn jdk(&self) -> Result<PathBuf> {

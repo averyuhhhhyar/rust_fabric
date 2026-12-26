@@ -26,6 +26,7 @@ use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
 mod client;
 mod commands;
 mod hooks;
+mod javac;
 mod nested;
 mod sections;
 #[cfg(test)]
@@ -308,7 +309,7 @@ fn bridge(m: &Mod, libs: &[Library], plan: &Plan) -> Result<String> {
         .replace("@REFLECTION@", &hooks::reflection(m, plan)?))
 }
 
-fn compile(
+fn prepare_java(
     tools: &Tools,
     package: &Package,
     m: &Mod,
@@ -316,13 +317,13 @@ fn compile(
     tmp: &Path,
     plan: &Plan,
     nested: Vec<PathBuf>,
-) -> Result<PathBuf> {
+) -> Result<javac::Inputs> {
     let classes = tmp.join("classes");
     fs::create_dir_all(&classes)?;
     let native = tmp.join("NativeBridge.java");
     fs::write(&native, bridge(m, libs, plan)?)?;
     let mut javac = tools.java("javac")?;
-    let sources = hooks::java_sources(package, &mut javac)?;
+    let sources = hooks::java_sources(package, tmp, &mut javac)?;
     let mut cp = if hooks::mixins(m) || sources {
         tools.classpath()?
     } else {
@@ -379,8 +380,7 @@ fn compile(
     commands::compile(m, plan, tmp, &mut javac)?;
     sections::compile(m, plan, tmp, &mut javac)?;
     hooks::compile(m, tmp, &mut javac, &cp)?;
-    run(&mut javac)?;
-    Ok(classes)
+    javac::Inputs::collect(tools, javac, tmp, &cp)
 }
 
 fn resources(root: &Path, dir: &Path, files: &mut BTreeMap<String, Cow<'_, [u8]>>) -> Result<()> {
@@ -419,6 +419,36 @@ fn resources(root: &Path, dir: &Path, files: &mut BTreeMap<String, Cow<'_, [u8]>
     Ok(())
 }
 
+fn publication_lock(output: &Path) -> Result<fs::File> {
+    let locks = output
+        .parent()
+        .context("missing artifact directory")?
+        .join(".locks");
+    fs::create_dir_all(&locks)?;
+    let mut name = output
+        .file_name()
+        .context("missing artifact name")?
+        .to_owned();
+    name.push(".lock");
+    let lock = fs::File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(locks.join(name))?;
+    lock.lock()?;
+    Ok(lock)
+}
+
+fn publish(path: &Path, bytes: &[u8]) -> Result<()> {
+    if !path.is_symlink() && path.is_file() && fs::read(path).is_ok_and(|old| old == bytes) {
+        return Ok(());
+    }
+    let mut staged = NamedTempFile::new_in(path.parent().context("missing artifact directory")?)?;
+    staged.write_all(bytes)?;
+    staged.persist(path)?;
+    Ok(())
+}
+
 pub fn package(
     tools: &Tools,
     project: &Project,
@@ -452,9 +482,20 @@ pub fn package(
     ensure!(!plan.probing(), "cannot package a discovery library");
     let mut files = BTreeMap::new();
     let modules = nested::package(&project.package, &m.id, tmp.path(), &mut files)?;
-    let classes = compile(tools, &project.package, m, libs, tmp.path(), &plan, modules)?;
+    let mut java = prepare_java(tools, &project.package, m, libs, tmp.path(), &plan, modules)?;
+    let output = project
+        .target
+        .join(format!("{artifact}-{version}{suffix}.jar"));
+    // Only serialize competing publishers of the same mod variant. Keep the
+    // lock outside the JAR in a stable location across atomic replacements.
+    let _publication = publication_lock(&output)?;
+    for (name, bytes) in java.compile(&output)? {
+        ensure!(
+            files.insert(name, bytes).is_none(),
+            "class collides with nested module"
+        );
+    }
     let prefix = m.namespace.replace('.', "/");
-    hooks::classes(&classes, &classes, &mut files)?;
     if let Some(dir) = hooks::class_directory(&project.package)? {
         hooks::classes(&dir, &dir, &mut files)?;
     }
@@ -534,9 +575,6 @@ pub fn package(
             ensure!(data == extracted, "corrupt JAR entry {name}");
         }
     }
-    let output = project
-        .target
-        .join(format!("{artifact}-{version}{suffix}.jar"));
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -546,15 +584,19 @@ pub fn package(
     let dir = usage::prepare(&project.target.join("bindings/generated"), selection)?;
     let report = output.with_extension("bindings.json");
     let mut result = serde_json::to_value(&plan)?;
+    let adapters = output.with_extension("sources.zip");
+    publish(&adapters, &java.archive()?)?;
+    result["javac_sha256"] = json!(java.fingerprint);
     result["sources"] = json!({
+        "adapters":adapters.strip_prefix(&project.target)?,
         "bindings":dir.join("bindings.rs").strip_prefix(&project.target)?,
         "bridge":output.with_extension("java").strip_prefix(&project.target)?,
     });
     if plan.includes("server.commands") {
         let source = output.with_extension("commands.java");
-        fs::copy(
-            tmp.path().join(&prefix).join("ServerCommands.java"),
+        publish(
             &source,
+            &fs::read(tmp.path().join(&prefix).join("ServerCommands.java"))?,
         )?;
         result["sources"]["commands"] = json!(source.strip_prefix(&project.target)?);
     }
@@ -587,13 +629,20 @@ pub fn package(
         .collect::<Vec<_>>();
     result["hooks"] = json!(hooks);
     result["platforms"] = json!(libs.iter().map(|lib| &lib.platform).collect::<Vec<_>>());
-    result["jar_sha256"] = json!(digest(&fs::read(jar.path())?));
-    fs::write(&report, serde_json::to_vec_pretty(&result)?)?;
-    fs::copy(
-        tmp.path().join("NativeBridge.java"),
-        output.with_extension("java"),
+    let hash = crate::tools::file_hash(jar.path())?;
+    result["jar_sha256"] = json!(hash);
+    publish(
+        &output.with_extension("java"),
+        &fs::read(tmp.path().join("NativeBridge.java"))?,
     )?;
-    jar.persist(&output)?;
+    if output.is_symlink()
+        || !output.is_file()
+        || !crate::tools::file_hash(&output).is_ok_and(|old| old == hash)
+    {
+        jar.persist(&output)?;
+    }
+    // A receipt is valid only once its referenced output has been published.
+    publish(&report, &serde_json::to_vec_pretty(&result)?)?;
     println!(
         "Retained {} events, {} JNI members. See {}",
         plan.events.len(),

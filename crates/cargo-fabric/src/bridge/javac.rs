@@ -1,0 +1,186 @@
+//! Reuse the last verified JAR as the class cache for one output variant.
+//! No mutable class directory, external compiler or ambient Java flags can
+//! participate. Native hashes are part of the generated NativeBridge source.
+use super::{hooks, run};
+use crate::tools::{Tools, digest};
+use anyhow::{Context, Result, ensure};
+use serde_json::Value;
+use std::{
+    borrow::Cow,
+    collections::BTreeMap,
+    env, fs,
+    io::{Cursor, Read, Write},
+    path::{Path, PathBuf},
+    process::Command,
+};
+use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
+
+type Classes<'a> = BTreeMap<String, Cow<'a, [u8]>>;
+
+pub(super) const AUTHOR_INPUTS: &str = ".author-inputs";
+
+pub(super) struct Inputs {
+    pub fingerprint: Option<String>,
+    compiler: Command,
+    dir: PathBuf,
+    generated: BTreeMap<String, Vec<u8>>,
+}
+
+fn clean_environment() -> bool {
+    [
+        "RUST_FABRIC_JDK",
+        "JAVA_TOOL_OPTIONS",
+        "_JAVA_OPTIONS",
+        "JDK_JAVA_OPTIONS",
+        "JDK_JAVAC_OPTIONS",
+    ]
+    .iter()
+    .all(|key| env::var_os(key).is_none())
+}
+
+impl Inputs {
+    /// Preserve argument order, including classpath precedence. Normalize only
+    /// our random scratch directory. The flags and source bytes passed to javac
+    /// come from this invocation, even when an earlier output can be reused.
+    pub fn collect(tools: &Tools, cmd: Command, tmp: &Path, cp: &[PathBuf]) -> Result<Self> {
+        Self::from_command(tools, cmd, tmp, cp, clean_environment())
+    }
+
+    fn from_command(
+        tools: &Tools,
+        cmd: Command,
+        tmp: &Path,
+        cp: &[PathBuf],
+        managed: bool,
+    ) -> Result<Self> {
+        let mut generated = BTreeMap::new();
+        let mut arguments = Vec::new();
+        let mut cacheable = managed;
+        let mut has_classpath = false;
+        let mut args = cmd.get_args();
+        while let Some(arg) = args.next() {
+            if arg == "-d" {
+                ensure!(
+                    args.next() == Some(tmp.join("classes").as_os_str()),
+                    "unexpected javac destination"
+                );
+                arguments.push("-d".to_owned());
+            } else if arg == "-classpath" {
+                ensure!(
+                    args.next() == Some(env::join_paths(cp)?.as_os_str()),
+                    "unexpected javac classpath"
+                );
+                has_classpath = !cp.is_empty();
+                arguments.push("-classpath".to_owned());
+                for path in cp {
+                    // Only pinned compiler inputs have been verified by Tools.
+                    // External class directories and nested modules are mutable
+                    // or may name auxiliary jars in their manifest.
+                    if let Some(pin) = tools.classpath_pin(path) {
+                        arguments.push(format!("jar:{pin}"));
+                    } else {
+                        cacheable = false;
+                    }
+                }
+            } else if let Ok(relative) = Path::new(arg).strip_prefix(tmp) {
+                let name = relative
+                    .to_str()
+                    .context("non-UTF8 source path")?
+                    .replace('\\', "/");
+                ensure!(name.ends_with(".java"), "unexpected javac input {name}");
+                let bytes = fs::read(arg)?;
+                arguments.push(format!("source:{name}:{}", digest(&bytes)));
+                if !relative.starts_with(AUTHOR_INPUTS) {
+                    ensure!(
+                        generated.insert(name, bytes).is_none(),
+                        "duplicate Java input"
+                    );
+                }
+            } else {
+                let flag = arg.to_str().context("non-UTF8 javac flag")?;
+                // A new source producer must snapshot its input before reuse.
+                if flag.ends_with(".java") || flag.starts_with('@') {
+                    cacheable = false;
+                }
+                arguments.push(format!("arg:{flag}"));
+            }
+        }
+        let fingerprint = if cacheable && has_classpath {
+            let key = ("rust-fabric/javac/v1", tools.jdk_pin()?, arguments);
+            Some(digest(&serde_json::to_vec(&key)?))
+        } else {
+            None
+        };
+        Ok(Self {
+            fingerprint,
+            generated,
+            compiler: cmd,
+            dir: tmp.join("classes"),
+        })
+    }
+
+    /// The ZIP is a diagnostic sidecar only. It contains generated files,
+    /// never user-supplied Java, runtime classes or downloaded dependencies.
+    pub fn archive(&self) -> Result<Vec<u8>> {
+        let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
+        let options = SimpleFileOptions::default()
+            .last_modified_time(zip::DateTime::default())
+            .compression_method(zip::CompressionMethod::Deflated);
+        for (name, bytes) in &self.generated {
+            zip.start_file(name.as_str(), options)?;
+            zip.write_all(bytes)?;
+        }
+        Ok(zip.finish()?.into_inner())
+    }
+
+    pub fn compile<'a>(&mut self, output: &Path) -> Result<Classes<'a>> {
+        if let Some(key) = &self.fingerprint
+            && let Ok(classes) = previous(output, key)
+        {
+            eprintln!("Reusing verified Java adapters");
+            return Ok(classes);
+        }
+        run(&mut self.compiler)?;
+        let mut files = BTreeMap::new();
+        hooks::classes(&self.dir, &self.dir, &mut files)?;
+        Ok(files)
+    }
+}
+
+/// Read only a fully published pair. A crash between the two renames, a
+/// truncated member or a stale digest is a cache miss. Never extract paths
+/// from an existing archive to the local filesystem.
+fn previous<'a>(output: &Path, key: &str) -> Result<Classes<'a>> {
+    let report = output.with_extension("bindings.json");
+    ensure!(
+        !output.is_symlink() && !report.is_symlink() && output.is_file() && report.is_file(),
+        "external output"
+    );
+    let receipt: Value = serde_json::from_slice(&fs::read(report)?)?;
+    ensure!(
+        receipt["javac_sha256"].as_str() == Some(key),
+        "javac inputs changed"
+    );
+    let bytes = fs::read(output)?;
+    ensure!(
+        receipt["jar_sha256"] == digest(&bytes),
+        "JAR checksum changed"
+    );
+    let mut jar = ZipArchive::new(Cursor::new(bytes))?;
+    jar.validate_header_consistency()?;
+    let mut classes = BTreeMap::new();
+    for index in 0..jar.len() {
+        let mut file = jar.by_index(index)?;
+        let name = file.name()?.into_owned();
+        if name.ends_with(".class") {
+            let mut bytes = Vec::new();
+            file.read_to_end(&mut bytes)?;
+            hooks::insert_class(name, bytes, &mut classes)?;
+        }
+    }
+    ensure!(!classes.is_empty(), "missing adapters");
+    Ok(classes)
+}
+
+#[cfg(test)]
+mod tests;
