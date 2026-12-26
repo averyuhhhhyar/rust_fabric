@@ -94,3 +94,16 @@ The next six-fork run passed the same checks. Each variant ran for 0.20 seconds 
 | Emoji | 2,272.18 | 604.21 | −73.39% [−73.52, −73.26] | 44,920.5 → 11,993.5 |
 
 The four caller-allocation medians matched the separate diagnostic. The physical disk was busy 1.09% during sampled windows versus 1.78% in the idle control. The benchmark cgroup spent 0.07% of measured time fully stalled on I/O versus 0.06% at idle. System-wide I/O pressure remained high in both periods, 35.68% during measurement and 53.51% at idle. No disk counter anomalies were recorded. This short experiment supports bounded scratch on this serializer and host. It does not measure game event latency or guarantee the same effect on other JVMs.
+
+## Snapshot loader lifetime
+
+```sh
+python3 benchmarks/java/lifetime.py --offline \
+  --jar target/fabric/usage-fixture-0.1.0-display-selected.jar --out target/display-lifetime
+```
+
+Use the selected release produced by the checked usage fixture. Each visit to the generated display encoder uses a fresh class loader on the same long-lived thread. A 1 MiB name forces scratch growth between two small encodes. The probe checks that the oversized buffer drops out, small scratch stays at most 8 KiB and each returned byte array survives the next encode and loader closure. It retains only the final output bytes while requesting collection, then checks the output again against an independent stream encoder. A failing weak-reference deadline requires investigation. Garbage collection and class unloading are implementation dependent.
+
+Each cycle reports reachable probes after collection, class counts, heap and nonheap usage, direct buffer bytes and cumulative GC counters. Linux also reports process RSS and the high-water mark from procfs. Unavailable process measurements use `-1`. The GC log and Native Memory Tracking summary cover this diagnostic process, including the harness. The probe does not load native mod libraries, exercise JNI global references or estimate normal game frame times.
+
+One managed JDK 25 diagnostic on Linux x86-64 completed eight cycles of eight loaders. All 256 weak references cleared and the JVM unloaded 64 classes. Each cycle kept eight independent outputs totaling 200 bytes. After the first cycle the sampled heap held 1,465,656 bytes. After the last it held 1,449,768 bytes. Peak process RSS reached 114,393,088 bytes. These are observations under explicit collection in a small test JVM.
