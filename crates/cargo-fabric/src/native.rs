@@ -100,6 +100,8 @@ impl Mod {
 }
 
 pub struct Library {
+    /// Absent when inspecting standalone bytes without Cargo provenance.
+    pub compilation: Option<crate::build::Compilation>,
     pub platform: String,
     pub metadata: Mod,
     pub bytes: Vec<u8>,
@@ -207,6 +209,7 @@ impl Library {
         }
         Ok(Self {
             platform: platform.into(),
+            compilation: None,
             metadata,
             bytes,
         })
@@ -392,7 +395,8 @@ impl Project {
         if tools.offline {
             build.arg("--offline");
         }
-        self.compiler.configure(&mut build, release);
+        let compilation = self.compiler.compilation(release, native);
+        compilation.configure(&mut build, &self.compiler);
         let mut flags = vec!["-Dwarnings".to_owned()];
         if native {
             flags.push("-Ctarget-cpu=native".into());
@@ -467,7 +471,8 @@ impl Project {
             "native build failed for {platform}"
         );
         let path = path.context("Cargo produced no shared library")?;
-        let lib = Library::inspect(platform, fs::read(path)?)?;
+        let mut lib = Library::inspect(platform, fs::read(path)?)?;
+        lib.compilation = Some(compilation);
         ensure!(
             lib.metadata.selection()? == selection,
             "Cargo compiled a stale binding selection for {platform}"
@@ -505,6 +510,10 @@ impl Project {
             lib.metadata.selection()?.mode != Mode::Probe,
             "cannot export a discovery library"
         );
+        ensure!(
+            lib.compilation == Some(self.compiler.compilation(true, false)),
+            "only portable builds can be exported"
+        );
         let provenance = self.provenance(lib)?;
         fs::create_dir_all(dir)?;
         fs::write(dir.join(format!("{}.bin", lib.platform)), &lib.bytes)?;
@@ -512,11 +521,14 @@ impl Project {
         Ok(())
     }
     pub fn import(&self, platform: &str, dir: &Path) -> Result<Library> {
-        let lib = Library::inspect(platform, fs::read(dir.join(format!("{platform}.bin")))?)?;
+        let mut lib = Library::inspect(platform, fs::read(dir.join(format!("{platform}.bin")))?)?;
         ensure!(
             self.provenance(&lib)? == fs::read_to_string(dir.join(format!("{platform}.txt")))?,
             "mismatched source revision, lockfile, build options or checksum for {platform}"
         );
+        // The native command always exports portable builds. Provenance
+        // includes the profile override and the binary digest.
+        lib.compilation = Some(self.compiler.compilation(true, false));
         Ok(lib)
     }
 }

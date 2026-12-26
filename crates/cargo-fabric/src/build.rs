@@ -95,12 +95,27 @@ fn rustc_option(input: &str) -> Result<String, String> {
     Err("expected a supported -Cname=value option affecting optimization or diagnostics".into())
 }
 
+/// Effective profile and target mode, separate from optional CLI overrides.
+/// Never infer these from a file name or the presence of debug information.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub(crate) struct Compilation {
+    profile: String,
+    native_cpu: bool,
+}
+
 impl Compiler {
-    pub fn configure(&self, cmd: &mut Command, release: bool) {
-        let name = self
-            .profile
-            .as_deref()
-            .unwrap_or(if release { "release" } else { "dev" });
+    pub fn compilation(&self, release: bool, native_cpu: bool) -> Compilation {
+        let fallback = if release { "release" } else { "dev" };
+        Compilation {
+            profile: self.profile.as_deref().unwrap_or(fallback).to_owned(),
+            native_cpu,
+        }
+    }
+}
+
+impl Compilation {
+    pub fn configure(&self, cmd: &mut Command, compiler: &Compiler) {
+        let name = &self.profile;
         let key = format!(
             "CARGO_PROFILE_{}",
             name.to_ascii_uppercase().replace('-', "_")
@@ -113,9 +128,9 @@ impl Compiler {
                 .env("CARGO_PROFILE_RELEASE_CODEGEN_UNITS", "1")
                 .env("CARGO_PROFILE_RELEASE_STRIP", "debuginfo");
         }
-        if self.debuginfo || self.args.iter().any(|s| s.starts_with("-Cdebuginfo=")) {
+        if compiler.debuginfo || compiler.args.iter().any(|s| s.starts_with("-Cdebuginfo=")) {
             cmd.env(format!("{key}_STRIP"), "none");
-            if self.debuginfo {
+            if compiler.debuginfo {
                 cmd.env(format!("{key}_DEBUG"), "2");
             }
         }
@@ -166,6 +181,32 @@ impl Build {
 mod tests {
     use crate::{Action, Cli};
     use clap::{CommandFactory, Parser};
+
+    #[test]
+    fn receipts_describe_the_profile_used_by_cargo_even_with_debug_symbols() {
+        use super::Compiler;
+        use std::process::Command;
+        for (release, native_cpu, profile, expected) in [
+            (false, true, None, "dev"),
+            (true, true, None, "release"),
+            (true, false, None, "release"),
+            (true, false, Some("bench-local"), "bench-local"),
+        ] {
+            let compiler = Compiler {
+                profile: profile.map(str::to_owned),
+                debuginfo: true,
+                ..Compiler::default()
+            };
+            let compilation = compiler.compilation(release, native_cpu);
+            let mut cmd = Command::new("cargo");
+            compilation.configure(&mut cmd, &compiler);
+            assert_eq!(cmd.get_args().collect::<Vec<_>>(), ["--profile", expected]);
+            assert_eq!(
+                serde_json::to_value(compilation).unwrap(),
+                serde_json::json!({"profile":expected, "native_cpu":native_cpu})
+            );
+        }
+    }
 
     #[test]
     fn build_and_package_share_the_same_portable_defaults() {

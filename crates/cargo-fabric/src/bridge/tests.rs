@@ -52,6 +52,12 @@ fn checked_distribution() -> Result<()> {
     let jar = package(&tools, &project, &libs, "")?;
     verify(&tools, &project, &jar)?;
     let first = digest(&fs::read(&jar)?);
+    let report: serde_json::Value =
+        serde_json::from_slice(&fs::read(jar.with_extension("bindings.json"))?)?;
+    assert_eq!(
+        report["compilation"],
+        serde_json::json!({"profile":"release", "native_cpu":false})
+    );
     let repeated = package(&tools, &project, &libs, "")?;
     assert_eq!(first, digest(&fs::read(repeated)?));
 

@@ -458,7 +458,17 @@ pub fn package(
     libs: &[Library],
     suffix: &str,
 ) -> Result<PathBuf> {
-    let m = &libs.first().context("no native libraries")?.metadata;
+    let first = libs.first().context("no native libraries")?;
+    let m = &first.metadata;
+    let compilation = first
+        .compilation
+        .as_ref()
+        .context("missing build provenance")?;
+    ensure!(
+        libs.iter()
+            .all(|lib| lib.compilation.as_ref() == Some(compilation)),
+        "platforms disagree on build profile or CPU mode"
+    );
     ensure!(
         libs.iter().all(|l| &l.metadata == m),
         "platforms disagree on metadata, initializer traits or binding usage. Align target-specific code or use --full-api on all targets"
@@ -568,6 +578,7 @@ pub fn package(
     let adapters = output.with_extension("sources.zip");
     let generated_sources = java.archive()?;
     publish(&adapters, &generated_sources)?;
+    result["compilation"] = json!(compilation);
     result["javac_sha256"] = json!(java.fingerprint);
     result["generated_classes"] = json!(generated_classes);
     result["sources"] = json!({
