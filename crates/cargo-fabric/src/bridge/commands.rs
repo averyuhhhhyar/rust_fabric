@@ -1,16 +1,12 @@
 //! Generate and verify the selected Brigadier adapter and block batch methods.
-use super::{Mod, Plan, hooks};
+use super::{Mod, Plan, hooks, selected};
 use anyhow::{Result, ensure};
 use cafebabe::ParseOptions;
 use std::{path::Path, process::Command};
 
 pub(super) fn compile(m: &Mod, plan: &Plan, tmp: &Path, javac: &mut Command) -> Result<()> {
     if plan.includes("server.commands") {
-        let blocks = if plan.includes("server.blocks") {
-            include_str!("../../../../java/bridge/ServerBlocks.java.in")
-        } else {
-            ""
-        };
+        let blocks = block_methods(plan);
         let entities = if plan.includes("server.block_entities") {
             include_str!("../../../../java/bridge/ServerBlockEntities.java.in")
         } else {
@@ -20,12 +16,33 @@ pub(super) fn compile(m: &Mod, plan: &Plan, tmp: &Path, javac: &mut Command) -> 
             tmp,
             &format!("{}.ServerCommands", m.namespace),
             &include_str!("../../../../java/bridge/ServerCommands.java.in")
-                .replace("@BLOCKS@", blocks)
+                .replace("@BLOCKS@", &blocks)
                 .replace("@BLOCK_ENTITIES@", entities),
             javac,
         )?;
     }
     Ok(())
+}
+
+fn block_methods(plan: &Plan) -> String {
+    if !plan.includes("server.blocks") {
+        return String::new();
+    }
+    selected(
+        include_str!("../../../../java/bridge/ServerBlocks.java.in"),
+        |key| match key {
+            "read" => plan.includes("server.snapshot") || plan.includes("server.snapshot_into"),
+            "write" => plan.includes("server.apply") || plan.includes("server.apply_into"),
+            "input" => plan.includes("server.apply_into") || plan.includes("server.transfer_bytes"),
+            "server.transfer_bytes"
+            | "server.transfers"
+            | "server.snapshot"
+            | "server.apply"
+            | "server.snapshot_into"
+            | "server.apply_into" => plan.includes(key),
+            _ => panic!("unknown Java block helper {key}"),
+        },
+    )
 }
 
 pub(super) fn check(class: Option<&[u8]>, prefix: &str, plan: &Plan) -> Result<()> {
@@ -49,9 +66,15 @@ pub(super) fn check(class: Option<&[u8]>, prefix: &str, plan: &Plan) -> Result<(
         ("install", "()V", true),
         ("replyStyled", "(Ljava/lang/String;[I)V", true),
         ("teleportPlayer", "(DDD)Z", true),
-        ("snapshot", "(IIIIII)[I", blocks),
+        ("snapshot", "(IIIIII)[I", plan.includes("server.snapshot")),
+        (
+            "snapshotInto",
+            "(IIIIIIJI)V",
+            plan.includes("server.snapshot_into"),
+        ),
         ("stateTraits", "(I)I", blocks),
-        ("apply", "([I)[I", blocks),
+        ("apply", "([I)[I", plan.includes("server.apply")),
+        ("applyInto", "(JIJI)V", plan.includes("server.apply_into")),
         ("blockState", "(Ljava/lang/String;)I", blocks),
         ("blockName", "(I)Ljava/lang/String;", blocks),
         ("snapshotWithEntities", "(IIIIII)[I", entities),
@@ -74,4 +97,49 @@ pub(super) fn check(class: Option<&[u8]>, prefix: &str, plan: &Plan) -> Result<(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use fabric_codegen::usage::{Mode, Selection};
+
+    fn selected_blocks(key: &str) -> Result<String> {
+        let plan = Selection::new(Mode::Selected, [key.to_owned()].into()).plan()?;
+        Ok(block_methods(&plan))
+    }
+
+    #[test]
+    fn server_transfers_keep_only_the_selected_abi_and_direction() -> Result<()> {
+        let metadata = selected_blocks("server.blocks")?;
+        assert!(!metadata.contains("TransferScope"));
+        assert!(!metadata.contains("readVolume"));
+        assert!(!metadata.contains("writeRecords"));
+
+        let read = selected_blocks("server.snapshot_into")?;
+        assert!(read.contains("snapshotInto("));
+        assert!(read.contains("TransferScope"));
+        assert!(!read.contains("inputInts"));
+        assert!(!read.contains("outputBytes"));
+        assert!(!read.contains("int[] snapshot("));
+        assert!(!read.contains("writeRecords"));
+
+        let write = selected_blocks("server.apply_into")?;
+        assert!(write.contains("applyInto("));
+        assert!(write.contains(".asReadOnly()"));
+        assert!(!write.contains("int[] apply("));
+        assert!(!write.contains("readVolume"));
+        let nbt = selected_blocks("server.transfer_bytes")?;
+        assert!(nbt.contains("inputBytes"));
+        assert!(nbt.contains("outputBytes"));
+        assert!(!nbt.contains("writeRecords"));
+
+        for name in ["server.snapshot", "server.apply"] {
+            let arrays = selected_blocks(name)?;
+            assert!(arrays.contains("MemorySegment.ofArray"));
+            assert!(!arrays.contains("TransferScope"));
+            assert!(!arrays.contains("reinterpret"));
+        }
+        Ok(())
+    }
 }
