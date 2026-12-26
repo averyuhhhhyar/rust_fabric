@@ -157,6 +157,37 @@ impl<'local> Context<'_, 'local> {
         })
     }
 
+    /// Read sparse XYZ points and block-entity tags in the supplied order.
+    /// Repeated points occupy independent rows. Out-of-world points return
+    /// -1 without a tag. Inputs are borrowed only for this synchronous call.
+    ///
+    /// At most [`MAX_BATCH`] points and [`MAX_ENTITY_BYTES`] encoded tag bytes
+    /// fit in one snapshot. If either limit is exceeded, no prefix is returned.
+    pub fn snapshot_points_with_entities(&mut self, points: &[[i32; 3]]) -> Result<BlockBatch> {
+        if !fabric_bindings::SERVER_SNAPSHOT_POINTS_WITH_ENTITIES {
+            return fabric_bindings::omitted(
+                "__rustfabric_use_v2[server.snapshot_points_with_entities]__",
+            );
+        }
+        if points.len() > MAX_BATCH {
+            return Err(invalid());
+        }
+        if points.is_empty() {
+            return Ok(BlockBatch::default());
+        }
+        let args = crate::server::transfers::input(points.as_flattened())?;
+        let obj = self
+            .env
+            .call_method(
+                self.raw,
+                jni_str!("snapshotPointsWithEntities"),
+                jni_sig!("(JI)[I"),
+                &args,
+            )?
+            .l()?;
+        self.entity_batch(obj, points.len(), None)
+    }
+
     /// Read state IDs and any matching block entities in X/Z/Y order. Plain
     /// blocks produce no NBT buffer or additional Java call.
     pub fn snapshot_with_entities(&mut self, region: Volume) -> Result<BlockBatch> {

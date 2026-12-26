@@ -47,6 +47,7 @@ fn main() {
         "server_block_updates",
         "server_block_properties",
         "server_entities",
+        "server_snapshot_points_with_entities",
         "server_snapshot",
         "server_apply",
         "server_snapshot_into",

@@ -11,7 +11,9 @@ pub(super) fn compile(m: &Mod, plan: &Plan, tmp: &Path, javac: &mut Command) -> 
             |key| plan.includes(key),
         );
         let blocks = block_methods(plan);
-        let entities = if plan.includes("server.block_entities") {
+        let entities = if plan.includes("server.block_entities")
+            || plan.includes("server.snapshot_points_with_entities")
+        {
             selected(
                 include_str!("../../../../java/bridge/ServerBlockEntities.java.in"),
                 |key| plan.includes(key),
@@ -70,6 +72,7 @@ fn block_methods(plan: &Plan) -> String {
             "server.block_updates" => plan.includes(key),
             "input" => {
                 plan.includes("server.snapshot_points_into")
+                    || plan.includes("server.snapshot_points_with_entities")
                     || plan.includes("server.apply_into")
                     || plan.includes("server.apply_biomes")
                     || plan.includes("server.transfer_bytes")
@@ -214,7 +217,16 @@ pub(super) fn check(class: Option<&[u8]>, prefix: &str, plan: &Plan) -> Result<(
         ),
         ("snapshotWithEntities", "(IIIIII)[I", entities),
         ("applyWithEntities", "([I[BI)[I", entities),
-        ("takeEntities", "()[B", entities),
+        (
+            "snapshotPointsWithEntities",
+            "(JI)[I",
+            plan.includes("server.snapshot_points_with_entities"),
+        ),
+        (
+            "takeEntities",
+            "()[B",
+            entities || plan.includes("server.snapshot_points_with_entities"),
+        ),
     ] {
         let mut matching = adapter.methods.iter().filter(|m| *m.name == *name);
         let method = matching.next();
@@ -273,6 +285,7 @@ mod tests {
             "server.apply",
             "server.apply_into",
             "server.block_entities",
+            "server.snapshot_points_with_entities",
             "server.snapshot",
             "server.with_level",
         ] {
@@ -365,6 +378,7 @@ mod tests {
             "server.snapshot_into",
             "server.apply_into",
             "server.snapshot_points_into",
+            "server.snapshot_points_with_entities",
             "server.transfer_bytes",
             "server.biomes",
             "server.snapshot_biomes",

@@ -393,6 +393,33 @@ fn exercise_entities(source: &mut Context<'_, '_>) -> Result<()> {
     let snapshot = source.snapshot_with_entities(volume)?;
     let chest = StateId::from_raw(snapshot.states[0]).unwrap();
     assert_eq!(snapshot.entities.len(), 1);
+    // A sparse read with intervening invalid and untagged positions must
+    // preserve original order, including repeated chest payloads.
+    let xyz = |p: BlockPos| [p.x, p.y, p.z];
+    let points = [xyz(b), xyz(a), [0, i32::MAX, 0], xyz(b), xyz(a)];
+    let empty = source.snapshot_points_with_entities(&[])?;
+    assert!(empty.states.is_empty() && empty.entities.is_empty());
+    assert_eq!(empty.next_row, None);
+    let ordered = source.snapshot_points_with_entities(&points[1..])?;
+    assert_eq!(
+        ordered.states,
+        [chest.raw(), -1, snapshot.states[1], chest.raw()]
+    );
+    assert_eq!(ordered.next_row, None);
+    assert_eq!(ordered.entities.len(), 2);
+    assert_eq!(ordered.entities.get(0), snapshot.entities.get(0));
+    assert_eq!(ordered.entities.get(3), snapshot.entities.get(0));
+    let plain = source.snapshot_points_with_entities(&points[..1])?;
+    assert_eq!(plain.states, [snapshot.states[1]]);
+    assert!(plain.entities.is_empty());
+    let too_many = vec![xyz(a); fabric::server::blocks::MAX_BATCH + 1];
+    assert!(source.snapshot_points_with_entities(&too_many).is_err());
+    assert_eq!(
+        source
+            .snapshot_points_with_entities(&points[1..2])?
+            .entities,
+        snapshot.entities
+    );
     let stone = source.block_state("stone")?.unwrap();
     let mut edits = Edits::default();
     edits.push(a, stone);
