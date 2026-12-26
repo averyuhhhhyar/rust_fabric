@@ -24,6 +24,9 @@ impl Polygon {
             bounds,
         }
     }
+    pub fn vertices(&self) -> &[(i32, i32)] {
+        &self.points
+    }
     pub fn len(&self) -> usize {
         self.points.len()
     }

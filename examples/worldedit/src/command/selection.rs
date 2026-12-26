@@ -46,6 +46,7 @@ pub(super) fn select(call: &mut Call, args: &mut Arguments) -> Result<()> {
                 let code = match mode {
                     crate::regions::SelectionMode::Cuboid => "CUBOID",
                     crate::regions::SelectionMode::Extend => "EXTENDING_CUBOID",
+                    SelectionMode::Convex => "CONVEX_POLYHEDRON",
                     SelectionMode::Polygon { .. } => "POLYGON",
                     SelectionMode::Round(Kind::Sphere) => "SPHERE",
                     SelectionMode::Round(Kind::Ellipsoid) => "ELLIPSOID",
@@ -95,6 +96,10 @@ fn modes(call: &mut Call) -> Result<()> {
 }
 
 fn describe_position(call: &mut Call, selection: &Selection) -> Result<()> {
+    if let Some((vertices, faces)) = selection.hull_counts() {
+        call.info(format!("Vertices: {vertices}"))?;
+        return call.info(format!("Triangles: {faces}"));
+    }
     if let Some(n) = selection.polygon_count() {
         return call.info(format!("# points: {n}"));
     }
@@ -145,7 +150,9 @@ pub(super) fn size(call: &mut Call, args: &mut Arguments) -> Result<()> {
         Selection::from(clip.data.region)
     } else {
         let selection = call.selection()?;
-        let name = if selection.polygon_count().is_some() {
+        let name = if selection.hull_counts().is_some() {
+            "Convex Polyhedron"
+        } else if selection.polygon_count().is_some() {
             "2Dx1D polygon"
         } else {
             selection.round.map_or("cuboid", |shape| shape.kind.name())

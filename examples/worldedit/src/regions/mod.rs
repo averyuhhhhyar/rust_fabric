@@ -2,7 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! A selector keeps the player's original corner order. Bounds and snapshots
 //! are normalized only when an operation needs them.
+mod convex;
 mod cuboid_region;
+use convex::Hull;
+use std::sync::Arc;
 pub(crate) mod round;
 use polygonal_2d::Polygon;
 use round::{Kind, Round};
@@ -14,13 +17,20 @@ pub(crate) struct Selection {
     pub bounds: CuboidRegion,
     pub round: Option<Round>,
     polygon: Option<Polygon>,
+    hull: Option<Arc<Hull>>,
 }
 
 impl Selection {
+    pub fn hull_counts(&self) -> Option<(usize, usize)> {
+        self.hull.as_deref().map(Hull::counts)
+    }
     pub fn polygon_count(&self) -> Option<usize> {
         self.polygon.as_ref().map(Polygon::len)
     }
     pub fn contains(&self, point: Point) -> bool {
+        if let Some(hull) = &self.hull {
+            return hull.contains(point);
+        }
         if let Some(poly) = &self.polygon {
             return poly.contains(point);
         }
@@ -43,6 +53,7 @@ impl From<CuboidRegion> for Selection {
             bounds,
             round: None,
             polygon: None,
+            hull: None,
         }
     }
 }
@@ -58,6 +69,7 @@ pub(crate) enum SelectionMode {
     Cuboid,
     Extend,
     Round(Kind),
+    Convex,
     Polygon {
         extend: bool,
     },
@@ -71,6 +83,7 @@ impl SelectionMode {
             "poly" => Some(Self::Polygon { extend: false }),
             "polyextend" => Some(Self::Polygon { extend: true }),
             "ellipsoid" => Some(Self::Round(Kind::Ellipsoid)),
+            "convex" => Some(Self::Convex),
             "cyl" => Some(Self::Round(Kind::Cylinder)),
             "sphere" => Some(Self::Round(Kind::Sphere)),
             _ => None,
@@ -85,6 +98,9 @@ impl SelectionMode {
             Self::Polygon { extend: true } => {
                 "2D polygon selector: left click for a starting point, right click to extend"
             }
+            Self::Convex => {
+                "Convex polyhedral selector: Left click=First vertex, right click to add more."
+            }
             Self::Round(kind) => kind.message(),
             Self::Cuboid => "Cuboid: left click for point 1, right click for point 2",
             Self::Extend => "Cuboid: left click for a starting point, right click to extend",
@@ -96,6 +112,7 @@ impl SelectionMode {
 pub(crate) struct Selector {
     mode: SelectionMode,
     polygon: Option<Polygon>,
+    hull: Option<Arc<Hull>>,
     round: Option<Round>,
     pub primary: Option<Point>,
     pub secondary: Option<Point>,
@@ -104,13 +121,24 @@ pub(crate) struct Selector {
 impl Selector {
     pub fn region(&self) -> Result<CuboidRegion> {
         let selection = self.selection()?;
-        if selection.round.is_some() || selection.polygon.is_some() {
+        if selection.round.is_some() || selection.polygon.is_some() || selection.hull.is_some() {
             return Err(Error::message("A cuboid selection is required."));
         }
         Ok(selection.bounds)
     }
 
     pub fn selection(&self) -> Result<Selection> {
+        if let Some(hull) = &self.hull {
+            let bounds = hull
+                .bounds()
+                .ok_or_else(|| Error::message("Make a region selection first."))?;
+            return Ok(Selection {
+                bounds,
+                round: None,
+                polygon: None,
+                hull: Some(hull.clone()),
+            });
+        }
         if let Some(poly) = &self.polygon {
             if poly.len() < 3 {
                 return Err(Error::message("Make a region selection first."));
@@ -119,6 +147,7 @@ impl Selector {
                 bounds: poly.bounds(),
                 round: None,
                 polygon: Some(poly.clone()),
+                hull: None,
             });
         }
         let (a, b) = self
@@ -131,15 +160,17 @@ impl Selector {
                 .map_or_else(|| CuboidRegion::new(a, b), Round::bounds),
             round: self.round,
             polygon: None,
+            hull: None,
         })
     }
 
     pub fn select(&mut self, region: CuboidRegion) {
         if matches!(
             self.mode,
-            SelectionMode::Round(_) | SelectionMode::Polygon { .. }
+            SelectionMode::Convex | SelectionMode::Round(_) | SelectionMode::Polygon { .. }
         ) {
             self.polygon = None;
+            self.hull = None;
             self.mode = SelectionMode::Cuboid;
             self.round = None;
         }
@@ -149,6 +180,7 @@ impl Selector {
 
     pub fn clear(&mut self) {
         self.polygon = None;
+        self.hull = None;
         self.round = None;
         self.primary = None;
         self.secondary = None;
@@ -169,7 +201,22 @@ impl Selector {
         let previous = self.round;
         self.mode = mode;
         self.clear();
-        if matches!(mode, SelectionMode::Polygon { .. }) {
+        if mode == SelectionMode::Convex {
+            if let Some(selection) = old {
+                let mut hull = Hull::default();
+                let (a, b) = (selection.bounds.min(), selection.bounds.max());
+                let polygon = selection
+                    .polygon
+                    .unwrap_or_else(|| Polygon::from_box(selection.bounds));
+                for &(x, z) in polygon.vertices() {
+                    hull.add(Point::new(x, a.y, z));
+                    hull.add(Point::new(x, b.y, z));
+                }
+                self.hull = Some(Arc::new(hull));
+                self.primary = Some(a);
+                self.secondary = Some(b);
+            }
+        } else if matches!(mode, SelectionMode::Polygon { .. }) {
             if let Some(selection) = old {
                 self.polygon = Some(Polygon::from_box(selection.bounds));
                 self.primary = Some(selection.bounds.min());
@@ -199,7 +246,21 @@ impl Selector {
     }
 
     pub fn update(&mut self, secondary: bool, point: Point) -> bool {
-        if let SelectionMode::Polygon { extend } = self.mode {
+        if self.mode == SelectionMode::Convex {
+            if !secondary {
+                self.clear();
+            }
+            let hull = self.hull.get_or_insert_with(Arc::default);
+            if !Arc::make_mut(hull).add(point) {
+                return false;
+            }
+            if secondary {
+                self.secondary = Some(point);
+            } else {
+                self.primary = Some(point);
+            }
+            true
+        } else if let SelectionMode::Polygon { extend } = self.mode {
             if secondary {
                 if let Some(poly) = &mut self.polygon {
                     if !poly.add(point, extend) {
@@ -263,6 +324,12 @@ impl Selector {
             return Err(Error::message("Position already set."));
         }
         let kind = match (self.mode, secondary) {
+            (SelectionMode::Convex, false) => {
+                return Ok(format!("Started new selection with vertex {point}."));
+            }
+            (SelectionMode::Convex, true) => {
+                return Ok(format!("Added vertex {point} to the selection."));
+            }
             (SelectionMode::Polygon { .. }, false) => {
                 return Ok(format!("Starting a new polygon at {point}."));
             }
