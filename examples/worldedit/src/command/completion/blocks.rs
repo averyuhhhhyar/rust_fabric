@@ -1,0 +1,241 @@
+// SPDX-FileCopyrightText: sk89q, WorldEdit team and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! DefaultBlockParser and SuggestionHelper. Operate on the final block of
+//! a mask, preserving earlier blocks and properties in the replacement.
+use crate::function::mask;
+use fabric::server::{blocks::BlockProperty, commands::Context, player::Hand};
+use std::collections::BTreeSet;
+
+pub(super) fn suggest(source: &mut Context, input: &str) -> fabric::Result<Vec<String>> {
+    let (previous, part) = mask::tail(input);
+    let raw = part.trim_start_matches('!');
+    let prefix = &input[..previous.len() + part.len() - raw.len()];
+    let mut choices = if let Some((block, props)) = raw.rsplit_once('[') {
+        let key = block.to_lowercase();
+        let hand = match key.as_str() {
+            "hand" => Some(Hand::Main),
+            "offhand" => Some(Hand::Off),
+            _ => None,
+        };
+        let key = if let Some(hand) = hand {
+            let Some(key) = source.held_item(hand)? else {
+                return Ok(Vec::new());
+            };
+            key
+        } else {
+            key
+        };
+        let Some(available) = source.block_properties(&key)? else {
+            return Ok(Vec::new());
+        };
+        properties(block, props, &available)
+    } else {
+        let lower = raw.to_lowercase();
+        let registry = source.blocks()?;
+        // An exact argument binds to its command part. Piston would then
+        // suggest the next argument, never extensions of the current name.
+        if registry.id(&lower).is_some()
+            || !lower.contains(':') && registry.id(&format!("minecraft:{lower}")).is_some()
+        {
+            return Ok(Vec::new());
+        }
+        let mut names = namespaced(registry.keys(), &lower);
+        if "pos1".starts_with(&lower) {
+            names.push("pos1".to_owned());
+        }
+        let hands = ["hand", "offhand"];
+        if hands.iter().any(|s| s.starts_with(&lower)) && source.player_id()?.is_some() {
+            names.extend(
+                hands
+                    .into_iter()
+                    .filter(|s| s.starts_with(&lower))
+                    .map(str::to_owned),
+            );
+        }
+        names
+    };
+    if !prefix.is_empty() {
+        for choice in &mut choices {
+            choice.insert_str(0, prefix);
+        }
+    }
+    Ok(choices)
+}
+
+pub(in crate::command) fn namespaced<'a>(
+    keys: impl Iterator<Item = &'a str>,
+    lower: &str,
+) -> Vec<String> {
+    if lower.is_empty() || lower == ":" {
+        let keys: Vec<_> = keys.collect();
+        let spaces: BTreeSet<_> = keys
+            .iter()
+            .filter_map(|key| key.split_once(':').map(|(space, _)| space))
+            .collect();
+        return if spaces.len() > 1 {
+            spaces
+                .into_iter()
+                .map(|space| format!("{space}:"))
+                .collect()
+        } else {
+            keys.iter()
+                .filter_map(|key| key.split_once(':').map(|(_, path)| path.to_owned()))
+                .collect()
+        };
+    }
+    if let Some(term) = lower.strip_prefix(':') {
+        return keys
+            .filter(|key| {
+                key.split_once(':')
+                    .is_some_and(|(_, path)| path.starts_with(term))
+            })
+            .map(str::to_owned)
+            .collect();
+    }
+    if lower.contains(':') {
+        return keys
+            .filter(|key| key.starts_with(lower))
+            .map(str::to_owned)
+            .collect();
+    }
+    let mut spaces = BTreeSet::new();
+    let mut names = Vec::new();
+    for key in keys {
+        if let Some((space, path)) = key.split_once(':') {
+            if space.starts_with(lower) {
+                spaces.insert(space);
+            }
+            if space == "minecraft" && path.starts_with(lower) {
+                names.push(path.to_owned());
+            }
+        }
+    }
+    names.extend(spaces.into_iter().map(|space| format!("{space}:")));
+    names
+}
+
+fn properties(block: &str, props: &str, available: &[BlockProperty]) -> Vec<String> {
+    if props.to_lowercase() != props {
+        return Vec::new();
+    }
+    let (previous, last) = props.rsplit_once(',').map_or(("", props), |(prior, tail)| {
+        (&props[..prior.len() + 1], tail)
+    });
+    let mut seen = Vec::new();
+    for part in previous.split_terminator(',') {
+        let Some((name, value)) = part.split_once('=') else {
+            return Vec::new();
+        };
+        let Some(property) = available.iter().find(|p| p.name == name) else {
+            return Vec::new();
+        };
+        if !property.values.iter().any(|v| v == value) {
+            return Vec::new();
+        }
+        seen.push(name);
+    }
+    let prefix = format!("{}[{previous}", block.to_lowercase());
+    let unused = |property: &&BlockProperty| !seen.contains(&property.name.as_str());
+    let pair = last.split_once('=');
+    if let Some((name, partial)) = pair
+        && !partial.is_empty()
+    {
+        let Some(property) = available.iter().find(|p| p.name == name) else {
+            return available
+                .iter()
+                .map(|p| format!("{prefix}{}", p.name))
+                .collect();
+        };
+        let matched: Vec<_> = property
+            .values
+            .iter()
+            .filter(|v| v.starts_with(partial))
+            .collect();
+        if let [value] = matched.as_slice()
+            && value.as_str() == partial
+        {
+            let full = format!("{prefix}{name}={partial}");
+            let mut out = vec![format!("{full}] ")];
+            if property.values.len() > 1 {
+                out.push(format!("{full},"));
+            }
+            return out;
+        }
+        return property
+            .values
+            .iter()
+            .filter(|v| matched.is_empty() || v.starts_with(partial))
+            .map(|v| format!("{prefix}{name}={v}"))
+            .collect();
+    }
+    let name = pair.map_or(last, |(name, _)| name);
+    let matched: Vec<_> = available
+        .iter()
+        .filter(unused)
+        .filter(|p| p.name.starts_with(name))
+        .collect();
+    if !props.is_empty()
+        && let [property] = matched.as_slice()
+    {
+        return property
+            .values
+            .iter()
+            .map(|v| format!("{prefix}{}={v}", property.name))
+            .collect();
+    }
+    available
+        .iter()
+        .filter(unused)
+        .filter(|p| matched.is_empty() || p.name.starts_with(name))
+        .map(|p| format!("{prefix}{}=", p.name))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn property(name: &str, values: &[&str]) -> BlockProperty {
+        BlockProperty {
+            name: name.into(),
+            values: values.iter().map(|s| s.to_string()).collect(),
+        }
+    }
+    #[test]
+    fn only_one_namespace_may_be_omitted() {
+        let keys = ["minecraft:stone", "other:stone", "other:stick"];
+        assert_eq!(namespaced(keys.into_iter(), ""), ["minecraft:", "other:"]);
+        assert_eq!(namespaced(keys.into_iter(), "st"), ["stone"]);
+        assert_eq!(namespaced(keys.into_iter(), ":st"), keys);
+        assert_eq!(
+            namespaced(keys.into_iter(), "other:s"),
+            ["other:stone", "other:stick"]
+        );
+        assert_eq!(namespaced(["minecraft:stone"].into_iter(), ""), ["stone"]);
+    }
+    #[test]
+    fn property_names_values_and_continuation_use_the_valid_prefix() {
+        let log = [property("axis", &["x", "y", "z"])];
+        assert_eq!(properties("oak_log", "", &log), ["oak_log[axis="]);
+        assert_eq!(
+            properties("oak_log", "ax", &log),
+            ["oak_log[axis=x", "oak_log[axis=y", "oak_log[axis=z"]
+        );
+        assert_eq!(
+            properties("oak_log", "axis=x", &log),
+            ["oak_log[axis=x] ", "oak_log[axis=x,"]
+        );
+        let stair = [
+            property("facing", &["east", "west"]),
+            property("waterlogged", &["true", "false"]),
+        ];
+        assert_eq!(
+            properties("stairs", "facing=west,w", &stair),
+            [
+                "stairs[facing=west,waterlogged=true",
+                "stairs[facing=west,waterlogged=false"
+            ]
+        );
+        assert!(properties("stairs", "facing=bad,w", &stair).is_empty());
+        assert!(properties("stairs", "FACING", &stair).is_empty());
+    }
+}

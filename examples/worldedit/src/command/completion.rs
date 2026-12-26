@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! WorldEdit suggestions replace complete parsed arguments. Quotes, UTF-16
 //! offsets and nested block properties must survive the Brigadier round trip.
+mod blocks;
 use super::{Context, Handler, Spec, lookup, schematic};
 use crate::{
-    function::mask,
     internal::command::{ExtractedArg, escape, parse, quote},
     util::string::byte_index,
 };
@@ -140,25 +140,7 @@ fn choices(
             || spec.usage.contains("mask")
             || spec.usage.contains("<to>") =>
         {
-            let blocks = source.blocks()?;
-            mask::suggestions(last, |part| {
-                let block = part.trim_start_matches('!');
-                let negation = &part[..part.len() - block.len()];
-                let block = block.to_lowercase();
-                let qualified = block.contains(':');
-                let mut names = Vec::new();
-                for key in blocks.keys() {
-                    let name = if qualified {
-                        key
-                    } else {
-                        key.strip_prefix("minecraft:").unwrap_or(key)
-                    };
-                    if name.starts_with(&block) {
-                        names.push(format!("{negation}{name}"));
-                    }
-                }
-                names
-            })
+            blocks::suggest(source, last)?
         }
         _ => Vec::new(),
     })
