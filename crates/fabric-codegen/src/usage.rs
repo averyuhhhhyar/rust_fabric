@@ -175,6 +175,8 @@ pub(super) fn schema_fingerprint(catalog: &str) -> String {
     digest.update(b":tick-ready-v1:512-publication-words");
     digest.update(b":interactions-v1:side-hand-mask64");
     digest.update(b":level-context-v1:dimension-type-name");
+    digest.update(b":command-level-v1:server-level-local");
+    digest.update(b":block-updates-v1:skip-neighbors1:skip-place2:validate4:skip-paths8:light16");
     digest.update(b":block-properties-v1:lines-tabs");
     digest.update(b":biomes-v1:key-lines:batch-local-i32:xyz-slot");
     for key in STACK_FIELDS {
@@ -358,7 +360,7 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
         graph.insert(format!("server.{method}"), vec!["server.context".into()]);
     }
     graph.insert("server.level".into(), vec!["server.context".into()]);
-    for method in ["blocks", "transfers", "biomes"] {
+    for method in ["blocks", "transfers", "biomes", "block_updates"] {
         graph.insert(format!("server.{method}"), vec!["server.level".into()]);
     }
     graph.insert("server.biome_io".into(), vec!["server.transfers".into()]);
@@ -501,6 +503,10 @@ pub fn prepare(dir: &Path, selection: &Selection) -> Result<PathBuf> {
         ),
         ("server_apply_biomes", plan.includes("server.apply_biomes")),
         ("server_blocks", plan.includes("server.blocks")),
+        (
+            "server_block_updates",
+            plan.includes("server.block_updates"),
+        ),
         (
             "server_block_properties",
             plan.includes("server.block_properties"),
@@ -809,6 +815,13 @@ mod tests {
         assert!(!blocks.includes("table.blocks"));
         assert!(!blocks.includes("server.block_entities"));
         assert!(!blocks.includes("server.block_properties"));
+        assert!(!blocks.includes("server.block_updates"));
+        let updates = select(&["server.block_updates"])?;
+        assert!(updates.includes("server.context"));
+        assert!(updates.includes("server.level"));
+        assert!(!updates.includes("server.blocks"));
+        assert!(!updates.includes("server.transfers"));
+        assert!(!updates.includes("server.commands"));
         let properties = select(&["server.block_properties"])?;
         assert!(properties.includes("server.blocks"));
         assert!(!properties.includes("server.transfers"));

@@ -139,6 +139,9 @@
         int flags = net.minecraft.world.level.block.Block.UPDATE_ALL
             | net.minecraft.world.level.block.Block.UPDATE_SUPPRESS_DROPS
             | net.minecraft.world.level.block.Block.UPDATE_SKIP_BLOCK_ENTITY_SIDEEFFECTS;
+        // @if server.block_updates
+        flags = updateFlags(flags);
+        // @end
         previous[count] = count;
         for (int row = 0; row < count; ++row) {
             int offset = row * 4;
@@ -148,8 +151,17 @@
             if (!world.isInWorldBounds(pos)) continue;
             var state = net.minecraft.world.level.block.Block.stateById(id);
             if (net.minecraft.world.level.block.Block.getId(state) != id) continue;
-            var old = world.getBlockState(pos);
             var nextEntity = incoming.isEmpty() ? null : incoming.get(row);
+            // @if server.block_updates
+            if ((updateOptions & VALIDATE) != 0) {
+                var validated = net.minecraft.world.level.block.Block.updateFromNeighbourShapes(state, world, pos);
+                if (nextEntity != null && validated != state) continue;
+                state = validated;
+            }
+            // @end
+            // Validation can run modded block code and change this position.
+            // Capture the actual state and payload together afterwards.
+            var old = world.getBlockState(pos);
             if (old == state && nextEntity == null) continue;
             var oldTag = old.hasBlockEntity() ? captureEntity(world, pos) : null;
             // Size the actual prior state immediately before each ordered
@@ -165,8 +177,13 @@
             if (nextEntity != null) {
                 world.setBlockEntity(nextEntity);
                 nextEntity.setChanged();
-                world.sendBlockUpdated(pos, state, state, net.minecraft.world.level.block.Block.UPDATE_CLIENTS);
+                if ((flags & net.minecraft.world.level.block.Block.UPDATE_CLIENTS) != 0) {
+                    world.sendBlockUpdated(pos, state, state, net.minecraft.world.level.block.Block.UPDATE_CLIENTS);
+                }
             }
+            // @if server.block_updates
+            finishWrite(world, pos);
+            // @end
         }
         return finishEntities(previous, captured);
     }

@@ -21,6 +21,65 @@ import net.minecraft.world.level.block.Blocks;
 
 public final class CommandTest {
     @GameTest
+    public void blockUpdates(GameTestHelper test) throws Exception {
+        var level = test.getLevel();
+        var server = level.getServer();
+        var pos = test.absolutePos(new BlockPos(1, 2, 1));
+        var lamp = pos.east();
+        var source = server.createCommandSourceStack(level).withPosition(Vec3.atCenterOf(pos));
+        var chunk = level.getChunkAt(pos);
+        var holder = level.getChunkSource().chunkMap.getUpdatingChunkIfPresent(chunk.getPos().pack());
+        if (holder == null) throw new AssertionError("missing test chunk holder");
+        level.setBlockAndUpdate(pos, Blocks.CHEST.defaultBlockState());
+        level.setBlockAndUpdate(pos.above(), Blocks.CHEST.defaultBlockState());
+        ((Container) level.getBlockEntity(pos.above())).setItem(0, new ItemStack(Items.DIAMOND, 7));
+        holder.broadcastChanges(chunk);
+        test.assertTrue(!holder.hasChangesToBroadcast(), "tag setup was not flushed");
+        var tag = server.getCommands().parseBox().parse("/rf_bulk updates tag", ParseContext.of(source))
+            .unpack().getTopContext().copyFor(source);
+        test.assertTrue(tag.getCommand().run(tag) == 1, "tag-only update failed");
+        test.assertTrue(holder.hasChangesToBroadcast(), "tag-only change did not request client sync");
+        var stack = ((Container) level.getBlockEntity(pos)).getItem(0);
+        test.assertTrue(stack.is(Items.DIAMOND) && stack.getCount() == 7, "tag-only change lost inventory");
+        level.setBlockAndUpdate(pos.above(), Blocks.AIR.defaultBlockState());
+        level.setBlockAndUpdate(pos, Blocks.AIR.defaultBlockState());
+        level.setBlockAndUpdate(pos.below(), Blocks.AIR.defaultBlockState());
+        level.setBlockAndUpdate(lamp, Blocks.REDSTONE_LAMP.defaultBlockState());
+        var lit = net.minecraft.world.level.block.state.properties.BlockStateProperties.LIT;
+        for (String step : new String[] {"validate", "quiet", "undo", "entities", "undo", "normal", "emit"}) {
+            var parsed = server.getCommands().parseBox().parse("/rf_bulk updates " + step, ParseContext.of(source))
+                .unpack().getTopContext().copyFor(source);
+            // Use a clean starting flag to prove each actual write marks the chunk.
+            // Restore it before leaving this synchronous step, even on failure.
+            holder.broadcastChanges(chunk);
+            test.assertTrue(!holder.hasChangesToBroadcast(), "setup not flushed before " + step);
+            chunk.tryMarkSaved();
+            try {
+                test.assertTrue(parsed.getCommand().run(parsed) == 1, "update invocation " + step);
+                if (!step.equals("validate")) {
+                    test.assertTrue(chunk.isUnsaved(), "clean chunk after " + step);
+                    test.assertTrue(holder.hasChangesToBroadcast(), "missing client sync after " + step);
+                }
+            } finally {
+                chunk.markUnsaved();
+            }
+            var expected = switch (step) {
+                case "quiet", "entities" -> Blocks.REDSTONE_BLOCK;
+                case "emit" -> Blocks.GLOWSTONE;
+                default -> Blocks.AIR;
+            };
+            test.assertTrue(level.getBlockState(pos).is(expected), "wrong state after " + step);
+            if (!step.equals("emit")) {
+                test.assertTrue(level.getBlockState(lamp).getValue(lit) == step.equals("normal"),
+                    "unexpected lamp after " + step);
+            }
+        }
+        test.succeedWhen(() -> test.assertTrue(
+            level.getBrightness(net.minecraft.world.level.LightLayer.BLOCK, pos) == 15,
+            "light did not reach the glowstone's emission"));
+    }
+
+    @GameTest
     public void generatedCalls(GameTestHelper test) throws Exception {
         var level = test.getLevel();
         var server = level.getServer();

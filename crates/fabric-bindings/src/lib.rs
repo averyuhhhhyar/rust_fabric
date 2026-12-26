@@ -129,6 +129,8 @@ pub const SERVER_APPLY_BIOMES: bool = cfg!(rf_server_apply_biomes) || FULL;
 #[doc(hidden)]
 pub const SERVER_BLOCKS: bool = cfg!(rf_server_blocks) || FULL;
 #[doc(hidden)]
+pub const SERVER_BLOCK_UPDATES: bool = cfg!(rf_server_block_updates) || FULL;
+#[doc(hidden)]
 pub const SERVER_ENTITIES: bool = cfg!(rf_server_entities) || FULL;
 #[doc(hidden)]
 pub const SERVER_SNAPSHOT: bool = cfg!(rf_server_snapshot) || FULL;

@@ -44,6 +44,7 @@ fn main() {
         "server_snapshot_biomes",
         "server_apply_biomes",
         "server_blocks",
+        "server_block_updates",
         "server_block_properties",
         "server_entities",
         "server_snapshot",

@@ -214,9 +214,43 @@
     }
     // @end
 
+    // @if update_writes
+    private int updateFlags(int flags) {
+        if ((updateOptions & SKIP_NEIGHBORS) != 0) {
+            flags &= ~net.minecraft.world.level.block.Block.UPDATE_NEIGHBORS;
+            flags |= net.minecraft.world.level.block.Block.UPDATE_KNOWN_SHAPE;
+        }
+        if ((updateOptions & SKIP_PLACEMENT) != 0) {
+            flags |= net.minecraft.world.level.block.Block.UPDATE_SKIP_ON_PLACE
+                | net.minecraft.world.level.block.Block.UPDATE_SKIP_SHAPE_UPDATE_ON_WIRE;
+        }
+        if ((updateOptions & SKIP_PATHS) != 0) {
+            flags &= ~net.minecraft.world.level.block.Block.UPDATE_CLIENTS;
+        }
+        return flags;
+    }
+
+    private void finishWrite(net.minecraft.server.level.ServerLevel world,
+            net.minecraft.core.BlockPos pos) {
+        if ((updateOptions & CHECK_LIGHT) != 0) {
+            world.getChunkSource().getLightEngine().checkBlock(pos);
+        }
+        if ((updateOptions & SKIP_PATHS) != 0) {
+            var status = world.getChunkAt(pos).getFullStatus();
+            if (status != null && status.isOrAfter(net.minecraft.server.level.FullChunkStatus.BLOCK_TICKING)) {
+                world.getChunkSource().blockChanged(pos);
+            }
+        }
+    }
+    // @end
+
     // @if write
     private void writeRecords(MemorySegment words, MemorySegment previous, int count) {
         var world = level();
+        int flags = net.minecraft.world.level.block.Block.UPDATE_ALL;
+        // @if server.block_updates
+        flags = updateFlags(flags);
+        // @end
         for (int i = 0; i < count; ++i) {
             int index = 4 * i;
             var pos = new net.minecraft.core.BlockPos(
@@ -228,8 +262,16 @@
             if (!world.isInWorldBounds(pos)) continue;
             var state = net.minecraft.world.level.block.Block.stateById(id);
             if (net.minecraft.world.level.block.Block.getId(state) != id) continue;
+            // @if server.block_updates
+            if ((updateOptions & VALIDATE) != 0) {
+                state = net.minecraft.world.level.block.Block.updateFromNeighbourShapes(state, world, pos);
+            }
+            // @end
             var old = world.getBlockState(pos);
-            if (old != state && world.setBlock(pos, state, net.minecraft.world.level.block.Block.UPDATE_ALL)) {
+            if (old != state && world.setBlock(pos, state, flags)) {
+                // @if server.block_updates
+                finishWrite(world, pos);
+                // @end
                 previous.setAtIndex(ValueLayout.JAVA_INT, i, net.minecraft.world.level.block.Block.getId(old));
             }
         }

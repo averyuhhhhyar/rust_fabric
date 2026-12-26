@@ -11,6 +11,7 @@
 //! # }
 //! ```
 mod levels;
+mod updates;
 use super::brigadier::Suggestions;
 use crate::Result;
 use jni::{
@@ -25,6 +26,7 @@ use std::{
     fmt,
     sync::{LazyLock, RwLock},
 };
+pub use updates::BlockUpdates;
 
 /// Literal and unparsed argument tail, excluding the leading slash used by
 /// Minecraft. Register "/brush" if a player should type "//brush".
