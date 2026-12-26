@@ -477,6 +477,18 @@ pub(super) const COMMANDS: &[Spec] = &[
         "[size]",
         super::layers::pumpkins::run
     ),
+    command!(
+        ["/forest"],
+        "region.forest",
+        "[type] [density]",
+        super::layers::forest::run
+    ),
+    command!(
+        ["forestgen"],
+        "generation.forest",
+        "[size] [type] [density]",
+        super::layers::forest::run
+    ),
     command!(["/naturalize"], "region.naturalize", "", super::layers::run),
     command!(
         ["/replace", "/re", "/rep"],

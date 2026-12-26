@@ -101,9 +101,51 @@ public final class EditingTest {
         checkChest(test, center);
         run.accept("//schem delete " + schematic + ".schem");
         run.accept("/clearclipboard");
+        treePlacement(test, run, center.above(20));
         run.accept("//world");
         System.out.println("worldedit:command-history-ok");
         test.succeed();
+    }
+
+    private static void treePlacement(GameTestHelper test, Consumer<String> run, BlockPos ground) throws Exception {
+        var level = test.getLevel();
+        var plant = ground.above();
+        var original = level.getBlockState(ground);
+        level.setBlockAndUpdate(ground, Blocks.GRASS_BLOCK.defaultBlockState());
+        var before = new java.util.HashMap<BlockPos, net.minecraft.world.level.block.state.BlockState>();
+        for (var p : BlockPos.betweenClosed(ground.offset(-4, 0, -4), ground.offset(4, 15, 4))) {
+            before.put(p.immutable(), level.getBlockState(p));
+        }
+        Runnable unchanged = () -> before.forEach((pos, state) -> {
+            if (level.getBlockState(pos) != state) {
+                throw new AssertionError("Tree placement leaked a write at " + pos);
+            }
+        });
+        try {
+            var api = Class.forName("dev.rustfabric.worldedit.TreePlacement");
+            var generate = api.getMethod("generate", net.minecraft.server.level.ServerLevel.class,
+                String.class, int.class, int.class, int.class);
+            var plan = (String) generate.invoke(null, level, "minecraft:oak",
+                plant.getX(), plant.getY(), plant.getZ());
+            if (!plan.startsWith("1\n") || plan.lines().count() < 3) {
+                throw new AssertionError("Oak capture failed: " + plan);
+            }
+            unchanged.run();
+            String position = ground.getX() + "," + ground.getY() + "," + ground.getZ();
+            run.accept("//pos1 " + position);
+            run.accept("//pos2 " + position);
+            run.accept("//gmask glass");
+            run.accept("//forest oak 100");
+            unchanged.run();
+            run.accept("//gmask");
+            run.accept("//forest oak 100");
+            check(test, plant, Blocks.OAK_LOG);
+            run.accept("//undo");
+            unchanged.run();
+        } finally {
+            before.forEach((pos, state) -> level.setBlockAndUpdate(pos, state));
+            level.setBlockAndUpdate(ground, original);
+        }
     }
 
     private static void checkChest(GameTestHelper test, BlockPos at) {

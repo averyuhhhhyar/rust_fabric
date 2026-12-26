@@ -62,7 +62,9 @@ impl<'a, 'env, 'local> EditSession<'a, 'env, 'local> {
         result.map(|()| affected)
     }
 
-    fn flush(&mut self) -> Result<()> {
+    /// Make this edit's pending writes visible to a game-side generator.
+    /// This preserves one undo entry across all the generated trees.
+    pub fn flush(&mut self) -> Result<()> {
         if self.pending.is_empty() {
             return Ok(());
         }
