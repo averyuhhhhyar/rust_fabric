@@ -6,6 +6,10 @@ use std::{path::Path, process::Command};
 
 pub(super) fn compile(m: &Mod, plan: &Plan, tmp: &Path, javac: &mut Command) -> Result<()> {
     if plan.includes("server.commands") {
+        let feedback = selected(
+            include_str!("../../../../java/bridge/ServerFeedback.java.in"),
+            |key| plan.includes(key),
+        );
         let blocks = block_methods(plan);
         let entities = if plan.includes("server.block_entities") {
             include_str!("../../../../java/bridge/ServerBlockEntities.java.in")
@@ -16,6 +20,7 @@ pub(super) fn compile(m: &Mod, plan: &Plan, tmp: &Path, javac: &mut Command) -> 
             tmp,
             &format!("{}.ServerCommands", m.namespace),
             &include_str!("../../../../java/bridge/ServerCommands.java.in")
+                .replace("@FEEDBACK@", &feedback)
                 .replace("@BLOCKS@", &blocks)
                 .replace("@BLOCK_ENTITIES@", entities),
             javac,
@@ -65,6 +70,36 @@ pub(super) fn check(class: Option<&[u8]>, prefix: &str, plan: &Plan) -> Result<(
     for (name, descriptor, enabled) in [
         ("install", "()V", true),
         ("replyStyled", "(Ljava/lang/String;[I)V", true),
+        (
+            "replyRich",
+            "(Ljava/lang/String;[I)V",
+            plan.includes("server.chat"),
+        ),
+        (
+            "playerName",
+            "()Ljava/lang/String;",
+            plan.includes("server.player_name"),
+        ),
+        (
+            "onlinePlayerId",
+            "(Ljava/lang/String;)Ljava/lang/String;",
+            plan.includes("server.online_player"),
+        ),
+        (
+            "heldItem",
+            "(Z)Ljava/lang/String;",
+            plan.includes("server.held_item"),
+        ),
+        (
+            "giveItem",
+            "(Ljava/lang/String;I)I",
+            plan.includes("server.give_item"),
+        ),
+        (
+            "configDir",
+            "()Ljava/lang/String;",
+            plan.includes("server.config_dir"),
+        ),
         ("teleportPlayer", "(DDD)Z", true),
         ("snapshot", "(IIIIII)[I", plan.includes("server.snapshot")),
         (

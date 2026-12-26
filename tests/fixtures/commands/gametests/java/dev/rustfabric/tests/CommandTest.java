@@ -14,6 +14,23 @@ import net.minecraft.world.level.block.Blocks;
 
 public final class CommandTest {
     @GameTest
+    public void player(GameTestHelper test) throws Exception {
+        var level = test.getLevel();
+        var server = level.getServer();
+        var player = test.makeMockServerPlayer(net.minecraft.world.level.GameType.SURVIVAL);
+        var source = server.createCommandSourceStack(level).withEntity(player);
+        var parsed = server.getCommands().parseBox().parse("/rf_bulk player", ParseContext.of(source))
+            .unpack().getTopContext().copyFor(source);
+        if (parsed.getCommand().run(parsed) != 1) throw new AssertionError("player invocation");
+        var stack = player.getInventory().getItem(1);
+        if (!player.getMainHandItem().is(Items.WOODEN_AXE)
+                || !stack.is(Items.DIRT) || stack.getCount() != 8) {
+            throw new AssertionError("command inventory changes were not visible");
+        }
+        test.succeed();
+    }
+
+    @GameTest
     public void dispatch(GameTestHelper test) throws Exception {
         var level = test.getLevel();
         var server = level.getServer();

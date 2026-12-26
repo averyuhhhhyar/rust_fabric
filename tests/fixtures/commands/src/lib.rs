@@ -15,6 +15,17 @@ impl ModInitializer for CommandFixture {
 
 fn bulk(source: &mut Context<'_, '_>, name: &str, args: &str) -> Result<i32> {
     assert_eq!(name, "/rf_bulk");
+    if args == "player" {
+        exercise_player(source)?;
+        return Ok(1);
+    }
+    assert!(source.player_name()?.is_none());
+    assert!(
+        source
+            .held_item(fabric::server::player::Hand::Main)?
+            .is_none()
+    );
+    assert_eq!(source.give_item("stone", 1)?, 0);
     assert!(source.player_id()?.is_none());
     assert!(!source.teleport_player(0., 100., 0.)?);
     assert!(!source.teleport_player(f64::NAN, 1., 2.)?);
@@ -50,8 +61,48 @@ fn bulk(source: &mut Context<'_, '_>, name: &str, args: &str) -> Result<i32> {
             color: None,
         },
     ])?;
+    exercise_chat(source)?;
     println!("rf:server-commands-ok");
     Ok(1)
+}
+
+// The mock player has no packet connection. Send chat from the server source.
+fn exercise_chat(source: &mut Context<'_, '_>) -> Result<()> {
+    use fabric::server::chat::{Click, RichSpan};
+    source.reply_rich(&[
+        RichSpan::new("🪓")
+            .color(0xffff55)
+            .hover("Ω", None)
+            .click(Click::Copy("🚀")),
+        RichSpan::new(" greet")
+            .italic()
+            .click(Click::Suggest("/say hello")),
+        RichSpan::new(" help")
+            .underlined()
+            .click(Click::Run("/help")),
+        RichSpan::new("!")
+            .strikethrough()
+            .bold()
+            .hover("end", Some(0x55ff55)),
+    ])
+}
+
+fn exercise_player(source: &mut Context<'_, '_>) -> Result<()> {
+    use fabric::server::player::Hand;
+    assert!(source.config_dir()?.is_absolute());
+    assert_eq!(source.player_name()?.as_deref(), Some("test-mock-player"));
+    assert!(source.online_player_id("unknown_actor")?.is_none());
+    assert!(source.held_item(Hand::Main)?.is_none());
+    assert!(source.held_item(Hand::Off)?.is_none());
+    assert_eq!(source.give_item("unknown:item", 1)?, 0);
+    assert_eq!(source.give_item("stone", 65)?, 0);
+    assert_eq!(source.give_item("wooden_axe", 1)?, 1);
+    assert_eq!(
+        source.held_item(Hand::Main)?.as_deref(),
+        Some("minecraft:wooden_axe")
+    );
+    assert_eq!(source.give_item("dirt", 8)?, 8);
+    Ok(())
 }
 
 #[cfg(feature = "entities")]

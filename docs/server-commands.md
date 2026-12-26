@@ -48,6 +48,24 @@ assert_eq!(args.positionals()[1].raw(), "-h");
 
 The last letter in a group may consume the next word. Repeated flags keep their order. Use `flags_permissive` to preserve a whole group containing an unknown flag as a positional token. This lets a mod supply its own mask or pattern parser. Minecraft still handles routing, permissions, the client command tree and redirects.
 
+## Actor feedback
+
+Use `context.reply` for plain messages or `reply_styled` for color runs. The optional `reply_rich` helper adds formatting, hover text, clipboard actions and command links. It sends all spans in one message. Only use trusted commands for clickable links.
+
+```rust
+use fabric::server::chat::{Click, RichSpan};
+
+context.reply_rich(&[
+    RichSpan::new("Position ").bold(),
+    RichSpan::new("10,85,42")
+        .color(0x55ffff)
+        .hover("Copy coordinates", None)
+        .click(Click::Copy("10,85,42")),
+])?;
+```
+
+Read `context.player_name()` or `context.held_item(Hand::Main)` for the executing player, and `context.online_player_id(name)` to resolve another online player. A non-player source has no name or held item. `context.give_item("minecraft:compass", 1)` offers one default stack through vanilla inventory insertion. It returns the number consumed, which can include discarded excess in creative mode. `context.config_dir()` resolves Fabric Loader's actual configuration directory even if the launcher changed its working directory. Each of these methods is selected independently.
+
 ## Reading and writing blocks
 
 Use `context.block_state("oak_log[axis=x]")` to resolve a state and `context.block_name(id)` to recover its canonical form. Raw state IDs belong to the active Minecraft registry.

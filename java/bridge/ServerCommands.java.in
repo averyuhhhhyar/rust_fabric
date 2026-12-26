@@ -136,6 +136,7 @@ final class ServerCommands {
         return new double[] {pos.x(), pos.y(), pos.z(), angles.y, angles.x, level.getMinY(), level.getMaxY()};
     }
 
+@FEEDBACK@
 @BLOCKS@
 @BLOCK_ENTITIES@
 }
