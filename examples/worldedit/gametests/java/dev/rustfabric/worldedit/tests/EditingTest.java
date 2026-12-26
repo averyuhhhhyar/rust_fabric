@@ -106,6 +106,7 @@ public final class EditingTest {
         sideEffects(test, run, center.above(20));
         weather(test, run, center.above(20));
         changeLimit(test, run, center.above(20));
+        limitedLine(test, run, center.above(20));
         buriedTreasure(test, run, center);
         run.accept("//world");
         System.out.println("worldedit:command-history-ok");
@@ -144,6 +145,50 @@ public final class EditingTest {
         } finally {
             before.forEach((pos, state) -> level.setBlockAndUpdate(pos, state));
             level.setBlockAndUpdate(support, original);
+        }
+    }
+
+    private static void limitedLine(GameTestHelper test, Consumer<String> run, BlockPos first) {
+        // A slope of (1, 2, 1) gives every other coordinate the same low
+        // ten hash bits. Exercise the JDK's tree bins and its second set
+        // traversal at thickness zero, without relying on a fixed origin.
+        record Point(int x, int y, int z) {
+            BlockPos pos() {
+                return new BlockPos(x, y, z);
+            }
+        }
+        var level = test.getLevel();
+        var saved = new java.util.LinkedHashMap<BlockPos, net.minecraft.world.level.block.state.BlockState>();
+        var path = new java.util.HashSet<Point>();
+        var last = first.offset(14, 28, 14);
+        try {
+            for (int y = 0; y <= 28; y++) {
+                var p = first.offset((y + 1) / 2, y, (y + 1) / 2);
+                saved.put(p, level.getBlockState(p));
+                level.setBlockAndUpdate(p, Blocks.AIR.defaultBlockState());
+                path.add(new Point(p.getX(), p.getY(), p.getZ()));
+            }
+            var filled = new java.util.HashSet<Point>();
+            for (var point : path) {
+                filled.add(point);
+            }
+            var expected = filled.iterator();
+            var a = expected.next().pos();
+            var b = expected.next().pos();
+            run.accept("//pos1 " + first.getX() + "," + first.getY() + "," + first.getZ());
+            run.accept("//pos2 " + last.getX() + "," + last.getY() + "," + last.getZ());
+            run.accept("//limit 2");
+            for (int repeat = 0; repeat < 2; repeat++) {
+                run.accept("//line stone");
+                for (var p : saved.keySet()) {
+                    check(test, p, p.equals(a) || p.equals(b) ? Blocks.STONE : Blocks.AIR);
+                }
+                run.accept("//undo");
+                saved.keySet().forEach(p -> check(test, p, Blocks.AIR));
+            }
+        } finally {
+            run.accept("//limit");
+            saved.forEach(level::setBlockAndUpdate);
         }
     }
 
