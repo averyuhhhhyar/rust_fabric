@@ -103,8 +103,22 @@ fn teleport(call: &mut Call, point: Point, y: i32) -> Result<bool> {
 
 /// Used after generation as well as by /unstuck and the navigation tool.
 pub(super) fn find_free_position(call: &mut Call, start: Point) -> Result<()> {
+    free_position(call, start)?.apply(call)
+}
+
+/// WorldEdit buffers generated blocks until command completion. Capture its
+/// original column now, then teleport only if generation returned successfully.
+pub(super) struct FreePosition {
+    start: Point,
+    levels: Vec<i32>,
+}
+
+pub(super) fn free_position(call: &mut Call, start: Point) -> Result<FreePosition> {
     if !call.is_player {
-        return Ok(());
+        return Ok(FreePosition {
+            start,
+            levels: Vec::new(),
+        });
     }
     let config = crate::settings::load(call.source)?;
     let begin = start.y.max(call.pos.min_y);
@@ -114,18 +128,44 @@ pub(super) fn find_free_position(call: &mut Call, start: Point) -> Result<()> {
         .min(begin.wrapping_add(config.vertical_height))
         + 2;
     let column = Column::read(call, start, begin, end)?;
-    let mut free = 0;
-    for y in begin..=end {
-        if column.at(y).solid {
-            free = 0;
-        } else {
-            free += 1;
+    Ok(FreePosition {
+        start,
+        levels: column.free_levels(begin, end),
+    })
+}
+
+impl Column {
+    /// Match findFreePosition: if the starting pair is clear, stay put.
+    /// On a failed teleport the next candidate must follow a solid block.
+    fn free_levels(&self, begin: i32, end: i32) -> Vec<i32> {
+        let mut levels = Vec::new();
+        let mut free = 0;
+        for y in begin..=end {
+            if self.at(y).solid {
+                free = 0;
+            } else {
+                free += 1;
+            }
+            if free == 2 {
+                if y - 1 == begin {
+                    break;
+                }
+                levels.push(y - 1);
+            }
         }
-        if free == 2 && (y - 1 == begin || teleport(call, start, y - 1)?) {
-            break;
-        }
+        levels
     }
-    Ok(())
+}
+
+impl FreePosition {
+    pub(super) fn apply(self, call: &mut Call) -> Result<()> {
+        for y in self.levels {
+            if teleport(call, self.start, y)? {
+                break;
+            }
+        }
+        Ok(())
+    }
 }
 
 pub(super) fn unstuck(call: &mut Call, args: &mut Arguments) -> Result<()> {
@@ -334,5 +374,28 @@ mod tests {
         assert!(!column.can_stand(1));
         assert!(column.can_stand(4));
         assert!(!column.can_stand(-4));
+    }
+}
+
+#[cfg(test)]
+mod buffered_generation {
+    use super::*;
+
+    #[test]
+    fn navigation_uses_original_headroom_and_retries_above_obstructions() {
+        let occupied = Material {
+            solid: true,
+            air: false,
+            harmful: true,
+        };
+        let levels = |feet| {
+            Column {
+                min_y: 160,
+                values: vec![feet, AIR, AIR, AIR, occupied, AIR, AIR],
+            }
+            .free_levels(160, 166)
+        };
+        assert!(levels(AIR).is_empty());
+        assert_eq!(levels(occupied), [161, 165]);
     }
 }

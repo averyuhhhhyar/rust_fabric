@@ -23,13 +23,6 @@ fn radii<const N: usize>(args: &mut Arguments, minimum: f64) -> Result<[f64; N]>
     }
 }
 
-/// AbstractPlayerActor.findFreePosition queries the original extent while the
-/// edit is still buffered. Capture the placement origin before moving the player.
-fn find_free_position(call: &mut Call) -> Result<()> {
-    let start = Point::floor(call.pos);
-    super::navigation::find_free_position(call, start)
-}
-
 pub(super) fn check_size(half: Point, height: i32) -> Result<()> {
     let min = Point::new(-half.x, 0, -half.z);
     let max = Point::new(half.x, height.saturating_sub(1).max(0), half.z);
@@ -49,12 +42,13 @@ pub(super) fn sphere(call: &mut Call, args: &mut Arguments) -> Result<()> {
     }
     let [x, y, z] = radius.map(|r| (r + 0.5).ceil() as i32);
     check_size(Point::new(x, y, z), y.saturating_mul(2).saturating_add(1))?;
-    find_free_position(call)?;
+    let position = super::navigation::free_position(call, Point::floor(call.pos))?;
     let affected = call.edit(|edit| {
         make_sphere(radius, hollow, |offset| {
             edit.set(origin + offset, pattern.next())
         })
     })?;
+    position.apply(call)?;
     call.info(format!("{affected} blocks have been created."))
 }
 
@@ -249,12 +243,13 @@ pub(super) fn pyramid(call: &mut Call, args: &mut Arguments) -> Result<()> {
     check_size(Point::new(height, 0, height), height)?;
     let hollow = args.flag('h') || call.literal == "/hpyramid";
     let origin = call.origin()?;
-    find_free_position(call)?;
+    let position = super::navigation::free_position(call, Point::floor(call.pos))?;
     let affected = call.edit(|edit| {
         make_pyramid(height, hollow, |offset| {
             edit.set(origin + offset, pattern.next())
         })
     })?;
+    position.apply(call)?;
     call.info(format!("{affected} blocks have been created."))
 }
 

@@ -247,7 +247,7 @@ pub(super) fn generate(call: &mut Call, args: &mut Arguments) -> Result<()> {
             })?;
             if formula.timed_out != 0 {
                 return Err(Error::message(format!(
-                    "{changed} biomes changed. {} biomes took too long to evaluate (increase time with //timeout)",
+                    "Evaluation error: {changed} biomes changed. {} biomes took too long to evaluate (increase time with //timeout)",
                     formula.timed_out
                 )));
             }
@@ -255,6 +255,7 @@ pub(super) fn generate(call: &mut Call, args: &mut Arguments) -> Result<()> {
         }
         Target::Blocks(mut pattern) => {
             let mut shell = hollow.then(|| Shell::new(bounds)).transpose()?;
+            let position = navigation::free_position(call, Point::floor(call.pos))?;
             let changed = call.edit(|session| {
                 for point in points {
                     if let Some(state) = material(&mut shell, point, |p| {
@@ -267,13 +268,13 @@ pub(super) fn generate(call: &mut Call, args: &mut Arguments) -> Result<()> {
             })?;
             if formula.timed_out != 0 {
                 return Err(Error::message(format!(
-                    "{changed} blocks changed. {} blocks took too long to evaluate (increase with //timeout).",
+                    "Evaluation error: {changed} blocks changed. {} blocks took too long to evaluate (increase with //timeout).",
                     formula.timed_out
                 )));
             }
             // GenerationCommands only tries to free the player after makeShape
             // returns successfully. Keep timeouts and failed edits in place.
-            navigation::find_free_position(call, Point::floor(call.pos))?;
+            position.apply(call)?;
             (changed, " blocks have been created.")
         }
     };
