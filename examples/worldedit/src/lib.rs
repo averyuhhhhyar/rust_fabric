@@ -32,7 +32,7 @@ pub struct WorldEdit;
 impl ModInitializer for WorldEdit {
     fn on_initialize() {
         command::install();
-        ServerLifecycleEvents::SERVER_STOPPED.register(|_| {
+        ServerLifecycleEvents::SERVER_STOPPED.register_local(|_| {
             local_session::clear();
             Ok(())
         });

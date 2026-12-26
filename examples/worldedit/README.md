@@ -27,6 +27,12 @@ Try `//pos1`, move a few blocks, then run `//pos2`, `//size`, `//set stone`, `//
 - [GenerationCommands](src/command/generation.rs) and [UtilityCommands](src/command/utility.rs) preserve the reference's write counting and traversal order. For example, `//sphere gold_block 3` reports 312 placements but occupies 179 distinct blocks. `//fill` visits its origin even when the starting block is solid.
 - [The Fabric permission adapter](bridge/com/sk89q/worldedit/fabric/internal/FabricPermissionsProvider.java) exposes the Java signature used by the upstream permissions test. The [Rust implementation](src/platform/permissions.rs) normalizes node names and escapes UTF-8 bytes. No upstream runtime JAR is required.
 
+## Calculations
+
+Run `//calc (2+3)^2` or use `//calculate`, `//eval`, `//evaluate` or `//solve`. The server parses a [WorldEdit expression](src/internal/expression/mod.rs) into a Rust program. Player calculations run on the bounded CPU pool. A server can hold 32 pending calculations including replies awaiting delivery. Only ready replies activate the server tick handler. It verifies the original connection, UUID, level and permission on the game thread. Console calculations run synchronously because there is no player to look up later.
+
+The evaluator covers numeric operators, variables, conditionals, bounded loops, common math functions and an environment interface for block queries. The calculator runs without a live world. Extended memory functions, noise, nearest-point helpers, exact formatting of some large numbers and some syntax diagnostics still need comparison with upstream.
+
 ## Current limits
 
 Only the entries in the command catalog are wired. This version covers cuboid selections, masks and patterns, region changes, line drawing, shape generation, flood fills, undo, redo, block clipboards and local Sponge schematics. Advanced selectors, tools, mobile entities, biomes, some block-specific rotations and the complete JVM API still need work. Each selection read is bounded to 16,777,216 cells and 32 MiB of encoded block-entity data per batch. History is held in memory per actor and dimension. It keeps up to fifteen edits, evicting older entries above an estimated 96 MiB while retaining the latest edit even if larger. Do not use it on a production world.

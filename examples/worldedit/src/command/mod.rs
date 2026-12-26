@@ -3,6 +3,7 @@
 //! Piston-style command dispatch. Parameter parsing and user-visible failures
 //! remain separate from the server-thread mutation and session code.
 mod arguments;
+mod calculate;
 mod catalog;
 mod clipboard;
 mod completion;
@@ -63,6 +64,7 @@ fn lookup(literal: &str) -> Option<&'static Spec> {
 }
 
 pub(crate) fn install() {
+    calculate::install();
     for spec in catalog::COMMANDS {
         let permission = match spec.permissions {
             [] => Permission::Public,

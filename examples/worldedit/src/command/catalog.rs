@@ -72,6 +72,12 @@ const SCHEMATIC: &[Spec] = &[
 ];
 
 pub(super) const COMMANDS: &[Spec] = &[
+    command!(
+        ["/calculate", "/calc", "/eval", "/evaluate", "/solve"],
+        "calc",
+        "<input...>",
+        super::calculate::calculate
+    ),
     group!(
         ["schematic", "schem", "/schematic", "/schem"],
         "schematic.list"
