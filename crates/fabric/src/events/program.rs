@@ -122,6 +122,11 @@ impl Program for Step<(), IsReady> {
     const CODE: Code = Code::word("ready");
 }
 
+pub struct Capture<S>(PhantomData<S>);
+impl<P: Program, S: super::snapshot::Snapshot> Program for Step<P, Capture<S>> {
+    const CODE: Code = P::CODE.token("snapshot_").decimal(S::FIELDS as u32);
+}
+
 pub struct RequirePlayer;
 pub struct RequireWorld;
 impl<P: Program> Program for Step<P, RequirePlayer> {

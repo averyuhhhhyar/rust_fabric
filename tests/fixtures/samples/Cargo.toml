@@ -1,0 +1,20 @@
+[package]
+name = "samples-fixture"
+edition.workspace = true
+version.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[features]
+identity = []
+motion = []
+mixed = []
+pending = []
+
+[dependencies]
+fabric = { path = "../../../crates/fabric", features = ["mc-26-4-1"] }
+
+[lints]
+workspace = true
