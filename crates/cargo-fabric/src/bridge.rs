@@ -2,7 +2,7 @@
 //! Only a JDK and compile-time JARs are needed. Loom stays off the package path.
 use crate::{
     native::{Library, Mod, Project},
-    tools::{Tools, digest, platform, run, versions},
+    tools::{Provided, Tools, digest, platform, run, versions},
 };
 use anyhow::{Context, Result, ensure};
 use cafebabe::{
@@ -357,13 +357,14 @@ fn prepare_java(
     tmp: &Path,
     plan: &Plan,
     nested: Vec<PathBuf>,
-) -> Result<javac::Inputs> {
+) -> Result<(javac::Inputs, Provided)> {
     let classes = tmp.join("classes");
     fs::create_dir_all(&classes)?;
     let native = tmp.join("NativeBridge.java");
     fs::write(&native, bridge(m, libs, plan)?)?;
     let mut javac = tools.java("javac")?;
     let sources = hooks::java_sources(package, tmp, &mut javac)?;
+    let provided = tools.java_provided(&package.metadata["fabric"], sources, &nested)?;
     let mut cp = if hooks::mixins(m) || sources {
         tools.classpath()?
     } else {
@@ -375,6 +376,7 @@ fn prepare_java(
     if m.vulkan {
         cp.extend(tools.vulkan_classpath()?);
     }
+    cp.extend_from_slice(&provided.paths);
     cp.extend(nested);
     if let Some(adapters) = hooks::class_directory(package)? {
         cp.push(adapters);
@@ -425,7 +427,7 @@ fn prepare_java(
     commands::compile(m, plan, tmp, &mut javac)?;
     sections::compile(m, plan, tmp, &mut javac)?;
     hooks::compile(m, tmp, &mut javac, &cp)?;
-    javac::Inputs::collect(tools, javac, tmp, &cp)
+    Ok((javac::Inputs::collect(tools, javac, tmp, &cp)?, provided))
 }
 
 fn resources(root: &Path, dir: &Path, files: &mut BTreeMap<String, Cow<'_, [u8]>>) -> Result<()> {
@@ -528,7 +530,8 @@ pub fn package(
     ensure!(!plan.probing(), "cannot package a discovery library");
     let mut files = BTreeMap::new();
     let modules = nested::package(&project.package, &m.id, tmp.path(), &mut files)?;
-    let mut java = prepare_java(tools, &project.package, m, libs, tmp.path(), &plan, modules)?;
+    let (mut java, provided) =
+        prepare_java(tools, &project.package, m, libs, tmp.path(), &plan, modules)?;
     let output = project
         .target
         .join(format!("{artifact}-{version}{suffix}.jar"));
@@ -551,6 +554,7 @@ pub fn package(
     if let Some(dir) = hooks::class_directory(&project.package)? {
         hooks::classes(&dir, &dir, &mut files)?;
     }
+    provided.check_output(files.keys())?;
     if hooks::mixins(m) {
         files.insert(
             hooks::config_name(m),
