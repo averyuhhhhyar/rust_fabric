@@ -159,8 +159,10 @@ fn choices(
     preceding: &[ExtractedArg],
     last: &str,
 ) -> fabric::Result<Vec<String>> {
-    if spec.literals[0] == "/feature" && preceding.is_empty() {
-        let keys = super::feature::Kind::Feature.keys(source)?;
+    if preceding.is_empty()
+        && let Some(kind) = super::feature::Kind::command(spec.literals[0])
+    {
+        let keys = kind.keys(source)?;
         let lower = last.to_lowercase();
         if super::feature::lookup(&keys, &lower).is_some() {
             return Ok(Vec::new());

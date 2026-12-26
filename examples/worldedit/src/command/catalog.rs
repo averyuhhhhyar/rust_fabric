@@ -486,6 +486,12 @@ pub(super) const COMMANDS: &[Spec] = &[
         super::layers::pumpkins::run
     ),
     command!(
+        ["/structure"],
+        "generation.structure",
+        "<structure>",
+        super::feature::run
+    ),
+    command!(
         ["/feature"],
         "generation.feature",
         "<feature>",

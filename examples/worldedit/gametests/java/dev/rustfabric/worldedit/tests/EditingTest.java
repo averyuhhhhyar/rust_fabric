@@ -104,9 +104,45 @@ public final class EditingTest {
         treePlacement(test, run, center.above(20));
         sideEffects(test, run, center.above(20));
         changeLimit(test, run, center.above(20));
+        buriedTreasure(test, run, center);
         run.accept("//world");
         System.out.println("worldedit:command-history-ok");
         test.succeed();
+    }
+
+    private static void buriedTreasure(GameTestHelper test, Consumer<String> run, BlockPos origin)
+            throws Exception {
+        var level = test.getLevel();
+        var chunk = net.minecraft.world.level.ChunkPos.containing(origin);
+        var chest = new BlockPos(chunk.getBlockX(9), level.getMaxY() - 10, chunk.getBlockZ(9));
+        var support = chest.below();
+        var original = level.getBlockState(support);
+        level.setBlockAndUpdate(support, Blocks.STONE.defaultBlockState());
+        var before = new java.util.HashMap<BlockPos, net.minecraft.world.level.block.state.BlockState>();
+        for (var p : BlockPos.betweenClosed(chest.offset(-1, -1, -1), chest.offset(1, 1, 1))) {
+            before.put(p.immutable(), level.getBlockState(p));
+        }
+        Runnable unchanged = () -> before.forEach((pos, state) ->
+            test.assertTrue(level.getBlockState(pos) == state, "unexpected change at " + pos));
+        try {
+            var api = Class.forName("dev.rustfabric.worldedit.FeaturePlacement");
+            var generate = api.getMethod("generate", net.minecraft.server.level.ServerLevel.class,
+                String.class, String.class, int.class, int.class, int.class);
+            var plan = (String) generate.invoke(null, level, "structure", "minecraft:buried_treasure",
+                chest.getX(), chest.getY(), chest.getZ());
+            test.assertTrue(plan.startsWith("1\n") && plan.lines().count() > 1, "treasure plan " + plan);
+            unchanged.run();
+            run.accept("//pos1 " + chest.getX() + "," + chest.getY() + "," + chest.getZ());
+            run.accept("//structure buried_treasure");
+            check(test, chest, Blocks.CHEST);
+            var entity = (net.minecraft.world.level.block.entity.ChestBlockEntity) level.getBlockEntity(chest);
+            test.assertTrue(entity.getLootTable() != null, "missing buried treasure loot table");
+            run.accept("//undo");
+            unchanged.run();
+        } finally {
+            before.forEach((pos, state) -> level.setBlockAndUpdate(pos, state));
+            level.setBlockAndUpdate(support, original);
+        }
     }
 
     private static void changeLimit(GameTestHelper test, Consumer<String> run, BlockPos first) {
