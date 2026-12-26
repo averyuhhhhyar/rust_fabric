@@ -3,7 +3,7 @@
 use crate::tools::digest;
 use anyhow::{Context, Result, bail, ensure};
 use serde::Deserialize;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -55,31 +55,99 @@ impl Hook {
                     && !self.signature.contains("[Z")),
             "Panama expects primitives and one-dimensional numeric arrays"
         );
+        if let Some(name) = self.segment_name() {
+            ensure!(
+                self.panama() && identifier(name) && self.signature.contains('['),
+                "segments requires a Java method name and at least one Panama slice"
+            );
+        }
+        if let Some(mutable) = self.options.get("writes") {
+            let mut previous = None;
+            for raw in mutable.split(',') {
+                let index = raw
+                    .parse::<usize>()
+                    .context("invalid writable slice index")?;
+                ensure!(
+                    self.panama()
+                        && raw == index.to_string()
+                        && previous.is_none_or(|last| index > last)
+                        && sig.params.get(index).is_some_and(|ty| ty.ends_with("[]")),
+                    "invalid writable Panama slice at parameter {index}"
+                );
+                previous = Some(index);
+            }
+        }
         Ok(())
     }
 
     pub fn panama(&self) -> bool {
         self.get("abi", "jni") == "panama"
     }
+
+    pub fn writes(&self, index: usize) -> bool {
+        self.get("writes", "")
+            .split(',')
+            .any(|i| i.parse() == Ok(index))
+    }
+
+    pub fn segment_name(&self) -> Option<&str> {
+        self.options.get("segments").map(String::as_str)
+    }
+
+    pub fn segment_descriptor(&self) -> Option<String> {
+        self.segment_name()?;
+        let mut descriptor = self.signature.clone();
+        for code in ["[B", "[C", "[D", "[F", "[I", "[J", "[S"] {
+            descriptor = descriptor.replace(code, "Ljava/lang/foreign/MemorySegment;");
+        }
+        Some(descriptor)
+    }
+
+    pub fn exports(&self) -> impl Iterator<Item = (&str, String)> {
+        std::iter::once((self.get("name", ""), self.signature.clone()))
+            .chain(self.segment_name().zip(self.segment_descriptor()))
+    }
 }
 
 pub fn records(mut bytes: &[u8]) -> Result<BTreeMap<String, Hook>> {
     let mut result = BTreeMap::new();
+    let mut methods = BTreeSet::new();
     loop {
         bytes = bytes.trim_ascii_start();
         let Some(i) = bytes.iter().position(|b| *b != 0) else {
             break;
         };
         bytes = &bytes[i..];
-        let rest = bytes
-            .strip_prefix(b"RFH1")
-            .context("invalid Java hook record")?;
+        let (version, rest) = bytes
+            .split_first_chunk::<4>()
+            .context("truncated hook record")?;
+        ensure!(
+            matches!(version, b"RFH1" | b"RFH2"),
+            "invalid Java hook record"
+        );
         let (length, rest) = rest.split_first_chunk::<4>().context("missing hook size")?;
         let (json, rest) = rest
             .split_at_checked(u32::from_le_bytes(*length) as usize)
             .context("truncated hook")?;
         let hook: Hook = serde_json::from_slice(json)?;
         hook.check()?;
+        let requires_v2 = hook.segment_name().is_some() || hook.options.contains_key("writes");
+        ensure!(
+            requires_v2 == (version == b"RFH2"),
+            "hook record version mismatch"
+        );
+        if hook.action == "export" {
+            let class = hook.get("class", "");
+            for (name, descriptor) in hook.exports() {
+                let (args, _) = descriptor
+                    .split_once(')')
+                    .context("missing method parameters")?;
+                ensure!(
+                    methods.insert(format!("{class}.{name}{args})")),
+                    "duplicate Java export {class}.{name}{args}). Use distinct segment names for overloaded numeric arrays"
+                );
+            }
+        }
         let id = digest(json)[..24].to_owned();
         ensure!(result.insert(id, hook).is_none(), "duplicate hook record");
         bytes = rest;
@@ -167,6 +235,39 @@ fn java_type(data: &mut &str, allow_void: bool) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn direct_record(signature: &str, writes: &str) -> Vec<u8> {
+        let record = serde_json::json!({
+            "action":"export", "package":"test", "function":"sum", "signature":signature,
+            "options":{"class":"example.Sum", "abi":"panama","name":"sum","segments":"sum","writes":writes},
+        }).to_string();
+        let mut data = b"RFH2".to_vec();
+        data.extend_from_slice(&(record.len() as u32).to_le_bytes());
+        data.extend_from_slice(record.as_bytes());
+        data
+    }
+
+    #[test]
+    fn validate_segment_abi_before_compiling_java() {
+        let a = direct_record("([B[BI)V", "1");
+        let record = records(&a).unwrap().into_values().next().unwrap();
+        assert_eq!(
+            record.segment_descriptor().unwrap(),
+            "(Ljava/lang/foreign/MemorySegment;Ljava/lang/foreign/MemorySegment;I)V"
+        );
+        for invalid in ["2", "1,1", "1,0", "-1", "01", "3", ""] {
+            assert!(records(&direct_record("([B[BI)V", invalid)).is_err());
+        }
+        let mut outdated = a.clone();
+        outdated[3] = b'1';
+        assert!(records(&outdated).is_err());
+        let b = direct_record("([I[II)I", "0");
+        assert!(
+            records(&[a, b].concat())
+                .unwrap_err()
+                .to_string()
+                .contains("duplicate Java export")
+        );
+    }
     #[test]
     fn validates_jvm_descriptors_before_javac() {
         let sig = Signature::parse("(I[[BLjava/lang/String;)J").unwrap();

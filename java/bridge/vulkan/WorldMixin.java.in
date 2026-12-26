@@ -13,6 +13,7 @@ abstract class WorldMixin {
     @Inject(method = "renderLevel()V", at = @At(value = "INVOKE",
         target = "Lnet/minecraft/client/renderer/GameRenderer;render3dHud(Lnet/minecraft/client/renderer/state/level/CameraRenderState;Lnet/minecraft/client/renderer/state/level/PlayerRenderState;Lnet/minecraft/client/renderer/state/OptionsRenderState;Z)V"))
     private void rf$@ID@$world(CallbackInfo ci, @Local(ordinal = 0) Matrix4f projection) {
+        if (!@PACKAGE@.VulkanBridge.worldEnabled()) return;
         @PACKAGE@.WorldPass.draw((GameRenderer) (Object) this, projection);
     }
 }

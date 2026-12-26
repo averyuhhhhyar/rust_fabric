@@ -33,6 +33,21 @@ The default policy requires game-master permission. A Fabric permission node als
 
 For multi-colored output, pass literal `Span` values to `context.reply_styled`. The bridge sends one chat message, counts Unicode UTF-16 offsets for Java, and never parses the text as JSON or a command. Use `context.teleport_player(x, y, z)` to move the executing player in the current dimension while preserving orientation. It returns false for console sources or coordinates outside Minecraft's supported range. Choose a safe destination before teleporting.
 
+## Parsing a custom argument tail
+
+Use `fabric::server::brigadier::Input::new(raw)` on the original tail passed to a command handler. `read()` borrows a word and retains its UTF-8 byte range. Whitespace inside quotes and balanced parentheses, square brackets and braces stays within the word. Groups can nest up to 64 levels. Use `token.raw()` for block expressions and `token.value()` to decode a quoted file name. `parse::<T>()` uses Rust's `FromStr` and `optional::<T>()` leaves the cursor unchanged when the next word has a different type.
+
+```rust
+let mut input = Input::new(r#"-agm "stone, dirt" -12.5 -- -h"#);
+let args = input.flags("ag", "m")?;
+assert!(args.has('a') && args.has('g'));
+assert_eq!(args.value('m').unwrap().value(), "stone, dirt");
+assert_eq!(args.positionals()[0].parse::<f64>()?, -12.5);
+assert_eq!(args.positionals()[1].raw(), "-h");
+```
+
+The last letter in a group may consume the next word. Repeated flags keep their order. Use `flags_permissive` to preserve a whole group containing an unknown flag as a positional token. This lets a mod supply its own mask or pattern parser. Minecraft still handles routing, permissions, the client command tree and redirects.
+
 ## Reading and writing blocks
 
 Use `context.block_state("oak_log[axis=x]")` to resolve a state and `context.block_name(id)` to recover its canonical form. Raw state IDs belong to the active Minecraft registry.
@@ -42,6 +57,20 @@ Use `context.block_state("oak_log[axis=x]")` to resolve a state and `context.blo
 `context.snapshot(Volume { min, max })` reads inclusive bounds. X changes fastest, followed by Z and then Y. An invalid world position returns -1. `Edits` stores ordered positions and state IDs and supports repeated writes to the same coordinate. `context.apply(&edits)` uses Minecraft's ordinary update path and reports the previous state ID per successful write. An unchanged, invalid or rejected position returns -1. These methods transfer state IDs only. They do not capture block-entity data. A Minecraft exception can interrupt an edit after earlier writes have taken effect.
 
 Each call supports up to `MAX_BATCH` positions. For larger jobs, divide the region into tiles. Keep the live context on its originating server thread. Workers can process owned arrays and build edits, then return those edits for application on the server thread. With the standard Fabric API dependency, `cargo fabric build` resolves the pinned command and permission modules for compilation. The JAR's bindings report lists the generated command source when it is used.
+
+### Reusing native state buffers
+
+Use `snapshot_into` and `apply_into` to reuse a Rust buffer between tiles. Each slice must have exactly one element per position or edit. Both calls preserve the order and return values of the array API.
+
+```rust
+let mut states = vec![0; region.size().expect("validated region")];
+context.snapshot_into(region, &mut states)?;
+// Build edits on the server or from an owned snapshot on a worker.
+let mut previous = vec![0; edits.len()];
+context.apply_into(&edits, &mut previous)?;
+```
+
+Each operation makes one synchronous JNI call. A generated Java adapter borrows the Rust memory through a confined Panama arena. It reads edits through a read-only segment and fills the result using native-endian 32-bit integers. The arena closes before Rust regains access, including on exceptions. An exception can leave a partially written result, so discard the output on error. The packager omits the native transfer adapter for mods using only ordinary arrays. Measure the workload before choosing between the two paths.
 
 ### Preserving block entities
 
@@ -54,5 +83,7 @@ Check `batch.next_row` after each write. The adapter sizes each old tag immediat
 Plain blocks cause no extra NBT transfer. The packager includes the NBT adapter only for mods using the extended methods. The existing state-only methods remain available for callers that intentionally omit entity data.
 
 ## Verification
+
+`cargo fabric test -p commands-fixture --server -F transfers` also exercises both transfer paths on the same section, including repeated edits, invalid positions, unmodified guard words and mismatched lengths.
 
 `cargo fabric test -p commands-fixture --server` dispatches the same command on a real Fabric server with and without permission. It checks a Unicode argument tail, nested redirects with empty and space-prefixed arguments, block-state resolution, writes, snapshots and unchanged-block results. Even direct invocation of a parsed node rejects an unauthorized actor or an off-thread caller. Build the fixture with `--no-default-features` to check that command-only code omits all block helpers. The selection tests also cover the dependency from block edits to the command adapter.

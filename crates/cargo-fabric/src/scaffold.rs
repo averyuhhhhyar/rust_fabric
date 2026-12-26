@@ -1,4 +1,4 @@
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, ensure};
 use heck::ToUpperCamelCase;
 use std::{
     env, fs,
@@ -187,17 +187,31 @@ pub fn init(root: &Path, name: Option<&str>, fabric: Option<&Path>, new: bool) -
     if !root.join(".gitignore").exists() {
         fs::write(root.join(".gitignore"), "/target\n")?;
     }
-    if !root.ancestors().any(|dir| dir.join(".git").exists())
-        && !Command::new("git")
-            .args(["init", "-q"])
-            .current_dir(&root)
-            .status()?
-            .success()
-    {
-        bail!("git init failed");
+    if !root.ancestors().any(|dir| dir.join(".git").exists()) {
+        init_git(&root)?;
     }
     skill(&root, false)?;
     println!("Initialized {name} in {}", root.display());
+    Ok(())
+}
+
+fn init_git(root: &Path) -> Result<()> {
+    // A linked worktree's pre-commit hook exports GIT_DIR and other local
+    // variables. Inheriting them makes git init target the caller's repository,
+    // even after changing the working directory to the new mod.
+    let local = Command::new("git")
+        .args(["rev-parse", "--local-env-vars"])
+        .output()?;
+    ensure!(
+        local.status.success(),
+        "git rev-parse --local-env-vars failed"
+    );
+    let mut git = Command::new("git");
+    for key in std::str::from_utf8(&local.stdout)?.lines() {
+        git.env_remove(key);
+    }
+    let status = git.current_dir(root).args(["init", "-q"]).status()?;
+    ensure!(status.success(), "git init failed");
     Ok(())
 }
 

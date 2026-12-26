@@ -23,6 +23,7 @@ use std::{
 use tempfile::{NamedTempFile, tempdir_in};
 use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
 
+mod client;
 mod commands;
 mod hooks;
 mod nested;
@@ -166,30 +167,38 @@ fn metadata(m: &Mod, package: &Package) -> Result<Value> {
 fn game_data(plan: &Plan) -> String {
     let inventory = plan.includes("snapshot.Inventory");
     let stack = plan.includes("snapshot.ItemStack");
+    selected(
+        include_str!("../../../java/bridge/GameData.java.in"),
+        |key| match key {
+            "items" => plan.includes("table.items"),
+            "blocks" => plan.includes("table.blocks"),
+            "snapshots" => plan.snapshots(),
+            "inventory" => inventory,
+            "stack" => stack,
+            "stack_only" => stack && !inventory,
+            "field.item" => plan.snapshot_ids(),
+            column if usage::STACK_FIELDS.contains(&column) => plan.includes(column),
+            _ => panic!("unknown Java data helper {key}"),
+        },
+    )
+}
+
+/// Process conditional sections in framework templates only.
+fn selected(template: &str, enabled: impl Fn(&str) -> bool) -> String {
     let mut visible = vec![true];
     let mut source = String::new();
-    for line in include_str!("../../../java/bridge/GameData.java.in").lines() {
+    for line in template.lines() {
         if let Some(key) = line.trim().strip_prefix("// @if ") {
-            let on = match key {
-                "items" => plan.includes("table.items"),
-                "blocks" => plan.includes("table.blocks"),
-                "snapshots" => plan.snapshots(),
-                "inventory" => inventory,
-                "stack" => stack,
-                "stack_only" => stack && !inventory,
-                "field.item" => plan.snapshot_ids(),
-                column if usage::STACK_FIELDS.contains(&column) => plan.includes(column),
-                _ => panic!("unknown Java data helper {key}"),
-            };
-            visible.push(on && visible.last() == Some(&true));
+            visible.push(enabled(key) && visible.last() == Some(&true));
         } else if line.trim() == "// @end" {
+            assert!(visible.len() > 1, "unexpected Java template @end");
             visible.pop();
         } else if visible.last() == Some(&true) {
             source.push_str(line);
             source.push('\n');
         }
     }
-    assert_eq!(visible, [true], "unbalanced Java data helper template");
+    assert_eq!(visible, [true], "unbalanced Java template");
     source
 }
 
@@ -365,6 +374,7 @@ fn compile(
         )?;
         javac.arg(path);
     }
+    client::compile(m, plan, tmp, &mut javac)?;
     commands::compile(m, plan, tmp, &mut javac)?;
     hooks::compile(m, tmp, &mut javac, &cp)?;
     run(&mut javac)?;
@@ -547,8 +557,33 @@ pub fn package(
         result["sources"]["commands"] = json!(source.strip_prefix(&project.target)?);
     }
     result["build"] = serde_json::to_value(&project.compiler)?;
-    result["hooks"]=json!(m.hooks.iter().filter(|(id,h)| h.action!="reflect" || plan.full() || plan.includes(&format!("reflect.{id}")))
-        .map(|(id,h)|json!({"id":id,"function":h.function,"action":h.action,"signature":h.signature})).collect::<Vec<_>>());
+    let hooks = m
+        .hooks
+        .iter()
+        .filter(|(id, h)| {
+            h.action != "reflect" || plan.full() || plan.includes(&format!("reflect.{id}"))
+        })
+        .map(|(id, h)| {
+            let mut entry =
+                json!({"id":id,"function":h.function,"action":h.action,"signature":h.signature});
+            if h.panama() {
+                entry["abi"] = json!("panama");
+                if let Some(name) = h.segment_name() {
+                    entry["segments"] = json!({"name": name, "signature": h.segment_descriptor()});
+                }
+                if let Some(writes) = h.options.get("writes") {
+                    entry["writes"] = json!(
+                        writes
+                            .split(',')
+                            .filter_map(|s| s.parse::<usize>().ok())
+                            .collect::<Vec<_>>()
+                    );
+                }
+            }
+            entry
+        })
+        .collect::<Vec<_>>();
+    result["hooks"] = json!(hooks);
     result["platforms"] = json!(libs.iter().map(|lib| &lib.platform).collect::<Vec<_>>());
     result["jar_sha256"] = json!(digest(&fs::read(jar.path())?));
     fs::write(&report, serde_json::to_vec_pretty(&result)?)?;
@@ -710,6 +745,14 @@ fn inspect(project: &Project, jar: &Path) -> Result<String> {
         Err(e) => return Err(e.into()),
     };
     commands::check(commands, &prefix, &plan)?;
+    ensure!(
+        archive
+            .by_name(&format!("{prefix}/ServerCommands$TransferScope.class"))
+            .is_ok()
+            == plan.includes("server.transfers"),
+        "unexpected or missing server transfer helper"
+    );
+    client::inspect(&mut archive, &prefix, &plan)?;
     nested::inspect(&project.package, &m.id, &mut archive)?;
     hooks::inspect(&mut archive, &m, &plan, &class)?;
     for (side, expected) in [

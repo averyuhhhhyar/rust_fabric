@@ -144,7 +144,7 @@ pub(super) fn schema_fingerprint(catalog: &str) -> String {
     let mut digest = Sha256::new();
     // The generated method catalog alone cannot distinguish incompatible
     // wire formats used by the hand-written Java and Rust bulk helpers.
-    digest.update(b"rust-fabric:slots-v2:presence:commands-v1");
+    digest.update(b"rust-fabric:slots-v2:presence:commands-v2:scoped-spans-v1");
     for key in STACK_FIELDS {
         digest.update(key);
     }
@@ -282,9 +282,19 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
     {
         graph.insert(key.clone(), vec![]);
     }
+    graph.insert("client.nearby_blocks".into(), vec![]);
     graph.insert("server.commands".into(), vec![]);
     graph.insert("server.blocks".into(), vec!["server.commands".into()]);
     graph.insert("server.block_entities".into(), vec!["server.blocks".into()]);
+    graph.insert("server.transfers".into(), vec!["server.blocks".into()]);
+    graph.insert(
+        "server.transfer_bytes".into(),
+        vec!["server.transfers".into()],
+    );
+    for op in ["snapshot", "apply"] {
+        graph.insert(format!("server.{op}"), vec!["server.blocks".into()]);
+        graph.insert(format!("server.{op}_into"), vec!["server.transfers".into()]);
+    }
     graph.insert("vulkan.dispatch".into(), vec![]);
     for operation in ["frame", "ray_query", "world", "prepare"] {
         graph.insert(
@@ -371,6 +381,13 @@ pub fn prepare(dir: &Path, selection: &Selection) -> Result<PathBuf> {
         ("commands", plan.includes("server.commands")),
         ("server_blocks", plan.includes("server.blocks")),
         ("server_entities", plan.includes("server.block_entities")),
+        ("server_snapshot", plan.includes("server.snapshot")),
+        ("server_apply", plan.includes("server.apply")),
+        (
+            "server_snapshot_into",
+            plan.includes("server.snapshot_into"),
+        ),
+        ("server_apply_into", plan.includes("server.apply_into")),
         ("probe", plan.probing()),
         ("vulkan", plan.includes("vulkan.dispatch")),
         ("world", plan.includes("vulkan.world")),
@@ -508,6 +525,15 @@ mod tests {
     }
 
     #[test]
+    fn nearby_blocks_does_not_require_rendering_or_a_registry_copy() -> Result<()> {
+        let plan = select(&["client.nearby_blocks"])?;
+        assert_eq!(plan.retained.len(), 1);
+        assert!(plan.events.is_empty());
+        assert!(!select(&[])?.includes("client.nearby_blocks"));
+        Ok(())
+    }
+
+    #[test]
     fn commands_omit_block_helpers_until_requested() -> Result<()> {
         let plain = select(&["server.commands"])?;
         assert!(!plain.includes("server.blocks"));
@@ -519,6 +545,18 @@ mod tests {
         let entities = select(&["server.block_entities"])?;
         assert!(entities.includes("server.blocks"));
         assert!(entities.includes("server.commands"));
+        for op in ["snapshot", "apply"] {
+            let array = format!("server.{op}");
+            let direct = format!("{array}_into");
+            let copy = select(&[&array])?;
+            let into = select(&[&direct])?;
+            assert!(copy.includes("server.blocks"));
+            assert!(into.includes("server.commands"));
+            assert!(into.includes("server.transfers"));
+            assert!(!copy.includes("server.transfers"));
+            assert!(!into.includes(&array));
+            assert!(!blocks.includes(&array));
+        }
         assert!(!select(&[])?.includes("server.commands"));
         Ok(())
     }

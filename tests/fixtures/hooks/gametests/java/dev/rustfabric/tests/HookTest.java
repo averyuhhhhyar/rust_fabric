@@ -12,6 +12,8 @@ public final class HookTest {
             if (!api.getMethod("sum", int.class, int.class).invoke(null, 2, 5).equals(7)
                 || !api.getMethod("sum", long.class, long.class).invoke(null, 10L, 20L).equals(30L)
                 || !api.getMethod("echo", String.class).invoke(null, "🙂").equals("Rust 🙂")
+                || !api.getMethod("label", String.class, int.class, String.class)
+                    .invoke(null, "値", -41, "🙂").equals("値-41🙂")
                 || !api.getMethod("roundTrip", int.class).invoke(null, -41).equals(41)) {
                 throw new AssertionError("Java and Rust disagree");
             }

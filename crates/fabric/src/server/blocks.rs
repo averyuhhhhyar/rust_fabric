@@ -72,7 +72,7 @@ impl Volume {
 /// data, then submit in order on the server thread.
 #[derive(Default)]
 pub struct Edits {
-    words: Vec<i32>,
+    pub(super) words: Vec<i32>,
 }
 impl Edits {
     pub fn with_capacity(positions: usize) -> Self {
@@ -179,7 +179,9 @@ impl<'local> Context<'_, 'local> {
 
     /// Copy a volume without creating per-block Java objects or JNI handles.
     pub fn snapshot(&mut self, region: Volume) -> Result<Vec<i32>> {
-        retain()?;
+        if !fabric_bindings::SERVER_SNAPSHOT {
+            return fabric_bindings::omitted("__rustfabric_use_v2[server.snapshot]__");
+        }
         let count = region
             .size()
             .filter(|n| *n <= MAX_BATCH)
@@ -201,7 +203,9 @@ impl<'local> Context<'_, 'local> {
     /// Apply a batch on the server thread. Return the old state for each
     /// successful write and -1 for unchanged, rejected or invalid positions.
     pub fn apply(&mut self, edits: &Edits) -> Result<Vec<i32>> {
-        retain()?;
+        if !fabric_bindings::SERVER_APPLY {
+            return fabric_bindings::omitted("__rustfabric_use_v2[server.apply]__");
+        }
         if edits.len() > MAX_BATCH {
             return Err(invalid());
         }

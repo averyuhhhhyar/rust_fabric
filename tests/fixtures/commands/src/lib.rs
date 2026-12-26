@@ -166,5 +166,41 @@ fn exercise_blocks(source: &mut Context<'_, '_>) -> Result<()> {
     assert_eq!(source.apply(&edits)?, old);
     assert_eq!(source.snapshot(region)?, [stone.raw(), oak.raw()]);
     assert_eq!(source.apply(&edits)?, [-1, -1]);
+    #[cfg(feature = "transfers")]
+    exercise_transfers(source, region)?;
+    Ok(())
+}
+
+#[cfg(feature = "transfers")]
+fn exercise_transfers(
+    source: &mut Context<'_, '_>,
+    region: fabric::server::blocks::Volume,
+) -> Result<()> {
+    use fabric::server::blocks::{BlockPos, Edits, Volume};
+    let stone = source.block_state("stone")?.unwrap();
+    let oak = source.block_state("oak_log[axis=x]")?.unwrap();
+    let mut words = [i32::MIN; 6];
+    assert!(source.snapshot_into(region, &mut words).is_err());
+    assert!(source.snapshot_into(region, &mut words[..1]).is_err());
+    source.snapshot_into(region, &mut words[2..4])?;
+    assert_eq!(words[2..4], [stone.raw(), oak.raw()]);
+    let mut edits = Edits::default();
+    source.apply_into(&edits, &mut [])?;
+    edits.push(region.min, oak);
+    edits.push(region.min, oak);
+    edits.push(region.min, stone);
+    edits.push(BlockPos::new(0, i32::MAX, 0), stone);
+    assert!(source.apply_into(&edits, &mut words[..3]).is_err());
+    source.apply_into(&edits, &mut words[1..5])?;
+    assert_eq!(words, [i32::MIN, stone.raw(), -1, oak.raw(), -1, i32::MIN]);
+    assert_eq!(source.apply(&edits)?, words[1..5]);
+    let min = region.min;
+    let section = Volume {
+        min,
+        max: BlockPos::new(min.x + 15, min.y + 15, min.z + 15),
+    };
+    let mut section_words = vec![i32::MIN; 4096];
+    source.snapshot_into(section, &mut section_words)?;
+    assert_eq!(section_words, source.snapshot(section)?);
     Ok(())
 }

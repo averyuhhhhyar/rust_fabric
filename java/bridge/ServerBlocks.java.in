@@ -30,41 +30,131 @@
             | (state.liquid() ? 4 : 0) | (state.hasBlockEntity() ? 8 : 0);
     }
 
-    private int[] snapshot(int x0, int y0, int z0, int x1, int y1, int z1) {
+    // @if server.transfers
+    // These addresses are trusted only for a single synchronous native call.
+    // No memory, address or view can be passed into world code or to a worker.
+    private static final class TransferScope implements AutoCloseable {
+        private final Arena arena = Arena.ofConfined();
+
+        @SuppressWarnings("restricted")
+        private MemorySegment view(long address, int elements, int width) {
+            long size = Math.multiplyExact((long) elements, width);
+            if (elements < 0 || address == 0 || address % width != 0
+                    || Long.compareUnsigned(address + size, address) < 0) {
+                throw new IllegalArgumentException("Invalid native transfer range");
+            }
+            return MemorySegment.ofAddress(address).reinterpret(size, arena, null);
+        }
+
+        // @if input
+        MemorySegment inputInts(long address, int elements) {
+            return view(address, elements, Integer.BYTES).asReadOnly();
+        }
+        // @end
+
+        // @if server.transfer_bytes
+        MemorySegment inputBytes(long address, int size) {
+            return view(address, size, Byte.BYTES).asReadOnly();
+        }
+
+        MemorySegment outputBytes(long address, int size) {
+            return view(address, size, Byte.BYTES);
+        }
+        // @end
+
+        MemorySegment outputInts(long address, int elements) {
+            return view(address, elements, Integer.BYTES);
+        }
+
+        @Override public void close() { arena.close(); }
+    }
+    // @end
+
+    // @if read
+    private static int extent(int start, int end) {
+        if (end < start) throw new IllegalArgumentException("Inverted volume");
+        return Math.addExact(Math.subtractExact(end, start), 1);
+    }
+
+    private static int volume(int width, int height, int depth) {
+        int count = Math.multiplyExact(Math.multiplyExact(width, depth), height);
+        if (count > 1 << 20) throw new IllegalArgumentException("Volume too large");
+        return count;
+    }
+
+    private void readVolume(int x0, int y0, int z0, int width, int height, int depth, MemorySegment states) {
         var world = level();
-        int width = Math.addExact(Math.subtractExact(x1, x0), 1);
-        int height = Math.addExact(Math.subtractExact(y1, y0), 1);
-        int depth = Math.addExact(Math.subtractExact(z1, z0), 1);
-        int[] states = new int[Math.multiplyExact(Math.multiplyExact(width, depth), height)];
         var at = new net.minecraft.core.BlockPos.MutableBlockPos();
         int i = 0;
         for (int y = 0; y < height; ++y) {
             for (int z = 0; z < depth; ++z) {
                 for (int x = 0; x < width; ++x) {
                     at.set(x0 + x, y0 + y, z0 + z);
-                    states[i++] = world.isInWorldBounds(at)
+                    int id = world.isInWorldBounds(at)
                         ? net.minecraft.world.level.block.Block.getId(world.getBlockState(at)) : -1;
+                    states.setAtIndex(ValueLayout.JAVA_INT, i++, id);
                 }
             }
         }
+    }
+    // @end
+
+    // @if server.snapshot
+    private int[] snapshot(int x0, int y0, int z0, int x1, int y1, int z1) {
+        int width = extent(x0, x1), height = extent(y0, y1), depth = extent(z0, z1);
+        int[] states = new int[volume(width, height, depth)];
+        readVolume(x0, y0, z0, width, height, depth, MemorySegment.ofArray(states));
         return states;
     }
+    // @end
 
-    private int[] apply(int[] words) {
+    // @if server.snapshot_into
+    private void snapshotInto(int x0, int y0, int z0, int x1, int y1, int z1, long address, int count) {
+        int width = extent(x0, x1), height = extent(y0, y1), depth = extent(z0, z1);
+        if (volume(width, height, depth) != count) throw new IllegalArgumentException("Wrong state buffer length");
+        try (var scope = new TransferScope()) {
+            readVolume(x0, y0, z0, width, height, depth, scope.outputInts(address, count));
+        }
+    }
+    // @end
+
+    // @if write
+    private void writeRecords(MemorySegment words, MemorySegment previous, int count) {
         var world = level();
-        int[] previous = new int[words.length / 4];
-        for (int i = 0; i < previous.length; ++i) {
+        for (int i = 0; i < count; ++i) {
             int index = 4 * i;
-            var pos = new net.minecraft.core.BlockPos(words[index], words[index + 1], words[index + 2]);
-            int id = words[index + 3];
-            previous[i] = -1;
+            var pos = new net.minecraft.core.BlockPos(
+                words.getAtIndex(ValueLayout.JAVA_INT, index),
+                words.getAtIndex(ValueLayout.JAVA_INT, index + 1),
+                words.getAtIndex(ValueLayout.JAVA_INT, index + 2));
+            int id = words.getAtIndex(ValueLayout.JAVA_INT, index + 3);
+            previous.setAtIndex(ValueLayout.JAVA_INT, i, -1);
             if (!world.isInWorldBounds(pos)) continue;
             var state = net.minecraft.world.level.block.Block.stateById(id);
             if (net.minecraft.world.level.block.Block.getId(state) != id) continue;
             var old = world.getBlockState(pos);
             if (old != state && world.setBlock(pos, state, net.minecraft.world.level.block.Block.UPDATE_ALL)) {
-                previous[i] = net.minecraft.world.level.block.Block.getId(old);
+                previous.setAtIndex(ValueLayout.JAVA_INT, i, net.minecraft.world.level.block.Block.getId(old));
             }
         }
+    }
+    // @end
+
+    // @if server.apply
+    private int[] apply(int[] words) {
+        int[] previous = new int[words.length / 4];
+        writeRecords(MemorySegment.ofArray(words).asReadOnly(), MemorySegment.ofArray(previous), previous.length);
         return previous;
     }
+    // @end
+
+    // @if server.apply_into
+    private void applyInto(long words, int length, long previous, int count) {
+        if (count < 0 || count > 1 << 20 || 4 * count != length) {
+            throw new IllegalArgumentException("Wrong edit buffer length");
+        }
+        try (var scope = new TransferScope()) {
+            writeRecords(scope.inputInts(words, length), scope.outputInts(previous, count), count);
+        }
+    }
+    // @end
