@@ -160,6 +160,11 @@ fn choices(
     last: &str,
 ) -> fabric::Result<Vec<String>> {
     if spec.usage.contains("<shape>") {
+        if last.starts_with('-') {
+            return Ok(spec
+                .flags
+                .suggest(preceding.iter().map(|word| word.text.as_ref()), last));
+        }
         if preceding
             .iter()
             .all(|arg| matches!(arg.text.as_ref(), "-c" | "-s" | "-o" | "-r" | "-ro" | "-or"))
