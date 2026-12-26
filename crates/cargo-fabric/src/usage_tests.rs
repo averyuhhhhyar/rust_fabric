@@ -33,6 +33,7 @@ fn compile_harness(tools: &Tools, project: &Project, jar: &Path, classes: &Path)
             .arg("-d")
             .arg(classes)
             .arg(sources.join("dev/rustfabric/usage/Measure.java"))
+            .arg(sources.join("dev/rustfabric/usage/InventoryChecks.java"))
             .arg(sources.join("net/minecraft/core/registries/BuiltInRegistries.java"))
             .arg(mocks.join("net/fabricmc/fabric/api/event/Event.java"))
             .arg(
@@ -156,6 +157,11 @@ fn checked_usage() -> Result<()> {
             assert_eq!(java.contains("byte[] itemKeys("), all || items);
             assert_eq!(java.contains("byte[] blockKeys("), all || blocks);
             assert_eq!(java.contains("byte[] stackData("), all || snapshot);
+            assert_eq!(
+                java.contains("ThreadLocal<byte[]> SCRATCH"),
+                all || snapshot
+            );
+            assert_eq!(java.contains("void writeName("), all || inventory);
             assert_eq!(java.contains("ITEMS.put("), all || ids);
             assert_eq!(java.contains("stack.getItem()"), all || ids);
             assert_eq!(java.contains("stack.getHoverName()"), all || inventory);
@@ -174,9 +180,14 @@ fn checked_usage() -> Result<()> {
             let mut cp = tools.classpath()?;
             cp.insert(0, jar.clone());
             cp.insert(0, classes.path().to_owned());
-            if case == "identity" {
-                // Use a fresh class loader so first-use ordering here cannot
-                // influence the measured startup or tick probes below.
+            let checks: &[&str] = match case {
+                "identity" => &["dev.rustfabric.usage.Measure", "early"],
+                "display" => &["dev.rustfabric.usage.InventoryChecks"],
+                _ => &[],
+            };
+            if !checks.is_empty() {
+                // Keep first-use order and snapshot stress independent of
+                // the startup and tick probes below.
                 tools::run(
                     tools
                         .java("java")?
@@ -184,7 +195,7 @@ fn checked_usage() -> Result<()> {
                         .arg(format!("-Drustfabric.cache={}", classes.path().display()))
                         .arg("-cp")
                         .arg(env::join_paths(&cp)?)
-                        .args(["dev.rustfabric.usage.Measure", "early"]),
+                        .args(checks),
                 )?;
             }
             let mut startup = vec![];
