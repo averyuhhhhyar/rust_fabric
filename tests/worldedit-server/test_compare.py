@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 
 from compare import compare, compatible, load
+from language import COMMANDS, actions
 from run import CACHE, REFERENCE, digest, script_inputs
 
 
@@ -51,6 +52,23 @@ class Comparison(unittest.TestCase):
                     "//calc 5 / 0",
                 ],
             )
+
+    def test_console_rows_cannot_match_player_rows(self):
+        console = dict(observation(), actor="console", position=[])
+        with self.assertRaisesRegex(ValueError, "Unexpected script order"):
+            compare([console], [observation()])
+
+    def test_exact_command_spacing_and_unicode(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            script = Path(tmp) / "commands.txt"
+            script.write_text("\n".join(actions()) + "\n", encoding="utf-8")
+            inputs = script_inputs(script)
+        self.assertEqual(len(inputs), 64)
+        self.assertEqual(inputs[::2], inputs[1::2])
+        self.assertEqual(tuple(inputs[::2]), COMMANDS)
+        self.assertIn("//schem formats  ", inputs)
+        self.assertIn('//schem load "🪓 woo', inputs)
+        self.assertTrue(all("\t" not in text for text in inputs))
 
     def test_click_rows_must_match_the_action_and_actor(self):
         left = dict(observation(), record="click", input="click left 31 160 34 north")

@@ -85,10 +85,14 @@ final class Transcript implements AutoCloseable {
             boolean suggest = prefix.equals("complete") || prefix.startsWith("complete ");
             actor = suggest ? prefix.substring(8).trim() : prefix;
             if (actor.isEmpty()) actor = "operator";
-            if (!List.of("operator", "other", "guest").contains(actor)) {
+            boolean console = actor.equals("console");
+            if (console && (suggest || click)) {
+                throw new IllegalArgumentException("The console can only execute commands");
+            }
+            if (!console && !List.of("operator", "other", "guest").contains(actor)) {
                 throw new IllegalArgumentException("Unknown actor " + actor);
             }
-            current = players.computeIfAbsent(actor,
+            current = console ? null : players.computeIfAbsent(actor,
                 name -> new RecordingPlayer(level, name + groups, !name.equals("guest")));
             input = action.substring(start);
             if (click) {
@@ -108,11 +112,13 @@ final class Transcript implements AutoCloseable {
                 deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(4);
                 if (!pollSuggestions()) return false;
             } else {
-                feedback = new Feedback(current.player);
+                feedback = console ? new Feedback(level) : new Feedback(current.player);
                 feedback.begin();
                 try {
-                    level.getServer().getCommands().performPrefixedCommand(
-                        current.player.createCommandSourceStack(), input);
+                    var server = level.getServer();
+                    var source = console ? server.createCommandSourceStack(level)
+                        : current.player.createCommandSourceStack();
+                    server.getCommands().performPrefixedCommand(source, input);
                 } catch (RuntimeException | Error failure) {
                     feedback.end();
                     throw failure;
@@ -154,6 +160,11 @@ final class Transcript implements AutoCloseable {
 
     private void record(String kind, String outcome, List<Feedback.Message> messages, List<Match> suggestions) {
         if (outcome.equals("timeout")) timeouts++;
+        if (current == null) {
+            report.append(new Row(kind, group, ++steps, actor, input, outcome, messages, suggestions,
+                region.capture(), List.of(), Map.of()));
+            return;
+        }
         ServerPlayer player = current.player;
         var items = Observations.items(player);
         report.append(new Row(kind, group, ++steps, actor, input, outcome, messages, suggestions, region.capture(),

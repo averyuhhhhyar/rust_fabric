@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.TreeMap;
+import net.minecraft.core.RegistryAccess;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.Style;
 import net.minecraft.world.entity.player.Player;
@@ -16,8 +17,8 @@ import net.minecraft.world.item.ItemStack;
 final class Observations {
     private Observations() {}
 
-    static Feedback.Message message(Player player, Component content, boolean overlay) {
-        var ops = player.registryAccess().createSerializationContext(JsonOps.INSTANCE);
+    static Feedback.Message message(RegistryAccess registries, Component content, boolean overlay) {
+        var ops = registries.createSerializationContext(JsonOps.INSTANCE);
         var spans = new ArrayList<Feedback.Run>();
         content.visit((style, text) -> {
             if (!text.isEmpty()) {

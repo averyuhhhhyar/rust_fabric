@@ -23,7 +23,7 @@ public final class ClientTests implements ClientModInitializer, FabricClientGame
     public void onInitializeClient() {
         ClientReceiveMessageEvents.GAME.register((text, overlay) -> {
             if (received != null) {
-                received.add(Observations.message(Minecraft.getInstance().player, text, overlay));
+                received.add(Observations.message(Minecraft.getInstance().player.registryAccess(), text, overlay));
             }
         });
     }

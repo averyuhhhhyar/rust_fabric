@@ -17,7 +17,7 @@ python3 -m unittest discover -s "$suite"
 
 By default the runner uses Fabric GameTest. For a dedicated server, first read the [Minecraft EULA](https://aka.ms/MinecraftEULA). If you accept, add `--host dedicated --eula-accepted` to **both** launches and use new output directories. The dedicated server binds to the IPv4 loopback address on an ephemeral port, keeps authentication and the whitelist enabled, and disables RCON, query, status and external player slots. The runner creates the EULA file only in the disposable dedicated installation. Pass `--keep-game` to retain the installation under the output directory for investigation.
 
-The command script preserves each slash. Each section clears blocks in a 41 × 41 × 41 area centered at (32, 160, 32) and starts fresh player sessions. Biomes, entities and on-disk files persist between sections. Run sensitive probes in separate installations. An unprefixed command comes from the first operator. Prefix with `other` for a second operator or `guest` for an unprivileged player. Prefix with `complete` to request Brigadier suggestions, for example `complete guest //se`. Use `click left 31 160 34 north` or `click right 33 161 34 north` to simulate a main-hand interaction with a reachable block. Left clicks send start and abort destroy packets. Right clicks send a use-item-on packet. The face defaults to `up`. Prefix clicks with `other` or `guest` in the same way as commands. The harness waits one server tick between clicks. Use trusted scripts only.
+The command script preserves each slash. Each section clears blocks in a 41 × 41 × 41 area centered at (32, 160, 32) and starts fresh player sessions. Biomes, entities and on-disk files persist between sections. Run sensitive probes in separate installations. An unprefixed command comes from the first operator. Prefix with `other` for a second operator or `guest` for an unprivileged player. Use `console` for a command sent by the dedicated server. Console rows have no inventory or position, and cannot send click or completion packets. Prefix with `complete` to request Brigadier suggestions, for example `complete guest //se`. Use `click left 31 160 34 north` or `click right 33 161 34 north` to simulate a main-hand interaction with a reachable block. Left clicks send start and abort destroy packets. Right clicks send a use-item-on packet. The face defaults to `up`. Prefix clicks with `other` or `guest` in the same way as commands. The harness waits one server tick between clicks. Use trusted scripts only.
 
 | Script | Observations |
 | --- | --- |
@@ -25,6 +25,18 @@ The command script preserves each slash. Each section clears blocks in a 41 × 4
 | [extended.txt](extended.txt) | Reversed corners, nested commands, invalid radii, property masks, chests with items, holes, overlapping movement, wand variants and biome history |
 | [interop.txt](interop.txt) | Load an external Sponge schematic, paste, undo, redo, save, reload and paste again |
 | [edge-cases.txt](edge-cases.txt) | Malformed arguments, expressions, wand clicks, unbound tools, mixed air states, section boundaries and initially unloaded terrain on both sides of the origin |
+
+Use [placement.txt](placement.txt) on a dedicated server to compare player and console placement, world selection, reversed corners, arithmetic overflow, permissions and completions. The remote positions are selection inputs only. Keep block edits near the origin.
+
+[language.py](language.py) generates a separate set of command and completion probes. It preserves trailing spaces, repeated separators, open quotes, mixed case and supplementary Unicode characters. After running the default stock script, try both JARs with the same reference schematic and an intentionally invalid filename. The stock rejection is a useful control for error handling. This probe does not demonstrate successful loading.
+
+```bash
+python3 "$suite/language.py" > "$out/language.txt"
+options=(--commands "$out/language.txt" --schematic "$out/java/rf_fixture.schem" --unicode-schematic)
+python3 "$suite/run.py" --stock "${options[@]}" --out "$out/java-language"
+python3 "$suite/run.py" --jar "$candidate" "${options[@]}" --out "$out/rust-language"
+python3 "$suite/compare.py" "$out/java-language" "$out/rust-language"
+```
 
 For the second matrix, rerun both JARs with `--commands "$suite/extended.txt"`. For the third, start with each JAR's `rf_fixture.schem` from the default script and test interoperability in both directions.
 

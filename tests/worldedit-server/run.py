@@ -126,7 +126,8 @@ def launch(args, folder, java, gradle):
     shutil.copyfile(script, args.out / "commands.txt")
     imported = None
     if args.schematic:
-        target = game / "config/worldedit/schematics/rf_external.schem"
+        name = "🪓 wool.schem" if args.unicode_schematic else "rf_external.schem"
+        target = game / "config/worldedit/schematics" / name
         target.parent.mkdir(parents=True)
         shutil.copyfile(args.schematic, target)
         imported = digest(target)
@@ -167,6 +168,7 @@ def launch(args, folder, java, gradle):
         "harness": harness_id(),
         "properties": digest(game / "server.properties"),
         "schematic": imported,
+        "unicode_schematic": args.unicode_schematic,
     }
     if args.host in CLIENTS:
         plan["client_options"] = digest(game / "options.txt")
@@ -347,6 +349,30 @@ def verify_reference(plan, rows, out):
         )
         for group in ("negative unloaded to local", "positive unloaded to local"):
             check(group, "//paste", 100, "100 blocks affected")
+    elif plan["script"] == digest(HERE / "placement.txt"):
+        check(
+            "player placement",
+            "//placement here 1 1,0,-1",
+            0,
+            "Now placing at (33, 160, 31).",
+        )
+        check(
+            "player placement", "//sphere glass 1", 19, "56 blocks have been created."
+        )
+        unable = check(
+            "console placement",
+            "//placement player",
+            0,
+            "Cannot toggle placing in this context.",
+        )
+        if unable["actor"] != "console" or unable["position"] or unable["items"]:
+            raise ValueError("Unexpected console actor state")
+        check(
+            "bounded arithmetic",
+            "//placement world 2 2147483647,0,0",
+            0,
+            "Now placing at (-2, 0, 0).",
+        )
     elif plan["script"] == digest(HERE / "interop.txt"):
         check("import", "//paste", 75, "75 blocks affected")
         check("import", "//schem save rf_roundtrip", 0, "rf_roundtrip saved.")
@@ -384,6 +410,11 @@ def main():
         "--schematic", type=Path, help="Import a fixture as rf_external.schem"
     )
     parser.add_argument(
+        "--unicode-schematic",
+        action="store_true",
+        help="Use the Unicode filename rejection fixture for --schematic",
+    )
+    parser.add_argument(
         "--eula-accepted",
         action="store_true",
         help="I accept https://aka.ms/MinecraftEULA for this local dedicated test",
@@ -395,17 +426,19 @@ def main():
         help="Retain the disposable test installation",
     )
     args = parser.parse_args()
+    if args.unicode_schematic and not args.schematic:
+        parser.error("--unicode-schematic requires --schematic")
     if args.catalog and (not args.stock or args.host != "gametest"):
         parser.error("--catalog requires --stock and the gametest host")
     if args.commands is None:
         args.commands = HERE / (
             "connected.txt" if args.host in CLIENTS else "commands.txt"
         )
-    if args.host != "dedicated" and digest(args.commands) == digest(
-        HERE / "edge-cases.txt"
-    ):
+    if args.host != "dedicated" and digest(args.commands) in {
+        digest(HERE / name) for name in ("edge-cases.txt", "placement.txt")
+    }:
         parser.error(
-            "--commands edge-cases.txt requires the dedicated superflat server"
+            f"--commands {args.commands.name} requires the dedicated superflat server"
         )
     if args.host in DEDICATED and not args.eula_accepted:
         parser.error(
