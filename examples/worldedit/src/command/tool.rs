@@ -3,6 +3,7 @@
 //! Wand commands in SelectionCommands and ToolCommands. Players can change
 //! the item bound to a wand. A request for another wand reuses that item.
 pub(super) mod brush;
+mod cycle;
 mod flood;
 mod repl;
 mod stack;
@@ -74,6 +75,7 @@ impl Trace {
 
 #[derive(Debug)]
 enum Tool {
+    Cycle(Option<String>),
     Distance(Trace),
     Replace(repl::Replacer),
     Stack(i32, crate::function::Mask),
@@ -84,6 +86,7 @@ impl Tool {
         match self {
             Self::Distance(_) => "worldedit:selection.pos",
             Self::Replace(_) => "worldedit:tool.replacer",
+            Self::Cycle(_) => "worldedit:tool.data-cycler",
             Self::Stack(..) => "worldedit:tool.stack",
             Self::Flood(..) => "worldedit:tool.flood-fill",
         }
@@ -92,6 +95,7 @@ impl Tool {
         match self {
             Self::Distance(_) => "Far wand tool",
             Self::Replace(_) => "Block replacer tool",
+            Self::Cycle(_) => "Block data cycler tool",
             Self::Stack(..) => "Stack tool",
             Self::Flood(..) => "Block flood fill tool",
         }
@@ -110,6 +114,10 @@ impl Tool {
                     call.source.reply(&message, PURPLE)?;
                 }
                 Ok(true)
+            }
+            Self::Cycle(property) => {
+                let Some(at) = point else { return Ok(false) };
+                cycle::cycle(call, at, right, property)
             }
             Self::Replace(replacer) => {
                 let Some(at) = point else { return Ok(false) };
@@ -279,6 +287,7 @@ pub(super) fn toggle(call: &mut Call, args: &mut Arguments) -> Result<()> {
 pub(super) fn bind(call: &mut Call, args: &mut Arguments) -> Result<()> {
     player(call)?;
     let tool = match call.literal {
+        "cycler" => Some(Tool::Cycle(None)),
         "farwand" => Some(Tool::Distance(Trace::default())),
         "repl" => Some(Tool::Replace(repl::Replacer::Pattern(call.pattern(args)?))),
         "stacker" => {
