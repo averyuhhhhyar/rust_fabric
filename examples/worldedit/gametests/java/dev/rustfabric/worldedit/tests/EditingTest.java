@@ -102,9 +102,49 @@ public final class EditingTest {
         run.accept("//schem delete " + schematic + ".schem");
         run.accept("/clearclipboard");
         treePlacement(test, run, center.above(20));
+        sideEffects(test, run, center.above(20));
         run.accept("//world");
         System.out.println("worldedit:command-history-ok");
         test.succeed();
+    }
+
+    private static void sideEffects(GameTestHelper test, Consumer<String> run, BlockPos power) {
+        var level = test.getLevel();
+        var lamp = power.east();
+        var oldPower = level.getBlockState(power);
+        var oldLamp = level.getBlockState(lamp);
+        var lit = net.minecraft.world.level.block.state.properties.BlockStateProperties.LIT;
+        var position = power.getX() + "," + power.getY() + "," + power.getZ();
+        run.accept("//pos1 " + position);
+        run.accept("//pos2 " + position);
+        try {
+            for (String setting : new String[] {"//perf neighbors on", "//perf neighbors off",
+                    "//perf -h neighbors on", "//perf -h neighbors on", "//fast on"}) {
+                level.setBlockAndUpdate(power, Blocks.AIR.defaultBlockState());
+                level.setBlockAndUpdate(lamp, Blocks.REDSTONE_LAMP.defaultBlockState());
+                run.accept(setting);
+                boolean expected = setting.endsWith("neighbors on");
+                run.accept("//set redstone_block");
+                check(test, power, Blocks.REDSTONE_BLOCK);
+                test.assertTrue(level.getBlockState(lamp).getValue(lit) == expected, setting);
+                run.accept("//undo");
+                check(test, power, Blocks.AIR);
+                // The redstone lamp has a delayed off tick. Reset its state to
+                // observe the notification made by redo independently.
+                level.setBlockAndUpdate(lamp, Blocks.REDSTONE_LAMP.defaultBlockState());
+                run.accept("//redo");
+                check(test, power, Blocks.REDSTONE_BLOCK);
+                test.assertTrue(level.getBlockState(lamp).getValue(lit) == expected, setting + " redo");
+                run.accept("//undo");
+                check(test, power, Blocks.AIR);
+            }
+        } finally {
+            level.setBlockAndUpdate(power, oldPower);
+            level.setBlockAndUpdate(lamp, oldLamp);
+            run.accept("//perf on");
+            run.accept("//perf validation off");
+            run.accept("//perf entity_ai off");
+        }
     }
 
     private static void treePlacement(GameTestHelper test, Consumer<String> run, BlockPos ground) throws Exception {

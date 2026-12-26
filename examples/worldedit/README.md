@@ -35,11 +35,21 @@ The evaluator covers numeric operators, variables, conditionals, bounded loops, 
 
 ## Current limits
 
-Only the entries in the command catalog are wired. This version covers cuboid selections, masks and patterns, region changes, line drawing, shape generation, flood fills, undo, redo, block clipboards and local Sponge schematics. Use `//setbiome desert`, `//replacebiome $desert badlands` and `/biomeinfo` to edit and inspect biomes. Minecraft shares each biome sample across a 4×4×4 block cell, so a change can affect neighbors outside the selection. Advanced selectors, tools, mobile entities, some block-specific rotations and the complete JVM API still need work. Each selection read is bounded to 16,777,216 cells and 32 MiB of encoded block-entity data per batch. History is held in memory per actor and dimension. It keeps up to fifteen edits, evicting older entries above an estimated 96 MiB while retaining the latest edit even if larger. Do not use it on a production world.
+Only the entries in the command catalog are wired. This version covers cuboid, round, polygonal and convex selections, masks and patterns, region changes, line drawing, shape generation, flood fills, undo, redo, block clipboards and local Sponge schematics. Use `//setbiome desert`, `//replacebiome $desert badlands` and `/biomeinfo` to edit and inspect biomes. Minecraft shares each biome sample across a 4×4×4 block cell, so a change can affect neighbors outside the selection. Advanced selectors, tools, mobile entities, some block-specific rotations and the complete JVM API still need work. Each selection read is bounded to 16,777,216 cells and 32 MiB of encoded block-entity data per batch. History is held in memory per actor and dimension. It keeps up to fifteen edits, evicting older entries above an estimated 96 MiB while retaining the latest edit even if larger. Do not use it on a production world.
 
 Schematic I/O runs synchronously. MCEdit conversion, Mojang data upgrades, online sharing and mobile entity data are unfinished. Retain the originals when converting a schematic. The format names follow the reference command vocabulary. Local files use a confined directory, regular file checks and a staged write with no overwrite by default. The default config path assumes the process starts in its game directory. Schematic imports are limited to 128 MiB of decompressed NBT, 64 levels of nesting, 65,536 block states and 32 MiB of block-entity tags.
 
 The [snapshot reader](src/world/snapshot/experimental/fs/mod.rs) reads directories and ZIP archives within a configured root. It accepts one nested world ZIP up to 256 MiB and up to 64 MiB of decompressed NBT per chunk. The outer archive stays on disk. Reading several chunks from a compressed region file may inflate the same prefix repeatedly.
+
+## Generation and update controls
+
+Use `//timeout 10` to set the session expression timeout in milliseconds. Run `//timeout` to restore the configured default. The expression evaluator checks time while executing a program. A large region can take longer than a single evaluation.
+
+Use `//forest oak 5` to plant trees on the selected surface. Minecraft plans a tree on the server thread. Rust then applies the captured states and block entity tags through the session masks and history. A tree can extend outside the selection. The adapter accepts a limited set of world operations and rejects requests for live chunks, the live level and existing block entities. It limits each plan to 65,536 positions and 8,388,608 encoded characters. A generator can read its proposed writes before masks run. This can change decisions made by decorated or modded trees.
+
+`//perf` shows the five controls supported by the Fabric platform. For example, `//perf neighbors off` can leave redstone lamps unpowered. Use `//perf neighbors on` to restore notifications for subsequent edits. Undo and redo use the current settings. Minecraft still performs its own light checks when opacity or emission changes. The lighting control governs WorldEdit's additional check. Even with entity path updates disabled, ticking chunks still send changes to players. The hidden network and point-of-interest settings do not suppress these mandatory operations in this port. An inactive button's tooltip is a single text component here.
+
+`//fast` is deprecated upstream. In this WorldEdit version it leaves internal effects enabled, so repeating `//fast` can report enabled again. Use the named controls to change individual settings.
 
 ## Historical item numbers
 
