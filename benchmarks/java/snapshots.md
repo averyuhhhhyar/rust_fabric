@@ -107,3 +107,17 @@ Use the selected release produced by the checked usage fixture. Each visit to th
 Each cycle reports reachable probes after collection, class counts, heap and nonheap usage, direct buffer bytes and cumulative GC counters. Linux also reports process RSS and the high-water mark from procfs. Unavailable process measurements use `-1`. The GC log and Native Memory Tracking summary cover this diagnostic process, including the harness. The probe does not load native mod libraries, exercise JNI global references or estimate normal game frame times.
 
 One managed JDK 25 diagnostic on Linux x86-64 completed eight cycles of eight loaders. All 256 weak references cleared and the JVM unloaded 64 classes. Each cycle kept eight independent outputs totaling 200 bytes. After the first cycle the sampled heap held 1,465,656 bytes. After the last it held 1,449,768 bytes. Peak process RSS reached 114,393,088 bytes. These are observations under explicit collection in a small test JVM.
+
+## Decoding one stack
+
+`ItemStack::snapshot()` and `Inventory::snapshot()` use the same wire format. A single stack has a slot count of one even when the stack is empty. The Rust reader checks that count and returns the one decoded slot directly. This removes the temporary inventory vector, shared slice and clone from the single-stack path. It still copies the Java byte array and owns any selected display name.
+
+```sh
+cargo test --locked -p fabric-bindings -F mc-26-4-1,parallel registry::tests
+cargo test --locked -p cargo-fabric checked_usage -- --ignored --nocapture
+cargo test --locked -p cargo-fabric checked_snapshot_filters -- --ignored --nocapture
+```
+
+The Rust checks compare a single stack against the same slot in a multi-slot inventory. They cover truncation at every byte, invalid UTF-8 and presence flags, trailing bytes and a name that outlives a change to the input. The managed JVM checks cover item-only stacks, durability and stackability, display-only inventory, full stack equality and event-entry inventory captures. Compare allocator counts separately from Java serialization or end-to-end timing.
+
+An isolated Linux x86-64 diagnostic compiled the old and new decoder bodies side by side with Rust 1.100.1 and optimizations enabled. Each process repeated 4,096 decodes of the same payload and checked each result. We subtracted a control process that prepared the same inputs and expected result. A second control confirmed that the allocation profiler counted both an initial eight-byte allocation and 89 bytes of growth. Across three repetitions, direct decoding removed two allocations per stack. Requested bytes fell by 44 for identity and durability projections and by 96 with all fields selected. The all-fields case with a short Unicode name still allocated 32 bytes for that name. These counts exclude Java, JNI copying and callback delivery. This was an allocation check only.

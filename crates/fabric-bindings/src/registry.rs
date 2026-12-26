@@ -316,63 +316,86 @@ fn boolean(bytes: &mut &[u8]) -> Result<bool> {
 }
 
 #[cfg(any(rf_inventory, rf_stack, test))]
-fn decode(
-    mut bytes: &[u8],
-    #[cfg(rf_field_item)] items: &Registry<ItemId>,
-) -> Result<InventorySnapshot> {
-    let slots = usize::try_from(integer(&mut bytes)?).map_err(|_| invalid())?;
-    // Every slot needs at least a presence byte.
-    if slots > bytes.len() {
-        return Err(invalid());
-    }
-    let mut values = Vec::with_capacity(slots);
-    for _ in 0..slots {
-        if !boolean(&mut bytes)? {
-            values.push(StackSnapshot::default());
-            continue;
+struct StackReader<'a> {
+    bytes: &'a [u8],
+    #[cfg(rf_field_item)]
+    items: &'a Registry<ItemId>,
+}
+
+#[cfg(any(rf_inventory, rf_stack, test))]
+impl StackReader<'_> {
+    fn slot(&mut self) -> Result<StackSnapshot> {
+        if !boolean(&mut self.bytes)? {
+            return Ok(StackSnapshot::default());
         }
-        values.push(StackSnapshot {
+        Ok(StackSnapshot {
             present: true,
             #[cfg(rf_field_item)]
             item: {
-                let key = u32::try_from(integer(&mut bytes)?).map_err(|_| invalid())?;
-                if key as usize >= items.keys.len() {
+                let key = u32::try_from(integer(&mut self.bytes)?).map_err(|_| invalid())?;
+                if key as usize >= self.items.keys.len() {
                     return Err(invalid());
                 }
                 Some(ItemId(key))
             },
             #[cfg(rf_field_count)]
             count: {
-                let count = integer(&mut bytes)?;
+                let count = integer(&mut self.bytes)?;
                 if count <= 0 {
                     return Err(invalid());
                 }
                 count
             },
             #[cfg(rf_field_damage)]
-            damage: integer(&mut bytes)?,
+            damage: integer(&mut self.bytes)?,
             #[cfg(rf_field_max_damage)]
-            max_damage: integer(&mut bytes)?,
+            max_damage: integer(&mut self.bytes)?,
             #[cfg(rf_field_is_stackable)]
-            stackable: boolean(&mut bytes)?,
+            stackable: boolean(&mut self.bytes)?,
             #[cfg(rf_field_name)]
             name: {
-                let length = usize::try_from(integer(&mut bytes)?).map_err(|_| invalid())?;
-                let (name, rest) = bytes.split_at_checked(length).ok_or_else(invalid)?;
-                bytes = rest;
+                let length = usize::try_from(integer(&mut self.bytes)?).map_err(|_| invalid())?;
+                let (name, rest) = self.bytes.split_at_checked(length).ok_or_else(invalid)?;
+                self.bytes = rest;
                 Some(Arc::from(std::str::from_utf8(name).map_err(|_| invalid())?))
             },
-        });
+        })
     }
-    if !bytes.is_empty() {
-        return Err(invalid());
+
+    #[cfg(any(rf_stack, test))]
+    fn single(mut self) -> Result<StackSnapshot> {
+        // An empty stack still has one slot with a false presence byte.
+        if integer(&mut self.bytes)? != 1 {
+            return Err(invalid());
+        }
+        let value = self.slot()?;
+        if !self.bytes.is_empty() {
+            return Err(invalid());
+        }
+        Ok(value)
     }
-    Ok(values.into())
+
+    #[cfg(any(rf_inventory, test))]
+    fn inventory(mut self) -> Result<InventorySnapshot> {
+        let slots = usize::try_from(integer(&mut self.bytes)?).map_err(|_| invalid())?;
+        // Every slot needs at least a presence byte.
+        if slots > self.bytes.len() {
+            return Err(invalid());
+        }
+        let mut values = Vec::with_capacity(slots);
+        for _ in 0..slots {
+            values.push(self.slot()?);
+        }
+        if !self.bytes.is_empty() {
+            return Err(invalid());
+        }
+        Ok(values.into())
+    }
 }
 
 #[cfg(any(rf_inventory, rf_stack))]
-fn stacks(frame: Frame<'_, '_>, source: &JObject<'_>) -> Result<InventorySnapshot> {
-    let data = frame
+fn stack_data<'local>(frame: Frame<'_, 'local>, source: &JObject<'_>) -> Result<JObject<'local>> {
+    frame
         .env
         .borrow_mut()
         .call_static_method(
@@ -381,17 +404,17 @@ fn stacks(frame: Frame<'_, '_>, source: &JObject<'_>) -> Result<InventorySnapsho
             jni_sig!("(Ljava/lang/Object;)[B"),
             &[JValue::Object(source)],
         )?
-        .l()?;
-    inventory_payload(frame, data)
+        .l()
 }
 
-// Both a live inventory query and an event-entry capture use slots-v2.
-// Item identifiers are resolved lazily only when the mod examines them.
+// Live queries and event-entry captures use slots-v2. Only the selected
+// columns are decoded, and only owned results leave this function.
 #[cfg(any(rf_inventory, rf_stack))]
-pub(super) fn inventory_payload(
+fn read_payload<T>(
     frame: Frame<'_, '_>,
     data: JObject<'_>,
-) -> Result<InventorySnapshot> {
+    decode: impl FnOnce(StackReader<'_>) -> Result<T>,
+) -> Result<T> {
     #[cfg(rf_field_item)]
     let items = table(
         &mut frame.env.borrow_mut(),
@@ -402,11 +425,19 @@ pub(super) fn inventory_payload(
     )?;
     let env = frame.env.borrow();
     let array = Auto::new(env.cast_local::<JByteArray>(data)?);
-    decode(
-        &env.convert_byte_array(&*array)?,
+    decode(StackReader {
+        bytes: &env.convert_byte_array(&*array)?,
         #[cfg(rf_field_item)]
         items,
-    )
+    })
+}
+
+#[cfg(rf_inventory)]
+pub(super) fn inventory_payload(
+    frame: Frame<'_, '_>,
+    data: JObject<'_>,
+) -> Result<InventorySnapshot> {
+    read_payload(frame, data, |reader| reader.inventory())
 }
 
 impl Inventory<'_, '_> {
@@ -427,7 +458,7 @@ impl Inventory<'_, '_> {
             });
         }
         let (frame, raw) = self.local()?;
-        stacks(frame, raw.as_ref())
+        inventory_payload(frame, stack_data(frame, raw.as_ref())?)
     }
 }
 
@@ -449,10 +480,9 @@ impl ItemStack<'_, '_> {
             });
         }
         let (frame, raw) = self.local()?;
-        stacks(frame, raw.as_ref())?
-            .first()
-            .cloned()
-            .ok_or_else(invalid)
+        read_payload(frame, stack_data(frame, raw.as_ref())?, |reader| {
+            reader.single()
+        })
     }
 }
 
@@ -474,6 +504,24 @@ mod tests {
         Ok(())
     }
 
+    fn reader<'a>(bytes: &'a [u8], items: &'a Registry<ItemId>) -> StackReader<'a> {
+        StackReader { bytes, items }
+    }
+
+    #[test]
+    fn single_stack_requires_one_slot_even_when_empty() -> Result<()> {
+        let items = Registry::parse(b"demo:item\n", ItemId)?;
+        let empty = [0, 0, 0, 1, 0];
+        assert_eq!(reader(&empty, &items).single()?, StackSnapshot::default());
+        for bytes in [&[0, 0, 0, 0][..], &[0, 0, 0, 2, 0, 0]] {
+            assert!(reader(bytes, &items).inventory().is_ok());
+            assert!(reader(bytes, &items).single().is_err());
+        }
+        assert!(reader(&[0, 0, 0, 1, 0, 0], &items).single().is_err());
+        assert!(reader(&[0, 0, 0, 1, 2], &items).single().is_err());
+        Ok(())
+    }
+
     #[test]
     fn bulk_snapshot_preserves_slot_numbers_and_unicode() -> Result<()> {
         let items = Registry::parse(b"minecraft:air\nmod:test\n", ItemId)?;
@@ -486,7 +534,7 @@ mod tests {
         let label = "Pick ⛏ 🟨";
         bytes.extend((label.len() as i32).to_be_bytes());
         bytes.extend(label.as_bytes());
-        let result = decode(&bytes, &items)?;
+        let result = reader(&bytes, &items).inventory()?;
         assert_eq!(result.len(), 2);
         assert!(result[0].is_empty());
         assert_eq!(result[1].name(), label);
@@ -494,16 +542,27 @@ mod tests {
         assert_eq!(result[1].count(), 3);
         assert_eq!((result[1].damage(), result[1].max_damage()), (2, 10));
         assert!(result[1].is_stackable());
+        let mut one = Vec::from(1_i32.to_be_bytes());
+        one.extend_from_slice(&bytes[5..]);
+        let stack = reader(&one, &items).single()?;
+        assert_eq!(stack, result[1]);
+        for n in 0..one.len() {
+            assert!(reader(&one[..n], &items).single().is_err());
+        }
+        *one.last_mut().unwrap() = 0xff;
+        assert!(reader(&one, &items).single().is_err());
+        assert_eq!(stack.name(), label);
+
         for n in 0..bytes.len() {
-            assert!(decode(&bytes[..n], &items).is_err());
+            assert!(reader(&bytes[..n], &items).inventory().is_err());
         }
         for i in [4, 5, 22] {
             let mut malformed = bytes.clone();
             malformed[i] = 2;
-            assert!(decode(&malformed, &items).is_err());
+            assert!(reader(&malformed, &items).inventory().is_err());
         }
         bytes.push(0);
-        assert!(decode(&bytes, &items).is_err());
+        assert!(reader(&bytes, &items).inventory().is_err());
         Ok(())
     }
 }
