@@ -97,8 +97,9 @@ impl FlagRules {
                         }
                     }
                 }
-                Ok(FlagWord::Positional) => {}
-                Ok(FlagWord::End) | Err(_) => return Vec::new(),
+                // The suggestion provider appends unused flags to the
+                // unbound prefix even when parsing would stop or fail.
+                Ok(FlagWord::Positional | FlagWord::End) | Err(_) => {}
             }
         }
         ('a'..='z')
@@ -352,6 +353,8 @@ mod tests {
         const COPY: FlagRules = FlagRules::from_usage("[-be] [-m <mask>]");
         assert_eq!(COPY.suggest(["-m", "-b"], "-e"), ["-eb"]);
         assert_eq!(COPY.suggest(["-em", "dirt"], "-"), ["-b"]);
-        assert!(COPY.suggest(["--"], "-").is_empty());
+        assert_eq!(COPY.suggest(["--"], "-"), ["-b", "-e", "-m"]);
+        assert_eq!(COPY.suggest([], "--"), ["--b", "--e", "--m"]);
+        assert_eq!(COPY.suggest([], "-me"), ["-meb", "-mee", "-mem"]);
     }
 }
