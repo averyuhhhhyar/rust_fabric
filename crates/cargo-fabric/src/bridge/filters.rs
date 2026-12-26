@@ -68,11 +68,7 @@ impl State {
             body.push_str("if (remaining[slot] != 0L) --remaining[slot];\n");
             reject.push("remaining[slot] != 0L".into());
         }
-        if reject.is_empty() {
-            String::new()
-        } else {
-            format!("if ({}) return false;\n", reject.join(" || "))
-        }
+        reject.join(" || ")
     }
 
     fn transition(&mut self, filter: &Filter, body: &mut String) {
@@ -101,15 +97,9 @@ impl State {
             writeln!(body, "else if (stable[slot] < {n}L) ++stable[slot];").unwrap();
             writeln!(body, "pass = stable[slot] == {n}L;").unwrap();
         }
-        if let Some(change) = t.changed {
+        if t.changed.is_some() {
             self.flag("observed");
             self.count("last");
-            let read = match change {
-                Change::SelectedSlot => "player.getInventory().getSelectedSlot()",
-                Change::BlockPosition => "player.blockPosition().asLong()",
-                Change::ChunkPosition => "player.chunkPosition().pack()",
-            };
-            writeln!(body, "long value = {read};").unwrap();
             body.push_str("pass = pass && observed[slot] && last[slot] != value;\n");
             body.push_str("observed[slot] = true;\nlast[slot] = value;\n");
         }
@@ -126,8 +116,14 @@ impl State {
         let t = &filter.timing;
         let tracks = t.edge.is_some() || t.changed.is_some() || t.debounce.is_some_and(|n| n > 1);
         let reject = self.timer(filter, &mut body);
-        if !tracks {
-            body.push_str(&reject);
+        if !reject.is_empty() {
+            if tracks {
+                // A getter may synchronously fire more ticks. Keep this slot's
+                // phase reservation even when the nested call moves the clock.
+                writeln!(body, "boolean blocked = {reject};").unwrap();
+            } else {
+                writeln!(body, "if ({reject}) return false;").unwrap();
+            }
         }
         if tracks {
             writeln!(
@@ -136,9 +132,20 @@ impl State {
                 self.predicate(&filter.predicate)
             )
             .unwrap();
+            if let Some(change) = t.changed {
+                let read = match change {
+                    Change::SelectedSlot => "player.getInventory().getSelectedSlot()",
+                    Change::BlockPosition => "player.blockPosition().asLong()",
+                    Change::ChunkPosition => "player.chunkPosition().pack()",
+                };
+                writeln!(body, "long value = {read};").unwrap();
+            }
             self.transition(filter, &mut body);
-            body.push_str("if (!pass) return false;\n");
-            body.push_str(&reject);
+            if reject.is_empty() {
+                body.push_str("if (!pass) return false;\n");
+            } else {
+                body.push_str("if (!pass || blocked) return false;\n");
+            }
         } else if filter.predicate != Predicate::Constant(true) {
             writeln!(
                 body,
@@ -146,6 +153,16 @@ impl State {
                 self.predicate(&filter.predicate)
             )
             .unwrap();
+        }
+        // A nested invocation in a getter can consume the last delivery or
+        // start a cooldown. Commit the slot only after all its reads return.
+        if !matches!(filter.predicate, Predicate::Constant(_)) || t.changed.is_some() {
+            if let Some(limit) = t.take {
+                writeln!(body, "if (delivered[slot] >= {limit}L) return false;").unwrap();
+            }
+            if t.cooldown.is_some_and(|n| n > 1) {
+                body.push_str("if (remaining[slot] != 0L) return false;\n");
+            }
         }
         if let Some(skip) = t.skip {
             self.count("skipped");
@@ -251,6 +268,7 @@ fn switches(count: usize, methods: &mut String) -> String {
 #[derive(Default)]
 struct Invocation {
     fields: String,
+    context: String,
     scratch: String,
     grow: String,
     prepare: String,
@@ -299,16 +317,10 @@ impl Invocation {
             self.parameter(CLIENT, "source", None);
         }
         if player {
-            self.parameter(PLAYER, "player", Some("source.player"));
-        } else if epoch {
-            self.prepare
-                .push_str("                var player = source.player;\n");
+            self.parameter(PLAYER, "player", (!epoch).then_some("source.player"));
         }
         if world {
-            self.parameter(WORLD, "world", Some("source.level"));
-        } else if epoch {
-            self.prepare
-                .push_str("                var world = source.level;\n");
+            self.parameter(WORLD, "world", (!epoch).then_some("source.level"));
         }
         if screen {
             self.parameter(
@@ -327,7 +339,7 @@ impl Invocation {
             let zero = if *ty == "boolean" { "false" } else { "0L" };
             writeln!(
                 reset,
-                "                    java.util.Arrays.fill({name}, {zero});"
+                "                    java.util.Arrays.fill(state.{name}, {zero});"
             )
             .unwrap();
         }
@@ -335,14 +347,20 @@ impl Invocation {
             self.fields.push_str(
                 "            private java.lang.ref.WeakReference<Object> lastPlayer, lastWorld;\n",
             );
-            self.prepare.push_str(
-                r"                if ((player == null ? lastPlayer != null : lastPlayer == null || !lastPlayer.refersTo(player))
-                        || (world == null ? lastWorld != null : lastWorld == null || !lastWorld.refersTo(world))) {
-                    lastPlayer = player == null ? null : new java.lang.ref.WeakReference<>(player);
-                    lastWorld = world == null ? null : new java.lang.ref.WeakReference<>(world);
-");
-            self.prepare.push_str(&reset);
-            self.prepare.push_str("                }\n");
+            self.context.push_str(
+                r"                var player = source.player;
+                var world = source.level;
+                if ((player == null ? state.lastPlayer != null : state.lastPlayer == null || !state.lastPlayer.refersTo(player))
+                        || (world == null ? state.lastWorld != null : state.lastWorld == null || !state.lastWorld.refersTo(world))) {
+                    // A getter can fire a nested tick in a new world. Leave the
+                    // suspended session intact, including its in-flight limits.
+                    if (state.frame != null) state = entry.state = new Tick@ID@();
+                    state.lastPlayer = player == null ? null : new java.lang.ref.WeakReference<>(player);
+                    state.lastWorld = world == null ? null : new java.lang.ref.WeakReference<>(world);
+",
+            );
+            self.context.push_str(&reset);
+            self.context.push_str("                }\n");
         }
     }
 
@@ -430,7 +448,18 @@ pub(super) fn tick(event: &Event, groups: &[Filter], layout: Layout) -> String {
     let args = invocation.args.join(", ");
     let params = invocation.params.join(", ");
     let comma = if args.is_empty() { "" } else { ", " };
+    let (context_args, context_params) = if epoch {
+        (
+            ", player, world",
+            format!(", {PLAYER} player, {WORLD} world"),
+        )
+    } else {
+        ("", String::new())
+    };
     include_str!("../../../../java/bridge/Tick.java.in")
+        .replace("@CONTEXT@", invocation.context.trim_end())
+        .replace("@CONTEXT_ARGS@", context_args)
+        .replace("@CONTEXT_PARAMS@", &context_params)
         .replace("@ID@", &event.id.to_string())
         .replace("@OWNER@", &event.owner)
         .replace("@NAME@", &event.name)

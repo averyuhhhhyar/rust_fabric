@@ -37,7 +37,10 @@
             }
 
             private static void accept(@SOURCE@ source) {
-                STATES.get().state(source, Tick@ID@::new).invoke(source);
+                var entry = STATES.get().entry(source, Tick@ID@::new);
+                var state = entry.state;
+@CONTEXT@
+                state.invoke(source@CONTEXT_ARGS@);
             }
 
             private void grow(int[] next) {
@@ -46,17 +49,17 @@
                 groups = next;
             }
 
-            private void invoke(@SOURCE@ source) {
+            private void invoke(@SOURCE@ source@CONTEXT_PARAMS@) {
                 var caller = frame;
                 frame = caller == null ? firstFrame : caller.nested();
                 try {
-                    select(source);
+                    select(source@CONTEXT_ARGS@);
                 } finally {
                     frame = caller;
                 }
             }
 
-            private void select(@SOURCE@ source) {
+            private void select(@SOURCE@ source@CONTEXT_PARAMS@) {
                 if (Registrations.count(EVENT) != groups.length) grow(Registrations.read(EVENT));
                 // Group numbers are append-only. A nested registration may
                 // grow the table but cannot enter this invocation's prefix.

@@ -37,6 +37,7 @@ impl ClientModInitializer for TickChecks {
             "dynamic" => dynamic(),
             "nested" => nested(),
             "predicate" => predicate(),
+            "once" | "cooldown" | "phase" | "exit" => reentry(&mode),
             "sparse" => sparse(),
             "snapshot" => snapshot(),
             "parallel" => parallel(),
@@ -167,6 +168,32 @@ fn predicate() {
                     Ok(())
                 });
         }
+    }
+}
+
+fn reentry(mode: &str) {
+    let tick = Ticks::END_CLIENT_TICK
+        .require_player()
+        .when(Player::is_sprinting());
+    match mode {
+        "once" => tick.once().register_local(|_| {
+            hit(0);
+            Ok(())
+        }),
+        "cooldown" => tick.cooldown::<3>().register_local(|_| {
+            hit(0);
+            Ok(())
+        }),
+        "phase" => tick.every::<2>().on_change().register_local(|_| {
+            hit(0);
+            Ok(())
+        }),
+        "exit" => tick.on_exit().register_local(|client| {
+            let _ = client.player().id()?;
+            hit(0);
+            Ok(())
+        }),
+        _ => unreachable!(),
     }
 }
 

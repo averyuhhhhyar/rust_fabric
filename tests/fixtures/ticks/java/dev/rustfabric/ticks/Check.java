@@ -167,6 +167,68 @@ public final class Check {
         for (int n = 192; n < 257; ++n) check(Trace.hits(n) == 1, "late listener " + n);
     }
 
+    private static void limit(Minecraft client, boolean once) {
+        var p = client.player;
+        p.sprint = true;
+        p.onSprint = () -> tick(client);
+        tick(client);
+        counts(1, 1);
+        check(p.sprintReads == 2, "the getter did not reenter");
+        tick(client);
+        tick(client);
+        counts(1, 1);
+        tick(client);
+        long expected = once ? 1L : 2L;
+        counts(expected, expected);
+    }
+
+    private static void phase(Minecraft client) {
+        var p = client.player;
+        tick(client);                     // 1. Off phase, initially false.
+        p.onSprint = () -> {
+            tick(client);                 // 3. Off phase, still false.
+            p.sprint = true;
+        };
+        tick(client);                     // 2. Due. Read completes after 3.
+        counts(1, 1);
+        p.sprint = false;
+        tick(client);                     // 4. Due. True to false.
+        counts(2, 2);
+    }
+
+    private static void exit(Minecraft client) {
+        client.player.sprint = true;
+        tick(client);
+        client.player = null;
+        tick(client);
+        client.player = new LocalPlayer(8);
+        tick(client);
+        client.player.sprint = true;
+        tick(client);
+        client.player = new LocalPlayer(9);
+        tick(client);
+        counts(0, 0); // Losing or replacing the player resets the edge.
+        client.player.sprint = true;
+        tick(client);
+        client.player.sprint = false;
+        tick(client);
+        counts(1, 1);
+        var old = client.player;
+        old.sprint = true;
+        old.onSprint = () -> {
+            client.player = new LocalPlayer(10);
+            tick(client);
+        };
+        tick(client);
+        tick(client);
+        counts(1, 1); // Finishing the old session must not arm a new exit.
+        client.player.sprint = true;
+        tick(client);
+        client.player.sprint = false;
+        tick(client);
+        counts(2, 2);
+    }
+
     private static void sparse(Minecraft client) {
         tick(client);
         counts(0);
@@ -290,6 +352,9 @@ public final class Check {
             case "dynamic" -> dynamic(client);
             case "nested" -> nested(client);
             case "predicate" -> predicate(client);
+            case "once", "cooldown" -> limit(client, mode.equals("once"));
+            case "phase" -> phase(client);
+            case "exit" -> exit(client);
             case "sparse" -> sparse(client);
             case "snapshot" -> snapshot(client);
             case "parallel" -> parallel(client);
