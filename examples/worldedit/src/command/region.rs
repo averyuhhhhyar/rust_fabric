@@ -512,6 +512,49 @@ mod tests {
     }
 
     #[test]
+    fn complete_curve_visits_match_record_set_traversal_across_resizes() {
+        // Full list hashes from the managed JDK with BlockVector3 and
+        // KochanekBartelsInterpolation, for filled and then hollow paths.
+        fn digest(positions: &[Point]) -> u32 {
+            positions.iter().fold(1u32, |hash, p| {
+                let record = (961 * i64::from(p.x) + 31 * i64::from(p.y) + i64::from(p.z)) as u32;
+                hash.wrapping_mul(31).wrapping_add(record)
+            })
+        }
+        for (base, expected) in [
+            (
+                Point::new(31, 159, 30),
+                [
+                    (0x4ae7273d, 0x4ae7273d),
+                    (0x178ac750, 0xcbb289fb),
+                    (0x15763aeb, 0xa3fac665),
+                ],
+            ),
+            (
+                Point::new(-16_750_809, 155, 28_322_196),
+                [
+                    (0x49b6dfe7, 0x49b6dfe7),
+                    (0xe564838c, 0x1d18d9fd),
+                    (0xfe74bd07, 0x7284c94b),
+                ],
+            ),
+        ] {
+            let vertices = [(0, 0, 0), (3, 0, 0), (0, 0, 3), (1, 3, 1)]
+                .map(|(x, y, z)| base + Point::new(x, y, z));
+            let mut path = spline::sample(&vertices).unwrap();
+            assert!(order::order(&mut path));
+            for (radius, (filled, shell)) in [0., 1., 1.5].into_iter().zip(expected) {
+                let mut points = balloon(path.clone(), radius);
+                assert!(order::order(&mut points));
+                assert_eq!(digest(&points), filled);
+                hollow_path(&mut points);
+                assert!(order::order(&mut points));
+                assert_eq!(digest(&points), shell);
+            }
+        }
+    }
+
+    #[test]
     fn negative_midpoints_round_like_java() {
         let p = draw_line(&[Point::new(-2, 0, 0), Point::new(-1, 0, 2)]);
         assert!(p.contains(&Point::new(-1, 0, 1)));
