@@ -17,7 +17,7 @@
 mod flags;
 mod input;
 
-pub use flags::{Arguments, Flag};
+pub use flags::{Arguments, Flag, FlagKind, FlagWord};
 pub use input::{ErrorKind, Input, ParseError, Token};
 
 #[cfg(test)]
