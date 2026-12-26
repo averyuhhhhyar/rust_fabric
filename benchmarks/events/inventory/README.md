@@ -19,16 +19,18 @@ Only the test mod instruments the generated Java methods. One event dispatch cal
 
 ## Observed runs
 
-The earlier test with identical contents on all three openings produced the following counts on Linux x86-64 with Minecraft 26.4.1 and the managed JDK 25. Loading and reconnect ticks can vary between runs.
+The following two Linux x86-64 release builds used the same framework revision (`d9e092e`), Minecraft 26.4.1 and the managed JDK 25. Each ran in a fresh client test directory with `--renderer vulkan`. The sessions ran sequentially. Loading ticks vary, so compare dispatch counts against each listener's own tick count.
 
 | Listener | Fabric end ticks | Native event dispatches | Cold registration calls | Inventory transfers | Screen reads during dispatch | Inventory reads during dispatch |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Unfiltered | 209 | 209 | 0 | 3 | 209 | 3 |
-| Builder with snapshot | 208 | 3 | 2 | 3 | 0 | 0 |
+| Unfiltered | 195 | 195 | 0 | 3 | 195 | 3 |
+| Builder with snapshot | 212 | 3 | 2 | 3 | 0 | 0 |
 
-The builder delivered three openings and no idle, held-screen or resize callbacks. Its receipt retained only the inventory filter, display name and count. The baseline fetched the inventory during dispatch on each opening. The builder read it on the game thread before dispatch, so neither getter ran from Rust. Both transferred the selected slots three times.
+Both clients printed three diamonds in slot 3 and an apple in slot 9. After a change while the screen was open, only the next opening printed five diamonds and the apple in slot 10. The third opening after reconnect printed only the header. Both sessions included 52 reconnect ticks. The unfiltered adapter dispatched all 52 and the builder dispatched none. Neither transferred an inventory during reconnect.
 
-The four-platform builder JAR passed distribution validation and both dedicated-server tests. Only its Linux library ran here.
+The builder delivered three openings and no idle, held-screen or resize callbacks. Its receipt retained the inventory filter and the display name and count fields. The baseline fetched the inventory during dispatch on each opening. The builder read it on the game thread before dispatch, so neither getter ran from Rust. Both transferred the selected slots three times. These counts do not establish a frame-time difference.
+
+An earlier four-platform builder JAR passed distribution validation and both dedicated-server tests. Only its Linux library ran here.
 
 ## Isolate idle and held-screen dispatch
 
