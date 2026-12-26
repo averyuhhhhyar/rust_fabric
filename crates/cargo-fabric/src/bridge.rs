@@ -23,6 +23,7 @@ use std::{
 use tempfile::{NamedTempFile, tempdir_in};
 use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
 
+mod client;
 mod commands;
 mod hooks;
 mod nested;
@@ -365,6 +366,7 @@ fn compile(
         )?;
         javac.arg(path);
     }
+    client::compile(m, plan, tmp, &mut javac)?;
     commands::compile(m, plan, tmp, &mut javac)?;
     hooks::compile(m, tmp, &mut javac, &cp)?;
     run(&mut javac)?;
@@ -710,6 +712,7 @@ fn inspect(project: &Project, jar: &Path) -> Result<String> {
         Err(e) => return Err(e.into()),
     };
     commands::check(commands, &prefix, &plan)?;
+    client::inspect(&mut archive, &prefix, &plan)?;
     nested::inspect(&project.package, &m.id, &mut archive)?;
     hooks::inspect(&mut archive, &m, &plan, &class)?;
     for (side, expected) in [

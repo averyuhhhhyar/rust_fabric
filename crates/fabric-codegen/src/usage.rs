@@ -282,6 +282,7 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
     {
         graph.insert(key.clone(), vec![]);
     }
+    graph.insert("client.nearby_blocks".into(), vec![]);
     graph.insert("server.commands".into(), vec![]);
     graph.insert("server.blocks".into(), vec!["server.commands".into()]);
     graph.insert("vulkan.dispatch".into(), vec![]);
@@ -502,6 +503,15 @@ mod tests {
         assert!(plan.includes("to_java.InteractionHand"));
         assert!(!plan.includes("from_java.InteractionHand"));
         assert!(!plan.includes("table.items"));
+        Ok(())
+    }
+
+    #[test]
+    fn nearby_blocks_does_not_require_rendering_or_a_registry_copy() -> Result<()> {
+        let plan = select(&["client.nearby_blocks"])?;
+        assert_eq!(plan.retained.len(), 1);
+        assert!(plan.events.is_empty());
+        assert!(!select(&[])?.includes("client.nearby_blocks"));
         Ok(())
     }
 

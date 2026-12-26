@@ -1,0 +1,48 @@
+import java.util.Arrays;
+import net.minecraft.client.Minecraft;
+import net.minecraft.core.SectionPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.level.chunk.status.ChunkStatus;
+
+/** A tightly packed, owned snapshot. Only touch loaded sections on the client thread. */
+final class ClientSections {
+    private ClientSections() {}
+
+    static int[] readBox(Minecraft client, int radius) {
+        if (radius < 0 || radius > 64) throw new IllegalArgumentException("Expected a radius of 0 to 64");
+        if (!client.isSameThread()) throw new IllegalStateException("Nearby blocks require the client thread");
+        int edge = radius * 2 + 1;
+        int[] ids = new int[edge * edge * edge];
+        Arrays.fill(ids, -1);
+        var player = client.player;
+        var level = client.level;
+        if (player == null || level == null) return ids;
+        var center = player.blockPosition();
+        int x0 = center.getX() - radius;
+        int y0 = center.getY() - radius;
+        int z0 = center.getZ() - radius;
+        int yMin = Math.max(SectionPos.blockToSectionCoord(y0), level.getMinSectionY());
+        int yMax = Math.min(SectionPos.blockToSectionCoord(y0 + edge - 1), level.getMaxSectionY());
+        for (int sz = z0 >> 4; sz <= (z0 + edge - 1) >> 4; sz++) {
+            for (int sx = x0 >> 4; sx <= (x0 + edge - 1) >> 4; sx++) {
+                var chunk = level.getChunkSource().getChunk(sx, sz, ChunkStatus.FULL, false);
+                if (chunk == null) continue;
+                int first = Math.max(x0, sx << 4);
+                int end = Math.min(x0 + edge, (sx + 1) << 4);
+                for (int sy = yMin; sy <= yMax; sy++) {
+                    var section = chunk.getSection(level.getSectionIndexFromSectionY(sy));
+                    for (int y = Math.max(y0, sy << 4); y < Math.min(y0 + edge, (sy + 1) << 4); y++) {
+                        for (int z = Math.max(z0, sz << 4); z < Math.min(z0 + edge, (sz + 1) << 4); z++) {
+                            int row = ((y - y0) * edge + z - z0) * edge + first - x0;
+                            for (int x = first; x < end; x++) {
+                                var state = section.getBlockState(x & 15, y & 15, z & 15);
+                                ids[row++] = BuiltInRegistries.BLOCK.getId(state.getBlock());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return ids;
+    }
+}
