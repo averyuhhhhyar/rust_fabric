@@ -1,0 +1,193 @@
+//! A work directory and a stable OS lock per cache key. Downloads never
+//! run under a cache-wide mutex. Lock files stay put even after a crash.
+#[cfg(test)]
+mod tests;
+
+use super::digest;
+use anyhow::{Context, Result, ensure};
+use std::{
+    fs::{self, File},
+    io,
+    path::{Path, PathBuf},
+};
+use tempfile::{Builder, TempDir};
+
+const OWNER: &str = ".cargo-fabric-stage-v1";
+
+pub(super) fn directory(path: &Path) -> Result<()> {
+    fs::create_dir_all(path)?;
+    ensure!(
+        path.symlink_metadata()?.is_dir(),
+        "expected a cache directory at {}",
+        path.display()
+    );
+    Ok(())
+}
+
+pub(super) struct Entry {
+    dir: PathBuf,
+    _lock: File,
+}
+
+impl Entry {
+    pub(super) fn acquire(home: &Path, key: &str) -> Result<Self> {
+        let parent = home.join("staging-v1");
+        directory(&parent)?;
+        let dir = parent.join(digest(key.as_bytes()));
+        directory(&dir)?;
+        let lock = File::options()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(dir.join("lock"))?;
+        lock.lock()?;
+        let entry = Self { dir, _lock: lock };
+        entry.recover()?;
+        Ok(entry)
+    }
+
+    // Called only under this entry's lock. The OS releases it if the
+    // installer exits during download or extraction. Never remove the lock.
+    fn recover(&self) -> Result<()> {
+        for child in fs::read_dir(&self.dir)? {
+            let child = child?;
+            if owned(&child)? {
+                fs::remove_dir_all(child.path())?;
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn stage(&self) -> Result<TempDir> {
+        let tmp = Builder::new().prefix("partial-").tempdir_in(&self.dir)?;
+        fs::write(tmp.path().join(OWNER), b"v1\n")?;
+        Ok(tmp)
+    }
+}
+
+fn owned(entry: &fs::DirEntry) -> Result<bool> {
+    if !entry.file_type()?.is_dir()
+        || !entry
+            .file_name()
+            .as_encoded_bytes()
+            .starts_with(b"partial-")
+    {
+        return Ok(false);
+    }
+    let marker = entry.path().join(OWNER);
+    match marker.symlink_metadata() {
+        Ok(m) if m.is_file() && m.len() == 3 => Ok(fs::read(marker)? == b"v1\n"),
+        Ok(_) => Ok(false),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e.into()),
+    }
+}
+
+/// Check the paths consumed by the launcher or linker, including legacy
+/// installations. Empty files and symlinks to other toolchains are invalid.
+fn ready(dir: &Path, required: &[&str]) -> Result<bool> {
+    match dir.symlink_metadata() {
+        Ok(m) => ensure!(m.is_dir(), "invalid cache entry {}", dir.display()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(e.into()),
+    }
+    for name in required {
+        let path = dir.join(name);
+        match path.symlink_metadata() {
+            Ok(m) if m.is_file() && m.len() != 0 => {
+                ensure!(
+                    path.canonicalize()?.starts_with(dir),
+                    "outside managed toolchain: {}",
+                    path.display()
+                );
+            }
+            Ok(_) => return Ok(false),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
+            Err(e) => return Err(e.into()),
+        }
+    }
+    Ok(true)
+}
+
+/// Publish a single complete directory, on the same filesystem. Recheck
+/// after locking so multiple cold worktrees share just one extraction.
+pub(super) fn publish(
+    home: &Path,
+    name: &str,
+    required: &[&str],
+    extract: impl FnOnce(&Path) -> Result<PathBuf>,
+) -> Result<PathBuf> {
+    let dest = home.join(name);
+    if ready(&dest, required)? {
+        return Ok(dest);
+    }
+    let entry = Entry::acquire(home, name)?;
+    if ready(&dest, required)? {
+        return Ok(dest);
+    }
+    let temp = entry.stage()?;
+    let unpack = temp.path().join("payload");
+    fs::create_dir(&unpack)?;
+    let source = extract(&unpack)?;
+    ensure!(
+        source.starts_with(&unpack) && ready(&source, required)?,
+        "incomplete {name} archive"
+    );
+    // Only a failed validation reaches this branch. Retain an incomplete
+    // legacy entry for inspection instead of deleting files we didn't create.
+    let previous = if dest.try_exists()? {
+        let saved = Builder::new().prefix("recovered-").tempdir_in(home)?;
+        let path = saved.path().join(name);
+        fs::rename(&dest, &path)?;
+        let _ = saved.keep();
+        eprintln!("Preserved incomplete {name} at {}", path.display());
+        Some(path)
+    } else {
+        None
+    };
+    if let Err(error) = fs::rename(&source, &dest) {
+        if let Some(backup) = previous {
+            fs::rename(&backup, &dest)
+                .with_context(|| format!("restoring previous copy from {}", backup.display()))?;
+        }
+        return Err(error).with_context(|| format!("publishing {name}"));
+    }
+    Ok(dest)
+}
+
+/// Archive extraction is confined to a fresh scratch directory. Verify
+/// links again relative to the subtree that will actually be moved. Temurin
+/// ships many legal notices as relative links between JDK modules.
+pub(super) fn single_root(unpack: &Path) -> Result<PathBuf> {
+    let mut files = fs::read_dir(unpack)?;
+    let root = files.next().context("empty toolchain archive")??;
+    ensure!(
+        root.file_type()?.is_dir() && files.next().is_none(),
+        "expected one toolchain directory"
+    );
+    let root = root.path();
+    let mut stack = vec![root.clone()];
+    while let Some(parent) = stack.pop() {
+        for child in fs::read_dir(parent)? {
+            let child = child?;
+            let kind = child.file_type()?;
+            if kind.is_dir() {
+                stack.push(child.path());
+            } else if kind.is_symlink() {
+                let path = child.path();
+                ensure!(
+                    fs::read_link(&path)?.is_relative() && path.canonicalize()?.starts_with(&root),
+                    "invalid toolchain link {}",
+                    path.display()
+                );
+            } else {
+                ensure!(
+                    kind.is_file(),
+                    "unexpected toolchain entry {}",
+                    child.path().display()
+                );
+            }
+        }
+    }
+    Ok(root)
+}
