@@ -19,6 +19,9 @@ const FORMATS: &[(&str, &[&str])] = &[
 ];
 
 fn format_name(name: Option<&str>) -> Result<&'static str> {
+    if name == Some("") {
+        return Err(Error::usage("Not enough arguments."));
+    }
     let name = name.unwrap_or("sponge");
     FORMATS
         .iter()
@@ -51,6 +54,10 @@ pub(super) fn suggest_format(prefix: &str) -> Vec<String> {
         .collect()
 }
 
+pub(super) fn present(source: &mut Context, name: &str) -> bool {
+    Folder::open(source).is_ok_and(|folder| folder.present(name))
+}
+
 pub(super) fn suggest(source: &mut Context, prefix: &str) -> Vec<String> {
     Folder::open(source)
         .and_then(|f| f.list())
@@ -63,6 +70,9 @@ pub(super) fn suggest(source: &mut Context, prefix: &str) -> Vec<String> {
 
 pub(super) fn load(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let name = args.required("<schematic>")?;
+    if name.is_empty() {
+        return Err(Error::usage("Not enough arguments."));
+    }
     format_name(args.next())?;
     args.finish()?;
     let clip = Folder::open(call.source)?.load(name, call.source, &mut call.state.blocks)?;
@@ -98,6 +108,9 @@ pub(super) fn save(call: &mut Call, args: &mut Arguments) -> Result<()> {
 
 pub(super) fn delete(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let name = args.required("<schematic>")?;
+    if name.is_empty() {
+        return Err(Error::usage("Not enough arguments."));
+    }
     args.finish()?;
     Folder::open(call.source)?.delete(name)?;
     call.info(format!("{name} has been deleted."))

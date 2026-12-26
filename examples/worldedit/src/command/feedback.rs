@@ -87,6 +87,14 @@ pub(super) fn send_error(
         Error::Game(error) => return Err(error),
         Error::User(message) => return source.reply(&message, RED),
         Error::Usage(message) => source.reply(&message, RED)?,
+        Error::InvalidFilename(name) => {
+            return source.reply_styled(&[
+                span("Filename '", RED),
+                span(&name, RED),
+                span("' invalid: ", RED),
+                span("Invalid characters or extension missing", RED),
+            ]);
+        }
         Error::InvalidSubcommand(name) => {
             let mut parts = vec![span("Invalid sub-command '", RED)];
             if !name.is_empty() {

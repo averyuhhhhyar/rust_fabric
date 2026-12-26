@@ -46,6 +46,7 @@ enum Error {
     Usage(String),
     DuplicateFlag(char),
     InvalidSubcommand(String),
+    InvalidFilename(String),
     Missing(&'static str),
     Invalid {
         arg: String,

@@ -44,6 +44,21 @@ pub(super) fn complete(
         spec = next;
         preceding = rest;
     }
+    if preceding.iter().any(|word| word.text.is_empty()) {
+        return Ok(empty());
+    }
+    if spec.literals[0] == "load"
+        && preceding.is_empty()
+        && !last.unclosed_quote
+        && !last.text.is_empty()
+        && schematic::present(source, &last.text)
+    {
+        let formats = schematic::suggest_format("")
+            .into_iter()
+            .map(|name| format!(" {name}"))
+            .collect();
+        return Ok(Suggestions::replace(input.len(), formats));
+    }
     let choices = choices(source, spec, preceding, last.text.as_ref())?;
     Ok(ranged(input, last, choices))
 }

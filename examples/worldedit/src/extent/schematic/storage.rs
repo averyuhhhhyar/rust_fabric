@@ -42,6 +42,14 @@ fn valid(name: &str) -> bool {
             .all(|c| matches!(c, Component::Normal(_)))
 }
 
+// WorldEdit's SAFE_FILENAME_REGEX allows ASCII letters, digits and a
+// specific punctuation set before the extension. Path confinement and
+// regular-file checks are independent and also apply to completion.
+fn allowed_characters(name: &str) -> bool {
+    name.bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b"_- ./'$@~!%^*()[]+{},?".contains(&b))
+}
+
 fn recognized(path: &Path) -> bool {
     path.extension()
         .and_then(|v| v.to_str())
@@ -64,6 +72,10 @@ impl Folder {
         base.open_dir(relative).map(Self).map_err(problem)
     }
 
+    pub fn present(&self, name: &str) -> bool {
+        self.existing(name).is_ok()
+    }
+
     fn existing(&self, name: &str) -> Result<PathBuf> {
         let path = Path::new(name);
         if !valid(name)
@@ -78,6 +90,9 @@ impl Folder {
     fn target(&self, name: &str, force: bool) -> Result<(PathBuf, bool)> {
         if !valid(name) {
             return Err(Error::message("Invalid file name."));
+        }
+        if !allowed_characters(name) {
+            return Err(Error::InvalidFilename(name.into()));
         }
         let path = if name.to_ascii_lowercase().ends_with(".schem") {
             PathBuf::from(name)
@@ -137,7 +152,11 @@ impl Folder {
         source: &mut Context,
         blocks: &mut BlockCatalog,
     ) -> Result<ClipboardHolder> {
-        let file = self.0.open(self.existing(name)?).map_err(problem)?;
+        let path = self.existing(name)?;
+        if !allowed_characters(name) {
+            return Err(Error::InvalidFilename(name.into()));
+        }
+        let file = self.0.open(path).map_err(problem)?;
         let contents = sponge::read(BufReader::new(file))?;
         let data = contents.clipboard(|state| blocks.state(source, state, "<schematic>"))?;
         Ok(data.into())
@@ -160,8 +179,12 @@ impl Folder {
     }
 
     pub fn delete(&self, name: &str) -> Result<()> {
+        let path = self.existing(name)?;
+        if !allowed_characters(name) {
+            return Err(Error::InvalidFilename(name.into()));
+        }
         self.0
-            .remove_file(self.existing(name)?)
+            .remove_file(path)
             .map_err(|_| Error::message(format!("Deletion of {name} failed! Is it read-only?")))
     }
 
@@ -173,7 +196,7 @@ impl Folder {
                 let entry = entry.map_err(problem)?;
                 let path = prefix.join(entry.file_name());
                 let name = path.to_string_lossy().replace('\\', "/");
-                if !valid(&name) {
+                if !valid(&name) || !allowed_characters(&name) {
                     continue;
                 }
                 let kind = entry.file_type().map_err(problem)?;
@@ -205,6 +228,30 @@ mod tests {
             palette: vec!["minecraft:stone".into()],
             cells: vec![0],
             entities: Default::default(),
+        }
+    }
+
+    #[test]
+    fn watcher_excludes_invalid_names_but_the_converter_reports_existing_files() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = Dir::open_ambient_dir(tmp.path(), ambient_authority()).unwrap();
+        let folder = Folder::within(&root, "schematics").unwrap();
+        let name = "🪓 wool.schem";
+        folder.0.write(name, b"not a schematic").unwrap();
+        assert!(folder.present(name));
+        assert!(folder.list().unwrap().is_empty());
+        assert!(matches!(
+            folder.target(name, true),
+            Err(Error::InvalidFilename(_))
+        ));
+        assert!(matches!(
+            folder.delete(name),
+            Err(Error::InvalidFilename(_))
+        ));
+        assert!(folder.present(name));
+        assert!(allowed_characters("folder/Player's house [1]+{roof}.schem"));
+        for rejected in ["é.schem", "world&edit.schem", "x#2.schem"] {
+            assert!(!allowed_characters(rejected));
         }
     }
 
