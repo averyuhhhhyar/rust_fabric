@@ -221,6 +221,12 @@ pub(super) const COMMANDS: &[Spec] = &[
         "[-p] <from> <target>",
         super::biomes::edit
     ),
+    command!(
+        ["/timeout"],
+        "timeout",
+        "[limit]",
+        super::calculate::set_timeout
+    ),
     command!(["/world"], "world", "[world]", super::world::select),
     group!(["tool"], "", "<selwand|navwand|none>", TOOLS),
     command!(["none"], "", "", tool::bind),

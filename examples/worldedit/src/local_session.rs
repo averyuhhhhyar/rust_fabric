@@ -25,6 +25,7 @@ pub struct LocalSession {
     pub(crate) mask: Option<Mask>,
     pub(crate) snapshot: Option<String>,
     pub(crate) timezone: String,
+    pub(crate) timeout: Option<i32>,
     placement: Placement,
 }
 
