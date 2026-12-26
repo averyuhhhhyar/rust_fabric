@@ -102,6 +102,11 @@ enum Action {
         #[arg(long)]
         force: bool,
     },
+    /// Inspect shared downloads or clean interrupted operations. Always offline.
+    Cache {
+        #[command(subcommand)]
+        action: tools::CacheAction,
+    },
     /// Provision and check the managed Java and cross-build tools.
     Doctor {
         /// Provision one tool and print its directory for a build script.
@@ -294,6 +299,7 @@ fn main() -> Result<()> {
             let lib = project.build(&Tools::new(cli.offline)?, &target, true, false)?;
             project.export(&lib, &out)
         }
+        Action::Cache { action } => Tools::new(true)?.cache(action),
         Action::Doctor {
             print,
             classpath,

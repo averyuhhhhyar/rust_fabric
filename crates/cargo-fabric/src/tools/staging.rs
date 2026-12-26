@@ -12,6 +12,7 @@ use std::{
 };
 use tempfile::{Builder, TempDir};
 
+pub(super) const AREA: &str = "staging-v1";
 const OWNER: &str = ".cargo-fabric-stage-v1";
 
 pub(super) fn directory(path: &Path) -> Result<()> {
@@ -31,7 +32,7 @@ pub(super) struct Entry {
 
 impl Entry {
     pub(super) fn acquire(home: &Path, key: &str) -> Result<Self> {
-        let parent = home.join("staging-v1");
+        let parent = home.join(AREA);
         directory(&parent)?;
         let dir = parent.join(digest(key.as_bytes()));
         directory(&dir)?;
@@ -65,7 +66,7 @@ impl Entry {
     }
 }
 
-fn owned(entry: &fs::DirEntry) -> Result<bool> {
+pub(super) fn owned(entry: &fs::DirEntry) -> Result<bool> {
     if !entry.file_type()?.is_dir()
         || !entry
             .file_name()

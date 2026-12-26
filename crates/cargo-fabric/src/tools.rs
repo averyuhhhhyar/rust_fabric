@@ -1,6 +1,9 @@
 //! Private, content-pinned tool cache. No process-global JAVA_HOME or PATH edits.
+mod cache;
 mod dependencies;
 mod staging;
+
+pub use cache::CacheAction;
 
 use anyhow::{Context, Result, bail, ensure};
 use data_encoding::HEXLOWER;
