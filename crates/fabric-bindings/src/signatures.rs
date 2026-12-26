@@ -1,5 +1,5 @@
 // Generated Rust signatures for the complete validated API.
-const SIGNATURES_API: u64 = 5339543725573004100u64;
+const SIGNATURES_API: u64 = 17400181271000394865u64;
 #[cfg(rf_facade)]
 mod signatures {
     #[cfg(not(rf_live = "type.Block"))]
@@ -96,6 +96,10 @@ mod signatures {
     opaque!(Vec3);
 }
 pub enum AnvilScreen {}
+impl projected::Screen for AnvilScreen {}
+impl EventScreen for AnvilScreen {
+    const NAME: &'static str = stringify!(AnvilScreen);
+}
 #[cfg(all(rf_facade, not(rf_live = "type.AnvilScreen")))]
 impl ScreenType for AnvilScreen {
     fn matches(_: &Screen<'_, '_>) -> Result<bool> {
@@ -360,6 +364,10 @@ impl<'frame, 'local> BlockState<'frame, 'local> {
     }
 }
 pub enum BookViewScreen {}
+impl projected::Screen for BookViewScreen {}
+impl EventScreen for BookViewScreen {
+    const NAME: &'static str = stringify!(BookViewScreen);
+}
 #[cfg(all(rf_facade, not(rf_live = "type.BookViewScreen")))]
 impl ScreenType for BookViewScreen {
     fn matches(_: &Screen<'_, '_>) -> Result<bool> {
@@ -367,6 +375,10 @@ impl ScreenType for BookViewScreen {
     }
 }
 pub enum ChatScreen {}
+impl projected::Screen for ChatScreen {}
+impl EventScreen for ChatScreen {
+    const NAME: &'static str = stringify!(ChatScreen);
+}
 #[cfg(all(rf_facade, not(rf_live = "type.ChatScreen")))]
 impl ScreenType for ChatScreen {
     fn matches(_: &Screen<'_, '_>) -> Result<bool> {
@@ -701,6 +713,10 @@ impl<'frame, 'local> Component<'frame, 'local> {
     }
 }
 pub enum ContainerScreen {}
+impl projected::Screen for ContainerScreen {}
+impl EventScreen for ContainerScreen {
+    const NAME: &'static str = stringify!(ContainerScreen);
+}
 #[cfg(all(rf_facade, not(rf_live = "type.ContainerScreen")))]
 impl ScreenType for ContainerScreen {
     fn matches(_: &Screen<'_, '_>) -> Result<bool> {
@@ -708,6 +724,10 @@ impl ScreenType for ContainerScreen {
     }
 }
 pub enum CraftingScreen {}
+impl projected::Screen for CraftingScreen {}
+impl EventScreen for CraftingScreen {
+    const NAME: &'static str = stringify!(CraftingScreen);
+}
 #[cfg(all(rf_facade, not(rf_live = "type.CraftingScreen")))]
 impl ScreenType for CraftingScreen {
     fn matches(_: &Screen<'_, '_>) -> Result<bool> {
@@ -715,6 +735,10 @@ impl ScreenType for CraftingScreen {
     }
 }
 pub enum CreativeModeInventoryScreen {}
+impl projected::Screen for CreativeModeInventoryScreen {}
+impl EventScreen for CreativeModeInventoryScreen {
+    const NAME: &'static str = stringify!(CreativeModeInventoryScreen);
+}
 #[cfg(all(rf_facade, not(rf_live = "type.CreativeModeInventoryScreen")))]
 impl ScreenType for CreativeModeInventoryScreen {
     fn matches(_: &Screen<'_, '_>) -> Result<bool> {
@@ -775,6 +799,10 @@ impl<'frame, 'local> DamageSource<'frame, 'local> {
     }
 }
 pub enum DeathScreen {}
+impl projected::Screen for DeathScreen {}
+impl EventScreen for DeathScreen {
+    const NAME: &'static str = stringify!(DeathScreen);
+}
 #[cfg(all(rf_facade, not(rf_live = "type.DeathScreen")))]
 impl ScreenType for DeathScreen {
     fn matches(_: &Screen<'_, '_>) -> Result<bool> {
@@ -1322,6 +1350,10 @@ impl FullChunkStatus {
     }
 }
 pub enum FurnaceScreen {}
+impl projected::Screen for FurnaceScreen {}
+impl EventScreen for FurnaceScreen {
+    const NAME: &'static str = stringify!(FurnaceScreen);
+}
 #[cfg(all(rf_facade, not(rf_live = "type.FurnaceScreen")))]
 impl ScreenType for FurnaceScreen {
     fn matches(_: &Screen<'_, '_>) -> Result<bool> {
@@ -1482,6 +1514,10 @@ impl<'frame, 'local> Inventory<'frame, 'local> {
     }
 }
 pub enum InventoryScreen {}
+impl projected::Screen for InventoryScreen {}
+impl EventScreen for InventoryScreen {
+    const NAME: &'static str = stringify!(InventoryScreen);
+}
 #[cfg(all(rf_facade, not(rf_live = "type.InventoryScreen")))]
 impl ScreenType for InventoryScreen {
     fn matches(_: &Screen<'_, '_>) -> Result<bool> {
@@ -2740,6 +2776,10 @@ impl<'frame, 'local> MutableComponent<'frame, 'local> {
     }
 }
 pub enum OptionsScreen {}
+impl projected::Screen for OptionsScreen {}
+impl EventScreen for OptionsScreen {
+    const NAME: &'static str = stringify!(OptionsScreen);
+}
 #[cfg(all(rf_facade, not(rf_live = "type.OptionsScreen")))]
 impl ScreenType for OptionsScreen {
     fn matches(_: &Screen<'_, '_>) -> Result<bool> {
@@ -2758,6 +2798,10 @@ impl<'frame, 'local> PacketSender<'frame, 'local> {
     }
 }
 pub enum PauseScreen {}
+impl projected::Screen for PauseScreen {}
+impl EventScreen for PauseScreen {
+    const NAME: &'static str = stringify!(PauseScreen);
+}
 #[cfg(all(rf_facade, not(rf_live = "type.PauseScreen")))]
 impl ScreenType for PauseScreen {
     fn matches(_: &Screen<'_, '_>) -> Result<bool> {
@@ -3903,6 +3947,10 @@ impl<'frame, 'local> ServerPlayer<'frame, 'local> {
     }
 }
 pub enum TitleScreen {}
+impl projected::Screen for TitleScreen {}
+impl EventScreen for TitleScreen {
+    const NAME: &'static str = stringify!(TitleScreen);
+}
 #[cfg(all(rf_facade, not(rf_live = "type.TitleScreen")))]
 impl ScreenType for TitleScreen {
     fn matches(_: &Screen<'_, '_>) -> Result<bool> {

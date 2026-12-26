@@ -13,7 +13,7 @@ macro_rules! export_dispatch {
     };
 }
 const _: () = assert!(
-    SIGNATURES_API == 5339543725573004100u64,
+    SIGNATURES_API == 17400181271000394865u64,
     "Cargo Fabric and the mod use different binding catalogs"
 );
 pub mod raw {
@@ -865,6 +865,10 @@ pub const ENABLED: &[i32] = &[
     97i32, 98i32, 99i32, 100i32, 101i32, 102i32, 103i32, 104i32, 105i32, 106i32, 107i32,
     108i32, 109i32, 110i32, 111i32, 112i32, 113i32, 114i32,
 ];
+pub const FILTERS: &[(i32, &str)] = &[];
+pub const fn event_mask(_: i32) -> Option<(usize, usize)> {
+    None
+}
 impl ScreenType for AnvilScreen {
     fn matches(screen: &Screen<'_, '_>) -> Result<bool> {
         screen.test::<raw::AnvilScreen>()
