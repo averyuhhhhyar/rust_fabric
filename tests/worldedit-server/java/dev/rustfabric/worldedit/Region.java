@@ -29,7 +29,7 @@ final class Region {
     private final IdentityHashMap<BlockState, String> names = new IdentityHashMap<>();
     private static final int RESET = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE | Block.UPDATE_SUPPRESS_DROPS;
 
-    record State(int changed, int occupied, String hash, Map<String, Integer> blocks,
+    record State(int changed, int occupied, String hash, String biomes, Map<String, Integer> blocks,
                  Map<String, String> blockEntities, List<String> sample) {}
 
     Region(ServerLevel level, int minX, int minY, int minZ, int width, int height, int length) {
@@ -101,7 +101,29 @@ final class Region {
                 }
             }
         }
-        return new State(changed, occupied, HexFormat.of().formatHex(digest.digest()), blocks, data, sample);
+        return new State(changed, occupied, HexFormat.of().formatHex(digest.digest()), biomeHash(), blocks, data, sample);
+    }
+
+    private String biomeHash() {
+        // 26.4 stores individual block biomes. Hash the start and name of each
+        // run, including the first one, in the same order as the block digest.
+        var digest = digest();
+        Object last = null;
+        int index = 0;
+        for (int y = minY; y < minY + height; y++) {
+            for (int z = minZ; z < minZ + length; z++) {
+                for (int x = minX; x < minX + width; x++, index++) {
+                    var biome = level.getBiome(x, y, z);
+                    if (biome == last) continue;
+                    last = biome;
+                    update(digest, index);
+                    digest.update(biome.unwrapKey().orElseThrow().identifier().toString()
+                        .getBytes(StandardCharsets.UTF_8));
+                    digest.update((byte) 0);
+                }
+            }
+        }
+        return HexFormat.of().formatHex(digest.digest());
     }
 
     private String name(BlockState state) {

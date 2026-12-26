@@ -33,6 +33,13 @@ public final class CommandTests implements ModInitializer {
     @GameTest(maxTicks = 1200)
     public void commands(GameTestHelper context) {
         if (!HOST.equals("gametest")) throw new IllegalStateException("No GameTest plan");
+        if (Boolean.getBoolean("rustfabric.tests.catalog")) {
+            try {
+                Class.forName("dev.rustfabric.worldedit.StockCatalog").getMethod("write").invoke(null);
+            } catch (ReflectiveOperationException failure) {
+                throw new IllegalStateException("Reading WorldEdit's command catalog", failure);
+            }
+        }
         Transcript suite = new Transcript(context.getLevel(), HOST);
         context.onEachTick(() -> {
             if (suite.tick()) {

@@ -104,6 +104,29 @@ guest /execute as @s run /set stone
 //undo
 //redo
 
+[container_history]
+//pos1 29,160,29
+//pos2 29,160,29
+//set chest
+/item replace block 29 160 29 container.0 with minecraft:diamond 4
+/item replace block 29 160 29 container.11 with minecraft:stick 17
+//set stone
+//undo
+//redo
+//undo
+//copy
+//set air
+//paste
+//undo
+//redo
+//schem save rf_container
+/clearclipboard
+//schem load rf_container.schem
+//set air
+//paste
+//undo
+//redo
+
 [holes]
 //pos1 30,160,30
 //pos2 34,164,34
@@ -154,3 +177,17 @@ guest /execute as @s run /set stone
 //wand -v
 //wand -z
 //wand
+
+[biomes]
+//pos1 30,160,30
+//pos2 34,162,34
+//setbiome minecraft:desert
+//replacebiome minecraft:desert minecraft:badlands
+//replacebiome $minecraft:desert minecraft:badlands
+//undo
+//redo
+//copy -b
+//setbiome minecraft:plains
+//paste -b
+//undo
+//redo

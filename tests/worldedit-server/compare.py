@@ -5,7 +5,28 @@ import json
 from collections import Counter
 from pathlib import Path
 
+from matrix import plan as matrix_plan
 from run import HERE, REFERENCE, digest
+
+# net.minecraft.network.chat.TextColor permits the same color as a name or RGB.
+COLORS = {
+    "black": "000000",
+    "dark_blue": "0000aa",
+    "dark_green": "00aa00",
+    "dark_aqua": "00aaaa",
+    "dark_red": "aa0000",
+    "dark_purple": "aa00aa",
+    "gold": "ffaa00",
+    "gray": "aaaaaa",
+    "dark_gray": "555555",
+    "blue": "5555ff",
+    "green": "55ff55",
+    "aqua": "55ffff",
+    "red": "ff5555",
+    "light_purple": "ff55ff",
+    "yellow": "ffff55",
+    "white": "ffffff",
+}
 
 
 def load(folder):
@@ -32,6 +53,8 @@ def load(folder):
         or env["versions"]["worldedit"] != plan["version"]
         or end["record"] != "complete"
         or end["steps"] != len(observations)
+        or end["timeouts"]
+        or any(row["outcome"] == "timeout" for row in observations)
     ):
         raise ValueError(f"{folder} has an incomplete or incompatible trace")
     return plan, env, observations
@@ -63,11 +86,23 @@ def compatible(stock, candidate, roundtrip=False):
         raise ValueError("Run inputs differ in " + ", ".join(keys))
 
 
+def canonical(value):
+    if isinstance(value, list):
+        return [canonical(item) for item in value]
+    if isinstance(value, dict):
+        result = {key: canonical(child) for key, child in value.items()}
+        color = result.get("color")
+        if isinstance(color, str):
+            result["color"] = COLORS.get(color, color.removeprefix("#").lower())
+        return result
+    return value
+
+
 def styles(spans):
     """Component boundaries can differ while rendering identical styled text."""
     result = []
     for span in spans:
-        style = {k: v for k, v in span.items() if k != "text"}
+        style = canonical({k: v for k, v in span.items() if k != "text"})
         if result and result[-1][0] == style:
             result[-1][1] += span["text"]
         elif span["text"]:
@@ -78,6 +113,7 @@ def styles(spans):
 def fields(row):
     messages = row["messages"]
     return {
+        "outcome": row["outcome"],
         "messages": [[m["text"], m["overlay"]] for m in messages],
         "style": [styles(m["spans"]) for m in messages],
         "suggestions": row["suggestions"],
@@ -121,10 +157,47 @@ def compare(stock, candidate):
     }
 
 
+def probe_coverage(report, file, script):
+    data = json.loads(file.read_text())
+    checksum = digest(script)
+    suite = next(
+        (k for k, v in data["suites"].items() if v["script"] == checksum),
+        None,
+    )
+    if suite is None:
+        raise ValueError("The given coverage manifest describes another script")
+    # A manifest with a deleted case can still have the right script digest.
+    # Reconstruct every path, switch, value, setup step and permission list.
+    expected, scripts = matrix_plan((file.parent / "catalog.json").read_bytes())
+    if data != expected or script.read_bytes() != scripts[suite]:
+        raise ValueError("Generated probes differ from the installed command catalog")
+    steps = {}
+    for line, text in enumerate(script.read_text().splitlines(), 1):
+        if text.strip() and not text.startswith(("#", "[")):
+            steps[line] = len(steps) + 1
+    if report["steps"] != len(steps):
+        raise ValueError("The report does not cover the complete script")
+    failures = {row["step"] for row in report["mismatches"]}
+    cases = data["suites"][suite]["cases"]
+    for case in cases:
+        step = steps[case["line"]]
+        case.update(step=step, matches=step not in failures)
+    return {
+        "suite": suite,
+        "count": len(cases),
+        "matching": sum(case["matches"] for case in cases),
+        "cases": cases,
+    }
+
+
 def print_summary(report, limit):
     print(f"{report['matching']}/{report['steps']} observations match exactly")
     if report.get("artifacts"):
         print("Schematic outputs differ", report["artifacts"])
+    if probes := report.get("probes"):
+        print(
+            f"{probes['matching']}/{probes['count']} {probes['suite']} probes match, excluding setup"
+        )
     for group, count in report["groups"].items():
         print(f"  {group}: {count['matching']}/{count['steps']}")
     for mismatch in report["mismatches"][:limit]:
@@ -139,6 +212,11 @@ def main():
     parser.add_argument("candidate", type=Path)
     parser.add_argument("--json", type=Path, help="Write all field differences")
     parser.add_argument(
+        "--coverage",
+        type=Path,
+        help="Use the generated coverage.json to separate probes from setup",
+    )
+    parser.add_argument(
         "--limit", type=int, default=8, help="Print this many differences"
     )
     parser.add_argument(
@@ -152,6 +230,10 @@ def main():
         candidate = load(args.candidate)
         compatible(stock, candidate, args.roundtrip)
         report = compare(stock[2], candidate[2])
+        if args.coverage:
+            report["probes"] = probe_coverage(
+                report, args.coverage, args.stock / "commands.txt"
+            )
         files = {
             name: sorted(p.name for p in folder.glob("*.schem"))
             for name, folder in (("stock", args.stock), ("candidate", args.candidate))

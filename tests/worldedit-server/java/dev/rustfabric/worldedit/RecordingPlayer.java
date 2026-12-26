@@ -43,6 +43,10 @@ final class RecordingPlayer implements AutoCloseable {
     }
 
     void drain() {
+        // During a server tick Minecraft can batch packet writes. This in-memory
+        // peer may leave before vanilla resumes flushing the player list.
+        channel.runPendingTasks();
+        channel.flush();
         Object packet;
         while ((packet = channel.readOutbound()) != null) {
             ReferenceCountUtil.release(packet);
@@ -54,6 +58,7 @@ final class RecordingPlayer implements AutoCloseable {
         var players = player.level().getServer().getPlayerList();
         players.remove(player);
         if (operator) players.deop(player.nameAndId());
+        drain();
         channel.finishAndReleaseAll();
     }
 }

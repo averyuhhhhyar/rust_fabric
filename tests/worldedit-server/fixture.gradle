@@ -8,7 +8,15 @@ allprojects {
     }
     afterEvaluate {
         def mode = providers.gradleProperty('testHost').get()
+        def catalog = providers.gradleProperty('testCatalog').isPresent()
+        if (catalog) {
+            sourceSets.main.java.srcDir(providers.gradleProperty('testSources').get() + '/catalog')
+            dependencies {
+                compileOnly files(providers.gradleProperty('modJar').get())
+            }
+        }
         tasks.named('fabricServer').configure {
+            if (catalog) jvmArgs.add('-Drustfabric.tests.catalog=true')
             if (mode == 'dedicated') {
                 mods.from(tasks.named('jar'))
                 programArgs.add('nogui')

@@ -46,7 +46,7 @@ def digest(path, algorithm="sha256"):
 
 def harness_id():
     paths = [HERE / "fixture.gradle", ROOT / "java/build.gradle"]
-    for folder in ["java", "resources"]:
+    for folder in ["java", "resources", "catalog"]:
         paths.extend(sorted(p for p in (HERE / folder).rglob("*") if p.is_file()))
     hashes = [digest(path) for path in paths]
     return hashlib.sha256("".join(hashes).encode()).hexdigest()
@@ -140,6 +140,8 @@ def launch(args, folder, java, gradle):
         (game / "eula.txt").write_text("eula=true\n", encoding="ascii")
     else:
         command.append("-PgameTest")
+    if args.catalog:
+        command.append("-PtestCatalog")
     if args.offline:
         command.append("--offline")
     plan = {
@@ -170,6 +172,7 @@ def launch(args, folder, java, gradle):
     for file in [
         game / "trace.jsonl",
         game / "results.xml",
+        game / "catalog.json",
         *sorted((game / "config/worldedit/schematics").glob("*.schem")),
     ]:
         if file.is_file() and not file.is_symlink():
@@ -177,12 +180,25 @@ def launch(args, folder, java, gradle):
     text = log.read_text(encoding="utf-8", errors="replace")
     if process.returncode or text.count("RUST_FABRIC_WORLDEDIT_DONE") != 1:
         raise SystemExit(f"Fabric run failed. See {log}")
+    if args.catalog and not (out / "catalog.json").is_file():
+        raise SystemExit("Missing stock WorldEdit command catalog")
     if (
         args.host == "dedicated"
         and "Starting Minecraft server on 127.0.0.1:" not in text
     ):
         raise SystemExit("Missing loopback binding confirmation")
-    rows = list(map(json.loads, (out / "trace.jsonl").read_text().splitlines()))
+    trace = out / "trace.jsonl"
+    # /worldedit report prints this random temporary installation path. Keep the
+    # raw packet trace as evidence whenever it needs normalization.
+    text = trace.read_text()
+    root = json.dumps(str(game))[1:-1]
+    if root in text:
+        trace.rename(out / "trace.raw.jsonl")
+        trace.write_text(text.replace(root, "<game>"))
+    rows = list(map(json.loads, trace.read_text().splitlines()))
+    expired = [row.get("input") for row in rows if row.get("outcome") == "timeout"]
+    if expired or rows[-1].get("timeouts"):
+        raise SystemExit(f"Timed out waiting for replies in {out}: {expired}")
     commands = [
         line[line.index("/") :]
         for line in script.read_text().splitlines()
@@ -270,6 +286,11 @@ def main():
     parser.add_argument("--host", choices=["gametest", "dedicated"], default="gametest")
     parser.add_argument("--commands", type=Path, default=HERE / "commands.txt")
     parser.add_argument(
+        "--catalog",
+        action="store_true",
+        help="Capture Piston metadata from the stock GameTest",
+    )
+    parser.add_argument(
         "--schematic", type=Path, help="Import a fixture as rf_external.schem"
     )
     parser.add_argument(
@@ -284,6 +305,8 @@ def main():
         help="Retain the disposable test installation",
     )
     args = parser.parse_args()
+    if args.catalog and (not args.stock or args.host != "gametest"):
+        parser.error("--catalog requires --stock and the gametest host")
     if args.host == "dedicated" and not args.eula_accepted:
         parser.error(
             "Read https://aka.ms/MinecraftEULA and pass --eula-accepted only if you accept it"

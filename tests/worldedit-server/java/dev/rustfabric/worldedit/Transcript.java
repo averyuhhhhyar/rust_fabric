@@ -1,6 +1,9 @@
 package dev.rustfabric.worldedit;
 
 import com.mojang.brigadier.StringReader;
+import com.mojang.brigadier.suggestion.Suggestions;
+import com.google.gson.JsonElement;
+import com.mojang.serialization.JsonOps;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
@@ -9,11 +12,12 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import net.minecraft.commands.ServerPlayerSuggestionContext;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.item.ItemStack;
 
 /** Each group gets a clean volume and new player sessions. Preserve the text of every command. */
 final class Transcript implements AutoCloseable {
@@ -30,13 +34,15 @@ final class Transcript implements AutoCloseable {
     private String input;
     private RecordingPlayer current;
     private Feedback feedback;
+    private CompletableFuture<Suggestions> pending;
     private String completion;
+    private int timeouts;
     private long deadline;
 
     private record Match(int from, int to, String text) {}
-    private record Row(String record, String group, int step, String actor, String input,
+    private record Row(String record, String group, int step, String actor, String input, String outcome,
                        List<Feedback.Message> messages, List<Match> suggestions, Region.State volume,
-                       List<Double> position, Map<Integer, String> items) {}
+                       List<Double> position, Map<Integer, JsonElement> items) {}
 
     Transcript(ServerLevel level, String host) {
         this.level = level;
@@ -50,9 +56,13 @@ final class Transcript implements AutoCloseable {
     }
 
     boolean tick() {
+        if (pending != null) {
+            if (!pollSuggestions()) return false;
+        }
         if (feedback != null) {
-            if (feedback.completion(completion) == 0 && System.nanoTime() < deadline) return false;
-            finish();
+            var reply = feedback.completion(completion);
+            if (reply == null && System.nanoTime() < deadline) return false;
+            finish(reply == null ? "timeout" : reply.outcome());
         }
         // Bound synchronous work per tick. Async schematic IO is allowed
         // to complete on its normal worker without blocking the server.
@@ -81,7 +91,9 @@ final class Transcript implements AutoCloseable {
                 name -> new RecordingPlayer(level, name + groups, !name.equals("guest")));
             input = action.substring(slash);
             if (suggest) {
-                record("suggest", List.of(), suggest(current.player, input));
+                pending = suggest(current.player, input);
+                deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(4);
+                if (!pollSuggestions()) return false;
             } else {
                 feedback = new Feedback(current.player);
                 feedback.begin();
@@ -92,50 +104,79 @@ final class Transcript implements AutoCloseable {
                     feedback.end();
                     throw failure;
                 }
-                if (input.startsWith("//schem save ") || input.startsWith("//schem load ")
-                        || input.startsWith("//distr")) {
-                    completion = input.startsWith("//distr") ? "" :
-                        input.contains(" save ") ? " saved" : " loaded.";
+                completion = expectedReply(input);
+                if (completion != null) {
                     deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(4);
                     return false;
                 }
-                finish();
+                finish("synchronous");
             }
             budget--;
         }
         if (line < script.size()) return false;
-        report.append(Map.of("record", "complete", "groups", groups, "steps", steps));
+        report.append(Map.of("record", "complete", "groups", groups, "steps", steps, "timeouts", timeouts));
         return true;
     }
 
-    private void finish() {
+    private static String expectedReply(String input) {
+        String[] parts = input.split(" +", 3);
+        return switch (parts[0]) {
+            case "/schem", "//schem", "/schematic", "//schematic" -> parts.length < 2 ? null : switch (parts[1]) {
+                case "save" -> " saved.";
+                case "load" -> " loaded.";
+                case "list", "ls", "all" -> "";
+                default -> null;
+            };
+            case "//distr", "/biomelist", "/biomels", "/listchunks", "/searchitem", "//searchitem",
+                "//l", "//search", "//registry", "//calculate", "//calc", "//eval", "//evaluate", "//solve" -> "";
+            default -> null;
+        };
+    }
+
+    private void finish(String outcome) {
         feedback.end();
-        record("command", feedback.messages(), List.of());
+        record("command", outcome, feedback.messages(), List.of());
         feedback = null;
     }
 
-    private void record(String kind, List<Feedback.Message> messages, List<Match> suggestions) {
+    private void record(String kind, String outcome, List<Feedback.Message> messages, List<Match> suggestions) {
+        if (outcome.equals("timeout")) timeouts++;
         ServerPlayer player = current.player;
-        Map<Integer, String> items = new TreeMap<>();
+        Map<Integer, JsonElement> items = new TreeMap<>();
         var inventory = player.getInventory();
         for (int i = 0; i < inventory.getContainerSize(); i++) {
             var stack = inventory.getItem(i);
             if (!stack.isEmpty()) {
-                items.put(i, BuiltInRegistries.ITEM.getKey(stack.getItem()) + " x" + stack.getCount());
+                var ops = player.registryAccess().createSerializationContext(JsonOps.INSTANCE);
+                items.put(i, ItemStack.CODEC.encodeStart(ops, stack).getOrThrow());
             }
         }
-        report.append(new Row(kind, group, ++steps, actor, input, messages, suggestions, region.capture(),
+        report.append(new Row(kind, group, ++steps, actor, input, outcome, messages, suggestions, region.capture(),
             List.of(player.getX(), player.getY(), player.getZ()), items));
         current.drain();
     }
 
-    private static List<Match> suggest(ServerPlayer player, String input) {
+    private static CompletableFuture<Suggestions> suggest(ServerPlayer player, String input) {
         var reader = new StringReader(input);
         reader.skip();
         var box = player.level().getServer().getCommands().suggestionBox();
         var result = box.parse(reader, new ServerPlayerSuggestionContext(player));
-        return result.computeSuggestions().orTimeout(2, TimeUnit.SECONDS).join().getList().stream()
-            .map(s -> new Match(s.getRange().getStart(), s.getRange().getEnd(), s.getText())).toList();
+        return result.computeSuggestions();
+    }
+
+    private boolean pollSuggestions() {
+        // A mod may resolve a completion on a later server tick.
+        if (!pending.isDone() && System.nanoTime() < deadline) return false;
+        if (!pending.isDone()) {
+            pending.cancel(false);
+            record("suggest", "timeout", List.of(), List.of());
+        } else {
+            var suggestions = pending.join().getList().stream()
+                .map(s -> new Match(s.getRange().getStart(), s.getRange().getEnd(), s.getText())).toList();
+            record("suggest", "completed", List.of(), suggestions);
+        }
+        pending = null;
+        return true;
     }
 
     private void closePlayers() {

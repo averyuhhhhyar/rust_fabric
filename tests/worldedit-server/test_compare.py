@@ -16,6 +16,7 @@ def observation():
         "actor": "operator",
         "step": 1,
         "input": "//set stone",
+        "outcome": "synchronous",
         "messages": [
             {
                 "text": "1 block",
@@ -31,6 +32,16 @@ def observation():
 
 
 class Comparison(unittest.TestCase):
+    def test_same_rgb_still_checks_click_targets(self):
+        left = observation()
+        right = observation()
+        left["messages"][0]["spans"][0]["style"] = {"color": "light_purple"}
+        style = {"color": "#FF55FF"}
+        right["messages"][0]["spans"][0]["style"] = style
+        self.assertEqual(compare([left], [right])["matching"], 1)
+        style["click_event"] = {"action": "run_command", "command": "//undo"}
+        self.assertEqual(compare([left], [right])["counts"], {"style": 1})
+
     def test_equivalent_components_and_different_styles(self):
         candidate = observation()
         candidate["messages"][0]["spans"] = [
@@ -66,6 +77,11 @@ class Comparison(unittest.TestCase):
         ]:
             with self.subTest(candidate=candidate), self.assertRaises(ValueError):
                 compare([observation()], candidate)
+
+    def test_async_rejections_are_distinct_from_completions(self):
+        expected = dict(observation(), outcome="completed")
+        actual = dict(observation(), outcome="rejected")
+        self.assertEqual(compare([expected], [actual])["counts"], {"outcome": 1})
 
     def test_require_pinned_baseline_and_matched_environments(self):
         plan = {"jar": REFERENCE, "script": "abc"}
@@ -108,7 +124,11 @@ class Comparison(unittest.TestCase):
             trace = folder / "trace.jsonl"
             complete = folder / "complete.json"
             for steps in [0, 1]:
-                rows = [env, observation(), {"record": "complete", "steps": steps}]
+                rows = [
+                    env,
+                    observation(),
+                    {"record": "complete", "steps": steps, "timeouts": 0},
+                ]
                 trace.write_text("\n".join(map(json.dumps, rows)))
                 complete.write_text(
                     json.dumps(
