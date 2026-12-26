@@ -44,6 +44,7 @@ Run from the framework root. For a prebuilt JAR, use `--jar <file>` in place of 
 | Check | Command | Evidence |
 | --- | --- | --- |
 | Workspace | `bash scripts/check.sh` | Formatting, locked check, Clippy, tests, compile-fail doctests and staged whitespace |
+| Local hook | `bash scripts/test-hook.sh` | Isolated Git fixtures exercise installation, existing hooks, forced local configuration, partial commits and staging during validation |
 | Offline catalog | `cargo fabric --offline api UseItemCallback --json` | Rust parameter types, game names, continuation policy and binding key |
 | Projection | `cargo test -p fabric-codegen` | Each validated event selected independently, dependency closure, enum conversion and an empty projection |
 | Mod-specific generation | `cargo test -p cargo-fabric checked_usage -- --ignored --nocapture` | Generated sources, packaged classes, JVM first-use counts, feature variants and full-API controls |
