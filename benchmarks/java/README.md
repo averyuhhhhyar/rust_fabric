@@ -2,7 +2,7 @@
 
 This development directory works with the same JDK as `cargo fabric build`. Its classes and measurement dependencies stay outside mod JARs. See [the experiment inventory](inventory.md) for workloads, controls and decisions.
 
-[JNI and foreign memory transfers](transfers.md) covers scalar and bulk workloads. [Chunk section reads](sections.md) compares the generated Java adapter with an ordinary loop in a dedicated Fabric GameTest server. [Inventory serialization](snapshots.md) tests an actual pair of generated serializers on the same inputs.
+[JNI and foreign memory transfers](transfers.md) covers scalar and bulk workloads. [Chunk section reads](sections.md) compares the generated Java adapter with an ordinary loop in a dedicated Fabric GameTest server. [Inventory serialization](snapshots.md) tests an actual pair of generated serializers on the same inputs. [Native extraction](cache.md) checks concurrent publication and cache hits with verified, bounded transfers.
 
 ## Inspect a packaged bridge
 

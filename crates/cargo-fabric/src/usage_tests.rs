@@ -34,6 +34,7 @@ fn compile_harness(tools: &Tools, project: &Project, jar: &Path, classes: &Path)
             .arg(classes)
             .arg(sources.join("dev/rustfabric/usage/Measure.java"))
             .arg(sources.join("dev/rustfabric/usage/InventoryChecks.java"))
+            .arg(sources.join("dev/rustfabric/usage/CacheChecks.java"))
             .arg(sources.join("net/minecraft/core/registries/BuiltInRegistries.java"))
             .arg(mocks.join("net/fabricmc/fabric/api/event/Event.java"))
             .arg(
@@ -211,6 +212,17 @@ fn checked_usage() -> Result<()> {
                         .arg("-cp")
                         .arg(env::join_paths(&cp)?)
                         .args(checks),
+                )?;
+            }
+            if !full && case == "empty" {
+                tools::run(
+                    tools
+                        .java("java")?
+                        .args(["-Xcheck:jni", "-cp"])
+                        .arg(classes.path())
+                        .arg("dev.rustfabric.usage.CacheChecks")
+                        .arg(&jar)
+                        .arg(classes.path().join("cache-checks")),
                 )?;
             }
             let mut startup = vec![];

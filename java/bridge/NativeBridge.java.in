@@ -1,8 +1,8 @@
 package @PACKAGE@;
 
 import java.io.IOException;
-import java.io.ByteArrayOutputStream;
-import java.io.DataOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.lang.foreign.FunctionDescriptor;
 import java.lang.foreign.Linker;
@@ -11,8 +11,11 @@ import java.lang.foreign.ValueLayout;
 import java.lang.invoke.MethodHandle;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.security.MessageDigest;
 import java.util.HexFormat;
 import java.util.Locale;
@@ -39,31 +42,69 @@ public final class NativeBridge {
     }
 
     private record Library(String resource, String sha256) {
-        private boolean valid(byte[] data) throws Exception {
-            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(data)).equals(sha256);
+        private boolean copy(InputStream input, OutputStream output, byte[] buffer) throws Exception {
+            var digest = MessageDigest.getInstance("SHA-256");
+            int count;
+            while ((count = input.read(buffer)) != -1) {
+                digest.update(buffer, 0, count);
+                output.write(buffer, 0, count);
+            }
+            return HexFormat.of().formatHex(digest.digest()).equals(sha256);
+        }
+
+        private boolean valid(Path target, byte[] buffer) throws Exception {
+            if (!Files.isRegularFile(target, LinkOption.NOFOLLOW_LINKS)) return false;
+            try (var input = Files.newInputStream(target, LinkOption.NOFOLLOW_LINKS)) {
+                return copy(input, OutputStream.nullOutputStream(), buffer);
+            } catch (NoSuchFileException missing) {
+                return false;
+            }
+        }
+
+        private static Path cacheDirectory(Path path) throws IOException {
+            if (path.getFileSystem().supportedFileAttributeViews().contains("posix")) {
+                var ownerOnly = PosixFilePermissions.fromString("rwx------");
+                Files.createDirectories(path, PosixFilePermissions.asFileAttribute(ownerOnly));
+            } else {
+                Files.createDirectories(path);
+            }
+            if (!Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS))
+                throw new IOException("Expected a native cache directory at " + path);
+            return path;
+        }
+
+        private static void publish(Path tmp, Path target) throws IOException {
+            try {
+                Files.move(tmp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            } catch (AtomicMoveNotSupportedException ignored) {
+                Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
+            }
         }
 
         Path extract() throws Exception {
             Path base = Path.of(System.getProperty("rustfabric.cache",
                 Path.of(System.getProperty("user.home"), ".cache", "rust-fabric", "natives").toString()));
-            Path dir = Files.createDirectories(base.resolve("@ID@").resolve(sha256)).toAbsolutePath();
+            // The user controls base. Keep both generated directory levels
+            // beneath it, and never follow a link in place of the native file.
+            Path mod = cacheDirectory(base.resolve("@ID@"));
+            Path dir = cacheDirectory(mod.resolve(sha256)).toAbsolutePath();
             Path target = dir.resolve(resource.substring(resource.lastIndexOf('/') + 1));
-            if (Files.isRegularFile(target) && valid(Files.readAllBytes(target))) {
-                return target;
-            }
-            try (var stream = NativeBridge.class.getResourceAsStream(resource)) {
-                if (stream == null) throw new IOException("Missing native resource " + resource);
-                byte[] data = stream.readAllBytes();
-                if (!valid(data)) throw new IOException("Native digest mismatch for " + resource);
+            byte[] buffer = new byte[32 * 1024];
+            if (valid(target, buffer)) return target;
+            try (var input = NativeBridge.class.getResourceAsStream(resource)) {
+                if (input == null) throw new IOException("Missing native resource " + resource);
                 Path tmp = Files.createTempFile(dir, "extract-", ".part");
                 try {
-                    Files.write(tmp, data);
+                    try (var output = Files.newOutputStream(tmp)) {
+                        if (!copy(input, output, buffer))
+                            throw new IOException("Native digest mismatch for " + resource);
+                    }
                     try {
-                        Files.move(tmp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-                    } catch (AtomicMoveNotSupportedException ignored) {
-                        Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
-                    } catch (IOException e) {
-                        if (!Files.exists(target) || !valid(Files.readAllBytes(target))) throw e;
+                        publish(tmp, target);
+                    } catch (IOException failure) {
+                        // Another process may have won the race and already
+                        // loaded this file. Trust only the exact expected bytes.
+                        if (!valid(target, buffer)) throw failure;
                     }
                 } finally {
                     Files.deleteIfExists(tmp);
