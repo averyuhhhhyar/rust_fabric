@@ -210,7 +210,7 @@ pub(super) fn run(call: &mut Call, args: &mut Arguments) -> Result<()> {
     if rows.is_empty() {
         return Err(Error::message("No blocks counted."));
     }
-    let Some(page) = Page::with_rows(call, page.unwrap_or(1), rows.len(), 7)? else {
+    let Some(page) = Page::distribution(call, page.unwrap_or(1), rows.len())? else {
         return Ok(());
     };
     let total = rows.iter().map(|entry| entry.amount).sum();
