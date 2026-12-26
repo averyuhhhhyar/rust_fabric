@@ -6,7 +6,8 @@
 use super::{
     Arguments, Call, CuboidRegion, Noise, Point, Result, Terrain, classify, edit_session, visit,
 };
-use crate::command::feature::{Kind, lookup, place};
+use crate::command::feature::{Kind, lookup, place_masked};
+use crate::function::Mask;
 use crate::{
     Error,
     command::{
@@ -29,7 +30,13 @@ pub(in crate::command) fn tree_keys(source: &mut Context) -> fabric::Result<Stri
 
 // WorldEdit's custom pine is generated with oak blocks, independently of
 // platform trees. Check air against a compact snapshot and admitted writes.
-fn pine(edit: &mut EditSession, base: Point, pos: Position, noise: &mut Noise) -> Result<bool> {
+fn pine(
+    edit: &mut EditSession,
+    base: Point,
+    pos: Position,
+    noise: &mut Noise,
+    mut mask: Option<&mut Mask>,
+) -> Result<bool> {
     let trunk = 3 + noise.sample(2.) as i32;
     let height = 8 + noise.sample(5.) as i32;
     let area = CuboidRegion::new(
@@ -50,7 +57,7 @@ fn pine(edit: &mut EditSession, base: Point, pos: Position, noise: &mut Noise) -
         let Some(i) = area.index(p) else {
             return Ok(false);
         };
-        if !air[i] || !edit.queue(p, state, Some(states[i]), None)? {
+        if !air[i] || !edit.queue_masked(p, state, Some(states[i]), None, mask.as_deref_mut())? {
             return Ok(false);
         }
         air[i] = false;
@@ -98,6 +105,43 @@ fn pine(edit: &mut EditSession, base: Point, pos: Position, noise: &mut Noise) -
     Ok(true)
 }
 
+/// Resolve random trees from this level's registry once per operation.
+pub(in crate::command) struct Trees<'a> {
+    key: &'a str,
+    choices: Vec<&'a str>,
+}
+impl<'a> Trees<'a> {
+    pub(in crate::command) fn new(key: &'a str, keys: &'a str) -> Self {
+        let choices = if key == RANDOM {
+            keys.lines().filter(|name| *name != RANDOM).collect()
+        } else {
+            Vec::new()
+        };
+        Self { key, choices }
+    }
+
+    pub(in crate::command) fn generate(
+        &self,
+        edit: &mut EditSession,
+        point: Point,
+        pos: Position,
+        noise: &mut Noise,
+        mask: Option<&mut Mask>,
+    ) -> Result<bool> {
+        let key = if self.key == RANDOM {
+            self.choices[noise.sample(self.choices.len() as f64) as usize]
+        } else {
+            self.key
+        };
+        let base = point + Point::UP;
+        if key == PINE {
+            pine(edit, base, pos, noise, mask)
+        } else {
+            place_masked(Kind::Tree, edit, base, key, mask)
+        }
+    }
+}
+
 fn plant(call: &mut Call, region: Selection, density: f64, key: &str, keys: &str) -> Result<usize> {
     if density == 0. {
         return Ok(0);
@@ -110,10 +154,7 @@ fn plant(call: &mut Call, region: Selection, density: f64, key: &str, keys: &str
         .iter()
         .map(|s| classes[s] != Terrain::Air)
         .collect::<Vec<_>>();
-    let choices = keys
-        .lines()
-        .filter(|key| *key != RANDOM)
-        .collect::<Vec<_>>();
+    let trees = Trees::new(key, keys);
     let mut count = 0;
     let mut noise = Noise::new();
     let pos = call.pos;
@@ -122,17 +163,7 @@ fn plant(call: &mut Call, region: Selection, density: f64, key: &str, keys: &str
             if !region.covers_column(point) || noise.sample(100.) > density {
                 return Ok(false);
             }
-            let key = if key == RANDOM {
-                choices[noise.sample(choices.len() as f64) as usize]
-            } else {
-                key
-            };
-            let base = point + Point::UP;
-            let success = if key == PINE {
-                pine(edit, base, pos, &mut noise)?
-            } else {
-                place(Kind::Tree, edit, base, key)?
-            };
+            let success = trees.generate(edit, point, pos, &mut noise, None)?;
             count += usize::from(success);
             Ok(false)
         })

@@ -175,10 +175,24 @@ fn choices(
         if spec.literals[0] == "biome" {
             return biome_choices(source, false, &[], last);
         }
+        if matches!(spec.literals[0], "forest" | "feature")
+            || preceding.iter().any(|arg| arg.text == "forest")
+        {
+            let keys = if spec.literals[0] == "feature" {
+                super::feature::Kind::Feature.keys(source)?
+            } else {
+                super::layers::forest::tree_keys(source)?
+            };
+            let lower = last.to_lowercase();
+            if super::feature::lookup(&keys, &lower).is_some() {
+                return Ok(Vec::new());
+            }
+            return Ok(blocks::namespaced(keys.lines(), &lower));
+        }
         if matches!(spec.literals[0], "paint" | "apply")
             && !preceding.iter().any(|arg| arg.text == "set")
         {
-            return Ok(starting_with(&["set"], last));
+            return Ok(starting_with(&["set", "forest"], last));
         }
         return blocks::pattern(source, last);
     }

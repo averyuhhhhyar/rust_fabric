@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! BrushCommands and ToolUtilCommands. A brush belongs to the held item,
 //! and changing its shape preserves the range, destination and trace masks.
+mod generator;
 mod gravity;
 mod operation;
 mod smooth;
@@ -31,6 +32,7 @@ enum Shape {
     Biome(Geometry, bool, fabric::server::biomes::Biome),
     Region(Geometry, Mode),
     Sphere,
+    Generate(generator::Generator),
     Smooth(smooth::Smoother),
     Snow(Geometry, bool),
     Splatter(i32),
@@ -48,6 +50,7 @@ impl Shape {
             Self::Splatter(_) => "worldedit:brush.splatter",
             Self::Snow(..) => "worldedit:brush.snow",
             Self::Smooth(brush) => brush.permission(),
+            Self::Generate(generator) => generator.permission(),
             Self::Sphere => "worldedit:brush.sphere",
             Self::Extinguish => "worldedit:brush.ex",
             Self::Gravity(_) => "worldedit:brush.gravity",
@@ -122,6 +125,10 @@ impl Brush {
                         shape != Geometry::Cylinder || shape.contains(p - origin, radius)
                     },
                 )?;
+                return Ok(true);
+            }
+            Shape::Generate(ref generator) => {
+                generator.apply(call, origin, radius, self.mask.as_mut())?;
                 return Ok(true);
             }
             Shape::Clipboard(ref stamp) => {
@@ -329,10 +336,39 @@ pub(in crate::command) fn equip(call: &mut Call, args: &mut Arguments) -> Result
             Pattern::Block(call.block("air")?),
             radius,
         )
-    } else if matches!(call.literal, "set" | "paint" | "apply") {
+    } else if matches!(
+        call.literal,
+        "forest" | "feature" | "set" | "paint" | "apply"
+    ) {
         let (geometry, radius) = operation::region(args)?;
-        let mode = operation::mode(call.literal, args)?;
-        let pattern = call.pattern(args)?;
+        let mode = match call.literal {
+            "forest" => Mode::Paint(generator::density(args, 20.)?),
+            "feature" => Mode::Apply,
+            _ => operation::mode(call.literal, args)?,
+        };
+        let action = if matches!(call.literal, "paint" | "apply") {
+            args.required("<type>")?
+        } else {
+            call.literal
+        };
+        let (shape, pattern) = match action {
+            "forest" | "feature" if action == "forest" || call.literal == "feature" => {
+                // Paint and Apply take positional arguments before the
+                // operation subcommand. Usage follows that selected child.
+                args.usage = match call.literal {
+                    "paint" => Some("<shape> [radius] [density] forest <type>"),
+                    "apply" => Some("<shape> [radius] forest <type>"),
+                    _ => None,
+                };
+                let generator = generator::Generator::parse(call, args, geometry, mode)?;
+                (
+                    Shape::Generate(generator),
+                    Pattern::Block(call.block("air")?),
+                )
+            }
+            "set" => (Shape::Region(geometry, mode), call.pattern(args)?),
+            _ => return Err(Error::InvalidSubcommand(action.to_owned())),
+        };
         if let Mode::Paint(density) = mode
             && !(0.0..=100.0).contains(&density)
         {
@@ -343,7 +379,7 @@ pub(in crate::command) fn equip(call: &mut Call, args: &mut Arguments) -> Result
             };
             return crate::command::feedback::illegal_argument(call.source, detail);
         }
-        (Shape::Region(geometry, mode), pattern, radius)
+        (shape, pattern, radius)
     } else if matches!(call.literal, "extinguish" | "gravity") {
         let radius = double(args.next().unwrap_or("5"), "[radius]", "any double")?;
         let shape = if call.literal == "gravity" {
@@ -403,6 +439,11 @@ pub(in crate::command) fn equip(call: &mut Call, args: &mut Arguments) -> Result
     }
     install(&mut call.state.wands, key, brush)?;
     match shape {
+        Shape::Generate(generator) => call.source.reply_styled(&[
+            span("Set brush to ", PURPLE),
+            span(&generator.description(), PURPLE),
+            span(".", PURPLE),
+        ])?,
         Shape::Smooth(brush) => return brush.report(call, radius),
         Shape::Snow(_, stack) => call.source.reply_styled(&[
             span("Set brush to ", PURPLE),

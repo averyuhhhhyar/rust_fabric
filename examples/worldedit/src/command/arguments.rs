@@ -11,6 +11,7 @@ use fabric::server::brigadier::{FlagKind, FlagWord};
 #[derive(Default)]
 pub(super) struct Arguments<'a> {
     words: VecDeque<&'a str>,
+    pub usage: Option<&'static str>,
     flags: u32,
     options: Vec<(char, &'a str)>,
 }

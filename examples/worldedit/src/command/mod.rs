@@ -241,10 +241,14 @@ fn execute_in(
         literal: spec.literals[0],
         child_command: command.contains(' '),
     };
-    let result =
-        Arguments::parse(tokens, spec.flags).and_then(|mut args| run(&mut call, &mut args));
+    let mut usage = spec.usage;
+    let result = Arguments::parse(tokens, spec.flags).and_then(|mut args| {
+        let result = run(&mut call, &mut args);
+        usage = args.usage.unwrap_or(usage);
+        result
+    });
     if let Err(error) = result {
-        feedback::send_error(source, &command, spec.usage, error)?;
+        feedback::send_error(source, &command, usage, error)?;
     }
     // WorldEdit's CoreMcCommandWrapper does not propagate command-specific counts.
     Ok(0)

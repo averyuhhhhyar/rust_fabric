@@ -37,6 +37,18 @@ macro_rules! group {
 
 const BRUSHES: &[Spec] = &[
     command!(
+        ["forest"],
+        "brush.forest",
+        "<shape> [radius] [density] <type>",
+        tool::brush::equip
+    ),
+    command!(
+        ["feature"],
+        "brush.feature",
+        "<shape> [radius] [density] <type>",
+        tool::brush::equip
+    ),
+    command!(
         ["smooth"],
         "brush.smooth",
         "[radius] [iterations] [mask]",
@@ -204,7 +216,7 @@ pub(super) const COMMANDS: &[Spec] = &[
     group!(
         ["brush", "br", "/brush", "/br"],
         "",
-        "<apply|biome|clipboard|cylinder|extinguish|gravity|none|paint|set|smooth|snow|snowsmooth|sphere|splatter>",
+        "<apply|biome|clipboard|cylinder|extinguish|feature|forest|gravity|none|paint|set|smooth|snow|snowsmooth|sphere|splatter>",
         BRUSHES
     ),
     command!(

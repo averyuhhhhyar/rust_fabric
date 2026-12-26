@@ -96,7 +96,7 @@ pub(super) fn mode(literal: &str, args: &mut Arguments) -> Result<Mode> {
     let mode = match literal {
         "set" => return Ok(Mode::Set),
         "paint" => {
-            let density = if args.peek() == Some("set") {
+            let density = if matches!(args.peek(), Some("set" | "forest" | "item")) {
                 20.
             } else {
                 double(args.required("[density]")?, "[density]", "any double")?
@@ -105,10 +105,6 @@ pub(super) fn mode(literal: &str, args: &mut Arguments) -> Result<Mode> {
         }
         _ => Mode::Apply,
     };
-    let child = args.required("<type>")?;
-    if child != "set" {
-        return Err(Error::InvalidSubcommand(child.to_owned()));
-    }
     Ok(mode)
 }
 

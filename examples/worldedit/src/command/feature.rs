@@ -108,6 +108,16 @@ fn decode(row: &str) -> Result<Change> {
 }
 
 pub(super) fn place(kind: Kind, edit: &mut EditSession, point: Point, key: &str) -> Result<bool> {
+    place_masked(kind, edit, point, key, None)
+}
+
+pub(super) fn place_masked(
+    kind: Kind,
+    edit: &mut EditSession,
+    point: Point,
+    key: &str,
+    mut mask: Option<&mut crate::function::Mask>,
+) -> Result<bool> {
     // Later placements need to see previous trees, including partial
     // writes from a failed attempt and only the states that passed masks.
     edit.flush()?;
@@ -127,7 +137,13 @@ pub(super) fn place(kind: Kind, edit: &mut EditSession, point: Point, key: &str)
     };
     let writes = lines.map(decode).collect::<Result<Vec<_>>>()?;
     for change in writes {
-        edit.set_full(change.at, change.block, None, change.tag.as_ref())?;
+        edit.queue_masked(
+            change.at,
+            change.block,
+            None,
+            change.tag.as_ref(),
+            mask.as_deref_mut(),
+        )?;
     }
     Ok(success)
 }
