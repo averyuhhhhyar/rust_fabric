@@ -35,6 +35,7 @@ pub(super) enum Root {
 pub struct Reader {
     roots: [Root; 6],
     scalars: [i64; 4],
+    samples: super::EventSamples,
     requests: mpsc::Sender<Request>,
     cache: RwLock<HashMap<Key, Cached>>,
 }
@@ -148,6 +149,7 @@ impl Reader {
         Arguments {
             slots,
             scalars: self.scalars,
+            samples: self.samples.clone(),
         }
     }
 }
@@ -180,6 +182,7 @@ pub fn drive(
     let (done, outcome) = mpsc::sync_channel(1);
     let roots = input.slots.each_ref().map(Stored::project);
     let scalars = input.scalars;
+    let samples = input.samples;
     let mut objects = Vec::from(input.slots);
     let mut exception = false;
     pool.in_place_scope(|scope| {
@@ -187,6 +190,7 @@ pub fn drive(
             let reader = Reader {
                 roots,
                 scalars,
+                samples,
                 requests,
                 cache: RwLock::default(),
             };
@@ -215,6 +219,7 @@ mod tests {
         Arguments {
             slots: std::array::from_fn(|_| Stored::Empty),
             scalars: [0; 4],
+            samples: Default::default(),
         }
     }
 

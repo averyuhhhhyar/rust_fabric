@@ -128,8 +128,12 @@ impl Layout {
             if let Some(groups) = filters.get(&event.id) {
                 // The first 64 eligibility bits cross as a scalar. An optional
                 // long[] carries overflow words only when registrations exceed 64.
-                width.objects += crate::filters::captures(groups).count() + 1;
-                width.scalars += 1;
+                let snapshot = crate::filters::Snapshot::union(groups);
+                width.objects += crate::filters::captures(groups).count()
+                    + 1
+                    + usize::from(snapshot.inventory)
+                    + usize::from(snapshot.overflow() > 0);
+                width.scalars += 1 + snapshot.inline();
             }
             layout.scalars = layout.scalars.max(width.scalars);
             layout.objects = layout.objects.max(width.objects);
@@ -174,6 +178,7 @@ pub(super) fn schema_fingerprint(catalog: &str) -> String {
     digest.update(b":vulkan-v4:client-ui-v1:sections-v1");
     digest.update(b":tick-ready-v1:512-publication-words");
     digest.update(b":interactions-v1:side-hand-mask64");
+    digest.update(b":tick-snapshot-v1:slots-v2:position-velocity-health:3-inline:4-overflow");
     for key in STACK_FIELDS {
         digest.update(key);
     }
@@ -372,6 +377,10 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
     }
     graph.insert("field.is_empty".into(), vec![]);
     let snapshots = selection.mode == Mode::Full
+        || filters
+            .values()
+            .flatten()
+            .any(|filter| filter.snapshot.inventory)
         || selection
             .calls
             .iter()
@@ -536,6 +545,62 @@ mod tests {
             calls.iter().copied().map(str::to_owned).collect(),
         )
         .plan()
+    }
+
+    #[test]
+    fn player_snapshots_only_retain_requested_data() -> Result<()> {
+        let inventory = "filter.38.player.snapshot_1";
+        let observed = select(&[inventory, "field.count"])?;
+        assert_eq!(
+            observed.layout,
+            Layout {
+                objects: 3,
+                scalars: 1
+            }
+        );
+        assert!(observed.includes("snapshot.Inventory"));
+        assert!(observed.includes("field.is_empty"));
+        assert!(observed.includes("field.count"));
+        assert!(!observed.includes("field.name"));
+        assert!(!observed.includes("table.items"));
+        assert!(!observed.has_type("LocalPlayer"));
+        let named = select(&[inventory, "field.item"])?;
+        assert!(named.includes("table.items"));
+        let vector = select(&["filter.38.player.world.snapshot_2"])?;
+        assert_eq!(
+            vector.layout,
+            Layout {
+                objects: 2,
+                scalars: 4
+            }
+        );
+        assert!(!vector.has_type("ClientLevel"));
+        assert!(!vector.includes("snapshot.Inventory"));
+        let mixed = select(&[
+            inventory,
+            "filter.38.player.snapshot_14",
+            "filter.38.player.world",
+        ])?;
+        assert_eq!(
+            mixed.layout,
+            Layout {
+                objects: 6,
+                scalars: 4
+            }
+        );
+        assert!(mixed.has_type("LocalPlayer"));
+        assert!(mixed.has_type("ClientLevel"));
+        for invalid in [
+            "filter.38.snapshot_2",
+            "filter.38.player.snapshot_1.enter",
+            "filter.38.player.snapshot_1.snapshot_2",
+            "filter.38.player.snapshot_16",
+            "filter.63.player.snapshot_1",
+            "filter.105.snapshot_1",
+        ] {
+            assert!(select(&[invalid]).is_err(), "{invalid}");
+        }
+        Ok(())
     }
 
     #[test]

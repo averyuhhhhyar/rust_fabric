@@ -13,7 +13,7 @@ macro_rules! export_dispatch {
     };
 }
 const _: () = assert!(
-    SIGNATURES_API == 9354849641064726393u64,
+    SIGNATURES_API == 12699214871761955670u64,
     "Cargo Fabric and the mod use different binding catalogs"
 );
 pub mod raw {
@@ -14187,6 +14187,23 @@ impl<'frame, 'local> Vec3<'frame, 'local> {
         Ok(value)
     }
 }
+#[derive(Clone, Default)]
+#[doc(hidden)]
+pub struct EventSamples {}
+impl EventSamples {
+    pub fn inventory(&self) -> Result<InventorySnapshot> {
+        std::hint::black_box(Err(jni::errors::Error::WrongObjectType))
+    }
+    pub fn position(&self) -> Result<[f64; 3]> {
+        std::hint::black_box(Err(jni::errors::Error::WrongObjectType))
+    }
+    pub fn velocity(&self) -> Result<[f64; 3]> {
+        std::hint::black_box(Err(jni::errors::Error::WrongObjectType))
+    }
+    pub fn health(&self) -> Result<f32> {
+        std::hint::black_box(Err(jni::errors::Error::WrongObjectType))
+    }
+}
 impl<'frame, 'local> Arguments<'frame, 'local> {
     pub fn decode(
         frame: Frame<'frame, 'local>,
@@ -18471,7 +18488,15 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
             }
             _ => return Err(jni::errors::Error::WrongObjectType),
         };
-        Ok((Self { slots, scalars }, client, policy))
+        Ok((
+            Self {
+                slots,
+                scalars,
+                samples: EventSamples::default(),
+            },
+            client,
+            policy,
+        ))
     }
 }
 #[cfg(feature = "parallel")]

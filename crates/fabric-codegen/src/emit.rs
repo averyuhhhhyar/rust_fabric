@@ -276,7 +276,7 @@ pub fn bindings(
             match id {#(#masks,)* _=>None}
         })
     };
-    let roots = super::events::roots(&wire)?;
+    let roots = super::events::roots(&wire, &plan.filters)?;
     let event_ids: Vec<_> = plan.events.iter().map(|e| e.id).collect();
     let full = plan.full();
     let export = super::events::export(plan);
