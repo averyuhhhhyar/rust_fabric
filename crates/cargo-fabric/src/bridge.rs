@@ -26,6 +26,7 @@ use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
 mod client;
 mod commands;
 mod hooks;
+mod manifest;
 mod nested;
 #[cfg(test)]
 mod tests;
@@ -402,6 +403,7 @@ fn resources(root: &Path, dir: &Path, files: &mut BTreeMap<String, Cow<'_, [u8]>
             ensure!(
                 !key.starts_with("natives/")
                     && !key.starts_with("META-INF/")
+                    && !key.eq_ignore_ascii_case(manifest::PATH)
                     && key != "fabric.mod.json"
                     && !key.ends_with(".class"),
                 "reserved resource {key}"
@@ -512,8 +514,11 @@ pub fn package(
     let options = SimpleFileOptions::default()
         .compression_method(zip::CompressionMethod::Deflated)
         .last_modified_time(zip::DateTime::default());
-    zip.start_file("META-INF/MANIFEST.MF", options)?;
-    zip.write_all(b"Manifest-Version: 1.0\r\n\r\n")?;
+    let headers = manifest::encode(&project.package.metadata["fabric"], |path| {
+        files.contains_key(path)
+    })?;
+    zip.start_file(manifest::PATH, options)?;
+    zip.write_all(&headers)?;
     for (name, data) in &files {
         let method = if name.starts_with("META-INF/jars/") {
             options.compression_method(zip::CompressionMethod::Stored)
@@ -526,6 +531,7 @@ pub fn package(
     zip.finish()?;
     {
         let mut check = ZipArchive::new(jar.reopen()?)?;
+        check_manifest(&mut check, &headers)?;
         for (name, data) in files {
             let mut extracted = Vec::new();
             check.by_name(&name)?.read_to_end(&mut extracted)?;
@@ -683,9 +689,28 @@ fn check_native_resources(
     Ok(())
 }
 
+fn check_manifest(archive: &mut ZipArchive<fs::File>, expected: &[u8]) -> Result<()> {
+    let mut actual = Vec::new();
+    archive
+        .by_name(manifest::PATH)
+        .context("missing JAR manifest")?
+        .take(expected.len() as u64 + 1)
+        .read_to_end(&mut actual)?;
+    ensure!(
+        actual == expected,
+        "JAR manifest disagrees with Cargo metadata"
+    );
+    Ok(())
+}
+
 /// Verify the selected mod, native targets and declared Java adapters before launch.
 fn inspect(project: &Project, jar: &Path) -> Result<String> {
     let mut archive = ZipArchive::new(fs::File::open(jar)?)?;
+    archive.validate_header_consistency()?;
+    let headers = manifest::encode(&project.package.metadata["fabric"], |path| {
+        archive.index_for_name(path).is_some()
+    })?;
+    check_manifest(&mut archive, &headers)?;
     let info: Value = serde_json::from_reader(archive.by_name("fabric.mod.json")?)?;
     let mut platforms = BTreeSet::new();
     let mut natives = BTreeMap::new();
@@ -693,6 +718,10 @@ fn inspect(project: &Project, jar: &Path) -> Result<String> {
     for index in 0..archive.len() {
         let mut entry = archive.by_index(index)?;
         let entry_name = entry.name()?;
+        ensure!(
+            entry_name == manifest::PATH || !entry_name.eq_ignore_ascii_case(manifest::PATH),
+            "duplicate JAR manifest {entry_name}"
+        );
         let Some(name) = entry_name.strip_prefix("natives/") else {
             continue;
         };

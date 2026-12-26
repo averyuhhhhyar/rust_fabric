@@ -1,6 +1,19 @@
 use super::*;
 use crate::native::PLATFORMS;
 
+#[test]
+fn reject_case_variant_manifest_resource() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let dir = root.path().join("meta-inf");
+    fs::create_dir(&dir)?;
+    fs::write(dir.join("Manifest.mf"), b"Main-Class: bad.Launcher\r\n")?;
+    let mut files = BTreeMap::new();
+    let error = resources(root.path(), root.path(), &mut files).unwrap_err();
+    assert!(error.to_string().contains("reserved resource"));
+    assert!(files.is_empty());
+    Ok(())
+}
+
 /// Rebuild a valid ZIP so a bad CRC cannot be mistaken for a successful
 /// metadata, platform or native digest check.
 fn change_entry(source: &Path, dest: &Path, entry: &str, replace: Option<&[u8]>) -> Result<()> {
@@ -86,6 +99,12 @@ fn checked_distribution() -> Result<()> {
         "initializer",
     )?;
     rejected("fabric.mod.json", Some(b"{}"), "fabric.mod.json")?;
+    rejected(manifest::PATH, None, "missing JAR manifest")?;
+    rejected(
+        manifest::PATH,
+        Some(b"Manifest-Version: 1.0\r\nMain-Class: bad.Launcher\r\n\r\n"),
+        "JAR manifest disagrees",
+    )?;
     for lib in &libs {
         let name = format!("natives/{}/{}", lib.platform, lib.filename());
         let reason = if lib.platform == platform() {

@@ -125,6 +125,25 @@ The default features include `parallel` and `async`. Set `default-features = fal
 
 Call `client.items()?`, `client.blocks()?` or their server equivalents to initialize independent Rust lookup tables. Look up a namespaced key with `items.id("minecraft:diamond")`. Internal indices are scoped to a running mod. Persist namespaced keys. An inventory's `snapshot()?` transfers all slots in one bulk Java call. The returned values own their data and can outlive the callback. Slot presence is always retained. Other fields follow the Rust accessors you use. Calling `stack.item()` needs the item index, which initializes on the first matching snapshot. A whole-snapshot comparison or debug print observes every field. See [HelloWorld](examples/hello-world/src/lib.rs) and the [lifecycle fixture](tests/fixtures/lifecycle/src/lib.rs).
 
+## Optional Java launcher
+
+A mod with a desktop helper can set these Cargo keys to support `java -jar`
+alongside the Fabric entrypoints inferred from Rust.
+
+```toml
+[package.metadata.fabric]
+java-sources = "bridge"
+main-class = "dev.example.Launch"
+mapping-namespace = "official"
+```
+
+The helper can also come from `java-classes`. Cargo Fabric requires a qualified
+binary class name and checks that the class ships in the outer JAR. Java 25
+resolves the launch method. Test the helper with `java -jar` in isolation
+because Fabric and Minecraft are absent from the standalone classpath.
+Both manifest keys are optional. Cargo Fabric accepts only `official`
+for the 26.4.1 target. With both keys omitted the manifest contains only its version.
+
 ## What ships in the JAR
 
 `cargo fabric build`, `package` and `native` select bindings automatically. The CLI first links a small discovery build with the requested features and target. A second build includes the reachable JNI methods, types, event adapters and data helpers. This follows references through macros, generic functions, trait objects and dependencies. A reachable runtime branch can keep a binding even when the branch never runs in a particular play session. Editors and ordinary `cargo check` retain the complete typed API.

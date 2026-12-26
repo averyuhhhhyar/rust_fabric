@@ -147,8 +147,16 @@ fn checked_hooks() -> Result<()> {
 fn checked_adapters() -> Result<()> {
     let tools = Tools::new(false)?;
     let project = Project::find(Some("adapters-fixture"), None)?;
-    let lib = project.build(&tools, &tools::platform(), true, false)?;
-    let jar = bridge::package(&tools, &project, &[lib], "-checked")?;
+    for release in [false, true] {
+        let lib = project.build(&tools, &tools::platform(), release, false)?;
+        let suffix = if release { "-checked" } else { "-dev-checked" };
+        let jar = bridge::package(&tools, &project, &[lib], suffix)?;
+        run_adapter_jar(&tools, &project, &jar)?;
+    }
+    Ok(())
+}
+
+fn run_adapter_jar(tools: &Tools, project: &Project, jar: &std::path::Path) -> Result<()> {
     let tmp = tempfile::tempdir_in(&project.target)?;
     let result = tools
         .java("java")?
@@ -158,10 +166,9 @@ fn checked_adapters() -> Result<()> {
             "-Xcheck:jni",
             "-Xverify:all",
             "-XX:MaxJNILocalCapacity=512",
-            "-cp",
+            "-jar",
         ])
         .arg(jar)
-        .arg("dev.example.adapters.Probe")
         .output()?;
     let out = String::from_utf8_lossy(&result.stdout);
     let err = String::from_utf8_lossy(&result.stderr);
