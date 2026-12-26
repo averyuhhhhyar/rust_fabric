@@ -41,6 +41,14 @@
   ],
   "classpath": [
     [
+      "https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-command-api-v2/4.0.6+d014d2f6ed/fabric-command-api-v2-4.0.6+d014d2f6ed.jar",
+      "7e5192d88a1a601471e3e4872ae668929daf822e2391a729aacfbd923e476ca5"
+    ],
+    [
+      "https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-permission-api-v1/2.0.7+d014d2f6ed/fabric-permission-api-v1-2.0.7+d014d2f6ed.jar",
+      "bf67e01d8d63b0a961289a1ccf497eca1c0b58afbb092d3fce7b35012a3ed780"
+    ],
+    [
       "https://libraries.minecraft.net/com/mojang/brigadier/1.3.11/brigadier-1.3.11.jar",
       "9d09cf4819de83dfcd38bcb212d5f2227131791cef3abbfca3321d6fb2b9a64d"
     ],

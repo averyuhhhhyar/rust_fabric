@@ -1,0 +1,61 @@
+    private net.minecraft.server.level.ServerLevel level() {
+        if (!source.getServer().isSameThread()) {
+            throw new IllegalStateException("Block access requires the server thread");
+        }
+        return source.getLevel();
+    }
+
+    private int blockState(String name) {
+        try {
+            var reader = new com.mojang.brigadier.StringReader(name);
+            var blocks = level().registryAccess().lookupOrThrow(net.minecraft.core.registries.Registries.BLOCK);
+            var parsed = net.minecraft.commands.arguments.blocks.BlockStateParser.parseForBlock(blocks, reader, false);
+            return reader.canRead() ? -1 : net.minecraft.world.level.block.Block.getId(parsed.blockState());
+        } catch (com.mojang.brigadier.exceptions.CommandSyntaxException ignored) {
+            return -1;
+        }
+    }
+
+    private String blockName(int id) {
+        return net.minecraft.commands.arguments.blocks.BlockStateParser.serialize(
+            net.minecraft.world.level.block.Block.stateById(id));
+    }
+
+    private int[] snapshot(int x0, int y0, int z0, int x1, int y1, int z1) {
+        var world = level();
+        int width = Math.addExact(Math.subtractExact(x1, x0), 1);
+        int height = Math.addExact(Math.subtractExact(y1, y0), 1);
+        int depth = Math.addExact(Math.subtractExact(z1, z0), 1);
+        int[] states = new int[Math.multiplyExact(Math.multiplyExact(width, depth), height)];
+        var at = new net.minecraft.core.BlockPos.MutableBlockPos();
+        int i = 0;
+        for (int y = 0; y < height; ++y) {
+            for (int z = 0; z < depth; ++z) {
+                for (int x = 0; x < width; ++x) {
+                    at.set(x0 + x, y0 + y, z0 + z);
+                    states[i++] = world.isInWorldBounds(at)
+                        ? net.minecraft.world.level.block.Block.getId(world.getBlockState(at)) : -1;
+                }
+            }
+        }
+        return states;
+    }
+
+    private int[] apply(int[] words) {
+        var world = level();
+        int[] previous = new int[words.length / 4];
+        for (int i = 0; i < previous.length; ++i) {
+            int index = 4 * i;
+            var pos = new net.minecraft.core.BlockPos(words[index], words[index + 1], words[index + 2]);
+            int id = words[index + 3];
+            previous[i] = -1;
+            if (!world.isInWorldBounds(pos)) continue;
+            var state = net.minecraft.world.level.block.Block.stateById(id);
+            if (net.minecraft.world.level.block.Block.getId(state) != id) continue;
+            var old = world.getBlockState(pos);
+            if (old != state && world.setBlock(pos, state, net.minecraft.world.level.block.Block.UPDATE_ALL)) {
+                previous[i] = net.minecraft.world.level.block.Block.getId(old);
+            }
+        }
+        return previous;
+    }

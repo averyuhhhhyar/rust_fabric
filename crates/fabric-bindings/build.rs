@@ -21,6 +21,8 @@ fn main() {
         "screens items blocks inventory stack".to_owned()
     };
     for key in [
+        "commands",
+        "server_blocks",
         "vulkan",
         "ray_query",
         "world",

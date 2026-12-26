@@ -144,7 +144,7 @@ pub(super) fn schema_fingerprint(catalog: &str) -> String {
     let mut digest = Sha256::new();
     // The generated method catalog alone cannot distinguish incompatible
     // wire formats used by the hand-written Java and Rust bulk helpers.
-    digest.update(b"rust-fabric:slots-v2:presence");
+    digest.update(b"rust-fabric:slots-v2:presence:commands-v1");
     for key in STACK_FIELDS {
         digest.update(key);
     }
@@ -282,6 +282,8 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
     {
         graph.insert(key.clone(), vec![]);
     }
+    graph.insert("server.commands".into(), vec![]);
+    graph.insert("server.blocks".into(), vec!["server.commands".into()]);
     graph.insert("vulkan.dispatch".into(), vec![]);
     for operation in ["frame", "ray_query", "world", "prepare"] {
         graph.insert(
@@ -365,6 +367,8 @@ pub fn prepare(dir: &Path, selection: &Selection) -> Result<PathBuf> {
     let json = serde_json::to_string(&plan.selection)?;
     let mut options = [
         ("subset", true),
+        ("commands", plan.includes("server.commands")),
+        ("server_blocks", plan.includes("server.blocks")),
         ("probe", plan.probing()),
         ("vulkan", plan.includes("vulkan.dispatch")),
         ("world", plan.includes("vulkan.world")),
@@ -498,6 +502,18 @@ mod tests {
         assert!(plan.includes("to_java.InteractionHand"));
         assert!(!plan.includes("from_java.InteractionHand"));
         assert!(!plan.includes("table.items"));
+        Ok(())
+    }
+
+    #[test]
+    fn commands_omit_block_helpers_until_requested() -> Result<()> {
+        let plain = select(&["server.commands"])?;
+        assert!(!plain.includes("server.blocks"));
+        let blocks = select(&["server.blocks"])?;
+        assert!(blocks.includes("server.commands"));
+        assert!(blocks.events.is_empty());
+        assert!(!blocks.includes("table.blocks"));
+        assert!(!select(&[])?.includes("server.commands"));
         Ok(())
     }
 

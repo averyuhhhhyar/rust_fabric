@@ -12,6 +12,7 @@ parallel = ["dep:rayon", "fabric-bindings/parallel"]
 async = ["dep:tokio"]
 
 [dependencies]
+jni.workspace = true
 fabric-adapters = { workspace = true, optional = true }
 fabric-vulkan = { workspace = true, optional = true }
 fabric-macros.workspace = true
