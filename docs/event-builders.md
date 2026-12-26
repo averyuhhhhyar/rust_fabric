@@ -141,6 +141,8 @@ On the Minecraft thread the generated adapter evaluates predicates and timing, u
 
 Local callbacks run first in their registration order. One eligible ordinary callback runs inline. Multiple ordinary notification callbacks can use the existing Rayon pool and scoped game-thread reader. Use `register_local` when ordering matters or several writes must stay together. Nested events run inline. Rust never moves a live Java reference to a worker thread.
 
+Fabric can deliver play and configuration `DISCONNECT` on Netty. The same applies to client configuration `INIT` and `START`, and server `BEFORE_CONFIGURE` and `CONFIGURE`. Their `register_local` callbacks require `Send + Sync` on both client and server. Local callbacks run in registration order on Fabric's calling thread before ordinary callbacks. Off the owner thread, live getters, writes, snapshots and raw Java access return an error. The opaque event arguments still reach each callback. Copy only thread-safe data and defer game changes to a tick after checking the current session. Never block Netty waiting for that tick.
+
 ## Filter a player interaction
 
 `AttackBlockCallback`, `AttackEntityCallback`, `UseBlockCallback`, `UseEntityCallback` and `UseItemCallback` expose `server_side()`, `client_side()`, `main_hand()` and `off_hand()`. Choose at most one side and one hand. Omit either guard to allow both. This shared registration handles a main-hand block attack on the logical server, including single player.

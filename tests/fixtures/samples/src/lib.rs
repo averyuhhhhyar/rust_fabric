@@ -20,7 +20,7 @@ mod reconnect;
 #[fabric::init(id = "samples")]
 pub struct Samples;
 
-static TOTALS: [AtomicI64; 8] = [const { AtomicI64::new(0) }; 8];
+static TOTALS: [AtomicI64; 26] = [const { AtomicI64::new(0) }; 26];
 
 fn add(slot: usize, value: i64) {
     TOTALS[slot].fetch_add(value, Ordering::Release);

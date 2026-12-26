@@ -180,6 +180,7 @@ pub(super) fn schema_fingerprint(catalog: &str) -> String {
     digest.update(b":tick-snapshot-v1:slots-v2:position-velocity-health:3-inline:4-overflow");
     digest.update(b":tick-admission-v1:two-words-per-selected-event");
     digest.update(b":tick-session-v2:optional-i64:client-slot32:play-generation31");
+    digest.update(b":network-delivery-v2:shared-local:off-owner-sign-bit");
     for key in STACK_FIELDS {
         digest.update(key);
     }
@@ -592,6 +593,39 @@ mod tests {
             calls.iter().copied().map(str::to_owned).collect(),
         )
         .plan()
+    }
+
+    #[test]
+    fn network_delivery_is_independent_of_environment_and_signature() -> Result<()> {
+        for (family, name) in [
+            ("ClientConfigurationConnectionEvents", "INIT"),
+            ("ClientConfigurationConnectionEvents", "START"),
+            ("ClientConfigurationConnectionEvents", "DISCONNECT"),
+            ("ClientPlayConnectionEvents", "DISCONNECT"),
+            ("ServerConfigurationConnectionEvents", "BEFORE_CONFIGURE"),
+            ("ServerConfigurationConnectionEvents", "CONFIGURE"),
+            ("ServerConfigurationConnectionEvents", "DISCONNECT"),
+            ("ServerPlayConnectionEvents", "DISCONNECT"),
+        ] {
+            let plan = select(&[&format!("event.{family}.{name}")])?;
+            let [event] = plan.events.as_slice() else {
+                panic!("unrelated event selected")
+            };
+            assert_eq!(event.client, family.starts_with("Client"));
+            assert!(event.network_delivery());
+            let adapter = crate::adapter(event, plan.layout);
+            assert!(adapter.contains("a1.isSameThread()") && adapter.contains("Integer.MIN_VALUE"));
+        }
+        for key in [
+            "event.ClientPlayConnectionEvents.INIT",
+            "event.ClientPlayConnectionEvents.JOIN",
+            "event.ClientConfigurationConnectionEvents.COMPLETE",
+        ] {
+            let local = select(&[key])?;
+            assert!(!local.events[0].network_delivery());
+            assert!(!crate::adapter(&local.events[0], local.layout).contains("isSameThread"));
+        }
+        Ok(())
     }
 
     #[test]

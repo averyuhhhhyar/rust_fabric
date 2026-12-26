@@ -79,7 +79,28 @@ pub fn roots(events: &[Event], filters: &crate::filters::Groups) -> Result<Token
             Self::#ty(_)=>threaded::Root::Object(|proxy|Stored::#ty(View::remote(proxy))),
         )
     });
+    let network_ids: Vec<_> = events
+        .iter()
+        .filter(|e| e.network_delivery())
+        .map(|e| e.id)
+        .collect();
+    let has_network = !network_ids.is_empty();
+    let network = if network_ids.is_empty() {
+        quote!(
+            pub const fn network_delivery(_: i32) -> bool {
+                false
+            }
+        )
+    } else {
+        quote!(
+            pub const fn network_delivery(id: i32) -> bool {
+                matches!(id, #(#network_ids)|*)
+            }
+        )
+    };
     Ok(quote! {
+        pub const NETWORK_EVENTS: bool = #has_network;
+        #network
         #samples
         impl<'frame,'local> Arguments<'frame,'local> {
             pub fn decode(frame:Frame<'frame,'local>,id:i32,inputs:[JObject<'local>;6],scalars:[i64;4])->Result<(Self,bool,Policy)>{
@@ -131,18 +152,14 @@ fn parameter(arg: &Argument, slot: usize, field: usize) -> TokenStream {
 pub fn api(events: &[Event]) -> Result<String> {
     let mut sides = vec![];
     for client in [true, false] {
-        let (side, kind, bounds, stop) = if client {
+        let (side, stop) = if client {
             (
                 quote!(client),
-                quote!(client),
-                quote!([]),
                 quote!(ClientLifecycleEvents::CLIENT_STOPPING),
             )
         } else {
             (
                 quote!(server),
-                quote!(shared),
-                quote!([Send, Sync]),
                 quote!(ServerLifecycleEvents::SERVER_STOPPED),
             )
         };
@@ -159,7 +176,11 @@ pub fn api(events: &[Event]) -> Result<String> {
                 .iter()
                 .map(|arg| (&arg.ty, arg.nullable))
                 .collect();
-            let key = format!("{shape:?}:{:?}", event.behavior);
+            let network = event.network_delivery();
+            // INIT and DISCONNECT can have the same parameters. Reuse a
+            // signature only if register_local has the same capture bounds.
+            let shared = !client || network;
+            let key = format!("{shape:?}:{:?}:{shared}", event.behavior);
             let ty = kinds.entry(key).or_insert_with(|| {
                 let ty = match event.args.as_slice() {
                     [arg] if arg.ty == "Minecraft" && event.behavior == Behavior::Notify => {
@@ -188,6 +209,11 @@ pub fn api(events: &[Event]) -> Result<String> {
                     Behavior::FirstNonNull => quote!([Option<InteractionResult>]),
                     _ => quote!([bool]),
                 };
+                let (kind, bounds) = if shared {
+                    (quote!(shared), quote!([Send, Sync]))
+                } else {
+                    (quote!(client), quote!([]))
+                };
                 defs.push(quote! {
                     event_api!(#ty, #callback, #kind, #bounds, #stop, args, ['frame, 'local], #(#params),*);
                 });
@@ -199,10 +225,13 @@ pub fn api(events: &[Event]) -> Result<String> {
                 .map(|arg| format!("`{}`", arg.name))
                 .collect::<Vec<_>>()
                 .join(", ");
-            let doc = format!(
+            let mut doc = format!(
                 "{}.{} from {}. Callback arguments are {parameters}. Policy is `{:?}`.",
                 event.owner, event.name, event.module, event.behavior
             );
+            if network {
+                doc.push_str(" Fabric can call this on Netty. Local listeners require `Send + Sync`. Live Java access returns an error off the game thread.");
+            }
             let definition = if matches!(event.family(), "ClientTickEvents" | "ServerTickEvents") {
                 defs.push(quote! {
                     impl tick::Source<#id> for #ty {
@@ -352,7 +381,22 @@ fn render_adapter(event: &Event, layout: Layout, route: Route) -> String {
     }
     sources.resize(layout.objects, "null".to_owned());
     scalars.resize(layout.scalars, "0L".to_owned());
-    let forwarded = std::iter::once(event.id.to_string())
+    let wire_id = if event.network_delivery() {
+        // Keep the callback shape unchanged. Only network-capable events
+        // can mark their delivery as off the owning game thread.
+        let owner = event
+            .args
+            .iter()
+            .position(|arg| matches!(arg.ty.as_str(), "Minecraft" | "MinecraftServer"))
+            .expect("network callback has a game owner");
+        format!(
+            "(a{owner}.isSameThread() ? {0} : ({0} | Integer.MIN_VALUE))",
+            event.id
+        )
+    } else {
+        event.id.to_string()
+    };
+    let forwarded = std::iter::once(wire_id)
         .chain(sources)
         .chain(scalars)
         .collect::<Vec<_>>();

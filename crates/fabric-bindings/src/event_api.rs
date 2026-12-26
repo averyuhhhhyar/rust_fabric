@@ -138,7 +138,15 @@ pub mod client {
         text_arg!(args, 0usize)
     );
     event_api!(
-        ClientConfigurationConnectionEventsInit, notification, client, [],
+        ClientConfigurationConnectionEventsInit, notification, shared, [Send, Sync],
+        ClientLifecycleEvents::CLIENT_STOPPING, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::ClientConfigurationPacketListenerImpl < 'frame, 'local >] =>
+        object_arg!(args, 0usize, ClientConfigurationPacketListenerImpl), arg1 : [&
+        fabric_bindings::Minecraft < 'frame, 'local >] => object_arg!(args, 1usize,
+        Minecraft)
+    );
+    event_api!(
+        ClientConfigurationConnectionEventsComplete, notification, client, [],
         ClientLifecycleEvents::CLIENT_STOPPING, args, ['frame, 'local], arg0 : [&
         fabric_bindings::ClientConfigurationPacketListenerImpl < 'frame, 'local >] =>
         object_arg!(args, 0usize, ClientConfigurationPacketListenerImpl), arg1 : [&
@@ -160,6 +168,13 @@ pub mod client {
         'local >] => object_arg!(args, 1usize, PacketSender), arg2 : [&
         fabric_bindings::Minecraft < 'frame, 'local >] => object_arg!(args, 2usize,
         Minecraft)
+    );
+    event_api!(
+        ClientPlayConnectionEventsDisconnect, notification, shared, [Send, Sync],
+        ClientLifecycleEvents::CLIENT_STOPPING, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::ClientPacketListener < 'frame, 'local >] => object_arg!(args,
+        0usize, ClientPacketListener), arg1 : [& fabric_bindings::Minecraft < 'frame,
+        'local >] => object_arg!(args, 1usize, Minecraft)
     );
     event_api!(
         ScreenEventsBeforeInit, notification, client, [],
@@ -210,14 +225,14 @@ pub mod client {
     }
     pub struct ClientConfigurationConnectionEvents;
     impl ClientConfigurationConnectionEvents {
-        ///net.fabricmc.fabric.api.client.networking.v1.ClientConfigurationConnectionEvents.INIT from fabric-networking-api-v1. Callback arguments are `listener`, `client`. Policy is `Notify`.
+        ///net.fabricmc.fabric.api.client.networking.v1.ClientConfigurationConnectionEvents.INIT from fabric-networking-api-v1. Callback arguments are `listener`, `client`. Policy is `Notify`. Fabric can call this on Netty. Local listeners require `Send + Sync`. Live Java access returns an error off the game thread.
         pub const INIT: ClientConfigurationConnectionEventsInit = ClientConfigurationConnectionEventsInit(
             Key::new(
                 88i32,
                 "__rustfabric_use_v2[event.ClientConfigurationConnectionEvents.INIT]__",
             ),
         );
-        ///net.fabricmc.fabric.api.client.networking.v1.ClientConfigurationConnectionEvents.START from fabric-networking-api-v1. Callback arguments are `listener`, `client`. Policy is `Notify`.
+        ///net.fabricmc.fabric.api.client.networking.v1.ClientConfigurationConnectionEvents.START from fabric-networking-api-v1. Callback arguments are `listener`, `client`. Policy is `Notify`. Fabric can call this on Netty. Local listeners require `Send + Sync`. Live Java access returns an error off the game thread.
         pub const START: ClientConfigurationConnectionEventsInit = ClientConfigurationConnectionEventsInit(
             Key::new(
                 89i32,
@@ -225,13 +240,13 @@ pub mod client {
             ),
         );
         ///net.fabricmc.fabric.api.client.networking.v1.ClientConfigurationConnectionEvents.COMPLETE from fabric-networking-api-v1. Callback arguments are `listener`, `client`. Policy is `Notify`.
-        pub const COMPLETE: ClientConfigurationConnectionEventsInit = ClientConfigurationConnectionEventsInit(
+        pub const COMPLETE: ClientConfigurationConnectionEventsComplete = ClientConfigurationConnectionEventsComplete(
             Key::new(
                 90i32,
                 "__rustfabric_use_v2[event.ClientConfigurationConnectionEvents.COMPLETE]__",
             ),
         );
-        ///net.fabricmc.fabric.api.client.networking.v1.ClientConfigurationConnectionEvents.DISCONNECT from fabric-networking-api-v1. Callback arguments are `listener`, `client`. Policy is `Notify`.
+        ///net.fabricmc.fabric.api.client.networking.v1.ClientConfigurationConnectionEvents.DISCONNECT from fabric-networking-api-v1. Callback arguments are `listener`, `client`. Policy is `Notify`. Fabric can call this on Netty. Local listeners require `Send + Sync`. Live Java access returns an error off the game thread.
         pub const DISCONNECT: ClientConfigurationConnectionEventsInit = ClientConfigurationConnectionEventsInit(
             Key::new(
                 91i32,
@@ -323,8 +338,8 @@ pub mod client {
                 "__rustfabric_use_v2[event.ClientPlayConnectionEvents.JOIN]__",
             ),
         );
-        ///net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.DISCONNECT from fabric-networking-api-v1. Callback arguments are `listener`, `client`. Policy is `Notify`.
-        pub const DISCONNECT: ClientPlayConnectionEventsInit = ClientPlayConnectionEventsInit(
+        ///net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.DISCONNECT from fabric-networking-api-v1. Callback arguments are `listener`, `client`. Policy is `Notify`. Fabric can call this on Netty. Local listeners require `Send + Sync`. Live Java access returns an error off the game thread.
+        pub const DISCONNECT: ClientPlayConnectionEventsDisconnect = ClientPlayConnectionEventsDisconnect(
             Key::new(
                 94i32,
                 "__rustfabric_use_v2[event.ClientPlayConnectionEvents.DISCONNECT]__",
@@ -1128,21 +1143,21 @@ pub mod server {
     }
     pub struct ServerConfigurationConnectionEvents;
     impl ServerConfigurationConnectionEvents {
-        ///net.fabricmc.fabric.api.networking.v1.ServerConfigurationConnectionEvents.BEFORE_CONFIGURE from fabric-networking-api-v1. Callback arguments are `listener`, `server`. Policy is `Notify`.
+        ///net.fabricmc.fabric.api.networking.v1.ServerConfigurationConnectionEvents.BEFORE_CONFIGURE from fabric-networking-api-v1. Callback arguments are `listener`, `server`. Policy is `Notify`. Fabric can call this on Netty. Local listeners require `Send + Sync`. Live Java access returns an error off the game thread.
         pub const BEFORE_CONFIGURE: ServerConfigurationConnectionEventsBeforeConfigure = ServerConfigurationConnectionEventsBeforeConfigure(
             Key::new(
                 97i32,
                 "__rustfabric_use_v2[event.ServerConfigurationConnectionEvents.BEFORE_CONFIGURE]__",
             ),
         );
-        ///net.fabricmc.fabric.api.networking.v1.ServerConfigurationConnectionEvents.CONFIGURE from fabric-networking-api-v1. Callback arguments are `listener`, `server`. Policy is `Notify`.
+        ///net.fabricmc.fabric.api.networking.v1.ServerConfigurationConnectionEvents.CONFIGURE from fabric-networking-api-v1. Callback arguments are `listener`, `server`. Policy is `Notify`. Fabric can call this on Netty. Local listeners require `Send + Sync`. Live Java access returns an error off the game thread.
         pub const CONFIGURE: ServerConfigurationConnectionEventsBeforeConfigure = ServerConfigurationConnectionEventsBeforeConfigure(
             Key::new(
                 98i32,
                 "__rustfabric_use_v2[event.ServerConfigurationConnectionEvents.CONFIGURE]__",
             ),
         );
-        ///net.fabricmc.fabric.api.networking.v1.ServerConfigurationConnectionEvents.DISCONNECT from fabric-networking-api-v1. Callback arguments are `listener`, `server`. Policy is `Notify`.
+        ///net.fabricmc.fabric.api.networking.v1.ServerConfigurationConnectionEvents.DISCONNECT from fabric-networking-api-v1. Callback arguments are `listener`, `server`. Policy is `Notify`. Fabric can call this on Netty. Local listeners require `Send + Sync`. Live Java access returns an error off the game thread.
         pub const DISCONNECT: ServerConfigurationConnectionEventsBeforeConfigure = ServerConfigurationConnectionEventsBeforeConfigure(
             Key::new(
                 99i32,
@@ -1419,7 +1434,7 @@ pub mod server {
                 "__rustfabric_use_v2[event.ServerPlayConnectionEvents.JOIN]__",
             ),
         );
-        ///net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents.DISCONNECT from fabric-networking-api-v1. Callback arguments are `listener`, `server`. Policy is `Notify`.
+        ///net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents.DISCONNECT from fabric-networking-api-v1. Callback arguments are `listener`, `server`. Policy is `Notify`. Fabric can call this on Netty. Local listeners require `Send + Sync`. Live Java access returns an error off the game thread.
         pub const DISCONNECT: ServerPlayConnectionEventsInit = ServerPlayConnectionEventsInit(
             Key::new(
                 102i32,

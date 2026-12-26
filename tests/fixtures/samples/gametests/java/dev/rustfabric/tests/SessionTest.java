@@ -1,14 +1,38 @@
 package dev.rustfabric.tests;
 
 import dev.rustfabric.samples.Trace;
+import java.util.concurrent.atomic.AtomicIntegerArray;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
+import net.fabricmc.fabric.api.client.networking.v1.ClientConfigurationConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
+import net.fabricmc.fabric.api.networking.v1.ServerConfigurationConnectionEvents;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
 import net.fabricmc.fabric.api.client.gametest.v1.world.TestWorldSave;
 
 public final class SessionTest implements FabricClientGameTest {
+    private final AtomicIntegerArray deliveries = new AtomicIntegerArray(10);
+    private final AtomicIntegerArray offOwner = new AtomicIntegerArray(10);
+
+    private void delivery(int slot, String event, boolean onOwner) {
+        deliveries.incrementAndGet(slot);
+        if (!onOwner) offOwner.incrementAndGet(slot);
+        System.out.println(event + " thread=" + Thread.currentThread().getName() + " owner=" + onOwner);
+    }
+
+    private void checkDelivery(int session) {
+        for (int slot = 0; slot < deliveries.length(); ++slot) {
+            if (deliveries.get(slot) != session || Trace.total(6 + slot) != session
+                    || Trace.total(16 + slot) != offOwner.get(slot)) {
+                throw new AssertionError("Wrong delivery or live access for event " + slot
+                    + " on connection " + session);
+            }
+        }
+        System.out.println("Verified callback affinity on connection " + session);
+    }
+
     // Test-only inspection of an existing token after the listener ran.
     // The public API intentionally keeps this integer out of user futures.
     private static long token(net.minecraft.client.Minecraft client) {
@@ -46,14 +70,37 @@ public final class SessionTest implements FabricClientGameTest {
         context.waitFor(client -> Trace.total(1) >= session);
         context.waitTicks(10);
         expect(session, session);
+        if (Trace.total(4) != session || Trace.total(5) != session) {
+            throw new AssertionError("Missing disconnect observer " + session);
+        }
+        System.out.println("Delivered local and ordinary disconnect " + session);
     }
 
     @Override
     public void runTest(ClientGameTestContext context) {
         context.runOnClient(client -> {
             var owner = Thread.currentThread();
+            ClientConfigurationConnectionEvents.INIT.register((listener, source) ->
+                delivery(0, "client config init", source.isSameThread()));
+            ClientConfigurationConnectionEvents.START.register((listener, source) ->
+                delivery(1, "client config start", source.isSameThread()));
+            ClientConfigurationConnectionEvents.COMPLETE.register((listener, source) ->
+                delivery(2, "client config complete", source.isSameThread()));
+            ClientPlayConnectionEvents.INIT.register((listener, source) ->
+                delivery(3, "client play init", source.isSameThread()));
+            ClientPlayConnectionEvents.JOIN.register((listener, sender, source) ->
+                delivery(4, "client play join", source.isSameThread()));
+            ServerConfigurationConnectionEvents.BEFORE_CONFIGURE.register((listener, source) ->
+                delivery(5, "server before config", source.isSameThread()));
+            ServerConfigurationConnectionEvents.CONFIGURE.register((listener, source) ->
+                delivery(6, "server config", source.isSameThread()));
+            ServerPlayConnectionEvents.INIT.register((listener, source) ->
+                delivery(7, "server play init", source.isSameThread()));
+            ServerPlayConnectionEvents.JOIN.register((listener, sender, source) ->
+                delivery(8, "server play join", source.isSameThread()));
             var disconnects = new java.util.concurrent.atomic.AtomicInteger();
             ClientPlayConnectionEvents.DISCONNECT.register((listener, source) -> {
+                delivery(9, "client play disconnect", source.isSameThread());
                 if (client != source) throw new AssertionError("Disconnect owner");
                 System.out.println("Client disconnect " + disconnects.incrementAndGet()
                     + " thread=" + Thread.currentThread().getName() + " starts=" + Trace.total(0)
@@ -82,6 +129,7 @@ public final class SessionTest implements FabricClientGameTest {
             System.out.println("First session token " + first);
         }
         disconnected(context, 1);
+        checkDelivery(1);
         try (var world = save.open()) {
             connected(context, world, 2);
             long second = context.computeOnClient(SessionTest::token);
@@ -89,6 +137,7 @@ public final class SessionTest implements FabricClientGameTest {
             System.out.println("Observed client session tokens " + first + " and " + second);
         }
         disconnected(context, 2);
+        checkDelivery(2);
         System.out.println("RUST_FABRIC_SESSIONS_OK scoped=2 cancelled=2 unscoped=1");
     }
 }
