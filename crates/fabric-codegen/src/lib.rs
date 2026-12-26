@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 mod emit;
 mod events;
+pub mod filters;
 mod index;
 pub use index::{ApiEntry, lookup};
 mod parse;

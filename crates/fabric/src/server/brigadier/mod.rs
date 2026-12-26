@@ -22,3 +22,40 @@ pub use input::{ErrorKind, Input, ParseError, Token};
 
 #[cfg(test)]
 mod tests;
+
+/// Replace the trailing range of a command's argument tail. The start is a
+/// UTF-8 byte offset into the exact input received by the completion handler.
+/// The dispatcher validates and converts the range to Brigadier UTF-16 units.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Suggestions {
+    start: usize,
+    choices: Vec<String>,
+}
+
+impl Suggestions {
+    pub fn replace(start: usize, choices: Vec<String>) -> Self {
+        Self { start, choices }
+    }
+
+    /// Start at the current word, including its opening quote or bracket.
+    pub fn word(raw: &str, choices: Vec<String>) -> Self {
+        Self::replace(Input::new(raw).completion_start(), choices)
+    }
+
+    pub fn start(&self) -> usize {
+        self.start
+    }
+
+    pub fn choices(&self) -> &[String] {
+        &self.choices
+    }
+
+    pub(super) fn into_java(self, raw: &str) -> crate::Result<(i32, Vec<String>)> {
+        use super::commands::invalid;
+        let prefix = raw.get(..self.start).ok_or_else(invalid)?;
+        // Zero selects legacy word/comma completion. Positive values encode
+        // the replacement offset plus one in the existing JNI return value.
+        let encoded = i32::try_from(prefix.encode_utf16().count() + 1).map_err(|_| invalid())?;
+        Ok((encoded, self.choices))
+    }
+}
