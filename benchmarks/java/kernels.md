@@ -23,3 +23,9 @@ Three kernels cover exact-state replacement, nullable remapping and compaction i
 The harness checks the output length and full contents, retained tail, guard words and input integrity against an independent three-loop oracle. Inspect the separate JIT and allocation diagnostics. The measured work excludes world reading, permission and selection validation, block entities, lighting, neighbors, networking and undo. A fast pure transform is insufficient to justify a change to end-to-end command behavior.
 
 On the managed Linux x86-64 JDK 25, an initial masked gather still performed a range check on the entire index vector. The fixture redirects invalid lanes to index zero before gathering, then restores the missing result. With 16 preferred Java lanes and eight Rust AVX2 lanes the full matrix matched the scalar oracle. A separate release disassembly contained vector compares, bit-mask extraction and gathers. The short diagnostic runs establish correctness only.
+
+## Timing qualification
+
+Neither timing run qualified. The first measured six balanced forks at 16³ with 50% matches and 32³ with 1% matches. Disk activity peaked at 24.19% during a four-sample window. Five of the 216 timed rows overlapped a rejected window. One disk interval had an inconclusive counter.
+
+The focused repeat kept the same immutable sources and native library, six forks, 170 ms of warmup and 220 ms of measurement per variant. It used only the 32³ workload at 1% matches. The mean disk busy time was 1.57%, but the peak reached 15.43% against the same 15% window limit. Five of 108 rows overlapped a rejected window. All disk counters were valid. Both complete timing sets remain excluded. Retain scalar production paths without a qualified consumer benchmark.

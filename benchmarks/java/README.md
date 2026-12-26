@@ -4,6 +4,27 @@ This development directory works with the same JDK as `cargo fabric build`. Its 
 
 [JNI and foreign memory transfers](transfers.md) covers scalar and bulk workloads. [Chunk section reads](sections.md) compares the generated Java adapter with an ordinary loop in a dedicated Fabric GameTest server. [Inventory serialization](snapshots.md) tests an actual pair of generated serializers on the same inputs. [Native extraction](cache.md) checks concurrent publication and cache hits with verified, bounded transfers.
 
+## Choose a workload
+
+| Area | What the fixture verifies |
+| --- | --- |
+| [Member access](access.md) and [publication](publication.md) | Generated JVM descriptors, checked JNI field and method calls, visibility and worker delivery |
+| [Selector shapes](shapes.md) | HotSpot and class generation with controlled match rates and independent predicates |
+| [Registry identity](registry.md) and [primitive collections](collections.md) | Object identity, remapped IDs, dense and sparse membership, object graph size and reload behavior |
+| [Command dispatch](commands.md) | Literal and stable route lookup, completion ranges, access checks, redirects and typed points |
+| [Section kernels](kernels.md) | Scalar and optional vector replacement, nullable palette lookups, ordered compaction and copy cost |
+| [Buffers](buffers.md) and [four-vertex packets](vertices.md) | Memory ownership, pooled and direct buffers, alignment, data layout, transforms and complete payload checks |
+| [Queues and scheduling](scheduling.md) | Bounded admission, readiness, batching, shutdown and worker selection |
+| [JVM diagnostics](diagnostics.md) and [compiler logs](jitwatch.md) | JFR recordings, native profiler samples, jcstress outcomes and JITWatch compilation records |
+
+## Plot results
+
+```sh
+python3 benchmarks/java/charts.py target/bench-control --out target/bench-control-charts
+```
+
+The chart writer reads `summary.json` from a Meter run. With `--out` it writes standalone SVG pages to a fresh directory and leaves the archived results untouched. Each case has its own latency scale. Whiskers show the bootstrap interval for median latency. The paired percentage has its own interval. Blue and orange indicate decreases and increases respectively when that interval excludes zero. Gray indicates the control or an uncertain comparison. Memory figures count bytes allocated on the calling thread.
+
 ## Inspect a packaged bridge
 
 Run from the repository root with one or more generated JARs.
