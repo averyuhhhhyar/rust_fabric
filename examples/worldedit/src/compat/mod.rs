@@ -7,3 +7,4 @@ mod convolution;
 mod eventbus;
 mod side_effects;
 mod strings;
+mod vector_sort;

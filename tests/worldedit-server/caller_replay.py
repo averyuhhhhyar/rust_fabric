@@ -20,6 +20,7 @@ OBSERVATIONS = {
     "StringChecks": 8,
     "ContextChecks": 16,
     "VectorChecks": 9,
+    "SorterChecks": 16,
 }
 CHECKS = {
     "ConvolutionChecks": [
@@ -40,6 +41,10 @@ CHECKS = {
             "MethodEventHandler",
             "MethodHandleEventHandler",
         )
+    ],
+    "SorterChecks": [
+        "com.sk89q.worldedit.math.BlockVector3",
+        "com.sk89q.worldedit.internal.util.RegionOptimizedVectorSorter",
     ],
     "VectorChecks": [
         "com.sk89q.worldedit.math." + name
