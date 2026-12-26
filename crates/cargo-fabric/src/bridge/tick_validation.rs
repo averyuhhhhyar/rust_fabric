@@ -1,0 +1,74 @@
+//! Validate only classes implied by selected tick registrations. A ZIP with
+//! valid checksums can still contain a stale adapter from an earlier build.
+use super::{Plan, filters};
+use anyhow::{Context, Result, ensure};
+use cafebabe::{MethodAccessFlags as Method, ParseOptions};
+use std::{collections::BTreeMap, fs::File, io::Read};
+use zip::ZipArchive;
+
+pub(super) fn inspect(archive: &mut ZipArchive<File>, prefix: &str, plan: &Plan) -> Result<()> {
+    let root = format!("{prefix}/NativeBridge$");
+    let mut required = BTreeMap::new();
+    if !plan.filters.is_empty() {
+        for helper in ["Registrations", "TickContexts", "TickContexts$Entry"] {
+            required.insert(helper.to_owned(), None);
+        }
+        for event in &plan.events {
+            if !plan.filters.contains_key(&event.id) {
+                continue;
+            }
+            let side = if event.client { "Client" } else { "Server" };
+            let name = format!("{side}Adapters$Tick{}", event.id);
+            let source = filters::tick_source(event).replace('.', "/");
+            required.insert(format!("{name}$Scratch"), None);
+            required.insert(name, Some(format!("(L{source};)V")));
+        }
+    }
+    for name in archive.file_names() {
+        let name = name?;
+        if let Some(helper) = name
+            .strip_prefix(&root)
+            .and_then(|s| s.strip_suffix(".class"))
+            && (matches!(
+                helper,
+                "Registrations" | "TickContexts" | "TickContexts$Entry"
+            ) || helper.starts_with("ClientAdapters$Tick")
+                || helper.starts_with("ServerAdapters$Tick"))
+        {
+            ensure!(
+                required.contains_key(helper),
+                "unexpected tick helper {name}"
+            );
+        }
+    }
+
+    let mut bytes = Vec::new();
+    for (helper, descriptor) in required {
+        bytes.clear();
+        let name = format!("{root}{helper}");
+        archive
+            .by_name(&format!("{name}.class"))
+            .with_context(|| format!("missing tick helper {name}"))?
+            .read_to_end(&mut bytes)?;
+        let class = cafebabe::parse_class_with_options(
+            &bytes,
+            ParseOptions::default().parse_bytecode(false),
+        )
+        .with_context(|| format!("invalid tick helper {name}"))?;
+        ensure!(*class.this_class == name, "wrong tick helper class {name}");
+        if let Some(descriptor) = descriptor {
+            for (method, signature) in [("install", "()V"), ("accept", descriptor.as_str())] {
+                ensure!(
+                    class.methods.iter().any(|m| {
+                        *m.name == *method
+                            && m.descriptor.to_string() == signature
+                            && m.access_flags.contains(Method::STATIC)
+                            && !m.access_flags.contains(Method::NATIVE)
+                    }),
+                    "incorrect tick adapter {name}.{method}{signature}"
+                );
+            }
+        }
+    }
+    Ok(())
+}

@@ -30,6 +30,7 @@ mod hooks;
 mod nested;
 #[cfg(test)]
 mod tests;
+mod tick_validation;
 
 const TEMPLATE: &str = include_str!("../../../java/bridge/NativeBridge.java.in");
 const INITIALIZERS: [(&str, &str, &str, &str); 4] = [
@@ -620,6 +621,14 @@ pub fn package(
     Ok(output)
 }
 
+fn dispatch_descriptor(layout: usage::Layout) -> String {
+    format!(
+        "(I{}{})I",
+        "Ljava/lang/Object;".repeat(layout.objects),
+        "J".repeat(layout.scalars)
+    )
+}
+
 /// Read the same resource names and SHA-256 values that javac embedded in
 /// NativeBridge. The JVM may use a warm cache or only load one platform.
 fn check_native_resources(
@@ -634,13 +643,11 @@ fn check_native_resources(
         *bridge.this_class == format!("{prefix}/NativeBridge"),
         "wrong Java bridge class"
     );
-    let dispatch = format!(
-        "(I{}{})I",
-        "Ljava/lang/Object;".repeat(plan.layout.objects),
-        "J".repeat(plan.layout.scalars)
-    );
+    let dispatch = dispatch_descriptor(plan.layout);
     for (name, required, descriptor) in [
         ("dispatch", !plan.events.is_empty(), dispatch.as_str()),
+        ("dispatchCounts", !plan.filters.is_empty(), "()J"),
+        ("dispatchGroups", !plan.filters.is_empty(), "(I)[I"),
         (
             "commandDispatch",
             plan.includes("server.commands"),
@@ -661,7 +668,10 @@ fn check_native_resources(
             ensure!(
                 method.access_flags.contains(Method::STATIC)
                     && method.access_flags.contains(Method::NATIVE)
-                        == matches!(name, "dispatch" | "commandDispatch")
+                        == matches!(
+                            name,
+                            "dispatch" | "dispatchCounts" | "dispatchGroups" | "commandDispatch"
+                        )
                     && method.descriptor.to_string() == descriptor,
                 "wrong Java signature for {name}"
             );
@@ -768,6 +778,7 @@ fn inspect(project: &Project, jar: &Path) -> Result<String> {
         "unexpected or missing server transfer helper"
     );
     client::inspect(&mut archive, &prefix, &plan)?;
+    tick_validation::inspect(&mut archive, &prefix, &plan)?;
     nested::inspect(&project.package, &m.id, &mut archive)?;
     hooks::inspect(&mut archive, &m, &plan, &class)?;
     for (side, expected) in [

@@ -399,14 +399,18 @@ fn fire(event: &Event, groups: &[Filter], layout: Layout) -> String {
     format!("fire({}, {})", event.id, args.join(", "))
 }
 
-pub(super) fn tick(event: &Event, groups: &[Filter], layout: Layout) -> String {
-    let source = match event.args[0].ty.as_str() {
+pub(super) fn tick_source(event: &Event) -> &'static str {
+    match event.args[0].ty.as_str() {
         "Minecraft" => CLIENT,
         "MinecraftServer" => "net.minecraft.server.MinecraftServer",
         "ClientLevel" => WORLD,
         "ServerLevel" => "net.minecraft.server.level.ServerLevel",
         _ => unreachable!("validated tick source"),
-    };
+    }
+}
+
+pub(super) fn tick(event: &Event, groups: &[Filter], layout: Layout) -> String {
+    let source = tick_source(event);
     let mut state = State::default();
     for (index, filter) in groups.iter().enumerate() {
         state.group(index + 1, filter);
