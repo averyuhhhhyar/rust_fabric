@@ -11,7 +11,11 @@ pub struct Kernel {
 
 fn area(width: usize, height: usize) -> Option<usize> {
     let length = width.checked_mul(height)?;
-    (width != 0 && height != 0 && i32::try_from(length).is_ok()).then_some(length)
+    // Both supported element types occupy four bytes. Check the byte
+    // bound on a Rust slice as well as the element bound on Java arrays.
+    let bytes = length.checked_mul(size_of::<f32>())?;
+    (width != 0 && height != 0 && i32::try_from(length).is_ok() && isize::try_from(bytes).is_ok())
+        .then_some(length)
 }
 
 impl Kernel {
@@ -40,36 +44,22 @@ impl Kernel {
 
     pub fn linear(radius: usize) -> Option<Self> {
         let mut kernel = Self::square(radius)?;
-        let weight = 1.0 / kernel.weights.len() as f32;
-        kernel.weights.fill(weight);
+        write_kernel(radius, None, &mut kernel.weights)?;
         Some(kernel)
     }
 
     pub fn gaussian(radius: usize, sigma: f64) -> Option<Self> {
         let variance = 2.0 * sigma * sigma;
-        let divisor = std::f64::consts::PI * variance;
-        if variance == 0.0 || !divisor.is_finite() {
+        if variance == 0.0 || !(std::f64::consts::PI * variance).is_finite() {
             return None;
         }
         let mut kernel = Self::square(radius)?;
-        // Java forms each coefficient in double precision, then normalizes
-        // using a float accumulator. Reassociating the sum can change blocks.
-        let mut sum = 0.0_f32;
-        for (z, row) in kernel.weights.chunks_exact_mut(kernel.width).enumerate() {
-            let dz = z.abs_diff(radius) as f64;
-            for (x, value) in row.iter_mut().enumerate() {
-                let dx = x.abs_diff(radius) as f64;
-                *value = ((-(dx * dx + dz * dz) / variance).exp() / divisor) as f32;
-                sum += *value;
-            }
-        }
-        if sum == 0.0 || !sum.is_finite() {
-            return None;
-        }
-        for value in &mut kernel.weights {
-            *value /= sum;
-        }
-        Some(kernel)
+        write_kernel(radius, Some(sigma), &mut kernel.weights)?;
+        kernel
+            .weights
+            .iter()
+            .all(|weight| weight.is_finite())
+            .then_some(kernel)
     }
 
     pub fn weights(&self) -> &[f32] {
@@ -83,13 +73,60 @@ impl Kernel {
     }
 }
 
+/// Fill a linear (no sigma) or Gaussian square. The JVM supports
+/// non-finite coefficients. The ordinary Rust constructor rejects them.
+pub(crate) fn write_kernel(radius: usize, sigma: Option<f64>, output: &mut [f32]) -> Option<()> {
+    let width = radius.checked_mul(2)?.checked_add(1)?;
+    if area(width, width)? != output.len() {
+        return None;
+    }
+    let Some(sigma) = sigma else {
+        output.fill(1.0 / output.len() as f32);
+        return Some(());
+    };
+    let variance = 2.0 * sigma * sigma;
+    let divisor = std::f64::consts::PI * variance;
+    // Java computes each coefficient in double precision and accumulates
+    // in float. Reassociating this sum can change the resulting blocks.
+    let mut sum = 0.0_f32;
+    for (z, row) in output.chunks_exact_mut(width).enumerate() {
+        let dz = z.abs_diff(radius) as f64;
+        for (x, value) in row.iter_mut().enumerate() {
+            let dx = x.abs_diff(radius) as f64;
+            *value = ((-(dx * dx + dz * dz) / variance).exp() / divisor) as f32;
+            sum += *value;
+        }
+    }
+    for value in output {
+        *value /= sum;
+    }
+    Some(())
+}
+
 pub struct HeightMapFilter<'a> {
-    kernel: &'a Kernel,
+    stride: usize,
+    weights: &'a [f32],
 }
 
 impl<'a> HeightMapFilter<'a> {
     pub const fn new(kernel: &'a Kernel) -> Self {
-        Self { kernel }
+        Self {
+            stride: kernel.width,
+            weights: kernel.weights.as_slice(),
+        }
+    }
+
+    /// A rectangular kernel already supplied by a Java caller. The public
+    /// constructor can represent zero cells, which contribute only the offset.
+    pub(crate) fn from_rows(stride: usize, weights: &'a [f32]) -> Option<Self> {
+        if stride == 0 && !weights.is_empty() {
+            return None;
+        }
+        let stride = stride.max(1);
+        weights
+            .len()
+            .is_multiple_of(stride)
+            .then_some(Self { stride, weights })
     }
 
     pub fn filter(
@@ -99,7 +136,28 @@ impl<'a> HeightMapFilter<'a> {
         height: usize,
         offset: f32,
     ) -> Option<Vec<f32>> {
-        self.apply(data, (width, height), offset, |value| value, |value| value)
+        data.get(..area(width, height)?)?;
+        let mut output = vec![0.0; data.len()];
+        self.filter_into(data, width, height, offset, &mut output)?;
+        Some(output)
+    }
+
+    pub(crate) fn filter_into(
+        &self,
+        data: &[f32],
+        width: usize,
+        height: usize,
+        offset: f32,
+        output: &mut [f32],
+    ) -> Option<()> {
+        self.apply(
+            data,
+            (width, height),
+            offset,
+            output,
+            |value| value,
+            |value| value,
+        )
     }
 
     /// Pass 0.5 for WorldEdit's default nearest-block smoothing.
@@ -110,10 +168,25 @@ impl<'a> HeightMapFilter<'a> {
         height: usize,
         offset: f32,
     ) -> Option<Vec<i32>> {
+        data.get(..area(width, height)?)?;
+        let mut output = vec![0; data.len()];
+        self.filter_blocks_into(data, width, height, offset, &mut output)?;
+        Some(output)
+    }
+
+    pub(crate) fn filter_blocks_into(
+        &self,
+        data: &[i32],
+        width: usize,
+        height: usize,
+        offset: f32,
+        output: &mut [i32],
+    ) -> Option<()> {
         self.apply(
             data,
             (width, height),
             offset,
+            output,
             |value| value as f32,
             |value| value.floor() as i32,
         )
@@ -124,19 +197,22 @@ impl<'a> HeightMapFilter<'a> {
         data: &[T],
         (width, height): (usize, usize),
         offset: f32,
+        output: &mut [T],
         sample: impl Fn(T) -> f32,
         convert: impl Fn(f32) -> T,
-    ) -> Option<Vec<T>> {
+    ) -> Option<()> {
         let len = area(width, height)?;
         let input = data.get(..len)?;
-        let mut output = vec![T::default(); data.len()];
-        let kernel = self.kernel;
-        let origin_x = (kernel.width - 1) / 2;
-        let origin_z = (kernel.height - 1) / 2;
+        if output.len() != data.len() {
+            return None;
+        }
+        output[len..].fill(T::default());
+        let origin_x = (self.stride - 1) / 2;
+        let origin_z = (self.weights.len() / self.stride).saturating_sub(1) / 2;
         for (z, row) in output[..len].chunks_exact_mut(width).enumerate() {
             for (x, result) in row.iter_mut().enumerate() {
                 let mut sum = 0.0_f32;
-                for (kz, weights) in kernel.weights.chunks_exact(kernel.width).enumerate() {
+                for (kz, weights) in self.weights.chunks_exact(self.stride).enumerate() {
                     let base = source(z, kz, origin_z, height) * width;
                     for (kx, &weight) in weights.iter().enumerate() {
                         if weight != 0.0 {
@@ -148,7 +224,7 @@ impl<'a> HeightMapFilter<'a> {
                 *result = convert(sum + offset);
             }
         }
-        Some(output)
+        Some(())
     }
 }
 
@@ -202,6 +278,10 @@ mod tests {
 
     #[test]
     fn rejects_impossible_dimensions_and_sources() {
+        assert!(area(usize::MAX, 2).is_none());
+        assert!(area(usize::MAX / 2, 1).is_none());
+        assert!(area(65_536, 65_536).is_none());
+        assert!(area(46_341, 46_341).is_none());
         assert!(Kernel::linear(usize::MAX).is_none());
         assert!(Kernel::gaussian(1, 0.0).is_none());
         assert!(Kernel::new(3, 4, &[1.; 11]).is_none());
@@ -211,5 +291,40 @@ mod tests {
                 .filter(&[1.], 2, 1, 0.0)
                 .is_none()
         );
+    }
+
+    #[test]
+    fn borrowed_and_owned_kernels_agree_without_temporary_output_buffers() {
+        let original = Kernel::gaussian(2, 1.5).unwrap();
+        let mut weights = [0.0; 25];
+        write_kernel(2, Some(1.5), &mut weights).unwrap();
+        assert_eq!(weights, original.weights());
+        let borrowed = HeightMapFilter::from_rows(5, &weights).unwrap();
+        let input = [-28, -1, 37, 5, -6, i32::MIN, 9];
+        let mut output = [9; 7];
+        borrowed
+            .filter_blocks_into(&input, 2, 3, 0.5, &mut output)
+            .unwrap();
+        assert_eq!(
+            HeightMapFilter::new(&original)
+                .filter_blocks(&input, 2, 3, 0.5)
+                .unwrap(),
+            output
+        );
+        assert_eq!(output[6], 0);
+        assert!(HeightMapFilter::from_rows(0, &weights).is_none());
+        assert!(HeightMapFilter::from_rows(4, &weights).is_none());
+        assert!(HeightMapFilter::from_rows(0, &[]).is_some());
+    }
+
+    #[test]
+    fn invalid_shapes_leave_destination_unchanged() {
+        let mut dst = [9.0; 3];
+        assert!(write_kernel(1, None, &mut dst).is_none());
+        let kernel = Kernel::linear(0).unwrap();
+        let filter = HeightMapFilter::new(&kernel);
+        assert!(filter.filter_into(&[1.0; 4], 1, 2, 0.5, &mut dst).is_none());
+        assert!(filter.filter_into(&[1.0; 3], 3, 2, 0.5, &mut dst).is_none());
+        assert_eq!(dst, [9.0; 3]);
     }
 }
