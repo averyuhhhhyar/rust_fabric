@@ -21,6 +21,12 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.material.WaterFluid;
+// @if light
+import java.util.concurrent.atomic.AtomicBoolean;
+import net.minecraft.client.multiplayer.ClientChunkCache;
+import net.minecraft.world.level.LightLayer;
+import net.minecraft.world.level.chunk.DataLayer;
+// @end
 
 /** One client-thread producer per mod. Native views are borrowed only by publish(). */
 public final class SectionStream implements SectionRead.Observer {
@@ -51,6 +57,11 @@ public final class SectionStream implements SectionRead.Observer {
     private ByteBuffer bytes;
     private boolean writing;
     private boolean needsReset;
+    private boolean closing;
+    // @if light
+    private static final AtomicBoolean refreshLight = new AtomicBoolean();
+    private boolean lighting;
+    // @end
 
     private SectionStream(int radius, int budget) {
         if (radius > 8 || budget < 1 || budget > 64)
@@ -66,7 +77,12 @@ public final class SectionStream implements SectionRead.Observer {
     }
 
     static void install(int settings) {
-        if (settings != 0) stream = new SectionStream(settings & 255, settings >>> 8);
+        if (settings == 0) return;
+        var next = new SectionStream(settings & 255, (settings >>> 8) & 255);
+        // @if light
+        next.lighting = (settings & (1 << 16)) != 0;
+        // @end
+        stream = next;
     }
 
     public static void invalidate(ClientLevel level, BlockPos pos) {
@@ -84,6 +100,21 @@ public final class SectionStream implements SectionRead.Observer {
             if (entry != null) entry.dirty = true;
         }
     }
+
+    // @if light
+    public static void invalidateLight(ClientChunkCache source, SectionPos pos) {
+        // A modded light engine can notify off thread. Coalesce those
+        // notifications without retaining level references or queuing tasks.
+        if (!Minecraft.getInstance().isSameThread()) {
+            refreshLight.set(true);
+            return;
+        }
+        var s = stream;
+        if (s == null || !s.lighting || s.active == null || s.active.getChunkSource() != source) return;
+        var entry = s.cache.get(pos.asLong());
+        if (entry != null) entry.dirty = true;
+    }
+    // @end
 
     static void tick(Minecraft client, boolean enabled) {
         var s = stream;
@@ -117,7 +148,12 @@ public final class SectionStream implements SectionRead.Observer {
             throw failure;
         } finally {
             s.writing = false;
-            if (level == null) s.release();
+            if (s.closing) {
+                s.clear();
+                s.release();
+            } else if (level == null) {
+                s.release();
+            }
         }
     }
 
@@ -125,8 +161,12 @@ public final class SectionStream implements SectionRead.Observer {
         if (arena != null) return;
         arena = Arena.ofConfined();
         // In one tick we can visit one full cube and evict another. Only
-        // nonempty sections carry cells and they are bounded by the budget.
+        // replacements carry cells and they are bounded by the budget.
         int capacity = 1 + 8 * order.length + limit * 4096;
+        // @if light
+        // Dimension flag, two tags and at most two raw nibble planes.
+        if (lighting) capacity += limit * (3 + 2 * SectionRead.LIGHT_BYTES / Integer.BYTES);
+        // @end
         storage = arena.allocate((long) capacity * Integer.BYTES, 64);
         words = storage.asByteBuffer().order(ByteOrder.nativeOrder()).asIntBuffer();
         metadata = arena.allocate(16384, 8);
@@ -151,13 +191,24 @@ public final class SectionStream implements SectionRead.Observer {
     public static void close() {
         var s = stream;
         if (s != null) {
+            stream = null;
+            // An adapter may trigger close() while Rust is borrowing the
+            // arena. Leave the storage intact until publish() returns.
+            if (s.writing) {
+                s.closing = true;
+                return;
+            }
             s.clear();
             s.release();
-            stream = null;
         }
     }
 
     private void collect(int cx, int cy, int cz) {
+        // @if light
+        if (lighting && refreshLight.getAndSet(false)) {
+            for (var entry : cache.values()) entry.dirty = true;
+        }
+        // @end
         ++revision;
         int remaining = limit;
         for (var delta : order) {
@@ -174,17 +225,23 @@ public final class SectionStream implements SectionRead.Observer {
             cached.seen = revision;
             var section = chunk.getSection(active.getSectionIndexFromSectionY(y));
             if (section == cached.section && !cached.dirty) continue;
-            if (section.hasOnlyAir()) {
+            if (
+                    // @if light
+                    !lighting &&
+                    // @end
+                    section.hasOnlyAir()) {
+                cached.dirty = false;
                 if (cached.populated) words.put(x).put(y).put(z).put(0);
                 cached.populated = false;
             } else {
                 if (remaining == 0) continue;
                 --remaining;
+                // An invalidation nested in a state read must survive the read.
+                cached.dirty = false;
                 snapshot(section, x, y, z);
                 cached.populated = true;
             }
             cached.section = section;
-            cached.dirty = false;
         }
         var it = cache.long2ObjectEntrySet().fastIterator();
         while (it.hasNext()) {
@@ -203,7 +260,27 @@ public final class SectionStream implements SectionRead.Observer {
         int offset = words.position() + 4;
         int count = SectionRead.pack(section, storage, offset, x, y, z, known, this);
         words.put(x).put(y).put(z).put(count).position(offset + count);
+        // @if light
+        if (lighting) {
+            var pos = SectionPos.of(x, y, z);
+            var engine = active.getChunkSource().getLightEngine();
+            boolean sky = active.dimensionType().hasSkyLight();
+            words.put(sky ? 1 : 0);
+            light(engine.getLayerListener(LightLayer.BLOCK).getDataLayerData(pos));
+            light(sky ? engine.getLayerListener(LightLayer.SKY).getDataLayerData(pos) : null);
+        }
+        // @end
     }
+
+    // @if light
+    private void light(DataLayer layer) {
+        long data = (long) (words.position() + 1) * Integer.BYTES;
+        int tag = SectionRead.light(layer, storage, data);
+        words.put(tag);
+        if (tag == SectionRead.LIGHT_DENSE)
+            words.position(words.position() + SectionRead.LIGHT_BYTES / Integer.BYTES);
+    }
+    // @end
 
     @Override
     public void first(BlockState state, int id, int x, int y, int z) {
@@ -212,7 +289,7 @@ public final class SectionStream implements SectionRead.Observer {
         int tint = block instanceof StainedGlassBlock glass ? glass.getColor() & 0xffffff
             : block instanceof StainedGlassPaneBlock pane ? pane.getColor() & 0xffffff : -1;
         int flags = (state.isAir() ? 1 : 0) | (state.isSolidRender() ? 2 : 0)
-            | (state.getLightEmission() << 8);
+            | (state.hasBlockEntity() ? 4 : 0) | (state.getLightEmission() << 8);
         if (block instanceof CrossCollisionBlock) {
             if (state.getValue(CrossCollisionBlock.NORTH)) flags |= 16;
             if (state.getValue(CrossCollisionBlock.EAST)) flags |= 32;

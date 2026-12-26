@@ -1,6 +1,7 @@
 //! End-to-end fixture with separate initializer modules and reentrant listeners.
 mod expanded;
 mod interaction;
+mod sections;
 use fabric::prelude::*;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
@@ -165,6 +166,7 @@ mod physical {
             println!("rf:client");
             expanded::client();
             interaction::install();
+            sections::install();
             let async_done = std::sync::Arc::new(AtomicBool::new(false));
             let async_state = std::sync::Arc::clone(&async_done);
             ClientLifecycleEvents::CLIENT_STARTED

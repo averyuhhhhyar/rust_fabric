@@ -1,6 +1,9 @@
 //! Bounded subscriptions to loaded client sections near the camera. Java
 //! reports a state's metadata once per world. Rust maps it once and hands
 //! owned cells to the callback, which may send them to a worker.
+mod light;
+pub use light::{LightPlane, Lighting};
+
 use std::{
     cell::RefCell,
     sync::{Arc, OnceLock},
@@ -14,6 +17,8 @@ pub struct BlockInfo<'a> {
     pub key: &'a str,
     pub air: bool,
     pub solid_render: bool,
+    /// This state supports a block entity. A specific position may have none.
+    pub has_block_entity: bool,
     pub map_color: u32,
     pub glass_color: Option<u32>,
     /// North, east, south, west, low bit first for connected blocks.
@@ -26,25 +31,74 @@ pub struct BlockInfo<'a> {
 /// Cells are indexed by `x | (z << 4) | (y << 8)`. A change contains no
 /// references to JVM objects. Reset precedes new data on level replacement.
 #[derive(Clone, Debug)]
-pub enum Change {
+pub enum Change<T = Cells> {
     Reset,
     Remove([i32; 3]),
-    Replace([i32; 3], Arc<[u32; 4096]>),
+    Replace([i32; 3], T),
 }
 
-/// Register one client stream for this mod. Work is prioritized by distance,
-/// and the adapter never requests a chunk load.
-pub struct Stream {
+/// One mapped word per block, with X varying fastest, then Z and Y.
+pub type Cells = Arc<[u32; 4096]>;
+
+/// Cells and both light planes sampled together on the client thread.
+#[derive(Clone, Debug)]
+pub struct LitSection {
+    pub cells: Cells,
+    pub lighting: Lighting,
+}
+
+/// A stream of nonempty sections. Empty sections act as removals.
+pub type Stream = SectionStream<Cells>;
+
+/// Also report empty sections and changes to lighting alone. A removal means
+/// the section left the loaded view, even if it previously held only air.
+pub type LitStream = SectionStream<LitSection>;
+
+/// Register one client stream for this mod. Work is prioritized by distance.
+/// The adapter never requests a chunk load. Use [`Stream`] or [`LitStream`].
+pub struct SectionStream<T> {
     /// Radius in sections, 0 through 8 inclusive.
     pub radius: u8,
-    /// Maximum nonempty sections supplied per client tick, 1 through 64.
+    /// Maximum replacement sections supplied per client tick, 1 through 64.
     pub per_tick: u8,
     /// Convert a newly encountered block state to a mod-specific word.
     pub map: fn(BlockInfo<'_>) -> u32,
-    pub changed: fn(Change),
+    pub changed: fn(Change<T>),
 }
 
-static STREAM: OnceLock<Stream> = OnceLock::new();
+enum Subscription {
+    Blocks(Stream),
+    Lit(LitStream),
+}
+static STREAM: OnceLock<Subscription> = OnceLock::new();
+
+impl<T> SectionStream<T> {
+    fn budget(&self) -> i32 {
+        assert!(
+            self.radius <= 8 && (1..=64).contains(&self.per_tick),
+            "invalid client section budget"
+        );
+        i32::from(self.radius) | (i32::from(self.per_tick) << 8)
+    }
+}
+
+impl Subscription {
+    fn install(self) {
+        // Reject invalid settings before claiming the subscription.
+        self.settings();
+        assert!(
+            STREAM.set(self).is_ok(),
+            "client section stream already installed"
+        );
+    }
+
+    fn settings(&self) -> i32 {
+        match self {
+            Self::Blocks(s) => s.budget(),
+            Self::Lit(s) => s.budget() | (1 << 16),
+        }
+    }
+}
 
 impl Stream {
     pub fn install(self) {
@@ -52,22 +106,23 @@ impl Stream {
             let _: crate::Result<()> =
                 fabric_bindings::omitted("__rustfabric_use_v2[client.sections]__");
         }
-        assert!(
-            self.radius <= 8 && (1..=64).contains(&self.per_tick),
-            "invalid client section budget"
-        );
-        assert!(
-            STREAM.set(self).is_ok(),
-            "client section stream already installed"
-        );
+        Subscription::Blocks(self).install();
+    }
+}
+
+impl LitStream {
+    pub fn install(self) {
+        if !fabric_bindings::CLIENT_LIGHT {
+            let _: crate::Result<()> =
+                fabric_bindings::omitted("__rustfabric_use_v2[client.light]__");
+        }
+        Subscription::Lit(self).install();
     }
 }
 
 #[doc(hidden)]
 pub fn settings() -> i32 {
-    STREAM
-        .get()
-        .map_or(0, |s| i32::from(s.radius) | (i32::from(s.per_tick) << 8))
+    STREAM.get().map_or(0, Subscription::settings)
 }
 
 fn word(bytes: &mut &[u8]) -> Option<u32> {
@@ -85,7 +140,7 @@ fn state<'a>(data: &mut &'a [u8]) -> Option<BlockInfo<'a>> {
     let (name, rest) = data.split_at_checked(len)?;
     *data = rest;
     let key = std::str::from_utf8(name).ok()?;
-    if key.is_empty() || flags & !0xfff3 != 0 || flags >> 12 > 9 {
+    if key.is_empty() || flags & !0xfff7 != 0 || flags >> 12 > 9 {
         return None;
     }
     Some(BlockInfo {
@@ -93,6 +148,7 @@ fn state<'a>(data: &mut &'a [u8]) -> Option<BlockInfo<'a>> {
         key,
         air: flags & 1 != 0,
         solid_render: flags & 2 != 0,
+        has_block_entity: flags & 4 != 0,
         map_color: map_color & 0xffffff,
         glass_color: (tint != u32::MAX).then_some(tint & 0xffffff),
         connections: (flags >> 4 & 15) as u8,
@@ -134,17 +190,52 @@ impl Palette {
     }
 }
 
-/// Validate the complete envelope before changing the palette or calling a mod.
-/// A malformed tail must not turn the beginning of a batch into a partial reset.
-struct Batch<'a> {
-    reset: bool,
-    additions: Vec<BlockInfo<'a>>,
-    sections: Vec<([i32; 3], &'a [i32])>,
+// Specialize both validation and delivery. A plain stream never builds or
+// retains lighting data, including when a mod links both registration paths.
+trait Payload {
+    type Extra;
+    fn read(words: &mut &[i32]) -> Option<Self::Extra>;
+    fn assemble(cells: Cells, extra: Self::Extra) -> Self;
 }
 
-impl<'a> Batch<'a> {
+impl Payload for Cells {
+    type Extra = ();
+    fn read(_: &mut &[i32]) -> Option<()> {
+        Some(())
+    }
+    fn assemble(cells: Cells, (): ()) -> Self {
+        cells
+    }
+}
+
+impl Payload for LitSection {
+    type Extra = Lighting;
+    fn read(words: &mut &[i32]) -> Option<Lighting> {
+        Lighting::read(words)
+    }
+    fn assemble(cells: Cells, lighting: Lighting) -> Self {
+        Self { cells, lighting }
+    }
+}
+
+struct Record<'a, Extra> {
+    at: [i32; 3],
+    ids: &'a [i32],
+    // A removal has no payload.
+    extra: Option<Extra>,
+}
+
+/// Validate the complete envelope before changing the palette or calling a mod.
+/// A malformed tail must not turn the beginning of a batch into a partial reset.
+struct Batch<'a, T: Payload> {
+    reset: bool,
+    additions: Vec<BlockInfo<'a>>,
+    sections: Vec<Record<'a, T::Extra>>,
+}
+
+impl<'a, T: Payload> Batch<'a, T> {
     fn read(
-        stream: &Stream,
+        stream: &SectionStream<T>,
         current: &Palette,
         records: &'a [i32],
         mut metadata: &'a [u8],
@@ -182,14 +273,17 @@ impl<'a> Batch<'a> {
             {
                 return None;
             }
-            let (ids, rest) = rest.split_at_checked(count as usize)?;
-            if !ids.is_empty() {
+            let (ids, mut rest) = rest.split_at_checked(count as usize)?;
+            let extra = if ids.is_empty() {
+                None
+            } else {
                 remaining = remaining.checked_sub(1)?;
                 if ids.iter().any(|&id| !exists(id) && !new.contains(&id)) {
                     return None;
                 }
-            }
-            sections.push((at, ids));
+                Some(T::read(&mut rest)?)
+            };
+            sections.push(Record { at, ids, extra });
             records = rest;
         }
         Some(Self {
@@ -199,7 +293,7 @@ impl<'a> Batch<'a> {
         })
     }
 
-    fn deliver(self, stream: &Stream, palette: &RefCell<Palette>) {
+    fn deliver(self, stream: &SectionStream<T>, palette: &RefCell<Palette>) {
         if self.reset {
             palette.replace(Palette::default());
             (stream.changed)(Change::Reset);
@@ -211,10 +305,8 @@ impl<'a> Batch<'a> {
                 .insert(info.state_id, value)
                 .expect("validated palette entry");
         }
-        for (at, ids) in self.sections {
-            let change = if ids.is_empty() {
-                Change::Remove(at)
-            } else {
+        for Record { at, ids, extra } in self.sections {
+            let change = if let Some(extra) = extra {
                 let palette = palette.borrow();
                 let value = |id| palette.get(id).expect("validated section state");
                 let cells = if let [uniform] = ids {
@@ -226,7 +318,9 @@ impl<'a> Batch<'a> {
                     }
                     cells
                 };
-                Change::Replace(at, cells)
+                Change::Replace(at, T::assemble(cells, extra))
+            } else {
+                Change::Remove(at)
             };
             // Never retain a RefCell borrow while executing user code.
             (stream.changed)(change);
@@ -241,7 +335,13 @@ thread_local! {
 /// Direct, synchronous FFM entrypoint. No borrowed memory goes into Change.
 #[doc(hidden)]
 pub fn publish(records: &[i32], palette: &[u8]) {
-    let stream = STREAM.get().expect("inactive section stream");
+    match STREAM.get().expect("inactive section stream") {
+        Subscription::Blocks(s) => dispatch(s, records, palette),
+        Subscription::Lit(s) => dispatch(s, records, palette),
+    }
+}
+
+fn dispatch<T: Payload>(stream: &SectionStream<T>, records: &[i32], palette: &[u8]) {
     PALETTE.with(|current| {
         let batch = Batch::read(stream, &current.borrow(), records, palette)
             .expect("invalid client section batch");
@@ -305,6 +405,46 @@ mod tests {
         assert!(Batch::read(&TEST_STREAM, &old, &over, &entry).is_none());
         assert_eq!(old.get(7), Some(8));
         assert!(old.sparse.is_empty());
+    }
+
+    #[test]
+    fn light_words_are_mandatory_only_for_replacements_in_a_lit_stream() {
+        thread_local! { static SEEN: RefCell<Vec<Change<LitSection>>> = const { RefCell::new(Vec::new()) }; }
+        let stream = LitStream {
+            radius: 1,
+            per_tick: 2,
+            map: |info| {
+                assert!(info.has_block_entity);
+                info.state_id as u32
+            },
+            changed: |c| SEEN.with_borrow_mut(|seen| seen.push(c)),
+        };
+        let words = [1, -1, 4, 9, 1, 3, 1, 5, 15, 0, 3, 7, 0];
+        let mut bytes = metadata(3);
+        bytes[15] |= 4;
+        let cache = Palette::default();
+        assert!(Batch::read(&stream, &cache, &words[..6], &bytes).is_none());
+        assert!(Batch::read(&TEST_STREAM, &cache, &words, &bytes).is_none());
+        let mut malformed = words;
+        malformed[8] = 16;
+        assert!(Batch::read(&stream, &cache, &malformed, &bytes).is_none());
+        assert!(SEEN.take().is_empty());
+        let batch = Batch::read(&stream, &cache, &words, &bytes).unwrap();
+        batch.deliver(&stream, &RefCell::default());
+        let calls = SEEN.take();
+        let [
+            Change::Reset,
+            Change::Replace([-1, 4, 9], section),
+            Change::Remove([0, 3, 7]),
+        ] = &calls[..]
+        else {
+            panic!("unexpected lit batch")
+        };
+        assert_eq!(section.cells[4095], 3);
+        assert_eq!(section.lighting.block, LightPlane::Uniform(5));
+        assert_eq!(section.lighting.sky, LightPlane::Uniform(15));
+        assert_eq!(Subscription::Lit(stream).settings(), 0x10201);
+        assert_eq!(Subscription::Blocks(TEST_STREAM).settings(), 0x0201);
     }
 
     #[test]

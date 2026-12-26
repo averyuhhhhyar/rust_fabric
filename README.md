@@ -125,6 +125,8 @@ The default features include `parallel` and `async`. Set `default-features = fal
 
 Call `client.items()?`, `client.blocks()?` or their server equivalents to initialize independent Rust lookup tables. Look up a namespaced key with `items.id("minecraft:diamond")`. Internal indices are scoped to a running mod. Persist namespaced keys. An inventory's `snapshot()?` transfers all slots in one bulk Java call. The returned values own their data and can outlive the callback. Slot presence is always retained. Other fields follow the Rust accessors you use. Calling `stack.item()` needs the item index, which initializes on the first matching snapshot. A whole-snapshot comparison or debug print observes every field. See [HelloWorld](examples/hello-world/src/lib.rs) and the [lifecycle fixture](tests/fixtures/lifecycle/src/lib.rs).
 
+For a client renderer, [subscribe to loaded sections](docs/section-light.md) with `fabric::client::sections::Stream` for mapped blocks or `LitStream` for blocks with raw block and sky light. The [raytracing example](examples/raytrace/src/lib.rs) uses the block stream and receives Vulkan frames through Panama.
+
 ## Optional Java launcher
 
 A mod with a desktop helper can set these Cargo keys to support `java -jar`

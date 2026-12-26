@@ -1,0 +1,17 @@
+import @PACKAGE@.SectionStream;
+import net.minecraft.client.multiplayer.ClientChunkCache;
+import net.minecraft.core.SectionPos;
+import net.minecraft.world.level.LightLayer;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+@Mixin(ClientChunkCache.class)
+abstract class DirtyLight {
+    // Lighting can change without a block change in the affected section.
+    @Inject(method = "onLightUpdate(Lnet/minecraft/world/level/LightLayer;Lnet/minecraft/core/SectionPos;)V", at = @At("RETURN"))
+    private void rf$@UNIQUE@$light(LightLayer layer, SectionPos pos, CallbackInfo ci) {
+        SectionStream.invalidateLight((ClientChunkCache) (Object) this, pos);
+    }
+}

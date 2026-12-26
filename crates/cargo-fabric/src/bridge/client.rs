@@ -28,6 +28,7 @@ pub(super) fn adapters(m: &Mod) -> impl Iterator<Item = (&'static str, &'static 
         template!("OptionsPage", "", c.options),
         template!("Startup", "", c.startup),
         template!("DirtySections", "mixin.", c.sections),
+        template!("DirtyLight", "mixin.", c.light),
         template!("SectionStream", "", c.sections),
     ]
     .into_iter()
@@ -40,6 +41,7 @@ fn materialize(m: &Mod, template: &str) -> String {
         "options" => c.options,
         "startup" => c.startup,
         "sections" => c.sections,
+        "light" => c.light,
         "lifecycle" => c.lifecycle(),
         "vulkan" => m.vulkan,
         _ => panic!("unknown client template key {name}"),
@@ -110,4 +112,35 @@ pub(super) fn inspect(
         );
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_lit_streams_install_the_light_hook_and_read_planes() -> Result<()> {
+        let mut module: Mod = serde_json::from_value(serde_json::json!({
+            "package": "sample", "id": "sample", "class": "Sample",
+            "namespace": "dev.example", "symbol": "sample_initialize"
+        }))?;
+        assert!(!adapters(&module).any(|(_, _, enabled)| enabled));
+        module.client.sections = true;
+        for lit in [false, true] {
+            module.client.light = lit;
+            let sources: std::collections::BTreeMap<_, _> = adapters(&module)
+                .filter(|(_, _, enabled)| *enabled)
+                .map(|(name, text, _)| (name, materialize(&module, text)))
+                .collect();
+            assert!(sources.contains_key("mixin.DirtySections"));
+            assert_eq!(sources.contains_key("mixin.DirtyLight"), lit);
+            let stream = &sources["SectionStream"];
+            for fragment in ["DataLayer", "getLightEngine", "LightLayer", "refreshLight"] {
+                assert_eq!(stream.contains(fragment), lit, "{fragment}");
+            }
+            assert!(!stream.contains("// @if"));
+            assert_eq!(stream.matches("ClientApi.publish(").count(), 1);
+        }
+        Ok(())
+    }
 }

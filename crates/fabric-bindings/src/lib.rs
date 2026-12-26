@@ -187,6 +187,8 @@ macro_rules! if_client_startup {
 }
 
 #[doc(hidden)]
+pub const CLIENT_LIGHT: bool = cfg!(rf_client_light) || !cfg!(rf_subset);
+#[doc(hidden)]
 pub const CLIENT_SECTIONS: bool = cfg!(rf_client_sections) || !cfg!(rf_subset);
 
 #[cfg(rf_client_sections)]

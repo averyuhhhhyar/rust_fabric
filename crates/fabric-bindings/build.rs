@@ -24,6 +24,7 @@ fn main() {
         "client_options",
         "client_startup",
         "client_sections",
+        "client_light",
         "commands",
         "server_chat",
         "server_player_name",

@@ -175,6 +175,7 @@ pub(super) fn schema_fingerprint(catalog: &str) -> String {
     digest.update(b":player-context-v1:sparse-snapshot-v1:flight-time-v1");
     digest.update(b":tick-filters-v1:mask64:captures");
     digest.update(b":vulkan-v4:client-ui-v1:sections-v1:explicit-services");
+    digest.update(b":sections-v2:entity-flag:light-flag:block-and-sky-nibbles");
     digest.update(b":tick-ready-v1:512-publication-words");
     digest.update(b":interactions-v1:side-hand-mask64");
     digest.update(b":tick-snapshot-v1:slots-v2:position-velocity-health:3-inline:4-overflow");
@@ -199,6 +200,7 @@ pub fn client_registration(key: &str) -> bool {
         "client.options"
             | "client.startup"
             | "client.sections"
+            | "client.light"
             | "vulkan.frame"
             | "vulkan.world"
             | "vulkan.prepare"
@@ -357,6 +359,10 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
     graph.insert("section.stream".into(), vec!["section.read".into()]);
     graph.insert("section.clip".into(), vec!["section.read".into()]);
     graph.insert("client.sections".into(), vec!["section.stream".into()]);
+    graph.insert(
+        "client.light".into(),
+        vec!["client.sections".into(), "section.light".into()],
+    );
     graph.insert("server.context".into(), vec![]);
     graph.insert("server.commands".into(), vec!["server.permissions".into()]);
     for method in [
@@ -498,6 +504,7 @@ pub fn prepare(dir: &Path, selection: &Selection) -> Result<PathBuf> {
         ("client_options", plan.includes("client.options")),
         ("client_startup", plan.includes("client.startup")),
         ("client_sections", plan.includes("client.sections")),
+        ("client_light", plan.includes("client.light")),
         ("commands", plan.includes("server.commands")),
         ("server_chat", plan.includes("server.chat")),
         ("server_player_name", plan.includes("server.player_name")),
@@ -820,6 +827,7 @@ mod tests {
         let stream = select(&["client.sections"])?;
         assert!(stream.includes("section.read"));
         assert!(stream.includes("section.stream"));
+        assert!(!stream.includes("client.light") && !stream.includes("section.light"));
         assert!(!stream.includes("section.clip"));
         assert!(!stream.includes("server.commands"));
         assert!(stream.events.is_empty());
@@ -827,6 +835,27 @@ mod tests {
             let ui = select(&[feature])?;
             assert!(!ui.includes("section.read"));
             assert!(!ui.includes("client.sections"));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn light_capture_reuses_the_section_stream_and_requires_opt_in() -> Result<()> {
+        for mode in [Mode::Selected, Mode::Full] {
+            let mut selection = Selection::new(mode, BTreeSet::new());
+            assert!(!selection.plan()?.includes("client.light"));
+            selection.calls.insert("client.light".into());
+            let plan = selection.plan()?;
+            for key in [
+                "client.sections",
+                "client.light",
+                "section.stream",
+                "section.light",
+                "section.read",
+            ] {
+                assert!(plan.includes(key), "{key}");
+            }
+            assert!(!plan.includes("vulkan.dispatch"));
         }
         Ok(())
     }

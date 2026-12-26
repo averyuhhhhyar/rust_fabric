@@ -25,6 +25,7 @@ pub struct ClientServices {
     pub options: bool,
     pub startup: bool,
     pub sections: bool,
+    pub light: bool,
 }
 
 impl ClientServices {
@@ -217,6 +218,7 @@ impl Library {
             options: plan.includes("client.options"),
             startup: plan.includes("client.startup"),
             sections: plan.includes("client.sections"),
+            light: plan.includes("client.light"),
         };
         if metadata.flags & 2 != 0 {
             metadata.client = client;

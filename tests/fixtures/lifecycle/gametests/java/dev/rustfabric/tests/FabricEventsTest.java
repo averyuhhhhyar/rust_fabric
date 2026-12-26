@@ -32,6 +32,7 @@ public final class FabricEventsTest implements FabricClientGameTest {
         try (var world = context.worldBuilder().create()) {
             world.getConnection().waitForChunksRender();
             context.waitTicks(5);
+            new SectionChecks().run(context);
             context.runOnClient(client -> {
                 var chat = ClientSendMessageEvents.ALLOW_CHAT.invoker();
                 if (chat.allowSendChatMessage("deny ✓🦀") || !chat.allowSendChatMessage("allow ✓🦀")) {
