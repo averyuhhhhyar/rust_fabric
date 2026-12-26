@@ -206,6 +206,35 @@ fn class_collisions_include_runtime_multi_release_overrides() -> Result<()> {
 }
 
 #[test]
+fn only_visible_overlays_shadow_other_artifacts() -> Result<()> {
+    let dir = tempdir()?;
+    let path = dir.path().join("module.jar");
+    let mut owners = BTreeMap::from([("a/A".to_owned(), "owner")]);
+    for manifest in [
+        "",
+        "Multi-Release: false\r\n",
+        "Multi-Release: tr\r\n ue\r\n",
+        "Manifest-Version: 1.0\r\n\r\nName: a/A.class\r\nMulti-Release: true\r\n",
+    ] {
+        fs::write(&path, jar(&["META-INF/versions/9/a/A"], manifest))?;
+        check_classes(&path, "inactive", &mut owners, 25)?;
+    }
+    let flag = "Manifest-Version: 1.0\r\nmULTI-Release: TrUE\r\n";
+    for version in ["7", "09", "+9", "26"] {
+        let entry = format!("META-INF/versions/{version}/a/A");
+        fs::write(&path, jar(&[&entry], flag))?;
+        check_classes(&path, "inert", &mut owners, 25)?;
+    }
+    for version in ["8", "9", "25"] {
+        let entry = format!("META-INF/versions/{version}/a/A");
+        fs::write(&path, jar(&[&entry], flag))?;
+        let mut known = owners.clone();
+        assert!(check_classes(&path, "active", &mut known, 25).is_err());
+    }
+    Ok(())
+}
+
+#[test]
 fn offline_requires_the_original_jar_digest() -> Result<()> {
     let dir = tempdir()?;
     let tools = Tools {

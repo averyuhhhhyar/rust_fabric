@@ -224,6 +224,27 @@ pub(super) fn check_classes<'a>(
     owners: &mut BTreeMap<String, &'a str>,
     java: u32,
 ) -> Result<()> {
+    fn multi_release(manifest: &str) -> bool {
+        // JDK 25 first tests for the unbroken flag, then parses main attributes.
+        // A flag confined to a named section cannot activate a replacement.
+        const FLAG: &[u8] = b"Multi-Release: true";
+        if !manifest
+            .as_bytes()
+            .windows(FLAG.len())
+            .any(|part| part.eq_ignore_ascii_case(FLAG))
+        {
+            return false;
+        }
+        // JAR headers use CR, CRLF or LF. A leading space continues a value.
+        let lines = manifest.replace("\r\n", "\n").replace('\r', "\n");
+        let main = lines.split("\n\n").next().unwrap_or_default();
+        main.replace("\n ", "")
+            .lines()
+            .filter_map(|line| line.split_once(": "))
+            .rfind(|(name, _)| name.eq_ignore_ascii_case("Multi-Release"))
+            .is_some_and(|(_, value)| value.eq_ignore_ascii_case("true"))
+    }
+
     let mut archive = ZipArchive::new(File::open(path)?)?;
     ensure!(
         !archive.has_duplicate_names(),
@@ -233,7 +254,7 @@ pub(super) fn check_classes<'a>(
     let manifest_index = archive
         .file_names_raw()
         .position(|n| n.eq_ignore_ascii_case(b"META-INF/MANIFEST.MF"));
-    if let Some(index) = manifest_index {
+    let overlays = if let Some(index) = manifest_index {
         let mut text = String::new();
         let manifest = archive.by_index(index)?;
         ensure!(
@@ -249,7 +270,10 @@ pub(super) fn check_classes<'a>(
                 }),
             "unexpected manifest classpath in {coordinate}"
         );
-    }
+        multi_release(&text)
+    } else {
+        false
+    };
     for file in archive.file_names() {
         let file = file?;
         let Some(mut name) = file.strip_suffix(".class") else {
@@ -259,9 +283,13 @@ pub(super) fn check_classes<'a>(
             let Some((version, class)) = versioned.split_once('/') else {
                 continue;
             };
-            if !version
-                .parse::<u32>()
-                .is_ok_and(|n| (9..=java).contains(&n))
+            // JarFile on the managed JDK searches down to its base (8),
+            // including that exact spelling even for nonstandard archives.
+            if !overlays
+                || !matches!(version.as_bytes().first(), Some(b'1'..=b'9'))
+                || !version
+                    .parse::<u32>()
+                    .is_ok_and(|n| (8..=java).contains(&n))
             {
                 continue;
             }
