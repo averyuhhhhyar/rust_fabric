@@ -67,8 +67,8 @@ enum Reply {
 }
 
 impl Reply {
-    fn compute(mut expression: Expression, label: String) -> Self {
-        match expression.evaluate(&[], &()) {
+    fn compute(mut expression: Expression, label: String, timeout: i32) -> Self {
+        match expression.evaluate_with_timeout(&[], &(), timeout) {
             Ok(number) => Self::Number(label, format_number(number)),
             Err(error) => Self::Error(error),
         }
@@ -157,9 +157,20 @@ pub(super) fn calculate(call: &mut Call, args: &mut Arguments) -> Result<()> {
         }
     };
     let label = format!("[{}] = ", words.join(", "));
+    let config = crate::settings::load(call.source)?;
+    let mut timeout = config.calculation_timeout;
+    let limit = config.max_calculation_timeout;
+    if limit >= 0
+        && (timeout < 0 || timeout > limit)
+        && !call
+            .source
+            .has_permission("worldedit:timeout.unrestricted")?
+    {
+        timeout = limit;
+    }
     let (Some(id), Some(name)) = (call.source.player_id()?, call.source.player_name()?) else {
         // A non-player command source cannot be looked up in a later tick.
-        Reply::compute(expression, label).send(call.source)?;
+        Reply::compute(expression, label, timeout).send(call.source)?;
         return Ok(());
     };
     let recipient = Recipient::capture(id, name, call.source.dimension()?);
@@ -167,7 +178,7 @@ pub(super) fn calculate(call: &mut Call, args: &mut Arguments) -> Result<()> {
         .with(|tasks| {
             tasks.try_submit_cpu(move || Completed {
                 recipient,
-                result: Reply::compute(expression, label),
+                result: Reply::compute(expression, label, timeout),
             })
         })
         .map_err(|_| Error::message("Too many pending calculations."))

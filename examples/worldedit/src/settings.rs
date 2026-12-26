@@ -1,0 +1,254 @@
+// SPDX-FileCopyrightText: sk89q, WorldEdit team and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The Fabric backend reads config/worldedit/worldedit.properties. Keep
+//! settings bound to the current server thread, just like LocalSession.
+use cap_std::{ambient_authority, fs::Dir};
+use fabric::server::commands::Context;
+use std::{
+    cell::RefCell,
+    io::{self, Read},
+    rc::Rc,
+};
+
+#[derive(Debug)]
+pub(crate) struct Settings {
+    pub selection: String,
+    pub navigation: String,
+    pub navigation_distance: u32,
+    pub vertical_height: i32,
+    pub navigation_glass: bool,
+    pub calculation_timeout: i32,
+    pub max_calculation_timeout: i32,
+}
+
+const NAVIGATION_DISTANCE: u32 = 50;
+const VERTICAL_HEIGHT: i32 = 256;
+const CALCULATION_TIMEOUT: i32 = 100;
+const MAX_CALCULATION_TIMEOUT: i32 = 300;
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            selection: "minecraft:wooden_axe".to_owned(),
+            navigation: "minecraft:compass".to_owned(),
+            navigation_distance: NAVIGATION_DISTANCE,
+            vertical_height: VERTICAL_HEIGHT,
+            navigation_glass: true,
+            calculation_timeout: CALCULATION_TIMEOUT,
+            max_calculation_timeout: MAX_CALCULATION_TIMEOUT,
+        }
+    }
+}
+
+thread_local! {
+    static CURRENT:RefCell<Option<Rc<Settings>>> = const {RefCell::new(None)};
+}
+
+pub(crate) fn clear() {
+    CURRENT.with_borrow_mut(|entry| *entry = None);
+}
+
+pub(crate) fn load(source: &mut Context) -> fabric::Result<Rc<Settings>> {
+    if let Some(config) = CURRENT.with_borrow(Clone::clone) {
+        return Ok(config);
+    }
+    let root = source.config_dir()?;
+    let result = Dir::open_ambient_dir(root, ambient_authority()).and_then(|base| {
+        let file = base.open("worldedit/worldedit.properties")?;
+        Settings::read(file)
+    });
+    let config = Rc::new(result.unwrap_or_else(|error| {
+        if error.kind() != io::ErrorKind::NotFound {
+            eprintln!("WorldEdit could not read worldedit.properties: {error}");
+        }
+        Settings::default()
+    }));
+    CURRENT.with_borrow_mut(|entry| *entry = Some(Rc::clone(&config)));
+    Ok(config)
+}
+
+impl Settings {
+    fn read(file: impl Read) -> io::Result<Self> {
+        const MAX: u64 = 1024 * 1024;
+        let mut bytes = Vec::new();
+        file.take(MAX + 1).read_to_end(&mut bytes)?;
+        if bytes.len() as u64 > MAX {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "properties file exceeds 1 MiB",
+            ));
+        }
+        // Properties.load(InputStream) decodes Latin-1 and processes
+        // backslash escapes after joining continuation lines.
+        let content: String = bytes.into_iter().map(char::from).collect();
+        let mut settings = Self::default();
+        let mut pending = String::new();
+        let mut continuing = false;
+        for raw in content.replace("\r\n", "\n").split(['\r', '\n']) {
+            let line = raw.trim_start_matches(WHITESPACE);
+            if !continuing && line.starts_with(['#', '!']) {
+                continue;
+            }
+            pending.push_str(line);
+            continuing = line.bytes().rev().take_while(|&b| b == b'\\').count() % 2 == 1;
+            if continuing {
+                pending.pop();
+                continue;
+            }
+            settings.property(&pending);
+            pending.clear();
+        }
+        settings.property(&pending);
+        Ok(settings)
+    }
+
+    fn property(&mut self, line: &str) {
+        let mut escaped = false;
+        let separator = line.char_indices().find(|&(_, c)| {
+            if escaped {
+                escaped = false;
+                return false;
+            }
+            if c == '\\' {
+                escaped = true;
+                return false;
+            }
+            c == '=' || c == ':' || WHITESPACE.contains(&c)
+        });
+        let (key, value) = if let Some((i, delimiter)) = separator {
+            let mut value = line[i + 1..].trim_start_matches(WHITESPACE);
+            if WHITESPACE.contains(&delimiter)
+                && let Some(tail) = value.strip_prefix(['=', ':'])
+            {
+                value = tail.trim_start_matches(WHITESPACE);
+            }
+            (&line[..i], value)
+        } else {
+            // Properties.load stores a bare key with an empty value.
+            (line, "")
+        };
+        let key = unescape(key);
+        let value = unescape(value);
+        match key.as_str() {
+            "wand-item" => self.selection = item_id(&value),
+            "nav-wand-item" => self.navigation = item_id(&value),
+            "nav-use-glass" => {
+                self.navigation_glass = value.eq_ignore_ascii_case("true") || value == "1"
+            }
+            // PropertiesConfiguration.getInt reads only the last entry.
+            // An invalid duplicate falls back to the original setting.
+            "default-vertical-height" => {
+                self.vertical_height =
+                    crate::util::numbers::integer(&value).unwrap_or(VERTICAL_HEIGHT)
+            }
+            "nav-wand-distance" => {
+                self.navigation_distance = crate::util::numbers::integer(&value)
+                    .map(|n| n.max(0) as u32)
+                    .unwrap_or(NAVIGATION_DISTANCE)
+            }
+            "max-calculation-timeout" => {
+                self.max_calculation_timeout =
+                    crate::util::numbers::integer(&value).unwrap_or(MAX_CALCULATION_TIMEOUT)
+            }
+            "calculation-timeout" => {
+                self.calculation_timeout =
+                    crate::util::numbers::integer(&value).unwrap_or(CALCULATION_TIMEOUT)
+            }
+            _ => {}
+        }
+    }
+}
+
+fn item_id(value: &str) -> String {
+    // Legacy conversion preserves unknown inputs. Apply PropertiesConfiguration
+    // lowercasing and NamespacedRegistry lookup rules after that conversion.
+    let value = crate::world::registry::convert_legacy_item(value).to_lowercase();
+    if value.contains(':') {
+        value
+    } else {
+        format!("minecraft:{value}")
+    }
+}
+
+const WHITESPACE: [char; 3] = [' ', '\t', '\u{c}'];
+
+fn unescape(input: &str) -> String {
+    let mut chars = input.chars();
+    let mut output = String::with_capacity(input.len());
+    while let Some(c) = chars.next() {
+        if c != '\\' {
+            output.push(c);
+            continue;
+        }
+        output.push(match chars.next() {
+            Some('n') => '\n',
+            Some('r') => '\r',
+            Some('t') => '\t',
+            Some('f') => '\u{c}',
+            Some('u') => {
+                let hex: String = chars.by_ref().take(4).collect();
+                u32::from_str_radix(&hex, 16)
+                    .ok()
+                    .and_then(char::from_u32)
+                    .unwrap_or(char::REPLACEMENT_CHARACTER)
+            }
+            Some(other) => other,
+            None => break,
+        });
+    }
+    output
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn java_properties_uses_the_last_value_including_bare_or_invalid_entries() {
+        let properties = concat!(
+            "wand-item=stick\nwand-item\n",
+            "nav-wand-item=stick\nnav-wand-\\u0069tem\n",
+            "nav-use-glass=true\nnav-use-glass\n",
+            "nav-wand-distance=0\nnav-wand-distance=invalid\n",
+            "default-vertical-height=3\ndefault-vertical-height=abc\n",
+            "calculation-timeout=123\ncalculation-timeout\n",
+            "max-calculation-timeout=2\nmax-calculation-timeout=2147483648"
+        );
+        let config = Settings::read(properties.as_bytes()).unwrap();
+        assert_eq!(config.selection, "minecraft:");
+        assert_eq!(config.navigation, "minecraft:");
+        assert!(!config.navigation_glass);
+        assert_eq!(config.vertical_height, 256);
+        assert_eq!(config.navigation_distance, 50);
+        assert_eq!(config.calculation_timeout, 100);
+        assert_eq!(config.max_calculation_timeout, 300);
+    }
+
+    #[test]
+    fn properties_stream_keeps_defaults_and_reads_java_escaped_separators() {
+        let config=Settings::read(&b" # comment\r\nwand-item=x:y\nwand-item=MineCraft\\:STICK\r\nnav-wand-item : minecraft\\:com\\\n  p\\u0061ss\nnav-wand-distance=-4\ncalculation-timeout 75\n"[..]).unwrap();
+        assert_eq!(config.selection, "minecraft:stick");
+        assert_eq!(config.navigation, "minecraft:compass");
+        assert_eq!(config.navigation_distance, 0);
+        assert_eq!(config.calculation_timeout, 75);
+        let fallback = Settings::read(io::empty()).unwrap();
+        assert_eq!(fallback.selection, "minecraft:wooden_axe");
+        assert_eq!(fallback.navigation_distance, 50);
+        assert_eq!(fallback.vertical_height, 256);
+        assert!(fallback.navigation_glass);
+        let changed =
+            Settings::read(&b"nav-use-glass=false\ndefault-vertical-height=32\n"[..]).unwrap();
+        assert!(!changed.navigation_glass);
+        assert_eq!(changed.vertical_height, 32);
+        for flag in ["TrUe", "1"] {
+            let input = format!("nav-use-glass={flag}");
+            assert!(Settings::read(input.as_bytes()).unwrap().navigation_glass);
+        }
+        assert_eq!(item_id("STICK"), "minecraft:stick");
+        assert_eq!(item_id("345:0"), "minecraft:compass");
+        assert_eq!(item_id("271"), "minecraft:wooden_axe");
+        assert_eq!(item_id("+２７１:-０"), "minecraft:wooden_axe");
+        assert_eq!(item_id("mod:UNKNOWN"), "mod:unknown");
+        assert!(Settings::read(io::repeat(0)).is_err());
+    }
+}

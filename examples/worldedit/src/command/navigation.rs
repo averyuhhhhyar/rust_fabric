@@ -10,7 +10,6 @@ use super::{
 use crate::{Error, Result, function::split_state, math::BlockVector3 as Point};
 use fabric::server::blocks::{Edits, StateId, Volume};
 
-const SEARCH_HEIGHT: i32 = 256;
 const NO_UP: &str = "No free spot above you found.";
 const NO_DOWN: &str = "No free spot below you found.";
 const NO_THRU: &str = "No free spot ahead of you found.";
@@ -107,8 +106,13 @@ pub(super) fn find_free_position(call: &mut Call, start: Point) -> Result<()> {
     if !call.is_player {
         return Ok(());
     }
+    let config = crate::settings::load(call.source)?;
     let begin = start.y.max(call.pos.min_y);
-    let end = call.pos.max_y.min(begin.saturating_add(SEARCH_HEIGHT)) + 2;
+    let end = call
+        .pos
+        .max_y
+        .min(begin.wrapping_add(config.vertical_height))
+        + 2;
     let column = Column::read(call, start, begin, end)?;
     let mut free = 0;
     for y in begin..=end {
@@ -136,6 +140,7 @@ pub(super) fn levels(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let levels = args.integer("[levels]", 1)?;
     args.finish()?;
     player(call)?;
+    let config = crate::settings::load(call.source)?;
     let up = call.literal == "ascend";
     let point = Point::floor(call.pos);
     let column = Column::read(call, point, call.pos.min_y, call.pos.max_y)?;
@@ -144,7 +149,7 @@ pub(super) fn levels(call: &mut Call, args: &mut Arguments) -> Result<()> {
     loop {
         let destination = if up {
             let min = call.pos.min_y.max(feet.saturating_add(1));
-            let max = call.pos.max_y.min(min.saturating_add(SEARCH_HEIGHT)) + 2;
+            let max = call.pos.max_y.min(min.wrapping_add(config.vertical_height)) + 2;
             column.try_level(min..=max, |y| teleport(call, point, y))?
         } else {
             let top = feet.saturating_sub(1).min(call.pos.max_y + 1);
@@ -182,7 +187,13 @@ fn ground_range(y: i32, min: i32, max: i32, height: i32) -> std::ops::RangeInclu
 
 pub(super) fn thru(call: &mut Call, range: u32) -> Result<()> {
     let point = trace(call, Target::BeyondWall, range)?.ok_or_else(|| Error::message(NO_THRU))?;
-    let heights = ground_range(point.y, call.pos.min_y, call.pos.max_y, SEARCH_HEIGHT);
+    let config = crate::settings::load(call.source)?;
+    let heights = ground_range(
+        point.y,
+        call.pos.min_y,
+        call.pos.max_y,
+        config.vertical_height,
+    );
     let column = Column::read(call, point, *heights.start(), *heights.end())?;
     for y in heights.rev() {
         if column.at(y).solid && teleport(call, point, y + 1)? {
@@ -223,11 +234,12 @@ pub(super) fn elevate(call: &mut Call, args: &mut Arguments) -> Result<()> {
     args.finish()?;
     player(call)?;
     let point = Point::floor(call.pos);
+    let config = crate::settings::load(call.source)?;
     let start = point.y.max(call.pos.min_y);
     let column = Column::read(call, point, start.saturating_sub(1), call.pos.max_y)?;
     let feet = if ceiling {
         let y = start.saturating_add(2);
-        let max = call.pos.max_y.min(y.saturating_add(SEARCH_HEIGHT));
+        let max = call.pos.max_y.min(y.wrapping_add(config.vertical_height));
         let top = (y..=max).find(|&height| column.at(height).solid);
         let base = top
             .map(|t| t.wrapping_sub(3).wrapping_sub(amount))
@@ -241,7 +253,8 @@ pub(super) fn elevate(call: &mut Call, args: &mut Arguments) -> Result<()> {
         }
         max
     };
-    let fly = args.flag('f') && !args.flag('g') && call.source.set_flying(true)?;
+    let always_glass = args.flag('g') || config.navigation_glass && !args.flag('f');
+    let fly = !always_glass && call.source.set_flying(true)?;
     if !fly && !column.at(feet.wrapping_sub(1)).solid {
         let mut edits = Edits::default();
         edits.push(

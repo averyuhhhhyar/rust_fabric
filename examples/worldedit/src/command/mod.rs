@@ -67,6 +67,7 @@ fn lookup(literal: &str) -> Option<&'static Spec> {
 }
 
 pub(crate) fn install() {
+    tool::install();
     calculate::install();
     for spec in catalog::COMMANDS {
         let permission = match spec.permissions {
@@ -165,6 +166,7 @@ fn execute(source: &mut Context, literal: &str, input: &str) -> fabric::Result<i
         pos,
         is_player: player.is_some(),
         literal: spec.literals[0],
+        child_command: command.contains(' '),
     };
     let result =
         Arguments::parse(tokens, spec.flags).and_then(|mut args| run(&mut call, &mut args));
@@ -182,6 +184,7 @@ struct Call<'a, 'env, 'local> {
     pos: Position,
     is_player: bool,
     literal: &'static str,
+    child_command: bool,
 }
 
 impl Call<'_, '_, '_> {
