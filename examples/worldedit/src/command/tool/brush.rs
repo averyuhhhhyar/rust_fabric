@@ -4,6 +4,7 @@
 //! and changing its shape preserves the range, destination and trace masks.
 mod generator;
 mod gravity;
+mod morph;
 mod operation;
 mod smooth;
 mod stamp;
@@ -32,6 +33,7 @@ enum Shape {
     Biome(Geometry, bool, fabric::server::biomes::Biome),
     Region(Geometry, Mode),
     Sphere,
+    Morph(morph::Morph),
     Deform(Geometry, Box<crate::command::formula::Deformation>),
     Generate(generator::Generator),
     Smooth(smooth::Smoother),
@@ -53,6 +55,7 @@ impl Shape {
             Self::Smooth(brush) => brush.permission(),
             Self::Generate(generator) => generator.permission(),
             Self::Deform(_, brush) => brush.permission,
+            Self::Morph(_) => "worldedit:brush.morph",
             Self::Sphere => "worldedit:brush.sphere",
             Self::Extinguish => "worldedit:brush.ex",
             Self::Gravity(_) => "worldedit:brush.gravity",
@@ -106,6 +109,10 @@ impl Brush {
         let extent = (radius + 0.5).ceil().max(0.) as i32;
         let mut region = None;
         let height = match self.shape {
+            Shape::Morph(brush) => {
+                brush.apply(call, origin, radius, self.mask.as_mut())?;
+                return Ok(true);
+            }
             Shape::Smooth(ref mut brush) => {
                 brush.apply(call, origin, radius, self.mask.as_mut())?;
                 return Ok(true);
@@ -318,7 +325,15 @@ fn install(tools: &mut super::Wands, key: String, brush: Brush) -> Result<Rc<Ref
 
 pub(in crate::command) fn equip(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let key = held(call)?;
-    let (shape, pattern, radius) = if matches!(call.literal, "smooth" | "snowsmooth") {
+    let (shape, pattern, radius) = if matches!(call.literal, "morph" | "dilate" | "erode") {
+        let radius = double(args.next().unwrap_or("5"), "[brushSize]", "any double")?;
+        let brush = morph::Morph::parse(call.literal, args)?;
+        (
+            Shape::Morph(brush),
+            Pattern::Block(call.block("air")?),
+            radius,
+        )
+    } else if matches!(call.literal, "smooth" | "snowsmooth") {
         let (brush, radius) = smooth::Smoother::parse(call, args)?;
         (
             Shape::Smooth(brush),
@@ -483,6 +498,11 @@ fn report(call: &mut Call, shape: &Shape, radius: f64) -> Result<()> {
         Shape::Deform(_, deform) => call.source.reply_styled(&[
             span("Set brush to ", PURPLE),
             span(&format!("deformation of {}", deform.expression), PURPLE),
+            span(".", PURPLE),
+        ])?,
+        Shape::Morph(_) => call.source.reply_styled(&[
+            span("Morph brush shape equipped: ", PURPLE),
+            span(&(radius as i32).to_string(), PURPLE),
             span(".", PURPLE),
         ])?,
         Shape::Smooth(brush) => return brush.report(call, radius),

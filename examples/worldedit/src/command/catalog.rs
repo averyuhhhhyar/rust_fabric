@@ -37,6 +37,14 @@ macro_rules! group {
 
 const BRUSHES: &[Spec] = &[
     command!(
+        ["morph"],
+        "brush.morph",
+        "[brushSize] [minErodeFaces] [numErodeIterations] [minDilateFaces] [numDilateIterations]",
+        tool::brush::equip
+    ),
+    command!(["erode"], "brush.morph", "[brushSize]", tool::brush::equip),
+    command!(["dilate"], "brush.morph", "[brushSize]", tool::brush::equip),
+    command!(
         ["raise"],
         "brush.raise",
         "<shape> [radius]",
@@ -234,7 +242,7 @@ pub(super) const COMMANDS: &[Spec] = &[
     group!(
         ["brush", "br", "/brush", "/br"],
         "",
-        "<apply|biome|clipboard|cylinder|deform|extinguish|feature|forest|gravity|lower|none|paint|raise|set|smooth|snow|snowsmooth|sphere|splatter>",
+        "<apply|biome|clipboard|cylinder|deform|dilate|erode|extinguish|feature|forest|gravity|lower|morph|none|paint|raise|set|smooth|snow|snowsmooth|sphere|splatter>",
         BRUSHES
     ),
     command!(
