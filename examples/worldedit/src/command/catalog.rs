@@ -3,7 +3,7 @@
 //! Brigadier strips the first slash. The strings below are Piston literals,
 //! which may themselves start with another slash.
 use super::{
-    Handler, Spec, clipboard, generation, history, navigation, nearby, region, schematic,
+    Handler, Spec, clipboard, generation, history, liquid, navigation, nearby, region, schematic,
     selection, tool, utility,
 };
 
@@ -416,6 +416,14 @@ pub(super) const COMMANDS: &[Spec] = &[
         "replacenear",
         "<radius> [from] <to>",
         nearby::replace
+    ),
+    command!(["/drain"], "drain", "[-w] <radius>", liquid::run),
+    command!(["fixlava", "/fixlava"], "fixlava", "<radius>", liquid::run),
+    command!(
+        ["fixwater", "/fixwater"],
+        "fixwater",
+        "<radius>",
+        liquid::run
     ),
     command!(
         ["/fill"],

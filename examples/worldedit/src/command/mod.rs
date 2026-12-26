@@ -12,6 +12,7 @@ pub mod context;
 mod feedback;
 mod generation;
 mod history;
+mod liquid;
 mod navigation;
 mod nearby;
 mod pagination;
