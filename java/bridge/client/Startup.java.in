@@ -1,0 +1,142 @@
+import java.nio.ByteBuffer;
+import java.util.Locale;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.Component;
+
+final class Startup extends Screen {
+    record Labels(String title, String waiting, String finished, String unavailable,
+                  String hint, String[] stages, String[] errors) {
+        Labels(ByteBuffer in) {
+            this(ClientHooks.text(in), ClientHooks.text(in), ClientHooks.text(in),
+                ClientHooks.text(in), ClientHooks.text(in), list(in), list(in));
+            if (in.hasRemaining()) throw new IllegalArgumentException("Unexpected startup fields");
+        }
+
+        private static String[] list(ByteBuffer in) {
+            String[] labels = new String[in.getInt()];
+            for (int i = 0; i < labels.length; i++) labels[i] = ClientHooks.text(in);
+            return labels;
+        }
+    }
+
+    private final Screen next;
+    private final Labels labels;
+    private final boolean vulkan;
+    private final String device;
+    private final String key;
+    private final long previous;
+    private final long start = System.nanoTime();
+    private int stage;
+    private int ticks;
+    private long elapsed;
+    private String estimate = "";
+
+    Startup(Screen next, Labels labels, String gpu, String driver, boolean vulkan) {
+        super(Component.literal(labels.title));
+        this.next = next;
+        this.labels = labels;
+        this.vulkan = vulkan;
+        this.device = gpu;
+        this.key = "fabric.startup." + Integer.toHexString((gpu + driver).hashCode());
+        long prior;
+        try {
+            prior = Long.parseLong(ClientHooks.CONFIG.getProperty(key, "0"));
+        } catch (NumberFormatException invalid) {
+            prior = 0;
+        }
+        previous = Math.clamp(prior, 0L, 0xffffffffL);
+        poll();
+    }
+
+    private void poll() {
+        long word = ClientApi.progress(vulkan);
+        stage = (int) (word >> 32);
+        elapsed = word & 0xffffffffL;
+        if (stage < -labels.errors.length || stage > labels.stages.length + 1)
+            throw new IllegalArgumentException("Invalid startup stage");
+        if (stage >= 0) estimate = time();
+    }
+
+    @Override
+    protected void init() {
+        if (stage >= 0) return;
+        int cx = width / 2;
+        int y = height / 2 + 44;
+        addRenderableWidget(Button.builder(Component.translatableWithFallback("@ID@.continue", "Continue"),
+            b -> {
+                ClientHooks.finish(false);
+                minecraft.gui.setScreen(next);
+            }).bounds(cx - 130, y, 128, 20).build());
+        addRenderableWidget(Button.builder(Component.translatableWithFallback("@ID@.quit", "Quit"),
+            b -> minecraft.stop()).bounds(cx + 2, y, 128, 20).build());
+    }
+
+    @Override public boolean shouldCloseOnEsc() { return false; }
+
+    @Override
+    public void tick() {
+        ++ticks;
+        if (stage < 0) return;
+        if (stage <= labels.stages.length) poll();
+        if (stage < 0) {
+            rebuildWidgets();
+        } else if (stage > labels.stages.length && ticks >= 12) {
+            if (elapsed > 0 && elapsed != previous) {
+                ClientHooks.CONFIG.setProperty(key, Long.toString(elapsed));
+                ClientHooks.persist();
+            }
+            ClientHooks.finish(true);
+            minecraft.gui.setScreen(next);
+        }
+    }
+
+    private String time() {
+        if (stage > labels.stages.length) return "Ready in " + elapsed + " ms";
+        long wall = (System.nanoTime() - start) / 1_000_000L;
+        long total = previous;
+        if (total == 0 && stage >= 2) total = elapsed * labels.stages.length / (stage - 1);
+        if (total <= wall) return total == 0 ? "Estimating time..." : wall + " ms elapsed";
+        if (total - wall < 1000) return "Less than a second remaining";
+        return String.format(Locale.ROOT, "About %.1f s remaining", (total - wall) / 1000.0);
+    }
+
+    @Override
+    public void extractBackground(GuiGraphicsExtractor g) {
+        g.fillGradient(0, 0, width, height, 0xff07121e, 0xff17354a);
+        int horizon = height * 3 / 4;
+        g.fillGradient(0, horizon, width, height, 0xff203f4b, 0xff081521);
+        for (int x = 0; x < width; x += 8) {
+            int h = 4 + (int)(10 * Math.sin(x * 0.02) + 9 * Math.cos(x * 0.034));
+            g.fill(x, horizon - h - 22, x + 8, horizon, 0xff193040);
+            g.fill(x, horizon, x + 8, horizon + 1, 0xff39646e);
+        }
+    }
+
+    @Override
+    public void extractRenderState(GuiGraphicsExtractor g) {
+        int x = width / 2, y = height / 2;
+        int accent = stage < 0 ? 0xffffbd73 : 0xff78f3dc;
+        g.fill(x-148, y-78, x+148, y+79, 0xf10a1826);
+        g.fill(x-148, y-78, x+148, y-76, accent);
+        g.centeredText(font, "R U S T   /   F A B R I C", x, y-59, accent);
+        g.centeredText(font, stage < 0 ? labels.unavailable : labels.title, x, y-39, 0xffffffff);
+        g.centeredText(font, font.plainSubstrByWidth(device, 260), x, y-23, 0xffa0c1d0);
+        if (stage < 0) {
+            g.centeredText(font, labels.errors[-stage-1], x, y+4, 0xffffd398);
+            g.centeredText(font, labels.hint, x, y+21, 0xffdbe8ee);
+        } else {
+            int done = Math.max(0, stage - 1);
+            int count = labels.stages.length;
+            String step = stage == 0 ? labels.waiting
+                : done == count ? labels.finished : labels.stages[done];
+            g.text(font, step, x-125, y+3, 0xffdbe8ee);
+            g.text(font, done + " / " + count, x+96, y+3, accent);
+            g.fill(x-125, y+20, x+125, y+25, 0xff244151);
+            g.fill(x-125, y+20, x-125 + done * 250/count, y+25, accent);
+            g.centeredText(font, estimate, x, y+43, 0xffb6d4de);
+        }
+        super.extractRenderState(g);
+    }
+}

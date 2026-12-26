@@ -140,13 +140,27 @@ pub fn launch(
     if !test {
         return run(&mut cmd);
     }
+    let test_path = project.package.metadata["fabric"]
+        .get("gametests")
+        .map(|path| {
+            path.as_str()
+                .context("metadata.fabric.gametests must name a test directory")
+        })
+        .transpose()?;
     let tests = project
         .package
         .manifest_path
         .parent()
         .context("invalid package path")?
         .as_std_path()
-        .join("gametests");
+        .join(test_path.unwrap_or("gametests"));
+    if test_path.is_some() {
+        ensure!(
+            tests.join("resources/fabric.mod.json").is_file(),
+            "missing GameTest manifest in {}",
+            tests.display()
+        );
+    }
     let config = tests.join("resources/fabric.mod.json");
     let entry = if side == "client" {
         "fabric-client-gametest"

@@ -170,6 +170,7 @@ pub(super) fn schema_fingerprint(catalog: &str) -> String {
     // wire formats used by the hand-written Java and Rust bulk helpers.
     digest.update(b"rust-fabric:slots-v2:presence:commands-v3:scoped-spans-v1:server-feedback-v1");
     digest.update(b":tick-filters-v1:mask64:captures");
+    digest.update(b":vulkan-v4:client-ui-v1:sections-v1");
     for key in STACK_FIELDS {
         digest.update(key);
     }
@@ -308,10 +309,13 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
     {
         graph.insert(key.clone(), vec![]);
     }
-    graph.insert("client.nearby_blocks".into(), vec![]);
+    for helper in ["nearby_blocks", "options", "startup"] {
+        graph.insert(format!("client.{helper}"), vec![]);
+    }
     graph.insert("section.read".into(), vec![]);
     graph.insert("section.stream".into(), vec!["section.read".into()]);
     graph.insert("section.clip".into(), vec!["section.read".into()]);
+    graph.insert("client.sections".into(), vec!["section.stream".into()]);
     graph.insert("server.commands".into(), vec![]);
     for method in [
         "chat",
@@ -421,6 +425,9 @@ pub fn prepare(dir: &Path, selection: &Selection) -> Result<PathBuf> {
     let json = serde_json::to_string(&plan.selection)?;
     let mut options = [
         ("subset", true),
+        ("client_options", plan.includes("client.options")),
+        ("client_startup", plan.includes("client.startup")),
+        ("client_sections", plan.includes("client.sections")),
         ("commands", plan.includes("server.commands")),
         ("server_chat", plan.includes("server.chat")),
         ("server_player_name", plan.includes("server.player_name")),
@@ -626,6 +633,22 @@ mod tests {
         assert_eq!(plan.retained.len(), 1);
         assert!(plan.events.is_empty());
         assert!(!select(&[])?.includes("client.nearby_blocks"));
+        Ok(())
+    }
+
+    #[test]
+    fn client_stream_shares_the_reader_without_adding_volume_copies() -> Result<()> {
+        let stream = select(&["client.sections"])?;
+        assert!(stream.includes("section.read"));
+        assert!(stream.includes("section.stream"));
+        assert!(!stream.includes("section.clip"));
+        assert!(!stream.includes("server.commands"));
+        assert!(stream.events.is_empty());
+        for feature in ["client.options", "client.startup", "client.nearby_blocks"] {
+            let ui = select(&[feature])?;
+            assert!(!ui.includes("section.read"));
+            assert!(!ui.includes("client.sections"));
+        }
         Ok(())
     }
 

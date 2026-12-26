@@ -21,7 +21,7 @@ use zip::ZipArchive;
 mod panama;
 
 pub fn mixins(m: &Mod) -> bool {
-    m.vulkan || m.hooks.values().any(|h| h.action == "mixin")
+    m.vulkan || m.client.any() || m.hooks.values().any(|h| h.action == "mixin")
 }
 pub fn config_name(m: &Mod) -> String {
     format!("{}.rust.mixins.json", m.id)
@@ -44,7 +44,7 @@ pub fn config(m: &Mod) -> Value {
         }
     }
     let client = doc["client"].as_array_mut().expect("mixin list");
-    for (class, _, selected) in vulkan_classes(m) {
+    for (class, _, selected) in vulkan_classes(m).chain(super::client::adapters(m)) {
         if selected && let Some(name) = class.strip_prefix("mixin.") {
             client.push(json!(name));
         }

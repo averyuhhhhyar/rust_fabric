@@ -111,6 +111,7 @@ fn expand(args: Tokens, item: ItemStruct) -> syn::Result<Tokens> {
     }
     // Keep the escaping injective, including for foo-bar vs foo_bar.
     let namespace = format!("{group}.{}", id.replace('_', "_1").replace('-', "_0"));
+    let client_api = format!("{namespace}.ClientApi");
     let prefix = namespace.replace('_', "_1").replace('.', "_");
     let class = ty.to_string();
     if !class
@@ -189,6 +190,39 @@ fn expand(args: Tokens, item: ItemStruct) -> syn::Result<Tokens> {
                 ) -> i32 {
                     env.with_env(|env| rf::dispatch_command(env, class, context, action, literal, args))
                         .resolve::<rf::jni::errors::ThrowRuntimeExAndDefault>()
+                }
+            }
+            // Compile these adapters only when the linked mod uses the
+            // corresponding API. The regular export macro owns both ABIs.
+            rf::if_client_options! {
+                #[::fabric::java_export(class = #client_api, abi = "panama", name = "options")]
+                fn __rf_options(out: &mut [u8]) -> i32 {
+                    rf::client_ui::options(out)
+                }
+                #[::fabric::java_export(class = #client_api, abi = "panama", name = "apply")]
+                fn __rf_apply(values: &[i32]) -> i32 {
+                    rf::client_ui::apply(values)
+                }
+            }
+            rf::if_client_startup! {
+                #[::fabric::java_export(class = #client_api, abi = "panama", name = "startup")]
+                fn __rf_startup(out: &mut [u8]) -> i32 {
+                    rf::client_ui::startup(out)
+                }
+                #[::fabric::java_export(class = #client_api, abi = "panama", name = "progress")]
+                fn __rf_progress(vulkan: bool) -> i64 {
+                    rf::client_ui::progress(vulkan)
+                }
+            }
+            rf::if_client_sections! {
+                #[::fabric::java_export(class = #client_api, abi = "panama", name = "sections")]
+                fn __rf_sections() -> i32 {
+                    rf::client_sections::settings()
+                }
+                #[::fabric::java_export(class = #client_api, abi = "panama", name = "publish",
+                    segments = "publish")]
+                fn __rf_publish(records: &[i32], palette: &[u8]) {
+                    rf::client_sections::publish(records, palette);
                 }
             }
             rf::if_vulkan! { rf::export_vulkan!(#vulkan); }

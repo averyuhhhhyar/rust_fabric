@@ -53,6 +53,8 @@ public final class VulkanBridge {
     private static VulkanAccess encoder;
     private static long deviceHandle;
     private static boolean prepared;
+    private static boolean prepareEnabled = true;
+    private static boolean refresh;
     private static volatile int passes = 3;
 
     /** Optional per-mod gate. Device setup and shutdown must still run. */
@@ -68,8 +70,18 @@ public final class VulkanBridge {
         return (passes & 2) != 0;
     }
 
+    static void setPrepareEnabled(boolean enabled) {
+        prepareEnabled = enabled;
+    }
+
+    static boolean takeRefresh() {
+        boolean changed = refresh;
+        refresh = false;
+        return changed;
+    }
+
     public static void prepare(RenderTarget target) {
-        if (!prepared) prepared = draw(target, 2, 0) == 1;
+        if (prepareEnabled && !prepared) prepared = draw(target, 2, 0) == 1;
     }
 
     private static VulkanAccess open() {
@@ -101,6 +113,10 @@ public final class VulkanBridge {
             throw new IllegalStateException("Vulkan frame downcall failed", e);
         }
         if (result < 0) throw new IllegalStateException("Rust Vulkan frame failed (" + result + ")");
+        if (result == 2) {
+            passes = 0;
+            refresh = true;
+        }
         return result;
     }
 
@@ -108,6 +124,7 @@ public final class VulkanBridge {
         if (closing != encoder) return;
         encoder = null;
         prepared = false;
+        refresh = true;
         long handle = deviceHandle;
         deviceHandle = 0;
         lifecycle(0, 0, 0, handle, 0, 0, 0);

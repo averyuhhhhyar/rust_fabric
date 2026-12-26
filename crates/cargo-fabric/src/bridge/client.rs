@@ -5,7 +5,61 @@ use cafebabe::{MethodAccessFlags as Method, ParseOptions};
 use std::{fs::File, io::Read, path::Path, process::Command};
 use zip::ZipArchive;
 
+/// One selection drives javac inputs, mixin registration and JAR inspection.
+pub(super) fn adapters(m: &Mod) -> impl Iterator<Item = (&'static str, &'static str, bool)> {
+    macro_rules! template {
+        ($name:literal, $prefix:literal, $enabled:expr) => {
+            (
+                concat!($prefix, $name),
+                include_str!(concat!(
+                    "../../../../java/bridge/client/",
+                    $name,
+                    ".java.in"
+                )),
+                $enabled,
+            )
+        };
+    }
+    let c = m.client;
+    [
+        template!("ClientHooks", "", c.any()),
+        template!("ClientLifecycle", "mixin.", c.lifecycle()),
+        template!("ClientOptions", "mixin.", c.options),
+        template!("OptionsPage", "", c.options),
+        template!("Startup", "", c.startup),
+        template!("DirtySections", "mixin.", c.sections),
+        template!("SectionStream", "", c.sections),
+    ]
+    .into_iter()
+}
+
+fn materialize(m: &Mod, template: &str) -> String {
+    let c = m.client;
+    super::selected(template, |name| match name {
+        "ui" => c.options || c.startup,
+        "options" => c.options,
+        "startup" => c.startup,
+        "sections" => c.sections,
+        "lifecycle" => c.lifecycle(),
+        "vulkan" => m.vulkan,
+        _ => panic!("unknown client template key {name}"),
+    })
+    .replace("@PACKAGE@", &m.namespace)
+    .replace("@ID@", &m.id)
+    .replace("@UNIQUE@", &m.id.replace('_', "_1").replace('-', "_0"))
+}
+
 pub(super) fn compile(m: &Mod, plan: &Plan, tmp: &Path, javac: &mut Command) -> Result<()> {
+    for (name, template, enabled) in adapters(m) {
+        if enabled {
+            hooks::source(
+                tmp,
+                &format!("{}.{name}", m.namespace),
+                &materialize(m, template),
+                javac,
+            )?;
+        }
+    }
     if plan.includes("client.nearby_blocks") {
         hooks::source(
             tmp,
@@ -17,7 +71,19 @@ pub(super) fn compile(m: &Mod, plan: &Plan, tmp: &Path, javac: &mut Command) -> 
     Ok(())
 }
 
-pub(super) fn inspect(archive: &mut ZipArchive<File>, prefix: &str, plan: &Plan) -> Result<()> {
+pub(super) fn inspect(
+    archive: &mut ZipArchive<File>,
+    m: &Mod,
+    prefix: &str,
+    plan: &Plan,
+) -> Result<()> {
+    for (name, _, enabled) in adapters(m) {
+        let path = format!("{prefix}/{}.class", name.replace('.', "/"));
+        ensure!(
+            archive.index_for_name(&path).is_some() == enabled,
+            "unexpected or missing {path}"
+        );
+    }
     let class = format!("{prefix}/ClientSections");
     let path = format!("{class}.class");
     let required = plan.includes("client.nearby_blocks");

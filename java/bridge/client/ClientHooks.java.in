@@ -1,0 +1,129 @@
+import net.minecraft.client.Minecraft;
+// @if ui
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.util.Properties;
+import net.fabricmc.loader.api.FabricLoader;
+// @end
+// @if startup
+import com.mojang.blaze3d.systems.RenderSystem;
+import net.minecraft.client.gui.screens.TitleScreen;
+// @end
+
+/** Client lifecycle for this mod. Installed after its Rust initializer. */
+public final class ClientHooks {
+    private ClientHooks() {}
+    private static int requested = 7;
+    private static boolean disabled;
+    private static boolean ready = true;
+    // @if startup
+    private static Startup.Labels progress;
+    private static boolean pending;
+    // @end
+    // @if ui
+    private static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("@ID@.properties");
+    static final Properties CONFIG = new Properties();
+
+    static String text(ByteBuffer in) {
+        int size = in.getInt();
+        if (size < 0 || size > in.remaining()) throw new IllegalArgumentException("Invalid screen label");
+        String value = new String(in.array(), in.arrayOffset() + in.position(), size, StandardCharsets.UTF_8);
+        in.position(in.position() + size);
+        return value;
+    }
+
+    static void persist() {
+        try {
+            Files.createDirectories(FILE.getParent());
+            var tmp = Files.createTempFile(FILE.getParent(), ".options-", ".tmp");
+            try {
+                try (var out = Files.newOutputStream(tmp)) { CONFIG.store(out, "@ID@"); }
+                Files.move(tmp, FILE, StandardCopyOption.REPLACE_EXISTING);
+            } finally {
+                Files.deleteIfExists(tmp);
+            }
+        } catch (IOException e) {
+            System.err.println("Could not save " + FILE + ". " + e);
+        }
+    }
+    // @end
+
+    static void install() {
+        // @if ui
+        if (Files.isRegularFile(FILE)) {
+            try (var in = Files.newInputStream(FILE)) { CONFIG.load(in); }
+            catch (IOException | IllegalArgumentException e) {
+                CONFIG.clear();
+                System.err.println("Could not read " + FILE + ". Using defaults. " + e);
+            }
+        }
+        byte[] buffer = new byte[65536];
+        // @end
+        // @if options
+        int optionsSize = ClientApi.options(buffer);
+        if (optionsSize > 0) requested = OptionsPage.install(ByteBuffer.wrap(buffer, 0, optionsSize));
+        // @end
+        // @if startup
+        int startupSize = ClientApi.startup(buffer);
+        if (startupSize > 0) {
+            progress = new Startup.Labels(ByteBuffer.wrap(buffer, 0, startupSize));
+            ready = false;
+            pending = true;
+        }
+        // @end
+        // @if sections
+        SectionStream.install(ClientApi.sections());
+        // @end
+        update(requested);
+    }
+
+    static boolean disabled() { return disabled; }
+
+    static void update(int flags) {
+        requested = flags;
+        // @if vulkan
+        int enabled = ready && !disabled ? requested : 0;
+        VulkanBridge.setPasses((enabled & 1) != 0, (enabled & 2) != 0);
+        VulkanBridge.setPrepareEnabled(!disabled && requested != 0);
+        // @end
+    }
+
+    // @if startup
+    static void finish(boolean success) {
+        ready = success;
+        pending = false;
+        disabled = !success;
+        update(requested);
+    }
+    // @end
+
+    // @if lifecycle
+    public static void tick(Minecraft client) {
+        // @if startup
+        // @if vulkan
+        if (progress != null && VulkanBridge.takeRefresh()) {
+            ready = false;
+            pending = true;
+            update(requested);
+        }
+        // @end
+        if (pending && requested != 0 && client.gui.overlay() == null) {
+            var screen = client.gui.screen();
+            if (screen instanceof TitleScreen || client.level != null) {
+                pending = false;
+                var gpu = RenderSystem.getDevice().getDeviceInfo();
+                client.gui.setScreen(new Startup(screen, progress, gpu.name(), gpu.driverInfo(),
+                    gpu.backendName().equalsIgnoreCase("Vulkan")));
+            }
+        }
+        // @end
+        // @if sections
+        SectionStream.tick(client, ready && !disabled && (requested & 4) != 0);
+        // @end
+    }
+    // @end
+}

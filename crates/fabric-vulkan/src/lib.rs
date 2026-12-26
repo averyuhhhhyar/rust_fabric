@@ -12,7 +12,7 @@ use ash::{vk, vk::Handle};
 pub use callbacks::{register, register_prepare, register_world};
 use std::{
     any::{Any, TypeId},
-    cell::RefCell,
+    cell::{Cell, RefCell},
     collections::HashMap,
     panic::{AssertUnwindSafe, catch_unwind},
     sync::Mutex,
@@ -42,6 +42,7 @@ pub struct Frame {
     /// The encoder has already waited for submissions up to this index minus two.
     pub submission: u64,
     ray_query: Option<ash::khr::acceleration_structure::Device>,
+    refresh: Cell<bool>,
     resources: RefCell<HashMap<TypeId, Box<dyn Any + Send>>>,
 }
 
@@ -51,6 +52,18 @@ impl Frame {
     /// feature set, including buffer device addresses, on this logical device.
     pub fn ray_query(&self) -> Option<&ash::khr::acceleration_structure::Device> {
         self.ray_query.as_ref()
+    }
+
+    /// Report a new failure to the mod's startup screen after initialization.
+    /// The existing frame result carries the request, so a healthy renderer
+    /// never has to poll the mod for errors. Render passes are suspended
+    /// until the screen finishes. Call only with a startup screen installed.
+    pub fn request_startup(&self) {
+        self.refresh.set(true);
+    }
+
+    fn pass_result(&self) -> i32 {
+        if self.refresh.replace(false) { 2 } else { 0 }
     }
 
     /// Initialize one resource per concrete type and device. It will be dropped
@@ -96,6 +109,7 @@ impl Frame {
             format: vk::Format::UNDEFINED,
             extent: vk::Extent2D::default(),
             submission: 0,
+            refresh: Cell::new(false),
             resources: RefCell::default(),
         }
     }
@@ -228,12 +242,13 @@ pub unsafe fn enter(raw: FrameHandles) -> i32 {
             height: raw.height,
         };
         frame.submission = raw.submission;
+        frame.refresh.set(false);
         ACTIVE.set(cached.take());
         let _restore = Restore(cached);
         with_frame(|frame| match raw.stage {
             0 => {
                 callbacks::draw(frame);
-                0
+                frame.pass_result()
             }
             1 => {
                 // SAFETY: a world-stage call includes the borrowed scene packet.
@@ -241,7 +256,7 @@ pub unsafe fn enter(raw: FrameHandles) -> i32 {
                     return -1;
                 };
                 callbacks::world(frame, &terrain);
-                0
+                frame.pass_result()
             }
             2 => i32::from(callbacks::prepare(frame)),
             _ => -1,

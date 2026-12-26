@@ -104,6 +104,9 @@ pub mod minecraft {
     }
 }
 pub mod client {
+    pub mod sections;
+    pub mod ui;
+
     /// Access the borrowed Vulkan renderer during an in-world frame.
     #[cfg(feature = "vulkan")]
     pub mod vulkan {
@@ -179,12 +182,15 @@ macro_rules! export_vulkan {
 
 #[doc(hidden)]
 pub mod __private {
+    pub use crate::client::{sections as client_sections, ui as client_ui};
     pub use crate::events::dispatch;
     #[cfg(not(feature = "vulkan"))]
     pub use crate::export_vulkan;
     pub use crate::server::commands::dispatch as dispatch_command;
     pub use fabric_bindings::{SELECTION, export_dispatch, omitted, retains_reflection};
-    pub use fabric_bindings::{if_commands, if_vulkan};
+    pub use fabric_bindings::{
+        if_client_options, if_client_sections, if_client_startup, if_commands, if_vulkan,
+    };
     pub use fabric_runtime::jni;
     pub use fabric_runtime::{
         Entries, EnvUnowned, JClass, JObject, Missing, Probe, Segment, flags, initialize,

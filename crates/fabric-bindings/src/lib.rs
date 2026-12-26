@@ -129,6 +129,54 @@ macro_rules! if_commands {
 }
 
 #[doc(hidden)]
+pub const CLIENT_OPTIONS: bool = cfg!(rf_client_options) || FULL;
+
+#[cfg(rf_client_options)]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! if_client_options {
+    ($($body:tt)*) => { $($body)* };
+}
+#[cfg(not(rf_client_options))]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! if_client_options {
+    ($($body:tt)*) => {};
+}
+
+#[doc(hidden)]
+pub const CLIENT_STARTUP: bool = cfg!(rf_client_startup) || FULL;
+
+#[cfg(rf_client_startup)]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! if_client_startup {
+    ($($body:tt)*) => { $($body)* };
+}
+#[cfg(not(rf_client_startup))]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! if_client_startup {
+    ($($body:tt)*) => {};
+}
+
+#[doc(hidden)]
+pub const CLIENT_SECTIONS: bool = cfg!(rf_client_sections) || FULL;
+
+#[cfg(rf_client_sections)]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! if_client_sections {
+    ($($body:tt)*) => { $($body)* };
+}
+#[cfg(not(rf_client_sections))]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! if_client_sections {
+    ($($body:tt)*) => {};
+}
+
+#[doc(hidden)]
 pub const VULKAN: bool = cfg!(rf_vulkan) || FULL;
 #[doc(hidden)]
 pub const RAY_QUERY: bool = cfg!(rf_ray_query) || FULL;

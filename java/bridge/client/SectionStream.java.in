@@ -1,0 +1,237 @@
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+import java.lang.foreign.Arena;
+import java.lang.foreign.MemorySegment;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.IntBuffer;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.BitSet;
+import java.util.Comparator;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.SectionPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.block.CrossCollisionBlock;
+import net.minecraft.world.level.block.StainedGlassBlock;
+import net.minecraft.world.level.block.StainedGlassPaneBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.LevelChunkSection;
+import net.minecraft.world.level.chunk.status.ChunkStatus;
+import net.minecraft.world.level.material.WaterFluid;
+
+/** One client-thread producer per mod. Native views are borrowed only by publish(). */
+public final class SectionStream implements SectionRead.Observer {
+    private static SectionStream stream;
+
+    private record Offset(int x, int y, int z) {
+        int distanceSquared() { return x * x + y * y + z * z; }
+    }
+
+    private static final class Cached {
+        LevelChunkSection section;
+        int seen;
+        boolean dirty = true;
+        boolean populated;
+    }
+
+    private final Offset[] order;
+    private final int limit;
+    private final Long2ObjectOpenHashMap<Cached> cache = new Long2ObjectOpenHashMap<>();
+    private final BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+    private final BitSet known = new BitSet();
+    private ClientLevel active;
+    private int revision;
+    private Arena arena;
+    private MemorySegment storage;
+    private IntBuffer words;
+    private MemorySegment metadata;
+    private ByteBuffer bytes;
+    private boolean writing;
+    private boolean needsReset;
+
+    private SectionStream(int radius, int budget) {
+        if (radius > 8 || budget < 1 || budget > 64)
+            throw new IllegalArgumentException("Invalid section stream settings");
+        int side = 2 * radius + 1;
+        order = new Offset[side * side * side];
+        limit = budget;
+        int i = 0;
+        for (int y = -radius; y <= radius; ++y)
+            for (int z = -radius; z <= radius; ++z)
+                for (int x = -radius; x <= radius; ++x) order[i++] = new Offset(x, y, z);
+        Arrays.sort(order, Comparator.comparingInt(Offset::distanceSquared));
+    }
+
+    static void install(int settings) {
+        if (settings != 0) stream = new SectionStream(settings & 255, settings >>> 8);
+    }
+
+    public static void invalidate(ClientLevel level, BlockPos pos) {
+        var s = stream;
+        if (s == null || s.active != level) return;
+        var entry = s.cache.get(SectionPos.asLong(pos));
+        if (entry != null) entry.dirty = true;
+    }
+
+    public static void invalidateChunk(ClientLevel level, ChunkPos pos) {
+        var s = stream;
+        if (s == null || s.active != level) return;
+        for (int y = level.getMinSectionY(); y <= level.getMaxSectionY(); y++) {
+            var entry = s.cache.get(SectionPos.asLong(pos.x(), y, pos.z()));
+            if (entry != null) entry.dirty = true;
+        }
+    }
+
+    static void tick(Minecraft client, boolean enabled) {
+        var s = stream;
+        if (s == null || s.writing) return;
+        var entity = enabled ? client.getCameraEntity() : null;
+        ClientLevel level = entity == null ? null : client.level;
+        if (level == null && s.active == null && !s.needsReset) return;
+        s.writing = true;
+        try {
+            boolean reset = level != s.active || s.needsReset;
+            if (reset) {
+                s.clear();
+                s.active = level;
+                s.allocate();
+            }
+            s.words.clear().put(reset ? 1 : 0);
+            s.bytes.clear();
+            if (level != null) s.collect(SectionPos.blockToSectionCoord(entity.getX()),
+                SectionPos.blockToSectionCoord(entity.getY()), SectionPos.blockToSectionCoord(entity.getZ()));
+            if (reset || s.words.position() != 1) {
+                ClientApi.publish(s.storage.asSlice(0, (long) s.words.position() * Integer.BYTES),
+                    s.metadata.asSlice(0, s.bytes.position()));
+                s.needsReset = false;
+            }
+        } catch (RuntimeException | Error failure) {
+            // No palette entry or clean flag may survive a failed batch.
+            // A retry must replay the metadata even if the level was unloaded.
+            s.needsReset = true;
+            s.clear();
+            s.release();
+            throw failure;
+        } finally {
+            s.writing = false;
+            if (level == null) s.release();
+        }
+    }
+
+    private void allocate() {
+        if (arena != null) return;
+        arena = Arena.ofConfined();
+        // In one tick we can visit one full cube and evict another. Only
+        // nonempty sections carry cells and they are bounded by the budget.
+        int capacity = 1 + 8 * order.length + limit * 4096;
+        storage = arena.allocate((long) capacity * Integer.BYTES, 64);
+        words = storage.asByteBuffer().order(ByteOrder.nativeOrder()).asIntBuffer();
+        metadata = arena.allocate(16384, 8);
+        bytes = metadata.asByteBuffer().order(ByteOrder.BIG_ENDIAN);
+    }
+
+    private void clear() {
+        active = null;
+        cache.clear();
+        known.clear();
+    }
+
+    private void release() {
+        if (arena == null) return;
+        arena.close();
+        arena = null;
+        storage = metadata = null;
+        words = null;
+        bytes = null;
+    }
+
+    public static void close() {
+        var s = stream;
+        if (s != null) {
+            s.clear();
+            s.release();
+            stream = null;
+        }
+    }
+
+    private void collect(int cx, int cy, int cz) {
+        ++revision;
+        int remaining = limit;
+        for (var delta : order) {
+            int x = cx + delta.x, y = cy + delta.y, z = cz + delta.z;
+            if (y < active.getMinSectionY() || y > active.getMaxSectionY()) continue;
+            var chunk = active.getChunkSource().getChunk(x, z, ChunkStatus.FULL, false);
+            if (chunk == null) continue;
+            long key = SectionPos.asLong(x, y, z);
+            var cached = cache.get(key);
+            if (cached == null) {
+                cached = new Cached();
+                cache.put(key, cached);
+            }
+            cached.seen = revision;
+            var section = chunk.getSection(active.getSectionIndexFromSectionY(y));
+            if (section == cached.section && !cached.dirty) continue;
+            if (section.hasOnlyAir()) {
+                if (cached.populated) words.put(x).put(y).put(z).put(0);
+                cached.populated = false;
+            } else {
+                if (remaining == 0) continue;
+                --remaining;
+                snapshot(section, x, y, z);
+                cached.populated = true;
+            }
+            cached.section = section;
+            cached.dirty = false;
+        }
+        var it = cache.long2ObjectEntrySet().fastIterator();
+        while (it.hasNext()) {
+            var entry = it.next();
+            var cached = entry.getValue();
+            if (cached.seen == revision) continue;
+            if (cached.populated) {
+                long key = entry.getLongKey();
+                words.put(SectionPos.x(key)).put(SectionPos.y(key)).put(SectionPos.z(key)).put(0);
+            }
+            it.remove();
+        }
+    }
+
+    private void snapshot(LevelChunkSection section, int x, int y, int z) {
+        int offset = words.position() + 4;
+        int count = SectionRead.pack(section, storage, offset, x, y, z, known, this);
+        words.put(x).put(y).put(z).put(count).position(offset + count);
+    }
+
+    @Override
+    public void first(BlockState state, int id, int x, int y, int z) {
+        pos.set(x, y, z);
+        var block = state.getBlock();
+        int tint = block instanceof StainedGlassBlock glass ? glass.getColor() & 0xffffff
+            : block instanceof StainedGlassPaneBlock pane ? pane.getColor() & 0xffffff : -1;
+        int flags = (state.isAir() ? 1 : 0) | (state.isSolidRender() ? 2 : 0)
+            | (state.getLightEmission() << 8);
+        if (block instanceof CrossCollisionBlock) {
+            if (state.getValue(CrossCollisionBlock.NORTH)) flags |= 16;
+            if (state.getValue(CrossCollisionBlock.EAST)) flags |= 32;
+            if (state.getValue(CrossCollisionBlock.SOUTH)) flags |= 64;
+            if (state.getValue(CrossCollisionBlock.WEST)) flags |= 128;
+        }
+        var fluid = state.getFluidState();
+        if (fluid.getType() instanceof WaterFluid)
+            flags |= Math.clamp(Math.round(fluid.getOwnHeight() * 9), 1, 9) << 12;
+        byte[] name = BuiltInRegistries.BLOCK.getKey(block).toString().getBytes(StandardCharsets.UTF_8);
+        int required = Math.addExact(20, name.length);
+        if (bytes.remaining() < required) {
+            int next = Math.max(Math.multiplyExact(bytes.capacity(), 2),
+                Math.addExact(bytes.position(), required));
+            if (next > 32 * 1024 * 1024) throw new IllegalArgumentException("Section palette too large");
+            metadata = arena.allocate(next, 8);
+            bytes = metadata.asByteBuffer().order(ByteOrder.BIG_ENDIAN).put(bytes.flip());
+        }
+        bytes.putInt(id).putInt(state.getMapColor(active, pos).col).putInt(tint)
+            .putInt(flags).putInt(name.length).put(name);
+    }
+}

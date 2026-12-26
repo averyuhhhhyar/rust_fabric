@@ -1,0 +1,201 @@
+import java.nio.ByteBuffer;
+import java.util.Arrays;
+import net.fabricmc.fabric.api.client.screen.v1.Screens;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.AbstractSliderButton;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.options.OptionsScreen;
+import net.minecraft.network.chat.CommonComponents;
+import net.minecraft.network.chat.Component;
+
+public final class OptionsPage extends Screen {
+    private static final int PAGE_SIZE = 12;
+    private static String button, heading, subtitle, hint;
+    private static Control[] controls;
+    private static int[] saved;
+    private final Screen parent;
+    private final int[] values;
+    private int first;
+
+    private static final class Control {
+        final String key, label, hint;
+        final int initial, kind;
+        int low, high;
+        int[] choices;
+        String[] names;
+
+        Control(ByteBuffer in) {
+            key = ClientHooks.text(in);
+            label = ClientHooks.text(in);
+            hint = ClientHooks.text(in);
+            initial = in.getInt();
+            kind = in.getInt();
+            switch (kind) {
+                case 0 -> { low = 0; high = 1; }
+                case 1 -> { low = in.getInt(); high = in.getInt(); }
+                case 2 -> {
+                    int n = in.getInt();
+                    choices = new int[n];
+                    names = new String[n];
+                    for (int i = 0; i < n; ++i) {
+                        choices[i] = in.getInt();
+                        names[i] = ClientHooks.text(in);
+                    }
+                }
+                default -> throw new IllegalArgumentException("Unknown option type");
+            }
+        }
+
+        int index(int value) {
+            for (int i = 0; i < choices.length; ++i) if (choices[i] == value) return i;
+            return -1;
+        }
+
+        int read() {
+            String raw = ClientHooks.CONFIG.getProperty(key);
+            if (raw == null) return initial;
+            if (kind == 0) {
+                if ("true".equalsIgnoreCase(raw)) return 1;
+                if ("false".equalsIgnoreCase(raw)) return 0;
+                return initial;
+            }
+            try {
+                int value = Integer.parseInt(raw);
+                if (kind == 2 ? index(value) >= 0 : value >= low && value <= high) return value;
+            } catch (NumberFormatException ignored) {}
+            return initial;
+        }
+
+        Component display(int value) {
+            Object text = switch (kind) {
+                case 0 -> value != 0 ? CommonComponents.OPTION_ON : CommonComponents.OPTION_OFF;
+                case 1 -> value;
+                default -> names[index(value)];
+            };
+            return Component.translatableWithFallback("@ID@.options." + key, label + "  %s", text);
+        }
+
+        int next(int value) {
+            return kind == 0 ? 1 - value : choices[(index(value) + 1) % choices.length];
+        }
+    }
+
+    static int install(ByteBuffer in) {
+        button = ClientHooks.text(in);
+        heading = ClientHooks.text(in);
+        subtitle = ClientHooks.text(in);
+        hint = ClientHooks.text(in);
+        controls = new Control[in.getInt()];
+        saved = new int[controls.length];
+        for (int i = 0; i < controls.length; i++) {
+            controls[i] = new Control(in);
+            saved[i] = controls[i].read();
+        }
+        if (in.hasRemaining()) throw new IllegalArgumentException("Unexpected option data");
+        return ClientApi.apply(saved);
+    }
+
+    public static void attach(OptionsScreen screen) {
+        if (controls == null) return;
+        var widgets = Screens.getWidgets(screen);
+        int x = screen.width - 102;
+        for (var widget : widgets) {
+            if (widget.getY() == 4 && widget.getX() <= x + 98 && widget.getX() + widget.getWidth() >= x)
+                x = widget.getX() - 102;
+        }
+        var link = Button.builder(Component.translatableWithFallback("@ID@.options", button),
+            b -> Minecraft.getInstance().gui.setScreen(new OptionsPage(screen)))
+            .bounds(x, 4, 98, 20).tooltip(Component.literal(hint)).build();
+        link.active = !ClientHooks.disabled();
+        widgets.add(link);
+    }
+
+    private OptionsPage(Screen parent) {
+        super(Component.literal(heading));
+        this.parent = parent;
+        this.values = saved.clone();
+    }
+
+    @Override
+    protected void init() {
+        int cx = width / 2;
+        int y = height / 2 - 78;
+        int end = Math.min(first + PAGE_SIZE, controls.length);
+        for (int i = first; i < end; i++) {
+            int x = cx + (i % 2 == 0 ? -152 : 2);
+            int row = y + 24 * ((i - first) / 2);
+            final int index = i;
+            Control c = controls[i];
+            if (c.kind == 1) {
+                addRenderableWidget(new Slider(x, row, i, c));
+            } else {
+                addRenderableWidget(Button.builder(c.display(values[i]), b -> {
+                    values[index] = c.next(values[index]);
+                    b.setMessage(c.display(values[index]));
+                }).bounds(x, row, 150, 20).tooltip(Component.literal(c.hint)).build());
+            }
+        }
+        int bottom = y + 153;
+        if (controls.length > PAGE_SIZE) {
+            var prev = addRenderableWidget(Button.builder(Component.literal("<"), b -> {
+                first -= PAGE_SIZE;
+                rebuildWidgets();
+            }).bounds(cx - 152, bottom, 30, 20).build());
+            var next = addRenderableWidget(Button.builder(Component.literal(">"), b -> {
+                first += PAGE_SIZE;
+                rebuildWidgets();
+            }).bounds(cx + 122, bottom, 30, 20).build());
+            prev.active = first > 0;
+            next.active = end < controls.length;
+        }
+        addRenderableWidget(Button.builder(Component.translatableWithFallback("@ID@.defaults", "Defaults"), b -> {
+            for (int i = 0; i < values.length; ++i) values[i] = controls[i].initial;
+            rebuildWidgets();
+        }).bounds(cx - 118, bottom, 116, 20).build());
+        addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> onClose())
+            .bounds(cx + 2, bottom, 116, 20).build());
+    }
+
+    private final class Slider extends AbstractSliderButton {
+        private final int index;
+        private final Control control;
+
+        Slider(int x, int y, int index, Control c) {
+            super(x, y, 150, 20, c.display(values[index]),
+                ((double) values[index] - c.low) / ((double) c.high - c.low));
+            this.control = c;
+            this.index = index;
+        }
+
+        private int number() {
+            return (int) Math.round(control.low + value * ((double) control.high - control.low));
+        }
+
+        @Override protected void updateMessage() { setMessage(control.display(number())); }
+        @Override protected void applyValue() { values[index] = number(); }
+    }
+
+    @Override
+    public void extractRenderState(GuiGraphicsExtractor graphics) {
+        super.extractRenderState(graphics);
+        graphics.centeredText(font, title, width / 2, height / 2 - 106, 0xffddf9ff);
+        graphics.centeredText(font, subtitle, width / 2, height / 2 - 93, 0xff88c6ce);
+    }
+
+    @Override
+    public void onClose() {
+        if (!Arrays.equals(saved, values)) {
+            ClientHooks.update(ClientApi.apply(values));
+            saved = values.clone();
+            for (int i = 0; i < saved.length; ++i) {
+                Control c = controls[i];
+                ClientHooks.CONFIG.setProperty(c.key, c.kind == 0
+                    ? Boolean.toString(saved[i] != 0) : Integer.toString(saved[i]));
+            }
+            ClientHooks.persist();
+        }
+        minecraft.gui.setScreen(parent);
+    }
+}

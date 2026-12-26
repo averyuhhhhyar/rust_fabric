@@ -21,6 +21,9 @@ fn main() {
         "screens items blocks inventory stack".to_owned()
     };
     for key in [
+        "client_options",
+        "client_startup",
+        "client_sections",
         "commands",
         "server_chat",
         "server_player_name",

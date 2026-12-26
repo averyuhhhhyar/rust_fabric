@@ -365,11 +365,16 @@ fn compile(
             format!("net.fabricmc.api.{interface}")
         };
         let class = format!("{}{suffix}", m.class);
+        let client_setup = if kind == 2 && m.client.any() {
+            " ClientHooks.install();"
+        } else {
+            ""
+        };
         let path = tmp.join(format!("{class}.java"));
         fs::write(
             &path,
             format!(
-                "package {};\npublic final class {class} implements {interface} {{\n    @Override public void {method}() {{ NativeBridge.initialize({kind}); }}\n}}\n",
+                "package {};\npublic final class {class} implements {interface} {{\n    @Override public void {method}() {{ NativeBridge.initialize({kind});{client_setup} }}\n}}\n",
                 m.namespace
             ),
         )?;
@@ -754,7 +759,7 @@ fn inspect(project: &Project, jar: &Path) -> Result<String> {
             == plan.includes("server.transfers"),
         "unexpected or missing server transfer helper"
     );
-    client::inspect(&mut archive, &prefix, &plan)?;
+    client::inspect(&mut archive, &m, &prefix, &plan)?;
     sections::inspect(&mut archive, &prefix, &plan)?;
     nested::inspect(&project.package, &m.id, &mut archive)?;
     hooks::inspect(&mut archive, &m, &plan, &class)?;

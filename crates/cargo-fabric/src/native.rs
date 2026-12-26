@@ -20,8 +20,27 @@ pub const PLATFORMS: [&str; 4] = [
     "macos-aarch64",
 ];
 
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct ClientServices {
+    pub options: bool,
+    pub startup: bool,
+    pub sections: bool,
+}
+
+impl ClientServices {
+    pub fn any(self) -> bool {
+        self.options || self.startup || self.sections
+    }
+
+    pub fn lifecycle(self) -> bool {
+        self.startup || self.sections
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct Mod {
+    #[serde(skip)]
+    pub client: ClientServices,
     pub package: String,
     pub id: String,
     pub class: String,
@@ -186,6 +205,19 @@ impl Library {
                         && name.strip_prefix(b"_") == Some(symbol.as_bytes()))
             })
         };
+        let client = ClientServices {
+            options: plan.includes("client.options"),
+            startup: plan.includes("client.startup"),
+            sections: plan.includes("client.sections"),
+        };
+        if metadata.flags & 2 != 0 {
+            metadata.client = client;
+        } else {
+            ensure!(
+                !client.any() || plan.full(),
+                "client screens and section streams require a ClientModInitializer"
+            );
+        }
         metadata.vulkan = exported(&metadata.vulkan_symbol());
         symbols.push((
             format!("{}_device", metadata.vulkan_symbol()),
