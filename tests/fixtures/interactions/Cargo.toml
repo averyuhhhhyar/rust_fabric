@@ -7,6 +7,10 @@ publish = false
 [lib]
 crate-type = ["cdylib"]
 
+[features]
+held = []
+held-game = ["held"]
+
 [dependencies]
 fabric = { path = "../../../crates/fabric", default-features = false, features = ["mc-26-4-1"] }
 

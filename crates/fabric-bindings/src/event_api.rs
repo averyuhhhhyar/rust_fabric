@@ -866,13 +866,19 @@ pub mod server {
         BlockPos), arg4 : [fabric_bindings::Direction] =>
         fabric_bindings::Direction::from_ordinal(args.scalars[1usize] as i32)
     );
-    impl<const SIDE: u8, const HAND: u8> action::Source<105i32, SIDE, HAND>
-    for AttackBlockCallbackEvent {
+    impl<
+        const SIDE: u8,
+        const HAND: u8,
+        const HELD: bool,
+        const SLOT: u16,
+    > action::Source<105i32, SIDE, HAND, HELD, SLOT> for AttackBlockCallbackEvent {
         const EVENT: &'static Self = &AttackBlockCallbackEvent(
             action::key::<
                 105i32,
                 SIDE,
                 HAND,
+                HELD,
+                SLOT,
             >("__rustfabric_use_v2[event.AttackBlockCallback.EVENT]__"),
         );
     }
@@ -887,13 +893,19 @@ pub mod server {
         Entity), arg4 : [Option < & fabric_bindings::EntityHitResult < 'frame, 'local >>]
         => optional_arg!(args, 3usize, EntityHitResult)
     );
-    impl<const SIDE: u8, const HAND: u8> action::Source<106i32, SIDE, HAND>
-    for AttackEntityCallbackEvent {
+    impl<
+        const SIDE: u8,
+        const HAND: u8,
+        const HELD: bool,
+        const SLOT: u16,
+    > action::Source<106i32, SIDE, HAND, HELD, SLOT> for AttackEntityCallbackEvent {
         const EVENT: &'static Self = &AttackEntityCallbackEvent(
             action::key::<
                 106i32,
                 SIDE,
                 HAND,
+                HELD,
+                SLOT,
             >("__rustfabric_use_v2[event.AttackEntityCallback.EVENT]__"),
         );
     }
@@ -907,13 +919,19 @@ pub mod server {
         : [& fabric_bindings::BlockHitResult < 'frame, 'local >] => object_arg!(args,
         2usize, BlockHitResult)
     );
-    impl<const SIDE: u8, const HAND: u8> action::Source<107i32, SIDE, HAND>
-    for UseBlockCallbackEvent {
+    impl<
+        const SIDE: u8,
+        const HAND: u8,
+        const HELD: bool,
+        const SLOT: u16,
+    > action::Source<107i32, SIDE, HAND, HELD, SLOT> for UseBlockCallbackEvent {
         const EVENT: &'static Self = &UseBlockCallbackEvent(
             action::key::<
                 107i32,
                 SIDE,
                 HAND,
+                HELD,
+                SLOT,
             >("__rustfabric_use_v2[event.UseBlockCallback.EVENT]__"),
         );
     }
@@ -928,13 +946,19 @@ pub mod server {
         Entity), arg4 : [& fabric_bindings::EntityHitResult < 'frame, 'local >] =>
         object_arg!(args, 3usize, EntityHitResult)
     );
-    impl<const SIDE: u8, const HAND: u8> action::Source<108i32, SIDE, HAND>
-    for UseEntityCallbackEvent {
+    impl<
+        const SIDE: u8,
+        const HAND: u8,
+        const HELD: bool,
+        const SLOT: u16,
+    > action::Source<108i32, SIDE, HAND, HELD, SLOT> for UseEntityCallbackEvent {
         const EVENT: &'static Self = &UseEntityCallbackEvent(
             action::key::<
                 108i32,
                 SIDE,
                 HAND,
+                HELD,
+                SLOT,
             >("__rustfabric_use_v2[event.UseEntityCallback.EVENT]__"),
         );
     }
@@ -946,13 +970,19 @@ pub mod server {
         Level), arg2 : [fabric_bindings::InteractionHand] =>
         fabric_bindings::InteractionHand::from_ordinal(args.scalars[0usize] as i32)
     );
-    impl<const SIDE: u8, const HAND: u8> action::Source<109i32, SIDE, HAND>
-    for UseItemCallbackEvent {
+    impl<
+        const SIDE: u8,
+        const HAND: u8,
+        const HELD: bool,
+        const SLOT: u16,
+    > action::Source<109i32, SIDE, HAND, HELD, SLOT> for UseItemCallbackEvent {
         const EVENT: &'static Self = &UseItemCallbackEvent(
             action::key::<
                 109i32,
                 SIDE,
                 HAND,
+                HELD,
+                SLOT,
             >("__rustfabric_use_v2[event.UseItemCallback.EVENT]__"),
         );
     }

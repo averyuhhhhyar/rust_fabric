@@ -21,7 +21,11 @@ public final class ActionTest {
     }
 
     @GameTest
-    public void decisions(GameTestHelper test) {
+    public void decisions(GameTestHelper test) throws Exception {
+        if (Trace.hits(67) == 1) {
+            HeldGame.check(test);
+            return;
+        }
         var level = test.getLevel();
         var player = test.makeMockServerPlayer(GameType.SURVIVAL);
         var pos = test.absolutePos(BlockPos.ZERO);

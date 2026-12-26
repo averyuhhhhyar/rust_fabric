@@ -8,7 +8,7 @@ pub use index::{ApiEntry, lookup};
 mod parse;
 pub mod statics;
 pub mod usage;
-pub use events::{adapter, interaction_adapter, join_adapter, session_adapter};
+pub use events::{adapter, held_lifecycle, interaction_adapter, join_adapter, session_adapter};
 
 use anyhow::{Context, Result, ensure};
 use parse::{Jars, Member};

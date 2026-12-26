@@ -35,6 +35,7 @@ fn main() {
         "server_permissions",
         "server_online_player",
         "server_held_item",
+        "server_held_filters",
         "server_held_name",
         "server_flight",
         "server_game_time",

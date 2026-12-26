@@ -225,7 +225,13 @@ fn adapters(plan: &Plan) -> String {
         for event in plan.events.iter().filter(|e| e.client == client) {
             let id = event.id;
             ids.push(id.to_string());
-            if let Some(groups) = plan.filters.get(&id) {
+            if plan.held_interactions()
+                && let Some(flag) = event.held_observer_flag()
+            {
+                cases.push(format!(
+                    "                case {id} -> Held.observers |= {flag};"
+                ));
+            } else if let Some(groups) = plan.filters.get(&id) {
                 if fabric_codegen::filters::supports_interaction(event) {
                     let action = fabric_codegen::interaction_adapter(event, plan.layout, groups);
                     cases.push(format!("                {action}"));
@@ -293,6 +299,7 @@ fn adapters(plan: &Plan) -> String {
             include_str!("../../../java/bridge/Interaction.java.in"),
             |key| match key {
                 "filtered" => plan.filtered_interactions(),
+                "held" => plan.held_interactions(),
                 _ => panic!("unknown interaction helper {key}"),
             },
         )
@@ -356,6 +363,42 @@ fn bridge(m: &Mod, libs: &[Library], plan: &Plan) -> Result<String> {
     } else {
         "install(requested);"
     };
+    let held = if plan.held_interactions() {
+        let hooks = plan
+            .events
+            .iter()
+            .filter_map(|event| fabric_codegen::held_lifecycle(event, Some(plan.layout)))
+            .chain(
+                plan.held_cleanup
+                    .iter()
+                    .filter_map(|event| fabric_codegen::held_lifecycle(event, None)),
+            )
+            .collect::<Vec<_>>();
+        ensure!(
+            hooks.len() == 4,
+            "expected all held-item invalidation endpoints"
+        );
+        let slots = plan
+            .filters
+            .values()
+            .flatten()
+            .filter_map(|group| group.interaction?.held)
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .map(|slot| slot.to_string())
+            .collect::<Vec<_>>()
+            .join(", ");
+        include_str!("../../../java/bridge/Held.java.in")
+            .replace("@HELD_SLOTS@", &slots)
+            .replace("@INVALIDATE@", &hooks.join("\n            "))
+    } else {
+        String::new()
+    };
+    let install = if held.is_empty() {
+        install.to_owned()
+    } else {
+        format!("Held.install();\n            {install}")
+    };
     let (install, commands) = if plan.includes("server.commands") {
         (
             format!(
@@ -374,7 +417,7 @@ fn bridge(m: &Mod, libs: &[Library], plan: &Plan) -> Result<String> {
         .replace("@INSTALL@", &install)
         .replace("@COMMANDS@", &format!("{commands}\n{player_context}"))
         .replace("@EVENTS@", &adapters(plan))
-        .replace("@HELPERS@", &game_data(plan))
+        .replace("@HELPERS@", &format!("{}{held}", game_data(plan)))
         .replace("@REFLECTION@", &hooks::reflection(m, plan)?))
 }
 
@@ -695,7 +738,7 @@ pub fn package(
     publish(&report, &serde_json::to_vec_pretty(&result)?)?;
     println!(
         "Retained {} events, {} JNI members. See {}",
-        plan.events.len() + usize::from(plan.session_join.is_some()),
+        plan.adapter_events().count(),
         plan.retained
             .keys()
             .filter(|key| key.starts_with("method."))

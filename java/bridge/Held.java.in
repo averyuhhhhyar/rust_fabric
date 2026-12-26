@@ -1,0 +1,114 @@
+    // Publish an immutable snapshot on command or lifecycle changes. The
+    // hot interaction path takes no lock. A Netty close supplies the play
+    // listener itself, so it never has to read a player on a network thread.
+    static final class Held {
+        private static volatile Rule[] active = new Rule[0];
+        private static final java.util.ArrayList<java.lang.ref.WeakReference<Object>> closed =
+            new java.util.ArrayList<>();
+        private static boolean installed;
+        private static volatile int observers;
+
+        // Called under the bridge's synchronized initializer. Explicit Rust
+        // subscriptions enable native delivery on the same Java adapters.
+        static void install() {
+            if (installed) return;
+            @INVALIDATE@
+            installed = true;
+        }
+
+        private static final class Rule {
+            final java.lang.ref.WeakReference<Object> server;
+            final java.lang.ref.WeakReference<Object> player;
+            final java.lang.ref.WeakReference<Object> level;
+            final java.lang.ref.WeakReference<Object> handler;
+            final int slot;
+            final Object single;
+            final java.util.IdentityHashMap<Object, Boolean> many;
+
+            Rule(Object server, Object player, Object level, Object handler,
+                 int slot, Object single, java.util.IdentityHashMap<Object, Boolean> many) {
+                this.server = new java.lang.ref.WeakReference<>(server);
+                this.player = new java.lang.ref.WeakReference<>(player);
+                this.level = new java.lang.ref.WeakReference<>(level);
+                this.handler = new java.lang.ref.WeakReference<>(handler);
+                this.slot = slot;
+                this.single = single;
+                this.many = many;
+            }
+
+            boolean accepts(Object item) {
+                return item != null && (single == item || (many != null && many.containsKey(item)));
+            }
+        }
+
+        private static void replace(Object server, Object player, Object handler, int slot, Rule next) {
+            var rules = new java.util.ArrayList<Rule>(active.length + 1);
+            if (next != null) rules.add(next);
+            for (Rule rule : active) {
+                if (rule.server.refersTo(null) || rule.player.refersTo(null)
+                        || rule.level.refersTo(null) || rule.handler.refersTo(null)) continue;
+                if ((server == null || rule.server.refersTo(server))
+                        && (player == null || rule.player.refersTo(player))
+                        && (handler == null || rule.handler.refersTo(handler))
+                        && (slot < 0 || rule.slot == slot)) continue;
+                rules.add(rule);
+            }
+            active = rules.toArray(Rule[]::new);
+        }
+
+        static synchronized void forget(Object server, Object player, int slot) {
+            replace(server, player, null, slot, null);
+        }
+
+        static synchronized void retire(Object server, Object handler) {
+            closed.removeIf(ref -> ref.refersTo(null));
+            for (var ref : closed) if (ref.refersTo(handler)) return;
+            closed.add(new java.lang.ref.WeakReference<>(handler));
+            replace(server, null, handler, -1, null);
+        }
+
+        static boolean publish(Object server, net.minecraft.server.level.ServerPlayer player,
+                               Object level, int slot, String payload) {
+            // A publisher can exist without a matching retained listener.
+            // Never keep per-player state for an unused slot.
+            switch (slot) {
+                case @HELD_SLOTS@ -> {}
+                default -> { return false; }
+            }
+            var handler = player.connection;
+            forget(server, player, slot);
+            if (handler == null) return false;
+            Object single = null;
+            java.util.IdentityHashMap<Object, Boolean> many = null;
+            if (!payload.isEmpty()) {
+                for (String key : payload.split("\n", -1)) {
+                    var id = net.minecraft.resources.Identifier.tryParse(key);
+                    if (id == null) return false;
+                    var item = net.minecraft.core.registries.BuiltInRegistries.ITEM.getOptional(id).orElse(null);
+                    if (item == null) return false;
+                    if (single == null) single = item;
+                    else if (single != item) {
+                        if (many == null) many = new java.util.IdentityHashMap<>();
+                        many.put(item, Boolean.TRUE);
+                    }
+                }
+            }
+            synchronized (Held.class) {
+                if (handler != player.connection) return false;
+                for (var ref : closed) if (ref.refersTo(handler)) return false;
+                var rule = new Rule(server, player, level, handler, slot, single, many);
+                replace(server, player, null, slot, rule);
+                return true;
+            }
+        }
+
+        static Rule find(Rule[] rules, Object player, Object level, int slot) {
+            if (!(player instanceof net.minecraft.server.level.ServerPlayer owner)
+                    || owner.connection == null) return null;
+            for (Rule rule : rules) {
+                if (rule.slot == slot && rule.player.refersTo(player) && rule.handler.refersTo(owner.connection)
+                        && rule.level.refersTo(level) && !rule.server.refersTo(null)) return rule;
+            }
+            return null;
+        }
+    }

@@ -526,6 +526,21 @@ mod tests {
     }
 
     #[test]
+    fn held_items_keep_the_gate_and_cleanup_local_to_selected_routes() -> Result<()> {
+        let basic = selected(&["filter.109.server.main"])?;
+        assert!(!basic.contains("class Gate") && !basic.contains("choose(a0"));
+        let routed = selected(&[
+            "filter.109.server.main.held_1",
+            "event.ServerPlayConnectionEvents.DISCONNECT",
+        ])?;
+        assert_eq!(routed.matches("class Gate").count(), 1);
+        assert_eq!(routed.matches("choose(a0, a1, a2)").count(), 1);
+        assert_eq!(routed.matches("Held.observers").count(), 1);
+        assert!(!routed.contains(".DISCONNECT.register"));
+        Ok(())
+    }
+
+    #[test]
     fn sessions_add_one_primitive_only_when_requested() -> Result<()> {
         let ordinary = selected(&["filter.38.player.pending_1"])?;
         assert!(!ordinary.contains("class Session") && !ordinary.contains("fireSession("));

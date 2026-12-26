@@ -1,11 +1,93 @@
     private static final class Interactions {
         // @if filtered
         // The hand and the source level's logical side cannot change as a
-        // result of an earlier Rust callback. Never preselect mutable stack,
-        // player or block values here.
+        // result of an earlier Rust callback. Explicit held-item filters
+        // use an entry snapshot. Ordinary callbacks still check live data.
         private static final class Mask {
             private long first;
             private long[] tail;
+            // @if held
+            // Precompile listener positions by slot. Duplicate registrations
+            // for an item list share one identity comparison at event entry.
+            private static final class Gate {
+                final int slot;
+                final Mask mask = new Mask();
+                final Gate next;
+
+                Gate(int slot, Gate next) {
+                    this.slot = slot;
+                    this.next = next;
+                }
+            }
+
+            private Gate gates;
+
+            private void require(int key, int slot, int listeners) {
+                if (key < 0) return;
+                for (Gate gate = gates; gate != null; gate = gate.next) {
+                    if (gate.slot == key) {
+                        gate.mask.include(slot, listeners);
+                        return;
+                    }
+                }
+                if (gates == null) scratch = ThreadLocal.withInitial(Mask::new);
+                gates = new Gate(key, gates);
+                gates.mask.include(slot, listeners);
+            }
+
+            private ThreadLocal<Mask> scratch;
+
+            private Mask choose(net.minecraft.world.entity.player.Player player,
+                                net.minecraft.world.level.Level level,
+                                net.minecraft.world.InteractionHand hand) {
+                if (gates == null) return this;
+                var rules = Held.active;
+                boolean filtered = false;
+                Object item = null;
+                for (Gate gate = gates; gate != null; gate = gate.next) {
+                    var rule = Held.find(rules, player, level, gate.slot);
+                    if (rule == null) continue;
+                    filtered = true;
+                    // An empty list rejects every stack without a player read.
+                    if (rule.single == null) continue;
+                    // Finish reentrant getters before claiming scratch storage.
+                    var stack = player.getItemInHand(hand);
+                    if (!stack.isEmpty()) item = stack.getItem();
+                    break;
+                }
+                if (!filtered) return this;
+                if (rules != Held.active) return this;
+                Mask result = this;
+                for (Gate gate = gates; gate != null; gate = gate.next) {
+                    var rule = Held.find(rules, player, level, gate.slot);
+                    if (rule == null || rule.accepts(item)) continue;
+                    if (gate.next == null && gate == gates && tail == null && first == gate.mask.first) {
+                        return null;
+                    }
+                    if (result == this) {
+                        result = scratch.get();
+                        result.first = first;
+                        if (tail != null) {
+                            if (result.tail == null || result.tail.length != tail.length) {
+                                result.tail = new long[tail.length];
+                            }
+                            System.arraycopy(tail, 0, result.tail, 0, tail.length);
+                        } else {
+                            result.tail = null;
+                        }
+                    }
+                    result.first &= ~gate.mask.first;
+                    if (gate.mask.tail != null) {
+                        for (int i = 0; i < gate.mask.tail.length; ++i) result.tail[i] &= ~gate.mask.tail[i];
+                    }
+                }
+                // No further getter runs before Rust copies the selected tail.
+                if (result.first != 0) return result;
+                if (result.tail != null) for (long bits : result.tail) if (bits != 0) return result;
+                return null;
+            }
+
+            // @end
 
             private void include(int slot, int listeners) {
                 if (slot < 64) {
@@ -41,12 +123,15 @@
                     if (group < 0 || group >= outcomes.length) {
                         throw new LinkageError("Invalid interaction group " + group);
                     }
-                    int bits = outcomes[group];
+                    int bits = outcomes[group] & 15;
                     while (bits != 0) {
                         int route = Integer.numberOfTrailingZeros(bits);
                         bits &= bits - 1;
                         if (masks[route] == null) masks[route] = new Mask();
                         masks[route].include(slot, groups.length);
+                        // @if held
+                        masks[route].require((outcomes[group] >>> 4) - 1, slot, groups.length);
+                        // @end
                     }
                 }
                 return new Plan(groups.length, masks);

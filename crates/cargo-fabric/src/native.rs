@@ -373,9 +373,9 @@ impl Project {
         if !remaining.is_empty()
             && remaining
                 .iter()
-                .all(|key| key.starts_with("filter.") || usage::client_registration(key))
+                .all(|key| key.starts_with("filter.") || usage::linked_registration(key))
         {
-            // Full builds skip discovery. Filters and opt-in client services
+            // Full builds skip discovery. Filters and opt-in services
             // are discovered in that build and enabled only for linked uses.
             selection.calls.append(&mut remaining);
             lib = self.compile(tools, platform, release, native, &selection)?;

@@ -45,8 +45,67 @@ fn register_late() {
         .register(|_, _, _| panic!("a non-pass decision must stop dispatch"));
 }
 
+fn held() {
+    use fabric::event::{HeldItems, ServerLifecycleEvents};
+
+    static TOOLS: HeldItems<1> = HeldItems::new();
+    static WANDS: HeldItems<2> = HeldItems::new();
+    #[cfg(feature = "held-game")]
+    {
+        use fabric::server::commands::{self, Command};
+        hit(67);
+        commands::register(
+            Command::new("/rf_items", |ctx, _, mode| {
+                let accepted = match mode {
+                    "publish" => {
+                        ctx.publish_items(&TOOLS, ["minecraft:wooden_axe"])?
+                            && ctx.publish_items(&WANDS, ["minecraft:stick"])?
+                    }
+                    "no-tools" => ctx.publish_items(&TOOLS, std::iter::empty::<String>())?,
+                    "missing" => !ctx.publish_items(&TOOLS, ["rustfabric:not_registered"])?,
+                    "forget" => {
+                        ctx.forget_items(&TOOLS)?;
+                        true
+                    }
+                    "clear" => {
+                        ctx.clear_published_items(&WANDS)?;
+                        true
+                    }
+                    _ => false,
+                };
+                Ok(i32::from(accepted))
+            })
+            .public(),
+        )
+        .unwrap();
+    }
+    let action = UseItemCallback::EVENT.server_side().main_hand();
+    for index in 0..65 {
+        action.held_in(&TOOLS).register_local(move |_, _, hand| {
+            assert_eq!(hand, InteractionHand::MainHand);
+            hit(index);
+            Ok(Pass)
+        });
+    }
+    action.held_in(&WANDS).register_local(|_, _, _| {
+        hit(65);
+        Ok(Fail)
+    });
+    action
+        .held_in(&WANDS)
+        .register_local(|_, _, _| panic!("short circuit"));
+    ServerLifecycleEvents::SERVER_STOPPED.register_local(|_| {
+        hit(66);
+        Ok(())
+    });
+}
+
 impl ModInitializer for Actions {
     fn on_initialize() {
+        if cfg!(feature = "held") {
+            held();
+            return;
+        }
         UseItemCallback::EVENT
             .server_side()
             .main_hand()

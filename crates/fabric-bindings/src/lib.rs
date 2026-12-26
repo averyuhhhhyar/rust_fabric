@@ -113,6 +113,8 @@ pub const SERVER_GAME_TIME: bool = cfg!(rf_server_game_time) || FULL;
 #[doc(hidden)]
 pub const SERVER_HELD_NAME: bool = cfg!(rf_server_held_name) || FULL;
 #[doc(hidden)]
+pub const SERVER_HELD_FILTERS: bool = cfg!(rf_server_held_filters);
+#[doc(hidden)]
 pub const SERVER_HELD_ITEM: bool = cfg!(rf_server_held_item) || FULL;
 #[doc(hidden)]
 pub const SERVER_GIVE_ITEM: bool = cfg!(rf_server_give_item) || FULL;

@@ -187,6 +187,36 @@ enum Adapter {
     Packaged,
 }
 
+#[test]
+#[ignore = "checks published item filters with a managed checked JVM"]
+fn checked_held_interactions() -> Result<()> {
+    let tools = Tools::new(false)?;
+    let mut project = Project::find(Some("interactions-fixture"), None)?;
+    project.features = vec!["held".into()];
+    let lib = project.build(&tools, &tools::platform(), true, false)?;
+    let plan = lib.metadata.selection()?.plan()?;
+    ensure!(!plan.full() && plan.held_interactions() && !plan.filtered_ticks());
+    ensure!(plan.events.len() == 2 && plan.filters[&109].len() == 2);
+    ensure!(plan.held_cleanup.len() == 3 && plan.adapter_events().count() == 5);
+    ensure!(
+        plan.filters[&109]
+            .iter()
+            .map(|f| f.interaction.and_then(|a| a.held))
+            .eq([Some(1), Some(2)])
+    );
+    ensure!(!plan.includes("table.items") && !plan.includes("table.blocks"));
+    let jar = bridge::package(&tools, &project, &[lib], "-held")?;
+    execute(
+        &tools,
+        &project,
+        jar,
+        "interactions",
+        "dev.rustfabric.actions.HeldCheck",
+        &["held"],
+        Adapter::Instrumented,
+    )
+}
+
 fn execute(
     tools: &Tools,
     project: &Project,
@@ -273,6 +303,12 @@ fn execute(
             "unexpected tick contexts"
         );
     }
+    if modes == ["held"] {
+        include_sources(
+            &project.root.join("tests/fixtures/interactions/held"),
+            &mut javac,
+        )?;
+    }
     include_sources(&source, &mut javac)?;
     tools::run(&mut javac)?;
     classpath.insert(0, work.path().to_owned());
@@ -304,6 +340,30 @@ fn execute(
         );
         print!("{out}");
     }
+    Ok(())
+}
+
+#[test]
+#[ignore = "checks full-API discovery of both held item publications and filters"]
+fn checked_held_full_registration() -> Result<()> {
+    let tools = Tools::new(false)?;
+    let mut project = Project::find(Some("interactions-fixture"), None)?;
+    project.features = vec!["held-game".into()];
+    project.full_api = true;
+    let lib = project.build(&tools, &tools::platform(), true, false)?;
+    let plan = lib.metadata.selection()?.plan()?;
+    ensure!(plan.full() && plan.held_interactions() && plan.includes("server.held_filters"));
+    ensure!(plan.held_cleanup.is_empty() && plan.filters[&109].len() == 2);
+    let jar = bridge::package(&tools, &project, &[lib], "-held-full")?;
+    let source = std::fs::read_to_string(jar.with_extension("java"))?;
+    ensure!(
+        source
+            .matches("ServerPlayConnectionEvents.DISCONNECT.register(")
+            .count()
+            == 1
+    );
+    ensure!(source.matches("Held.observers |=").count() == 4);
+    ensure!(source.matches("selected.choose(a0, a1, a2)").count() == 1);
     Ok(())
 }
 
