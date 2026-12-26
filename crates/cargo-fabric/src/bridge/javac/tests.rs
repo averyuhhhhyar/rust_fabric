@@ -39,7 +39,7 @@ fn exact_java_inputs_and_source_archive() -> Result<()> {
     assert!(old.fingerprint.is_some());
     assert_eq!(old.fingerprint, same.fingerprint);
     assert_eq!(old.archive()?, same.archive()?);
-    let archive = ZipArchive::new(Cursor::new(old.archive()?))?;
+    let archive = zip::ZipArchive::new(Cursor::new(old.archive()?))?;
     assert_eq!(archive.len(), 1);
     assert!(archive.index_for_name("author/Main.java").is_some());
 
@@ -133,7 +133,7 @@ fn checked_java_reuse() -> Result<()> {
     cmd.args(fixture(dir, &cp)?.get_args());
     let mut input = Inputs::collect(&tools, cmd, dir, &cp)?;
     let jar = dir.join("mod.jar");
-    let classes = input.compile(&jar)?;
+    let classes = input.compile(&jar)?.classes;
     assert_eq!(classes.len(), 2);
     let Some(key) = input.fingerprint.clone() else {
         ensure!(!clean_environment(), "missing managed JDK fingerprint");
@@ -152,7 +152,7 @@ fn checked_java_reuse() -> Result<()> {
     // really came from the receipt and the JAR alone.
     input.compiler = Command::new(dir.join("no-such-compiler"));
     fs::remove_dir_all(&input.dir)?;
-    assert_eq!(input.compile(&jar)?, classes);
+    assert_eq!(input.compile(&jar)?.classes, classes);
     assert!(previous(&jar, "stale").is_err());
     publish(&report, b"{")?;
     assert!(input.compile(&jar).is_err());
@@ -162,6 +162,6 @@ fn checked_java_reuse() -> Result<()> {
     let mut recovery = tools.java("javac")?;
     recovery.args(fixture(dir, &cp)?.get_args());
     input.compiler = recovery;
-    assert_eq!(input.compile(&jar)?, classes);
+    assert_eq!(input.compile(&jar)?.classes, classes);
     Ok(())
 }

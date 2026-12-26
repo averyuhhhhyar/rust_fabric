@@ -1,5 +1,6 @@
 use super::*;
 use crate::native::PLATFORMS;
+use zip::{ZipWriter, write::SimpleFileOptions};
 
 #[test]
 fn reject_case_variant_manifest_resource() -> Result<()> {

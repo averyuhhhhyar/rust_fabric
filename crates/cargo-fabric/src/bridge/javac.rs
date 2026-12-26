@@ -1,7 +1,7 @@
 //! Reuse the last verified JAR as the class cache for one output variant.
 //! No mutable class directory, external compiler or ambient Java flags can
 //! participate. Native hashes are part of the generated NativeBridge source.
-use super::{hooks, run};
+use super::{hooks, jar, run};
 use crate::tools::{Tools, digest};
 use anyhow::{Context, Result, ensure};
 use serde_json::Value;
@@ -13,9 +13,12 @@ use std::{
     path::{Path, PathBuf},
     process::Command,
 };
-use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
+use zip::{ZipWriter, write::SimpleFileOptions};
 
-type Classes<'a> = BTreeMap<String, Cow<'a, [u8]>>;
+pub(super) struct Compiled {
+    pub classes: BTreeMap<String, Cow<'static, [u8]>>,
+    pub previous: Option<jar::Verified>,
+}
 
 pub(super) const AUTHOR_INPUTS: &str = ".author-inputs";
 
@@ -133,7 +136,7 @@ impl Inputs {
         Ok(zip.finish()?.into_inner())
     }
 
-    pub fn compile<'a>(&mut self, output: &Path) -> Result<Classes<'a>> {
+    pub fn compile(&mut self, output: &Path) -> Result<Compiled> {
         if let Some(key) = &self.fingerprint
             && let Ok(classes) = previous(output, key)
         {
@@ -143,14 +146,17 @@ impl Inputs {
         run(&mut self.compiler)?;
         let mut files = BTreeMap::new();
         hooks::classes(&self.dir, &self.dir, &mut files)?;
-        Ok(files)
+        Ok(Compiled {
+            classes: files,
+            previous: None,
+        })
     }
 }
 
 /// Read only a fully published pair. A crash between the two renames, a
 /// truncated member or a stale digest is a cache miss. Never extract paths
 /// from an existing archive to the local filesystem.
-fn previous<'a>(output: &Path, key: &str) -> Result<Classes<'a>> {
+fn previous(output: &Path, key: &str) -> Result<Compiled> {
     let report = output.with_extension("bindings.json");
     ensure!(
         !output.is_symlink() && !report.is_symlink() && output.is_file() && report.is_file(),
@@ -161,13 +167,11 @@ fn previous<'a>(output: &Path, key: &str) -> Result<Classes<'a>> {
         receipt["javac_sha256"].as_str() == Some(key),
         "javac inputs changed"
     );
-    let bytes = fs::read(output)?;
-    ensure!(
-        receipt["jar_sha256"] == digest(&bytes),
-        "JAR checksum changed"
-    );
-    let mut jar = ZipArchive::new(Cursor::new(bytes))?;
-    jar.validate_header_consistency()?;
+    let expected = receipt["jar_sha256"]
+        .as_str()
+        .context("missing JAR checksum")?;
+    let mut previous = jar::Verified::load(output, expected)?;
+    let jar = &mut previous.archive;
     let mut classes = BTreeMap::new();
     for index in 0..jar.len() {
         let mut file = jar.by_index(index)?;
@@ -179,7 +183,10 @@ fn previous<'a>(output: &Path, key: &str) -> Result<Classes<'a>> {
         }
     }
     ensure!(!classes.is_empty(), "missing adapters");
-    Ok(classes)
+    Ok(Compiled {
+        classes,
+        previous: Some(previous),
+    })
 }
 
 #[cfg(test)]

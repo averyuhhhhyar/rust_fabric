@@ -21,11 +21,12 @@ use std::{
     path::{Path, PathBuf},
 };
 use tempfile::{NamedTempFile, tempdir_in};
-use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
+use zip::ZipArchive;
 
 mod client;
 mod commands;
 mod hooks;
+mod jar;
 mod javac;
 mod manifest;
 mod nested;
@@ -491,7 +492,7 @@ pub fn package(
     // Only serialize competing publishers of the same mod variant. Keep the
     // lock outside the JAR in a stable location across atomic replacements.
     let _publication = publication_lock(&output)?;
-    let classes = java.compile(&output)?;
+    let javac::Compiled { classes, previous } = java.compile(&output)?;
     let generated_classes = classes
         .keys()
         .filter_map(|path| path.strip_suffix(".class"))
@@ -558,41 +559,9 @@ pub fn package(
         &prefix,
         &plan,
     )?;
-    let mut jar = NamedTempFile::new_in(&project.target)?;
-    let mut zip = ZipWriter::new(jar.as_file_mut());
-    let options = SimpleFileOptions::default()
-        .compression_method(zip::CompressionMethod::Deflated)
-        .last_modified_time(zip::DateTime::default());
     let headers = manifest::encode(&project.package.metadata["fabric"], |path| {
         files.contains_key(path)
     })?;
-    zip.start_file(manifest::PATH, options)?;
-    zip.write_all(&headers)?;
-    for (name, data) in &files {
-        let method = if name.starts_with("META-INF/jars/") {
-            options.compression_method(zip::CompressionMethod::Stored)
-        } else {
-            options
-        };
-        zip.start_file(name, method)?;
-        zip.write_all(data)?;
-    }
-    zip.finish()?;
-    {
-        let mut check = ZipArchive::new(jar.reopen()?)?;
-        check_manifest(&mut check, &headers)?;
-        for (name, data) in files {
-            let mut extracted = Vec::new();
-            check.by_name(&name)?.read_to_end(&mut extracted)?;
-            ensure!(data == extracted, "corrupt JAR entry {name}");
-        }
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        jar.as_file()
-            .set_permissions(fs::Permissions::from_mode(0o644))?;
-    }
     let dir = usage::prepare(&project.target.join("bindings/generated"), selection)?;
     let report = output.with_extension("bindings.json");
     let mut result = serde_json::to_value(&plan)?;
@@ -645,18 +614,12 @@ pub fn package(
         .collect::<Vec<_>>();
     result["hooks"] = json!(hooks);
     result["platforms"] = json!(libs.iter().map(|lib| &lib.platform).collect::<Vec<_>>());
-    let hash = crate::tools::file_hash(jar.path())?;
-    result["jar_sha256"] = json!(hash);
     publish(
         &output.with_extension("java"),
         &fs::read(tmp.path().join("NativeBridge.java"))?,
     )?;
-    if output.is_symlink()
-        || !output.is_file()
-        || !crate::tools::file_hash(&output).is_ok_and(|old| old == hash)
-    {
-        jar.persist(&output)?;
-    }
+    let hash = jar::publish(&output, &headers, &files, previous)?;
+    result["jar_sha256"] = json!(hash);
     // A receipt is valid only once its referenced output has been published.
     publish(&report, &serde_json::to_vec_pretty(&result)?)?;
     println!(
