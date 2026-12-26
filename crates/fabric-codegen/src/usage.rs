@@ -14,6 +14,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
+/// Saturation hints are available only for selected tick events. Larger
+/// registration sets keep using Rust's capacity check for subsequent slots.
+pub const ADMISSION_WORDS: usize = 32;
 pub const PREFIX: &str = "__rustfabric_use_v2[";
 pub const SUFFIX: &str = "]__";
 pub const HELPERS: [&str; 4] = [
@@ -192,7 +195,9 @@ pub(super) fn schema_fingerprint(catalog: &str) -> String {
     digest.update(b":block-updates-v1:skip-neighbors1:skip-place2:validate4:skip-paths8:light16");
     digest.update(b":block-properties-v1:lines-tabs");
     digest.update(b":biomes-v1:key-lines:batch-local-i32:xyz-slot");
-    digest.update(b":tick-admission-v1:two-words-per-selected-event");
+    digest.update(format!(
+        ":tick-admission-v2:{ADMISSION_WORDS}-words-per-selected-event"
+    ));
     digest.update(b":tick-session-v3:optional-i64:client-slot32:play-generation31:join");
     digest.update(b":interaction-held-v1:actor-identity:slot-u16");
     digest.update(b":network-delivery-v2:shared-local:off-owner-sign-bit");
@@ -265,14 +270,14 @@ impl Plan {
             .any(|filter| filter.interaction.is_some())
     }
 
-    /// Each saturated listener marks its own bit. Allocate the two words
-    /// covering the first 64 slots only for events that can reject busy work.
+    /// Each saturated listener marks its own bit. An event without an
+    /// explicit admission policy consumes no space in the busy table.
     pub fn admission(&self) -> impl Iterator<Item = (i32, usize)> + '_ {
         self.filters
             .iter()
             .filter(|(_, groups)| groups.iter().any(|group| group.admission))
             .enumerate()
-            .map(|(index, (&id, _))| (id, 512 + 2 * index))
+            .map(|(index, (&id, _))| (id, 512 + ADMISSION_WORDS * index))
     }
 
     /// Only subscriptions explicitly requesting disconnect cancellation
@@ -282,7 +287,7 @@ impl Plan {
     }
 
     pub fn publication_words(&self) -> usize {
-        512 + 2 * self.admission().count()
+        512 + ADMISSION_WORDS * self.admission().count()
     }
 
     pub fn filtered_ticks(&self) -> bool {
@@ -835,17 +840,17 @@ mod tests {
         assert_eq!(available.publication_words(), 512);
         assert_eq!(available.admission().next(), None);
         let one = select(&["filter.38.player.pending_1", "filter.38.player.pending_8"])?;
-        assert_eq!(one.publication_words(), 514);
+        assert_eq!(one.publication_words(), 544);
         assert_eq!(one.admission().collect::<Vec<_>>(), vec![(38, 512)]);
         let both = select(&[
             "filter.38.player.pending_1",
             "filter.37.player.pending_8",
             "filter.63.every_5",
         ])?;
-        assert_eq!(both.publication_words(), 516);
+        assert_eq!(both.publication_words(), 576);
         assert_eq!(
             both.admission().collect::<Vec<_>>(),
-            vec![(37, 512), (38, 514)]
+            vec![(37, 512), (38, 544)]
         );
         for invalid in [
             "filter.38.pending_1",
