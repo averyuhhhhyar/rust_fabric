@@ -152,3 +152,20 @@ fn decoding_outer_escapes_never_rewrites_nested_data() {
         assert!(input.finish().is_ok());
     }
 }
+
+#[test]
+fn replacements_count_utf16_and_reject_invalid_utf8_boundaries() {
+    let input = "😀 β \"path with spaces";
+    let words = vec!["\"path with spaces.schem\"".to_owned()];
+    let suggestions = Suggestions::word(input, words.clone());
+    assert_eq!(&input[suggestions.start()..], "\"path with spaces");
+    assert_eq!(suggestions.choices(), words);
+    assert_eq!(suggestions.into_java(input).unwrap(), (6, words));
+    assert!(Suggestions::replace(1, vec![]).into_java(input).is_err());
+    assert!(
+        Suggestions::replace(usize::MAX, vec![])
+            .into_java(input)
+            .is_err()
+    );
+    assert_eq!(Suggestions::replace(0, vec![]).into_java("").unwrap().0, 1);
+}

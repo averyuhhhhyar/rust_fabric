@@ -144,7 +144,7 @@ pub(super) fn schema_fingerprint(catalog: &str) -> String {
     let mut digest = Sha256::new();
     // The generated method catalog alone cannot distinguish incompatible
     // wire formats used by the hand-written Java and Rust bulk helpers.
-    digest.update(b"rust-fabric:slots-v2:presence:commands-v2:scoped-spans-v1");
+    digest.update(b"rust-fabric:slots-v2:presence:commands-v3:scoped-spans-v1");
     for key in STACK_FIELDS {
         digest.update(key);
     }
