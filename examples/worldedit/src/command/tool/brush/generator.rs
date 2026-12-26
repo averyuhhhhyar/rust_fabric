@@ -20,7 +20,7 @@ enum Factory {
     Paint(f64),
 }
 
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub(super) struct Generator {
     geometry: Geometry,
     factory: Factory,

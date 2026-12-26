@@ -26,9 +26,9 @@ pub(in crate::command) use operation::NAMES as SHAPES;
 use operation::{Geometry, Mode, Region};
 use std::{cell::RefCell, rc::Rc};
 
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 enum Shape {
-    Clipboard(Rc<stamp::Stamp>),
+    Clipboard(Box<stamp::Stamp>),
     Biome(Geometry, bool, fabric::server::biomes::Biome),
     Region(Geometry, Mode),
     Sphere,
@@ -289,17 +289,19 @@ fn limit(call: &mut Call, radius: f64) -> Result<()> {
     Ok(())
 }
 
-fn install(tools: &mut super::Wands, key: String, brush: Brush) -> Result<()> {
+fn install(tools: &mut super::Wands, key: String, brush: Brush) -> Result<Rc<RefCell<Brush>>> {
     tools.active.remove(&key);
     if let Some(current) = tools.brushes.get(&key) {
         current
             .try_borrow_mut()
             .map_err(|_| Error::message("An operation is already in progress."))?
             .replace(brush);
+        Ok(Rc::clone(current))
     } else {
-        tools.brushes.insert(key, Rc::new(RefCell::new(brush)));
+        let next = Rc::new(RefCell::new(brush));
+        tools.brushes.insert(key, Rc::clone(&next));
+        Ok(next)
     }
-    Ok(())
 }
 
 pub(in crate::command) fn equip(call: &mut Call, args: &mut Arguments) -> Result<()> {
@@ -322,7 +324,7 @@ pub(in crate::command) fn equip(call: &mut Call, args: &mut Arguments) -> Result
     } else if call.literal == "clipboard" {
         let stamp = stamp::Stamp::bind(call, args)?;
         (
-            Shape::Clipboard(Rc::new(stamp)),
+            Shape::Clipboard(Box::new(stamp)),
             Pattern::Block(call.block("air")?),
             0.,
         )
@@ -433,11 +435,18 @@ pub(in crate::command) fn equip(call: &mut Call, args: &mut Arguments) -> Result
             .unwrap_or_else(|| "Air".into());
         return Err(block_item_error(&name));
     }
-    let mut brush = Brush::new(shape.clone(), pattern, radius, args.flag('h'));
-    if matches!(shape, Shape::Extinguish) {
+    let mut brush = Brush::new(shape, pattern, radius, args.flag('h'));
+    if matches!(brush.shape, Shape::Extinguish) {
         brush.mask = Some(call.mask("minecraft:fire", "[mask]")?);
     }
-    install(&mut call.state.wands, key, brush)?;
+    let installed = install(&mut call.state.wands, key, brush)?;
+    let brush = installed
+        .try_borrow()
+        .map_err(|_| Error::message("An operation is already in progress."))?;
+    report(call, &brush.shape, radius)
+}
+
+fn report(call: &mut Call, shape: &Shape, radius: f64) -> Result<()> {
     match shape {
         Shape::Generate(generator) => call.source.reply_styled(&[
             span("Set brush to ", PURPLE),
@@ -448,7 +457,7 @@ pub(in crate::command) fn equip(call: &mut Call, args: &mut Arguments) -> Result
         Shape::Snow(_, stack) => call.source.reply_styled(&[
             span("Set brush to ", PURPLE),
             span(
-                if stack {
+                if *stack {
                     "set snow stacker"
                 } else {
                     "set snow"

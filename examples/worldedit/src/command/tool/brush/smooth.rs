@@ -5,7 +5,7 @@
 use super::{Arguments, Call, Mask, PURPLE, Point, Result, double, integer, span, unbind_hint};
 use crate::{command::smooth, regions::CuboidRegion};
 
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub(super) struct Smoother {
     iterations: i32,
     snow_depth: Option<i32>,
