@@ -77,6 +77,20 @@ pub(super) fn send_error(
         Error::Game(error) => return Err(error),
         Error::User(message) => return source.reply(&message, RED),
         Error::Usage(message) => source.reply(&message, RED)?,
+        Error::DuplicateFlag(name) => {
+            let option = format!("[-{name} ");
+            let flag = if let Some((_, tail)) = usage.split_once(&option)
+                && let Some((arg, _)) = tail.split_once(']')
+            {
+                format!("{option}{arg}]")
+            } else {
+                format!("[-{name}]")
+            };
+            let mut parts = vec![span("Flag ", RED)];
+            usage_parts(&flag, &mut parts);
+            parts.push(span(" has already been specified.", RED));
+            source.reply_styled(&parts)?;
+        }
         Error::Missing(arg) => {
             let mut parts = vec![span("Missing argument for ", RED)];
             usage_parts(arg, &mut parts);

@@ -35,6 +35,7 @@ struct Spec {
     literals: &'static [&'static str],
     permissions: &'static [&'static str],
     usage: &'static str,
+    flags: arguments::FlagRules,
     handler: Handler,
 }
 
@@ -160,8 +161,9 @@ fn execute(source: &mut Context, literal: &str, input: &str) -> fabric::Result<i
         is_player: player.is_some(),
         literal: spec.literals[0],
     };
-    let mut args = Arguments::parse(tokens, spec.usage);
-    if let Err(error) = run(&mut call, &mut args) {
+    let result =
+        Arguments::parse(tokens, spec.flags).and_then(|mut args| run(&mut call, &mut args));
+    if let Err(error) = result {
         feedback::send_error(source, &command, spec.usage, error)?;
     }
     // WorldEdit's CoreMcCommandWrapper does not propagate command-specific counts.

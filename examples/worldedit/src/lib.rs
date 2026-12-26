@@ -44,6 +44,7 @@ enum Error {
     Game(fabric::FabricError),
     User(String),
     Usage(String),
+    DuplicateFlag(char),
     Missing(&'static str),
     Invalid {
         arg: String,

@@ -6,13 +6,16 @@ use crate::{Error, Result, math::BlockVector3 as Point};
 use fabric::server::commands::Position;
 use std::collections::VecDeque;
 
+use fabric::server::brigadier::{FlagKind, FlagWord};
+
+#[derive(Default)]
 pub(super) struct Arguments<'a> {
     words: VecDeque<&'a str>,
     flags: u32,
     options: Vec<(char, &'a str)>,
 }
 
-fn flag_bit(c: char) -> u32 {
+const fn flag_bit(c: char) -> u32 {
     if c.is_ascii_lowercase() {
         1 << (c as u32 - 'a' as u32)
     } else {
@@ -20,50 +23,136 @@ fn flag_bit(c: char) -> u32 {
     }
 }
 
-impl<'a> Arguments<'a> {
-    pub fn parse(input: impl IntoIterator<Item = &'a str>, usage: &str) -> Self {
-        let mut words = VecDeque::new();
-        let mut flags = 0;
-        let mut options = Vec::new();
-        let mut switches = 0;
-        let mut values = 0;
-        for tail in usage.split("[-").skip(1) {
-            let group = tail.split(']').next().unwrap_or_default();
-            if let Some((c, _)) = group.split_once(' ') {
-                values |= c.chars().next().map_or(0, flag_bit);
-            } else {
-                switches |= group.chars().fold(0, |bits, c| bits | flag_bit(c));
+/// All flags in the pinned Fabric catalog are lowercase ASCII. Derive the
+/// masks once from the same static text that generates usage diagnostics.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct FlagRules {
+    switches: u32,
+    valued: u32,
+}
+
+impl FlagRules {
+    pub const fn from_usage(usage: &str) -> Self {
+        let bytes = usage.as_bytes();
+        let mut rules = Self {
+            switches: 0,
+            valued: 0,
+        };
+        let mut i = 0;
+        while i + 2 < bytes.len() {
+            if bytes[i] != b'[' || bytes[i + 1] != b'-' {
+                i += 1;
+                continue;
+            }
+            i += 2;
+            let mut group = 0;
+            while i < bytes.len() && bytes[i].is_ascii_lowercase() {
+                group |= flag_bit(bytes[i] as char);
+                i += 1;
+            }
+            assert!(group != 0 && i < bytes.len(), "empty flag group");
+            match bytes[i] {
+                b']' => rules.switches |= group,
+                b' ' => {
+                    assert!(group.is_power_of_two(), "only one value flag per argument");
+                    rules.valued |= group;
+                }
+                _ => panic!("unknown flag syntax"),
             }
         }
+        assert!(rules.valued & rules.switches == 0, "ambiguous flag");
+        rules
+    }
+
+    pub fn kind(self, name: char) -> Option<FlagKind> {
+        let bit = flag_bit(name);
+        if self.switches & bit != 0 {
+            Some(FlagKind::Switch)
+        } else if self.valued & bit != 0 {
+            Some(FlagKind::Value)
+        } else {
+            None
+        }
+    }
+
+    /// Piston appends unmatched letters to the current prefix, including
+    /// unrecognized prefixes. A flag value must not hide a later switch.
+    pub fn suggest<'a>(
+        self,
+        prior: impl IntoIterator<Item = &'a str>,
+        last: &'a str,
+    ) -> Vec<String> {
+        let mut unused = self.switches | self.valued;
+        let mut words = prior.into_iter().chain(std::iter::once(last));
+        while let Some(word) = words.next() {
+            match FlagWord::parse(word, |c| self.kind(c)) {
+                Ok(FlagWord::Group { switches, option }) => {
+                    for name in switches.chars() {
+                        unused &= !flag_bit(name);
+                    }
+                    if let Some(name) = option {
+                        unused &= !flag_bit(name);
+                        if words.next().is_none() {
+                            return Vec::new();
+                        }
+                    }
+                }
+                Ok(FlagWord::Positional) => {}
+                Ok(FlagWord::End) | Err(_) => return Vec::new(),
+            }
+        }
+        ('a'..='z')
+            .filter(|&name| unused & flag_bit(name) != 0)
+            .map(|name| format!("{last}{name}"))
+            .collect()
+    }
+}
+
+impl<'a> Arguments<'a> {
+    fn record(&mut self, names: impl Iterator<Item = char>) -> Result<()> {
+        for name in names {
+            if self.flag(name) {
+                return Err(Error::DuplicateFlag(name));
+            }
+            self.flags |= flag_bit(name);
+        }
+        Ok(())
+    }
+
+    pub fn parse(input: impl IntoIterator<Item = &'a str>, rules: FlagRules) -> Result<Self> {
+        let mut args = Self::default();
         let mut input = input.into_iter();
         while let Some(word) = input.next() {
-            if word == "--" {
-                words.extend(input);
-                break;
-            }
-            if let Some(letters) = word.strip_prefix('-')
-                && !letters.is_empty()
-            {
-                if letters.chars().all(|c| switches & flag_bit(c) != 0) {
-                    flags |= letters.chars().fold(0, |bits, c| bits | flag_bit(c));
-                    continue;
+            let group = match FlagWord::parse(word, |c| rules.kind(c)) {
+                Ok(group) => group,
+                Err(error) => {
+                    // Piston checks for repeats before validating whether the
+                    // current option consumes the final letter. All recognized
+                    // names are single-byte ASCII, including this bad option.
+                    args.record(word[1..=error.at].chars())?;
+                    return Err(Error::usage(
+                        "Argument-accepting flags must be at the end of combined flag groups.",
+                    ));
                 }
-                if letters.len() == 1
-                    && let Some(c) = letters.chars().next()
-                    && values & flag_bit(c) != 0
-                    && let Some(value) = input.next()
-                {
-                    options.push((c, value));
-                    continue;
+            };
+            match group {
+                FlagWord::End => {
+                    args.words.extend(input);
+                    break;
+                }
+                FlagWord::Positional => args.words.push_back(word),
+                FlagWord::Group { switches, option } => {
+                    args.record(switches.chars().chain(option))?;
+                    if let Some(name) = option {
+                        let value = input
+                            .next()
+                            .ok_or_else(|| Error::usage("Not enough arguments."))?;
+                        args.options.push((name, value));
+                    }
                 }
             }
-            words.push_back(word);
         }
-        Self {
-            words,
-            flags,
-            options,
-        }
+        Ok(args)
     }
 
     pub fn flag(&self, c: char) -> bool {
@@ -174,8 +263,9 @@ mod tests {
     fn combined_flags_and_negative_numbers_keep_piston_order() {
         let mut args = Arguments::parse(
             "stone -rh 2,4 -3 -m !air".split(' '),
-            "[-hr] [-m <mask>] <pattern> <radii> [height]",
-        );
+            FlagRules::from_usage("[-hr] [-m <mask>] <pattern> <radii> [height]"),
+        )
+        .unwrap();
         assert_eq!(args.next(), Some("stone"));
         assert_eq!(args.next(), Some("2,4"));
         assert_eq!(args.integer("[height]", 1).unwrap(), -3);
@@ -186,8 +276,72 @@ mod tests {
 
     #[test]
     fn unknown_flags_are_consumed_as_positional_arguments() {
-        let mut args = Arguments::parse("-q stone 3".split(' '), "[-hr] <pattern> <radii>");
+        let mut args = Arguments::parse(
+            "-q stone 3".split(' '),
+            FlagRules::from_usage("[-hr] <pattern> <radii>"),
+        )
+        .unwrap();
         assert_eq!(args.next(), Some("-q"));
         assert!(args.finish().is_err());
+    }
+
+    #[test]
+    fn piston_groups_end_with_a_value_and_duplicates_are_errors() {
+        const RULES: FlagRules = FlagRules::from_usage("[-be] [-m <mask>]");
+        let args = Arguments::parse(["-emb", "stone"], RULES);
+        assert!(matches!(args, Err(Error::Usage(_))));
+        let mut args = Arguments::parse(["-bem", "white wool", "--", "-b"], RULES).unwrap();
+        assert!(args.flag('b') && args.flag('e'));
+        assert_eq!(args.option('m'), Some("white wool"));
+        assert_eq!(args.next(), Some("-b"));
+        assert!(matches!(
+            Arguments::parse(["-m"], RULES),
+            Err(Error::Usage(_))
+        ));
+        for words in [
+            vec!["-ee"],
+            vec!["-b", "-eb"],
+            vec!["-m", "stone", "-m", "gold"],
+        ] {
+            assert!(matches!(
+                Arguments::parse(words, RULES),
+                Err(Error::DuplicateFlag(_))
+            ));
+        }
+    }
+
+    #[test]
+    fn duplicate_flags_beat_an_invalid_value_position_only_in_known_groups() {
+        const RULES: FlagRules = FlagRules::from_usage("[-be] [-m <mask>]");
+        assert!(matches!(
+            Arguments::parse(["-eemb"], RULES),
+            Err(Error::DuplicateFlag('e'))
+        ));
+        assert!(matches!(
+            Arguments::parse(["-m", "stone", "-mb"], RULES),
+            Err(Error::DuplicateFlag('m'))
+        ));
+        assert!(matches!(
+            Arguments::parse(["-mee"], RULES),
+            Err(Error::Usage(_))
+        ));
+        for word in ["-eembx", "-mbx", "-eembλ"] {
+            let mut args = Arguments::parse([word], RULES).unwrap();
+            assert_eq!(args.next(), Some(word));
+            assert!(!args.flag('e'));
+        }
+    }
+
+    #[test]
+    fn suggestions_append_unused_letters_and_preserve_unknown_prefixes() {
+        const WAND: FlagRules = FlagRules::from_usage("[-n]");
+        assert_eq!(WAND.suggest([], "-w"), ["-wn"]);
+        assert_eq!(WAND.suggest([], "-"), ["-n"]);
+        assert!(WAND.suggest([], "-n").is_empty());
+        assert!(WAND.suggest(["-n"], "-").is_empty());
+        const COPY: FlagRules = FlagRules::from_usage("[-be] [-m <mask>]");
+        assert_eq!(COPY.suggest(["-m", "-b"], "-e"), ["-eb"]);
+        assert_eq!(COPY.suggest(["-em", "dirt"], "-"), ["-b"]);
+        assert!(COPY.suggest(["--"], "-").is_empty());
     }
 }

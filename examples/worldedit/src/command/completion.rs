@@ -76,17 +76,10 @@ fn choices(
     last: &str,
 ) -> fabric::Result<Vec<String>> {
     let prefix = last.to_lowercase();
-    if prefix.starts_with('-') {
-        let mut flags = Vec::new();
-        for group in spec.usage.split("[-").skip(1) {
-            for c in group.chars().take_while(char::is_ascii_lowercase) {
-                let switch = format!("-{c}");
-                if switch.starts_with(&prefix) {
-                    flags.push(switch);
-                }
-            }
-        }
-        return Ok(flags);
+    if last.starts_with('-') {
+        return Ok(spec
+            .flags
+            .suggest(preceding.iter().map(|word| word.text.as_ref()), last));
     }
     Ok(match spec.literals[0] {
         "save" | "load"

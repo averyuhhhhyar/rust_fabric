@@ -14,6 +14,7 @@ macro_rules! command {
                 &[concat!("worldedit:",$permission),$(concat!("worldedit:",$alternative)),*]
             },
             usage: $usage,
+            flags: super::arguments::FlagRules::from_usage($usage),
             handler: Handler::Run($run),
         }
     }
@@ -27,6 +28,7 @@ macro_rules! group {
                 &[concat!("worldedit:",$permission),$(concat!("worldedit:",$alternative)),*]
             },
             usage: $usage,
+            flags: super::arguments::FlagRules::from_usage($usage),
             handler: Handler::Group($children),
         }
     }
