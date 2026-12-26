@@ -11,6 +11,7 @@ mod history;
 mod region;
 mod schematic;
 mod selection;
+pub(crate) mod tool;
 mod utility;
 
 use crate::{
@@ -195,7 +196,9 @@ fn suggest(source: &mut Context, literal: &str, input: &str) -> fabric::Result<V
         {
             schematic::suggest_format(&prefix)
         }
-        "load" | "delete" if spec.usage.contains("<schematic>") => schematic::suggest(&prefix),
+        "load" | "delete" if spec.usage.contains("<schematic>") => {
+            schematic::suggest(source, &prefix)
+        }
         "/sel" => collect(&[
             "cuboid",
             "extend",

@@ -4,13 +4,13 @@
 use super::{
     Arguments, Call,
     arguments::{coordinates, direction, integer},
-    feedback::{GOLD, PURPLE, YELLOW, span},
+    feedback::{GOLD, GRAY, PURPLE, YELLOW, rich},
 };
 use crate::{
     Error, Result, edit_session, function::split_state, math::BlockVector3 as Point,
     regions::CuboidRegion,
 };
-use fabric::server::commands::Span;
+use fabric::server::chat::{Click, RichSpan};
 use std::collections::BTreeMap;
 
 pub(super) fn position(call: &mut Call, args: &mut Arguments) -> Result<()> {
@@ -53,21 +53,39 @@ fn modes(call: &mut Call) -> Result<()> {
         ("cyl", "Select a cylinder"),
         ("convex", "Select a convex polyhedral"),
     ];
-    let plain = |text| Span { text, color: None };
-    let rule = span("---------------", YELLOW);
+    let links = MODES.map(|(name, _)| format!("//sel {name}"));
+    let rule = rich("---------------", YELLOW).strikethrough();
     let mut parts = vec![
         rule,
-        plain(" "),
-        plain("Selection modes"),
-        plain(" "),
+        RichSpan::new(" "),
+        RichSpan::new("Selection modes"),
+        RichSpan::new(" "),
         rule,
-        plain("\n"),
-        span("Select one of the modes below:", 0xaaaaaa),
+        RichSpan::new("\n"),
+        rich("Select one of the modes below:", GRAY),
     ];
-    for (name, desc) in MODES {
-        parts.extend([plain("\n"), span(name, GOLD), plain(": "), plain(desc)]);
+    for ((name, desc), link) in MODES.into_iter().zip(&links) {
+        parts.extend([
+            RichSpan::new("\n"),
+            rich(name, GOLD)
+                .hover("Click to select", None)
+                .click(Click::Suggest(link)),
+            RichSpan::new(": "),
+            RichSpan::new(desc),
+        ]);
     }
-    call.source.reply_styled(&parts)?;
+    call.source.reply_rich(&parts)?;
+    Ok(())
+}
+
+fn describe_position(call: &mut Call, label: &str, point: Point) -> Result<()> {
+    let copied = format!("{},{},{}", point.x, point.y, point.z);
+    call.source.reply_rich(&[
+        rich(label, PURPLE),
+        rich(&point.to_string(), PURPLE)
+            .hover("Click to copy", None)
+            .click(Click::Copy(&copied)),
+    ])?;
     Ok(())
 }
 
@@ -80,8 +98,8 @@ pub(super) fn size(call: &mut Call, args: &mut Arguments) -> Result<()> {
     } else {
         let region = call.region()?;
         call.info("Type: cuboid")?;
-        call.info(format!("Position 1: {}", region.pos1))?;
-        call.info(format!("Position 2: {}", region.pos2))?;
+        describe_position(call, "Position 1: ", region.pos1)?;
+        describe_position(call, "Position 2: ", region.pos2)?;
         region
     };
     call.info(format!("Size: {}", r.size()))?;
@@ -230,29 +248,29 @@ pub(super) fn distribution(call: &mut Call, args: &mut Arguments) -> Result<()> 
             })
             .collect::<Vec<_>>()
             .join(" ");
-        lines.push((format!("{pct:.3}%  "), format!("{count}  "), name));
+        lines.push((format!("{pct:.3}%  "), format!("{count}  "), name, id));
     }
     let total = total.to_string();
-    let rule = span("-------------", YELLOW);
+    let rule = rich("-------------", YELLOW).strikethrough();
     let mut parts = vec![
         rule,
-        span(" ", PURPLE),
-        span("Block Distribution", PURPLE),
-        span(" ", PURPLE),
+        rich(" ", PURPLE),
+        rich("Block Distribution", PURPLE),
+        rich(" ", PURPLE),
         rule,
-        span("\n", PURPLE),
-        span("Total Block Count: ", 0xaaaaaa),
-        span(&total, 0xaaaaaa),
+        rich("\n", PURPLE),
+        rich("Total Block Count: ", GRAY),
+        rich(&total, GRAY),
     ];
-    for (percent, count, name) in &lines {
+    for (percent, count, name, id) in &lines {
         parts.extend([
-            span("\n", PURPLE),
-            span(percent, GOLD),
-            span(count, YELLOW),
-            span(name, PURPLE),
+            rich("\n", PURPLE),
+            rich(percent, GOLD),
+            rich(count, YELLOW),
+            rich(name, PURPLE).hover(id, Some(GRAY)),
         ]);
     }
-    call.source.reply_styled(&parts)?;
+    call.source.reply_rich(&parts)?;
     Ok(())
 }
 

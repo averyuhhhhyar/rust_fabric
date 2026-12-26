@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! WorldEdit LocalSession and history, owned by the server thread.
 use crate::{
+    command::tool::Wands,
     extent::clipboard::ClipboardHolder,
     function::{BlockCatalog, Mask},
     history::History,
@@ -12,6 +13,7 @@ use std::{cell::RefCell, collections::HashMap, rc::Rc};
 #[derive(Default)]
 pub(crate) struct LocalSession {
     pub selector: Selector,
+    pub wands: Wands,
     pub clipboard: Option<ClipboardHolder>,
     pub history: History,
     pub blocks: BlockCatalog,

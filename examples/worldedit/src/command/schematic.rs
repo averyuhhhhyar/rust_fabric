@@ -6,9 +6,10 @@ use super::{
     Arguments, Call,
     arguments::integer,
     clipboard,
-    feedback::{self, span},
+    feedback::{self, rich},
 };
 use crate::{Error, Result, extent::schematic::storage::Folder};
+use fabric::server::{chat::Click, commands::Context};
 
 const FORMATS: &[(&str, &[&str])] = &[
     ("MCEDIT_SCHEMATIC", &["mcedit", "mce", "schematic"]),
@@ -50,8 +51,8 @@ pub(super) fn suggest_format(prefix: &str) -> Vec<String> {
         .collect()
 }
 
-pub(super) fn suggest(prefix: &str) -> Vec<String> {
-    Folder::open()
+pub(super) fn suggest(source: &mut Context, prefix: &str) -> Vec<String> {
+    Folder::open(source)
         .and_then(|f| f.list())
         .unwrap_or_default()
         .into_iter()
@@ -64,12 +65,12 @@ pub(super) fn load(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let name = args.required("<schematic>")?;
     format_name(args.next())?;
     args.finish()?;
-    let clip = Folder::open()?.load(name, call.source, &mut call.state.blocks)?;
+    let clip = Folder::open(call.source)?.load(name, call.source, &mut call.state.blocks)?;
     call.state.clipboard = Some(clip);
-    call.source.reply_styled(&[
-        span(name, feedback::GOLD),
-        span(" loaded. Paste it with ", feedback::PURPLE),
-        span("//paste", 0x55ffff),
+    call.source.reply_rich(&[
+        rich(name, feedback::GOLD),
+        rich(" loaded. Paste it with ", feedback::PURPLE),
+        rich("//paste", feedback::AQUA).click(Click::Suggest("//paste")),
     ])?;
     Ok(())
 }
@@ -86,7 +87,7 @@ pub(super) fn save(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let force = args.flag('f') && call.source.has_permission("worldedit:schematic.delete")?;
     let clip = clipboard::holder(call)?;
     let overwrite =
-        Folder::open()?.save(name, force, &clip, call.source, &mut call.state.blocks)?;
+        Folder::open(call.source)?.save(name, force, &clip, call.source, &mut call.state.blocks)?;
     let status = if overwrite {
         " (overwriting previous file)."
     } else {
@@ -98,7 +99,7 @@ pub(super) fn save(call: &mut Call, args: &mut Arguments) -> Result<()> {
 pub(super) fn delete(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let name = args.required("<schematic>")?;
     args.finish()?;
-    Folder::open()?.delete(name)?;
+    Folder::open(call.source)?.delete(name)?;
     call.info(format!("{name} has been deleted."))
 }
 
@@ -109,7 +110,7 @@ pub(super) fn list(call: &mut Call, args: &mut Arguments) -> Result<()> {
     if old && new {
         return Err(Error::message("Cannot sort by oldest and newest."));
     }
-    let mut files = Folder::open()?.list()?;
+    let mut files = Folder::open(call.source)?.list()?;
     if files.is_empty() {
         return Err(Error::message("No schematics found."));
     }

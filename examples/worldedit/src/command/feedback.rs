@@ -2,8 +2,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Piston's error and usage colors, kept as literal spans all the way to chat.
 use crate::Error;
-use fabric::server::commands::{Context, Span};
+use fabric::server::{
+    chat::RichSpan,
+    commands::{Context, Span},
+};
 
+pub(super) const AQUA: u32 = 0x55ffff;
+pub(super) const GRAY: u32 = 0xaaaaaa;
 pub(super) const PURPLE: u32 = 0xff55ff;
 pub(super) const RED: u32 = 0xff5555;
 pub(super) const GOLD: u32 = 0xffaa00;
@@ -14,6 +19,10 @@ pub(super) fn span(text: &str, color: u32) -> Span<'_> {
         text,
         color: Some(color),
     }
+}
+
+pub(super) fn rich(text: &str, color: u32) -> RichSpan<'_> {
+    RichSpan::new(text).color(color)
 }
 
 fn usage_parts<'a>(mut text: &'a str, spans: &mut Vec<Span<'a>>) {

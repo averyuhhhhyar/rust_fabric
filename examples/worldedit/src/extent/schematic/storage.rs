@@ -53,9 +53,10 @@ fn absent() -> Error {
 }
 
 impl Folder {
-    pub fn open() -> Result<Self> {
-        let base = Dir::open_ambient_dir(".", ambient_authority()).map_err(problem)?;
-        Self::within(&base, "config/worldedit/schematics")
+    pub fn open(context: &mut Context) -> Result<Self> {
+        let base =
+            Dir::open_ambient_dir(context.config_dir()?, ambient_authority()).map_err(problem)?;
+        Self::within(&base, "worldedit/schematics")
     }
 
     fn within(base: &Dir, relative: &str) -> Result<Self> {

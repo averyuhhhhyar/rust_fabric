@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Brigadier strips the first slash. The strings below are Piston literals,
 //! which may themselves start with another slash.
-use super::{Handler, Spec, clipboard, generation, history, region, schematic, selection, utility};
+use super::{
+    Handler, Spec, clipboard, generation, history, region, schematic, selection, tool, utility,
+};
 
 macro_rules! command {
     ([$($literal:literal),+], $permission:literal $(| $alternative:literal)*, $usage:literal, $run:path) => {
@@ -141,6 +143,8 @@ pub(super) const COMMANDS: &[Spec] = &[
         "[-d] [selectorChoiceOrList]",
         selection::select
     ),
+    command!(["/wand"], "wand", "[-n]", tool::wand),
+    command!(["toggleeditwand"], "wand.toggle", "", tool::toggle),
     command!(["/size"], "selection.size", "[-c]", selection::size),
     command!(
         ["/chunk"],
