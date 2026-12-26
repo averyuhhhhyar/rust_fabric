@@ -153,6 +153,29 @@ fn starting_with(words: &[&str], prefix: &str) -> Vec<String> {
         .collect()
 }
 
+/// Piston resolves a supplied source mask against the clipboard before
+/// suggesting another flag. Plain switches need no clipboard.
+fn clipboard_mask(source: &mut Context, mask: &str) -> fabric::Result<bool> {
+    use crate::{
+        Error,
+        function::{BlockCatalog, Mask},
+        local_session,
+    };
+    let identity = source.player_id()?.unwrap_or_default();
+    let dimension = match local_session::world(&identity) {
+        Some(key) => key.to_string(),
+        None => source.dimension()?,
+    };
+    if !local_session::has_clipboard(identity, dimension) {
+        return Ok(false);
+    }
+    match Mask::parse(&mut BlockCatalog::default(), source, mask, "<sourceMask>") {
+        Ok(_) => Ok(true),
+        Err(Error::Game(error)) => Err(error),
+        Err(_) => Ok(false),
+    }
+}
+
 fn choices(
     source: &mut Context,
     spec: &Spec,
@@ -226,6 +249,13 @@ fn choices(
     }
     let prefix = last.to_lowercase();
     if last.starts_with('-') {
+        if spec.literals[0] == "clipboard" {
+            for [flag, value] in preceding.array_windows() {
+                if mask_flag(spec, &flag.text) && !clipboard_mask(source, &value.text)? {
+                    return Ok(Vec::new());
+                }
+            }
+        }
         return Ok(spec
             .flags
             .suggest(preceding.iter().map(|word| word.text.as_ref()), last));

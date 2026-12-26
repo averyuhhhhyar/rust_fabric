@@ -61,6 +61,16 @@ pub(crate) fn world(identity: &str) -> Option<Rc<str>> {
     OVERRIDES.with_borrow(|overrides| overrides.get(identity).cloned())
 }
 
+/// Suggestions may inspect a clipboard without opening a session or
+/// holding its borrow across a registry lookup.
+pub(crate) fn has_clipboard(identity: String, dimension: String) -> bool {
+    SESSIONS.with_borrow(|sessions| {
+        sessions
+            .get(&(identity, dimension))
+            .is_some_and(|session| session.try_borrow().is_ok_and(|s| s.clipboard.is_some()))
+    })
+}
+
 /// Release the map borrow before touching Java. A same-player recursive
 /// command fails try_borrow_mut without deadlocking or aliasing an edit.
 pub(crate) fn for_actor(identity: String, dimension: String) -> Rc<RefCell<LocalSession>> {
