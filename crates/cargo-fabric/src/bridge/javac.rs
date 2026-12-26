@@ -1,6 +1,6 @@
 //! Reuse the last verified JAR as the class cache for one output variant.
 //! No mutable class directory, external compiler or ambient Java flags can
-//! participate. Native hashes are part of the generated NativeBridge source.
+//! participate. Only native resource paths affect the generated Java source.
 use super::{hooks, jar, run};
 use crate::tools::{Tools, digest};
 use anyhow::{Context, Result, ensure};

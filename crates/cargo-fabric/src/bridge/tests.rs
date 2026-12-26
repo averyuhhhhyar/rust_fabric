@@ -44,7 +44,7 @@ fn change_entry(source: &Path, dest: &Path, entry: &str, replace: Option<&[u8]>)
 fn checked_distribution() -> Result<()> {
     let tools = Tools::new(false)?;
     let mut project = Project::find(Some("hello-world"), None)?;
-    let libs = PLATFORMS
+    let mut libs = PLATFORMS
         .iter()
         .map(|target| project.build(&tools, target, true, false))
         .collect::<Result<Vec<_>>>()?;
@@ -163,6 +163,43 @@ fn checked_distribution() -> Result<()> {
         Some(b"Manifest-Version: 1.0\r\nMain-Class: bad.Launcher\r\n\r\n"),
         "JAR manifest disagrees",
     )?;
+    let host = libs.iter().find(|lib| lib.platform == platform()).unwrap();
+    let pin = natives::checksum_path(host);
+    let altered = corrupt(&class, pin.as_bytes(), b'X')?;
+    rejected(&bridge, Some(&altered), "native checksum list")?;
+    rejected(&pin, None, "native checksum resource count")?;
+    for len in [0, 31, 32, 33] {
+        rejected(&pin, Some(&vec![0; len]), "native digest mismatch")?;
+    }
+    // Invoke the loader directly, bypassing Rust inspection. The host's
+    // extracted library is already cached, but the JAR must still supply a
+    // well-formed digest before the cache can be consulted.
+    let probe = tmp.path().join("Verify.java");
+    fs::write(&probe, include_str!("../../templates/Verify.java"))?;
+    for (payload, expected) in [
+        (None, "Missing native checksum"),
+        (Some(&[0; 33][..]), "Invalid native checksum"),
+        (Some(&[0; 32][..]), "Native digest mismatch"),
+    ] {
+        change_entry(&jar, &bad, &pin, payload)?;
+        let result = tools
+            .java("java")?
+            .arg("--enable-native-access=ALL-UNNAMED")
+            .arg(format!(
+                "-Drustfabric.cache={}",
+                project.target.join("natives").display()
+            ))
+            .arg("-cp")
+            .arg(&bad)
+            .arg(&probe)
+            .arg(format!("{}.NativeBridge", m.namespace))
+            .output()?;
+        let error = String::from_utf8_lossy(&result.stderr);
+        ensure!(
+            !result.status.success() && error.contains(expected),
+            "expected {expected}, got {error}"
+        );
+    }
     for lib in &libs {
         let name = format!("natives/{}/{}", lib.platform, lib.filename());
         let reason = if lib.platform == platform() {
@@ -178,7 +215,46 @@ fn checked_distribution() -> Result<()> {
             rejected(&name, Some(&libs[0].bytes), "binary format")?;
         }
     }
+    // Change one real ELF payload without changing its symbols or metadata.
+    // Only that target and its digest may change in the universal JAR.
+    let old = tmp.path().join("original.jar");
+    fs::copy(&jar, &old)?;
+    let linux = libs
+        .iter_mut()
+        .find(|lib| lib.platform == "linux-x86_64")
+        .unwrap();
+    let changed = [natives::checksum_path(linux), natives::library_path(linux)];
+    linux.bytes.extend_from_slice(b"native-only revision");
+    package(&tools, &project, &libs, "")?;
+    verify(&tools, &project, &jar)?;
+    let next: Value = serde_json::from_slice(&fs::read(jar.with_extension("bindings.json"))?)?;
+    assert_eq!(report["javac_sha256"], next["javac_sha256"]);
+    assert_eq!(report["sources"], next["sources"]);
+    assert_ne!(report["jar_sha256"], next["jar_sha256"]);
+    assert_eq!(changed_raw_entries(&old, &jar)?, changed);
+    let clean = package(&tools, &project, &libs, "-clean")?;
+    assert_eq!(fs::read(clean)?, fs::read(jar)?);
     Ok(())
+}
+
+fn changed_raw_entries(old: &Path, new: &Path) -> Result<Vec<String>> {
+    let mut old = ZipArchive::new(fs::File::open(old)?)?;
+    let mut new = ZipArchive::new(fs::File::open(new)?)?;
+    assert_eq!(old.len(), new.len());
+    let mut changed = Vec::new();
+    for i in 0..old.len() {
+        let mut before = old.by_index_raw(i)?;
+        let mut after = new.by_index_raw(i)?;
+        assert_eq!(before.name()?, after.name()?);
+        let mut a = Vec::new();
+        let mut b = Vec::new();
+        before.read_to_end(&mut a)?;
+        after.read_to_end(&mut b)?;
+        if a != b {
+            changed.push(before.name()?.into_owned());
+        }
+    }
+    Ok(changed)
 }
 
 /// Verify the scoped event ABI, then remove its class or invalidate a method

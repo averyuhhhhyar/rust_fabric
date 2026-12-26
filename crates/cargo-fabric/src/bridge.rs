@@ -6,10 +6,7 @@ use crate::{
     tools::{Provided, Tools, digest, platform, run, versions},
 };
 use anyhow::{Context, Result, ensure};
-use cafebabe::{
-    ParseOptions,
-    constant_pool::{ConstantPoolItem, LiteralConstant},
-};
+use cafebabe::ParseOptions;
 use cargo_metadata::Package;
 use fabric_codegen::usage::{self, Plan};
 use fabric_codegen::write_if_changed as publish;
@@ -33,6 +30,7 @@ mod hooks;
 mod jar;
 mod javac;
 mod manifest;
+mod natives;
 mod nested;
 mod sections;
 #[cfg(test)]
@@ -350,9 +348,9 @@ fn bridge(m: &Mod, libs: &[Library], plan: &Plan) -> Result<String> {
         let platform = &lib.platform;
         platforms.push(platform.as_str());
         cases.push_str(&format!(
-            "            case \"{platform}\" -> new Library(\"/natives/{platform}/{}\", \"{}\");\n",
-            lib.filename(),
-            digest(&lib.bytes)
+            "            case \"{platform}\" -> Library.open(\"/{}\", \"/{}\");\n",
+            natives::library_path(lib),
+            natives::checksum_path(lib)
         ));
     }
     source = source
@@ -627,11 +625,16 @@ pub fn package(
             Cow::Owned(serde_json::to_vec_pretty(&hooks::config(m))?),
         );
     }
+    let mut natives = natives::Resources::default();
     for lib in libs {
+        natives.add(lib)?;
         files.insert(
-            format!("natives/{}/{}", lib.platform, lib.filename()),
+            natives::library_path(lib),
             Cow::Borrowed(lib.bytes.as_slice()),
         );
+    }
+    for (name, hash) in &natives.checksums {
+        files.insert(name.clone(), Cow::Borrowed(hash));
     }
     let crate_dir = project
         .package
@@ -652,19 +655,10 @@ pub fn package(
         "fabric.mod.json".into(),
         Cow::Owned(serde_json::to_vec_pretty(&info)?),
     );
-    let natives = libs
-        .iter()
-        .map(|lib| {
-            (
-                format!("/natives/{}/{}", lib.platform, lib.filename()),
-                digest(&lib.bytes),
-            )
-        })
-        .collect();
     let class = files
         .get(&format!("{prefix}/NativeBridge.class"))
         .context("missing compiled Java bridge")?;
-    check_native_resources(class, &prefix, &natives, &plan)?;
+    check_native_resources(class, &prefix, &natives, &plan, None)?;
     commands::check(
         files
             .get(&format!("{prefix}/ServerCommands.class"))
@@ -763,8 +757,9 @@ fn dispatch_descriptor(plan: &Plan) -> String {
 fn check_native_resources(
     class: &[u8],
     prefix: &str,
-    natives: &BTreeMap<String, String>,
+    natives: &natives::Resources,
     plan: &Plan,
+    archive: Option<&mut ZipArchive<fs::File>>,
 ) -> Result<()> {
     let bridge =
         cafebabe::parse_class_with_options(class, ParseOptions::default().parse_bytecode(false))?;
@@ -811,35 +806,7 @@ fn check_native_resources(
             );
         }
     }
-    let mut paths = BTreeSet::new();
-    let mut hashes = BTreeSet::new();
-    for item in bridge.constantpool_iter() {
-        if let ConstantPoolItem::LiteralConstant(LiteralConstant::String(value)) = item {
-            if value.starts_with("/natives/") {
-                paths.insert(value);
-            } else if value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit()) {
-                hashes.insert(value);
-            }
-        }
-    }
-    ensure!(
-        paths.len() == natives.len(),
-        "native resource list disagrees with the Java bridge"
-    );
-    for path in paths {
-        let digest = natives
-            .get(path.as_ref())
-            .with_context(|| format!("missing native resource {path}"))?;
-        ensure!(
-            hashes.remove(digest.as_str()),
-            "native digest mismatch for {path}"
-        );
-    }
-    ensure!(
-        hashes.is_empty(),
-        "unmatched native digests in the Java bridge"
-    );
-    Ok(())
+    natives.check(&bridge, archive)
 }
 
 fn check_manifest(archive: &mut ZipArchive<fs::File>, expected: &[u8]) -> Result<()> {
@@ -866,7 +833,7 @@ fn inspect(project: &Project, jar: &Path) -> Result<String> {
     check_manifest(&mut archive, &headers)?;
     let info: Value = serde_json::from_reader(archive.by_name("fabric.mod.json")?)?;
     let mut platforms = BTreeSet::new();
-    let mut natives = BTreeMap::new();
+    let mut natives = natives::Resources::default();
     let mut root = None;
     for index in 0..archive.len() {
         let mut entry = archive.by_index(index)?;
@@ -889,7 +856,7 @@ fn inspect(project: &Project, jar: &Path) -> Result<String> {
         entry.read_to_end(&mut bytes)?;
         let lib = Library::inspect(&target, bytes)?;
         ensure!(lib.filename() == file, "unexpected native filename {file}");
-        natives.insert(format!("/natives/{target}/{file}"), digest(&lib.bytes));
+        natives.add(&lib)?;
         if let Some(previous) = &root {
             ensure!(
                 *previous == lib.metadata,
@@ -916,7 +883,7 @@ fn inspect(project: &Project, jar: &Path) -> Result<String> {
     archive
         .by_name(&format!("{prefix}/NativeBridge.class"))?
         .read_to_end(&mut class)?;
-    check_native_resources(&class, &prefix, &natives, &plan)?;
+    check_native_resources(&class, &prefix, &natives, &plan, Some(&mut archive))?;
     let mut commands = Vec::new();
     let commands = match archive.by_name(&format!("{prefix}/ServerCommands.class")) {
         Ok(mut file) => {

@@ -1,5 +1,5 @@
 //! The prior packaged output is the only cache. Reuse requires a matching
-//! compiler receipt AND a byte-for-byte match of every newly selected input.
+//! compiler receipt and a byte-for-byte match for each reused member.
 //! Nested mods stay stored. Deterministic ordering puts the manifest first.
 use super::manifest;
 use crate::tools::{digest, file_hash};
@@ -50,6 +50,28 @@ fn entries<'a>(
 
 /// Bound decompression to the requested inputs. Reading through the final
 /// byte also lets the ZIP reader verify the CRC. Never extract to disk.
+fn compare_entry<R: Read + Seek>(
+    archive: &mut ZipArchive<R>,
+    index: usize,
+    (name, data, method): (&str, &[u8], CompressionMethod),
+    buffer: &mut [u8],
+) -> Result<()> {
+    let mut file = archive.by_index(index)?;
+    ensure!(
+        file.name_raw() == name.as_bytes()
+            && file.compression() == method
+            && file.size() == data.len() as u64,
+        "JAR entry changed: {name}"
+    );
+    for chunk in data.chunks(buffer.len()) {
+        let dst = &mut buffer[..chunk.len()];
+        file.read_exact(dst)?;
+        ensure!(chunk == dst, "JAR data changed: {name}");
+    }
+    ensure!(file.read(&mut buffer[..1])? == 0, "trailing data in {name}");
+    Ok(())
+}
+
 fn compare<R: Read + Seek>(
     archive: &mut ZipArchive<R>,
     headers: &[u8],
@@ -57,20 +79,8 @@ fn compare<R: Read + Seek>(
 ) -> Result<()> {
     ensure!(archive.len() == files.len() + 1, "JAR file count changed");
     let mut buffer = [0; 32 * 1024];
-    for (index, (name, data, method)) in entries(headers, files).enumerate() {
-        let mut file = archive.by_index(index)?;
-        ensure!(
-            file.name()? == name
-                && file.compression() == method
-                && file.size() == data.len() as u64,
-            "JAR entry changed: {name}"
-        );
-        for chunk in data.chunks(buffer.len()) {
-            let dst = &mut buffer[..chunk.len()];
-            file.read_exact(dst)?;
-            ensure!(chunk == dst, "JAR data changed: {name}");
-        }
-        ensure!(file.read(&mut buffer[..1])? == 0, "trailing data in {name}");
+    for (index, entry) in entries(headers, files).enumerate() {
+        compare_entry(archive, index, entry, &mut buffer)?;
     }
     Ok(())
 }
@@ -81,26 +91,53 @@ pub(super) fn publish(
     output: &Path,
     headers: &[u8],
     files: &Files<'_>,
-    previous: Option<Verified>,
+    mut previous: Option<Verified>,
 ) -> Result<String> {
-    if let Some(mut old) = previous
-        && compare(&mut old.archive, headers, files).is_ok()
-    {
-        eprintln!("Reusing verified mod JAR");
-        return Ok(old.hash);
+    // Only raw-copy members whose name, compression, length, bytes and CRC
+    // were verified against this build. Removed files are never carried over.
+    let mut reusable = BTreeMap::new();
+    if let Some(old) = &mut previous {
+        let mut buffer = [0; 32 * 1024];
+        let mut unchanged = old.archive.len() == files.len() + 1;
+        for (position, entry) in entries(headers, files).enumerate() {
+            let name = entry.0;
+            if let Some(index) = old.archive.index_for_name_raw(name.as_bytes())
+                && compare_entry(&mut old.archive, index, entry, &mut buffer).is_ok()
+            {
+                reusable.insert(name, index);
+                unchanged &= index == position;
+            } else {
+                unchanged = false;
+            }
+        }
+        if unchanged {
+            eprintln!("Reusing verified mod JAR");
+            return Ok(old.hash.clone());
+        }
     }
     let mut jar = NamedTempFile::new_in(output.parent().context("missing artifact directory")?)?;
     let mut zip = ZipWriter::new(jar.as_file_mut());
     let options = SimpleFileOptions::default().last_modified_time(zip::DateTime::default());
     for (name, data, method) in entries(headers, files) {
-        zip.start_file(name, options.compression_method(method))?;
-        zip.write_all(data)?;
+        if let (Some(old), Some(&index)) = (&mut previous, reusable.get(name)) {
+            zip.raw_copy_file(old.archive.by_index_raw(index)?)?;
+        } else {
+            zip.start_file(name, options.compression_method(method))?;
+            zip.write_all(data)?;
+        }
     }
     zip.finish()?;
     let mut check = ZipArchive::new(jar.reopen()?)?;
     check.validate_header_consistency()?;
     compare(&mut check, headers, files)?;
     drop(check);
+    if !reusable.is_empty() {
+        eprintln!(
+            "Reused {} verified JAR entries, encoded {}",
+            reusable.len(),
+            files.len() + 1 - reusable.len()
+        );
+    }
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -108,7 +145,13 @@ pub(super) fn publish(
             .set_permissions(fs::Permissions::from_mode(0o644))?;
     }
     let hash = file_hash(jar.path())?;
-    if output.is_symlink() || !output.is_file() || !file_hash(output).is_ok_and(|old| old == hash) {
+    // A verified prior JAR would already have returned above if unchanged.
+    // Only a full compile needs to hash an existing destination again.
+    if previous.is_some()
+        || output.is_symlink()
+        || !output.is_file()
+        || !file_hash(output).is_ok_and(|old| old == hash)
+    {
         jar.persist(output)?;
     }
     Ok(hash)
@@ -159,6 +202,8 @@ mod tests {
         assert!(check(headers, &files).is_err());
         let updated = publish(&output, headers, &files, Some(open()?))?;
         assert_ne!(sha, updated);
+        let clean = directory.path().join("clean.jar");
+        assert_eq!(updated, publish(&clean, headers, &files, None)?);
         assert!(open().is_err());
         let mut renewed = Verified::load(&output, &updated)?;
         compare(&mut renewed.archive, headers, &files)?;

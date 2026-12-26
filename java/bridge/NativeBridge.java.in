@@ -42,6 +42,19 @@ public final class NativeBridge {
     }
 
     private record Library(String resource, String sha256) {
+        // The resource names are stable across Rust-only builds. Keep the
+        // digest in the JAR and read only the selected platform's 32 bytes.
+        static Library open(String resource, String checksum) {
+            try (var input = NativeBridge.class.getResourceAsStream(checksum)) {
+                if (input == null) throw new IOException("Missing native checksum " + checksum);
+                byte[] bytes = input.readNBytes(33);
+                if (bytes.length != 32) throw new IOException("Invalid native checksum " + checksum);
+                return new Library(resource, HexFormat.of().formatHex(bytes));
+            } catch (IOException e) {
+                throw new LinkageError("Cannot read native checksum " + checksum, e);
+            }
+        }
+
         private boolean copy(InputStream input, OutputStream output, byte[] buffer) throws Exception {
             var digest = MessageDigest.getInstance("SHA-256");
             int count;
