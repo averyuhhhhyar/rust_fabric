@@ -48,6 +48,12 @@ const BRUSHES: &[Spec] = &[
         "[radius]",
         tool::brush::equip
     ),
+    command!(
+        ["gravity", "grav"],
+        "brush.gravity",
+        "[radius] [-h <height>]",
+        tool::brush::equip
+    ),
     command!(["none", "unbind"], "", "", tool::brush::unbind),
     command!(
         ["sphere", "s"],
@@ -144,7 +150,7 @@ pub(super) const COMMANDS: &[Spec] = &[
     group!(
         ["brush", "br", "/brush", "/br"],
         "",
-        "<cylinder|extinguish|none|sphere>",
+        "<cylinder|extinguish|gravity|none|sphere>",
         BRUSHES
     ),
     command!(

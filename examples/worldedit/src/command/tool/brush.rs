@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! BrushCommands and ToolUtilCommands. A brush belongs to the held item,
 //! and changing its shape preserves the range, destination and trace masks.
+mod gravity;
 use super::{block_item_error, player};
 use crate::{
     Error, Result,
@@ -23,6 +24,7 @@ use std::{cell::RefCell, rc::Rc};
 enum Shape {
     Sphere,
     Extinguish,
+    Gravity(i32),
     Cylinder(i32),
 }
 
@@ -31,6 +33,7 @@ impl Shape {
         match self {
             Self::Sphere => "worldedit:brush.sphere",
             Self::Extinguish => "worldedit:brush.ex",
+            Self::Gravity(_) => "worldedit:brush.gravity",
             Self::Cylinder(_) => "worldedit:brush.cylinder",
         }
     }
@@ -81,6 +84,10 @@ impl Brush {
         let extent = (radius + 0.5).ceil().max(0.) as i32;
         let height = match self.shape {
             Shape::Sphere | Shape::Extinguish => extent.saturating_mul(2).saturating_add(1),
+            Shape::Gravity(height) => {
+                gravity::run(call, origin, radius, height, &mut self.mask)?;
+                return Ok(true);
+            }
             Shape::Cylinder(height) => {
                 generation::cylinder_height(&mut origin, height, call.pos.min_y, call.pos.max_y)
             }
@@ -103,13 +110,10 @@ impl Brush {
                 }
                 Ok(())
             };
-            match shape {
-                Shape::Sphere | Shape::Extinguish => {
-                    generation::make_sphere([radius; 3], hollow, &mut place)?
-                }
-                Shape::Cylinder(_) => {
-                    generation::make_cylinder([radius; 2], height, hollow, &mut place)?
-                }
+            if matches!(shape, Shape::Cylinder(_)) {
+                generation::make_cylinder([radius; 2], height, hollow, &mut place)?;
+            } else {
+                generation::make_sphere([radius; 3], hollow, &mut place)?;
             }
             self.paint(session, &positions)
         })?;
@@ -202,13 +206,24 @@ fn install(tools: &mut super::Wands, key: String, brush: Brush) -> Result<()> {
 
 pub(in crate::command) fn equip(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let key = held(call)?;
-    let (shape, pattern, radius) = if call.literal == "extinguish" {
+    let (shape, pattern, radius) = if matches!(call.literal, "extinguish" | "gravity") {
         let radius = double(args.next().unwrap_or("5"), "[radius]", "any double")?;
-        (
-            Shape::Extinguish,
-            Pattern::Block(call.block("air")?),
-            radius,
-        )
+        let shape = if call.literal == "gravity" {
+            let height = match args.option('h') {
+                None | Some("default-vertical-height") => call.state.wands.config().vertical_height,
+                Some(raw) => crate::util::numbers::integer(raw).ok_or_else(|| {
+                    Error::bad_value(
+                        "[-h <height>]",
+                        crate::command::arguments::number_error(raw),
+                        "Any integer",
+                    )
+                })?,
+            };
+            Shape::Gravity(height)
+        } else {
+            Shape::Extinguish
+        };
+        (shape, Pattern::Block(call.block("air")?), radius)
     } else {
         let pattern = call.pattern(args)?;
         let radius = double(args.next().unwrap_or("2"), "[radius]", "any double")?;
@@ -237,6 +252,11 @@ pub(in crate::command) fn equip(call: &mut Call, args: &mut Arguments) -> Result
     }
     install(&mut call.state.wands, key, brush)?;
     match shape {
+        Shape::Gravity(_) => call.source.reply_styled(&[
+            span("Gravity brush equipped (", PURPLE),
+            span(&(radius as i32).to_string(), PURPLE),
+            span(").", PURPLE),
+        ])?,
         Shape::Extinguish => call.source.reply_styled(&[
             span("Extinguisher equipped (", PURPLE),
             span(&(radius as i32).to_string(), PURPLE),
