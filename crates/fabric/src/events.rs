@@ -325,11 +325,12 @@ fn delivery(wire_id: i32, session: Option<i64>) -> Result<(i32, bool)> {
     if let Some(token) = session
         && token != 0
     {
-        // Positive tokens come only from client ticks. A retirement is
+        // Positive tokens come from client ticks and JOIN. A retirement is
         // valid only on the two matching client lifecycle endpoints.
         let valid_origin = if token > 0 {
             event == client::ClientTickEvents::START_CLIENT_TICK.event_id()
                 || event == client::ClientTickEvents::END_CLIENT_TICK.event_id()
+                || event == client::ClientPlayConnectionEvents::JOIN.0.id
         } else {
             event == client::ClientPlayConnectionEvents::DISCONNECT.0.id
                 || event == client::ClientLifecycleEvents::CLIENT_STOPPING.0.id
@@ -360,6 +361,12 @@ pub fn dispatch<'local>(
             let (event, off_owner) = delivery(event, session)?;
             #[cfg(feature = "async")]
             let _owner = session.map(session::Guard::enter);
+            // No Rust callback or PacketSender was selected for this JOIN.
+            // Observing the token already retired the previous generation.
+            const JOIN: Key = client::ClientPlayConnectionEvents::JOIN.0;
+            if !JOIN.label.is_empty() && session.is_some() && event == JOIN.id {
+                return Ok(subscriptions() << 8);
+            }
             #[cfg(feature = "async")]
             session::stop(event);
             let mask = Eligible::capture(env, event, &mut inputs, &scalars)?;
@@ -569,6 +576,10 @@ mod tests {
         let tick = client::ClientTickEvents::END_CLIENT_TICK.event_id();
         let token = 1_i64 << 32;
         assert!(delivery(tick, Some(token)).is_ok());
+        let join = client::ClientPlayConnectionEvents::JOIN.0.id;
+        assert!(delivery(join, Some(token)).is_ok());
+        assert!(delivery(join, Some(-token)).is_err());
+        assert!(delivery(join | i32::MIN, Some(token)).is_err());
         assert!(delivery(disconnect, Some(-token)).is_ok());
         assert!(delivery(disconnect, Some(token)).is_err());
         assert!(delivery(start, Some(-token)).is_err());

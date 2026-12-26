@@ -106,7 +106,10 @@ pub(super) fn install() {
         return;
     }
     let tick = ClientTickEvents::END_CLIENT_TICK.require_player();
-    if std::env::var("RUST_FABRIC_TICKS").as_deref() == Ok("network") {
+    if matches!(
+        std::env::var("RUST_FABRIC_TICKS").as_deref(),
+        Ok("network" | "replacement")
+    ) {
         network();
         tick.snapshot(Player::inventory())
             .skip_if_busy()

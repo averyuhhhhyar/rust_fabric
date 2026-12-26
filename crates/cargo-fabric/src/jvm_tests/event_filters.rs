@@ -143,6 +143,7 @@ fn checked_async_admission() -> Result<()> {
     let plan = lib.metadata.selection()?.plan()?;
     ensure!(!plan.full() && plan.events.len() == 4);
     ensure!(plan.publication_words() == 516 && plan.scoped_ticks());
+    ensure!(plan.session_join.is_some() && !plan.has_type("PacketSender"));
     ensure!(plan.admission().collect::<Vec<_>>() == [(37, 512), (38, 514)]);
     ensure!(plan.includes("field.count") && !plan.includes("field.name"));
     let jar = bridge::package(&tools, &project, &[lib], "-admission")?;
@@ -153,7 +154,7 @@ fn checked_async_admission() -> Result<()> {
         jar,
         "samples",
         "dev.rustfabric.samples.Check",
-        &["admission", "backlog", "scopes", "network"],
+        &["admission", "backlog", "scopes", "network", "replacement"],
     )
 }
 

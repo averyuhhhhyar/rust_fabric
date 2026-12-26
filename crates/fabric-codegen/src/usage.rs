@@ -158,6 +158,10 @@ pub struct Plan {
     pub selection: Selection,
     pub retained: BTreeMap<String, BTreeSet<String>>,
     pub events: Vec<Event>,
+    /// A lifecycle-only JOIN shares the adapter and subscription protocol
+    /// without widening the native arguments on every client tick.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub session_join: Option<Box<Event>>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub filters: crate::filters::Groups,
     pub layout: Layout,
@@ -179,7 +183,7 @@ pub(super) fn schema_fingerprint(catalog: &str) -> String {
     digest.update(b":interactions-v1:side-hand-mask64");
     digest.update(b":tick-snapshot-v1:slots-v2:position-velocity-health:3-inline:4-overflow");
     digest.update(b":tick-admission-v1:two-words-per-selected-event");
-    digest.update(b":tick-session-v2:optional-i64:client-slot32:play-generation31");
+    digest.update(b":tick-session-v3:optional-i64:client-slot32:play-generation31:join");
     digest.update(b":network-delivery-v2:shared-local:off-owner-sign-bit");
     for key in STACK_FIELDS {
         digest.update(key);
@@ -484,7 +488,24 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
         .filter(|e| retained.contains_key(&e.key()))
         .cloned()
         .collect();
+    let session_join = if retained.contains_key("session.join")
+        && !retained.contains_key("event.ClientPlayConnectionEvents.JOIN")
+    {
+        Some(Box::new(
+            report
+                .events
+                .iter()
+                .find(|event| {
+                    event.family() == "ClientPlayConnectionEvents" && event.name == "JOIN"
+                })
+                .context("missing client play JOIN for scoped ticks")?
+                .clone(),
+        ))
+    } else {
+        None
+    };
     Ok(Plan {
+        session_join,
         layout: Layout::new(&events, &filters)?,
         filters,
         selection,
@@ -632,10 +653,27 @@ mod tests {
     fn scoped_ticks_require_only_their_own_lifecycle_endpoints() -> Result<()> {
         let ordinary = select(&["filter.38.player.pending_1"])?;
         assert!(!ordinary.scoped_ticks());
+        assert!(ordinary.session_join.is_none());
         assert_eq!(ordinary.events.len(), 1);
         for selector in ["session_snapshot_1", "session_pending_8"] {
             let plan = select(&[&format!("filter.38.player.{selector}")])?;
             assert!(plan.scoped_ticks());
+            assert!(plan.includes("session.join"));
+            assert_eq!(
+                plan.session_join.as_ref().unwrap().key(),
+                "event.ClientPlayConnectionEvents.JOIN"
+            );
+            assert!(!plan.includes("type.PacketSender"));
+            if selector == "session_pending_8" {
+                assert_eq!(plan.layout.objects, 2);
+            }
+            let observed = select(&[
+                &format!("filter.38.player.{selector}"),
+                "event.ClientPlayConnectionEvents.JOIN",
+            ])?;
+            assert!(observed.session_join.is_none());
+            assert!(observed.includes("type.PacketSender"));
+            assert_eq!(observed.layout.objects, 3);
             assert!(plan.includes("event.ClientPlayConnectionEvents.DISCONNECT"));
             assert!(plan.includes("event.ClientLifecycleEvents.CLIENT_STOPPING"));
             assert_eq!(plan.events.len(), 3);

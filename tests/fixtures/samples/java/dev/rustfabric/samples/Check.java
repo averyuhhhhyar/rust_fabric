@@ -11,6 +11,7 @@ import static net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleE
 import static net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.END_CLIENT_TICK;
 import static net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.START_CLIENT_TICK;
 import static net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.DISCONNECT;
+import static net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.JOIN;
 
 public final class Check {
     static final AtomicLong transitions = new AtomicLong();
@@ -235,6 +236,40 @@ public final class Check {
         }
     }
 
+    private static void replacement(Minecraft client) throws InterruptedException, ReflectiveOperationException {
+        var previous = client.connection;
+        var player = client.player;
+        tick(client);
+        await(1, 7);
+        awaitCount(514, 1);
+
+        // The old listener is saturated and no tick with a new player is
+        // eligible. JOIN itself must unblock it before an old close arrives.
+        client.connection = new ClientPacketListener();
+        client.player = null;
+        JOIN.handler().onPlayReady(client.connection, new Object(), client);
+        await(6, 1);
+        awaitCount(514, 0);
+        totals(2, 0, 7, 0, 0, 0, 0, 1);
+        client.player = player;
+        tick(client);
+        await(1, 14);
+        awaitCount(514, 1);
+
+        // A duplicate JOIN, stale notification and delayed disconnect must
+        // leave the replacement worker running and its busy word intact.
+        JOIN.handler().onPlayReady(client.connection, new Object(), client);
+        JOIN.handler().onPlayReady(previous, new Object(), client);
+        retireFromNetwork(client, previous);
+        for (int i = 0; i < 64; ++i) tick(client);
+        totals(6, 0, 14, 0, 0, 0, 0, 1, 1);
+        reads(player, 2, 0, 0, 0);
+        retireFromNetwork(client, client.connection);
+        await(6, 2);
+        awaitCount(514, 0);
+        totals(7, 0, 14, 0, 0, 0, 0, 2, 2);
+    }
+
     private static void network(Minecraft client) throws InterruptedException, ReflectiveOperationException {
         var player = client.player;
         client.player = null;
@@ -396,6 +431,7 @@ public final class Check {
             case "backlog" -> backlog(client);
             case "scopes" -> scopes(client);
             case "network" -> network(client);
+            case "replacement" -> replacement(client);
             default -> throw new AssertionError("Unknown snapshot case");
         }
         if (full) System.out.println("full passed with " + Trace.total(0) + " live callbacks on the packaged bridge");
