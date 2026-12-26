@@ -242,30 +242,58 @@ public final class Transfer {
         return checksum;
     }
 
-    /** Validate the whole output as well as the timed checksum on changing inputs. */
+    private void check(Route route, int mode, int step, byte[] expected, long sum, long actual) {
+        long mismatch = carrier(route).mismatch(MemorySegment.ofArray(expected));
+        if (sum != actual || mismatch != -1)
+            throw new AssertionError(route + " mode=" + mode + " bytes=" + size + " step=" + step
+                + " actual=" + actual + " expected=" + sum + " mismatch=" + mismatch);
+    }
+
+    /** Check each operation before a later write can hide a fault, then replay as a batch. */
     private void verify(Route route, int mode, byte[] expected) throws Throwable {
         reset();
         System.arraycopy(heapBytes, 0, expected, 0, size);
         int state = seed;
-        long sum = 0;
+        long total = 0;
         for (int i = 0; i < 3; i++) {
             state = state * 1664525 + 1013904223;
-            if (size == 0) continue;
-            int at = (state >>> 1) % size;
-            if (mode == READ) {
-                expected[at] = (byte) state;
-                for (byte b : expected) sum += Byte.toUnsignedInt(b);
-            } else {
-                for (int j = 0; j < size; j++)
-                    expected[j] = (byte) ((mode == WRITE ? 0 : expected[j]) ^ state);
-                sum += Byte.toUnsignedInt(expected[at]);
+            long sum = 0;
+            if (size != 0) {
+                int at = (state >>> 1) % size;
+                if (mode == READ) {
+                    expected[at] = (byte) state;
+                    for (byte b : expected) sum += Byte.toUnsignedInt(b);
+                } else {
+                    for (int j = 0; j < size; j++)
+                        expected[j] = (byte) ((mode == WRITE ? 0 : expected[j]) ^ state);
+                    sum = Byte.toUnsignedInt(expected[at]);
+                }
             }
+            check(route, mode, i, expected, sum, batch(route, mode, 1));
+            total += sum;
         }
-        long actual = batch(route, mode, 3);
-        long mismatch = carrier(route).mismatch(MemorySegment.ofArray(expected));
-        if (sum != actual || mismatch != -1)
-            throw new AssertionError(route + " mode=" + mode + " bytes=" + size
-                + " actual=" + actual + " expected=" + sum + " mismatch=" + mismatch);
+        reset();
+        check(route, mode, 3, expected, total, batch(route, mode, 3));
+    }
+
+    private void verifyAll() throws Throwable {
+        var expected = new byte[size];
+        for (Route route : Route.values()) {
+            for (int mode : new int[] {READ, WRITE, ROUND}) verify(route, mode, expected);
+        }
+        // Each native entry point must reject an invalid operation without
+        // changing the buffer. FFM_COPY stages into the confined segment.
+        reset();
+        System.arraycopy(heapBytes, 0, expected, 0, size);
+        int invalid = -1;
+        check(Route.JNI_ARRAY, invalid, 0, expected, -1, array(heapBytes, invalid, seed));
+        check(Route.JNI_REGION, invalid, 0, expected, -1, region(heapBytes, invalid, seed));
+        check(Route.JNI_DIRECT, invalid, 0, expected, -1, direct(directView, invalid, seed));
+        for (var route : new Route[] {Route.FFM_CONFINED, Route.FFM_SHARED, Route.FFM_OWNED}) {
+            long code = (long) TX.invokeExact(carrier(route), size, invalid, seed);
+            check(route, invalid, 0, expected, -1, code);
+        }
+        System.out.println("Verified all transfer routes for " + size + " bytes");
     }
 
     private void measure(String family, String operation) throws Throwable {
@@ -292,13 +320,18 @@ public final class Transfer {
         Meter.compareReset(family + "/" + operation + "/" + size, operations, this::reset, variants);
     }
 
-    private static void run(int size, String family, String mode) throws Throwable {
+    @FunctionalInterface
+    private interface Task {
+        void run(Transfer fixture) throws Throwable;
+    }
+
+    private static void run(int size, Task task) throws Throwable {
         if (size < 0 || size > 64 << 20) throw new IllegalArgumentException("Invalid payload size");
         var address = (MemorySegment) ALLOC.invokeExact(size);
         if (address.address() == 0) throw new OutOfMemoryError("Rust buffer allocation failed");
         try (var local = Arena.ofConfined(); var shared = Arena.ofShared()) {
             var fixture = new Transfer(size, local, shared, address);
-            fixture.measure(family, mode);
+            task.run(fixture);
         } finally {
             // No view can outlive its owner. Release the native allocation
             // only after the confined and shared arenas have closed.
@@ -312,12 +345,22 @@ public final class Transfer {
             calls();
             return;
         }
+        if (args.length == 1 && args[0].equals("verify")) {
+            for (int size : new int[] {-1, (64 << 20) + 1}) {
+                var address = (MemorySegment) ALLOC.invokeExact(size);
+                if (address.address() != 0) throw new AssertionError("Accepted " + size + " bytes");
+            }
+            for (int size : SIZES) run(size, Transfer::verifyAll);
+            for (int size : new int[] {1, 7, 9, 31, 33, 4095, 4097}) run(size, Transfer::verifyAll);
+            return;
+        }
         if (args.length < 3) throw new IllegalArgumentException(
-            "Expected calls or <heap|native> <read|write|round> <all|sizes...>");
+            "Expected calls, verify or <heap|native> <read|write|round> <all|sizes...>");
+        Task measure = fixture -> fixture.measure(args[0], args[1]);
         if (args.length == 3 && args[2].equals("all")) {
-            for (int size : SIZES) run(size, args[0], args[1]);
+            for (int size : SIZES) run(size, measure);
         } else {
-            for (int i = 2; i < args.length; i++) run(Integer.parseInt(args[i]), args[0], args[1]);
+            for (int i = 2; i < args.length; i++) run(Integer.parseInt(args[i]), measure);
         }
     }
 }

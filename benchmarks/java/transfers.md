@@ -28,6 +28,22 @@ done
 
 Pass `--offline` to use the verified tool cache. A diagnostic invocation may include `--jvm-arg=-Xcheck:jni` or `--profile gc`. Keep diagnostics and timing in separate runs. For selected sizes, replace `all` with a space-separated list of byte counts. The full list spans 0 to 64 MiB. Large sizes need enough physical memory for several simultaneous buffers plus JVM and input validation.
 
+## Verify transfers without timing
+
+Build the release library as above. Run this check directly with the managed JDK so it records no timing samples.
+
+```sh
+jdk=$(cargo fabric --offline doctor --print java-home)
+src=benchmarks/java/src/rustfabric/bench
+classes=target/transfer-checks
+mkdir -p "$classes"
+"$jdk/bin/javac" -proc:none -Xlint:all -Werror -d "$classes" "$src/Meter.java" "$src/Transfer.java"
+"$jdk/bin/java" -Xcheck:jni -Xmx512m --enable-native-access=ALL-UNNAMED \
+    -Dbench.library=target/bench-interop/linux-x86_64.bin -cp "$classes" rustfabric.bench.Transfer verify
+```
+
+The check covers all nine routes, three operations and 24 payload sizes from zero through 64 MiB. The seven extra sizes straddle common word and page boundaries. After each operation the harness compares every output byte and the checksum with a Java model. It then resets the inputs and repeats the three operations in one batch. This catches an incorrect early write even when a later operation overwrites it. The native checks also reject invalid operation codes without changing the data, and reject allocations of negative size or one byte above the limit.
+
 ## Interpret the comparisons
 
 - `calls` measures scalar arithmetic and dependent unaligned 8-byte reads. A scalar batch processes 256 dependent operations. Each per-operation variant calls once per operation, while `ffm-batch` calls once for the entire arithmetic chain. The Java control stays inside the VM. Only the wrapping scalar function and the fixed-width read use critical options. Each has bounded execution, no blocking, allocation, retained pointer or Java callback. Critical downcalls must never wrap arbitrary listeners, GPU work or bulk loops.
@@ -52,7 +68,7 @@ On a Ryzen 5 9600X running Temurin 25.0.5.1 on Linux x86-64, the command above r
 
 Ordinary FFM arithmetic changed latency by −0.34% [−5.60%, +0.40%] relative to JNI in paired forks. The interval includes zero. A critical native read still cost 13.04% [12.73%, 14.01%] more than a Java read of the same native view. Keep isolated scalar work on its current side of the boundary. When a whole chain can move, benchmark that operation. Disassembly of this release showed four algebraically combined steps per loop iteration in Rust. These timings include that code generation, dependent work, and loop overhead. They do not predict frame time or the cost of a user callback.
 
-The portable benchmark library was 996,408 bytes with SHA-256 `522592c48c602d4f6ee35434566bde00dda9c67209d7cde509b7b40e85105051`. Checked-JNI runs covered 199 variant rows across 44 cases, including empty buffers, odd sizes and 1 MiB payloads. Larger and long-running transfer comparisons need separate trials.
+The portable benchmark library was 996,408 bytes with SHA-256 `522592c48c602d4f6ee35434566bde00dda9c67209d7cde509b7b40e85105051`. Checked-JNI runs covered 199 variant rows across 44 cases, including empty buffers, odd sizes and 1 MiB payloads. The later untimed check covered 648 combinations through 64 MiB, 144 invalid operations and two invalid allocation lengths. It used a separate portable release library with SHA-256 `842fbbefe9fabcad004f319c3b156f0e202026240aa14a90d00d40864e6c004b` and a checked JVM. Sustained transfer performance still needs a separate trial.
 
 ### Interference controls
 
