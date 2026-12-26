@@ -108,6 +108,9 @@ pub(super) fn subscribe(handler: impl Fn(i64) + Send + Sync + 'static) {
         listeners.len() == 1
     });
     if first {
+        // The session.join dependency already requests a token-only adapter.
+        // Tracking the regular JOIN key here would also retain PacketSender.
+        fabric_runtime::subscribe(super::client::ClientPlayConnectionEvents::JOIN.0.id);
         for key in [
             super::client::ClientPlayConnectionEvents::DISCONNECT.0,
             super::client::ClientLifecycleEvents::CLIENT_STOPPING.0,

@@ -534,6 +534,25 @@ mod tests {
         assert_eq!(scoped.matches("Session.retire(a1, a0)").count(), 1);
         assert_eq!(scoped.matches("Session.retire(a0, null)").count(), 1);
         assert!(scoped.contains("return fireSession("));
+        assert_eq!(
+            scoped
+                .matches("ClientPlayConnectionEvents.JOIN.register")
+                .count(),
+            1
+        );
+        let control = selected(&["filter.38.player.session_pending_8"])?;
+        assert!(control.contains("null, null, 0L, 0L, Session.current(a2, a0).token"));
+        let observed = selected(&[
+            "filter.38.player.session_pending_8",
+            "event.ClientPlayConnectionEvents.JOIN",
+        ])?;
+        assert_eq!(
+            observed
+                .matches("ClientPlayConnectionEvents.JOIN.register")
+                .count(),
+            1
+        );
+        assert!(observed.contains("a0, a1, a2, 0L, 0L, Session.current(a2, a0).token"));
         let read = scoped.find("stackData(player.getInventory())").unwrap();
         assert!(scoped.find("Session.current(source,").unwrap() < read);
         assert!(read < scoped.find("first, session.token)").unwrap());

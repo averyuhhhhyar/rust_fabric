@@ -247,6 +247,13 @@ fn adapters(plan: &Plan) -> String {
                 ));
             }
         }
+        if client && let Some(join) = &plan.session_join {
+            ids.push(join.id.to_string());
+            cases.push(format!(
+                "                {}",
+                fabric_codegen::join_adapter(join, plan.layout, true)
+            ));
+        }
         if ids.is_empty() {
             continue;
         }
@@ -264,6 +271,7 @@ fn adapters(plan: &Plan) -> String {
     let words = plan
         .events
         .iter()
+        .chain(plan.session_join.as_deref())
         .map(|e| e.id / 32)
         .collect::<BTreeSet<_>>()
         .into_iter()
@@ -687,7 +695,7 @@ pub fn package(
     publish(&report, &serde_json::to_vec_pretty(&result)?)?;
     println!(
         "Retained {} events, {} JNI members. See {}",
-        plan.events.len(),
+        plan.events.len() + usize::from(plan.session_join.is_some()),
         plan.retained
             .keys()
             .filter(|key| key.starts_with("method."))

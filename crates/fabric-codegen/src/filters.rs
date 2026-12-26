@@ -380,6 +380,10 @@ pub(super) fn collect<'a>(
         let filter = parse(api, event, key, ops).with_context(|| format!("invalid {key:?}"))?;
         let mut deps = vec![event.key()];
         if filter.scoped {
+            // Internal JOIN needs the connection identity, never the sender.
+            // A real JOIN listener retains all three arguments separately.
+            graph.entry("session.join".into()).or_default();
+            deps.push("session.join".into());
             deps.push("event.ClientPlayConnectionEvents.DISCONNECT".into());
             deps.push("event.ClientLifecycleEvents.CLIENT_STOPPING".into());
         }

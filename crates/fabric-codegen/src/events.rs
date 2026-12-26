@@ -281,10 +281,11 @@ pub fn adapter(event: &Event, layout: Layout) -> String {
     render_adapter(event, layout, Route::Plain)
 }
 
-/// These two lifecycle events retire the exact token captured on client
-/// ticks. All other callbacks retain their ordinary argument layout.
+/// Retire the exact token captured on client ticks or announce a new
+/// connection before notifying the registered JOIN observers.
 pub fn session_adapter(event: &Event, layout: Layout) -> String {
     let position = match (event.family(), event.name.as_str()) {
+        ("ClientPlayConnectionEvents", "JOIN") => return join_adapter(event, layout, false),
         ("ClientPlayConnectionEvents", "DISCONNECT") => 1,
         ("ClientLifecycleEvents", "CLIENT_STOPPING") => 0,
         _ => return adapter(event, layout),
@@ -294,6 +295,16 @@ pub fn session_adapter(event: &Event, layout: Layout) -> String {
         "unexpected lifecycle argument"
     );
     render_adapter(event, layout, Route::Retire(position))
+}
+
+/// Use the same Fabric adapter for lifecycle-only and user-observed JOIN.
+pub fn join_adapter(event: &Event, layout: Layout, token_only: bool) -> String {
+    assert_eq!(
+        (event.family(), event.name.as_str()),
+        ("ClientPlayConnectionEvents", "JOIN")
+    );
+    assert_eq!(event.args[2].ty, "Minecraft");
+    render_adapter(event, layout, Route::Join { token_only })
 }
 
 /// Only two stable facts distinguish hand interactions. Compile the combinations
@@ -347,6 +358,7 @@ enum Route {
     Plain,
     Interaction(String, String),
     Retire(usize),
+    Join { token_only: bool },
 }
 
 fn render_adapter(event: &Event, layout: Layout, route: Route) -> String {
@@ -379,6 +391,9 @@ fn render_adapter(event: &Event, layout: Layout, route: Route) -> String {
         sources.push("selected.tail".to_owned());
         scalars.push("selected.first".to_owned());
     }
+    if matches!(route, Route::Join { token_only: true }) {
+        sources.clear();
+    }
     sources.resize(layout.objects, "null".to_owned());
     scalars.resize(layout.scalars, "0L".to_owned());
     let wire_id = if event.network_delivery() {
@@ -404,6 +419,11 @@ fn render_adapter(event: &Event, layout: Layout, route: Route) -> String {
         let handler = if *index == 0 { "null" } else { "a0" };
         format!(
             "fireSession({}, Session.retire(a{index}, {handler}))",
+            forwarded.join(", ")
+        )
+    } else if matches!(route, Route::Join { .. }) {
+        format!(
+            "fireSession({}, Session.current(a2, a0).token)",
             forwarded.join(", ")
         )
     } else {
