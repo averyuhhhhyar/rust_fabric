@@ -75,7 +75,7 @@ impl<const ID: i32, P, S, Q, const D: bool, T: Timeout> SnapshotTick<ID, P, S, Q
 impl<const ID: i32, P, S, const N: usize, const D: bool, T: Timeout>
     SnapshotTick<ID, P, S, (), N, D, T>
 {
-    /// Skip while all running slots are occupied. For the first 64 listener
+    /// Skip while all running slots are occupied. For the first 1,024 listener
     /// slots, the generated adapter checks capacity before making a snapshot.
     pub const fn skip_if_busy(self) -> SnapshotTick<ID, P, S, Buffer<0>, N, D, T> {
         SnapshotTick(PhantomData, self.1)

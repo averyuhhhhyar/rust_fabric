@@ -151,7 +151,7 @@ fn checked_async_admission() -> Result<()> {
     project.features = vec!["gated".into()];
     let lib = project.build(&tools, &tools::platform(), true, false)?;
     let plan = lib.metadata.selection()?.plan()?;
-    ensure!(plan.publication_words() == 514 && !plan.scoped_ticks());
+    ensure!(plan.publication_words() == 544 && !plan.scoped_ticks());
     let jar = bridge::package(&tools, &project, &[lib], "-gated")?;
     execute(
         &tools,
@@ -166,9 +166,9 @@ fn checked_async_admission() -> Result<()> {
     let lib = project.build(&tools, &tools::platform(), true, false)?;
     let plan = lib.metadata.selection()?.plan()?;
     ensure!(!plan.full() && plan.events.len() == 4);
-    ensure!(plan.publication_words() == 516 && plan.scoped_ticks());
+    ensure!(plan.publication_words() == 576 && plan.scoped_ticks());
     ensure!(plan.session_join.is_some() && !plan.has_type("PacketSender"));
-    ensure!(plan.admission().collect::<Vec<_>>() == [(37, 512), (38, 514)]);
+    ensure!(plan.admission().collect::<Vec<_>>() == [(37, 512), (38, 544)]);
     ensure!(plan.includes("field.count") && !plan.includes("field.name"));
     let jar = bridge::package(&tools, &project, &[lib], "-admission")?;
     bridge::check_session_archive(&project, &jar)?;
@@ -178,7 +178,14 @@ fn checked_async_admission() -> Result<()> {
         jar,
         "samples",
         "dev.rustfabric.samples.Check",
-        &["admission", "backlog", "scopes", "network", "replacement"],
+        &[
+            "admission",
+            "wide",
+            "backlog",
+            "scopes",
+            "network",
+            "replacement",
+        ],
         Adapter::Instrumented,
     )
 }

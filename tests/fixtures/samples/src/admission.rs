@@ -100,7 +100,45 @@ fn network() {
     });
 }
 
+// The last published slot and the first Rust-only slot are adjacent. Keep
+// the next event's first bit busy to detect a read past the first bitset.
+fn wide() {
+    let start = ClientTickEvents::START_CLIENT_TICK.require_player();
+    let never = Player::is_creative() & !Player::is_creative();
+    for _ in 0..1023 {
+        start
+            .when(never)
+            .register_local(|_| panic!("contradiction"));
+    }
+    start
+        .when(Player::is_sneaking())
+        .snapshot(Player::inventory())
+        .ordered()
+        .queue::<1>()
+        .cancel_on_disconnect()
+        .register_async(|slots| block(1, slots))
+        .unwrap();
+    start
+        .when(Player::is_sprinting())
+        .snapshot(Player::inventory())
+        .skip_if_busy()
+        .cancel_on_disconnect()
+        .register_async(|slots| block(3, slots))
+        .unwrap();
+    ClientTickEvents::END_CLIENT_TICK
+        .require_player()
+        .snapshot(Player::inventory())
+        .skip_if_busy()
+        .cancel_on_disconnect()
+        .register_async(|slots| block(2, slots))
+        .unwrap();
+}
+
 pub(super) fn install() {
+    if std::env::var("RUST_FABRIC_TICKS").as_deref() == Ok("wide") {
+        wide();
+        return;
+    }
     if std::env::var("RUST_FABRIC_TICKS").as_deref() == Ok("scopes") {
         scopes();
         return;

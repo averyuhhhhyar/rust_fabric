@@ -7,7 +7,7 @@
         private static final java.lang.invoke.VarHandle WORD = ValueLayout.JAVA_INT.varHandle();
         // The library and this private view have the same loading class.
         // 256 registration counts followed by 256 completed-work signals.
-        // Two saturation words follow per event that uses async admission.
+        // An optional saturation bitset follows for each selected async admission event.
         // The Rust publisher stores native-order AtomicI32 values.
         private static final java.lang.foreign.MemorySegment COUNTS = counts();
 

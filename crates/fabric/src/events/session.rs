@@ -110,7 +110,7 @@ pub(super) fn subscribe(handler: impl Fn(i64) + Send + Sync + 'static) {
     if first {
         // The session.join dependency already requests a token-only adapter.
         // Tracking the regular JOIN key here would also retain PacketSender.
-        fabric_runtime::subscribe(super::client::ClientPlayConnectionEvents::JOIN.0.id);
+        fabric_runtime::subscribe(super::CLIENT_JOIN_ID);
         for key in [
             super::client::ClientPlayConnectionEvents::DISCONNECT.0,
             super::client::ClientLifecycleEvents::CLIENT_STOPPING.0,
@@ -137,8 +137,11 @@ pub(super) fn on_stop(handler: impl Fn() + 'static) {
 
 #[inline]
 pub(super) fn stop(event: i32) {
-    const STOPPING: super::Key = super::client::ClientLifecycleEvents::CLIENT_STOPPING.0;
-    if STOPPING.label.is_empty() && event == STOPPING.id {
+    const ENABLED: bool = super::client::ClientLifecycleEvents::CLIENT_STOPPING
+        .0
+        .label
+        .is_empty();
+    if ENABLED && event == super::CLIENT_STOPPING_ID {
         let listeners = STOP.with_borrow(Rc::clone);
         for cancel in listeners.iter() {
             cancel();

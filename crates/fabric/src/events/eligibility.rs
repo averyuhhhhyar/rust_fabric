@@ -21,10 +21,23 @@ use std::{
 
 /// Matches the runtime's eight 32-bit subscription words.
 const EVENTS: usize = 256;
-// Counts, completed-work signals, then two saturation words for each
-// selected event with an admission policy. Both generators use the same plan.
+// Counts, completed-work signals, then one fixed-width bitset for each
+// event with an admission policy. Verify the layout at compile time, so a
+// slot cannot spill into the next event if the generator changes its stride.
 const WORDS: usize = fabric_bindings::PUBLICATION_WORDS;
-const _: () = assert!(WORDS >= 2 * EVENTS);
+const ADMISSION_WORDS: usize = 32;
+const _: () = {
+    let mut next = 2 * EVENTS;
+    let mut event = 0;
+    while event < EVENTS {
+        if let Some(base) = fabric_bindings::admission_words(event as i32) {
+            assert!(base == next);
+            next += ADMISSION_WORDS;
+        }
+        event += 1;
+    }
+    assert!(next == WORDS);
+};
 struct Registrations {
     counts: [AtomicI32; WORDS],
     groups: RwLock<BTreeMap<i32, Vec<i32>>>,
@@ -131,8 +144,8 @@ impl Busy {
     }
 
     fn at(words: &'static [AtomicI32], base: Option<usize>, slot: usize) -> Self {
-        let Some(base) = base.filter(|_| slot < 64) else {
-            // An unfiltered build or late registration uses Rust alone.
+        let Some(base) = base.filter(|_| slot / 32 < ADMISSION_WORDS) else {
+            // An unfiltered build or a slot past the bitset uses Rust alone.
             return Self(None);
         };
         Self(Some((&words[base + slot / 32], 1_i32 << (slot % 32))))
@@ -156,28 +169,34 @@ impl Busy {
 
 #[cfg(all(test, feature = "async"))]
 #[test]
-fn slot_ownership_stops_after_two_words_and_masks_are_independent() {
-    static WORDS: [AtomicI32; 4] = [const { AtomicI32::new(0) }; 4];
-    let busy = |event: usize, slot: usize| Busy::at(&WORDS, Some(event * 2), slot);
+fn wide_busy_masks_do_not_alias_adjacent_events() {
+    static WORDS: [AtomicI32; 64] = [const { AtomicI32::new(0) }; 64];
+    let busy = |event: usize, slot: usize| Busy::at(&WORDS, Some(event * ADMISSION_WORDS), slot);
     let load = || {
         WORDS
             .each_ref()
             .map(|word| word.load(Ordering::Acquire) as u32)
     };
-    for slot in [0, 31, 32, 63, 64, 65, usize::MAX] {
+    for slot in [0, 31, 32, 63, 64, 65, 1023, 1024, usize::MAX] {
         busy(0, slot).set(true);
     }
     busy(1, 31).set(true);
     busy(1, 32).set(true);
-    assert_eq!(load(), [0x8000_0001, 0x8000_0001, 0x8000_0000, 1]);
+    let mut expected = [0; 64];
+    expected[..3].copy_from_slice(&[0x8000_0001, 0x8000_0001, 3]);
+    expected[31] = 0x8000_0000;
+    expected[32] = 0x8000_0000;
+    expected[33] = 1;
+    assert_eq!(load(), expected);
     busy(0, 31).set(false);
     busy(0, 32).set(false);
     busy(0, 64).set(false);
-    assert_eq!(load(), [1, 0x8000_0000, 0x8000_0000, 1]);
+    expected[..3].copy_from_slice(&[1, 0x8000_0000, 2]);
+    assert_eq!(load(), expected);
     std::thread::scope(|scope| {
         for lane in 0..8 {
             scope.spawn(move || {
-                for slot in (lane..64).step_by(8) {
+                for slot in (lane..1024).step_by(8) {
                     let bit = busy(0, slot);
                     for _ in 0..256 {
                         bit.set(true);
@@ -188,7 +207,8 @@ fn slot_ownership_stops_after_two_words_and_masks_are_independent() {
             });
         }
     });
-    assert_eq!(load(), [0x5555_5555, 0x5555_5555, 0x8000_0000, 1]);
+    expected[..32].fill(0x5555_5555);
+    assert_eq!(load(), expected);
 }
 
 thread_local! {

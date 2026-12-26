@@ -48,6 +48,65 @@ fn compile_harness(tools: &Tools, project: &Project, jar: &Path, classes: &Path)
     )
 }
 
+// A dispatch-only reference to a lifecycle key can retain its marker at
+// opt-level 0 even when release discovery eliminates it. Exercise both the
+// marker-bearing linked probe and the actual packaged class selection.
+#[test]
+#[ignore = "checks event discovery and packaging with unoptimized native libraries"]
+fn checked_debug_event_selection() -> Result<()> {
+    let tools = Tools::new(false)?;
+    let mut project = Project::find(Some("usage-fixture"), None)?;
+    for (case, features, expected) in [
+        ("empty", vec![], vec![]),
+        ("async", vec!["fabric/async"], vec![]),
+        (
+            "tick",
+            vec!["tick"],
+            vec!["event.ClientTickEvents.END_CLIENT_TICK"],
+        ),
+        (
+            "lifecycle",
+            vec!["lifecycle"],
+            vec![
+                "event.ClientLifecycleEvents.CLIENT_STOPPING",
+                "event.ClientPlayConnectionEvents.DISCONNECT",
+                "event.ClientPlayConnectionEvents.JOIN",
+            ],
+        ),
+    ] {
+        project.features = features.into_iter().map(String::from).collect();
+        let lib = project.build(&tools, &tools::platform(), false, true)?;
+        let plan = lib.metadata.selection()?.plan()?;
+        assert_eq!(plan.selection.mode, Mode::Selected);
+        assert_eq!(
+            plan.selection.calls,
+            expected.iter().copied().map(String::from).collect(),
+            "{case}"
+        );
+        assert_eq!(plan.events.len(), expected.len(), "{case}");
+        let jar = bridge::package(&tools, &project, &[lib], &format!("-dev-{case}"))?;
+        let source = fs::read_to_string(jar.with_extension("java"))?;
+        let archive = ZipArchive::new(fs::File::open(jar)?)?;
+        let adapter = "dev/rustfabric/usage/NativeBridge$ClientAdapters.class";
+        assert_eq!(
+            archive.index_for_name(adapter).is_some(),
+            !expected.is_empty(),
+            "{case}"
+        );
+        assert_eq!(
+            source.matches(".register(").count(),
+            expected.len(),
+            "{case}"
+        );
+        assert_eq!(
+            source.contains("int dispatch("),
+            !expected.is_empty(),
+            "{case}"
+        );
+    }
+    Ok(())
+}
+
 #[test]
 #[ignore = "builds fixture variants and runs them under a managed JVM"]
 fn checked_usage() -> Result<()> {

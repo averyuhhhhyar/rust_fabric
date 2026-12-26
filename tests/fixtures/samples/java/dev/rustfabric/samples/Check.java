@@ -16,6 +16,8 @@ import static net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionE
 public final class Check {
     static final AtomicLong transitions = new AtomicLong();
     private static boolean full;
+    private static final int START_BUSY = 512;
+    private static final int END_BUSY = START_BUSY + 32;
 
     private static void expect(String name, long actual, long expected) {
         if (actual != expected) throw new AssertionError(name + " got " + actual + " expected " + expected);
@@ -174,8 +176,8 @@ public final class Check {
         // Both entries were justified when Java made its selection.
         totals(2, 1, 7, 7, 0, 0, 0, 0);
         awaitCount(38, 65);
-        awaitCount(514, Integer.MIN_VALUE);
-        awaitCount(515, Integer.MIN_VALUE);
+        awaitCount(END_BUSY, Integer.MIN_VALUE);
+        awaitCount(END_BUSY + 1, Integer.MIN_VALUE);
         for (int i = 0; i < 128; ++i) tick(client);
         reads(player, 2, 0, 0, 0);
         totals(2, 1, 7, 7, 0, 0, 0, 0);
@@ -183,10 +185,10 @@ public final class Check {
         player.sprint = true;
         player.update(11);
         tick(client);
-        awaitCount(515, Integer.MIN_VALUE);
+        awaitCount(END_BUSY + 1, Integer.MIN_VALUE);
         tick(client);
         await(3, 22);
-        awaitCount(515, Integer.MIN_VALUE | 1);
+        awaitCount(END_BUSY + 1, Integer.MIN_VALUE | 1);
         for (int i = 0; i < 128; ++i) tick(client);
         totals(4, 1, 7, 7, 22, 0, 0, 0);
         reads(player, 4, 0, 0, 0);
@@ -194,29 +196,69 @@ public final class Check {
         // Another event owns a separate bit at exactly the same slot.
         for (int i = 0; i < 64; ++i) START_CLIENT_TICK.handler().onStartTick(client);
         await(5, 11);
-        awaitCount(512, Integer.MIN_VALUE);
-        awaitCount(513, 0);
+        awaitCount(START_BUSY, Integer.MIN_VALUE);
+        awaitCount(START_BUSY + 1, 0);
         totals(5, 1, 7, 7, 22, 0, 11, 0);
 
-        // The 65th listener uses authoritative Rust admission. The Java
-        // fallback must never mistake its slot for slot zero.
+        // Slot 64 was installed after the first selection. It has its own
+        // busy bit even when the first two words already have active workers.
         player.creative = true;
-        for (int i = 0; i < 3; ++i) tick(client);
+        tick(client);
         await(4, 11);
-        totals(8, 1, 7, 7, 22, 11, 11, 0);
-        reads(player, 8, 0, 0, 0);
+        awaitCount(END_BUSY + 2, 1);
+        for (int i = 0; i < 128; ++i) tick(client);
+        totals(6, 1, 7, 7, 22, 11, 11, 0);
+        reads(player, 6, 0, 0, 0);
         disconnect(client);
         client.connection = new ClientPacketListener();
         await(6, 6);
-        for (int word = 512; word < 516; ++word) awaitCount(word, 0);
+        for (int word = START_BUSY; word < END_BUSY + 32; ++word) awaitCount(word, 0);
         player.creative = player.sprint = false;
         tick(client);
         await(1, 18);
         await(2, 18);
-        totals(10, 1, 18, 18, 22, 11, 11, 6);
+        totals(8, 1, 18, 18, 22, 11, 11, 6);
         CLIENT_STOPPING.handler().onClientStopping(client);
         await(6, 8);
-        for (int word = 512; word < 516; ++word) awaitCount(word, 0);
+        for (int word = START_BUSY; word < END_BUSY + 32; ++word) awaitCount(word, 0);
+    }
+
+    private static void wide(Minecraft client) throws ReflectiveOperationException, InterruptedException {
+        var player = client.player;
+        var start = START_CLIENT_TICK.handler();
+        tick(client);
+        await(2, 7);
+        awaitCount(END_BUSY, 1);
+        player.sneak = true;
+        start.onStartTick(client);
+        await(1, 7);
+        awaitCount(START_BUSY + 31, 0); // One running, still room to queue.
+        start.onStartTick(client);
+        awaitCount(START_BUSY + 31, Integer.MIN_VALUE);
+        for (int i = 0; i < 128; ++i) start.onStartTick(client);
+        totals(3, 0, 7, 7, 0);
+        reads(player, 3, 0, 0, 0);
+
+        // The 1,025th registration falls back to Rust. END's first busy
+        // bit must neither hide its first input nor grant extra capacity.
+        player.sprint = true;
+        for (int i = 0; i < 3; ++i) start.onStartTick(client);
+        await(3, 7);
+        totals(6, 0, 7, 7, 7);
+        reads(player, 6, 0, 0, 0);
+
+        disconnect(client);
+        await(6, 3);
+        awaitCount(START_BUSY + 31, 0);
+        awaitCount(END_BUSY, 0);
+        client.connection = new ClientPacketListener();
+        player.sprint = false;
+        player.update(11);
+        start.onStartTick(client);
+        await(1, 18);
+        totals(8, 0, 18, 7, 7, 0, 0, 3);
+        CLIENT_STOPPING.handler().onClientStopping(client);
+        await(6, 4);
     }
 
     private static void disconnect(Minecraft client) {
@@ -241,7 +283,7 @@ public final class Check {
         var player = client.player;
         tick(client);
         await(1, 7);
-        awaitCount(514, 1);
+        awaitCount(END_BUSY, 1);
 
         // The old listener is saturated and no tick with a new player is
         // eligible. JOIN itself must unblock it before an old close arrives.
@@ -249,12 +291,12 @@ public final class Check {
         client.player = null;
         JOIN.handler().onPlayReady(client.connection, new Object(), client);
         await(6, 1);
-        awaitCount(514, 0);
+        awaitCount(END_BUSY, 0);
         totals(2, 0, 7, 0, 0, 0, 0, 1);
         client.player = player;
         tick(client);
         await(1, 14);
-        awaitCount(514, 1);
+        awaitCount(END_BUSY, 1);
 
         // A duplicate JOIN, stale notification and delayed disconnect must
         // leave the replacement worker running and its busy word intact.
@@ -266,7 +308,7 @@ public final class Check {
         reads(player, 2, 0, 0, 0);
         retireFromNetwork(client, client.connection);
         await(6, 2);
-        awaitCount(514, 0);
+        awaitCount(END_BUSY, 0);
         totals(7, 0, 14, 0, 0, 0, 0, 2, 2);
     }
 
@@ -294,18 +336,18 @@ public final class Check {
         tick(client);
         retireFromNetwork(client, previous);
         await(6, 1);
-        awaitCount(514, 0);
+        awaitCount(END_BUSY, 0);
         tick(client);
         await(1, 14);
         retireFromNetwork(client, previous);
-        awaitCount(514, 1);
+        awaitCount(END_BUSY, 1);
         totals(7, 0, 14, 0, 0, 0, 0, 1);
 
         // This close has no following tick and no live client player.
         client.player = null;
         retireFromNetwork(client, client.connection);
         await(6, 2);
-        awaitCount(514, 0);
+        awaitCount(END_BUSY, 0);
         totals(8, 0, 14, 0, 0, 0, 0, 2);
 
         // No eligible tick in the replacement session. The first native
@@ -321,7 +363,7 @@ public final class Check {
         totals(9, 0, 21, 0, 0, 0, 0, 2);
         retireFromNetwork(client, client.connection);
         await(6, 3);
-        awaitCount(514, 0);
+        awaitCount(END_BUSY, 0);
         tick(client);
         retireFromNetwork(client, occupied);
         client.connection = occupied;
@@ -428,6 +470,7 @@ public final class Check {
             case "mixed", "full" -> mixed(client);
             case "pending", "gated" -> pending(client, args[0].equals("gated"));
             case "admission" -> admission(client);
+            case "wide" -> wide(client);
             case "backlog" -> backlog(client);
             case "scopes" -> scopes(client);
             case "network" -> network(client);

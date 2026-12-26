@@ -314,6 +314,14 @@ fn run(
     Ok(0)
 }
 
+// Dispatch inspects lifecycle IDs even when no callback was registered.
+// Extract scalars at compile time. Materializing a Key in unoptimized code
+// retains its discovery marker and falsely selects the event.
+const CLIENT_JOIN_ID: i32 = client::ClientPlayConnectionEvents::JOIN.0.id;
+const CLIENT_DISCONNECT_ID: i32 = client::ClientPlayConnectionEvents::DISCONNECT.0.id;
+const CLIENT_STOPPING_ID: i32 = client::ClientLifecycleEvents::CLIENT_STOPPING.0.id;
+const JOIN_TOKEN_ONLY: bool = !client::ClientPlayConnectionEvents::JOIN.0.label.is_empty();
+
 // A network callback uses the sign bit of its event id when the Java
 // owner reports a different thread. Validate before touching session state.
 fn delivery(wire_id: i32, session: Option<i64>) -> Result<(i32, bool)> {
@@ -330,10 +338,9 @@ fn delivery(wire_id: i32, session: Option<i64>) -> Result<(i32, bool)> {
         let valid_origin = if token > 0 {
             event == client::ClientTickEvents::START_CLIENT_TICK.event_id()
                 || event == client::ClientTickEvents::END_CLIENT_TICK.event_id()
-                || event == client::ClientPlayConnectionEvents::JOIN.0.id
+                || event == CLIENT_JOIN_ID
         } else {
-            event == client::ClientPlayConnectionEvents::DISCONNECT.0.id
-                || event == client::ClientLifecycleEvents::CLIENT_STOPPING.0.id
+            event == CLIENT_DISCONNECT_ID || event == CLIENT_STOPPING_ID
         };
         let id = token.unsigned_abs();
         if !valid_origin
@@ -363,8 +370,7 @@ pub fn dispatch<'local>(
             let _owner = session.map(session::Guard::enter);
             // No Rust callback or PacketSender was selected for this JOIN.
             // Observing the token already retired the previous generation.
-            const JOIN: Key = client::ClientPlayConnectionEvents::JOIN.0;
-            if !JOIN.label.is_empty() && session.is_some() && event == JOIN.id {
+            if JOIN_TOKEN_ONLY && session.is_some() && event == CLIENT_JOIN_ID {
                 return Ok(subscriptions() << 8);
             }
             #[cfg(feature = "async")]

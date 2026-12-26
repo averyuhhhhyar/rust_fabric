@@ -188,7 +188,8 @@ impl State {
         // the same changes as one rejected by the authoritative Rust gate.
         if filter.admission {
             let base = admission.expect("selected async registration has busy words");
-            writeln!(body,"if (slot < 64 && (Registrations.count({base} + (slot >>> 5)) & (1 << (slot & 31))) != 0) return false;").unwrap();
+            let limit = 32 * fabric_codegen::usage::ADMISSION_WORDS;
+            writeln!(body,"if (slot < {limit} && (Registrations.count({base} + (slot >>> 5)) & (1 << (slot & 31))) != 0) return false;").unwrap();
         }
         if !filter.snapshot.is_empty() {
             writeln!(body, "frame.requested |= {};", filter.snapshot.bits()).unwrap();
@@ -617,10 +618,10 @@ mod tests {
             "filter.38.player.take_3.pending_1",
             "filter.37.player.pending_8",
         ])?;
-        assert!(filtered.contains("reinterpret(516L * Integer.BYTES)"));
-        assert!(filtered.contains("slot < 64 && (Registrations.count(512 + (slot >>> 5))"));
+        assert!(filtered.contains("reinterpret(576L * Integer.BYTES)"));
+        assert!(filtered.contains("slot < 1024 && (Registrations.count(512 + (slot >>> 5))"));
         let gate = filtered
-            .find("slot < 64 && (Registrations.count(514 + (slot >>> 5))")
+            .find("slot < 1024 && (Registrations.count(544 + (slot >>> 5))")
             .unwrap();
         assert!(filtered.find("++delivered[slot];").unwrap() < gate);
         assert!(gate < filtered.find("frame.requested |= 1;").unwrap());

@@ -137,7 +137,7 @@ Register on the client thread. Fabric can deliver a disconnect on a network thre
 
 Capacity belongs to a registration across sessions. For example, with `ordered()` a running poll from the old connection can temporarily occupy the only slot. A waiting slot can hold the new session's first input until that poll exits. Dropping a future cannot undo external side effects or cancel independently spawned tasks. Keep the work inside the registered future and validate its target again before applying a result.
 
-For explicit `skip_if_busy()` and `queue::<K>()`, Java checks the first 64 registration slots before requesting snapshot data. A full listener still advances its edge, cooldown and delivery counters. Rust checks capacity again on submission, including for later slots, nested events and ordinary default admission. A match may therefore consume a `take` allowance without starting work. Use `register_local` to apply immediate ordered changes on the game thread.
+For explicit `skip_if_busy()` and `queue::<K>()`, Java checks the first 1,024 registration slots before requesting snapshot data. Each tick event using these policies adds a 128-byte bitset. The adapter reads one word for an eligible listener. A full listener still advances its edge, cooldown and delivery counters. Rust always checks capacity on submission. Registrations after the first 1,024 can still incur snapshot and dispatch costs while busy. A match may therefore consume a `take` allowance without starting work. Use `register_local` to apply immediate ordered changes on the game thread.
 
 ## Where the work runs
 
