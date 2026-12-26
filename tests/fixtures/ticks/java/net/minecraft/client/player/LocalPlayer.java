@@ -10,7 +10,8 @@ public final class LocalPlayer {
     public final Inventory inventory = new Inventory();
     public boolean sneak, sprint, creative, spectator, water, ground = true;
     public int sneakReads, sprintReads;
-    public Runnable onSprint;
+    public Runnable onSprint, onBlock;
+    public int blockReads, chunkReads;
     public BlockPos block = new BlockPos(0L);
     public ChunkPos chunk = new ChunkPos(0L);
 
@@ -32,6 +33,12 @@ public final class LocalPlayer {
     public boolean isInWater() { return water; }
     public boolean onGround() { return ground; }
     public Inventory getInventory() { return inventory; }
-    public BlockPos blockPosition() { return block; }
-    public ChunkPos chunkPosition() { return chunk; }
+    public BlockPos blockPosition() {
+        ++blockReads;
+        var callback = onBlock;
+        onBlock = null;
+        if (callback != null) callback.run();
+        return block;
+    }
+    public ChunkPos chunkPosition() { ++chunkReads; return chunk; }
 }

@@ -104,6 +104,37 @@ public final class Check {
         check(p.sneakReads == 4096, "duplicate predicate evaluation");
     }
 
+    private static void changes(Minecraft client) {
+        var p = client.player;
+        tick(client);
+        counts(0, 0, 0, 0, 0, 0, 0, 0);
+        p.inventory.slot = 1;
+        p.block = new BlockPos(Long.MIN_VALUE);
+        p.chunk = new ChunkPos(Long.MAX_VALUE);
+        // The getter returns 1, but a second read would see 2. Both listeners
+        // should observe 1 now and then see the transition to 2 next tick.
+        p.inventory.onRead = () -> p.inventory.slot = 2;
+        tick(client);
+        counts(1, 1, 1, 1, 1, 1, 1, 1);
+        tick(client);
+        counts(2, 2, 1, 1, 2, 1, 1, 1);
+        // Listener 0 commits 3 before a block getter fires another tick.
+        // That nested tick sees 2 and only listener 0 has changed. Listener 3
+        // must still get the outer sample of 3 when the getter returns.
+        p.inventory.slot = 3;
+        p.onBlock = () -> {
+            p.inventory.slot = 2;
+            tick(client);
+            counts(3, 3, 1, 1, 2, 1, 1, 1);
+        };
+        tick(client);
+        counts(4, 4, 1, 1, 3, 1, 1, 1);
+        tick(client);
+        counts(5, 4, 1, 1, 4, 1, 1, 1);
+        check(p.inventory.reads == 6 && p.blockReads == 6, "expected one read per tick");
+        check(p.chunkReads == 2, "completed listeners still read chunk positions");
+    }
+
     private static void dynamic(Minecraft client) {
         client.player.sneak = true;
         tick(client);
@@ -353,6 +384,7 @@ public final class Check {
         switch (mode) {
             case "entry" -> entry(client);
             case "history" -> history(client);
+            case "changes" -> changes(client);
             case "dynamic" -> dynamic(client);
             case "nested" -> nested(client);
             case "predicate" -> predicate(client);
