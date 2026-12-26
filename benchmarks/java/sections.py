@@ -19,6 +19,8 @@ def parse():
     options = argparse.ArgumentParser(description=__doc__)
     options.add_argument("--jar", type=Path, required=True, help="Packaged commands fixture")
     options.add_argument("--out", type=Path, required=True, help="New result directory")
+    options.add_argument("--previous", type=Path, help="Earlier commands-fixture JAR for paired control")
+    options.add_argument("--focused", action="store_true", help="Four palette controls and a single-cell volume")
     options.add_argument("--offline", action="store_true")
     options.add_argument("--forks", type=int, default=6)
     options.add_argument("--warmup", type=float, default=.5)
@@ -28,8 +30,9 @@ def parse():
     args = options.parse_args()
     if not 0 < args.warmup <= 4 or not 0 < args.seconds <= 4:
         options.error("Warmup and timing must be positive and at most four seconds each")
-    if not 1 <= args.forks <= 100 or (args.profile == "timing" and args.forks % 2):
-        options.error("Supply 1 to 100 forks and an even count for timing comparisons")
+    divisor = 3 if args.previous else 6
+    if not 1 <= args.forks <= 100 or (args.profile == "timing" and args.forks % divisor):
+        options.error(f"Supply 1 to 100 forks and a multiple of {divisor} for timing comparisons")
     return args
 
 
@@ -48,7 +51,9 @@ def stage(out):
     harness = out / "harness"
     source = harness / "java" / "rustfabric" / "bench"
     source.mkdir(parents=True)
-    files = [SOURCE / "Meter.java", HERE / "gametest" / "SectionReads.java"]
+    tests = HERE / "gametest"
+    files = [SOURCE / "Meter.java", tests / "SectionReads.java", tests / "PackagedReads.java",
+             tests / "ItemLookups.java"]
     for file in files:
         shutil.copyfile(file, source / file.name)
     (harness / "resources").mkdir()
@@ -83,6 +88,16 @@ def main():
     out = args.out.resolve()
     out.mkdir(parents=True)
     files = stage(out)
+    controls = ["-Dbench.focused=true"] if args.focused else []
+    if args.previous:
+        previous = args.previous.resolve(strict=True)
+        before_namespace, _ = fixture(previous)
+        packages["previous"] = release.check(previous)
+        release.require_same_native(packages["current"], packages["previous"])
+        if before_namespace != namespace:
+            raise ValueError("The two fixtures use different Java packages")
+        controls.append(f"-Dbench.previous={previous}")
+        files.append(previous)
     java = str(jdk / "bin/java")
     launcher = [java, "--enable-native-access=ALL-UNNAMED", "-Xms64m", "-Xmx64m",
                 f"-javaagent:{agent}", "-jar", str(cli), "--console=plain", "--no-daemon"]
@@ -104,7 +119,7 @@ def main():
         world = out / f"world-{i}"
         world.mkdir()
         (world / "server.properties").write_text("level-seed=260401\n")
-        params = [*profile(args.profile, out, i), f"-Dbench.fork={i}", f"-Dbench.prefix={namespace}",
+        params = [*controls, *profile(args.profile, out, i), f"-Dbench.fork={i}", f"-Dbench.prefix={namespace}",
                   f"-Dbench.warmup={args.warmup}", f"-Dbench.seconds={args.seconds}",
                   f"-Dbench.results={out / f'fork-{i}.jsonl'}"]
         command = [*launcher, f"-PgameDir={world}", f"-PbenchJvm={json.dumps(params)}"]
@@ -118,8 +133,10 @@ def main():
             raise SystemExit(f"GameTest failed, see {log}")
         meta["forks"].append({"command": command, "elapsed_s": time.monotonic() - start})
         (out / "run.json").write_text(json.dumps(meta, indent=2) + "\n")
-    if release.check(jar) != packages["current"]:
-        raise ValueError(f"{jar} changed while the server was running")
+    for label, package in packages.items():
+        path = jar if label == "current" else previous
+        if release.check(path) != package:
+            raise ValueError(f"{path} changed while the server was running")
     report.write(out, args.forks, args.profile, balanced=args.profile == "timing")
     print(out / "summary.md")
 
