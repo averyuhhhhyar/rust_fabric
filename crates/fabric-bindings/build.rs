@@ -23,6 +23,7 @@ fn main() {
     for key in [
         "commands",
         "server_blocks",
+        "server_entities",
         "vulkan",
         "ray_query",
         "world",

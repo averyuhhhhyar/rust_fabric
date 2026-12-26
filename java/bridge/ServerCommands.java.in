@@ -134,4 +134,5 @@ final class ServerCommands {
     }
 
 @BLOCKS@
+@BLOCK_ENTITIES@
 }

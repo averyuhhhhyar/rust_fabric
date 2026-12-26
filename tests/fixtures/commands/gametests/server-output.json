@@ -1,4 +1,4 @@
 {
   "prefixes": ["rf:"],
-  "lines": ["rf:server-commands-ok", "rf:server-commands-empty", "rf:server-commands-spaces"]
+  "lines": ["rf:server-commands-ok", "rf:server-commands-empty", "rf:server-commands-spaces", "rf:server-entities-ok"]
 }

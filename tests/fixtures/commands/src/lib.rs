@@ -21,6 +21,12 @@ fn bulk(source: &mut Context<'_, '_>, name: &str, args: &str) -> Result<i32> {
     assert!(source.has_permission("rustfabric:commands.bulk")?);
     assert!(!source.dimension()?.is_empty());
     match args {
+        #[cfg(feature = "entities")]
+        "entities" => {
+            exercise_entities(source)?;
+            println!("rf:server-entities-ok");
+            return Ok(1);
+        }
         "" => {
             println!("rf:server-commands-empty");
             return Ok(1);
@@ -46,6 +52,83 @@ fn bulk(source: &mut Context<'_, '_>, name: &str, args: &str) -> Result<i32> {
     ])?;
     println!("rf:server-commands-ok");
     Ok(1)
+}
+
+#[cfg(feature = "entities")]
+fn exercise_entities(source: &mut Context<'_, '_>) -> Result<()> {
+    use fabric::server::blocks::{BlockEntities, BlockPos, Edits, StateId, Volume};
+    let pos = source.position()?;
+    let a = BlockPos::new(
+        pos.x.floor() as i32,
+        pos.y.floor() as i32,
+        pos.z.floor() as i32,
+    );
+    let b = BlockPos::new(a.x, a.y + 1, a.z);
+    let volume = Volume { min: a, max: b };
+    let snapshot = source.snapshot_with_entities(volume)?;
+    let chest = StateId::from_raw(snapshot.states[0]).unwrap();
+    assert_eq!(snapshot.entities.len(), 1);
+    let stone = source.block_state("stone")?.unwrap();
+    let mut edits = Edits::default();
+    edits.push(a, stone);
+    edits.push(b, chest);
+    let mut malformed = BlockEntities::default();
+    malformed.insert(1, std::sync::Arc::from([10, 0, 0, 1]))?;
+    assert!(source.apply_with_entities(&edits, &malformed).is_err());
+    assert_eq!(
+        source.snapshot_with_entities(volume)?.entities,
+        snapshot.entities
+    );
+
+    edits.clear();
+    edits.push(b, stone);
+    edits.push(a, stone);
+    let empty = BlockEntities::default();
+    let prefix = source.apply_entity_window(&edits, &empty, 0, 1)?;
+    assert_eq!(prefix.next_row, Some(1));
+    assert_eq!(prefix.states, [snapshot.states[1]]);
+    assert_eq!(
+        source.snapshot_with_entities(volume)?.entities,
+        snapshot.entities
+    );
+    let stopped = source.apply_entity_window(&edits, &empty, 1, 1)?;
+    assert!(stopped.states.is_empty());
+    assert_eq!(stopped.next_row, Some(1));
+    let old = source.apply_entity_window(&edits, &empty, 1, snapshot.entities.encoded_len())?;
+    assert_eq!(old.next_row, None);
+    assert_eq!(old.states, [chest.raw()]);
+    assert_eq!(old.entities, snapshot.entities);
+    assert!(source.snapshot_with_entities(volume)?.entities.is_empty());
+    edits.clear();
+    edits.push(a, chest);
+    edits.push(b, chest);
+    let mut entities = old.entities;
+    entities.insert(1, entities.get(0).unwrap().clone())?;
+    assert!(
+        source
+            .apply_with_entities(&edits, &entities)?
+            .next_row
+            .is_none()
+    );
+    let after = source.snapshot_with_entities(volume)?;
+    assert_eq!(after.states, [chest.raw(), chest.raw()]);
+    assert_eq!(after.entities, entities);
+
+    // The third write sees the tag created by the second write. A pre-scan
+    // of only the initial world contents cannot preserve this behavior.
+    edits.clear();
+    edits.push(a, stone);
+    edits.push(a, chest);
+    edits.push(a, stone);
+    let mut incoming = BlockEntities::default();
+    incoming.insert(1, entities.get(0).unwrap().clone())?;
+    let prior =
+        source.apply_entity_window(&edits, &incoming, 0, snapshot.entities.encoded_len())?;
+    assert_eq!(prior.next_row, Some(2));
+    assert_eq!(prior.states, [chest.raw(), stone.raw()]);
+    assert_eq!(prior.entities, snapshot.entities);
+    assert_eq!(source.snapshot_with_entities(volume)?.entities, entities);
+    Ok(())
 }
 
 #[cfg(feature = "blocks")]
