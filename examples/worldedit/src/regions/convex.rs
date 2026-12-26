@@ -66,6 +66,17 @@ impl Hull {
         }
     }
 
+    pub fn shift(&mut self, delta: Point) {
+        for vertex in self.vertices.iter_mut().chain(&mut self.backlog) {
+            *vertex = *vertex + delta;
+        }
+        for face in &mut self.faces {
+            let [a, b, c] = face.vertices;
+            *face = Triangle::new(a + delta, b + delta, c + delta);
+        }
+        self.bounds = self.bounds.map(|region| region.translate(delta));
+    }
+
     pub fn counts(&self) -> (usize, usize) {
         (self.vertices.len() + self.backlog.len(), self.faces.len())
     }

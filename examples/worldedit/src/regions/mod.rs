@@ -182,6 +182,31 @@ impl Selector {
         self.secondary = Some(region.pos2);
     }
 
+    pub fn shift(&mut self, delta: Point, pos: fabric::server::commands::Position) -> Result<()> {
+        let old = self.selection()?;
+        if old.is_cuboid() {
+            self.select(old.bounds.translate(delta).bounded(pos));
+            return Ok(());
+        }
+        drop(old);
+        self.shift_shape(delta);
+        Ok(())
+    }
+
+    fn shift_shape(&mut self, delta: Point) {
+        if let Some(shape) = &mut self.round {
+            shape.shift(delta);
+        }
+        if let Some(poly) = &mut self.polygon {
+            poly.shift(delta);
+        }
+        if let Some(hull) = &mut self.hull {
+            Arc::make_mut(hull).shift(delta);
+        }
+        self.primary = self.primary.map(|p| p + delta);
+        self.secondary = self.secondary.map(|p| p + delta);
+    }
+
     pub fn clear(&mut self) {
         self.polygon = None;
         self.hull = None;
@@ -362,6 +387,55 @@ impl Selector {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn shifting_keeps_shape_membership_without_moving_the_clipboard() {
+        let delta = Point::new(-7, 3, 11);
+        for mode in ["sphere", "ellipsoid", "cyl", "poly", "polyextend", "convex"] {
+            let mut selector = Selector::default();
+            selector.switch(SelectionMode::parse(mode).unwrap());
+            for (i, point) in [
+                Point::ZERO,
+                Point::EAST * 3,
+                Point::SOUTH * 3,
+                Point::UP * 3 + Point::EAST + Point::SOUTH,
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                selector.set(i > 0, point).unwrap();
+            }
+            let copied = selector.selection().unwrap();
+            selector.shift_shape(delta);
+            let shifted = selector.selection().unwrap();
+            assert_eq!(shifted.bounds, copied.bounds.translate(delta), "{mode}");
+            assert_eq!(copied.volume(), shifted.volume(), "{mode}");
+            if mode == "convex" {
+                // WorldEdit rebuilds each face from its translated vertices.
+                // Rounding in the normalized dot product excludes (2,0,1)
+                // after this shift. Compare both complete 4x4x4 sections.
+                let membership = |shape: &Selection| {
+                    shape
+                        .bounds
+                        .points()
+                        .enumerate()
+                        .fold(0u64, |bits, (i, p)| {
+                            bits | (u64::from(shape.contains(p)) << i)
+                        })
+                };
+                assert_eq!(membership(&copied), 0x0020_0020_0020_137f);
+                assert_eq!(membership(&shifted), 0x0020_0020_0020_133f);
+                continue;
+            }
+            for p in copied.bounds.points() {
+                assert_eq!(
+                    copied.contains(p),
+                    shifted.contains(p + delta),
+                    "{mode} {p}"
+                );
+            }
+        }
+    }
+
     use super::*;
     #[test]
     fn selections_keep_order_and_report_inclusive_volume() {

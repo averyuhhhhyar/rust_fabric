@@ -24,6 +24,13 @@ impl Polygon {
             bounds,
         }
     }
+    pub fn shift(&mut self, delta: Point) {
+        for (x, z) in Arc::make_mut(&mut self.points) {
+            *x = x.saturating_add(delta.x);
+            *z = z.saturating_add(delta.z);
+        }
+        self.bounds = self.bounds.translate(delta);
+    }
     pub fn vertices(&self) -> &[(i32, i32)] {
         &self.points
     }

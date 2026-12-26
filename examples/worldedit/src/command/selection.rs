@@ -206,6 +206,14 @@ pub(super) fn chunk(call: &mut Call, args: &mut Arguments) -> Result<()> {
 }
 
 pub(super) fn adjust(call: &mut Call, args: &mut Arguments) -> Result<()> {
+    if call.literal == "/shift" {
+        call.require_world()?;
+        let amount = integer(args.required("<amount>")?, "<amount>")?;
+        let delta = direction(args.next(), call.pos)? * amount;
+        args.finish()?;
+        call.state.selector.shift(delta, call.pos)?;
+        return call.info("Region shifted.");
+    }
     let mut region = call.region()?;
     let before = region.volume();
     let vertical = call.literal == "/expand" && args.peek() == Some("vert");
@@ -226,7 +234,6 @@ pub(super) fn adjust(call: &mut Call, args: &mut Arguments) -> Result<()> {
                 region.resize(delta, contract);
                 region.resize(-delta, contract);
             }
-            "/shift" => region = region.translate(direction(args.next(), call.pos)? * amount),
             _ => {
                 let reverse = if args
                     .peek()
@@ -253,7 +260,6 @@ pub(super) fn adjust(call: &mut Call, args: &mut Arguments) -> Result<()> {
         }
         "/expand" => call.info(format!("Region expanded {diff} blocks")),
         "/contract" => call.info(format!("Region contracted {diff} blocks.")),
-        "/shift" => call.info("Region shifted."),
         "/outset" => call.info("Region outset."),
         _ => call.info("Region inset."),
     }

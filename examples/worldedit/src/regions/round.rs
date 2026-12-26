@@ -76,6 +76,12 @@ impl Round {
         shape
     }
 
+    pub fn shift(&mut self, delta: Point) {
+        self.center = self.center + delta;
+        self.bottom = self.bottom.saturating_add(delta.y);
+        self.top = self.top.saturating_add(delta.y);
+    }
+
     pub fn extend(&mut self, point: Point) {
         if self.kind == Kind::Sphere {
             // SphereRegionSelector uses Vector3.distance, not the wrapping
