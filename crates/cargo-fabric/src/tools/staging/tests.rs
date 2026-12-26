@@ -146,13 +146,21 @@ fn offline_linker_restores_missing_inputs() -> Result<()> {
     let tools = Tools::in_directory(temp.path(), true)?;
     for target in ["macos-x86_64", "macos-aarch64"] {
         let home = tools.link_inputs(target)?;
-        for name in ["libm.tbd", "libiconv.tbd"] {
+        for name in ["libc.tbd", "libm.tbd", "libSystem.tbd", "libiconv.tbd"] {
             let input = home.join(name);
             let original = fs::read_to_string(&input)?;
-            let library = if name == "libm.tbd" {
-                "libSystem.B"
-            } else {
+            let library = if name == "libiconv.tbd" {
                 "libiconv.2"
+            } else {
+                // LLVM can lower repeated non-byte stores to these libSystem calls.
+                for width in [4, 8, 16] {
+                    let symbol = format!("_memset_pattern{width}");
+                    assert!(
+                        original.split([',', ' ', '\n']).any(|word| word == symbol),
+                        "{target} {name} lacks {symbol}"
+                    );
+                }
+                "libSystem.B"
             };
             assert!(original.contains(&format!("install-name: '/usr/lib/{library}.dylib'")));
             fs::remove_file(&input)?;
