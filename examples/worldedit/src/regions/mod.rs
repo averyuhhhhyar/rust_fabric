@@ -3,6 +3,7 @@
 //! A selector keeps the player's original corner order. Bounds and snapshots
 //! are normalized only when an operation needs them.
 mod cuboid_region;
+pub mod polygonal_2d;
 
 pub(crate) use cuboid_region::CuboidRegion;
 

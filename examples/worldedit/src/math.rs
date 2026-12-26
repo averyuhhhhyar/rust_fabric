@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Integer block coordinates, with a checked boundary at the game API.
 mod block_map;
+pub mod convolution;
 mod position_list;
 pub(crate) mod transform;
 pub use block_map::BlockMap;

@@ -14,7 +14,7 @@ pub mod math;
 mod platform {
     pub(crate) mod permissions;
 }
-mod regions;
+pub mod regions;
 pub mod util;
 pub mod world {
     pub mod registry;
