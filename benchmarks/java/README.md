@@ -23,3 +23,31 @@ The remaining columns flag code for closer inspection.
 - `reflect` detects lookup and reflection calls. `methodHandle` includes FFM handles. `native` marks JNI declarations.
 
 These counts do not give invocation frequency, JIT allocation, thread contention or transition counts. Code may be cold, optimized away, or exercised indirectly through a library. Use profiles and forked timings to assess actual costs. The inspector expects trusted, locally generated JARs. It inspects top-level classes only.
+
+## Run a generated adapter or a game fixture
+
+`Meter` is for integration workloads with an existing Java entrypoint. The default control publishes a primitive and a deliberately escaping array. Run it before interpreting small timings.
+
+```sh
+python3 benchmarks/java/run.py --out target/bench-control --forks 6
+python3 benchmarks/java/test_report.py
+```
+
+The script runs `cargo fabric doctor --print java-home` and compiles a separate benchmark classpath. Use `--offline` to require the tool cache. For a fixture, supply `--source path/Test.java --main dev.example.Test` and repeat `--classpath` for individual directories and JARs. Extra JVM options take the form `--jvm-arg=-Xmx1g`. Supply application arguments after `--`. The process inherits your current directory. Keep the results directory local and use a fresh path for each experiment.
+
+```java
+import rustfabric.bench.Meter;
+
+// In the fixture's main method after setup and result validation
+Meter.compare("inventory/count", 256,
+    new Meter.Variant("original", probe::originalBatch),
+    new Meter.Variant("candidate", probe::candidateBatch));
+```
+
+A batch function takes an `int` and performs that many operations. It returns a `long` checksum derived from all outputs. Provide independent mutable fixtures with identical starting data in each fork. Verify complete results in separate tests. The runner compares first-batch checksums and counts before emitting a report. A checksum alone cannot prove equivalence. Mutate inputs or maintain state to prevent constant folding. Avoid artificial allocation sinks except when deliberately measuring escaping storage. Use `Meter.run(caseName, variantName, batch, work)` directly if the benchmark must reset state or impose its own ordering.
+
+- `--warmup` and `--seconds` set the two durations in seconds per case and variant. The first batch, warmup and timed run are separate. The first batch can include lazy initialization. It excludes process startup.
+- `Meter.compare` rotates order across JVM forks. For two paths, use an even number of forks. The baseline is the first variant in fork zero. Environment, build and run commands, input hashes, code size, build and elapsed time are in `run.json`.
+- Timed latency includes two timer reads per batch. Increase the batch for very short operations and vary its size to establish sensitivity. `wall_ns_op` includes outer sampling work. Caller-thread bytes cover the timed loop. Process CPU includes compilation, GC and other threads. Heap and direct-buffer bytes are point samples after the trial. Use a retained-memory study for leaks.
+- `fork-*.jsonl` holds every trial and an unbiased reservoir of whole-batch latency samples, up to `--capacity` entries. Output logs and diagnostics stay separate. `summary.json` contains throughput, allocation, GC, CPU, latency, per-batch percentiles, absolute and relative paired changes, means, medians, standard deviations, ranges and 95% bootstrap intervals when at least five forks ran. The bootstrap uses 5,000 draws over independent forks. The number of timed operations never increases the reported trial count. At least 10,000 batch samples are needed for p99.9. Use a batch of one for operation tails.
+- Use `--profile jit`, `gc`, `jfr` or `nmt` in separate diagnostic runs for HotSpot compilation logs, GC and safepoint logs, Flight Recorder or native memory tracking. The [Java 25 launcher options](https://docs.oracle.com/en/java/javase/25/docs/specs/man/java.html) apply only to the benchmark JVM. Avoid comparing profiler timings to clean runs. For noisy or shared call sites, run each variant in a fresh VM and confirm generated code and JIT behavior. Keep production settings for game comparisons.

@@ -86,6 +86,7 @@ The inspection started at `84cc5a6` with Minecraft 26.4.1, Fabric API 0.170.1, L
 
 | ID | Baseline | Implementation | Result | Checks | Decision and reason | Adoption | Reviewed commit |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Inventory | Local builds above | Class-file site counter | Sizes above | Java 25 compilation and scan | Development tool. Bytecode counts cannot determine runtime allocation | Used for initial audit | Pending |
+| Inventory | Local builds above | Class-file site counter | Sizes above | Java 25 compilation and scan | Development tool. Bytecode counts cannot determine runtime allocation | Used for initial audit | Approved `ccb2ead` |
+| M2 control | Volatile primitive store | Publish a fresh 256-byte array | 0 and 272 measured B/op on this JVM | 6 short validation forks, result checks, JIT, GC, JFR and NMT output, report unit tests | Integration instrument. Recheck controls on other JVMs. No application speed claim | Benchmark fixtures | Pending |
 
-Every candidate family above awaits paired measurements or a documented reason for exclusion. Do not infer a speedup from the inventory.
+Candidate families still await paired measurements or a documented reason for exclusion. Do not infer a speedup from the inventory.
