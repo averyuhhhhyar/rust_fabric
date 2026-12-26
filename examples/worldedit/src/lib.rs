@@ -1,0 +1,70 @@
+// SPDX-FileCopyrightText: sk89q, WorldEdit team and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! An independent translation of EngineHub WorldEdit's Fabric command path.
+//! All commands share one Brigadier adapter. Geometry and session logic live
+//! in Rust, while reads and writes use game-thread batches.
+mod command;
+mod edit_session;
+mod function;
+mod local_session;
+mod math;
+mod platform {
+    pub(crate) mod permissions;
+}
+mod regions;
+
+use fabric::{ModInitializer, event::ServerLifecycleEvents};
+
+#[fabric::init(
+    id = "worldedit",
+    group = "dev.rustfabric.examples",
+    name = "WorldEdit (Rust Fabric)"
+)]
+pub struct WorldEdit;
+
+impl ModInitializer for WorldEdit {
+    fn on_initialize() {
+        command::install();
+        ServerLifecycleEvents::SERVER_STOPPED.register(|_| {
+            local_session::clear();
+            Ok(())
+        });
+    }
+}
+
+#[derive(Debug)]
+enum Error {
+    Game(fabric::FabricError),
+    User(String),
+    Usage(String),
+    Missing(&'static str),
+    Invalid {
+        arg: String,
+        reason: String,
+        expected: String,
+    },
+}
+
+type Result<T> = std::result::Result<T, Error>;
+
+impl Error {
+    fn message(text: impl Into<String>) -> Self {
+        Self::User(text.into())
+    }
+    fn usage(text: impl Into<String>) -> Self {
+        Self::Usage(text.into())
+    }
+    fn bad_value(arg: &str, reason: impl Into<String>, expected: &str) -> Self {
+        Self::Invalid {
+            arg: arg.to_owned(),
+            reason: reason.into(),
+            expected: expected.to_owned(),
+        }
+    }
+}
+
+impl From<fabric::FabricError> for Error {
+    fn from(value: fabric::FabricError) -> Self {
+        Self::Game(value)
+    }
+}

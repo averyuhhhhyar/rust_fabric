@@ -1,0 +1,212 @@
+// SPDX-FileCopyrightText: sk89q, WorldEdit team and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Brigadier strips the first slash. The strings below are Piston literals,
+//! which may themselves start with another slash.
+use super::{Spec, generation, history, region, selection, utility};
+
+macro_rules! command {
+    ([$($literal:literal),+], $permission:literal, $usage:literal, $run:path) => {
+        Spec {
+            literals: &[$($literal),+],
+            permission: if $permission.is_empty() {""} else {concat!("worldedit:",$permission)},
+            usage: $usage,
+            run: $run,
+        }
+    }
+}
+
+pub(super) const COMMANDS: &[Spec] = &[
+    command!(
+        ["/pos1"],
+        "selection.pos",
+        "[coordinates]",
+        selection::position
+    ),
+    command!(
+        ["/pos2"],
+        "selection.pos",
+        "[coordinates]",
+        selection::position
+    ),
+    command!(
+        ["/sel", ";", "/desel", "/deselect"],
+        "",
+        "[-d] [selectorChoiceOrList]",
+        selection::select
+    ),
+    command!(["/size"], "selection.size", "[-c]", selection::size),
+    command!(
+        ["/chunk"],
+        "selection.chunk",
+        "[-cs] [coordinates]",
+        selection::chunk
+    ),
+    command!(
+        ["/expand"],
+        "selection.expand",
+        "[vert] <amount> [reverseAmount] [direction]",
+        selection::adjust
+    ),
+    command!(
+        ["/contract"],
+        "selection.contract",
+        "<amount> [reverseAmount] [direction]",
+        selection::adjust
+    ),
+    command!(
+        ["/shift"],
+        "selection.shift",
+        "<amount> [direction]",
+        selection::adjust
+    ),
+    command!(
+        ["/outset"],
+        "selection.outset",
+        "[-hv] <amount>",
+        selection::adjust
+    ),
+    command!(
+        ["/inset"],
+        "selection.inset",
+        "[-hv] <amount>",
+        selection::adjust
+    ),
+    command!(["/count"], "analysis.count", "<mask>", selection::count),
+    command!(
+        ["/distr"],
+        "analysis.distr",
+        "[-cd] [-p <page>] [-m <sourceMask>]",
+        selection::distribution
+    ),
+    command!(
+        ["gmask", "/gmask"],
+        "global-mask",
+        "[mask]",
+        selection::global_mask
+    ),
+    command!(
+        ["toggleplace", "/toggleplace"],
+        "",
+        "",
+        selection::toggle_place
+    ),
+    command!(
+        ["undo", "/undo"],
+        "history.undo",
+        "[times] [player]",
+        history::undo_redo
+    ),
+    command!(
+        ["redo", "/redo"],
+        "history.redo",
+        "[times] [player]",
+        history::undo_redo
+    ),
+    command!(
+        ["clearhistory", "/clearhistory"],
+        "history.clear",
+        "",
+        history::clear
+    ),
+    command!(["/set"], "region.set", "<pattern>", region::set),
+    command!(
+        ["/replace", "/re", "/rep"],
+        "region.replace",
+        "[from] <to>",
+        region::replace
+    ),
+    command!(["/walls"], "region.walls", "<pattern>", region::walls_faces),
+    command!(
+        ["/faces", "/outline"],
+        "region.faces",
+        "<pattern>",
+        region::walls_faces
+    ),
+    command!(
+        ["/center", "/middle"],
+        "region.center",
+        "<pattern>",
+        region::center
+    ),
+    command!(
+        ["/hollow"],
+        "region.hollow",
+        "[thickness] [pattern]",
+        region::hollow
+    ),
+    command!(
+        ["/line"],
+        "region.line",
+        "[-h] <pattern> [thickness]",
+        region::line
+    ),
+    command!(
+        ["/sphere"],
+        "generation.sphere",
+        "[-hr] <pattern> <radii>",
+        generation::sphere
+    ),
+    command!(
+        ["/hsphere"],
+        "generation.sphere",
+        "[-r] <pattern> <radii>",
+        generation::sphere
+    ),
+    command!(
+        ["/cyl"],
+        "generation.cylinder",
+        "[-h] <pattern> <radii> [height]",
+        generation::cylinder
+    ),
+    command!(
+        ["/hcyl"],
+        "generation.cylinder",
+        "<pattern> <radii> [height]",
+        generation::cylinder
+    ),
+    command!(
+        ["/pyramid"],
+        "generation.pyramid",
+        "[-h] <pattern> <size>",
+        generation::pyramid
+    ),
+    command!(
+        ["/hpyramid"],
+        "generation.pyramid",
+        "<pattern> <size>",
+        generation::pyramid
+    ),
+    command!(
+        ["/fill"],
+        "fill",
+        "<pattern> <radius> [depth]",
+        utility::fill
+    ),
+    command!(
+        ["/fillr"],
+        "fill.recursive",
+        "<pattern> <radius> [depth]",
+        utility::fill
+    ),
+];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::platform::permissions::identifier;
+    use std::collections::HashSet;
+
+    #[test]
+    fn piston_permissions_and_literals_are_unambiguous() {
+        let mut entries = HashSet::new();
+        for spec in COMMANDS {
+            for name in spec.literals {
+                assert!(entries.insert(name), "duplicate alias {name}");
+            }
+            if !spec.permission.is_empty() {
+                let dotted = spec.permission.replace(':', ".");
+                assert_eq!(identifier(&dotted).as_deref(), Some(spec.permission));
+            }
+        }
+    }
+}
