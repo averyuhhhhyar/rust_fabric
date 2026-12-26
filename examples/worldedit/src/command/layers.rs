@@ -183,7 +183,7 @@ const fn soil_layer(depth: i32) -> usize {
     }
 }
 
-fn visit(
+pub(super) fn visit(
     region: CuboidRegion,
     ground: &[bool],
     mut apply: impl FnMut(Point, usize, i32) -> Result<bool>,

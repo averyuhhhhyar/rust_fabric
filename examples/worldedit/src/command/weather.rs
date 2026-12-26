@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! UtilityCommands.green and thaw sample each column from the top down,
 //! stopping before the lower endpoint. Snow uses a different footprint.
+pub(super) mod snow;
 use super::{
     Arguments, Call,
     arguments::double,
