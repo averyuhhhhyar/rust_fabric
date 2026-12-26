@@ -155,6 +155,15 @@ const BRUSHES: &[Spec] = &[
     ),
 ];
 const TOOLS: &[Spec] = &[
+    command!(["farwand"], "tool.farwand", "", tool::bind),
+    command!(["repl"], "tool.replacer", "<pattern>", tool::bind),
+    command!(["stacker"], "tool.stack", "[range] [mask]", tool::bind),
+    command!(
+        ["floodfill", "flood"],
+        "tool.flood-fill",
+        "<pattern> <range>",
+        tool::bind
+    ),
     command!(["none", "unbind"], "", "", tool::bind),
     command!(["selwand"], "setwand", "", tool::bind),
     command!(["navwand"], "setwand", "", tool::bind),
@@ -340,7 +349,26 @@ pub(super) const COMMANDS: &[Spec] = &[
     ),
     command!(["/limit"], "limit", "[limit]", super::limit),
     command!(["/world"], "world", "[world]", super::world::select),
-    group!(["tool"], "", "<selwand|navwand|none>", TOOLS),
+    group!(
+        ["tool"],
+        "",
+        "<floodfill|none|navwand|farwand|selwand|repl|stacker>",
+        TOOLS
+    ),
+    command!(
+        ["flood"],
+        "tool.flood-fill",
+        "<pattern> <range>",
+        tool::bind
+    ),
+    command!(
+        ["floodfill"],
+        "tool.flood-fill",
+        "<pattern> <range>",
+        tool::bind
+    ),
+    command!(["repl"], "tool.replacer", "<pattern>", tool::bind),
+    command!(["farwand"], "tool.farwand", "", tool::bind),
     command!(["none"], "", "", tool::bind),
     command!(["selwand", "/selwand"], "setwand", "", tool::bind),
     command!(["navwand", "/navwand"], "setwand", "", tool::bind),

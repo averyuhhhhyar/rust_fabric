@@ -310,6 +310,7 @@ fn limit(call: &mut Call, radius: f64) -> Result<()> {
 
 fn install(tools: &mut super::Wands, key: String, brush: Brush) -> Result<Rc<RefCell<Brush>>> {
     tools.active.remove(&key);
+    tools.tools.remove(&key);
     if let Some(current) = tools.brushes.get(&key) {
         current
             .try_borrow_mut()
@@ -610,6 +611,30 @@ pub(in crate::command) fn option(call: &mut Call, args: &mut Arguments) -> Resul
     args.finish()?;
     if let Change::Size(value) = change {
         limit(call, value.into())?;
+    }
+    if let Some(tool) = call.state.wands.tools.get(&key).cloned()
+        && let Ok(mut tool) = tool.try_borrow_mut()
+        && let super::Tool::Distance(trace) = &mut *tool
+    {
+        let result = match change {
+            Change::Range(value) => {
+                trace.range = (value >= 0).then(|| range(value));
+                "Brush range set."
+            }
+            Change::Mask(mask, true) => {
+                trace.mask = mask;
+                if trace.mask.is_some() {
+                    "Trace mask set."
+                } else {
+                    "Trace mask disabled."
+                }
+            }
+            Change::Mask(Some(_), false) => "Brush mask set.",
+            Change::Mask(None, false) => "Brush mask disabled.",
+            Change::Material(_) => "Brush material set.",
+            Change::Size(_) => "Brush size set.",
+        };
+        return call.info(result);
     }
     let brush = call.state.wands.brushes.get(&key).ok_or_else(|| {
         Error::message(

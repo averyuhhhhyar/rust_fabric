@@ -113,7 +113,7 @@ pub(super) fn brush_target(
     trace_to(call, Target::Existing, range, mask, true)
 }
 
-fn trace_to(
+pub(super) fn trace_to(
     call: &mut Call,
     target: Target,
     range: u32,
@@ -136,19 +136,19 @@ fn trace_to(
         call.source.snapshot_points_into(&coords, &mut states)?;
         for (&[x, y, z], &raw) in coords.iter().zip(&states) {
             let point = Point::new(x, y, z);
+            if (return_last || mask.is_some()) && (y < call.pos.min_y || y > call.pos.max_y) {
+                return Ok(None);
+            }
             if return_last {
-                if y < call.pos.min_y || y > call.pos.max_y {
-                    return Ok(None);
-                }
                 last = Some(point);
-                if let Some(stop) = mask.as_deref_mut() {
-                    if let Some(id) = StateId::from_raw(raw)
-                        && stop.test(&mut call.state.blocks, call.source, id)?
-                    {
-                        return Ok(Some(point));
-                    }
-                    continue;
+            }
+            if let Some(stop) = mask.as_deref_mut() {
+                if let Some(id) = StateId::from_raw(raw)
+                    && stop.test(&mut call.state.blocks, call.source, id)?
+                {
+                    return Ok(Some(point));
                 }
+                continue;
             }
             let (solid, air) = if let Some(id) = StateId::from_raw(raw) {
                 let traits = call.state.blocks.info(call.source, id)?.traits;

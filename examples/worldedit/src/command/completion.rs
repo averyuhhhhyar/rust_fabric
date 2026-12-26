@@ -68,7 +68,12 @@ pub(super) fn complete(
             let mut names = Vec::new();
             for command in children {
                 if command.permitted(source)? {
-                    names.extend(starting_with(command.literals, last.text.as_ref()));
+                    let literals = if spec.literals[0] == "tool" {
+                        &command.literals[..1]
+                    } else {
+                        command.literals
+                    };
+                    names.extend(starting_with(literals, last.text.as_ref()));
                 }
             }
             return Ok(ranged(input, last, names));

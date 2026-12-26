@@ -18,6 +18,7 @@ pub(crate) struct Settings {
     pub vertical_height: i32,
     pub max_radius: i32,
     pub max_brush_radius: i32,
+    pub max_super_pickaxe_size: i32,
     pub snapshot_dir: String,
     pub experimental_snapshots: bool,
     pub navigation_glass: bool,
@@ -33,6 +34,7 @@ const MAX_RADIUS: i32 = -1;
 // PropertiesConfiguration defaults to LocalConfiguration's value when
 // worldedit.properties has no entry, including a fresh Fabric installation.
 const MAX_BRUSH_RADIUS: i32 = 6;
+const MAX_SUPER_PICKAXE_SIZE: i32 = 5;
 const CALCULATION_TIMEOUT: i32 = 100;
 const MAX_CALCULATION_TIMEOUT: i32 = 300;
 
@@ -45,6 +47,7 @@ impl Default for Settings {
             vertical_height: VERTICAL_HEIGHT,
             max_radius: MAX_RADIUS,
             max_brush_radius: MAX_BRUSH_RADIUS,
+            max_super_pickaxe_size: MAX_SUPER_PICKAXE_SIZE,
             snapshot_dir: String::new(),
             experimental_snapshots: true,
             navigation_glass: true,
@@ -176,6 +179,10 @@ impl Settings {
             }
             // PropertiesConfiguration.getInt reads only the last entry.
             // An invalid duplicate falls back to the original setting.
+            "max-super-pickaxe-size" => {
+                self.max_super_pickaxe_size =
+                    crate::util::numbers::integer(&value).unwrap_or(MAX_SUPER_PICKAXE_SIZE)
+            }
             "max-brush-radius" => {
                 self.max_brush_radius =
                     crate::util::numbers::integer(&value).unwrap_or(MAX_BRUSH_RADIUS)
@@ -315,6 +322,13 @@ mod tests {
         assert_eq!(config.navigation, "minecraft:");
         assert!(!config.navigation_glass);
         assert_eq!(config.vertical_height, 256);
+        assert_eq!(config.max_super_pickaxe_size, 5);
+        assert_eq!(
+            Settings::read(&b"max-super-pickaxe-size=3\n"[..])
+                .unwrap()
+                .max_super_pickaxe_size,
+            3
+        );
         assert_eq!(config.navigation_distance, 50);
         assert_eq!(config.calculation_timeout, 100);
         assert_eq!(config.max_calculation_timeout, 300);
