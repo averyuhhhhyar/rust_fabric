@@ -159,12 +159,15 @@ fn choices(
     preceding: &[ExtractedArg],
     last: &str,
 ) -> fabric::Result<Vec<String>> {
-    if spec.usage.starts_with("<shape>") {
-        if preceding.is_empty() {
+    if spec.usage.contains("<shape>") {
+        if preceding.iter().all(|arg| arg.text == "-c") {
             return Ok(starting_with(
                 super::tool::brush::SHAPES,
                 &last.to_ascii_lowercase(),
             ));
+        }
+        if spec.literals[0] == "biome" {
+            return biome_choices(source, false, &[], last);
         }
         if matches!(spec.literals[0], "paint" | "apply")
             && !preceding.iter().any(|arg| arg.text == "set")

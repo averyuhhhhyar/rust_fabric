@@ -23,8 +23,9 @@ pub(in crate::command) use operation::NAMES as SHAPES;
 use operation::{Geometry, Mode, Region};
 use std::{cell::RefCell, rc::Rc};
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 enum Shape {
+    Biome(Geometry, bool, fabric::server::biomes::Biome),
     Region(Geometry, Mode),
     Sphere,
     Extinguish,
@@ -33,8 +34,9 @@ enum Shape {
 }
 
 impl Shape {
-    fn permission(self) -> &'static str {
+    fn permission(&self) -> &'static str {
         match self {
+            Self::Biome(..) => "worldedit:brush.biome",
             Self::Region(_, mode) => mode.permission(),
             Self::Sphere => "worldedit:brush.sphere",
             Self::Extinguish => "worldedit:brush.ex",
@@ -89,6 +91,18 @@ impl Brush {
         let extent = (radius + 0.5).ceil().max(0.) as i32;
         let mut region = None;
         let height = match self.shape {
+            Shape::Biome(geometry, column, ref target) => {
+                operation::biome(
+                    call,
+                    geometry,
+                    origin,
+                    radius,
+                    column,
+                    target,
+                    self.mask.as_mut(),
+                )?;
+                return Ok(true);
+            }
             Shape::Region(geometry, mode) => {
                 region = Some(Region::prepare(call, geometry, mode, origin, radius)?);
                 1
@@ -103,7 +117,7 @@ impl Brush {
             }
         };
         generation::check_size(Point::new(extent, 0, extent), height)?;
-        let shape = self.shape;
+        let cylinder = matches!(self.shape, Shape::Cylinder(_));
         let hollow = self.hollow;
         let read = self.mask.is_some() || call.state.mask.is_some();
         call.edit(|session| {
@@ -122,7 +136,7 @@ impl Brush {
             };
             if let Some(region) = region {
                 region.visit(&mut place)?;
-            } else if matches!(shape, Shape::Cylinder(_)) {
+            } else if cylinder {
                 generation::make_cylinder([radius; 2], height, hollow, &mut place)?;
             } else {
                 generation::make_sphere([radius; 3], hollow, &mut place)?;
@@ -223,7 +237,17 @@ fn install(tools: &mut super::Wands, key: String, brush: Brush) -> Result<()> {
 
 pub(in crate::command) fn equip(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let key = held(call)?;
-    let (shape, pattern, radius) = if matches!(call.literal, "set" | "paint" | "apply") {
+    let (shape, pattern, radius) = if call.literal == "biome" {
+        let (geometry, radius) = operation::region(args)?;
+        let keys = call.source.biomes()?;
+        let name = args.required("<biomeType>")?;
+        let target = crate::command::biomes::resolve_argument(&keys, name, "<biomeType>")?.clone();
+        (
+            Shape::Biome(geometry, args.flag('c'), target),
+            Pattern::Block(call.block("air")?),
+            radius,
+        )
+    } else if matches!(call.literal, "set" | "paint" | "apply") {
         let (geometry, radius) = operation::region(args)?;
         let mode = operation::mode(call.literal, args)?;
         let pattern = call.pattern(args)?;
@@ -278,12 +302,21 @@ pub(in crate::command) fn equip(call: &mut Call, args: &mut Arguments) -> Result
             .unwrap_or_else(|| "Air".into());
         return Err(block_item_error(&name));
     }
-    let mut brush = Brush::new(shape, pattern, radius, args.flag('h'));
+    let mut brush = Brush::new(shape.clone(), pattern, radius, args.flag('h'));
     if matches!(shape, Shape::Extinguish) {
         brush.mask = Some(call.mask("minecraft:fire", "[mask]")?);
     }
     install(&mut call.state.wands, key, brush)?;
     match shape {
+        Shape::Biome(..) => {
+            call.source.reply_styled(&[
+                span("Set brush to ", PURPLE),
+                span("set set biome", PURPLE),
+                span(".", PURPLE),
+            ])?;
+            // BrushCommands.biome sends this again after setOperationBasedBrush.
+            unbind_hint(call)?;
+        }
         Shape::Region(_, mode) => call.source.reply_styled(&[
             span("Set brush to ", PURPLE),
             span(mode.description(), PURPLE),
@@ -312,6 +345,10 @@ pub(in crate::command) fn equip(call: &mut Call, args: &mut Arguments) -> Result
             span(").", PURPLE),
         ])?,
     }
+    unbind_hint(call)
+}
+
+fn unbind_hint(call: &mut Call) -> Result<()> {
     call.source.reply_rich(&[
         rich("Run ", GRAY),
         rich("/brush unbind", AQUA).click(Click::Suggest("/brush unbind")),

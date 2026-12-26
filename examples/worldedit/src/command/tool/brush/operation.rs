@@ -177,6 +177,38 @@ impl Region {
     }
 }
 
+pub(super) fn biome(
+    call: &mut Call,
+    mut shape: Geometry,
+    center: Point,
+    radius: f64,
+    column: bool,
+    target: &fabric::server::biomes::Biome,
+    mask: Option<&mut crate::function::Mask>,
+) -> Result<()> {
+    // A vertically expanded sphere uses a fixed-height cylinder.
+    if column && shape == Geometry::Sphere {
+        shape = Geometry::Cylinder;
+    }
+    let mut bounds = shape.bounds(center, radius)?;
+    if column {
+        bounds.pos1.y = call.pos.min_y;
+        bounds.pos2.y = call.pos.max_y;
+        bounds.checked_len()?;
+    }
+    let keys = call.source.biomes()?;
+    let target = crate::command::biomes::resolve_argument(&keys, target.key(), "<biomeType>")?;
+    call.edit(|session| {
+        let rows = bounds
+            .points()
+            .filter(|p| shape.contains(*p - center, radius))
+            .map(|p| (p, target));
+        session.paint_biomes(rows, mask)?;
+        Ok(())
+    })?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

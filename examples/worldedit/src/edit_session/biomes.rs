@@ -82,6 +82,14 @@ impl EditSession<'_, '_, '_> {
         &mut self,
         rows: impl Iterator<Item = (Point, &'a Biome)>,
     ) -> Result<usize> {
+        self.paint_biomes(rows, None)
+    }
+
+    pub fn paint_biomes<'a>(
+        &mut self,
+        rows: impl Iterator<Item = (Point, &'a Biome)>,
+        mut brush: Option<&mut Mask>,
+    ) -> Result<usize> {
         self.flush()?;
         let mut rows = rows.filter(|(p, _)| p.in_world(self.pos)).peekable();
         let mut changed = 0;
@@ -91,16 +99,25 @@ impl EditSession<'_, '_, '_> {
         while rows.peek().is_some() {
             batch.extend(rows.by_ref().take(BATCH));
             let mut edits = BiomeEdits::with_capacity(batch.len());
-            if let Some(mask) = &mut self.state.mask {
+            if brush.is_some() || self.state.mask.is_some() {
                 points.extend(batch.iter().map(|(p, _)| [p.x, p.y, p.z]));
                 states.resize(points.len(), -1);
                 self.source.snapshot_points_into(&points, &mut states)?;
                 for ((at, key), &raw) in batch.drain(..).zip(&states) {
-                    if let Some(state) = StateId::from_raw(raw)
-                        && mask.test(&mut self.state.blocks, self.source, state)?
+                    let Some(state) = StateId::from_raw(raw) else {
+                        continue;
+                    };
+                    if let Some(mask) = &mut self.state.mask
+                        && !mask.test(&mut self.state.blocks, self.source, state)?
                     {
-                        edits.push(at.into(), key)?;
+                        continue;
                     }
+                    if let Some(mask) = &mut brush
+                        && !mask.test(&mut self.state.blocks, self.source, state)?
+                    {
+                        continue;
+                    }
+                    edits.push(at.into(), key)?;
                 }
                 points.clear();
             } else {

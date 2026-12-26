@@ -18,9 +18,12 @@ pub(super) fn lookup<'a>(keys: &'a [Biome], raw: &str) -> Option<&'a Biome> {
 }
 
 pub(super) fn resolve<'a>(keys: &'a [Biome], raw: &str) -> Result<&'a Biome> {
+    resolve_argument(keys, raw, "<target>")
+}
+pub(super) fn resolve_argument<'a>(keys: &'a [Biome], raw: &str, arg: &str) -> Result<&'a Biome> {
     lookup(keys, &raw.to_lowercase()).ok_or_else(|| {
         Error::bad_value(
-            "<target>",
+            arg,
             format!("Not a valid biome type: {raw}"),
             "any biome type",
         )
