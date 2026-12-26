@@ -44,6 +44,7 @@ enum Repository {
     Managed,
     Central,
     Fabric,
+    Minecraft,
 }
 
 struct Coordinate<'a> {
@@ -147,6 +148,7 @@ impl Artifact {
         let base = match self.repository {
             Repository::Central => CENTRAL,
             Repository::Fabric => FABRIC,
+            Repository::Minecraft => MINECRAFT,
             Repository::Managed => bail!("unrecognized managed artifact {}", self.coordinate),
         };
         let hash = self.sha256.as_ref().context("missing SHA-256")?;

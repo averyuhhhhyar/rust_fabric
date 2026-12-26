@@ -112,6 +112,44 @@ fn managed_pins_share_the_existing_cache() -> Result<()> {
 }
 
 #[test]
+fn platform_bundles_select_one_matching_minecraft_classifier() -> Result<()> {
+    let lock: Lock = serde_json::from_str(include_str!(
+        "../../../../../benchmarks/java/dependencies.json"
+    ))?;
+    for (target, classifier) in [
+        ("linux-x86_64", "linux"),
+        ("windows-x86_64", "windows"),
+        ("macos-x86_64", "macos"),
+        ("macos-aarch64", "macos-arm64"),
+    ] {
+        let classpath = lock.resolve(&manifest(), &format!("lwjgl-{target}"))?;
+        assert_eq!(classpath.len(), 2);
+        let native = &classpath[0].1.0;
+        assert!(native.starts_with(MINECRAFT));
+        assert!(native.ends_with(&format!("-natives-{classifier}.jar")));
+        assert!(!classpath[1].1.0.contains("-natives-"));
+    }
+    Ok(())
+}
+
+#[test]
+fn incompatible_tool_dependencies_never_share_a_jvm() -> Result<()> {
+    let mut lock: Lock = serde_json::from_str(include_str!(
+        "../../../../../benchmarks/java/dependencies.json"
+    ))?;
+    let mut roots = lock.groups["jmh"].clone();
+    roots.extend_from_slice(&lock.groups["jcstress"]);
+    lock.groups.insert("both".into(), roots);
+    // jcstress needs the Collection-returning OptionDescriptor.options().
+    // JMH uses a newer, binary-incompatible jopt-simple release.
+    let Err(error) = lock.resolve(&manifest(), "both") else {
+        panic!("combined classpath accepted incompatible jopt-simple versions");
+    };
+    assert!(error.to_string().contains("net.sf.jopt-simple"));
+    Ok(())
+}
+
+#[test]
 fn paths_and_digests_must_be_literal() -> Result<()> {
     for input in [
         "../g:a:1",

@@ -15,6 +15,53 @@
     ],
     "jmh": [
       "org.openjdk.jmh:jmh-generator-annprocess:1.37"
+    ],
+    "lwjgl-linux-x86_64": [
+      "org.lwjgl:lwjgl:3.4.3-mojang:natives-linux"
+    ],
+    "lwjgl-windows-x86_64": [
+      "org.lwjgl:lwjgl:3.4.3-mojang:natives-windows"
+    ],
+    "lwjgl-macos-x86_64": [
+      "org.lwjgl:lwjgl:3.4.3-mojang:natives-macos"
+    ],
+    "lwjgl-macos-aarch64": [
+      "org.lwjgl:lwjgl:3.4.3-mojang:natives-macos-arm64"
+    ],
+    "cache": [
+      "com.github.ben-manes.caffeine:caffeine:3.3.1",
+      "org.openjdk.jol:jol-core:0.17"
+    ],
+    "queues": [
+      "org.jctools:jctools-core:4.0.7",
+      "org.agrona:agrona:2.7.2",
+      "org.hdrhistogram:HdrHistogram:2.2.2",
+      "org.openjdk.jol:jol-core:0.17"
+    ],
+    "memory": [
+      "org.agrona:agrona:2.7.2",
+      "io.netty:netty-buffer:4.2.19.Final",
+      "org.openjdk.jol:jol-core:0.17"
+    ],
+    "bitmaps": [
+      "org.roaringbitmap:RoaringBitmap:1.7.2",
+      "it.unimi.dsi:fastutil:8.5.19",
+      "org.openjdk.jol:jol-core:0.17"
+    ],
+    "bytecode": [
+      "org.ow2.asm:asm:9.11.1"
+    ],
+    "async-profiler": [
+      "tools.profiler:async-profiler:4.6"
+    ],
+    "jcstress": [
+      "org.openjdk.jcstress:jcstress-core:0.16"
+    ],
+    "jmh-registry": [
+      "org.openjdk.jmh:jmh-generator-annprocess:1.37",
+      "org.eclipse.collections:eclipse-collections:13.0.0",
+      "it.unimi.dsi:fastutil:8.5.19",
+      "org.openjdk.jol:jol-core:0.17"
     ]
   },
   "artifacts": [
@@ -84,6 +131,151 @@
       "license": "GPL-2.0-only WITH Classpath-exception-2.0",
       "repository": "central",
       "sha256": "bd73d9ad265d8478ccde06130200877f3a4f0a6e2d44e7fb8cbb2e6f4104cbdc"
+    },
+    {
+      "coordinate": "org.jspecify:jspecify:1.0.1",
+      "license": "Apache-2.0",
+      "repository": "managed"
+    },
+    {
+      "coordinate": "com.google.errorprone:error_prone_annotations:2.50.0",
+      "license": "Apache-2.0",
+      "repository": "central",
+      "sha256": "4667724877f1d37a689202da191e23efa7657c62eef93ccdac406eccfe5cdd0a"
+    },
+    {
+      "coordinate": "com.github.ben-manes.caffeine:caffeine:3.3.1",
+      "license": "Apache-2.0",
+      "repository": "central",
+      "sha256": "1f916d052a3f8c0c10951f343f043f176ff2d3c2f9e380e15f0be673c5e67c48",
+      "requires": [
+        "org.jspecify:jspecify:1.0.1",
+        "com.google.errorprone:error_prone_annotations:2.50.0"
+      ]
+    },
+    {
+      "coordinate": "org.jctools:jctools-core:4.0.7",
+      "license": "Apache-2.0",
+      "repository": "central",
+      "sha256": "fab373e48733e00bdf7114edbdb49f54114b0237e088b161c05984a6705fed50"
+    },
+    {
+      "coordinate": "org.agrona:agrona:2.7.2",
+      "license": "Apache-2.0",
+      "repository": "central",
+      "sha256": "eb32ab584c6bd7574c9ff15880841b3cda21b7e5a4ffb7b46c697c418d5d089e"
+    },
+    {
+      "coordinate": "org.roaringbitmap:RoaringBitmap:1.7.2",
+      "license": "Apache-2.0",
+      "repository": "central",
+      "sha256": "074bf55b894dc4506cfc30d71d4f5d8a6ba9ef38534ddc2a14e7c8bbbce2a07a"
+    },
+    {
+      "coordinate": "org.ow2.asm:asm:9.11.1",
+      "license": "BSD-3-Clause",
+      "repository": "central",
+      "sha256": "ae4e6e10d59d0a1500317764b21881ad883f8550e33c66e6142f7032c6fb566c"
+    },
+    {
+      "coordinate": "tools.profiler:async-profiler:4.6",
+      "license": "Apache-2.0",
+      "repository": "central",
+      "sha256": "a5d3d9f4582c2033fa9db518046e73ef97219801f3e7542b82e3e09261ebe493"
+    },
+    {
+      "coordinate": "org.hdrhistogram:HdrHistogram:2.2.2",
+      "license": "CC0-1.0 OR BSD-2-Clause",
+      "repository": "central",
+      "sha256": "22d1d4316c4ec13a68b559e98c8256d69071593731da96136640f864fa14fad8"
+    },
+    {
+      "coordinate": "io.netty:netty-common:4.2.19.Final",
+      "license": "Apache-2.0",
+      "repository": "minecraft",
+      "sha256": "22fa74761f6e35c8c88972f35cf65664566b922dd73d3424528e97c34278fa79"
+    },
+    {
+      "coordinate": "io.netty:netty-buffer:4.2.19.Final",
+      "license": "Apache-2.0",
+      "repository": "minecraft",
+      "sha256": "863f09b46cfe7d83872c9499086b9681cd9878c30a319d9f1f3a681bbfb0b12f",
+      "requires": [
+        "io.netty:netty-common:4.2.19.Final"
+      ]
+    },
+    {
+      "coordinate": "net.java.dev.jna:jna:5.19.1-mojang",
+      "license": "Apache-2.0",
+      "repository": "minecraft",
+      "sha256": "2ce5fab1e6e4b45533c9894e50c6067274b1540e045b31174de546dbc5f4cd78"
+    },
+    {
+      "coordinate": "net.java.dev.jna:jna-platform:5.19.1-mojang",
+      "license": "Apache-2.0",
+      "repository": "minecraft",
+      "sha256": "e3e8af079575128cbbd8c69e39564d12ba3010ab33f87ff4bcd383294474bf53",
+      "requires": [
+        "net.java.dev.jna:jna:5.19.1-mojang"
+      ]
+    },
+    {
+      "coordinate": "net.sf.jopt-simple:jopt-simple:4.7",
+      "license": "MIT",
+      "repository": "central",
+      "sha256": "0ffd6905a1ab99aaa1768b303015c432be9fac56047c1390ccf31bd22df5e64a"
+    },
+    {
+      "coordinate": "org.openjdk.jcstress:jcstress-core:0.16",
+      "license": "GPL-2.0-only WITH Classpath-exception-2.0",
+      "repository": "central",
+      "sha256": "58ee119c227bd02a86ad47f32b6165537e42502ef6cc8140d6454b0cac29f6ac",
+      "requires": [
+        "net.sf.jopt-simple:jopt-simple:4.7",
+        "net.java.dev.jna:jna:5.19.1-mojang",
+        "net.java.dev.jna:jna-platform:5.19.1-mojang"
+      ]
+    },
+    {
+      "coordinate": "org.lwjgl:lwjgl:3.4.3-mojang",
+      "license": "BSD-3-Clause",
+      "repository": "managed"
+    },
+    {
+      "coordinate": "org.lwjgl:lwjgl:3.4.3-mojang:natives-linux",
+      "license": "BSD-3-Clause",
+      "repository": "minecraft",
+      "sha256": "80e093022bb42ff0479cb7bfa7500e0802cfa3e1b1eb1b2e55a6154b46c82024",
+      "requires": [
+        "org.lwjgl:lwjgl:3.4.3-mojang"
+      ]
+    },
+    {
+      "coordinate": "org.lwjgl:lwjgl:3.4.3-mojang:natives-windows",
+      "license": "BSD-3-Clause",
+      "repository": "minecraft",
+      "sha256": "d0f47c7fe0f5fcc003cee81f0785fe8d9671b6f3a10d3f11c2325e456604c469",
+      "requires": [
+        "org.lwjgl:lwjgl:3.4.3-mojang"
+      ]
+    },
+    {
+      "coordinate": "org.lwjgl:lwjgl:3.4.3-mojang:natives-macos",
+      "license": "BSD-3-Clause",
+      "repository": "minecraft",
+      "sha256": "c2c20a39939087e6887f9af0dfb6c19011ff2da3a1d07c882618cc56c63ab0a5",
+      "requires": [
+        "org.lwjgl:lwjgl:3.4.3-mojang"
+      ]
+    },
+    {
+      "coordinate": "org.lwjgl:lwjgl:3.4.3-mojang:natives-macos-arm64",
+      "license": "BSD-3-Clause",
+      "repository": "minecraft",
+      "sha256": "828e09fbab1e6c31c863ac4ab67a02811ccad902e469f3de8ae3cc023e82e46c",
+      "requires": [
+        "org.lwjgl:lwjgl:3.4.3-mojang"
+      ]
     }
   ]
 }
