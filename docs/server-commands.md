@@ -67,6 +67,8 @@ The last letter in a group may consume the next word. Repeated flags keep their 
 
 Use `context.reply` for plain messages or `reply_styled` for color runs. The optional `reply_rich` helper adds formatting, hover text, clipboard actions and command links. It sends all spans in one message. Only use trusted commands for clickable links.
 
+Use `RichSpan::translatable("biome.minecraft.desert")` for a translation key without format arguments. Minecraft resolves the name using the receiving client’s language and resource packs. Use `RichSpan::new(text)` for a literal string such as a command or player name.
+
 ```rust
 use fabric::server::chat::{Click, RichSpan};
 

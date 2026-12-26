@@ -67,6 +67,10 @@ impl ModInitializer for CommandFixture {
 fn bulk(source: &mut Context<'_, '_>, name: &str, args: &str) -> Result<i32> {
     assert_eq!(name, "/rf_bulk");
     assert_eq!(source.redirected(), matches!(args, "" | "  space  β"));
+    if args == "styled" {
+        exercise_chat(source)?;
+        return Ok(1);
+    }
     if args == "player" {
         exercise_player(source)?;
         return Ok(1);
@@ -170,6 +174,9 @@ fn exercise_chat(source: &mut Context<'_, '_>) -> Result<()> {
             .strikethrough()
             .bold()
             .hover("end", Some(0x55ff55)),
+        RichSpan::translatable("biome.minecraft.desert")
+            .color(0xff55ff)
+            .hover("minecraft:desert", None),
     ])
 }
 

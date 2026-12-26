@@ -29,7 +29,9 @@
                     default -> new net.minecraft.network.chat.ClickEvent.RunCommand(arg);
                 });
             }
-            message.append(Component.literal(text.substring(start, end)).setStyle(style));
+            String body = text.substring(start, end);
+            var part = (flags & 64) == 0 ? Component.literal(body) : Component.translatable(body);
+            message.append(part.setStyle(style));
             start = next;
         }
         source.sendSystemMessage(message);

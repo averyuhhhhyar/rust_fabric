@@ -1,4 +1,4 @@
-//! Literal command feedback with style, hover text and click actions.
+//! Literal and translatable command feedback with style, hover text and click actions.
 //! All runs of a message cross the command bridge together.
 use super::commands::{Context, Span, invalid};
 use crate::Result;
@@ -16,7 +16,7 @@ pub enum Click<'a> {
     Run(&'a str),
 }
 
-/// One styled span of a literal message. Unspecified styles inherit the
+/// One styled span of a message. Unspecified styles inherit the
 /// normal chat style. Hover text may have a separate color.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RichSpan<'a> {
@@ -34,6 +34,14 @@ impl<'a> RichSpan<'a> {
             click: None,
             flags: 0,
         }
+    }
+
+    /// A translation key without format arguments. The client resolves the
+    /// key in its current locale and resource packs. Use `new` for literals.
+    pub const fn translatable(key: &'a str) -> Self {
+        let mut span = Self::new(key);
+        span.flags |= 64;
+        span
     }
 
     pub const fn color(mut self, rgb: u32) -> Self {
@@ -138,6 +146,23 @@ impl Context<'_, '_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn translation_keys_remain_distinct_from_equivalent_literals() {
+        let (text, runs) = encode(&[
+            RichSpan::new("🎨"),
+            RichSpan::translatable("a.b").hover("🖌", None).bold(),
+            RichSpan::new("a.b"),
+        ])
+        .unwrap();
+        assert_eq!(text, "🎨a.b🖌a.b");
+        assert_eq!(
+            runs,
+            [
+                2, -1, 2, -1, -1, 0, 5, 7, 7, -1, -1, 68, 10, -1, 10, -1, -1, 0
+            ]
+        );
+    }
 
     #[test]
     fn runs_address_utf16_literals_hovers_and_click_actions() {
