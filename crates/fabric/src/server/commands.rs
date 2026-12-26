@@ -1,0 +1,452 @@
+//! One server-side Brigadier dispatcher for the commands in a mod.
+//!
+//! ```no_run
+//! use fabric::server::commands::{Command, register};
+//! # fn install() -> Result<(), fabric::server::commands::RegistrationError> {
+//! register(Command::new("echo", |source, _, words| {
+//!     source.reply(words, 0x55ff55)?;
+//!     Ok(1)
+//! }).permission("example:echo"))?;
+//! # Ok(())
+//! # }
+//! ```
+use crate::Result;
+use jni::{
+    Env, JValue,
+    errors::{Error, JniError},
+    jni_sig, jni_str,
+    objects::{Auto, JClass, JDoubleArray, JIntArray, JObject, JString},
+};
+use std::{
+    collections::BTreeMap,
+    fmt,
+    sync::{LazyLock, RwLock},
+};
+
+/// Literal and unparsed argument tail, excluding the leading slash used by
+/// Minecraft. Register "/brush" if a player should type "//brush".
+pub type Execute = fn(&mut Context<'_, '_>, &str, &str) -> Result<i32>;
+/// Completion candidates for the last word of a command's argument tail.
+pub type Suggest = fn(&mut Context<'_, '_>, &str, &str) -> Result<Vec<String>>;
+
+#[derive(Clone, Copy)]
+enum Access {
+    Operator,
+    Public,
+    Node(&'static str),
+}
+
+/// A command is operator-only by default. Declaring a Fabric permission node
+/// uses game-master access as its default when no permission mod decides.
+#[derive(Clone, Copy)]
+pub struct Command {
+    literal: &'static str,
+    access: Access,
+    execute: Execute,
+    suggest: Option<Suggest>,
+}
+
+impl Command {
+    pub const fn new(literal: &'static str, execute: Execute) -> Self {
+        Self {
+            literal,
+            execute,
+            access: Access::Operator,
+            suggest: None,
+        }
+    }
+
+    #[must_use]
+    pub const fn public(mut self) -> Self {
+        self.access = Access::Public;
+        self
+    }
+
+    #[must_use]
+    pub const fn permission(mut self, node: &'static str) -> Self {
+        self.access = Access::Node(node);
+        self
+    }
+
+    #[must_use]
+    pub const fn suggestions(mut self, suggest: Suggest) -> Self {
+        self.suggest = Some(suggest);
+        self
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum RegistrationError {
+    EmptyOrInvalidLiteral(&'static str),
+    InvalidPermission(&'static str),
+    Duplicate(&'static str),
+}
+
+impl fmt::Display for RegistrationError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::EmptyOrInvalidLiteral(name) => write!(f, "invalid command literal {name:?}"),
+            Self::InvalidPermission(node) => write!(f, "invalid permission identifier {node:?}"),
+            Self::Duplicate(name) => write!(f, "command {name:?} already registered"),
+        }
+    }
+}
+
+impl std::error::Error for RegistrationError {}
+
+type Registry = BTreeMap<&'static str, Command>;
+static COMMANDS: LazyLock<RwLock<Registry>> = LazyLock::new(RwLock::default);
+
+fn valid_node(node: &str) -> bool {
+    let Some((namespace, path)) = node.split_once(':') else {
+        return false;
+    };
+    let valid = |c: u8| c.is_ascii_lowercase() || c.is_ascii_digit() || b"._-".contains(&c);
+    !namespace.is_empty()
+        && !path.is_empty()
+        && namespace.bytes().all(valid)
+        && path.bytes().all(|c| c == b'/' || valid(c))
+}
+
+fn insert(commands: &mut Registry, command: Command) -> std::result::Result<(), RegistrationError> {
+    use std::collections::btree_map::Entry;
+    let name = command.literal;
+    if name.is_empty() || name.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err(RegistrationError::EmptyOrInvalidLiteral(name));
+    }
+    if let Access::Node(node) = command.access
+        && !valid_node(node)
+    {
+        return Err(RegistrationError::InvalidPermission(node));
+    }
+    match commands.entry(name) {
+        Entry::Vacant(slot) => {
+            slot.insert(command);
+            Ok(())
+        }
+        Entry::Occupied(_) => Err(RegistrationError::Duplicate(name)),
+    }
+}
+
+/// Register one command before Fabric builds the server's dispatcher.
+/// Each dispatcher reload receives a fresh snapshot of the same command set.
+pub fn register(command: Command) -> std::result::Result<(), RegistrationError> {
+    if !fabric_bindings::COMMANDS {
+        let _: Result<()> = fabric_bindings::omitted("__rustfabric_use_v2[server.commands]__");
+    }
+    let mut registry = COMMANDS
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    insert(&mut registry, command)
+}
+
+pub(super) fn invalid() -> Error {
+    Error::JniCall(JniError::InvalidArguments)
+}
+
+/// A command's live server context. All Java references expire on return.
+pub struct Context<'frame, 'local> {
+    pub(super) env: &'frame mut Env<'local>,
+    pub(super) bridge: JClass<'local>,
+    pub(super) raw: JObject<'local>,
+}
+
+/// Part of a literal chat message. None inherits the default chat color.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Span<'a> {
+    pub text: &'a str,
+    pub color: Option<u32>,
+}
+
+/// Position and rotation at dispatch time. Coordinates retain sub-block precision.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Position {
+    pub x: f64,
+    pub y: f64,
+    pub z: f64,
+    pub yaw: f32,
+    pub pitch: f32,
+    pub min_y: i32,
+    pub max_y: i32,
+}
+
+impl<'local> Context<'_, 'local> {
+    pub(super) fn string(&mut self, object: JObject<'local>) -> Result<String> {
+        let value = Auto::new(self.env.cast_local::<JString>(object)?);
+        value.try_to_string(self.env)
+    }
+
+    /// Absolute coordinates, orientation and the dimension's inclusive build limits.
+    pub fn position(&mut self) -> Result<Position> {
+        let obj = self
+            .env
+            .call_method(&self.raw, jni_str!("position"), jni_sig!("()[D"), &[])?
+            .l()?;
+        let values = Auto::new(self.env.cast_local::<JDoubleArray>(obj)?);
+        let mut data = [0.; 7];
+        values.get_region(self.env, 0, &mut data)?;
+        Ok(Position {
+            x: data[0],
+            y: data[1],
+            z: data[2],
+            yaw: data[3] as f32,
+            pitch: data[4] as f32,
+            min_y: data[5] as i32,
+            max_y: data[6] as i32,
+        })
+    }
+
+    /// Move the executing player within their dimension, retaining rotation.
+    /// Returns false for non-player sources and invalid destination coordinates.
+    pub fn teleport_player(&mut self, x: f64, y: f64, z: f64) -> Result<bool> {
+        if !spawnable(x, y, z) {
+            return Ok(false);
+        }
+        self.env
+            .call_method(
+                &self.raw,
+                jni_str!("teleportPlayer"),
+                jni_sig!("(DDD)Z"),
+                &[x, y, z].map(JValue::Double),
+            )?
+            .z()
+    }
+
+    /// Return the player UUID, or None for command blocks and console sources.
+    pub fn player_id(&mut self) -> Result<Option<String>> {
+        let id = self
+            .env
+            .call_method(
+                &self.raw,
+                jni_str!("playerId"),
+                jni_sig!("()Ljava/lang/String;"),
+                &[],
+            )?
+            .l()?;
+        if id.is_null() {
+            return Ok(None);
+        }
+        self.string(id).map(Some)
+    }
+
+    /// Command source's dimension key, for example minecraft:overworld.
+    pub fn dimension(&mut self) -> Result<String> {
+        let key = self
+            .env
+            .call_method(
+                &self.raw,
+                jni_str!("dimension"),
+                jni_sig!("()Ljava/lang/String;"),
+                &[],
+            )?
+            .l()?;
+        self.string(key)
+    }
+
+    /// Resolve a Fabric permission node, falling back to game-master level.
+    pub fn has_permission(&mut self, node: &str) -> Result<bool> {
+        if !valid_node(node) {
+            return Err(invalid());
+        }
+        let node = Auto::new(self.env.new_string(node)?);
+        self.env
+            .call_method(
+                &self.raw,
+                jni_str!("permitted"),
+                jni_sig!("(Ljava/lang/String;)Z"),
+                &[JValue::Object(&node)],
+            )?
+            .z()
+    }
+
+    /// Send literal text to the actor. The low 24 bits encode the RGB color.
+    pub fn reply(&mut self, message: &str, rgb: u32) -> Result<()> {
+        let message = Auto::new(self.env.new_string(message)?);
+        self.env
+            .call_method(
+                &self.raw,
+                jni_str!("reply"),
+                jni_sig!("(Ljava/lang/String;I)V"),
+                &[
+                    JValue::Object(&message),
+                    JValue::Int((rgb & 0xffffff) as i32),
+                ],
+            )?
+            .v()
+    }
+
+    /// Send several colors as one literal message with one Java call.
+    pub fn reply_styled(&mut self, spans: &[Span<'_>]) -> Result<()> {
+        let (text, runs) = styled_text(spans)?;
+        let text = Auto::new(self.env.new_string(text)?);
+        let styles = Auto::new(JIntArray::new(self.env, runs.len())?);
+        styles.set_region(self.env, 0, &runs)?;
+        self.env
+            .call_method(
+                &self.raw,
+                jni_str!("replyStyled"),
+                jni_sig!("(Ljava/lang/String;[I)V"),
+                &[JValue::Object(&text), JValue::Object(&styles)],
+            )?
+            .v()
+    }
+
+    fn publish(&mut self, rows: &str) -> Result<()> {
+        let rows = Auto::new(self.env.new_string(rows)?);
+        self.env
+            .call_method(
+                &self.raw,
+                jni_str!("publish"),
+                jni_sig!("(Ljava/lang/String;)V"),
+                &[JValue::Object(&rows)],
+            )?
+            .v()
+    }
+}
+
+// Level.isInSpawnableBounds is inclusive at the negative world edge only.
+fn spawnable(x: f64, y: f64, z: f64) -> bool {
+    let horizontal = -30_000_000.0..30_000_000.0;
+    let vertical = -20_000_000.0..20_000_000.0;
+    horizontal.contains(&x) && vertical.contains(&y) && horizontal.contains(&z)
+}
+
+fn styled_text(spans: &[Span<'_>]) -> Result<(String, Vec<i32>)> {
+    let mut text = String::new();
+    let mut runs = Vec::with_capacity(spans.len() * 2);
+    let mut end = 0usize;
+    for span in spans {
+        text.push_str(span.text);
+        end += span.text.encode_utf16().count();
+        runs.push(i32::try_from(end).map_err(|_| invalid())?);
+        runs.push(span.color.map_or(-1, |rgb| (rgb & 0xffffff) as i32));
+    }
+    Ok((text, runs))
+}
+
+fn list(commands: &Registry) -> String {
+    use std::fmt::Write;
+    let mut rows = String::new();
+    for command in commands.values() {
+        let permission = match command.access {
+            Access::Operator => "operator",
+            Access::Public => "public",
+            Access::Node(node) => node,
+        };
+        let _ = writeln!(rows, "{}\t{permission}", command.literal);
+    }
+    rows
+}
+
+/// Called only by the per-mod JNI export in the generated initializer.
+#[doc(hidden)]
+pub fn dispatch<'local>(
+    env: &mut Env<'local>,
+    bridge: JClass<'local>,
+    raw: JObject<'local>,
+    action: i32,
+    literal: JString<'local>,
+    args: JString<'local>,
+) -> Result<i32> {
+    // Never hold the registry lock over an invocation or an upcall into Java.
+    let registry = || {
+        COMMANDS
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    };
+    let mut source = Context { env, raw, bridge };
+    if action == 0 {
+        // A full API build can load with no commands. The bootstrap probe
+        // must not resolve Minecraft server classes in that case.
+        if source.raw.is_null() {
+            return Ok(i32::from(!registry().is_empty()));
+        }
+        let rows = list(&registry());
+        source.publish(&rows)?;
+        return Ok(0);
+    }
+    let literal = literal.try_to_string(source.env)?;
+    let args = args.try_to_string(source.env)?;
+    let command = registry()
+        .get(literal.as_str())
+        .copied()
+        .ok_or_else(invalid)?;
+    match action {
+        1 => (command.execute)(&mut source, &literal, &args),
+        2 => {
+            if let Some(handler) = command.suggest {
+                let words = handler(&mut source, &literal, &args)?;
+                if words.iter().any(|word| word.contains(['\r', '\n'])) {
+                    return Err(invalid());
+                }
+                source.publish(&words.join("\n"))?;
+            }
+            Ok(0)
+        }
+        _ => Err(invalid()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn teleport_uses_half_open_bounds_on_all_axes() {
+        for (axis, limit) in [30_000_000_f64, 20_000_000., 30_000_000.]
+            .into_iter()
+            .enumerate()
+        {
+            let valid = |value| {
+                let mut xyz = [0.; 3];
+                xyz[axis] = value;
+                spawnable(xyz[0], xyz[1], xyz[2])
+            };
+            assert!(valid(-limit));
+            assert!(valid(limit.next_down()));
+            for invalid in [
+                (-limit).next_down(),
+                limit,
+                f64::NAN,
+                f64::INFINITY,
+                f64::NEG_INFINITY,
+            ] {
+                assert!(!valid(invalid));
+            }
+        }
+    }
+
+    #[test]
+    fn span_offsets_count_java_utf16_code_units() {
+        let (text, words) = styled_text(&[
+            Span {
+                text: "⛏ 🟨",
+                color: Some(0xffabcdef),
+            },
+            Span {
+                text: "\n漢",
+                color: None,
+            },
+        ])
+        .unwrap();
+        assert_eq!(text, "⛏ 🟨\n漢");
+        assert_eq!(words, [4, 0xabcdef, 6, -1]);
+    }
+    #[test]
+    fn registry_rejects_duplicate_literals_and_invalid_access_before_publication() {
+        let mut registry = Registry::new();
+        let declare = |name| Command::new(name, |_, _, _| Ok(1));
+        insert(&mut registry, declare("/fill").permission("build:fill")).unwrap();
+        assert_eq!(
+            insert(&mut registry, declare("/fill").public()),
+            Err(RegistrationError::Duplicate("/fill"))
+        );
+        assert!(insert(&mut registry, declare("line\nbreak")).is_err());
+        assert!(insert(&mut registry, declare("read").permission("admin:")).is_err());
+        insert(&mut registry, declare("hello").public()).unwrap();
+        insert(&mut registry, declare("remove")).unwrap();
+        assert_eq!(
+            list(&registry),
+            "/fill\tbuild:fill\nhello\tpublic\nremove\toperator\n"
+        );
+    }
+}

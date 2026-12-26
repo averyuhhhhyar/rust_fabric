@@ -1,0 +1,18 @@
+[package]
+name = "commands-fixture"
+edition.workspace = true
+version.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[features]
+default = ["blocks"]
+blocks = []
+
+[dependencies]
+fabric = { path = "../../../crates/fabric", default-features = false, features = ["mc-26-4-1"] }
+
+[lints]
+workspace = true

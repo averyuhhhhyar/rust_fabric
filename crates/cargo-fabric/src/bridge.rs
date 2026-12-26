@@ -23,6 +23,7 @@ use std::{
 use tempfile::{NamedTempFile, tempdir_in};
 use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
 
+mod commands;
 mod hooks;
 mod nested;
 #[cfg(test)]
@@ -279,8 +280,19 @@ fn bridge(m: &Mod, libs: &[Library], plan: &Plan) -> Result<String> {
     } else {
         "install(requested);"
     };
+    let (install, commands) = if plan.includes("server.commands") {
+        (
+            format!(
+                "{install}\n            if (commandDispatch(null, 0, \"\", \"\") != 0) ServerCommands.install();"
+            ),
+            "    static native int commandDispatch(Object context, int action, String name, String input);",
+        )
+    } else {
+        (install.to_owned(), "")
+    };
     Ok(source
-        .replace("@INSTALL@", install)
+        .replace("@INSTALL@", &install)
+        .replace("@COMMANDS@", commands)
         .replace("@EVENTS@", &adapters(plan))
         .replace("@HELPERS@", &game_data(plan))
         .replace("@REFLECTION@", &hooks::reflection(m, plan)?))
@@ -353,6 +365,7 @@ fn compile(
         )?;
         javac.arg(path);
     }
+    commands::compile(m, plan, tmp, &mut javac)?;
     hooks::compile(m, tmp, &mut javac, &cp)?;
     run(&mut javac)?;
     Ok(classes)
@@ -477,6 +490,13 @@ pub fn package(
         .get(&format!("{prefix}/NativeBridge.class"))
         .context("missing compiled Java bridge")?;
     check_native_resources(class, &prefix, &natives, &plan)?;
+    commands::check(
+        files
+            .get(&format!("{prefix}/ServerCommands.class"))
+            .map(AsRef::as_ref),
+        &prefix,
+        &plan,
+    )?;
     let mut jar = NamedTempFile::new_in(&project.target)?;
     let mut zip = ZipWriter::new(jar.as_file_mut());
     let options = SimpleFileOptions::default()
@@ -518,6 +538,14 @@ pub fn package(
         "bindings":dir.join("bindings.rs").strip_prefix(&project.target)?,
         "bridge":output.with_extension("java").strip_prefix(&project.target)?,
     });
+    if plan.includes("server.commands") {
+        let source = output.with_extension("commands.java");
+        fs::copy(
+            tmp.path().join(&prefix).join("ServerCommands.java"),
+            &source,
+        )?;
+        result["sources"]["commands"] = json!(source.strip_prefix(&project.target)?);
+    }
     result["build"] = serde_json::to_value(&project.compiler)?;
     result["hooks"]=json!(m.hooks.iter().filter(|(id,h)| h.action!="reflect" || plan.full() || plan.includes(&format!("reflect.{id}")))
         .map(|(id,h)|json!({"id":id,"function":h.function,"action":h.action,"signature":h.signature})).collect::<Vec<_>>());
@@ -563,6 +591,11 @@ fn check_native_resources(
     );
     for (name, required, descriptor) in [
         ("dispatch", !plan.events.is_empty(), dispatch.as_str()),
+        (
+            "commandDispatch",
+            plan.includes("server.commands"),
+            "(Ljava/lang/Object;ILjava/lang/String;Ljava/lang/String;)I",
+        ),
         ("itemKeys", plan.includes("table.items"), "()[B"),
         ("blockKeys", plan.includes("table.blocks"), "()[B"),
         ("stackData", plan.snapshots(), "(Ljava/lang/Object;)[B"),
@@ -577,7 +610,8 @@ fn check_native_resources(
         if let Some(method) = present {
             ensure!(
                 method.access_flags.contains(Method::STATIC)
-                    && method.access_flags.contains(Method::NATIVE) == (name == "dispatch")
+                    && method.access_flags.contains(Method::NATIVE)
+                        == matches!(name, "dispatch" | "commandDispatch")
                     && method.descriptor.to_string() == descriptor,
                 "wrong Java signature for {name}"
             );
@@ -666,6 +700,16 @@ fn inspect(project: &Project, jar: &Path) -> Result<String> {
         .by_name(&format!("{prefix}/NativeBridge.class"))?
         .read_to_end(&mut class)?;
     check_native_resources(&class, &prefix, &natives, &plan)?;
+    let mut commands = Vec::new();
+    let commands = match archive.by_name(&format!("{prefix}/ServerCommands.class")) {
+        Ok(mut file) => {
+            file.read_to_end(&mut commands)?;
+            Some(commands.as_slice())
+        }
+        Err(zip::result::ZipError::FileNotFound) => None,
+        Err(e) => return Err(e.into()),
+    };
+    commands::check(commands, &prefix, &plan)?;
     nested::inspect(&project.package, &m.id, &mut archive)?;
     hooks::inspect(&mut archive, &m, &plan, &class)?;
     for (side, expected) in [

@@ -159,14 +159,16 @@ impl Library {
             metadata.hooks = crate::hooks::records(section.data()?)?;
         }
         let exports = obj.exports()?.collect::<object::Result<Vec<_>>>()?;
-        let dispatch = format!(
-            "Java_{}_NativeBridge_dispatch",
-            metadata.namespace.replace('_', "_1").replace('.', "_")
-        );
+        let prefix = metadata.namespace.replace('_', "_1").replace('.', "_");
+        let dispatch = format!("Java_{prefix}_NativeBridge_dispatch");
         let selection = metadata.selection()?;
         let plan = selection.plan()?;
         let has_dispatch = plan.probing() || !plan.events.is_empty();
         let mut symbols = vec![(metadata.symbol.clone(), true), (dispatch, has_dispatch)];
+        symbols.push((
+            format!("Java_{prefix}_NativeBridge_commandDispatch"),
+            plan.probing() || plan.includes("server.commands"),
+        ));
         for (id, hook) in &metadata.hooks {
             if hook.panama() {
                 symbols.push((format!("rustfabric_panama_{id}"), true));

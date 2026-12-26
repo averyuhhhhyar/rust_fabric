@@ -1,0 +1,34 @@
+package dev.rustfabric.tests;
+
+import java.util.concurrent.FutureTask;
+import net.fabricmc.fabric.api.gametest.v1.GameTest;
+import net.minecraft.commands.ParseContext;
+import net.minecraft.core.BlockPos;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.server.permissions.PermissionSet;
+import net.minecraft.world.phys.Vec3;
+
+public final class CommandTest {
+    @GameTest
+    public void dispatch(GameTestHelper test) throws Exception {
+        var level = test.getLevel();
+        var server = level.getServer();
+        var pos = test.absolutePos(new BlockPos(1, 2, 1));
+        var source = server.createCommandSourceStack(level).withPosition(Vec3.atCenterOf(pos));
+        String command = "//rf_bulk alpha β  γ";
+        var guest = source.withPermission(PermissionSet.NO_PERMISSIONS);
+        server.getCommands().performPrefixedCommand(guest, command);
+        // Invoke the parsed node directly, bypassing both Brigadier guards.
+        var parsed = server.getCommands().parseBox().parse("/rf_bulk", ParseContext.of(source))
+            .unpack().getTopContext().copyFor(source);
+        var handler = parsed.getCommand();
+        if (handler.run(parsed.copyFor(guest)) != 0) throw new AssertionError("guest invocation");
+        var worker = new FutureTask<>(() -> handler.run(parsed));
+        Thread.startVirtualThread(worker);
+        if (worker.get() != 0) throw new AssertionError("off-thread invocation");
+        server.getCommands().performPrefixedCommand(source, command);
+        server.getCommands().performPrefixedCommand(source, "execute positioned ~ ~ ~ run /rf_bulk");
+        server.getCommands().performPrefixedCommand(source, "execute positioned ~ ~ ~ run /rf_bulk   space  β");
+        test.succeed();
+    }
+}

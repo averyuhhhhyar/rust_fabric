@@ -1,0 +1,137 @@
+import com.mojang.brigadier.Command;
+import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.suggestion.Suggestions;
+import java.util.function.Predicate;
+import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
+import net.fabricmc.fabric.api.permission.v1.PermissionPredicates;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.Commands;
+import net.minecraft.commands.arguments.StringArgument;
+import net.minecraft.commands.suggestions.SuggestionProviders;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.permissions.PermissionCheck;
+import net.minecraft.server.permissions.PermissionLevel;
+import net.minecraft.server.permissions.Permissions;
+
+final class ServerCommands {
+    private static final int DESCRIBE = 0;
+    private static final int EXECUTE = 1;
+    private static final int SUGGEST = 2;
+    private static boolean installed;
+
+    private final CommandSourceStack source;
+    private String output = "";
+
+    private ServerCommands(CommandSourceStack source) {
+        this.source = source;
+    }
+
+    // NativeBridge.initialize is synchronized. A mod with multiple
+    // initializers must still install exactly one Fabric listener.
+    static void install() {
+        if (installed) return;
+        CommandRegistrationCallback.EVENT.register((dispatcher, _, _) -> register(dispatcher));
+        installed = true;
+    }
+
+    private static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
+        var catalog = new ServerCommands(null);
+        NativeBridge.commandDispatch(catalog, DESCRIBE, "", "");
+        catalog.output.lines().forEach(row -> {
+            int tab = row.indexOf('\t');
+            String name = row.substring(0, tab);
+            var permission = requirement(row.substring(tab + 1));
+            Command<CommandSourceStack> run = command -> {
+                var stack = command.getSource();
+                // The server dispatcher can invoke a command node directly.
+                // Recheck here so redirects cannot bypass its access policy.
+                if (!stack.getServer().isSameThread() || !permission.test(stack)) return 0;
+                var context = new ServerCommands(stack);
+                var input = command.getInput();
+                // Redirects retain the full outer command as input. The
+                // parsed range starts at this literal, including its slash.
+                int end = command.getRange().getStart() + name.length();
+                String args = end < input.length() ? input.substring(end + 1) : "";
+                return NativeBridge.commandDispatch(context, EXECUTE, name, args);
+            };
+            var arguments = Commands.argument("args", StringArgument.greedyString())
+                .executes(run)
+                .suggests(SuggestionProviders.serverOnly((_, command, builder) -> {
+                    if (!(command.getSource().entity() instanceof ServerPlayer player)) {
+                        return Suggestions.empty();
+                    }
+                    var stack = player.createCommandSourceStack();
+                    if (!stack.getServer().isSameThread() || !permission.test(stack)) return Suggestions.empty();
+                    var context = new ServerCommands(stack);
+                    NativeBridge.commandDispatch(context, SUGGEST, name, builder.getRemaining());
+                    String input = builder.getInput();
+                    int word = Math.max(input.lastIndexOf(' '), input.lastIndexOf(',')) + 1;
+                    var selected = builder.createOffset(Math.max(builder.getStart(), word));
+                    context.output.lines().forEach(selected::suggest);
+                    return selected.buildFuture();
+                }));
+            dispatcher.register(Commands.literal(name).requires(permission).executes(run).then(arguments));
+        });
+    }
+
+    // The command module requires the original permission predicate in the
+    // command tree. Fabric adds PermissionContextOwner to CommandSourceStack
+    // at runtime, while the compiler checks against unmodified vanilla classes.
+    @SuppressWarnings("unchecked")
+    private static Predicate<CommandSourceStack> requirement(String policy) {
+        return switch (policy) {
+            case "public" -> Commands.hasPermission(PermissionCheck.AlwaysPass.INSTANCE);
+            case "operator" -> Commands.hasPermission(new PermissionCheck.Require(Permissions.COMMANDS_GAMEMASTER));
+            default -> (Predicate<CommandSourceStack>) (Predicate<?>) PermissionPredicates.require(
+                Identifier.parse(policy), PermissionLevel.GAMEMASTERS);
+        };
+    }
+
+    private void publish(String rows) { output = rows; }
+    private boolean permitted(String node) { return requirement(node).test(source); }
+
+    private void reply(String text, int rgb) {
+        source.sendSystemMessage(Component.literal(text).withColor(rgb));
+    }
+
+    private void replyStyled(String text, int[] runs) {
+        var message = Component.empty();
+        int start = 0;
+        for (int i = 0; i < runs.length; i += 2) {
+            int end = runs[i];
+            var span = Component.literal(text.substring(start, end));
+            int rgb = runs[i + 1];
+            if (rgb >= 0) span.withColor(rgb);
+            message.append(span);
+            start = end;
+        }
+        source.sendSystemMessage(message);
+    }
+
+    private boolean teleportPlayer(double x, double y, double z) {
+        var player = source.getPlayer();
+        if (player == null) return false;
+        player.teleportTo(x, y, z);
+        return true;
+    }
+
+    private String playerId() {
+        var player = source.getPlayer();
+        return player == null ? null : player.getUUID().toString();
+    }
+
+    private String dimension() {
+        return source.getLevel().dimension().identifier().toString();
+    }
+
+    private double[] position() {
+        var pos = source.getPosition();
+        var angles = source.getRotation();
+        var level = source.getLevel();
+        return new double[] {pos.x(), pos.y(), pos.z(), angles.y, angles.x, level.getMinY(), level.getMaxY()};
+    }
+
+@BLOCKS@
+}

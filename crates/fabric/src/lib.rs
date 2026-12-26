@@ -50,6 +50,7 @@ mod asynchronous;
 mod events;
 #[cfg(feature = "parallel")]
 pub mod parallel;
+pub mod server;
 #[cfg(feature = "adapters")]
 pub use fabric_adapters as adapters;
 pub use fabric_bindings::java;
@@ -181,8 +182,9 @@ pub mod __private {
     pub use crate::events::dispatch;
     #[cfg(not(feature = "vulkan"))]
     pub use crate::export_vulkan;
-    pub use fabric_bindings::if_vulkan;
+    pub use crate::server::commands::dispatch as dispatch_command;
     pub use fabric_bindings::{SELECTION, export_dispatch, omitted, retains_reflection};
+    pub use fabric_bindings::{if_commands, if_vulkan};
     pub use fabric_runtime::jni;
     pub use fabric_runtime::{
         Entries, EnvUnowned, JClass, JObject, Missing, Probe, flags, initialize,

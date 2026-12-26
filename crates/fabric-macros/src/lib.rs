@@ -115,6 +115,7 @@ fn expand(args: Tokens, item: ItemStruct) -> syn::Result<Tokens> {
     let initialize = &meta["symbol"];
     let vulkan = format!("rustfabric_{prefix}_vulkan_v3");
     let dispatch = format!("Java_{prefix}_NativeBridge_dispatch");
+    let command = format!("Java_{prefix}_NativeBridge_commandDispatch");
     let record = format!("rustfabric_{prefix}_metadata");
     let json = serde_json::to_vec(&meta).map_err(|e| error(&e.to_string()))?;
     let len = json.len() + 9;
@@ -163,6 +164,22 @@ fn expand(args: Tokens, item: ItemStruct) -> syn::Result<Tokens> {
             // SAFETY: the Java and Rust signatures both derive from the same
             // selected event layout. Empty mods export no JNI method.
             rf::export_dispatch!(rf, #dispatch);
+            rf::if_commands! {
+                // SAFETY: per-mod symbol and descriptor are checked at packaging.
+                // EnvUnowned translates panics and errors to Java exceptions.
+                #[unsafe(export_name = #command)]
+                pub extern "system" fn command<'local>(
+                    mut env: rf::EnvUnowned<'local>,
+                    class: rf::JClass<'local>,
+                    context: rf::JObject<'local>,
+                    action: i32,
+                    literal: rf::jni::objects::JString<'local>,
+                    args: rf::jni::objects::JString<'local>,
+                ) -> i32 {
+                    env.with_env(|env| rf::dispatch_command(env, class, context, action, literal, args))
+                        .resolve::<rf::jni::errors::ThrowRuntimeExAndDefault>()
+                }
+            }
             rf::if_vulkan! { rf::export_vulkan!(#vulkan); }
         };
     })

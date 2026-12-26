@@ -87,6 +87,26 @@ pub const fn retains_reflection(id: &str) -> bool {
 }
 
 #[doc(hidden)]
+pub const COMMANDS: bool = cfg!(rf_commands) || FULL;
+#[doc(hidden)]
+pub const SERVER_BLOCKS: bool = cfg!(rf_server_blocks) || FULL;
+
+// Keep handlers reachable during the probe even if they are only called by
+// Java. The final artifact retains the symbol only when a command is used.
+#[cfg(any(rf_commands, rf_probe, not(rf_facade)))]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! if_commands {
+    ($($body:tt)*) => { $($body)* };
+}
+#[cfg(all(not(rf_commands), not(rf_probe), rf_facade))]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! if_commands {
+    ($($body:tt)*) => {};
+}
+
+#[doc(hidden)]
 pub const VULKAN: bool = cfg!(rf_vulkan) || FULL;
 #[doc(hidden)]
 pub const RAY_QUERY: bool = cfg!(rf_ray_query) || FULL;
@@ -111,6 +131,7 @@ macro_rules! if_vulkan {
 mod registry;
 pub use registry::{
     BlockId, InventorySnapshot, ItemId, Registry, StackSnapshot, cached_blocks, cached_items,
+    command_blocks,
 };
 
 #[cfg(feature = "parallel")]
