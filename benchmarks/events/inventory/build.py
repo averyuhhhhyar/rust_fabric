@@ -13,14 +13,38 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 
 
+def control_target(root):
+    # Cargo can configure a secondary build directory independently of the
+    # final artifact directory. Resolve both through Cargo, including config
+    # files and relative environment overrides, before writing anything.
+    metadata = json.loads(subprocess.check_output(
+        ["cargo", "metadata", "--offline", "--locked", "--no-deps", "--format-version=1"],
+        cwd=root, text=True,
+    ))
+    target = (root / "target").resolve() / "inventory-control"
+    if target.is_symlink():
+        raise ValueError(f"Choose a separate directory in place of the symlink at {target}")
+    for directory in ("target_directory", "build_directory"):
+        selected = Path(metadata.get(directory, metadata["target_directory"])).resolve()
+        if selected.is_relative_to(target):
+            raise ValueError(
+                f"Workspace {directory} {selected} collides with baseline output {target}. "
+                "Choose another Cargo output directory for the workspace."
+            )
+    target.mkdir(parents=True, exist_ok=True)
+    return target
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--native", action="store_true", help="Use host-specific CPU features")
     args = parser.parse_args()
     # The two crates intentionally share their package name and version.
     # Keep their probe and final Cargo outputs separate, including on reruns.
-    target = ROOT / "target" / "inventory-control"
-    target.mkdir(exist_ok=True)
+    try:
+        target = control_target(ROOT)
+    except ValueError as error:
+        parser.error(str(error))
     workspace = tomllib.loads((ROOT / "Cargo.toml").read_text())
     version = workspace["workspace"]["package"]["version"]
     profile = workspace["profile"]["release"]
@@ -66,7 +90,8 @@ fabric = {{ path = {api}, features = ["mc-26-4-1"] }}
         subprocess.run(
             [cli, "--offline", "build", "--manifest-path", str(manifest),
              *(["--native"] if args.native else ["--target", host])],
-            cwd=ROOT, check=True, env={**os.environ, "CARGO_TARGET_DIR": str(target)},
+            cwd=ROOT, check=True,
+            env={**os.environ, "CARGO_TARGET_DIR": str(target), "CARGO_BUILD_BUILD_DIR": str(target)},
         )
 
 

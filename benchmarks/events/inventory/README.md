@@ -4,7 +4,7 @@ The comparison runs the current [example](../../../examples/hello-world/src/lib.
 
 ## Reproduce in Minecraft
 
-Run the managed setup and release build from the repository root. The baseline builder needs Python 3.11 or newer. It places a temporary crate under `target`, copies the workspace release profile and lockfile, and uses the host platform for the baseline JAR. Both JARs load the host library. The example commands assume Linux x86-64.
+Run the managed setup and release build from the repository root. The baseline builder needs Python 3.11 or newer. It places a temporary crate under `target`, copies the workspace release profile and lockfile, and uses the host platform for the baseline JAR. It reserves `target/inventory-control` for baseline artifacts and rejects workspace target or build directories that overlap this path. Both JARs load the host library. The example commands assume Linux x86-64.
 
 ```sh
 cargo fabric build -p hello-world
