@@ -84,12 +84,16 @@ The JVM test runs a small instrumented Java fixture under `-Xcheck:jni` with a 5
 
 The launcher uses [Fabric's automated testing APIs](https://docs.fabricmc.net/develop/automatic-testing). The [shared client test](../tests/gametests/java/dev/rustfabric/tests/ClientSmoke.java) creates an integrated world. The [server test](../tests/gametests/java/dev/rustfabric/tests/ServerSmoke.java) exercises a dedicated GameTest server. Add mod-specific Java tests under `gametests/java`, their test mod metadata under `gametests/resources`, and exact filtered output expectations in `gametests/client-output.json` or `gametests/server-output.json`. These tests live outside the distribution JAR.
 
-[HelloWorld's test](../examples/hello-world/gametests/java/dev/rustfabric/tests/InventoryTest.java) clears the inventory, places diamonds and an apple in nonadjacent slots, and waits for the changes to reach the client. It keeps the inventory open across two resizes, closes and reopens it, then reconnects to the saved world and opens it again. The following lines must appear exactly three times, once per opening.
+[HelloWorld's test](../examples/hello-world/gametests/java/dev/rustfabric/tests/InventoryTest.java) clears the inventory, places diamonds and an apple in nonadjacent slots, and waits for the changes to reach the client. While the screen stays open, the server changes the diamond count and moves the apple. These changes and two resizes must leave the entry count unchanged. Reopening the inventory shows the new contents. After reconnecting to the saved world, the test clears the inventory. Opening it a third time prints just the heading. The CLI requires this exact sequence.
 
 ```text
 Player inventory:
 Slot 3: Diamond x3
 Slot 9: Apple x1
+Player inventory:
+Slot 3: Diamond x5
+Slot 10: Apple x1
+Player inventory:
 ```
 
 The test mod counts generated bridge calls separately from Fabric ticks. The [unfiltered baseline](../benchmarks/events/inventory/README.md) exercises the same world test and output assertions. The counters stay outside the release JAR.

@@ -62,16 +62,48 @@ public final class InventoryTest implements FabricClientGameTest {
     private static void prepare(ClientGameTestContext context, TestSingleplayerContext world) {
         world.getConnection().waitForChunksRender();
         world.getServer().runCommand("clear @a");
-        world.getServer().runCommand("item replace entity @a hotbar.3 with minecraft:diamond 3");
-        world.getServer().runCommand("item replace entity @a inventory.0 with minecraft:apple 1");
+        context.waitFor(client -> {
+            if (client.player == null) return false;
+            var inventory = client.player.getInventory();
+            for (int i = 0; i < inventory.getContainerSize(); ++i) {
+                if (!inventory.getItem(i).isEmpty()) return false;
+            }
+            return true;
+        });
+        context.waitForScreen(null);
+        context.waitTicks(20);
+    }
+
+    private static void fill(ClientGameTestContext context, TestSingleplayerContext world,
+                             int diamonds, int appleSlot) {
+        var server = world.getServer();
+        server.runCommand("item replace entity @a hotbar.3 with minecraft:diamond " + diamonds);
+        server.runCommand("item replace entity @a inventory." + appleSlot + " with minecraft:apple 1");
         context.waitFor(client -> {
             if (client.player == null) return false;
             var inventory = client.player.getInventory();
             var stack = inventory.getItem(3);
-            return stack.is(Items.DIAMOND) && stack.getCount() == 3 && inventory.getItem(9).is(Items.APPLE);
+            return stack.is(Items.DIAMOND) && stack.getCount() == diamonds
+                    && inventory.getItem(9 + appleSlot).is(Items.APPLE)
+                    && (appleSlot == 0 || inventory.getItem(9).isEmpty());
         });
-        context.waitForScreen(null);
-        context.waitTicks(20);
+    }
+
+    private record Counts(long ticks, long dispatches, long snapshots) {
+        static Counts read(AtomicLong ticks) {
+            return new Counts(ticks.get(), DISPATCHES.get(), SNAPSHOTS.get());
+        }
+
+        void checkReconnect(Counts after) {
+            long elapsed = after.ticks - ticks;
+            long calls = after.dispatches - dispatches;
+            long captures = after.snapshots - snapshots;
+            if (elapsed <= 0 || calls != (BASELINE ? elapsed : 0) || captures != 0) {
+                throw new AssertionError("Unexpected reconnect counts " + this + " to " + after);
+            }
+            System.out.println("Reconnect Fabric ticks=" + elapsed + ", native event dispatches=" + calls
+                    + ", inventory transfers=" + captures);
+        }
     }
 
     private static void open(ClientGameTestContext context, long expected) {
@@ -79,6 +111,11 @@ public final class InventoryTest implements FabricClientGameTest {
         context.runOnClient(client -> client.gui.setScreen(new InventoryScreen(client.player)));
         context.waitForScreen(InventoryScreen.class);
         context.waitTicks(6);
+        checkDispatches(expected);
+    }
+
+    private static void resizeAndClose(ClientGameTestContext context, long expected) {
+        context.waitForScreen(InventoryScreen.class);
         checkDispatches(expected);
         context.runOnClient(client -> {
             var window = client.getWindow();
@@ -105,18 +142,29 @@ public final class InventoryTest implements FabricClientGameTest {
             return DISPATCHES.get();
         });
         TestWorldSave save;
+        Counts beforeDisconnect;
         try (var world = context.worldBuilder().create()) {
             save = world.getWorldSave();
             prepare(context, world);
+            fill(context, world, 3, 0);
             open(context, 1);
+            // Neither a changed stack nor a moved item is a new screen entry.
+            world.getServer().runCommand("clear @a minecraft:apple");
+            fill(context, world, 5, 1);
+            resizeAndClose(context, 1);
             open(context, 2);
+            resizeAndClose(context, 2);
+            beforeDisconnect = context.computeOnClient(client -> Counts.read(ticks));
         }
         context.waitFor(client -> client.level == null && client.player == null);
         context.waitTicks(8);
         checkDispatches(2);
         try (var world = save.open()) {
             prepare(context, world);
+            beforeDisconnect.checkReconnect(context.computeOnClient(client -> Counts.read(ticks)));
+            // The new player's empty inventory must replace the previous snapshot.
             open(context, 3);
+            resizeAndClose(context, 3);
         }
         checkDispatches(3);
         context.runOnClient(client -> {
