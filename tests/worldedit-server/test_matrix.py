@@ -37,6 +37,11 @@ class Matrix(unittest.TestCase):
         self.catalog.write_text(json.dumps(entries))
         return generate(self.catalog, self.folder)
 
+    def test_help_metadata_is_separate_from_the_matrix(self):
+        self.catalog.write_text(json.dumps({"schema": 1, "commands": [command("set")]}))
+        with self.assertRaisesRegex(TypeError, "without RUST_FABRIC_WE_HELP_METADATA"):
+            generate(self.catalog, self.folder)
+
     def test_required_parent_and_optional_parent(self):
         brush = command(
             "brush",
