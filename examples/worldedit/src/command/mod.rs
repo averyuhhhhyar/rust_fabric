@@ -5,6 +5,7 @@
 mod arguments;
 mod catalog;
 mod clipboard;
+pub mod context;
 mod feedback;
 mod generation;
 mod history;

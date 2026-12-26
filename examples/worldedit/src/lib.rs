@@ -3,17 +3,19 @@
 //! An independent translation of EngineHub WorldEdit's Fabric command path.
 //! All commands share one Brigadier adapter. Geometry and session logic live
 //! in Rust, while reads and writes use game-thread batches.
-mod command;
+pub mod command;
 mod edit_session;
 mod extent;
 mod function;
 mod history;
+pub mod internal;
 mod local_session;
 mod math;
 mod platform {
     pub(crate) mod permissions;
 }
 mod regions;
+pub mod util;
 
 use fabric::{ModInitializer, event::ServerLifecycleEvents};
 
