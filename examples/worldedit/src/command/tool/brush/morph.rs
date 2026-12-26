@@ -25,12 +25,9 @@ impl Morph {
             "erode" => ((2, 1), (5, 1)),
             "dilate" => ((5, 1), (2, 1)),
             _ => (
+                (args.optional_integer(3), args.optional_integer(1)),
                 (
-                    args.integer("[minErodeFaces]", 3)?,
-                    args.integer("[numErodeIterations]", 1)?,
-                ),
-                (
-                    args.integer("[minDilateFaces]", 3)?,
+                    args.optional_integer(3),
                     args.integer("[numDilateIterations]", 1)?,
                 ),
             ),

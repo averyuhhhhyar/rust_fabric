@@ -326,7 +326,15 @@ fn install(tools: &mut super::Wands, key: String, brush: Brush) -> Result<Rc<Ref
 pub(in crate::command) fn equip(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let key = held(call)?;
     let (shape, pattern, radius) = if matches!(call.literal, "morph" | "dilate" | "erode") {
-        let radius = double(args.next().unwrap_or("5"), "[brushSize]", "any double")?;
+        let radius = if call.literal == "morph"
+            && args
+                .peek()
+                .is_some_and(|s| double(s, "[brushSize]", "any double").is_err())
+        {
+            5.
+        } else {
+            double(args.next().unwrap_or("5"), "[brushSize]", "any double")?
+        };
         let brush = morph::Morph::parse(call.literal, args)?;
         (
             Shape::Morph(brush),

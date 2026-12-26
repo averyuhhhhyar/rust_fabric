@@ -179,6 +179,17 @@ impl<'a> Arguments<'a> {
     pub fn required(&mut self, arg: &'static str) -> Result<&'a str> {
         self.next().ok_or(Error::Missing(arg))
     }
+    /// Piston leaves a value that fails an optional converter for
+    /// the next parameter. The final converter reports the error.
+    pub fn optional_integer(&mut self, default: i32) -> i32 {
+        if let Some(value) = self.peek().and_then(crate::util::numbers::integer) {
+            self.next();
+            value
+        } else {
+            default
+        }
+    }
+
     pub fn integer(&mut self, arg: &'static str, default: i32) -> Result<i32> {
         self.next().map_or(Ok(default), |s| integer(s, arg))
     }
