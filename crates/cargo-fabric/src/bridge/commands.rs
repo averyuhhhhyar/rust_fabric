@@ -22,6 +22,7 @@ pub(super) fn compile(m: &Mod, plan: &Plan, tmp: &Path, javac: &mut Command) -> 
             &context_source(plan)
                 .replace("@FEEDBACK@", &feedback)
                 .replace("@BLOCKS@", &blocks)
+                .replace("@BIOMES@", &biome_methods(plan))
                 .replace("@BLOCK_ENTITIES@", entities),
             javac,
         )?;
@@ -36,22 +37,36 @@ fn context_source(plan: &Plan) -> String {
     )
 }
 
+fn biome_methods(plan: &Plan) -> String {
+    selected(
+        include_str!("../../../../java/bridge/ServerBiomes.java.in"),
+        |key| plan.includes(key),
+    )
+}
+
 fn block_methods(plan: &Plan) -> String {
-    if !plan.includes("server.blocks") {
+    if !plan.includes("server.level") {
         return String::new();
     }
     selected(
         include_str!("../../../../java/bridge/ServerBlocks.java.in"),
         |key| match key {
+            "volume" => {
+                plan.includes("server.snapshot")
+                    || plan.includes("server.snapshot_into")
+                    || plan.includes("server.snapshot_biomes")
+            }
             "read" => plan.includes("server.snapshot") || plan.includes("server.snapshot_into"),
             "write" => plan.includes("server.apply") || plan.includes("server.apply_into"),
             "input" => {
                 plan.includes("server.snapshot_points_into")
                     || plan.includes("server.apply_into")
+                    || plan.includes("server.apply_biomes")
                     || plan.includes("server.transfer_bytes")
             }
             "server.transfer_bytes"
             | "server.block_properties"
+            | "server.blocks"
             | "server.transfers"
             | "server.snapshot"
             | "server.apply"
@@ -153,6 +168,21 @@ pub(super) fn check(class: Option<&[u8]>, prefix: &str, plan: &Plan) -> Result<(
         ("blockState", "(Ljava/lang/String;)I", blocks),
         ("blockName", "(I)Ljava/lang/String;", blocks),
         (
+            "biomeKeys",
+            "()Ljava/lang/String;",
+            plan.includes("server.biomes"),
+        ),
+        (
+            "snapshotBiomes",
+            "(IIIIIIJI)Ljava/lang/String;",
+            plan.includes("server.snapshot_biomes"),
+        ),
+        (
+            "applyBiomes",
+            "(Ljava/lang/String;JIJI)Ljava/lang/String;",
+            plan.includes("server.apply_biomes"),
+        ),
+        (
             "blockProperties",
             "(Ljava/lang/String;)Ljava/lang/String;",
             plan.includes("server.block_properties"),
@@ -213,6 +243,32 @@ mod tests {
             assert_eq!(source.contains("NativeBridge.commandDispatch"), commands);
             assert_eq!(source.contains("PermissionPredicates"), permissions);
             assert_eq!(source.contains("boolean permitted("), permissions);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn biome_adapters_only_include_selected_operations() -> Result<()> {
+        for key in [
+            "server.blocks",
+            "server.biomes",
+            "server.snapshot_biomes",
+            "server.apply_biomes",
+        ] {
+            let plan = Selection::new(Mode::Selected, [key.to_owned()].into()).plan()?;
+            let code = biome_methods(&plan);
+            let helpers = block_methods(&plan);
+            assert_eq!(code.contains("biomeKeys("), key == "server.biomes");
+            assert_eq!(
+                code.contains("snapshotBiomes("),
+                key == "server.snapshot_biomes"
+            );
+            assert_eq!(code.contains("applyBiomes("), key == "server.apply_biomes");
+            assert_eq!(helpers.contains("inputInts("), key == "server.apply_biomes");
+            assert_eq!(helpers.contains("volume("), key == "server.snapshot_biomes");
+            assert_eq!(helpers.contains("blockState("), key == "server.blocks");
+            assert!(helpers.contains("ServerLevel level("));
+            assert!(!helpers.contains("readVolume("));
         }
         Ok(())
     }

@@ -331,6 +331,80 @@ fn exercise_blocks(source: &mut Context<'_, '_>) -> Result<()> {
     assert_eq!(source.apply(&edits)?, [-1, -1]);
     #[cfg(feature = "transfers")]
     exercise_transfers(source, region)?;
+    #[cfg(feature = "transfers")]
+    exercise_biomes(source, region)?;
+    Ok(())
+}
+
+#[cfg(feature = "transfers")]
+fn exercise_biomes(
+    source: &mut Context<'_, '_>,
+    region: fabric::server::blocks::Volume,
+) -> Result<()> {
+    use fabric::server::{
+        biomes::{Biome, BiomeEdits},
+        blocks::{BlockPos, Volume},
+    };
+    let keys = source.biomes()?;
+    let find = |key: &str| {
+        keys.iter()
+            .find(|candidate| candidate.key() == key)
+            .unwrap()
+    };
+    let first = find("minecraft:desert");
+    let second = find("minecraft:badlands");
+    let saved = source.snapshot_biomes(region)?;
+    assert_eq!(saved.len(), 2);
+    let before = saved.get(0).unwrap();
+    let neighbor = saved.get(1).unwrap();
+    let blocks = source.snapshot(region)?;
+
+    // Bad palette entries reject the entire batch before the first edit.
+    let mut edits = BiomeEdits::default();
+    assert!(source.apply_biomes(&edits)?.unwrap().is_empty());
+    edits.push(region.min, first)?;
+    edits.push(region.max, &Biome::from_key("rustfabric:missing").unwrap())?;
+    assert!(source.apply_biomes(&edits)?.is_none());
+    assert!(source.snapshot_biomes(region)?.iter().eq(saved.iter()));
+
+    // Repeated positions see each previous edit, including no-op writes.
+    edits.clear();
+    let outside = BlockPos::new(region.min.x, i32::MAX, region.min.z);
+    edits.push(region.min, first)?;
+    edits.push(outside, first)?;
+    edits.push(region.min, first)?;
+    edits.push(region.min, second)?;
+    let result = source.apply_biomes(&edits)?.unwrap();
+    assert!(
+        result
+            .iter()
+            .eq([Some(before), None, Some(first), Some(first)])
+    );
+    let current = source.snapshot_biomes(region)?;
+    assert!(current.iter().eq([Some(second), Some(neighbor)]));
+    assert!(
+        source
+            .snapshot_biomes(Volume {
+                min: outside,
+                max: outside
+            })?
+            .palette()
+            .is_empty()
+    );
+    assert!(
+        source
+            .snapshot_biomes(Volume {
+                min: outside,
+                max: region.min
+            })
+            .is_err()
+    );
+
+    edits.clear();
+    edits.push(region.min, before)?;
+    assert_eq!(source.apply_biomes(&edits)?.unwrap().get(0), Some(second));
+    assert!(source.snapshot_biomes(region)?.iter().eq(saved.iter()));
+    assert_eq!(source.snapshot(region)?, blocks);
     Ok(())
 }
 

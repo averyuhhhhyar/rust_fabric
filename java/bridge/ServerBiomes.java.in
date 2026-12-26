@@ -1,0 +1,149 @@
+    // @if server.biomes
+    private String biomeKeys() {
+        var registry = level().registryAccess().lookupOrThrow(net.minecraft.core.registries.Registries.BIOME);
+        var rows = new StringBuilder();
+        for (var key : registry.keySet()) rows.append(key).append('\n');
+        return rows.toString();
+    }
+    // @end
+
+    // @if server.biome_io
+    // Palette positions have no meaning outside the current call. The first
+    // occurrence of a biome assigns it a slot in the returned key table.
+    private static int biomeSlot(java.util.LinkedHashMap<Holder<Biome>, Integer> slots,
+            Holder<Biome> biome) {
+        Integer id = slots.get(biome);
+        if (id != null) return id;
+        int next = slots.size();
+        slots.put(biome, next);
+        return next;
+    }
+
+    private static String biomeRows(java.util.LinkedHashMap<Holder<Biome>, Integer> slots) {
+        var rows = new StringBuilder();
+        for (var biome : slots.keySet()) {
+            rows.append(biome.getRegisteredNameIfPresent().orElseThrow()).append('\n');
+        }
+        return rows.toString();
+    }
+    // @end
+
+    // @if server.snapshot_biomes
+    private String snapshotBiomes(int x0, int y0, int z0, int x1, int y1, int z1, long address, int count) {
+        int width = extent(x0, x1), height = extent(y0, y1), depth = extent(z0, z1);
+        if (volume(width, height, depth) != count) throw new IllegalArgumentException("Wrong biome buffer length");
+        var world = level();
+        var at = new net.minecraft.core.BlockPos.MutableBlockPos();
+        var slots = new java.util.LinkedHashMap<Holder<Biome>, Integer>();
+        ChunkAccess chunk = null;
+        Holder<Biome> last = null;
+        int id = -1;
+        int index = 0;
+        try (var scope = new TransferScope()) {
+            var output = scope.outputInts(address, count);
+            for (int dy = 0; dy < height; ++dy) {
+                int y = y0 + dy;
+                for (int dz = 0; dz < depth; ++dz) {
+                    int z = z0 + dz;
+                    for (int dx = 0; dx < width; ++dx) {
+                        int x = x0 + dx;
+                        at.set(x, y, z);
+                        if (!world.isInWorldBounds(at)) {
+                            output.setAtIndex(ValueLayout.JAVA_INT, index++, -1);
+                            continue;
+                        }
+                        if (chunk == null || chunk.getPos().x() != (x >> 4) || chunk.getPos().z() != (z >> 4)) {
+                            chunk = world.getChunk(x >> 4, z >> 4);
+                        }
+                        var biome = chunk.getBiome(x, y, z);
+                        if (biome != last) {
+                            id = biomeSlot(slots, biome);
+                            last = biome;
+                        }
+                        output.setAtIndex(ValueLayout.JAVA_INT, index++, id);
+                    }
+                }
+            }
+        }
+        return biomeRows(slots);
+    }
+    // @end
+
+    // @if server.apply_biomes
+    // The vanilla sender groups all chunks in the list into a single
+    // packet per watching player. Bound aggregate payloads for wide edits.
+    private static void syncBiomes(net.minecraft.server.level.ServerLevel world,
+            java.util.Set<ChunkAccess> changed) {
+        var pending = new java.util.ArrayList<ChunkAccess>();
+        int bytes = 0;
+        for (var chunk : changed) {
+            int size = 16; // fixed position and length prefix, rounded up
+            for (var section : chunk.getSections()) {
+                size += section.getBiomes().getSerializedSize();
+            }
+            if (!pending.isEmpty() && bytes + size > 1 << 20) {
+                world.getChunkSource().chunkMap.resendBiomesForChunks(pending);
+                pending.clear();
+                bytes = 0;
+            }
+            pending.add(chunk);
+            bytes += size;
+        }
+        if (!pending.isEmpty()) world.getChunkSource().chunkMap.resendBiomesForChunks(pending);
+    }
+
+    private String applyBiomes(String palette, long records, int words, long address, int count) {
+        if (count < 0 || count > 1 << 20 || words != 4 * count) {
+            throw new IllegalArgumentException("Expected XYZ and biome slot per row");
+        }
+        var world = level();
+        var registry = world.registryAccess().lookupOrThrow(net.minecraft.core.registries.Registries.BIOME);
+        var targets = new java.util.ArrayList<Holder<Biome>>();
+        for (String key : palette.split("\n")) {
+            var id = Identifier.tryParse(key);
+            if (id == null) return null;
+            var holder = registry.get(id).orElse(null);
+            if (holder == null) return null;
+            targets.add(holder);
+        }
+
+        var at = new net.minecraft.core.BlockPos.MutableBlockPos();
+        var slots = new java.util.LinkedHashMap<Holder<Biome>, Integer>();
+        var changed = new java.util.LinkedHashSet<ChunkAccess>();
+        ChunkAccess chunk = null;
+        Holder<Biome> last = null;
+        int id = -1;
+        try (var scope = new TransferScope()) {
+            var input = scope.inputInts(records, words);
+            var output = scope.outputInts(address, count);
+            for (int i = 0; i < count; ++i) {
+                int x = input.getAtIndex(ValueLayout.JAVA_INT, 4L * i);
+                int y = input.getAtIndex(ValueLayout.JAVA_INT, 4L * i + 1);
+                int z = input.getAtIndex(ValueLayout.JAVA_INT, 4L * i + 2);
+                var target = targets.get(input.getAtIndex(ValueLayout.JAVA_INT, 4L * i + 3));
+                at.set(x, y, z);
+                if (!world.isInWorldBounds(at)) {
+                    output.setAtIndex(ValueLayout.JAVA_INT, i, -1);
+                    continue;
+                }
+                if (chunk == null || chunk.getPos().x() != (x >> 4) || chunk.getPos().z() != (z >> 4)) {
+                    chunk = world.getChunk(x >> 4, z >> 4);
+                }
+                // Minecraft 26.4.1's resolved biome storage is 16³ per
+                // section. Leave the noise-biome source and blocks intact.
+                var section = chunk.getSection(chunk.getSectionIndex(y));
+                var biomes = (net.minecraft.world.level.chunk.PalettedContainer<Holder<Biome>>) section.getBiomes();
+                var old = biomes.getAndSet(x & 15, y & 15, z & 15, target);
+                if (old != target && changed.add(chunk)) chunk.markUnsaved();
+                if (old != last) {
+                    id = biomeSlot(slots, old);
+                    last = old;
+                }
+                output.setAtIndex(ValueLayout.JAVA_INT, i, id);
+            }
+        } finally {
+            if (!changed.isEmpty()) syncBiomes(world, changed);
+        }
+        return biomeRows(slots);
+    }
+    // @end

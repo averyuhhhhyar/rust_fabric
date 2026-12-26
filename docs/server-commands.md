@@ -153,3 +153,21 @@ Recheck dimension-specific permissions before a cross-level mutation. Only owned
 ### Query block properties
 
 `source.block_properties("minecraft:oak_log")?` returns an owned list of names and legal state values. For an oak log the list contains `axis` with `x`, `y` and `z`. An unknown identifier returns `None` and a block such as stone returns an empty list. One server call reads all the properties for the requested block. The block key table remains lazy.
+
+### Read and update biomes
+
+`source.biomes()?` enumerates loaded registry keys. `source.snapshot_biomes(volume)?` returns the resolved biome at each block in X, Z, Y order on 26.4.1. The batch owns a key palette and one native-endian i32 slot per block. -1 marks missing cells. Compare keys when crossing batches. Never persist a slot number.
+
+```rust
+use fabric::server::biomes::{Biome, BiomeEdits};
+let desert = Biome::from_key("minecraft:desert").unwrap();
+let mut edits = BiomeEdits::default();
+edits.push(position, &desert)?;
+if let Some(previous) = source.apply_biomes(&edits)? {
+    assert_eq!(previous.len(), 1);
+}
+```
+
+Use `BiomeEdits` for up to `MAX_BATCH` ordered writes per call. Each row contains X, Y, Z and a batch-local i32 key index. The game thread resolves all keys before the first write. A missing data pack key returns `None` without changing the world. The result uses input order and includes the previous biome for each successful write, including repeated positions. Out-of-bounds positions return no biome. A Java exception may leave partial changes.
+
+The adapter updates resolved biome palettes, marks changed chunks dirty and notifies watching clients. It leaves world generation and blocks alone. The scoped addresses are valid only until the call returns. Worker tasks can own batches or prepare edits, but must return them to the server thread for application.

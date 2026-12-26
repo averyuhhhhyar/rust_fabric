@@ -119,6 +119,12 @@ pub const SERVER_CONFIG_DIR: bool = cfg!(rf_server_config_dir) || FULL;
 #[doc(hidden)]
 pub const SERVER_BLOCK_PROPERTIES: bool = cfg!(rf_server_block_properties) || FULL;
 #[doc(hidden)]
+pub const SERVER_BIOMES: bool = cfg!(rf_server_biomes) || FULL;
+#[doc(hidden)]
+pub const SERVER_SNAPSHOT_BIOMES: bool = cfg!(rf_server_snapshot_biomes) || FULL;
+#[doc(hidden)]
+pub const SERVER_APPLY_BIOMES: bool = cfg!(rf_server_apply_biomes) || FULL;
+#[doc(hidden)]
 pub const SERVER_BLOCKS: bool = cfg!(rf_server_blocks) || FULL;
 #[doc(hidden)]
 pub const SERVER_ENTITIES: bool = cfg!(rf_server_entities) || FULL;

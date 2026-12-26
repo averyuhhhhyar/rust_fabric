@@ -11,6 +11,11 @@ import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 // @if server.permissions
 import net.fabricmc.fabric.api.permission.v1.PermissionPredicates;
 // @end
+// @if server.biome_io
+import net.minecraft.core.Holder;
+import net.minecraft.world.level.biome.Biome;
+import net.minecraft.world.level.chunk.ChunkAccess;
+// @end
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.arguments.StringArgument;
@@ -205,5 +210,6 @@ final class ServerCommands {
 
 @FEEDBACK@
 @BLOCKS@
+@BIOMES@
 @BLOCK_ENTITIES@
 }

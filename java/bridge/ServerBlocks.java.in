@@ -1,10 +1,11 @@
     private net.minecraft.server.level.ServerLevel level() {
         if (!source.getServer().isSameThread()) {
-            throw new IllegalStateException("Block access requires the server thread");
+            throw new IllegalStateException("Level access requires the server thread");
         }
         return source.getLevel();
     }
 
+    // @if server.blocks
     private int blockState(String name) {
         try {
             var reader = new com.mojang.brigadier.StringReader(name);
@@ -54,6 +55,7 @@
             | (state.liquid() ? 4 : 0) | (state.hasBlockEntity() ? 8 : 0);
     }
 
+    // @end
     // @if server.transfers
     // These addresses are trusted only for a single synchronous native call.
     // No memory, address or view can be passed into world code or to a worker.
@@ -94,7 +96,7 @@
     }
     // @end
 
-    // @if read
+    // @if volume
     private static int extent(int start, int end) {
         if (end < start) throw new IllegalArgumentException("Inverted volume");
         return Math.addExact(Math.subtractExact(end, start), 1);
@@ -106,6 +108,8 @@
         return count;
     }
 
+    // @end
+    // @if read
     // Only read already-loaded, ordinary sections. If a chunk needs loading,
     // restart in the original order so callbacks see the same world operations.
     private static boolean readLoaded(net.minecraft.server.level.ServerLevel world,
