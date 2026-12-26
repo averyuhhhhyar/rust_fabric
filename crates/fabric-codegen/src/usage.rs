@@ -182,6 +182,8 @@ pub(super) fn schema_fingerprint(catalog: &str) -> String {
     digest.update(b":level-context-v1:dimension-type-name");
     digest.update(b":block-properties-v1:lines-tabs");
     digest.update(b":biomes-v1:key-lines:batch-local-i32:xyz-slot");
+    digest.update(b":tick-admission-v1:two-words-per-selected-event");
+    digest.update(b":tick-session-v2:optional-i64:client-slot32:play-generation31");
     for key in STACK_FIELDS {
         digest.update(key);
     }
@@ -231,6 +233,26 @@ impl Plan {
             .values()
             .flatten()
             .any(|filter| filter.interaction.is_some())
+    }
+
+    /// Each saturated listener marks its own bit. Allocate the two words
+    /// covering the first 64 slots only for events that can reject busy work.
+    pub fn admission(&self) -> impl Iterator<Item = (i32, usize)> + '_ {
+        self.filters
+            .iter()
+            .filter(|(_, groups)| groups.iter().any(|group| group.admission))
+            .enumerate()
+            .map(|(index, (&id, _))| (id, 512 + 2 * index))
+    }
+
+    /// Only subscriptions explicitly requesting disconnect cancellation
+    /// transport a per-owner connection token on the native dispatch.
+    pub fn scoped_ticks(&self) -> bool {
+        self.filters.values().flatten().any(|group| group.scoped)
+    }
+
+    pub fn publication_words(&self) -> usize {
+        512 + 2 * self.admission().count()
     }
 
     pub fn filtered_ticks(&self) -> bool {
@@ -604,6 +626,57 @@ mod tests {
             calls.iter().copied().map(str::to_owned).collect(),
         )
         .plan()
+    }
+
+    #[test]
+    fn scoped_ticks_require_only_their_own_lifecycle_endpoints() -> Result<()> {
+        let ordinary = select(&["filter.38.player.pending_1"])?;
+        assert!(!ordinary.scoped_ticks());
+        assert_eq!(ordinary.events.len(), 1);
+        for selector in ["session_snapshot_1", "session_pending_8"] {
+            let plan = select(&[&format!("filter.38.player.{selector}")])?;
+            assert!(plan.scoped_ticks());
+            assert!(plan.includes("event.ClientPlayConnectionEvents.DISCONNECT"));
+            assert!(plan.includes("event.ClientLifecycleEvents.CLIENT_STOPPING"));
+            assert_eq!(plan.events.len(), 3);
+        }
+        for invalid in [
+            "filter.38.session_pending_1",
+            "filter.38.player.session_player",
+            "filter.63.player.session_snapshot_8",
+        ] {
+            assert!(select(&[invalid]).is_err());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn busy_words_are_shared_by_event_and_selected_only_as_needed() -> Result<()> {
+        let available = select(&["filter.38.player.snapshot_1"])?;
+        assert_eq!(available.publication_words(), 512);
+        assert_eq!(available.admission().next(), None);
+        let one = select(&["filter.38.player.pending_1", "filter.38.player.pending_8"])?;
+        assert_eq!(one.publication_words(), 514);
+        assert_eq!(one.admission().collect::<Vec<_>>(), vec![(38, 512)]);
+        let both = select(&[
+            "filter.38.player.pending_1",
+            "filter.37.player.pending_8",
+            "filter.63.every_5",
+        ])?;
+        assert_eq!(both.publication_words(), 516);
+        assert_eq!(
+            both.admission().collect::<Vec<_>>(),
+            vec![(37, 512), (38, 514)]
+        );
+        for invalid in [
+            "filter.38.pending_1",
+            "filter.38.player.pending_0",
+            "filter.38.player.pending_4.pending_2",
+            "filter.63.player.pending_1",
+        ] {
+            assert!(select(&[invalid]).is_err());
+        }
+        Ok(())
     }
 
     #[test]

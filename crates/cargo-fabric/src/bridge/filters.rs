@@ -107,10 +107,13 @@ impl State {
         }
     }
 
-    fn group(&mut self, index: usize, filter: &Filter) {
+    fn group(&mut self, index: usize, filter: &Filter, admission: Option<usize>) {
         let mut body = String::new();
         if filter.player {
             body.push_str("if (player == null) return false;\n");
+        }
+        if filter.scoped {
+            body.push_str("if (frame.session.token == 0L) return false;\n");
         }
         if filter.world {
             body.push_str("if (world == null) return false;\n");
@@ -176,6 +179,12 @@ impl State {
         }
         if t.take.is_some() {
             body.push_str("++delivered[slot];\n");
+        }
+        // Admission follows all time/edge accounting. A busy listener sees
+        // the same changes as one rejected by the authoritative Rust gate.
+        if filter.admission {
+            let base = admission.expect("selected async registration has busy words");
+            writeln!(body,"if (slot < 64 && (Registrations.count({base} + (slot >>> 5)) & (1 << (slot & 31))) != 0) return false;").unwrap();
         }
         if !filter.snapshot.is_empty() {
             writeln!(body, "frame.requested |= {};", filter.snapshot.bits()).unwrap();
@@ -323,6 +332,11 @@ impl Invocation {
         }
         if player {
             self.parameter(PLAYER, "player", (!epoch).then_some("source.player"));
+            if groups.iter().any(|filter| filter.scoped) {
+                self.scratch
+                    .push_str("                private Session session;\n");
+                self.prepare.push_str("                var session = Session.current(source, player == null ? null : source.getConnection());\n                frame.session = session;\n");
+            }
         }
         if world {
             self.parameter(WORLD, "world", (!epoch).then_some("source.level"));
@@ -423,7 +437,15 @@ fn fire(event: &Event, groups: &[Filter], layout: Layout, invocation: &mut Invoc
     args.push("first");
     args.extend(payload.scalars);
     args.resize(layout.objects + layout.scalars, "0L");
-    format!("{}fire({}, {})", payload.code, event.id, args.join(", "))
+    let name = if groups.iter().any(|filter| filter.scoped) {
+        // Read the token after the last getter. A disconnect nested inside
+        // a Java getter invalidates only the suspended session object.
+        args.push("session.token");
+        "fireSession"
+    } else {
+        "fire"
+    };
+    format!("{}{name}({}, {})", payload.code, event.id, args.join(", "))
 }
 
 pub(super) fn tick_source(event: &Event) -> &'static str {
@@ -436,11 +458,16 @@ pub(super) fn tick_source(event: &Event) -> &'static str {
     }
 }
 
-pub(super) fn tick(event: &Event, groups: &[Filter], layout: Layout) -> String {
+pub(super) fn tick(
+    event: &Event,
+    groups: &[Filter],
+    layout: Layout,
+    admission: Option<usize>,
+) -> String {
     let source = tick_source(event);
     let mut state = State::default();
     for (index, filter) in groups.iter().enumerate() {
-        state.group(index + 1, filter);
+        state.group(index + 1, filter, admission);
     }
     let epoch = source == CLIENT && !state.fields.is_empty();
     let screen = state
@@ -496,6 +523,40 @@ mod tests {
     fn selected(keys: &[&str]) -> Result<String> {
         let calls = keys.iter().copied().map(str::to_owned).collect();
         Ok(adapters(&Selection::new(Mode::Selected, calls).plan()?))
+    }
+
+    #[test]
+    fn sessions_add_one_primitive_only_when_requested() -> Result<()> {
+        let ordinary = selected(&["filter.38.player.pending_1"])?;
+        assert!(!ordinary.contains("class Session") && !ordinary.contains("fireSession("));
+        let scoped = selected(&["filter.38.player.session_pending_1"])?;
+        assert!(scoped.contains("long bits0, long session);"));
+        assert_eq!(scoped.matches("Session.retire(a1, a0)").count(), 1);
+        assert_eq!(scoped.matches("Session.retire(a0, null)").count(), 1);
+        assert!(scoped.contains("return fireSession("));
+        let read = scoped.find("stackData(player.getInventory())").unwrap();
+        assert!(scoped.find("Session.current(source,").unwrap() < read);
+        assert!(read < scoped.find("first, session.token)").unwrap());
+        Ok(())
+    }
+
+    #[test]
+    fn saturation_checks_follow_edge_accounting_but_precede_capture() -> Result<()> {
+        let ordinary = selected(&["filter.38.player.snapshot_1"])?;
+        assert!(ordinary.contains("reinterpret(512L * Integer.BYTES)"));
+        assert!(!ordinary.contains("slot >>> 5"));
+        let filtered = selected(&[
+            "filter.38.player.take_3.pending_1",
+            "filter.37.player.pending_8",
+        ])?;
+        assert!(filtered.contains("reinterpret(516L * Integer.BYTES)"));
+        assert!(filtered.contains("slot < 64 && (Registrations.count(512 + (slot >>> 5))"));
+        let gate = filtered
+            .find("slot < 64 && (Registrations.count(514 + (slot >>> 5))")
+            .unwrap();
+        assert!(filtered.find("++delivered[slot];").unwrap() < gate);
+        assert!(gate < filtered.find("frame.requested |= 1;").unwrap());
+        Ok(())
     }
 
     #[test]

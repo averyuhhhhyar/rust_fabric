@@ -8,7 +8,6 @@
 use std::{
     collections::VecDeque,
     fmt,
-    panic::AssertUnwindSafe,
     sync::{Arc, Mutex, MutexGuard, PoisonError},
 };
 
@@ -216,7 +215,7 @@ impl<T: Send + 'static> BoundedTasks<T> {
         let permit = self.reserve()?;
         let pool = crate::parallel::workers().ok_or(Full)?;
         pool.spawn_fifo(move || {
-            let _ = fabric_runtime::contain_unwind(AssertUnwindSafe(move || {
+            let _ = fabric_runtime::contain_unwind(std::panic::AssertUnwindSafe(move || {
                 if permit.active() {
                     permit.finish(work());
                 }
@@ -311,28 +310,7 @@ impl<T: Send + 'static> Permit<T> {
         &self,
         future: impl Future<Output = T> + 'static,
     ) -> impl Future<Output = Option<T>> + '_ {
-        use std::{future::poll_fn, pin::pin, task::Poll};
-
-        // Subscribe before checking identity. notify_waiters reaches even an
-        // unpolled Notified created before cancellation. If cancellation won
-        // before subscription, the generation check catches it instead.
-        let cancelled = self.generation.notified();
-        let active = self.active();
-        async move {
-            if !active {
-                return None;
-            }
-            let mut cancelled = pin!(cancelled);
-            let mut work = pin!(future);
-            poll_fn(|cx| {
-                if cancelled.as_mut().poll(cx).is_ready() {
-                    return Poll::Ready(None);
-                }
-                fabric_runtime::contain_unwind(AssertUnwindSafe(|| work.as_mut().poll(cx)))
-                    .map_or(Poll::Ready(None), |outcome| outcome.map(Some))
-            })
-            .await
-        }
+        crate::asynchronous::until_cancelled(&self.generation, || self.active(), future)
     }
 }
 

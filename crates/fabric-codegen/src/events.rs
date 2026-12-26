@@ -249,7 +249,22 @@ pub fn api(events: &[Event]) -> Result<String> {
 /// Java forwards the live objects and primitive bits without a temporary
 /// Object[] or boxing. The return value carries both a vote and a revision.
 pub fn adapter(event: &Event, layout: Layout) -> String {
-    render_adapter(event, layout, None)
+    render_adapter(event, layout, Route::Plain)
+}
+
+/// These two lifecycle events retire the exact token captured on client
+/// ticks. All other callbacks retain their ordinary argument layout.
+pub fn session_adapter(event: &Event, layout: Layout) -> String {
+    let position = match (event.family(), event.name.as_str()) {
+        ("ClientPlayConnectionEvents", "DISCONNECT") => 1,
+        ("ClientLifecycleEvents", "CLIENT_STOPPING") => 0,
+        _ => return adapter(event, layout),
+    };
+    assert_eq!(
+        event.args[position].ty, "Minecraft",
+        "unexpected lifecycle argument"
+    );
+    render_adapter(event, layout, Route::Retire(position))
 }
 
 /// Only two stable facts distinguish hand interactions. Compile the combinations
@@ -296,10 +311,16 @@ pub fn interaction_adapter(
         index.push("(a2 == net.minecraft.world.InteractionHand.MAIN_HAND ? 0 : 1)".to_owned());
     }
     let params = format!("{}, {}, {}", event.id, routes.len(), outcomes.join(", "));
-    render_adapter(event, layout, Some((params, index.join(" | "))))
+    render_adapter(event, layout, Route::Interaction(params, index.join(" | ")))
 }
 
-fn render_adapter(event: &Event, layout: Layout, routes: Option<(String, String)>) -> String {
+enum Route {
+    Plain,
+    Interaction(String, String),
+    Retire(usize),
+}
+
+fn render_adapter(event: &Event, layout: Layout, route: Route) -> String {
     let mut sources = vec![];
     let mut scalars = vec![];
     let mut params = vec![];
@@ -325,7 +346,7 @@ fn render_adapter(event: &Event, layout: Layout, routes: Option<(String, String)
             _ => p,
         });
     }
-    if routes.is_some() {
+    if matches!(&route, Route::Interaction(..)) {
         sources.push("selected.tail".to_owned());
         scalars.push("selected.first".to_owned());
     }
@@ -335,13 +356,21 @@ fn render_adapter(event: &Event, layout: Layout, routes: Option<(String, String)
         .chain(sources)
         .chain(scalars)
         .collect::<Vec<_>>();
-    let fire = format!("fire({})", forwarded.join(", "));
+    let fire = if let Route::Retire(index) = &route {
+        let handler = if *index == 0 { "null" } else { "a0" };
+        format!(
+            "fireSession({}, Session.retire(a{index}, {handler}))",
+            forwarded.join(", ")
+        )
+    } else {
+        format!("fire({})", forwarded.join(", "))
+    };
     let body = match event.behavior {
         Behavior::Notify => fire,
         Behavior::FirstNonPass | Behavior::FirstNonNull => format!("Interactions.result({fire})"),
         _ => format!("{fire} != 0"),
     };
-    if let Some((groups, index)) = routes {
+    if let Route::Interaction(groups, index) = route {
         return format!(
             "case {} -> {{
                     var routes = new Interactions.Routes({groups});
@@ -380,6 +409,14 @@ pub fn export(plan: &Plan) -> TokenStream {
             .collect();
         let object_pad = (count.objects..6).map(|_| quote!($public::JObject::null()));
         let scalar_pad = (count.scalars..4).map(|_| quote!(0));
+        let (session_parameter, token) = if plan.scoped_ticks() {
+            (
+                quote!(session:i64,),
+                quote!(::core::option::Option::Some(session)),
+            )
+        } else {
+            (quote!(), quote!(::core::option::Option::None))
+        };
         let filters = (!plan.filters.is_empty()).then(|| {
             quote! {
                 #[unsafe(export_name=concat!($symbol,"Counts"))]
@@ -403,8 +440,9 @@ pub fn export(plan: &Plan) -> TokenStream {
             pub extern "system" fn dispatch<'local>(
                 env:$public::EnvUnowned<'local>,class:$public::JClass<'local>,event:i32,
                 #(#objects:$public::JObject<'local>,)* #(#scalars:i64,)*
+                #session_parameter
             )->i32 {
-                $public::dispatch(env,class,event,[#(#objects,)*#(#object_pad,)*],[#(#scalars,)*#(#scalar_pad,)*])
+                $public::dispatch(env,class,event,[#(#objects,)*#(#object_pad,)*],[#(#scalars,)*#(#scalar_pad,)*],#token)
             }
         }
     };

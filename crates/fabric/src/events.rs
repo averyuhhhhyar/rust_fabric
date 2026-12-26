@@ -3,6 +3,8 @@
 pub(crate) mod eligibility;
 pub mod filter;
 mod program;
+#[cfg(feature = "async")]
+mod session;
 use eligibility::{Eligible, Registered, publish};
 use fabric_bindings::{Arguments, Policy, Stored};
 use fabric_runtime::{
@@ -144,10 +146,21 @@ impl Key {
 }
 
 fn client_local(key: Key, handler: impl Fn(&Arguments<'_, '_>) -> Result<()> + 'static) {
-    let callback: Rc<ClientLocal> = Rc::new(handler);
-    publish(key, callback, |registered| {
-        CLIENT_LOCAL.with_borrow_mut(|map| map.entry(key.id).or_default().push(registered));
-    });
+    client_local_at(key, |_| (Rc::new(handler), ()));
+}
+
+// Build framework state for the exact append-only slot while registering.
+// Do not invoke user code or subscribe to another event from this closure.
+fn client_local_at<R>(key: Key, create: impl FnOnce(usize) -> (Rc<ClientLocal>, R)) -> R {
+    publish(key, (), |Registered { slot, .. }| {
+        let (callback, result) = create(slot);
+        CLIENT_LOCAL.with_borrow_mut(|map| {
+            map.entry(key.id)
+                .or_default()
+                .push(Registered { slot, callback })
+        });
+        result
+    })
 }
 
 fn shared_local(
@@ -306,9 +319,16 @@ pub fn dispatch<'local>(
     event: i32,
     mut inputs: [JObject<'local>; 6],
     scalars: [i64; 4],
+    session: Option<i64>,
 ) -> i32 {
+    #[cfg(not(feature = "async"))]
+    let _ = session;
     unowned
         .with_env(|env| -> Result<i32> {
+            #[cfg(feature = "async")]
+            let _owner = session.map(session::Guard::enter);
+            #[cfg(feature = "async")]
+            session::stop(event);
             let mask = Eligible::capture(env, event, &mut inputs, &scalars)?;
             let frame = fabric_bindings::Context::new(env, class);
             let (args, client, policy) = Arguments::decode(&frame, event, inputs, scalars)?;

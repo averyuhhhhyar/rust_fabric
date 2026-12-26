@@ -2,10 +2,16 @@
     private static volatile int installedRevision;
 
     // One transition returns both a subscription revision and a Fabric result.
-    private static native int dispatch(@PARAMETERS@);
+    private static native int dispatch(@PARAMETERS@@SESSION_PARAMETER@);
 
     private static int fire(@PARAMETERS@) {
-        int result = dispatch(@ARGUMENTS@);
+        // @if sessions
+        return fireSession(@ARGUMENTS@, 0L);
+    }
+
+    private static int fireSession(@PARAMETERS@, long session) {
+        // @end
+        int result = dispatch(@ARGUMENTS@@SESSION_ARGUMENT@);
         int revision = result >>> 8;
         if (revision > installedRevision) install(revision);
         return result & 0xff;

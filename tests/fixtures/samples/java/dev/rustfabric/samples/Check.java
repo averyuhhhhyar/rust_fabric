@@ -3,11 +3,14 @@ package dev.rustfabric.samples;
 import java.util.concurrent.atomic.AtomicLong;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.registries.BuiltInRegistries;
 
 import static net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents.CLIENT_STOPPING;
 import static net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.END_CLIENT_TICK;
+import static net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.START_CLIENT_TICK;
+import static net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.DISCONNECT;
 
 public final class Check {
     static final AtomicLong transitions = new AtomicLong();
@@ -134,17 +137,249 @@ public final class Check {
         }
     }
 
-    private static void pending(Minecraft client) throws InterruptedException {
+    private static void pending(Minecraft client, boolean gated) throws InterruptedException {
         tick(client);
         await(0, 7);
         client.player.update(11);
         for (int iteration = 0; iteration < 64; iteration++) tick(client);
         expect("pending future deliveries", Trace.total(0), 7);
+        expect("busy entries", transitions.get(), gated ? 1 : 65);
+        reads(client.player, gated ? 1 : 65, 0, 0, 0);
         CLIENT_STOPPING.handler().onClientStopping(client);
         await(1, 1);
     }
 
-    public static void main(String[] args) throws InterruptedException {
+    private static void awaitCount(int word, int expected) throws ReflectiveOperationException, InterruptedException {
+        var type = Class.forName(NativeBridge.class.getName() + "$Registrations");
+        var count = type.getDeclaredMethod("count", int.class);
+        count.setAccessible(true);
+        long start = System.nanoTime();
+        while ((int) count.invoke(null, word) != expected) {
+            if (System.nanoTime() - start > 5_000_000_000L) {
+                throw new AssertionError("Publication timeout at word " + word + " expected " + expected);
+            }
+            Thread.sleep(1L);
+        }
+    }
+
+    private static void admission(Minecraft client) throws ReflectiveOperationException, InterruptedException {
+        var player = client.player;
+        player.sneak = true;
+        player.onInventory = () -> tick(client);
+        tick(client);
+        await(1, 7);
+        await(2, 7);
+        // Nested reads can reserve work before the outer Rust handler starts.
+        // Both entries were justified when Java made its selection.
+        totals(2, 1, 7, 7, 0, 0, 0, 0);
+        awaitCount(38, 65);
+        awaitCount(514, Integer.MIN_VALUE);
+        awaitCount(515, Integer.MIN_VALUE);
+        for (int i = 0; i < 128; ++i) tick(client);
+        reads(player, 2, 0, 0, 0);
+        totals(2, 1, 7, 7, 0, 0, 0, 0);
+
+        player.sprint = true;
+        player.update(11);
+        tick(client);
+        awaitCount(515, Integer.MIN_VALUE);
+        tick(client);
+        await(3, 22);
+        awaitCount(515, Integer.MIN_VALUE | 1);
+        for (int i = 0; i < 128; ++i) tick(client);
+        totals(4, 1, 7, 7, 22, 0, 0, 0);
+        reads(player, 4, 0, 0, 0);
+
+        // Another event owns a separate bit at exactly the same slot.
+        for (int i = 0; i < 64; ++i) START_CLIENT_TICK.handler().onStartTick(client);
+        await(5, 11);
+        awaitCount(512, Integer.MIN_VALUE);
+        awaitCount(513, 0);
+        totals(5, 1, 7, 7, 22, 0, 11, 0);
+
+        // The 65th listener uses authoritative Rust admission. The Java
+        // fallback must never mistake its slot for slot zero.
+        player.creative = true;
+        for (int i = 0; i < 3; ++i) tick(client);
+        await(4, 11);
+        totals(8, 1, 7, 7, 22, 11, 11, 0);
+        reads(player, 8, 0, 0, 0);
+        disconnect(client);
+        client.connection = new ClientPacketListener();
+        await(6, 6);
+        for (int word = 512; word < 516; ++word) awaitCount(word, 0);
+        player.creative = player.sprint = false;
+        tick(client);
+        await(1, 18);
+        await(2, 18);
+        totals(10, 1, 18, 18, 22, 11, 11, 6);
+        CLIENT_STOPPING.handler().onClientStopping(client);
+        await(6, 8);
+        for (int word = 512; word < 516; ++word) awaitCount(word, 0);
+    }
+
+    private static void disconnect(Minecraft client) {
+        DISCONNECT.handler().onPlayDisconnect(client.connection, client);
+    }
+
+    private static void retireFromNetwork(Minecraft client, ClientPacketListener connection) {
+        var task = new java.util.concurrent.FutureTask<Void>(() -> {
+            DISCONNECT.handler().onPlayDisconnect(connection, client);
+            return null;
+        });
+        Thread.ofPlatform().name("simulated-network-disconnect").start(task);
+        try {
+            task.get(5, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (Exception error) {
+            throw new AssertionError("Network disconnect failed", error);
+        }
+    }
+
+    private static void network(Minecraft client) throws InterruptedException, ReflectiveOperationException {
+        var player = client.player;
+        client.player = null;
+        retireFromNetwork(client, client.connection);
+        client.player = player;
+        tick(client);
+        totals(1, 0, 0);
+        reads(player, 0, 0, 0, 0);
+
+        client.connection = new ClientPacketListener();
+        player.onInventory = () -> retireFromNetwork(client, client.connection);
+        tick(client);
+        tick(client);
+        totals(3, 0, 0);
+        reads(player, 1, 0, 0, 0);
+
+        var previous = new ClientPacketListener();
+        client.connection = previous;
+        tick(client);
+        await(1, 7);
+        client.connection = new ClientPacketListener();
+        tick(client);
+        retireFromNetwork(client, previous);
+        await(6, 1);
+        awaitCount(514, 0);
+        tick(client);
+        await(1, 14);
+        retireFromNetwork(client, previous);
+        awaitCount(514, 1);
+        totals(7, 0, 14, 0, 0, 0, 0, 1);
+
+        // This close has no following tick and no live client player.
+        client.player = null;
+        retireFromNetwork(client, client.connection);
+        await(6, 2);
+        awaitCount(514, 0);
+        totals(8, 0, 14, 0, 0, 0, 0, 2);
+
+        // No eligible tick in the replacement session. The first native
+        // observation of its token is negative. It still retires the old
+        // pending worker, even if that handler disconnects much later.
+        client.player = player;
+        var occupied = new ClientPacketListener();
+        client.connection = occupied;
+        tick(client);
+        await(1, 21);
+        client.connection = new ClientPacketListener();
+        for (int i = 0; i < 8; i++) tick(client);
+        totals(9, 0, 21, 0, 0, 0, 0, 2);
+        retireFromNetwork(client, client.connection);
+        await(6, 3);
+        awaitCount(514, 0);
+        tick(client);
+        retireFromNetwork(client, occupied);
+        client.connection = occupied;
+        tick(client);
+        // Exercise exhaustion without billions of connections. This checked
+        // JVM ends after this mode, so the counter cannot affect another test.
+        var session = Class.forName("dev.rustfabric.samples.NativeBridge$Session");
+        var generation = session.getDeclaredField("generation");
+        generation.setAccessible(true);
+        generation.setInt(null, Integer.MAX_VALUE);
+        client.connection = new ClientPacketListener();
+        try {
+            tick(client);
+            throw new AssertionError("Wrapped a play session token");
+        } catch (ArithmeticException expected) {
+            expect("generation after overflow", generation.getInt(null), Integer.MAX_VALUE);
+        }
+        totals(11, 0, 21, 0, 0, 0, 0, 3);
+    }
+
+    private static void scopes(Minecraft client) throws InterruptedException {
+        var first = client.player;
+        first.onInventory = () -> disconnect(client);
+        tick(client);
+        // The Java getter retired its own session. Synchronous observers
+        // still receive their captured values. No future should be started.
+        totals(2, 7, 0, 0, 7);
+        client.connection = new ClientPacketListener();
+        first.onId = () -> {
+            disconnect(client);
+            client.connection = new ClientPacketListener();
+            client.player = new LocalPlayer(13);
+            client.player.creative = true;
+            tick(client);
+        };
+        tick(client);
+        // The previous synchronous Rust callback disconnected. A nested
+        // tick belongs to a new session and sees the late registration.
+        await(1, 13);
+        await(2, 13);
+        totals(5, 27, 13, 13, 27);
+
+        var other = new Minecraft();
+        other.player = new LocalPlayer(11);
+        other.player.creative = true;
+        tick(other);
+        await(1, 24);
+        await(2, 24);
+        totals(6, 38, 24, 24, 38);
+        client.player.onId = () -> { throw new IllegalStateException("observer"); };
+        try {
+            disconnect(client);
+            throw new AssertionError("Observer exception swallowed");
+        } catch (IllegalStateException expected) {
+            if (!"observer".equals(expected.getMessage())) throw expected;
+        }
+        await(6, 2);
+        client.connection = new ClientPacketListener();
+        client.player = new LocalPlayer(17);
+        client.player.creative = true;
+        tick(client);
+        await(1, 41);
+        await(2, 41);
+        totals(8, 55, 41, 41, 55, 0, 0, 2);
+        CLIENT_STOPPING.handler().onClientStopping(other);
+        await(6, 4);
+        CLIENT_STOPPING.handler().onClientStopping(client);
+        await(6, 6);
+        totals(10, 55, 41, 41, 55, 0, 0, 6);
+    }
+
+    private static void backlog(Minecraft client) throws InterruptedException {
+        var player = client.player;
+        tick(client);
+        await(1, 7);
+        await(2, 7);
+        for (int i = 1; i < 64; ++i) {
+            player.update(i + 7);
+            tick(client);
+        }
+        reads(player, 2, 64, 0, 0);
+        totals(64, 0, 7, 7);
+        player.onId = () -> { throw new IllegalStateException("failed stop observer"); };
+        try {
+            CLIENT_STOPPING.handler().onClientStopping(client);
+            throw new AssertionError("stop observer did not throw");
+        } catch (IllegalStateException expected) {
+            if (!"failed stop observer".equals(expected.getMessage())) throw expected;
+        }
+        await(6, 2);
+    }
+
+    public static void main(String[] args) throws InterruptedException, ReflectiveOperationException {
         full = args[0].equals("full");
         new SamplesClient().onInitializeClient();
         var client = new Minecraft();
@@ -156,7 +391,11 @@ public final class Check {
             case "identity" -> inventory(client, true);
             case "motion" -> motion(client);
             case "mixed", "full" -> mixed(client);
-            case "pending" -> pending(client);
+            case "pending", "gated" -> pending(client, args[0].equals("gated"));
+            case "admission" -> admission(client);
+            case "backlog" -> backlog(client);
+            case "scopes" -> scopes(client);
+            case "network" -> network(client);
             default -> throw new AssertionError("Unknown snapshot case");
         }
         if (full) System.out.println("full passed with " + Trace.total(0) + " live callbacks on the packaged bridge");

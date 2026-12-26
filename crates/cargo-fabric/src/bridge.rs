@@ -37,6 +37,8 @@ mod nested;
 mod sections;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+pub(crate) use tests::check_session_archive;
 
 const TEMPLATE: &str = include_str!("../../../java/bridge/NativeBridge.java.in");
 const INITIALIZERS: [(&str, &str, &str, &str); 4] = [
@@ -228,13 +230,20 @@ fn adapters(plan: &Plan) -> String {
                     let action = fabric_codegen::interaction_adapter(event, plan.layout, groups);
                     cases.push(format!("                {action}"));
                 } else {
-                    ticks.push(filters::tick(event, groups, plan.layout));
+                    let admission = plan
+                        .admission()
+                        .find_map(|(event, base)| (event == id).then_some(base));
+                    ticks.push(filters::tick(event, groups, plan.layout, admission));
                     cases.push(format!("                case {id} -> Tick{id}.install();"));
                 }
             } else {
                 cases.push(format!(
                     "                {}",
-                    fabric_codegen::adapter(event, plan.layout)
+                    if plan.scoped_ticks() {
+                        fabric_codegen::session_adapter(event, plan.layout)
+                    } else {
+                        fabric_codegen::adapter(event, plan.layout)
+                    }
                 ));
             }
         }
@@ -289,18 +298,29 @@ fn adapters(plan: &Plan) -> String {
             include_str!("../../../java/bridge/Eligibility.java.in"),
             |key| match key {
                 "ticks" => plan.filtered_ticks(),
+                "sessions" => plan.scoped_ticks(),
                 _ => panic!("unknown eligibility helper {key}"),
             },
         )
+        .replace("@PUBLICATION_WORDS@", &plan.publication_words().to_string())
     };
-    include_str!("../../../java/bridge/Events.java.in")
-        .replace("@ELIGIBILITY@", &eligibility)
-        .replace("@PARAMETERS@", &params.join(", "))
-        .replace("@ARGUMENTS@", &args.join(", "))
-        .replace("@INTERACTION@", &interaction)
-        .replace("@WORDS@", &words.join(", "))
-        .replace("@ROUTES@", &routes.join("\n"))
-        .replace("@ADAPTERS@", &classes.join("\n"))
+    let scoped = plan.scoped_ticks();
+    selected(include_str!("../../../java/bridge/Events.java.in"), |key| {
+        assert_eq!(key, "sessions");
+        scoped
+    })
+    .replace(
+        "@SESSION_PARAMETER@",
+        if scoped { ", long session" } else { "" },
+    )
+    .replace("@SESSION_ARGUMENT@", if scoped { ", session" } else { "" })
+    .replace("@ELIGIBILITY@", &eligibility)
+    .replace("@PARAMETERS@", &params.join(", "))
+    .replace("@ARGUMENTS@", &args.join(", "))
+    .replace("@INTERACTION@", &interaction)
+    .replace("@WORDS@", &words.join(", "))
+    .replace("@ROUTES@", &routes.join("\n"))
+    .replace("@ADAPTERS@", &classes.join("\n"))
 }
 
 fn bridge(m: &Mod, libs: &[Library], plan: &Plan) -> Result<String> {
@@ -678,11 +698,12 @@ pub fn package(
     Ok(output)
 }
 
-fn dispatch_descriptor(layout: usage::Layout) -> String {
+fn dispatch_descriptor(plan: &Plan) -> String {
+    let layout = plan.layout;
     format!(
         "(I{}{})I",
         "Ljava/lang/Object;".repeat(layout.objects),
-        "J".repeat(layout.scalars)
+        "J".repeat(layout.scalars + usize::from(plan.scoped_ticks()))
     )
 }
 
@@ -700,7 +721,7 @@ fn check_native_resources(
         *bridge.this_class == format!("{prefix}/NativeBridge"),
         "wrong Java bridge class"
     );
-    let dispatch = dispatch_descriptor(plan.layout);
+    let dispatch = dispatch_descriptor(plan);
     for (name, required, descriptor) in [
         ("dispatch", !plan.events.is_empty(), dispatch.as_str()),
         ("dispatchCounts", !plan.filters.is_empty(), "()J"),

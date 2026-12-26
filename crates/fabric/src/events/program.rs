@@ -122,9 +122,18 @@ impl Program for Step<(), IsReady> {
     const CODE: Code = Code::word("ready");
 }
 
-pub struct Capture<S>(PhantomData<S>);
-impl<P: Program, S: super::snapshot::Snapshot> Program for Step<P, Capture<S>> {
-    const CODE: Code = P::CODE.token("snapshot_").decimal(S::FIELDS as u32);
+pub struct Capture<S, const ADMISSION: bool, const D: bool>(PhantomData<S>);
+impl<P: Program, S: super::snapshot::Snapshot, const ADMISSION: bool, const D: bool> Program
+    for Step<P, Capture<S, ADMISSION, D>>
+{
+    const CODE: Code = P::CODE
+        .token(match (D, ADMISSION) {
+            (false, false) => "snapshot_",
+            (false, true) => "pending_",
+            (true, false) => "session_snapshot_",
+            (true, true) => "session_pending_",
+        })
+        .decimal(S::FIELDS as u32);
 }
 
 pub struct RequirePlayer;

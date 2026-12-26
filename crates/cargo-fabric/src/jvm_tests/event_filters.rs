@@ -142,6 +142,45 @@ fn checked_tick_publication() -> Result<()> {
     )
 }
 
+#[test]
+#[ignore = "runs the real busy-word publication protocol in checked JVMs"]
+fn checked_async_admission() -> Result<()> {
+    let tools = Tools::new(false)?;
+    let mut project = Project::find(Some("samples-fixture"), None)?;
+    project.features = vec!["gated".into()];
+    let lib = project.build(&tools, &tools::platform(), true, false)?;
+    let plan = lib.metadata.selection()?.plan()?;
+    ensure!(plan.publication_words() == 514 && !plan.scoped_ticks());
+    let jar = bridge::package(&tools, &project, &[lib], "-gated")?;
+    execute(
+        &tools,
+        &project,
+        jar,
+        "samples",
+        "dev.rustfabric.samples.Check",
+        &["gated"],
+        Adapter::Instrumented,
+    )?;
+    project.features = vec!["admission".into()];
+    let lib = project.build(&tools, &tools::platform(), true, false)?;
+    let plan = lib.metadata.selection()?.plan()?;
+    ensure!(!plan.full() && plan.events.len() == 4);
+    ensure!(plan.publication_words() == 516 && plan.scoped_ticks());
+    ensure!(plan.admission().collect::<Vec<_>>() == [(37, 512), (38, 514)]);
+    ensure!(plan.includes("field.count") && !plan.includes("field.name"));
+    let jar = bridge::package(&tools, &project, &[lib], "-admission")?;
+    bridge::check_session_archive(&project, &jar)?;
+    execute(
+        &tools,
+        &project,
+        jar,
+        "samples",
+        "dev.rustfabric.samples.Check",
+        &["admission", "backlog", "scopes", "network"],
+        Adapter::Instrumented,
+    )
+}
+
 enum Adapter {
     Instrumented,
     Packaged,
@@ -179,7 +218,7 @@ fn execute(
         .arg(shared.join("event/Event.java"));
     if modes != ["full"] {
         ensure!(
-            !source_text.contains("START_CLIENT_TICK"),
+            source_text.contains("START_CLIENT_TICK") == modes.contains(&"admission"),
             "unused tick survived selection"
         );
     }

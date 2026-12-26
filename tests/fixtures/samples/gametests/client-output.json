@@ -1,0 +1,7 @@
+{
+  "prefixes": ["RUST_FABRIC_SESSIONS_"],
+  "lines": [
+    "RUST_FABRIC_SESSIONS_OK scoped=2 cancelled=2 unscoped=1",
+    "RUST_FABRIC_SESSIONS_STOP disconnects=2 unscoped_cancelled=1"
+  ]
+}

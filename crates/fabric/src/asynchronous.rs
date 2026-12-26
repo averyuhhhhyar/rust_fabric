@@ -1,5 +1,5 @@
-//! Tokio callbacks take only owned Rust data. A listener may have one pending
-//! future, independent of how many times the game fires the event.
+//! Tokio callbacks own Rust data. Ordinary listeners allow one pending future.
+//! Snapshot listeners may opt into a different per-registration bound.
 use fabric_runtime::jni::errors::Result;
 use std::{
     io,
@@ -11,6 +11,58 @@ use tokio::{
     runtime::{Builder, Runtime},
     task::JoinHandle,
 };
+
+pub(crate) mod subscription;
+
+/// Subscribe before checking identity. A notify_waiters call reaches an
+/// unpolled Notified created before cancellation. If cancellation won before
+/// subscription, the generation check catches it instead. Check each task
+/// before polling user code, even on immediate completion or wakeup.
+pub(crate) fn until_cancelled<'a, T: 'static>(
+    generation: &'a tokio::sync::Notify,
+    active: impl FnOnce() -> bool + 'a,
+    future: impl Future<Output = T> + 'static,
+) -> impl Future<Output = Option<T>> + 'a {
+    use std::{
+        future::poll_fn,
+        panic::AssertUnwindSafe,
+        pin::{Pin, pin},
+    };
+
+    // A timeout or cancellation drops the future outside poll(). Defend
+    // this boundary too. Pin::set drops the old option in place, preserving
+    // the pinning guarantee without adding a box to every submission.
+    struct Work<'a, F>(Pin<&'a mut Option<F>>);
+    impl<F> Drop for Work<'_, F> {
+        fn drop(&mut self) {
+            let _ = fabric_runtime::contain_unwind(AssertUnwindSafe(|| self.0.set(None)));
+        }
+    }
+
+    let cancelled = generation.notified();
+    let active = active();
+    async move {
+        let work = pin!(Some(future));
+        let mut work = Work(work);
+        if !active {
+            return None;
+        }
+        let mut cancelled = pin!(cancelled);
+        poll_fn(|cx| {
+            if cancelled.as_mut().poll(cx).is_ready() {
+                return Poll::Ready(None);
+            }
+            let active = work
+                .0
+                .as_mut()
+                .as_pin_mut()
+                .expect("future remains pinned until scope exit");
+            fabric_runtime::contain_unwind(AssertUnwindSafe(|| active.poll(cx)))
+                .map_or(Poll::Ready(None), |outcome| outcome.map(Some))
+        })
+        .await
+    }
+}
 
 pub(crate) fn runtime() -> io::Result<&'static Runtime> {
     static RUNTIME: OnceLock<Runtime> = OnceLock::new();

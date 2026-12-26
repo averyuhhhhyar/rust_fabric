@@ -85,7 +85,7 @@ fn checked_distribution() -> Result<()> {
         .by_name(&bridge)?
         .read_to_end(&mut class)?;
     let plan = m.selection()?.plan()?;
-    let dispatch = dispatch_descriptor(plan.layout);
+    let dispatch = dispatch_descriptor(&plan);
     let corrupt = |original: &[u8], key: &[u8], replacement: u8| -> Result<Vec<u8>> {
         let mut altered = original.to_vec();
         let start = altered
@@ -178,5 +178,30 @@ fn checked_distribution() -> Result<()> {
             rejected(&name, Some(&libs[0].bytes), "binary format")?;
         }
     }
+    Ok(())
+}
+
+/// Verify the scoped event ABI, then remove its class or invalidate a method
+/// without corrupting the ZIP. These must fail before any native code runs.
+pub(crate) fn check_session_archive(project: &Project, jar: &Path) -> Result<()> {
+    let namespace = inspect(project, jar)?;
+    let name = format!("{}/NativeBridge$Session.class", namespace.replace('.', "/"));
+    let work = tempfile::tempdir_in(&project.target)?;
+    let bad = work.path().join("bad-session.jar");
+    change_entry(jar, &bad, &name, None)?;
+    let error = inspect(project, &bad).unwrap_err();
+    ensure!(format!("{error:#}").contains("missing event helper"));
+    let mut bytes = Vec::new();
+    ZipArchive::new(fs::File::open(jar)?)?
+        .by_name(&name)?
+        .read_to_end(&mut bytes)?;
+    let offset = bytes
+        .windows(8)
+        .position(|v| v == b"\0\x06retire")
+        .context("missing session retirement method")?;
+    bytes[offset + 7] = b'X';
+    change_entry(jar, &bad, &name, Some(&bytes))?;
+    let error = inspect(project, &bad).unwrap_err();
+    ensure!(format!("{error:#}").contains("incorrect session adapter"));
     Ok(())
 }

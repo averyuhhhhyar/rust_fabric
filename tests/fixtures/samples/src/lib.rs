@@ -14,6 +14,9 @@ use std::{
     },
 };
 
+mod admission;
+mod reconnect;
+
 #[fabric::init(id = "samples")]
 pub struct Samples;
 
@@ -32,7 +35,11 @@ fn total(slot: i32) -> i64 {
 
 impl ClientModInitializer for Samples {
     fn on_initialize_client() {
-        if cfg!(feature = "mixed") {
+        if cfg!(feature = "reconnect") {
+            reconnect::install();
+        } else if cfg!(feature = "admission") {
+            admission::install();
+        } else if cfg!(feature = "mixed") {
             mixed();
         } else if cfg!(feature = "pending") {
             pending();
@@ -145,14 +152,18 @@ fn pending() {
         }
     }
     let origin = std::thread::current().id();
-    ClientTickEvents::END_CLIENT_TICK
+    let work = move |inventory: InventorySnapshot| async move {
+        let _notice = Notice;
+        assert_ne!(origin, std::thread::current().id());
+        add(0, i64::from(inventory[1].count()));
+        std::future::pending::<()>().await;
+    };
+    let listener = ClientTickEvents::END_CLIENT_TICK
         .require_player()
-        .snapshot(Player::inventory())
-        .register_async(move |inventory| async move {
-            let _notice = Notice;
-            assert_ne!(origin, std::thread::current().id());
-            add(0, i64::from(inventory[1].count()));
-            std::future::pending::<()>().await;
-        })
-        .unwrap();
+        .snapshot(Player::inventory());
+    if cfg!(feature = "gated") {
+        listener.skip_if_busy().register_async(work).unwrap();
+    } else {
+        listener.register_async(work).unwrap();
+    }
 }

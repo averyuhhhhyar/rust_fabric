@@ -7,6 +7,7 @@
         private static final java.lang.invoke.VarHandle WORD = ValueLayout.JAVA_INT.varHandle();
         // The library and this private view have the same loading class.
         // 256 registration counts followed by 256 completed-work signals.
+        // Two saturation words follow per event that uses async admission.
         // The Rust publisher stores native-order AtomicI32 values.
         private static final java.lang.foreign.MemorySegment COUNTS = counts();
 
@@ -17,7 +18,7 @@
                 throw new LinkageError("Invalid Rust Fabric registration table");
             }
             return java.lang.foreign.MemorySegment.ofAddress(address)
-                .reinterpret(512L * Integer.BYTES).asReadOnly();
+                .reinterpret(@PUBLICATION_WORDS@L * Integer.BYTES).asReadOnly();
         }
 
         private static int count(int event) {
@@ -40,6 +41,125 @@
             return groups;
         }
     }
+
+    // @if sessions
+    // Fabric can retire a play handler on its network thread. A client tick
+    // normally reads only its local weak cache and the volatile token. The
+    // shared table is used on a cache miss and during lifecycle changes.
+    private static final class Session {
+        private static final java.util.ArrayList<Slot> OWNERS = new java.util.ArrayList<>();
+        private static final ThreadLocal<Session> LAST = new ThreadLocal<>();
+        private static final Session NONE = new Session(null, null, 0L);
+        private static int generation;
+
+        private static final class Slot extends java.lang.ref.WeakReference<Object> {
+            private final int index;
+            private Session sessions;
+            private boolean stopped;
+
+            private Slot(Object client, int index) {
+                super(client);
+                this.index = index;
+            }
+
+            // An old listener can outlive its connection. Remember that it
+            // retired for as long as the listener itself is still reachable.
+            private Session find(Object handler) {
+                Session previous = null;
+                for (Session entry = sessions; entry != null; entry = entry.next) {
+                    if (entry.handler.refersTo(handler)) return entry;
+                    if (entry.handler.refersTo(null) && entry.token == 0L) {
+                        if (previous == null) sessions = entry.next;
+                        else previous.next = entry.next;
+                    } else {
+                        previous = entry;
+                    }
+                }
+                return null;
+            }
+        }
+
+        private final java.lang.ref.WeakReference<Object> client;
+        private final java.lang.ref.WeakReference<Object> handler;
+        private final long identity;
+        private volatile long token;
+        private Session next;
+
+        private Session(Object client, Object handler, long identity) {
+            this.client = new java.lang.ref.WeakReference<>(client);
+            this.handler = new java.lang.ref.WeakReference<>(handler);
+            this.identity = identity;
+            token = identity;
+        }
+
+        private static Slot owner(Object client) {
+            int available = -1;
+            for (int i = 0; i < OWNERS.size(); ++i) {
+                Slot slot = OWNERS.get(i);
+                if (slot.refersTo(client)) return slot;
+                if (slot.refersTo(null)) available = i;
+            }
+            if (available < 0) {
+                var slot = new Slot(client, OWNERS.size());
+                OWNERS.add(slot);
+                return slot;
+            }
+            var slot = new Slot(client, available);
+            OWNERS.set(available, slot);
+            return slot;
+        }
+
+        private static Session current(Object client, Object handler) {
+            if (handler == null) return NONE;
+            var cached = LAST.get();
+            if (cached != null && cached.handler.refersTo(handler) && cached.client.refersTo(client)) {
+                return cached;
+            }
+            var session = resolve(client, handler);
+            LAST.set(session);
+            return session;
+        }
+
+        private static synchronized Session resolve(Object client, Object handler) {
+            var slot = owner(client);
+            if (slot.stopped) return NONE;
+            var found = slot.find(handler);
+            if (found != null) return found;
+            generation = Math.incrementExact(generation);
+            long identity = ((long) generation << 32) | slot.index;
+            var session = new Session(client, handler, identity);
+            if (slot.sessions != null) slot.sessions.token = 0L;
+            session.next = slot.sessions;
+            slot.sessions = session;
+            return session;
+        }
+
+        private static synchronized long retire(Object client, Object handler) {
+            var slot = owner(client);
+            Session session;
+            if (handler == null) {
+                slot.stopped = true;
+                session = slot.sessions;
+                if (session == null) return 0L;
+            } else {
+                session = slot.find(handler);
+                if (session == null) {
+                    // Disconnect won the race with the very first tick. Do
+                    // not create a fresh generation for a stale handler.
+                    var closed = new Session(client, handler, 0L);
+                    if (slot.sessions == null) slot.sessions = closed;
+                    else {
+                        closed.next = slot.sessions.next;
+                        slot.sessions.next = closed;
+                    }
+                    return 0L;
+                }
+            }
+            session.token = 0L;
+            return -session.identity;
+        }
+    }
+    // @end
 
     // @if ticks
     // Minecraft normally runs one client, one server and a few active levels
