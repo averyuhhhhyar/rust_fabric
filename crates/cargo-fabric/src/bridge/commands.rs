@@ -51,6 +51,7 @@ fn block_methods(plan: &Plan) -> String {
                     || plan.includes("server.transfer_bytes")
             }
             "server.transfer_bytes"
+            | "server.block_properties"
             | "server.transfers"
             | "server.snapshot"
             | "server.apply"
@@ -87,6 +88,16 @@ pub(super) fn check(class: Option<&[u8]>, prefix: &str, plan: &Plan) -> Result<(
             plan.includes("server.permissions"),
         ),
         ("replyStyled", "(Ljava/lang/String;[I)V", true),
+        (
+            "levels",
+            "()[Ljava/lang/String;",
+            plan.includes("server.levels"),
+        ),
+        (
+            "withLevel",
+            "(Ljava/lang/String;)Ljava/lang/Object;",
+            plan.includes("server.with_level"),
+        ),
         (
             "replyRich",
             "(Ljava/lang/String;[I)V",
@@ -141,6 +152,11 @@ pub(super) fn check(class: Option<&[u8]>, prefix: &str, plan: &Plan) -> Result<(
         ("applyInto", "(JIJI)V", plan.includes("server.apply_into")),
         ("blockState", "(Ljava/lang/String;)I", blocks),
         ("blockName", "(I)Ljava/lang/String;", blocks),
+        (
+            "blockProperties",
+            "(Ljava/lang/String;)Ljava/lang/String;",
+            plan.includes("server.block_properties"),
+        ),
         (
             "snapshotPointsInto",
             "(JIJI)V",
@@ -205,6 +221,10 @@ mod tests {
     fn server_transfers_keep_only_the_selected_abi_and_direction() -> Result<()> {
         let metadata = selected_blocks("server.blocks")?;
         assert!(!metadata.contains("TransferScope"));
+        assert!(!metadata.contains("blockProperties("));
+        let properties = selected_blocks("server.block_properties")?;
+        assert!(properties.contains("blockProperties("));
+        assert!(!properties.contains("TransferScope"));
         assert!(!metadata.contains("readVolume"));
         assert!(!metadata.contains("writeRecords"));
 

@@ -87,6 +87,7 @@ fn bulk(source: &mut Context<'_, '_>, name: &str, args: &str) -> Result<i32> {
     assert!(!source.teleport_player(f64::NAN, 1., 2.)?);
     assert!(source.has_permission("rustfabric:commands.bulk")?);
     assert!(!source.dimension()?.is_empty());
+    exercise_levels(source)?;
     match args {
         #[cfg(feature = "entities")]
         "entities" => {
@@ -120,6 +121,35 @@ fn bulk(source: &mut Context<'_, '_>, name: &str, args: &str) -> Result<i32> {
     exercise_chat(source)?;
     println!("rf:server-commands-ok");
     Ok(1)
+}
+
+fn exercise_levels(source: &mut Context) -> Result<()> {
+    let current = source.dimension()?;
+    let pos = source.position()?;
+    let levels = source.levels()?;
+    assert!(levels.iter().any(|level| level.dimension == current));
+    for descriptor in levels {
+        assert!(!descriptor.dimension_type.is_empty());
+        let key = &descriptor.dimension;
+        let seen = source.with_level(key, |level| {
+            assert_eq!(level.dimension()?, *key);
+            let scoped = level.position()?;
+            assert_eq!([scoped.x, scoped.y, scoped.z], [pos.x, pos.y, pos.z]);
+            let nested = level.with_level(&current, |original| original.dimension())?;
+            assert_eq!(nested.as_ref(), Some(&current));
+            level.dimension()
+        })?;
+        assert_eq!(seen.as_ref(), Some(key));
+        assert_eq!(source.dimension()?, current);
+    }
+    for absent in ["bad dimension", "rustfabric:absent"] {
+        assert!(
+            source
+                .with_level::<()>(absent, |_| panic!("unloaded level"))?
+                .is_none()
+        );
+    }
+    Ok(())
 }
 
 // The mock player has no packet connection. Send chat from the server source.
@@ -278,6 +308,13 @@ fn exercise_blocks(source: &mut Context<'_, '_>) -> Result<()> {
     assert!(std::ptr::eq(blocks, source.blocks()?));
     let oak = source.block_state("oak_log[axis=x]")?.unwrap();
     assert_eq!(source.block_name(oak)?, "minecraft:oak_log[axis=x]");
+    assert!(source.block_properties("rustfabric:missing")?.is_none());
+    assert!(source.block_properties("bad:key!")?.is_none());
+    assert!(source.block_properties("stone")?.unwrap().is_empty());
+    let properties = source.block_properties("minecraft:oak_log")?.unwrap();
+    assert_eq!(properties.len(), 1);
+    assert_eq!(properties[0].name, "axis");
+    assert_eq!(properties[0].values, ["x", "y", "z"]);
     assert!(source.block_state("invalid:no_such_state")?.is_none());
     let mut edits = Edits::default();
     edits.push(start, stone);

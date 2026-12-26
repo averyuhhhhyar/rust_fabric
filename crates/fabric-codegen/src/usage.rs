@@ -174,6 +174,8 @@ pub(super) fn schema_fingerprint(catalog: &str) -> String {
     digest.update(b":vulkan-v4:client-ui-v1:sections-v1");
     digest.update(b":tick-ready-v1:512-publication-words");
     digest.update(b":interactions-v1:side-hand-mask64");
+    digest.update(b":level-context-v1:dimension-type-name");
+    digest.update(b":block-properties-v1:lines-tabs");
     for key in STACK_FIELDS {
         digest.update(key);
     }
@@ -338,6 +340,8 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
     for method in [
         "chat",
         "player_name",
+        "levels",
+        "with_level",
         "player_context",
         "permissions",
         "online_player",
@@ -352,6 +356,10 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
         graph.insert(format!("server.{method}"), vec!["server.context".into()]);
     }
     graph.insert("server.blocks".into(), vec!["server.context".into()]);
+    graph.insert(
+        "server.block_properties".into(),
+        vec!["server.blocks".into()],
+    );
     graph.insert("server.block_entities".into(), vec!["server.blocks".into()]);
     graph.insert("server.transfers".into(), vec!["server.blocks".into()]);
     graph.insert(
@@ -459,6 +467,8 @@ pub fn prepare(dir: &Path, selection: &Selection) -> Result<PathBuf> {
         ("commands", plan.includes("server.commands")),
         ("server_chat", plan.includes("server.chat")),
         ("server_player_name", plan.includes("server.player_name")),
+        ("server_levels", plan.includes("server.levels")),
+        ("server_with_level", plan.includes("server.with_level")),
         (
             "server_player_context",
             plan.includes("server.player_context"),
@@ -476,6 +486,10 @@ pub fn prepare(dir: &Path, selection: &Selection) -> Result<PathBuf> {
         ("server_give_item", plan.includes("server.give_item")),
         ("server_config_dir", plan.includes("server.config_dir")),
         ("server_blocks", plan.includes("server.blocks")),
+        (
+            "server_block_properties",
+            plan.includes("server.block_properties"),
+        ),
         ("server_entities", plan.includes("server.block_entities")),
         ("server_snapshot", plan.includes("server.snapshot")),
         ("server_apply", plan.includes("server.apply")),
@@ -698,6 +712,8 @@ mod tests {
         let methods = [
             "server.chat",
             "server.player_name",
+            "server.levels",
+            "server.with_level",
             "server.player_context",
             "server.permissions",
             "server.online_player",
@@ -746,6 +762,11 @@ mod tests {
         assert!(blocks.events.is_empty());
         assert!(!blocks.includes("table.blocks"));
         assert!(!blocks.includes("server.block_entities"));
+        assert!(!blocks.includes("server.block_properties"));
+        let properties = select(&["server.block_properties"])?;
+        assert!(properties.includes("server.blocks"));
+        assert!(!properties.includes("server.transfers"));
+        assert!(!properties.includes("table.blocks"));
         let entities = select(&["server.block_entities"])?;
         assert!(entities.includes("server.blocks"));
         assert!(entities.includes("server.context"));

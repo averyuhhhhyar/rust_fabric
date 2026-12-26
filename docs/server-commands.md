@@ -134,3 +134,20 @@ Plain blocks cause no extra NBT transfer. The packager includes the NBT adapter 
 Use `snapshot_points_into(&[[x, y, z], ...], &mut states)` for a trace or sparse selection whose bounding cuboid contains many unrelated blocks. Supply initialized buffers of equal length up to `MAX_BATCH`. Every input row produces one raw state ID, including repeats, with -1 for an out-of-bounds point. A single synchronous call borrows unpadded XYZ words and mutable result words through the same confined native transfer used for volume snapshots. Limit a trace to a chunk at a time so passing a distant target cannot load chunks beyond an early obstruction.
 
 The optional game_time helper returns the dimension's current game time. Use it to coalesce related interactions and reset state on disconnect or dimension change. The set_flying helper changes the player's active flight state if allowed by Minecraft. It cannot grant permission to fly.
+
+### Target another loaded level
+
+`Context::levels` returns owned `LevelInfo` values with the dimension key, dimension type, and save name. The dimension key identifies a level even if two loaded levels share a dimension type. Use `with_level` to borrow a new context with that key and the same absolute position. The server resolves it each time. Missing or unloaded dimensions produce `None`. The original level, position, inventory, permissions, and reply destination are unchanged.
+
+```rust
+let count = source.with_level("minecraft:the_nether", |nether| {
+    let data = nether.snapshot(region)?;
+    Ok(data.len())
+})?;
+```
+
+Recheck dimension-specific permissions before a cross-level mutation. Only owned data can leave the server callback.
+
+### Query block properties
+
+`source.block_properties("minecraft:oak_log")?` returns an owned list of names and legal state values. For an oak log the list contains `axis` with `x`, `y` and `z`. An unknown identifier returns `None` and a block such as stone returns an empty list. One server call reads all the properties for the requested block. The block key table remains lazy.

@@ -21,6 +21,30 @@
             net.minecraft.world.level.block.Block.stateById(id));
     }
 
+    // @if server.block_properties
+    private String blockProperties(String key) {
+        var id = Identifier.tryParse(key);
+        if (id == null) return null;
+        var registry = level().registryAccess().lookupOrThrow(net.minecraft.core.registries.Registries.BLOCK);
+        var block = registry.getOptional(id).orElse(null);
+        if (block == null) return null;
+        var rows = new StringBuilder();
+        for (var property : block.defaultBlockState().getProperties()) {
+            appendProperty(rows, property);
+        }
+        return rows.toString();
+    }
+
+    private static <T extends Comparable<T>> void appendProperty(StringBuilder rows,
+            net.minecraft.world.level.block.state.properties.Property<T> property) {
+        rows.append(property.getName());
+        for (var value : property.getPossibleValues()) {
+            rows.append('\t').append(property.getName(value));
+        }
+        rows.append('\n');
+    }
+    // @end
+
     // Keep legacy material semantics available separately from collision shape.
     @SuppressWarnings("deprecation")
     private int stateTraits(int id) {

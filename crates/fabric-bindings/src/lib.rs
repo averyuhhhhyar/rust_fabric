@@ -95,6 +95,10 @@ pub const SERVER_PERMISSIONS: bool = cfg!(rf_server_permissions) || FULL;
 #[doc(hidden)]
 pub const SERVER_PLAYER_CONTEXT: bool = cfg!(rf_server_player_context) || FULL;
 #[doc(hidden)]
+pub const SERVER_LEVELS: bool = cfg!(rf_server_levels) || FULL;
+#[doc(hidden)]
+pub const SERVER_WITH_LEVEL: bool = cfg!(rf_server_with_level) || FULL;
+#[doc(hidden)]
 pub const SERVER_PLAYER_NAME: bool = cfg!(rf_server_player_name) || FULL;
 #[doc(hidden)]
 pub const SERVER_ONLINE_PLAYER: bool = cfg!(rf_server_online_player) || FULL;
@@ -112,6 +116,8 @@ pub const SERVER_HELD_ITEM: bool = cfg!(rf_server_held_item) || FULL;
 pub const SERVER_GIVE_ITEM: bool = cfg!(rf_server_give_item) || FULL;
 #[doc(hidden)]
 pub const SERVER_CONFIG_DIR: bool = cfg!(rf_server_config_dir) || FULL;
+#[doc(hidden)]
+pub const SERVER_BLOCK_PROPERTIES: bool = cfg!(rf_server_block_properties) || FULL;
 #[doc(hidden)]
 pub const SERVER_BLOCKS: bool = cfg!(rf_server_blocks) || FULL;
 #[doc(hidden)]
