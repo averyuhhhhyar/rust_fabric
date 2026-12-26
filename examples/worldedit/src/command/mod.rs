@@ -115,19 +115,22 @@ fn execute(source: &mut Context, literal: &str, input: &str) -> fabric::Result<i
             Handler::Run(run) => break run,
             Handler::Group(children) => children,
         };
-        let child = tokens.next().unwrap_or_default();
-        let Some(next) = children.iter().find(|s| s.literals.contains(&child)) else {
+        let Some(child) = tokens.next() else {
             let options = spec.usage.trim_matches(['<', '>']).replace('|', ", ");
-            let reason = if child.is_empty() {
-                "No sub-command provided.".into()
-            } else {
-                format!("Invalid sub-command '{child}'.")
-            };
             feedback::send_error(
                 source,
                 &command,
                 spec.usage,
-                Error::usage(format!("{reason} Options: {options}")),
+                Error::usage(format!("No sub-command provided. Options: {options}")),
+            )?;
+            return Ok(0);
+        };
+        let Some(next) = children.iter().find(|s| s.literals.contains(&child)) else {
+            feedback::send_error(
+                source,
+                &command,
+                spec.usage,
+                Error::InvalidSubcommand(child.to_owned()),
             )?;
             return Ok(0);
         };

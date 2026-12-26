@@ -22,7 +22,14 @@ pub(super) fn replace(call: &mut Call, args: &mut Arguments) -> Result<()> {
         .next()
         .map_or(("#existing", first), |second| (first, second));
     // Piston reinterprets a failed optional source as the required target.
-    let mut mask = call.mask(from, "<to>")?;
+    let mut mask = match call.mask(from, "[from]") {
+        Ok(mask) => mask,
+        Err(crate::Error::Invalid { .. }) => {
+            Pattern::parse(&mut call.state.blocks, call.source, first, "<to>")?;
+            return Err(crate::Error::usage("Too many arguments."));
+        }
+        Err(error) => return Err(error),
+    };
     let mut pattern = Pattern::parse(&mut call.state.blocks, call.source, to, "<to>")?;
     args.finish()?;
     let region = call.region()?;

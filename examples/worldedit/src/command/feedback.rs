@@ -28,9 +28,19 @@ pub(super) fn rich(text: &str, color: u32) -> RichSpan<'_> {
 fn usage_parts<'a>(mut text: &'a str, spans: &mut Vec<Span<'a>>) {
     let mut depth = 0usize;
     while !text.is_empty() {
-        let len = text.find(['<', '>', '[', ']', ' ']).unwrap_or(text.len());
+        let len = text
+            .find(['<', '>', '[', ']', '|', ' '])
+            .unwrap_or(text.len());
         if len > 0 {
-            spans.push(span(&text[..len], GOLD));
+            let word = &text[..len];
+            if depth != 0
+                && let Some(name) = word.strip_suffix("...")
+            {
+                spans.push(span(name, GOLD));
+                spans.push(span("...", YELLOW));
+            } else {
+                spans.push(span(word, GOLD));
+            }
             text = &text[len..];
             continue;
         }
@@ -77,6 +87,20 @@ pub(super) fn send_error(
         Error::Game(error) => return Err(error),
         Error::User(message) => return source.reply(&message, RED),
         Error::Usage(message) => source.reply(&message, RED)?,
+        Error::InvalidSubcommand(name) => {
+            let mut parts = vec![span("Invalid sub-command '", RED)];
+            if !name.is_empty() {
+                parts.push(span(&name, GOLD));
+            }
+            parts.push(span("'. Options: ", RED));
+            for (index, option) in usage.trim_matches(['<', '>']).split('|').enumerate() {
+                if index != 0 {
+                    parts.push(span(", ", RED));
+                }
+                parts.push(span(option, GOLD));
+            }
+            source.reply_styled(&parts)?;
+        }
         Error::DuplicateFlag(name) => {
             let option = format!("[-{name} ");
             let flag = if let Some((_, tail)) = usage.split_once(&option)
@@ -125,6 +149,27 @@ pub(super) fn send_error(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn variable_arguments_and_subcommands_separate_wrapping_punctuation() {
+        let mut parts = Vec::new();
+        usage_parts("<load|list> [input...]", &mut parts);
+        assert_eq!(
+            parts,
+            [
+                span("<", YELLOW),
+                span("load", GOLD),
+                span("|", YELLOW),
+                span("list", GOLD),
+                span(">", YELLOW),
+                span(" ", RED),
+                span("[", YELLOW),
+                span("input", GOLD),
+                span("...", YELLOW),
+                span("]", YELLOW),
+            ]
+        );
+    }
+
     #[test]
     fn accepted_enums_and_alternatives_keep_their_component_colors() {
         let mut parts = Vec::new();

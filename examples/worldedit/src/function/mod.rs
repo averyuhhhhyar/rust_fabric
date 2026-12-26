@@ -28,12 +28,13 @@ pub(crate) struct BlockInfo {
 
 impl BlockCatalog {
     pub fn state(&mut self, source: &mut Context, name: &str, arg: &str) -> Result<StateId> {
+        let input = name;
         let name = name.to_lowercase();
         if let Some(state) = self.names.get(&name) {
             return Ok(*state);
         }
         let Some(state) = source.block_state(&name)? else {
-            let reason = invalid_state(source, &name)?;
+            let reason = invalid_state(source, &name, input)?;
             return Err(Error::bad_value(arg, reason, "any pattern"));
         };
         self.names.insert(name, state);
@@ -57,7 +58,7 @@ impl BlockCatalog {
     }
 }
 
-fn invalid_state(source: &mut Context, name: &str) -> Result<String> {
+fn invalid_state(source: &mut Context, name: &str, input: &str) -> Result<String> {
     let (block, properties) = split_state(name);
     if let Some(default) = source.block_state(block)? {
         let canonical = source.block_name(default)?;
@@ -77,7 +78,8 @@ fn invalid_state(source: &mut Context, name: &str) -> Result<String> {
             }
         }
     }
-    Ok(format!("Block name '{block}' was not recognized."))
+    let original = split_state(input).0;
+    Ok(format!("Block name '{original}' was not recognized."))
 }
 
 pub(crate) fn split_state(name: &str) -> (&str, &str) {

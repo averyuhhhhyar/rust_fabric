@@ -26,6 +26,9 @@ pub(super) fn position(call: &mut Call, args: &mut Arguments) -> Result<()> {
 
 pub(super) fn select(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let mode = args.next();
+    if mode == Some("") {
+        return Err(Error::usage("Not enough arguments."));
+    }
     args.finish()?;
     match mode {
         None => {

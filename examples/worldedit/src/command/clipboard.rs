@@ -49,6 +49,11 @@ fn replacement(call: &mut Call, args: &mut Arguments, name: &str) -> Result<Patt
 }
 
 pub(super) fn copy_cut(call: &mut Call, args: &mut Arguments) -> Result<()> {
+    // Copy has no positional parameters. A stray word before its mask
+    // makes Piston reject the command before converting the option.
+    if call.literal == "/copy" {
+        args.finish()?;
+    }
     let mut leave = if call.literal == "/cut" {
         Some(replacement(call, args, "[leavePattern]")?)
     } else {
