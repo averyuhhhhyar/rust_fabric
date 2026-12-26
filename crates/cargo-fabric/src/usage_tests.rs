@@ -312,3 +312,52 @@ fn checked_target_usage() -> Result<()> {
     );
     Ok(())
 }
+
+/// A marker before a callback must preserve calls inside that callback during
+/// probe compilation, even when the optimizer can see all registry setup.
+#[test]
+#[ignore = "packages player context fixtures in both native profiles"]
+fn checked_actor_discovery() -> Result<()> {
+    let tools = Tools::new(false)?;
+    for (fixture, commands) in [("lifecycle-fixture", false), ("commands-fixture", true)] {
+        let mut project = Project::find(Some(fixture), None)?;
+        if commands {
+            project.features.push("transfers".into());
+        }
+        for (release, suffix) in [(false, "-actor-debug"), (true, "-actor-release")] {
+            let lib = project.build(&tools, &tools::platform(), release, false)?;
+            let plan = lib.metadata.selection()?.plan()?;
+            assert_eq!(plan.selection.mode, Mode::Selected, "{fixture}{suffix}");
+            assert!(plan.includes("server.context"));
+            assert!(plan.includes("server.player_context"));
+            assert!(plan.includes("server.player_name"));
+            for call in ["server.held_name", "server.commands", "server.permissions"] {
+                assert_eq!(
+                    plan.includes(call),
+                    commands,
+                    "{call} for {fixture}{suffix}"
+                );
+            }
+
+            let jar = bridge::package(&tools, &project, &[lib], suffix)?;
+            let report: Value =
+                serde_json::from_slice(&fs::read(jar.with_extension("bindings.json"))?)?;
+            let read = |key: &str| {
+                fs::read_to_string(
+                    project
+                        .target
+                        .join(report["sources"][key].as_str().unwrap()),
+                )
+            };
+            let bridge = read("bridge")?;
+            let context = read("commands")?;
+            assert!(bridge.contains("playerCommandSource("));
+            assert!(context.contains("playerName("));
+            assert_eq!(bridge.contains("ServerCommands.install("), commands);
+            assert_eq!(bridge.contains("commandDispatch("), commands);
+            assert_eq!(context.contains("commandDispatch("), commands);
+            assert_eq!(context.contains("heldName("), commands);
+        }
+    }
+    Ok(())
+}

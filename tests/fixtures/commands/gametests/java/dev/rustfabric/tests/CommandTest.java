@@ -31,6 +31,13 @@ public final class CommandTest {
                 || !stack.is(Items.DIRT) || stack.getCount() != 8) {
             throw new AssertionError("command inventory changes were not visible");
         }
+        var decision = net.fabricmc.fabric.api.event.player.AttackBlockCallback.EVENT.invoker()
+            .interact(player, level, net.minecraft.world.InteractionHand.MAIN_HAND,
+                player.blockPosition(), net.minecraft.core.Direction.UP);
+        if (decision != net.minecraft.world.InteractionResult.SUCCESS
+                || !player.getInventory().getItem(2).is(Items.STICK)) {
+            throw new AssertionError("event actor context or inventory changes missing");
+        }
         test.succeed();
     }
 

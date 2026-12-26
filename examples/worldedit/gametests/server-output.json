@@ -1,0 +1,4 @@
+{
+  "prefixes": ["worldedit:"],
+  "lines": ["worldedit:command-history-ok"]
+}

@@ -81,6 +81,10 @@ context.reply_rich(&[
 
 Read `context.player_name()` or `context.held_item(Hand::Main)` for the executing player, and `context.online_player_id(name)` to resolve another online player. A non-player source has no name or held item. `context.give_item("minecraft:compass", 1)` offers one default stack through vanilla inventory insertion. It returns the number consumed, which can include discarded excess in creative mode. `context.config_dir()` resolves Fabric Loader's actual configuration directory even if the launcher changed its working directory. Each of these methods is selected independently.
 
+## Player context from a server event
+
+Use `commands::with_player(player, |source| { ... })` in a synchronous player callback to borrow the same server-thread world and message helpers. It returns `Ok(None)` for client-side players or calls outside the actor's server thread. The helper borrows the callback frame exclusively. Read other live arguments before entering the closure. Use `commands::with_server_player` when an event or player-list lookup provides a `ServerPlayer` directly. Workers cannot construct an actor context. Event-only mods omit the command dispatcher and Fabric command registration. The permission helper is selected when an event checks access or when the mod registers commands. Check permissions explicitly before editing a world or inventory. `items` shares the lazy Minecraft item table used by server event views. `held_item` resolves a registry key, `held_name` returns the stack name without anvil overrides and `item_name` resolves default item text in the server locale.
+
 ## Reading and writing blocks
 
 Use `context.block_state("oak_log[axis=x]")` to resolve a state and `context.block_name(id)` to recover its canonical form. Raw state IDs belong to the active Minecraft registry.

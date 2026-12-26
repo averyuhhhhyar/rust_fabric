@@ -126,7 +126,7 @@ impl Context<'_, '_> {
         styles.set_region(self.env, 0, &runs)?;
         self.env
             .call_method(
-                &self.raw,
+                self.raw,
                 jni_str!("replyRich"),
                 jni_sig!("(Ljava/lang/String;[I)V"),
                 &[JValue::Object(&text), JValue::Object(&styles)],

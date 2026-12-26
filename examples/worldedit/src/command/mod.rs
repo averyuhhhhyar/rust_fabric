@@ -1,0 +1,215 @@
+// SPDX-FileCopyrightText: sk89q, WorldEdit team and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Piston-style command dispatch. Parameter parsing and user-visible failures
+//! remain separate from the server-thread mutation and session code.
+mod arguments;
+mod calculate;
+mod catalog;
+mod clipboard;
+mod completion;
+pub mod context;
+mod feedback;
+mod generation;
+mod history;
+mod region;
+mod schematic;
+mod selection;
+pub(crate) mod tool;
+mod utility;
+
+use crate::{
+    Error, Result,
+    edit_session::EditSession,
+    function::{Mask, Pattern},
+    local_session::{self, LocalSession},
+    math::BlockVector3 as Point,
+    regions::CuboidRegion,
+};
+use arguments::Arguments;
+use fabric::server::{
+    blocks::StateId,
+    commands::{self, Command, Context, Permission, Position},
+};
+
+struct Spec {
+    literals: &'static [&'static str],
+    permissions: &'static [&'static str],
+    usage: &'static str,
+    flags: arguments::FlagRules,
+    handler: Handler,
+}
+
+enum Handler {
+    Run(fn(&mut Call, &mut Arguments) -> Result<()>),
+    Group(&'static [Spec]),
+}
+
+impl Spec {
+    fn permitted(&self, source: &mut Context) -> fabric::Result<bool> {
+        if self.permissions.is_empty() {
+            return Ok(true);
+        }
+        for node in self.permissions {
+            if source.has_permission(node)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+}
+
+fn lookup(literal: &str) -> Option<&'static Spec> {
+    catalog::COMMANDS
+        .iter()
+        .find(|s| s.literals.contains(&literal))
+}
+
+pub(crate) fn install() {
+    calculate::install();
+    for spec in catalog::COMMANDS {
+        let permission = match spec.permissions {
+            [] => Permission::Public,
+            [node] => Permission::Node(node),
+            nodes => Permission::AnyOf(nodes),
+        };
+        let command = Command::new(spec.literals[0], execute)
+            .aliases(&spec.literals[1..])
+            .requires(permission)
+            .complete(completion::complete);
+        if let Err(error) = commands::register(command) {
+            eprintln!("WorldEdit command registration failed: {error}");
+        }
+    }
+}
+
+fn execute(source: &mut Context, literal: &str, input: &str) -> fabric::Result<i32> {
+    // CoreMcCommandWrapper forwards the full outer input to Piston.
+    // An /execute redirect starts with the vanilla literal, which Piston
+    // does not handle. Never apply an edit in that case.
+    if source.redirected() {
+        return Ok(0);
+    }
+    let Some(mut spec) = lookup(literal) else {
+        return Ok(0);
+    };
+    let mut command = std::borrow::Cow::Borrowed(literal);
+    // Piston token boundaries differ from Brigadier for leading escapes,
+    // repeated whitespace, and quotes inside a block pattern.
+    let tokens = if input.is_empty() {
+        Vec::new()
+    } else {
+        match crate::internal::command::parse(input, false) {
+            Ok(args) => args,
+            Err(err) => {
+                source.reply_styled(&[
+                    feedback::span("Argument parsing failed: ", feedback::RED),
+                    feedback::span(&err.to_string(), feedback::RED),
+                ])?;
+                return Ok(0);
+            }
+        }
+    };
+    let mut tokens = tokens.iter().map(|t| t.text.as_ref());
+    let run = loop {
+        let children = match spec.handler {
+            Handler::Run(run) => break run,
+            Handler::Group(children) => children,
+        };
+        let Some(child) = tokens.next() else {
+            let options = spec.usage.trim_matches(['<', '>']).replace('|', ", ");
+            feedback::send_error(
+                source,
+                &command,
+                spec.usage,
+                Error::usage(format!("No sub-command provided. Options: {options}")),
+            )?;
+            return Ok(0);
+        };
+        let Some(next) = children.iter().find(|s| s.literals.contains(&child)) else {
+            feedback::send_error(
+                source,
+                &command,
+                spec.usage,
+                Error::InvalidSubcommand(child.to_owned()),
+            )?;
+            return Ok(0);
+        };
+        if !next.permitted(source)? {
+            source.reply(
+                "You are not permitted to do that. Are you in the right mode?",
+                feedback::RED,
+            )?;
+            return Ok(0);
+        }
+        command.to_mut().push(' ');
+        command.to_mut().push_str(child);
+        spec = next;
+    };
+    let player = source.player_id()?;
+    let session = local_session::for_actor(player.clone().unwrap_or_default(), source.dimension()?);
+    let Ok(mut state) = session.try_borrow_mut() else {
+        source.reply("An operation is already in progress.", feedback::RED)?;
+        return Ok(0);
+    };
+    // SessionManager forces a non-locatable actor back to position 1
+    // on every command, including /toggleplace.
+    if player.is_none() {
+        state.set_place_at_pos1(true);
+    }
+    let pos = source.position()?;
+    let mut call = Call {
+        source,
+        state: &mut state,
+        pos,
+        is_player: player.is_some(),
+        literal: spec.literals[0],
+    };
+    let result =
+        Arguments::parse(tokens, spec.flags).and_then(|mut args| run(&mut call, &mut args));
+    if let Err(error) = result {
+        feedback::send_error(source, &command, spec.usage, error)?;
+    }
+    // WorldEdit's CoreMcCommandWrapper does not propagate command-specific counts.
+    Ok(0)
+}
+
+/// One synchronous call with exclusive access to its actor's LocalSession.
+struct Call<'a, 'env, 'local> {
+    source: &'a mut Context<'env, 'local>,
+    state: &'a mut LocalSession,
+    pos: Position,
+    is_player: bool,
+    literal: &'static str,
+}
+
+impl Call<'_, '_, '_> {
+    fn info(&mut self, text: impl AsRef<str>) -> Result<()> {
+        self.source.reply(text.as_ref(), feedback::PURPLE)?;
+        Ok(())
+    }
+    fn origin(&self) -> Result<Point> {
+        self.state
+            .placement_position(self.is_player.then(|| Point::floor(self.pos)))
+            .ok_or_else(|| Error::message("Make a region selection first."))
+    }
+    fn region(&self) -> Result<CuboidRegion> {
+        self.state.selector.region()
+    }
+    fn pattern(&mut self, args: &mut Arguments) -> Result<Pattern> {
+        Pattern::parse(
+            &mut self.state.blocks,
+            self.source,
+            args.required("<pattern>")?,
+            "<pattern>",
+        )
+    }
+    fn block(&mut self, input: &str) -> Result<StateId> {
+        self.state.blocks.state(self.source, input, "<pattern>")
+    }
+    fn mask(&mut self, input: &str, arg: &str) -> Result<Mask> {
+        Mask::parse(&mut self.state.blocks, self.source, input, arg)
+    }
+    fn edit(&mut self, action: impl FnOnce(&mut EditSession) -> Result<()>) -> Result<usize> {
+        EditSession::run(self.source, self.state, self.pos, action)
+    }
+}

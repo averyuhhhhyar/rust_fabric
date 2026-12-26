@@ -5,8 +5,12 @@ import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.util.function.Predicate;
+// @if server.commands
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
+// @end
+// @if server.permissions
 import net.fabricmc.fabric.api.permission.v1.PermissionPredicates;
+// @end
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.arguments.StringArgument;
@@ -19,19 +23,23 @@ import net.minecraft.server.permissions.PermissionLevel;
 import net.minecraft.server.permissions.Permissions;
 
 final class ServerCommands {
+    // @if server.commands
     private static final int DESCRIBE = 0;
     private static final int EXECUTE = 1;
     private static final int SUGGEST = 2;
     private static final int REDIRECT = 3;
     private static boolean installed;
+    private String output = "";
+    private void publish(String rows) { output = rows; }
+    // @end
 
     private final CommandSourceStack source;
-    private String output = "";
 
-    private ServerCommands(CommandSourceStack source) {
+    ServerCommands(CommandSourceStack source) {
         this.source = source;
     }
 
+    // @if server.commands
     // NativeBridge.initialize is synchronized. A mod with multiple
     // initializers must still install exactly one Fabric listener.
     static void install() {
@@ -87,6 +95,8 @@ final class ServerCommands {
         });
     }
 
+    // @end
+    // @if server.permissions
     // The command module requires the original permission predicate in the
     // command tree. Fabric adds PermissionContextOwner to CommandSourceStack
     // at runtime, while the compiler checks against unmodified vanilla classes.
@@ -118,8 +128,8 @@ final class ServerCommands {
         };
     }
 
-    private void publish(String rows) { output = rows; }
     private boolean permitted(String node) { return requirement(node).test(source); }
+    // @end
 
     private void reply(String text, int rgb) {
         source.sendSystemMessage(Component.literal(text).withColor(rgb));

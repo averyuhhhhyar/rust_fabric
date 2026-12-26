@@ -1,0 +1,289 @@
+// SPDX-FileCopyrightText: sk89q, WorldEdit team and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! GenerationCommands and EditSession shape algorithms. Keep Java's signed
+//! symmetry order and duplicate axis points, which affect counts and patterns.
+use super::{
+    Arguments, Call,
+    arguments::{double, integer},
+};
+use crate::{Error, Result, edit_session, math::BlockVector3 as Point, regions::CuboidRegion};
+
+fn radii<const N: usize>(args: &mut Arguments, minimum: f64) -> Result<[f64; N]> {
+    let expected = format!("up to {N} comma separated values of: any double");
+    let components = args
+        .required("<radii>")?
+        .split(',')
+        .map(|s| double(s, "<radii>", &expected).map(|r| r.max(minimum)))
+        .collect::<Result<Vec<_>>>()?;
+    match components.as_slice() {
+        [radius] => Ok([*radius; N]),
+        values => values.try_into().map_err(|_| {
+            Error::message(format!("You must either specify 1 or {N} radius values."))
+        }),
+    }
+}
+
+/// AbstractPlayerActor.findFreePosition queries the original extent while the
+/// edit is still buffered. Capture the placement origin before moving the player.
+fn find_free_position(call: &mut Call) -> Result<()> {
+    if !call.is_player {
+        return Ok(());
+    }
+    let origin = Point::floor(call.pos);
+    let end = Point::new(
+        origin.x,
+        call.pos.max_y.min(origin.y.saturating_add(256)),
+        origin.z,
+    );
+    if end.y < origin.y {
+        return Ok(());
+    }
+    let states = edit_session::read(call.source, CuboidRegion::new(origin, end))?;
+    let mut free = 0;
+    for (index, state) in states.into_iter().enumerate() {
+        if call
+            .state
+            .blocks
+            .info(call.source, state)?
+            .traits
+            .legacy_solid
+        {
+            free = 0;
+        } else {
+            free += 1;
+        }
+        if free == 2 {
+            if index > 1 {
+                call.source.teleport_player(
+                    f64::from(origin.x) + 0.5,
+                    f64::from(origin.y) + index as f64 - 1.,
+                    f64::from(origin.z) + 0.5,
+                )?;
+            }
+            break;
+        }
+    }
+    Ok(())
+}
+
+fn check_size(half: Point, height: i32) -> Result<()> {
+    let min = Point::new(-half.x, 0, -half.z);
+    let max = Point::new(half.x, height.saturating_sub(1).max(0), half.z);
+    CuboidRegion::new(min, max).checked_len()?;
+    Ok(())
+}
+
+pub(super) fn sphere(call: &mut Call, args: &mut Arguments) -> Result<()> {
+    let mut pattern = call.pattern(args)?;
+    let radius = radii::<3>(args, 0.)?;
+    args.finish()?;
+    let hollow = call.literal == "/hsphere" || args.flag('h');
+    let mut origin = call.origin()?;
+    if args.flag('r') {
+        origin = origin + Point::UP * (radius[1] as i32);
+    }
+    let [x, y, z] = radius.map(|r| (r + 0.5).ceil() as i32);
+    check_size(Point::new(x, y, z), y.saturating_mul(2).saturating_add(1))?;
+    find_free_position(call)?;
+    let affected = call.edit(|edit| {
+        make_sphere(radius, hollow, |offset| {
+            edit.set(origin + offset, pattern.next())
+        })
+    })?;
+    call.info(format!("{affected} blocks have been created."))
+}
+
+fn make_sphere(
+    radius: [f64; 3],
+    hollow: bool,
+    mut place: impl FnMut(Point) -> Result<()>,
+) -> Result<()> {
+    let [rx, ry, rz] = radius.map(|r| r + 0.5);
+    let (ix, iy, iz) = (1. / rx, 1. / ry, 1. / rz);
+    let squared = |v: f64| v * v;
+    for x in 0..=rx.ceil() as i32 {
+        let xx = squared(f64::from(x) * ix);
+        let xx1 = squared(f64::from(x + 1) * ix);
+        if xx > 1. {
+            break;
+        }
+        for y in 0..=ry.ceil() as i32 {
+            let yy = squared(f64::from(y) * iy);
+            let yy1 = squared(f64::from(y + 1) * iy);
+            if xx + yy > 1. {
+                break;
+            }
+            for z in 0..=rz.ceil() as i32 {
+                let zz = squared(f64::from(z) * iz);
+                if xx + yy + zz > 1. {
+                    break;
+                }
+                if hollow
+                    && xx1 + yy + zz <= 1.
+                    && xx + yy1 + zz <= 1.
+                    && xx + yy + squared(f64::from(z + 1) * iz) <= 1.
+                {
+                    continue;
+                }
+                for point in [
+                    Point::new(x, y, z),
+                    Point::new(-x, y, z),
+                    Point::new(x, -y, z),
+                    Point::new(x, y, -z),
+                    Point::new(-x, -y, z),
+                    Point::new(x, -y, -z),
+                    Point::new(-x, y, -z),
+                    Point::new(-x, -y, -z),
+                ] {
+                    place(point)?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn cylinder(call: &mut Call, args: &mut Arguments) -> Result<()> {
+    let mut pattern = call.pattern(args)?;
+    let radius = radii::<2>(args, 1.)?;
+    let mut height = args.integer("[height]", 1)?;
+    args.finish()?;
+    let hollow = call.literal == "/hcyl" || args.flag('h');
+    let mut origin = call.origin()?;
+    if height < 0 {
+        height = height.saturating_abs();
+        origin = origin - Point::UP * height;
+    }
+    origin.y = origin.y.max(call.pos.min_y);
+    height = height.min(call.pos.max_y.saturating_sub(origin.y).saturating_add(1));
+    check_size(
+        Point::new(radius[0].ceil() as i32, 0, radius[1].ceil() as i32),
+        height,
+    )?;
+    let affected = call.edit(|edit| {
+        make_cylinder(radius, height, hollow, |offset| {
+            edit.set(origin + offset, pattern.next())
+        })
+    })?;
+    call.info(format!("{affected} blocks have been created."))
+}
+
+fn make_cylinder(
+    radius: [f64; 2],
+    height: i32,
+    hollow: bool,
+    mut place: impl FnMut(Point) -> Result<()>,
+) -> Result<()> {
+    let [rx, rz] = radius.map(|r| r + 0.5);
+    let (ix, iz) = (1. / rx, 1. / rz);
+    let squared = |v: f64| v * v;
+    for x in 0..=rx.ceil() as i32 {
+        let xx = squared(f64::from(x) * ix);
+        if xx > 1. {
+            break;
+        }
+        for z in 0..=rz.ceil() as i32 {
+            let zz = squared(f64::from(z) * iz);
+            if xx + zz > 1. {
+                break;
+            }
+            if hollow
+                && squared(f64::from(x + 1) * ix) + zz <= 1.
+                && xx + squared(f64::from(z + 1) * iz) <= 1.
+            {
+                continue;
+            }
+            for y in 0..height {
+                quadrants(x, y, z, &mut place)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn quadrants(x: i32, y: i32, z: i32, place: &mut impl FnMut(Point) -> Result<()>) -> Result<()> {
+    for (dx, dz) in [(x, z), (-x, z), (x, -z), (-x, -z)] {
+        place(Point::new(dx, y, dz))?;
+    }
+    Ok(())
+}
+
+pub(super) fn pyramid(call: &mut Call, args: &mut Arguments) -> Result<()> {
+    let mut pattern = call.pattern(args)?;
+    let height = integer(args.required("<size>")?, "<size>")?.max(0);
+    args.finish()?;
+    check_size(Point::new(height, 0, height), height)?;
+    let hollow = args.flag('h') || call.literal == "/hpyramid";
+    let origin = call.origin()?;
+    find_free_position(call)?;
+    let affected = call.edit(|edit| {
+        make_pyramid(height, hollow, |offset| {
+            edit.set(origin + offset, pattern.next())
+        })
+    })?;
+    call.info(format!("{affected} blocks have been created."))
+}
+
+fn make_pyramid(
+    height: i32,
+    hollow: bool,
+    mut place: impl FnMut(Point) -> Result<()>,
+) -> Result<()> {
+    for y in 0..height {
+        let size = height - 1 - y;
+        for x in 0..=size {
+            for z in 0..=size {
+                if !hollow || z == size || x == size {
+                    quadrants(x, y, z, &mut place)?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    #[test]
+    fn sphere_counts_both_attempts_and_distinct_blocks() {
+        for (radius, hollow, attempts, unique) in [
+            ([3.; 3], false, 312, 179),
+            ([3.; 3], true, 152, 98),
+            ([0.; 3], false, 8, 1),
+            ([1.5; 3], false, 88, 33),
+            ([2., 3., 4.], false, 312, 171),
+        ] {
+            let mut out = Vec::new();
+            make_sphere(radius, hollow, |p| {
+                out.push(p);
+                Ok(())
+            })
+            .unwrap();
+            assert_eq!(out.len(), attempts);
+            assert_eq!(out.into_iter().collect::<HashSet<_>>().len(), unique);
+        }
+    }
+
+    #[test]
+    fn cylinder_and_pyramid_preserve_axis_multiplicity() {
+        for (hollow, expected) in [(false, 64), (true, 32)] {
+            let mut count = 0;
+            make_cylinder([2., 2.], 2, hollow, |_| {
+                count += 1;
+                Ok(())
+            })
+            .unwrap();
+            assert_eq!(count, expected);
+        }
+        let mut count = 0;
+        make_pyramid(4, true, |_| {
+            count += 1;
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(count, 64);
+    }
+}

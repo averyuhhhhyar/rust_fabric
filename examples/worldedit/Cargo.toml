@@ -1,0 +1,26 @@
+[package]
+name = "worldedit"
+version = "7.4.7-beta.1+rustfabric"
+edition.workspace = true
+license = "GPL-3.0-or-later"
+description = "An unofficial Fabric port of WorldEdit commands to Rust"
+publish = false
+
+[package.metadata.fabric]
+java-sources = "bridge"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+cap-std = "4.0.3"
+fabric = { path = "../../crates/fabric", default-features = false, features = ["mc-26-4-1", "parallel"] }
+fastnbt = "2.6.3"
+flate2.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

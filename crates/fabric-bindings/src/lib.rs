@@ -91,9 +91,17 @@ pub const COMMANDS: bool = cfg!(rf_commands) || FULL;
 #[doc(hidden)]
 pub const SERVER_CHAT: bool = cfg!(rf_server_chat) || FULL;
 #[doc(hidden)]
+pub const SERVER_PERMISSIONS: bool = cfg!(rf_server_permissions) || FULL;
+#[doc(hidden)]
+pub const SERVER_PLAYER_CONTEXT: bool = cfg!(rf_server_player_context) || FULL;
+#[doc(hidden)]
 pub const SERVER_PLAYER_NAME: bool = cfg!(rf_server_player_name) || FULL;
 #[doc(hidden)]
 pub const SERVER_ONLINE_PLAYER: bool = cfg!(rf_server_online_player) || FULL;
+#[doc(hidden)]
+pub const SERVER_ITEM_NAME: bool = cfg!(rf_server_item_name) || FULL;
+#[doc(hidden)]
+pub const SERVER_HELD_NAME: bool = cfg!(rf_server_held_name) || FULL;
 #[doc(hidden)]
 pub const SERVER_HELD_ITEM: bool = cfg!(rf_server_held_item) || FULL;
 #[doc(hidden)]
@@ -201,7 +209,7 @@ macro_rules! if_vulkan {
 mod registry;
 pub use registry::{
     BlockId, InventorySnapshot, ItemId, Registry, StackSnapshot, cached_blocks, cached_items,
-    command_blocks,
+    command_blocks, command_items,
 };
 
 #[cfg(feature = "parallel")]
@@ -301,6 +309,11 @@ pub struct Arguments<'frame, 'local> {
 macro_rules! opaque {
     ($ty:ident) => {
         pub struct $ty<'l>(jni::objects::JObject<'l>);
+        impl<'l> AsRef<jni::objects::JObject<'l>> for $ty<'l> {
+            fn as_ref(&self) -> &jni::objects::JObject<'l> {
+                &self.0
+            }
+        }
         impl<'l> From<$ty<'l>> for jni::objects::JObject<'l> {
             fn from(value: $ty<'l>) -> Self {
                 value.0

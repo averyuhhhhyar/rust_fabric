@@ -1,0 +1,109 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package dev.rustfabric.worldedit.tests;
+
+import com.mojang.brigadier.StringReader;
+import java.util.function.Consumer;
+import net.minecraft.commands.ParseContext;
+import net.fabricmc.fabric.api.gametest.v1.GameTest;
+import net.minecraft.core.BlockPos;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.server.permissions.PermissionSet;
+import net.minecraft.world.Container;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.Vec3;
+
+public final class EditingTest {
+    @GameTest
+    public void commandHistory(GameTestHelper test) throws Exception {
+        var level = test.getLevel();
+        var server = level.getServer();
+        var center = test.absolutePos(new BlockPos(2, 2, 2));
+        var source = server.createCommandSourceStack(level).withPosition(Vec3.atCenterOf(center));
+        Consumer<String> run = text -> server.getCommands().performPrefixedCommand(source, text);
+        run.accept("//pos1");
+        var other = center.offset(1, 1, 1);
+        run.accept("//pos2 " + other.getX() + "," + other.getY() + "," + other.getZ());
+        run.accept("//set stone");
+        check(test, center, Blocks.STONE);
+        check(test, other, Blocks.STONE);
+        server.getCommands().performPrefixedCommand(source.withPermission(PermissionSet.NO_PERMISSIONS),
+            "//set obsidian");
+        check(test, center, Blocks.STONE);
+        // The stock wrapper passes the complete command into Piston, which
+        // cannot resolve an outer vanilla execute literal.
+        run.accept("/execute positioned ~ ~ ~ run /set obsidian");
+        check(test, center, Blocks.STONE);
+
+        // A network reader may still contain a skipped slash. It is direct,
+        // and an alias must accept exactly the same arguments as the primary.
+        var reader = new StringReader("//rep stone oak_log[axis=z]");
+        reader.skip();
+        var direct = server.getCommands().parseBox().parse(reader, ParseContext.of(source))
+            .unpack().getTopContext().copyFor(source);
+        direct.getCommand().run(direct);
+        check(test, center, Blocks.OAK_LOG);
+        run.accept("//undo");
+        check(test, other, Blocks.STONE);
+        run.accept("/redo");
+        check(test, other, Blocks.OAK_LOG);
+        run.accept("//sphere gold_block 1");
+        check(test, center, Blocks.GOLD_BLOCK);
+        check(test, center.west(), Blocks.GOLD_BLOCK);
+        check(test, other, Blocks.OAK_LOG);
+        run.accept("//undo");
+        check(test, center, Blocks.OAK_LOG);
+        run.accept("//fill glass 1");
+        check(test, center, Blocks.GLASS);
+        check(test, center.east(), Blocks.OAK_LOG);
+        run.accept("//pos2");
+        level.setBlockAndUpdate(center, Blocks.CHEST.defaultBlockState());
+        var chest = (Container) level.getBlockEntity(center);
+        chest.setItem(0, new ItemStack(Items.DIAMOND, 7));
+        run.accept("//copy");
+        run.accept("//set stone");
+        check(test, center, Blocks.STONE);
+        run.accept("//undo");
+        checkChest(test, center);
+        run.accept("//redo");
+        check(test, center, Blocks.STONE);
+        run.accept("//paste");
+        checkChest(test, center);
+        run.accept("//cut");
+        check(test, center, Blocks.AIR);
+        run.accept("//rotate 90");
+        run.accept("//paste -o");
+        checkChest(test, center);
+        String schematic = "rf_chest_" + java.util.UUID.randomUUID();
+        run.accept("//schem save " + schematic);
+        run.accept("//schematic save -f " + schematic);
+        run.accept("/clearclipboard");
+        run.accept("//set glass");
+        check(test, center, Blocks.GLASS);
+        run.accept("/schem load " + schematic + ".schem");
+        run.accept("//paste");
+        checkChest(test, center);
+        run.accept("//schem delete " + schematic + ".schem");
+        run.accept("/clearclipboard");
+        System.out.println("worldedit:command-history-ok");
+        test.succeed();
+    }
+
+    private static void checkChest(GameTestHelper test, BlockPos at) {
+        check(test, at, Blocks.CHEST);
+        var chest = (Container) test.getLevel().getBlockEntity(at);
+        var item = chest.getItem(0);
+        if (!item.is(Items.DIAMOND) || item.getCount() != 7) {
+            throw new AssertionError("Missing chest contents at " + at + ", got " + item);
+        }
+    }
+
+    private static void check(GameTestHelper test, BlockPos at, Block expected) {
+        var actual = test.getLevel().getBlockState(at).getBlock();
+        if (actual != expected) {
+            throw new AssertionError("Expected " + expected + " at " + at + ", got " + actual);
+        }
+    }
+}

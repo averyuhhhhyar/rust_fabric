@@ -1,0 +1,363 @@
+// SPDX-FileCopyrightText: sk89q, WorldEdit team and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Brigadier strips the first slash. The strings below are Piston literals,
+//! which may themselves start with another slash.
+use super::{
+    Handler, Spec, clipboard, generation, history, region, schematic, selection, tool, utility,
+};
+
+macro_rules! command {
+    ([$($literal:literal),+], $permission:literal $(| $alternative:literal)*, $usage:literal, $run:path) => {
+        Spec {
+            literals: &[$($literal),+],
+            permissions: if $permission.is_empty() {&[]} else {
+                &[concat!("worldedit:",$permission),$(concat!("worldedit:",$alternative)),*]
+            },
+            usage: $usage,
+            flags: super::arguments::FlagRules::from_usage($usage),
+            handler: Handler::Run($run),
+        }
+    }
+}
+
+macro_rules! group {
+    ([$($literal:literal),+], $permission:literal $(| $alternative:literal)*, $usage:literal, $children:expr) => {
+        Spec {
+            literals: &[$($literal),+],
+            permissions: if $permission.is_empty() {&[]} else {
+                &[concat!("worldedit:",$permission),$(concat!("worldedit:",$alternative)),*]
+            },
+            usage: $usage,
+            flags: super::arguments::FlagRules::from_usage($usage),
+            handler: Handler::Group($children),
+        }
+    }
+}
+
+const SCHEMATIC: &[Spec] = &[
+    command!(
+        ["delete", "d"],
+        "schematic.delete",
+        "<schematic>",
+        schematic::delete
+    ),
+    command!(
+        ["formats", "listformats", "f"],
+        "schematic.formats",
+        "",
+        schematic::formats
+    ),
+    command!(
+        ["list", "all", "ls"],
+        "schematic.list",
+        "[-dn] [-p <page>]",
+        schematic::list
+    ),
+    command!(
+        ["save"],
+        "schematic.save" | "clipboard.save",
+        "[-f] <filename> [format]",
+        schematic::save
+    ),
+    command!(
+        ["load"],
+        "schematic.load" | "clipboard.load",
+        "<schematic> [format]",
+        schematic::load
+    ),
+    command!(
+        ["share"],
+        "schematic.share" | "clipboard.share",
+        "[schematicName] [destination] [format]",
+        schematic::share
+    ),
+];
+
+pub(super) const COMMANDS: &[Spec] = &[
+    command!(
+        ["/calculate", "/calc", "/eval", "/evaluate", "/solve"],
+        "calc",
+        "<input...>",
+        super::calculate::calculate
+    ),
+    group!(
+        ["schematic", "schem", "/schematic", "/schem"],
+        "schematic.list"
+            | "schematic.formats"
+            | "schematic.delete"
+            | "schematic.load"
+            | "clipboard.load"
+            | "schematic.save"
+            | "clipboard.save"
+            | "schematic.share"
+            | "clipboard.share",
+        "<list|formats|load|delete|save|share>",
+        SCHEMATIC
+    ),
+    command!(
+        ["/copy"],
+        "clipboard.copy",
+        "[-be] [-m <mask>]",
+        clipboard::copy_cut
+    ),
+    command!(
+        ["/cut"],
+        "clipboard.cut",
+        "[-be] [-m <mask>] [leavePattern]",
+        clipboard::copy_cut
+    ),
+    command!(
+        ["/paste"],
+        "clipboard.paste",
+        "[-abenosv] [-m <sourceMask>]",
+        clipboard::paste
+    ),
+    command!(
+        ["/rotate"],
+        "clipboard.rotate",
+        "<rotateY> [rotateX] [rotateZ]",
+        clipboard::rotate
+    ),
+    command!(
+        ["/flip", "/mirror"],
+        "clipboard.flip",
+        "[direction]",
+        clipboard::flip
+    ),
+    command!(["clearclipboard"], "clipboard.clear", "", clipboard::clear),
+    command!(
+        ["/move"],
+        "region.move",
+        "[-abes] [-m <mask>] [multiplier] [offset] [replace]",
+        clipboard::move_stack
+    ),
+    command!(
+        ["/stack"],
+        "region.stack",
+        "[-abers] [-m <mask>] [count] [offset]",
+        clipboard::move_stack
+    ),
+    command!(
+        ["/revolve"],
+        "revolve",
+        "[-ber] [-m <mask>] <pasteCount>",
+        clipboard::revolve
+    ),
+    command!(
+        ["/pos1"],
+        "selection.pos",
+        "[coordinates]",
+        selection::position
+    ),
+    command!(
+        ["/pos2"],
+        "selection.pos",
+        "[coordinates]",
+        selection::position
+    ),
+    command!(
+        ["/sel", ";", "/desel", "/deselect"],
+        "",
+        "[-d] [selectorChoiceOrList]",
+        selection::select
+    ),
+    command!(["/wand"], "wand", "[-n]", tool::wand),
+    command!(["toggleeditwand"], "wand.toggle", "", tool::toggle),
+    command!(["/size"], "selection.size", "[-c]", selection::size),
+    command!(
+        ["/chunk"],
+        "selection.chunk",
+        "[-cs] [coordinates]",
+        selection::chunk
+    ),
+    command!(
+        ["/expand"],
+        "selection.expand",
+        "[vert] <amount> [reverseAmount] [direction]",
+        selection::adjust
+    ),
+    command!(
+        ["/contract"],
+        "selection.contract",
+        "<amount> [reverseAmount] [direction]",
+        selection::adjust
+    ),
+    command!(
+        ["/shift"],
+        "selection.shift",
+        "<amount> [direction]",
+        selection::adjust
+    ),
+    command!(
+        ["/outset"],
+        "selection.outset",
+        "[-hv] <amount>",
+        selection::adjust
+    ),
+    command!(
+        ["/inset"],
+        "selection.inset",
+        "[-hv] <amount>",
+        selection::adjust
+    ),
+    command!(["/count"], "analysis.count", "<mask>", selection::count),
+    command!(
+        ["/distr"],
+        "analysis.distr",
+        "[-cd] [-p <page>] [-m <sourceMask>]",
+        selection::distribution
+    ),
+    command!(
+        ["gmask", "/gmask"],
+        "global-mask",
+        "[mask]",
+        selection::global_mask
+    ),
+    command!(
+        ["placement", "/placement"],
+        "placement",
+        "<placementType> [multiplier] [offset]",
+        selection::placement
+    ),
+    command!(
+        ["toggleplace", "/toggleplace"],
+        "",
+        "",
+        selection::toggle_place
+    ),
+    command!(
+        ["undo", "/undo"],
+        "history.undo",
+        "[times] [player]",
+        history::undo_redo
+    ),
+    command!(
+        ["redo", "/redo"],
+        "history.redo",
+        "[times] [player]",
+        history::undo_redo
+    ),
+    command!(
+        ["clearhistory", "/clearhistory"],
+        "history.clear",
+        "",
+        history::clear
+    ),
+    command!(["/set"], "region.set", "<pattern>", region::set),
+    command!(
+        ["/replace", "/re", "/rep"],
+        "region.replace",
+        "[from] <to>",
+        region::replace
+    ),
+    command!(["/walls"], "region.walls", "<pattern>", region::walls_faces),
+    command!(
+        ["/faces", "/outline"],
+        "region.faces",
+        "<pattern>",
+        region::walls_faces
+    ),
+    command!(
+        ["/center", "/middle"],
+        "region.center",
+        "<pattern>",
+        region::center
+    ),
+    command!(
+        ["/hollow"],
+        "region.hollow",
+        "[thickness] [pattern]",
+        region::hollow
+    ),
+    command!(
+        ["/line"],
+        "region.line",
+        "[-h] <pattern> [thickness]",
+        region::line
+    ),
+    command!(
+        ["/sphere"],
+        "generation.sphere",
+        "[-hr] <pattern> <radii>",
+        generation::sphere
+    ),
+    command!(
+        ["/hsphere"],
+        "generation.sphere",
+        "[-r] <pattern> <radii>",
+        generation::sphere
+    ),
+    command!(
+        ["/cyl"],
+        "generation.cylinder",
+        "[-h] <pattern> <radii> [height]",
+        generation::cylinder
+    ),
+    command!(
+        ["/hcyl"],
+        "generation.cylinder",
+        "<pattern> <radii> [height]",
+        generation::cylinder
+    ),
+    command!(
+        ["/pyramid"],
+        "generation.pyramid",
+        "[-h] <pattern> <size>",
+        generation::pyramid
+    ),
+    command!(
+        ["/hpyramid"],
+        "generation.pyramid",
+        "<pattern> <size>",
+        generation::pyramid
+    ),
+    command!(
+        ["/fill"],
+        "fill",
+        "<pattern> <radius> [depth]",
+        utility::fill
+    ),
+    command!(
+        ["/fillr"],
+        "fill.recursive",
+        "<pattern> <radius> [depth]",
+        utility::fill
+    ),
+];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::platform::permissions::identifier;
+    use std::collections::HashSet;
+
+    #[test]
+    fn schematic_access_includes_each_childs_permission_aliases() {
+        let root = COMMANDS
+            .iter()
+            .find(|spec| spec.literals.contains(&"schem"))
+            .unwrap();
+        let Handler::Group(children) = root.handler else {
+            panic!("expected a command group");
+        };
+        let expected: HashSet<_> = children
+            .iter()
+            .flat_map(|child| child.permissions)
+            .collect();
+        assert_eq!(root.permissions.iter().collect::<HashSet<_>>(), expected);
+    }
+
+    #[test]
+    fn piston_permissions_and_literals_are_unambiguous() {
+        let mut entries = HashSet::new();
+        for spec in COMMANDS {
+            for name in spec.literals {
+                assert!(entries.insert(name), "duplicate alias {name}");
+            }
+            for &node in spec.permissions {
+                let dotted = node.replace(':', ".");
+                assert_eq!(identifier(&dotted).as_deref(), Some(node));
+            }
+        }
+    }
+}

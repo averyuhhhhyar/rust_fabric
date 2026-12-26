@@ -1,0 +1,117 @@
+// SPDX-FileCopyrightText: sk89q, WorldEdit team and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Patterns select output states. Masks predicate existing states. Both
+//! resolve names once on the server, then work against compact state IDs.
+pub mod mask;
+mod pattern;
+
+pub(crate) use mask::Mask;
+pub(crate) use pattern::Pattern;
+
+use crate::{Error, Result};
+use fabric::server::{
+    blocks::{StateId, StateTraits},
+    commands::Context,
+};
+use std::collections::HashMap;
+
+#[derive(Default)]
+pub(crate) struct BlockCatalog {
+    names: HashMap<String, StateId>,
+    states: HashMap<StateId, BlockInfo>,
+}
+
+pub(crate) struct BlockInfo {
+    pub name: String,
+    pub traits: StateTraits,
+}
+
+impl BlockCatalog {
+    pub fn state(&mut self, source: &mut Context, name: &str, arg: &str) -> Result<StateId> {
+        let input = name;
+        let name = name.to_lowercase();
+        if let Some(state) = self.names.get(&name) {
+            return Ok(*state);
+        }
+        let Some(state) = source.block_state(&name)? else {
+            let reason = invalid_state(source, &name, input)?;
+            return Err(Error::bad_value(arg, reason, "any pattern"));
+        };
+        self.names.insert(name, state);
+        Ok(state)
+    }
+
+    pub fn info(&mut self, source: &mut Context, state: StateId) -> Result<&BlockInfo> {
+        use std::collections::hash_map::Entry;
+        Ok(match self.states.entry(state) {
+            Entry::Occupied(entry) => entry.into_mut(),
+            Entry::Vacant(entry) => {
+                let traits = source
+                    .state_traits(state)?
+                    .ok_or_else(|| Error::message("Unknown block state."))?;
+                entry.insert(BlockInfo {
+                    name: source.block_name(state)?,
+                    traits,
+                })
+            }
+        })
+    }
+}
+
+fn invalid_state(source: &mut Context, name: &str, input: &str) -> Result<String> {
+    let (block, properties) = split_state(name);
+    if let Some(default) = source.block_state(block)? {
+        let canonical = source.block_name(default)?;
+        let (id, defaults) = split_state(&canonical);
+        for entry in properties.split(',') {
+            let Some((key, value)) = entry.split_once('=') else {
+                continue;
+            };
+            if !defaults
+                .split(',')
+                .any(|prop| prop.split_once('=').is_some_and(|(k, _)| k == key))
+            {
+                return Ok(format!("Unknown property '{key}' for block '{id}'"));
+            }
+            if source.block_state(&format!("{block}[{entry}]"))?.is_none() {
+                return Ok(format!("Unknown value '{value}' for property '{key}'"));
+            }
+        }
+    }
+    let original = split_state(input).0;
+    Ok(format!("Block name '{original}' was not recognized."))
+}
+
+pub(crate) fn split_state(name: &str) -> (&str, &str) {
+    name.split_once('[').map_or((name, ""), |(block, states)| {
+        (block, states.trim_end_matches(']'))
+    })
+}
+
+/// Top-level commas separate components, while commas in properties and NBT
+/// stay inside a single block specification.
+fn parts(input: &str) -> impl Iterator<Item = &str> {
+    let mut depth = 0usize;
+    input.split(move |c| {
+        match c {
+            '[' | '{' | '(' => depth += 1,
+            ']' | '}' | ')' => depth = depth.saturating_sub(1),
+            ',' => return depth == 0,
+            _ => {}
+        }
+        false
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn multiline_properties_are_not_alternatives() {
+        assert_eq!(
+            parts("40%oak_stairs[facing=north,half=top],60%dirt").collect::<Vec<_>>(),
+            ["40%oak_stairs[facing=north,half=top]", "60%dirt"]
+        );
+    }
+}

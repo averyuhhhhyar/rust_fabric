@@ -169,3 +169,39 @@ fn replacements_count_utf16_and_reject_invalid_utf8_boundaries() {
     );
     assert_eq!(Suggestions::replace(0, vec![]).into_java("").unwrap().0, 1);
 }
+
+#[test]
+fn custom_lexers_share_the_group_rules_without_reparsing_decoded_words() {
+    let classify = |name| match name {
+        'a' | 'λ' => Some(FlagKind::Switch),
+        'm' | '株' => Some(FlagKind::Value),
+        _ => None,
+    };
+    assert_eq!(
+        FlagWord::parse("-aλ株", classify).unwrap(),
+        FlagWord::Group {
+            switches: "aλ",
+            option: Some('株')
+        }
+    );
+    for plain in ["🪓 λ", "-3", "-.5", r"-a\\m", "-", "-max"] {
+        assert_eq!(FlagWord::parse(plain, classify), Ok(FlagWord::Positional));
+    }
+    assert_eq!(FlagWord::parse("--", classify), Ok(FlagWord::End));
+    assert_eq!(
+        FlagWord::parse("-λ株a", classify),
+        Err(ParseError {
+            at: 3,
+            kind: ErrorKind::MissingFlagValue('株')
+        })
+    );
+    let args = Input::new(r#"🪓 -λ株 "oak wood" -- -m"#)
+        .flags("λ", "株")
+        .unwrap();
+    assert_eq!(args.flags()[0].at, "🪓 -".len());
+    assert_eq!(args.flags()[1].at, "🪓 -λ".len());
+    assert_eq!(args.value('株').unwrap().value(), "oak wood");
+    assert_eq!(args.positionals()[1].raw(), "-m");
+    let error = Input::new("🪓 -λ株a").flags("λ", "株").unwrap_err();
+    assert_eq!(error.at, "🪓 -λ".len());
+}
