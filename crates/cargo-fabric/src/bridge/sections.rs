@@ -9,7 +9,8 @@ fn template(plan: &Plan) -> String {
     selected(
         include_str!("../../../../java/bridge/SectionRead.java.in"),
         |key| match key {
-            "section.clip" | "section.stream" => plan.includes(key),
+            "section.cells" => plan.includes("section.clip") || plan.includes("section.stream"),
+            "section.clip" | "section.stream" | "section.light" => plan.includes(key),
             _ => panic!("unknown section helper {key}"),
         },
     )
@@ -55,6 +56,12 @@ pub(super) fn inspect(archive: &mut ZipArchive<File>, prefix: &str, plan: &Plan)
                 "clip",
                 format!("{common}IIIIIIIII)V"),
                 plan.includes("section.clip"),
+            ),
+            (
+                "light",
+                "(Lnet/minecraft/world/level/chunk/DataLayer;Ljava/lang/foreign/MemorySegment;J)I"
+                    .to_owned(),
+                plan.includes("section.light"),
             ),
             (
                 "pack",
@@ -113,7 +120,14 @@ mod tests {
         for (name, keys) in [
             ("clip", &["section.clip"][..]),
             ("stream", &["section.stream"]),
+            ("light", &["section.light"]),
+            ("cliplight", &["section.clip", "section.light"]),
+            ("streamlight", &["section.stream", "section.light"]),
             ("probe", &["section.clip", "section.stream"]),
+            (
+                "combined",
+                &["section.clip", "section.stream", "section.light"],
+            ),
         ] {
             hooks::source(
                 generated,
@@ -122,10 +136,19 @@ mod tests {
                 &mut compiler,
             )?;
         }
-        run(&mut compiler)?;
+        let sources = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/sections/java");
+        run(compiler.arg(sources.join("probe/LightProbe.java")))?;
+        // Link the real DataLayer before compiling the section stand-ins.
+        let mut classpath = tools.classpath()?;
+        classpath.insert(0, generated.to_owned());
+        run(tools
+            .java("java")?
+            .args(["-Xcheck:jni", "-cp"])
+            .arg(env::join_paths(classpath)?)
+            .arg("probe.LightProbe"))?;
+
         // Compile stand-ins separately. If the descriptor of any simulated game
         // method differs, the previously compiled production code fails to link.
-        let sources = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/sections/java");
         run(tools
             .java("javac")?
             .args(["-proc:none", "-Xlint:all", "-Werror", "-d"])
@@ -154,6 +177,17 @@ mod tests {
         assert!(rendering.contains("int pack("));
         assert!(rendering.contains("observer.first("));
         assert!(!rendering.contains("void clip("));
+        for ordinary in [&server, &rendering] {
+            assert!(!ordinary.contains("DataLayer"));
+            assert!(!ordinary.contains("int light("));
+        }
+        let light = plan(&["section.light"])?;
+        assert!(light.includes("section.read"));
+        assert!(!light.includes("section.stream") && !light.includes("section.clip"));
+        let source = template(&light);
+        assert!(source.contains("int light("));
+        assert!(!source.contains("private static void copy("));
+        assert!(!source.contains("BlockState") && !source.contains("Observer"));
         let both = template(&plan(&["section.stream", "server.snapshot"])?);
         assert_eq!(both.matches("private static void copy(").count(), 1);
         assert!(both.contains("int pack(") && both.contains("void clip("));

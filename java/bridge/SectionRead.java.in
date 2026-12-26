@@ -3,11 +3,16 @@ import java.lang.foreign.ValueLayout;
 // @if section.stream
 import java.util.BitSet;
 // @end
+// @if section.light
+import net.minecraft.world.level.chunk.DataLayer;
+// @end
+// @if section.cells
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunkSection;
+// @end
 
-/** A read borrows one game-thread section and writes native-order state IDs. */
+/** Read a stable game-thread section into caller-owned storage. */
 public final class SectionRead {
     private SectionRead() {}
 
@@ -77,6 +82,38 @@ public final class SectionRead {
     }
     // @end
 
+    // @if section.light
+    public static final int LIGHT_ABSENT = -1;
+    public static final int LIGHT_DENSE = 16;
+    public static final int LIGHT_BYTES = DataLayer.SIZE;
+
+    /**
+     * Read one stable, owner-thread block or sky light layer. Missing layers
+     * and constants 0 through 15 never touch out or validate byteOffset.
+     * For dense data the caller owns a writable 2048-byte range at byteOffset.
+     * Cell x | z << 4 | y << 8 occupies the low nibble for even x.
+     */
+    public static int light(DataLayer layer, MemorySegment out, long byteOffset) {
+        if (layer == null) return LIGHT_ABSENT;
+        if (layer.isDefinitelyHomogenous()) {
+            // Calling getData here would materialize this layer in Minecraft.
+            int value = layer.get(0, 0, 0);
+            if ((value & ~15) != 0) throw new IllegalArgumentException("Invalid light value");
+            return value;
+        }
+        byte[] data = layer.getData();
+        if (data.length != LIGHT_BYTES) throw new IllegalArgumentException("Invalid light layer");
+        int first = Byte.toUnsignedInt(data[0]);
+        // A previously written layer can also be uniform. A repeated byte
+        // alone is insufficient when its two nibbles differ.
+        if ((first & 15) == (first >>> 4)
+                && java.util.Arrays.mismatch(data, 0, LIGHT_BYTES - 1, data, 1, LIGHT_BYTES) < 0)
+            return first & 15;
+        MemorySegment.copy(data, 0, out, ValueLayout.JAVA_BYTE, byteOffset, LIGHT_BYTES);
+        return LIGHT_DENSE;
+    }
+    // @end
+    // @if section.cells
     private static void copy(LevelChunkSection section, MemorySegment out, int offset,
             int strideZ, int strideY,
             // @if section.stream
@@ -108,4 +145,5 @@ public final class SectionRead {
             offset += strideY;
         }
     }
+    // @end
 }
