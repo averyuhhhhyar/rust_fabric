@@ -170,6 +170,7 @@ pub(super) fn schema_fingerprint(catalog: &str) -> String {
     // wire formats used by the hand-written Java and Rust bulk helpers.
     digest.update(b"rust-fabric:slots-v2:presence:commands-v3:scoped-spans-v1:server-feedback-v1");
     digest.update(b":tick-filters-v1:mask64:captures");
+    digest.update(b":tick-ready-v1:512-publication-words");
     for key in STACK_FIELDS {
         digest.update(key);
     }

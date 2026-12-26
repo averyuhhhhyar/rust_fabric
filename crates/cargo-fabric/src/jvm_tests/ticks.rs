@@ -1,0 +1,119 @@
+//! Exercise the production adapter with deterministic Java event sources.
+//! Only the copy compiled for this check gets a transition counter.
+use super::{Project, Result, Tools, bridge, ensure, env, include_sources, tools};
+
+#[test]
+#[ignore = "builds a release mod and runs eleven independent checked JVMs"]
+fn checked_event_filters() -> Result<()> {
+    let tools = Tools::new(false)?;
+    let project = Project::find(Some("ticks-fixture"), None)?;
+    let lib = project.build(&tools, &tools::platform(), true, false)?;
+    let plan = lib.metadata.selection()?.plan()?;
+    ensure!(!plan.full(), "selected mode silently fell back to full API");
+    ensure!(plan.events.len() == 2 && plan.filters.len() == 2);
+    ensure!(!plan.includes("table.items") && !plan.includes("table.blocks"));
+    let jar = bridge::package(&tools, &project, &[lib], "-checked")?;
+    let work = tempfile::tempdir_in(&project.target)?;
+    let source = std::fs::read_to_string(jar.with_extension("java"))?;
+    ensure!(
+        source.matches("int result = dispatch(").count() == 1,
+        "changed dispatch site requires updating test instrumentation"
+    );
+    ensure!(
+        !source.contains("START_CLIENT_TICK") && !source.contains("class ItemTable"),
+        "unused tick or registry table survived selection"
+    );
+    let instrumented = source.replace(
+        "int result = dispatch(",
+        "Check.transitions.incrementAndGet(); int result = dispatch(",
+    );
+    let bridge = work.path().join("NativeBridge.java");
+    std::fs::write(&bridge, instrumented)?;
+    let source = project.root.join("tests/fixtures/ticks/java");
+    let shared = project
+        .root
+        .join("tests/fixtures/interop/java/net/fabricmc/fabric/api");
+    let mut classpath = tools.classpath()?;
+    classpath.insert(0, jar);
+    let mut javac = tools.java("javac")?;
+    javac
+        .args(["-proc:none", "-Xlint:all,-classfile", "-Werror", "-d"])
+        .arg(work.path())
+        .arg("-classpath")
+        .arg(env::join_paths(&classpath)?)
+        .arg("-sourcepath")
+        .arg(&source)
+        .arg(&bridge)
+        .arg(shared.join("event/Event.java"))
+        .arg(shared.join("client/event/lifecycle/v1/ClientTickEvents.java"));
+    include_sources(&source, &mut javac)?;
+    tools::run(&mut javac)?;
+    classpath.insert(0, work.path().to_owned());
+    let classpath = env::join_paths(classpath)?;
+    for mode in [
+        "entry",
+        "history",
+        "dynamic",
+        "nested",
+        "predicate",
+        "sparse",
+        "snapshot",
+        "parallel",
+        "guards",
+        "servers",
+        "ready",
+    ] {
+        let result = tools
+            .java("java")?
+            .args([
+                "--enable-native-access=ALL-UNNAMED",
+                "-Xcheck:jni",
+                "-XX:MaxJNILocalCapacity=512",
+            ])
+            .arg(format!("-Drustfabric.cache={}", work.path().display()))
+            .arg("-cp")
+            .arg(&classpath)
+            .arg("dev.rustfabric.ticks.Check")
+            .arg(mode)
+            .env("RUST_FABRIC_TICKS", mode)
+            .output()?;
+        let out = String::from_utf8_lossy(&result.stdout);
+        let err = String::from_utf8_lossy(&result.stderr);
+        ensure!(
+            result.status.success()
+                && out.contains("passed with")
+                && !out.contains("WARNING")
+                && !err.contains("WARNING")
+                && !err.contains("Exception in thread"),
+            "checked tick filters {mode} failed: {out} {err}"
+        );
+        print!("{out}");
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "checks full-API fallback and the generated Java with a debug cdylib"]
+fn checked_full_event_filters() -> Result<()> {
+    let tools = Tools::new(false)?;
+    let mut project = Project::find(Some("ticks-fixture"), None)?;
+    project.full_api = true;
+    let lib = project.build(&tools, &tools::platform(), false, false)?;
+    let plan = lib.metadata.selection()?.plan()?;
+    ensure!(plan.full(), "full API was not retained");
+    ensure!(
+        plan.filters.get(&38).is_some_and(|groups| groups
+            .iter()
+            .any(|g| g.key == "filter.38.player.screen_InventoryScreen.when.enter"))
+            && plan
+                .filters
+                .get(&63)
+                .is_some_and(|groups| !groups.is_empty()),
+        "missing instantiated filter markers from the full build"
+    );
+    let jar = bridge::package(&tools, &project, &[lib], "-checked-full")?;
+    let source = std::fs::read_to_string(jar.with_extension("java"))?;
+    ensure!(source.matches("Tick38::accept").count() == 1);
+    ensure!(source.matches("Tick63::accept").count() == 1);
+    Ok(())
+}

@@ -1,6 +1,8 @@
 //! Take a cheap snapshot before dispatch. Only registration while a snapshot
 //! is live copies the listener list. Registry locks are released before running user code.
 pub(crate) mod eligibility;
+pub mod filter;
+mod program;
 use eligibility::{Eligible, Registered, publish};
 use fabric_bindings::{Arguments, Policy, Stored};
 use fabric_runtime::{
@@ -467,6 +469,11 @@ macro_rules! event_api {
         }
     };
 }
+
+mod tick;
+#[cfg(feature = "parallel")]
+pub use tick::ReadyTick;
+pub use tick::{Captured, Guarded, Tick};
 
 include!("../../fabric-bindings/src/event_api.rs");
 

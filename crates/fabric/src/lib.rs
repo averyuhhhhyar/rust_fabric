@@ -163,7 +163,10 @@ pub mod client {
     }
 }
 pub mod event {
+    #[cfg(feature = "parallel")]
+    pub use crate::events::ReadyTick;
     pub use crate::events::server::*;
+    pub use crate::events::{Captured, Guarded, Tick, filter};
 }
 pub mod networking {
     pub use fabric_bindings::PacketSender;
@@ -190,8 +193,8 @@ pub mod __private {
     pub use fabric_bindings::{if_commands, if_vulkan};
     pub use fabric_runtime::jni;
     pub use fabric_runtime::{
-        Entries, EnvUnowned, JClass, JObject, Missing, Probe, Segment, flags, initialize,
-        with_segments,
+        Entries, EnvUnowned, JClass, JObject, Missing, Probe, Segment, contain_unwind, flags,
+        initialize, with_segments,
     };
     #[cfg(feature = "vulkan")]
     pub use fabric_vulkan::export_vulkan;

@@ -1,0 +1,75 @@
+    // Cold registration control. These two methods are absent in mods with
+    // no filtered events. Listener callbacks still use a single dispatch.
+    private static native long dispatchCounts();
+    private static native int[] dispatchGroups(int event);
+
+    private static final class Registrations {
+        private static final java.lang.invoke.VarHandle WORD = ValueLayout.JAVA_INT.varHandle();
+        // The library and this private view have the same loading class.
+        // 256 registration counts followed by 256 completed-work signals.
+        // The Rust publisher stores native-order AtomicI32 values.
+        private static final java.lang.foreign.MemorySegment COUNTS = counts();
+
+        @SuppressWarnings("restricted")
+        private static java.lang.foreign.MemorySegment counts() {
+            long address = dispatchCounts();
+            if (address == 0L || address % ValueLayout.JAVA_INT.byteAlignment() != 0) {
+                throw new LinkageError("Invalid Rust Fabric registration table");
+            }
+            return java.lang.foreign.MemorySegment.ofAddress(address)
+                .reinterpret(512L * Integer.BYTES).asReadOnly();
+        }
+
+        private static int count(int event) {
+            try {
+                // JAVA_INT uses native byte order. Pair this aligned acquire
+                // with publication of the Rust callback and group number.
+                return (int) WORD.getAcquire(COUNTS, (long) event * Integer.BYTES);
+            } finally {
+                // The global address segment has no arena retaining our loader.
+                java.lang.ref.Reference.reachabilityFence(NativeBridge.class);
+            }
+        }
+
+        private static int[] read(int event) {
+            int size = count(event);
+            int[] groups = dispatchGroups(event);
+            if (size < 1 || groups.length < size) {
+                throw new LinkageError("Inconsistent Rust Fabric registration " + event);
+            }
+            return groups;
+        }
+    }
+
+    // Minecraft normally runs one client, one server and a few active levels
+    // per game thread. Compare by identity even when a level mod overrides
+    // equals/hashCode. Values hold no strong references back to their owner.
+    private static final class TickContexts<T> {
+        private static final class Entry<T> extends java.lang.ref.WeakReference<Object> {
+            private final T state;
+            private Entry<T> next;
+
+            private Entry(Object owner, T state, Entry<T> next) {
+                super(owner);
+                this.state = state;
+                this.next = next;
+            }
+        }
+
+        private Entry<T> head;
+
+        private T state(Object owner, java.util.function.Supplier<T> create) {
+            Entry<T> previous = null;
+            for (var cursor = head; cursor != null; cursor = cursor.next) {
+                if (cursor.refersTo(owner)) return cursor.state;
+                if (cursor.refersTo(null)) {
+                    if (previous == null) head = cursor.next;
+                    else previous.next = cursor.next;
+                } else {
+                    previous = cursor;
+                }
+            }
+            head = new Entry<>(owner, create.get(), head);
+            return head.state;
+        }
+    }

@@ -187,9 +187,19 @@ pub fn api(events: &[Event]) -> Result<String> {
                 "{}.{} from {}. Callback arguments are {parameters}. Policy is `{:?}`.",
                 event.owner, event.name, event.module, event.behavior
             );
+            let definition = if matches!(event.family(), "ClientTickEvents" | "ServerTickEvents") {
+                defs.push(quote! {
+                    impl tick::Source<#id> for #ty {
+                        const EVENT: &'static Self = &#ty(Key::new(#id, #label));
+                    }
+                });
+                quote!(pub const #name: tick::Tick<#id, #ty> = tick::Tick::new();)
+            } else {
+                quote!(pub const #name: #ty = #ty(Key::new(#id, #label));)
+            };
             families.entry(family).or_default().push(quote! {
                 #[doc=#doc]
-                pub const #name:#ty=#ty(Key::new(#id,#label));
+                #definition
             });
         }
         let owners = families.into_iter().map(|(owner, items)| {

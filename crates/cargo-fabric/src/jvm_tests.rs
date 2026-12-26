@@ -7,6 +7,20 @@ use crate::{
 use anyhow::{Result, ensure};
 use std::{env, path::Path};
 
+mod ticks;
+
+fn include_sources(dir: &Path, cmd: &mut std::process::Command) -> Result<()> {
+    for entry in dir.read_dir()? {
+        let path = entry?.path();
+        if path.is_dir() {
+            include_sources(&path, cmd)?;
+        } else if path.extension().is_some_and(|ext| ext == "java") {
+            cmd.arg(path);
+        }
+    }
+    Ok(())
+}
+
 fn harness(measure: bool) -> Result<()> {
     let tools = Tools::new(false)?;
     let project = Project::find(Some("interop-fixture"), None)?;
@@ -24,17 +38,6 @@ fn harness(measure: bool) -> Result<()> {
         .arg(env::join_paths(&classpath)?)
         .arg("-sourcepath")
         .arg(&sources);
-    fn include_sources(dir: &Path, cmd: &mut std::process::Command) -> Result<()> {
-        for entry in dir.read_dir()? {
-            let path = entry?.path();
-            if path.is_dir() {
-                include_sources(&path, cmd)?;
-            } else if path.extension().is_some_and(|ext| ext == "java") {
-                cmd.arg(path);
-            }
-        }
-        Ok(())
-    }
     include_sources(&sources, &mut javac)?;
     tools::run(&mut javac)?;
     classpath.insert(0, tmp.path().to_owned());

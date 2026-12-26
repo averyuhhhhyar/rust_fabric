@@ -1585,6 +1585,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "ticks-fixture"
+version = "0.1.0"
+dependencies = [
+ "fabric",
+]
+
+[[package]]
 name = "tokio"
 version = "1.55.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
