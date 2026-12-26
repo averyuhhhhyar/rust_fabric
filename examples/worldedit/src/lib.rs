@@ -4,6 +4,7 @@
 //! All commands share one Brigadier adapter. Geometry and session logic live
 //! in Rust, while reads and writes use game-thread batches.
 pub mod command;
+mod compat;
 mod edit_session;
 mod extent;
 pub mod function;
