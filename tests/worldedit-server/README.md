@@ -18,6 +18,8 @@ python3 "$suite/watch.py" --offline
 python3 -m unittest discover -s "$suite"
 ```
 
+Set `RUST_FABRIC_TEST_ROOT` to an existing, absolute, job-owned directory to place the disposable installation there. The verified reference cache stays under `target/worldedit-server`. Keep `--out` on persistent storage for logs and observations. With `--keep-game` the installation stays under `--out` regardless of the override.
+
 The QA launcher caps combined game output at 8 MiB. On overflow or timeout it signals only this run's test JVM through its private watch directory. The game gets five seconds for ordinary shutdown before forced exit. Any aborted run is excluded from comparison. The separate `watch.py` checks use disposable JVMs and the managed JDK, including cancellation before startup and a stalled shutdown hook.
 
 By default the runner uses Fabric GameTest. For a dedicated server, first read the [Minecraft EULA](https://aka.ms/MinecraftEULA). If you accept, add `--host dedicated --eula-accepted` to **both** launches and use new output directories. The dedicated server binds to the IPv4 loopback address on an ephemeral port, keeps authentication and the whitelist enabled, and disables RCON, query, status and external player slots. The runner creates the EULA file only in the disposable dedicated installation. Pass `--keep-game` to retain the installation under the output directory for investigation.

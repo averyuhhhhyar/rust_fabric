@@ -459,6 +459,13 @@ def verify_reference(plan, rows, out):
         check("import", "//schem save rf_roundtrip", 0, "rf_roundtrip saved.")
 
 
+def temporary_parent():
+    parent = Path(os.environ.get("RUST_FABRIC_TEST_ROOT", CACHE))
+    if not parent.is_absolute() or not parent.is_dir():
+        raise ValueError("RUST_FABRIC_TEST_ROOT must be an existing absolute directory")
+    return parent
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     choice = parser.add_mutually_exclusive_group(required=True)
@@ -531,13 +538,18 @@ def main():
         parser.error(str(error))
     java, gradle = tools(args.offline)
     CACHE.mkdir(parents=True, exist_ok=True)
+    if not args.keep_game:
+        try:
+            parent = temporary_parent()
+        except ValueError as error:
+            parser.error(error)
     args.out.mkdir(parents=True, exist_ok=False)
     if args.keep_game:
         folder = args.out.resolve() / "installation"
         folder.mkdir()
         launch(args, folder, java, gradle)
     else:
-        with tempfile.TemporaryDirectory(dir=CACHE) as temp:
+        with tempfile.TemporaryDirectory(dir=parent) as temp:
             launch(args, Path(temp), java, gradle)
 
 

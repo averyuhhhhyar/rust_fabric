@@ -4,10 +4,11 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from compare import compare, compatible, load
 from language import COMMANDS, actions
-from run import CACHE, REFERENCE, digest, script_inputs
+from run import CACHE, REFERENCE, digest, script_inputs, temporary_parent
 
 
 def observation():
@@ -33,6 +34,18 @@ def observation():
 
 
 class Comparison(unittest.TestCase):
+    def test_only_existing_absolute_scratch_parents_are_accepted(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.dict("os.environ", RUST_FABRIC_TEST_ROOT=tmp):
+                self.assertEqual(temporary_parent(), Path(tmp))
+            for invalid in ("", ".", str(Path(tmp) / "absent")):
+                with (
+                    self.subTest(parent=invalid),
+                    patch.dict("os.environ", RUST_FABRIC_TEST_ROOT=invalid),
+                    self.assertRaises(ValueError),
+                ):
+                    temporary_parent()
+
     def test_literal_click_commands_and_quoted_inputs(self):
         with tempfile.TemporaryDirectory() as tmp:
             script = Path(tmp) / "commands.txt"
