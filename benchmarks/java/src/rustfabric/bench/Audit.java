@@ -56,7 +56,8 @@ public final class Audit {
                     if (ins instanceof InvokeInstruction invoke) {
                         String type = invoke.owner().asInternalName();
                         String name = invoke.name().stringValue();
-                        if (name.equals("valueOf") && boxed(type)) ++boxes;
+                        if (name.equals("valueOf") && boxed(type)
+                                && invoke.type().stringValue().charAt(2) == ')') ++boxes;
                         if ((type.equals("java/lang/String") && name.equals("getBytes"))
                                 || name.equals("getString") || name.equals("toString")) ++strings;
                         if (type.startsWith("java/lang/reflect/")

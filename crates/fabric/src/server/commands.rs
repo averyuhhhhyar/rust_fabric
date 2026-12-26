@@ -10,6 +10,7 @@
 //! # Ok(())
 //! # }
 //! ```
+use super::brigadier::Suggestions;
 use crate::Result;
 use jni::{
     Env, JValue,
@@ -18,7 +19,7 @@ use jni::{
     objects::{Auto, JClass, JDoubleArray, JIntArray, JObject, JString},
 };
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fmt,
     sync::{LazyLock, RwLock},
 };
@@ -28,12 +29,78 @@ use std::{
 pub type Execute = fn(&mut Context<'_, '_>, &str, &str) -> Result<i32>;
 /// Completion candidates for the last word of a command's argument tail.
 pub type Suggest = fn(&mut Context<'_, '_>, &str, &str) -> Result<Vec<String>>;
+/// Completion candidates with an explicit replacement boundary.
+pub type Complete = fn(&mut Context<'_, '_>, &str, &str) -> Result<Suggestions>;
 
 #[derive(Clone, Copy)]
-enum Access {
-    Operator,
+enum Completion {
+    Word(Suggest),
+    Range(Complete),
+}
+
+/// The command tree and the execution guard use the same access rule.
+/// Each Fabric node falls back to game-master access when no mod decides.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Permission {
     Public,
+    Moderator,
+    Operator,
+    Admin,
+    Owner,
     Node(&'static str),
+    AnyOf(&'static [&'static str]),
+    AllOf(&'static [&'static str]),
+}
+
+impl Permission {
+    /// Map a vanilla permission level from 0 through 4.
+    pub const fn level<const N: u8>() -> Self {
+        const { assert!(N <= 4, "permission level must be between 0 and 4") };
+        match N {
+            0 => Self::Public,
+            1 => Self::Moderator,
+            2 => Self::Operator,
+            3 => Self::Admin,
+            _ => Self::Owner,
+        }
+    }
+
+    fn validate(self) -> std::result::Result<(), RegistrationError> {
+        let check = |node| {
+            if valid_node(node) {
+                Ok(())
+            } else {
+                Err(RegistrationError::InvalidPermission(node))
+            }
+        };
+        match self {
+            Self::Node(node) => check(node),
+            Self::AllOf([]) | Self::AnyOf([]) => Err(RegistrationError::EmptyPermissions),
+            Self::AllOf(nodes) | Self::AnyOf(nodes) => nodes.iter().copied().try_for_each(check),
+            _ => Ok(()),
+        }
+    }
+}
+
+impl fmt::Display for Permission {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Public => f.write_str("public"),
+            Self::Moderator => f.write_str("moderator"),
+            Self::Operator => f.write_str("operator"),
+            Self::Admin => f.write_str("admin"),
+            Self::Owner => f.write_str("owner"),
+            Self::Node(node) => f.write_str(node),
+            Self::AllOf(nodes) | Self::AnyOf(nodes) => {
+                f.write_str(if matches!(self, Self::AllOf(_)) {
+                    "&"
+                } else {
+                    "|"
+                })?;
+                f.write_str(&nodes.join(","))
+            }
+        }
+    }
 }
 
 /// A command is operator-only by default. Declaring a Fabric permission node
@@ -41,9 +108,10 @@ enum Access {
 #[derive(Clone, Copy)]
 pub struct Command {
     literal: &'static str,
-    access: Access,
+    aliases: &'static [&'static str],
+    access: Permission,
     execute: Execute,
-    suggest: Option<Suggest>,
+    suggest: Option<Completion>,
 }
 
 impl Command {
@@ -51,26 +119,43 @@ impl Command {
         Self {
             literal,
             execute,
-            access: Access::Operator,
+            aliases: &[],
+            access: Permission::Operator,
             suggest: None,
         }
     }
 
     #[must_use]
-    pub const fn public(mut self) -> Self {
-        self.access = Access::Public;
+    pub const fn aliases(mut self, aliases: &'static [&'static str]) -> Self {
+        self.aliases = aliases;
         self
     }
 
     #[must_use]
-    pub const fn permission(mut self, node: &'static str) -> Self {
-        self.access = Access::Node(node);
+    pub const fn requires(mut self, permission: Permission) -> Self {
+        self.access = permission;
         self
+    }
+
+    #[must_use]
+    pub const fn public(self) -> Self {
+        self.requires(Permission::Public)
+    }
+
+    #[must_use]
+    pub const fn permission(self, node: &'static str) -> Self {
+        self.requires(Permission::Node(node))
     }
 
     #[must_use]
     pub const fn suggestions(mut self, suggest: Suggest) -> Self {
-        self.suggest = Some(suggest);
+        self.suggest = Some(Completion::Word(suggest));
+        self
+    }
+
+    #[must_use]
+    pub const fn complete(mut self, suggest: Complete) -> Self {
+        self.suggest = Some(Completion::Range(suggest));
         self
     }
 }
@@ -79,6 +164,7 @@ impl Command {
 pub enum RegistrationError {
     EmptyOrInvalidLiteral(&'static str),
     InvalidPermission(&'static str),
+    EmptyPermissions,
     Duplicate(&'static str),
 }
 
@@ -87,6 +173,7 @@ impl fmt::Display for RegistrationError {
         match self {
             Self::EmptyOrInvalidLiteral(name) => write!(f, "invalid command literal {name:?}"),
             Self::InvalidPermission(node) => write!(f, "invalid permission identifier {node:?}"),
+            Self::EmptyPermissions => f.write_str("permission group must contain a node"),
             Self::Duplicate(name) => write!(f, "command {name:?} already registered"),
         }
     }
@@ -109,23 +196,28 @@ fn valid_node(node: &str) -> bool {
 }
 
 fn insert(commands: &mut Registry, command: Command) -> std::result::Result<(), RegistrationError> {
-    use std::collections::btree_map::Entry;
-    let name = command.literal;
-    if name.is_empty() || name.chars().any(|c| c.is_whitespace() || c.is_control()) {
-        return Err(RegistrationError::EmptyOrInvalidLiteral(name));
-    }
-    if let Access::Node(node) = command.access
-        && !valid_node(node)
-    {
-        return Err(RegistrationError::InvalidPermission(node));
-    }
-    match commands.entry(name) {
-        Entry::Vacant(slot) => {
-            slot.insert(command);
-            Ok(())
+    command.access.validate()?;
+    let mut names = BTreeSet::new();
+    for name in std::iter::once(command.literal).chain(command.aliases.iter().copied()) {
+        if name.is_empty() || name.chars().any(|c| c.is_whitespace() || c.is_control()) {
+            return Err(RegistrationError::EmptyOrInvalidLiteral(name));
         }
-        Entry::Occupied(_) => Err(RegistrationError::Duplicate(name)),
+        if commands.contains_key(name) || !names.insert(name) {
+            return Err(RegistrationError::Duplicate(name));
+        }
     }
+    // Publish every alias or none. Keep the invoked literal for usage text.
+    for literal in names {
+        commands.insert(
+            literal,
+            Command {
+                literal,
+                aliases: &[],
+                ..command
+            },
+        );
+    }
+    Ok(())
 }
 
 /// Register one command before Fabric builds the server's dispatcher.
@@ -149,6 +241,7 @@ pub struct Context<'frame, 'local> {
     pub(super) env: &'frame mut Env<'local>,
     pub(super) bridge: JClass<'local>,
     pub(super) raw: JObject<'local>,
+    redirected: bool,
 }
 
 /// Part of a literal chat message. None inherits the default chat color.
@@ -171,6 +264,11 @@ pub struct Position {
 }
 
 impl<'local> Context<'_, 'local> {
+    /// True for an execution nested under a redirect such as /execute run.
+    pub fn redirected(&self) -> bool {
+        self.redirected
+    }
+
     pub(super) fn string(&mut self, object: JObject<'local>) -> Result<String> {
         let value = Auto::new(self.env.cast_local::<JString>(object)?);
         value.try_to_string(self.env)
@@ -328,12 +426,7 @@ fn list(commands: &Registry) -> String {
     use std::fmt::Write;
     let mut rows = String::new();
     for command in commands.values() {
-        let permission = match command.access {
-            Access::Operator => "operator",
-            Access::Public => "public",
-            Access::Node(node) => node,
-        };
-        let _ = writeln!(rows, "{}\t{permission}", command.literal);
+        let _ = writeln!(rows, "{}\t{}", command.literal, command.access);
     }
     rows
 }
@@ -354,7 +447,12 @@ pub fn dispatch<'local>(
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     };
-    let mut source = Context { env, raw, bridge };
+    let mut source = Context {
+        env,
+        raw,
+        bridge,
+        redirected: action == 3,
+    };
     if action == 0 {
         // A full API build can load with no commands. The bootstrap probe
         // must not resolve Minecraft server classes in that case.
@@ -372,14 +470,18 @@ pub fn dispatch<'local>(
         .copied()
         .ok_or_else(invalid)?;
     match action {
-        1 => (command.execute)(&mut source, &literal, &args),
+        1 | 3 => (command.execute)(&mut source, &literal, &args),
         2 => {
             if let Some(handler) = command.suggest {
-                let words = handler(&mut source, &literal, &args)?;
+                let (start, words) = match handler {
+                    Completion::Word(f) => (0, f(&mut source, &literal, &args)?),
+                    Completion::Range(f) => f(&mut source, &literal, &args)?.into_java(&args)?,
+                };
                 if words.iter().any(|word| word.contains(['\r', '\n'])) {
                     return Err(invalid());
                 }
                 source.publish(&words.join("\n"))?;
+                return Ok(start);
             }
             Ok(0)
         }
@@ -431,6 +533,42 @@ mod tests {
         assert_eq!(text, "⛏ 🟨\n漢");
         assert_eq!(words, [4, 0xabcdef, 6, -1]);
     }
+    #[test]
+    fn aliases_publish_atomically_and_keep_the_original_literal() {
+        let mut registry = Registry::new();
+        let command = Command::new("/sphere", |_, _, _| Ok(1))
+            .requires(Permission::AnyOf(&["build:sphere", "build:all"]))
+            .aliases(&["/s", "sp"]);
+        insert(&mut registry, command).unwrap();
+        assert_eq!(
+            list(&registry),
+            concat!(
+                "/s\t|build:sphere,build:all\n",
+                "/sphere\t|build:sphere,build:all\n",
+                "sp\t|build:sphere,build:all\n"
+            )
+        );
+        for group in [&["free", "/s"], &["dup", "dup"], &["ok", "wrong name"]] {
+            let bad = Command::new("/other", |_, _, _| Ok(1)).aliases(group);
+            assert!(insert(&mut registry, bad).is_err());
+            assert_eq!(registry.len(), 3);
+        }
+        assert_eq!(Permission::level::<0>(), Permission::Public);
+        assert_eq!(Permission::level::<2>(), Permission::Operator);
+        assert_eq!(Permission::level::<4>(), Permission::Owner);
+        assert_eq!(
+            Permission::AnyOf(&[]).validate(),
+            Err(RegistrationError::EmptyPermissions)
+        );
+        assert!(
+            Permission::AllOf(&["valid:path", "bad,a:key"])
+                .validate()
+                .is_err()
+        );
+        assert!(Permission::AnyOf(&["large:group"; 32]).validate().is_ok());
+        assert_eq!(Permission::AllOf(&["a:x", "a:y"]).to_string(), "&a:x,a:y");
+    }
+
     #[test]
     fn registry_rejects_duplicate_literals_and_invalid_access_before_publication() {
         let mut registry = Registry::new();

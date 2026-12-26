@@ -22,6 +22,7 @@ final class ServerCommands {
     private static final int DESCRIBE = 0;
     private static final int EXECUTE = 1;
     private static final int SUGGEST = 2;
+    private static final int REDIRECT = 3;
     private static boolean installed;
 
     private final CommandSourceStack source;
@@ -55,9 +56,13 @@ final class ServerCommands {
                 var input = command.getInput();
                 // Redirects retain the full outer command as input. The
                 // parsed range starts at this literal, including its slash.
-                int end = command.getRange().getStart() + name.length();
+                int start = command.getRange().getStart();
+                int end = start + name.length();
                 String args = end < input.length() ? input.substring(end + 1) : "";
-                return NativeBridge.commandDispatch(context, EXECUTE, name, args);
+                // ParseBox supports both a trimmed String and a StringReader
+                // positioned immediately after the optional command slash.
+                boolean direct = start == 0 || (start == 1 && input.charAt(0) == '/');
+                return NativeBridge.commandDispatch(context, direct ? EXECUTE : REDIRECT, name, args);
             };
             var arguments = Commands.argument("args", StringArgument.greedyString())
                 .executes(run)
@@ -68,10 +73,13 @@ final class ServerCommands {
                     var stack = player.createCommandSourceStack();
                     if (!stack.getServer().isSameThread() || !permission.test(stack)) return Suggestions.empty();
                     var context = new ServerCommands(stack);
-                    NativeBridge.commandDispatch(context, SUGGEST, name, builder.getRemaining());
+                    int offset = NativeBridge.commandDispatch(context, SUGGEST, name, builder.getRemaining());
                     String input = builder.getInput();
-                    int word = Math.max(input.lastIndexOf(' '), input.lastIndexOf(',')) + 1;
-                    var selected = builder.createOffset(Math.max(builder.getStart(), word));
+                    int start = offset == 0
+                        ? Math.max(builder.getStart(), Math.max(input.lastIndexOf(' '), input.lastIndexOf(',')) + 1)
+                        : Math.addExact(builder.getStart(), offset - 1);
+                    if (start < builder.getStart() || start > input.length()) return Suggestions.empty();
+                    var selected = builder.createOffset(start);
                     context.output.lines().forEach(selected::suggest);
                     return selected.buildFuture();
                 }));
@@ -84,9 +92,27 @@ final class ServerCommands {
     // at runtime, while the compiler checks against unmodified vanilla classes.
     @SuppressWarnings("unchecked")
     private static Predicate<CommandSourceStack> requirement(String policy) {
+        if (policy.startsWith("|") || policy.startsWith("&")) {
+            boolean any = policy.charAt(0) == '|';
+            String[] parts = policy.substring(1).split(",", -1);
+            Identifier[] nodes = new Identifier[parts.length];
+            for (int i = 0; i < nodes.length; ++i) nodes[i] = Identifier.parse(parts[i]);
+            // Predicate.or/and loses the Fabric command-check implementation
+            // that Minecraft's command tree needs to recognize this rule.
+            return (Predicate<CommandSourceStack>) (Predicate<?>) PermissionPredicates.custom(context -> {
+                for (Identifier node : nodes) {
+                    boolean granted = context.checkPermission(node, PermissionLevel.GAMEMASTERS);
+                    if (granted == any) return any;
+                }
+                return !any;
+            }, false);
+        }
         return switch (policy) {
             case "public" -> Commands.hasPermission(PermissionCheck.AlwaysPass.INSTANCE);
+            case "moderator" -> Commands.hasPermission(new PermissionCheck.Require(Permissions.COMMANDS_MODERATOR));
             case "operator" -> Commands.hasPermission(new PermissionCheck.Require(Permissions.COMMANDS_GAMEMASTER));
+            case "admin" -> Commands.hasPermission(new PermissionCheck.Require(Permissions.COMMANDS_ADMIN));
+            case "owner" -> Commands.hasPermission(new PermissionCheck.Require(Permissions.COMMANDS_OWNER));
             default -> (Predicate<CommandSourceStack>) (Predicate<?>) PermissionPredicates.require(
                 Identifier.parse(policy), PermissionLevel.GAMEMASTERS);
         };

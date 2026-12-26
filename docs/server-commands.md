@@ -33,6 +33,21 @@ The default policy requires game-master permission. A Fabric permission node als
 
 For multi-colored output, pass literal `Span` values to `context.reply_styled`. The bridge sends one chat message, counts Unicode UTF-16 offsets for Java, and never parses the text as JSON or a command. Use `context.teleport_player(x, y, z)` to move the executing player in the current dimension while preserving orientation. It returns false for console sources or coordinates outside Minecraft's supported range. Choose a safe destination before teleporting.
 
+### Permissions, aliases and completions
+
+Call `aliases(&["othername"])` to register additional literals atomically. A collision rejects the entire registration. Each callback sees the literal the player actually invoked. `context.redirected()` reports whether execution started inside another command, such as `/execute run`. It treats a skipped leading slash in a `StringReader` as a direct invocation. A dispatcher that starts at another nonzero cursor position counts as a redirect. The argument tail still starts after the invoked literal.
+
+Use `.requires(Permission::level::<2>())` for game-master permission or `.requires(Permission::AnyOf(&["example:edit", "example:admin"]))` for alternatives. `Permission::AllOf` requires every node. Groups must be nonempty. Each node uses the same Fabric fallback as `.permission(...)`.
+
+For a custom replacement range, use `.complete(handler)` in place of `.suggestions(handler)`. Return `Suggestions::replace(start, choices)` with a byte offset relative to the supplied Rust argument tail. The framework checks UTF-8 boundaries and converts to Java UTF-16 offsets. `Suggestions::word(raw, choices)` also understands balanced groups and a quoted word containing spaces.
+
+```rust
+use fabric::server::brigadier::Suggestions;
+let raw = "😀 β \"two wo";
+let choices = Suggestions::word(raw, vec!["\"two words.schem\"".into()]);
+assert_eq!(&raw[choices.start()..], "\"two wo");
+```
+
 ## Parsing a custom argument tail
 
 Use `fabric::server::brigadier::Input::new(raw)` on the original tail passed to a command handler. `read()` borrows a word and retains its UTF-8 byte range. Whitespace inside quotes and balanced parentheses, square brackets and braces stays within the word. Groups can nest up to 64 levels. Use `token.raw()` for block expressions and `token.value()` to decode a quoted file name. `parse::<T>()` uses Rust's `FromStr` and `optional::<T>()` leaves the cursor unchanged when the next word has a different type.

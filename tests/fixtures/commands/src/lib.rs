@@ -1,6 +1,6 @@
 use fabric::{
     ModInitializer, Result,
-    server::commands::{self, Command, Context, Span},
+    server::commands::{self, Command, Context, Permission, Span},
 };
 
 #[fabric::init(id = "rust-fabric-commands")]
@@ -10,11 +10,42 @@ impl ModInitializer for CommandFixture {
     fn on_initialize() {
         commands::register(Command::new("/rf_bulk", bulk).permission("rustfabric:commands.bulk"))
             .unwrap();
+        commands::register(
+            Command::new("/rf_files", |_, _, _| Ok(1))
+                .aliases(&["/rf_paths"])
+                .public()
+                .complete(|_, literal, raw| {
+                    assert_eq!(literal, "/rf_paths");
+                    assert_eq!(raw, "😀 β \"two wo");
+                    Ok(fabric::server::brigadier::Suggestions::word(
+                        raw,
+                        vec!["\"two words.schem\"".into()],
+                    ))
+                }),
+        )
+        .unwrap();
+        const NODES: &[&str] = &["rustfabric:commands.test", "rustfabric:commands.group"];
+        commands::register(
+            Command::new("/rf_alias", |context, name, args| {
+                assert_eq!(name, "/rf_short");
+                assert_eq!(args, "β");
+                assert!(!context.redirected());
+                Ok(14)
+            })
+            .aliases(&["/rf_short"])
+            .requires(Permission::AnyOf(NODES)),
+        )
+        .unwrap();
+        commands::register(
+            Command::new("/rf_all", |_, _, _| Ok(15)).requires(Permission::AllOf(NODES)),
+        )
+        .unwrap();
     }
 }
 
 fn bulk(source: &mut Context<'_, '_>, name: &str, args: &str) -> Result<i32> {
     assert_eq!(name, "/rf_bulk");
+    assert_eq!(source.redirected(), matches!(args, "" | "  space  β"));
     if args == "player" {
         exercise_player(source)?;
         return Ok(1);

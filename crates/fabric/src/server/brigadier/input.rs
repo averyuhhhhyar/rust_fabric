@@ -19,7 +19,6 @@ pub enum ErrorKind {
     TooDeep,
     UnknownFlag(char),
     MissingFlagValue(char),
-    InvalidOffset,
 }
 
 impl fmt::Display for ParseError {
@@ -34,7 +33,6 @@ impl fmt::Display for ParseError {
             ErrorKind::TooDeep => f.write_str("argument nesting exceeds 64 groups")?,
             ErrorKind::UnknownFlag(flag) => write!(f, "unrecognized flag -{flag}")?,
             ErrorKind::MissingFlagValue(flag) => write!(f, "expected a value after -{flag}")?,
-            ErrorKind::InvalidOffset => f.write_str("invalid argument offset")?,
         }
         write!(f, " at byte {}", self.at)
     }

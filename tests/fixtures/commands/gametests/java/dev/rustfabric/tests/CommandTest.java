@@ -1,6 +1,10 @@
 package dev.rustfabric.tests;
 
+import com.mojang.brigadier.StringReader;
 import java.util.concurrent.FutureTask;
+import net.minecraft.commands.ServerPlayerSuggestionContext;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.GameType;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.commands.ParseContext;
 import net.minecraft.core.BlockPos;
@@ -47,6 +51,30 @@ public final class CommandTest {
         var worker = new FutureTask<>(() -> handler.run(parsed));
         Thread.startVirtualThread(worker);
         if (worker.get() != 0) throw new AssertionError("off-thread invocation");
+        int expected = 14;
+        for (var raw : new String[] {"/rf_short β", "/rf_all"}) {
+            var alias = server.getCommands().parseBox().parse(raw, ParseContext.of(source))
+                .unpack().getTopContext().copyFor(source);
+            if (alias.getCommand().run(alias.copyFor(guest)) != 0) {
+                throw new AssertionError("guest group permission " + raw);
+            }
+            if (alias.getCommand().run(alias) != expected++) throw new AssertionError("operator group " + raw);
+        }
+        var prefixed = new StringReader("//rf_short β");
+        prefixed.skip();
+        var direct = server.getCommands().parseBox().parse(prefixed, ParseContext.of(source))
+            .unpack().getTopContext().copyFor(source);
+        if (direct.getCommand().run(direct) != 14) throw new AssertionError("skipped slash");
+        var player = (ServerPlayer) test.makeMockServerPlayer(GameType.CREATIVE);
+        var input = "//rf_paths 😀 β \"two wo";
+        var reader = new StringReader(input);
+        reader.skip();
+        var completions = server.getCommands().suggestionBox()
+            .parse(reader, new ServerPlayerSuggestionContext(player)).computeSuggestions().join().getList();
+        if (completions.size() != 1 ||
+                !completions.getFirst().apply(input).equals("//rf_paths 😀 β \"two words.schem\"")) {
+            throw new AssertionError("Unicode replacement range " + completions);
+        }
         server.getCommands().performPrefixedCommand(source, command);
         server.getCommands().performPrefixedCommand(source, "execute positioned ~ ~ ~ run /rf_bulk");
         server.getCommands().performPrefixedCommand(source, "execute positioned ~ ~ ~ run /rf_bulk   space  β");
