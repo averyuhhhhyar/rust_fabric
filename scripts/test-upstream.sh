@@ -2,6 +2,13 @@
 # Reproduce Fabric API's own checks in a dedicated checkout. Never publish.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# Share the same optional host runner as cargo fabric run/test. Reserve
+# before touching a shared game profile and keep both backends sequential.
+runner=$(cargo fabric doctor --print game-runner)
+if [[ -n "$runner" && "${RUST_FABRIC_ACTIVE_GAME_RUNNER:-}" != "$runner" ]]; then
+    export RUST_FABRIC_ACTIVE_GAME_RUNNER="$runner"
+    exec "$runner" game -- bash "$PWD/scripts/test-upstream.sh" "$@"
+fi
 audit="$PWD/target/audit"
 source_dir="$audit/fabric-upstream"
 revision=005c6718f5bbd3ac6214bcee6911586a837ea006

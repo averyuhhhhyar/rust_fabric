@@ -1,0 +1,174 @@
+//! The prior packaged output is the only cache. Reuse requires a matching
+//! compiler receipt AND a byte-for-byte match of every newly selected input.
+//! Nested mods stay stored. Deterministic ordering puts the manifest first.
+use super::manifest;
+use crate::tools::{digest, file_hash};
+use anyhow::{Context, Result, ensure};
+use std::{
+    borrow::Cow,
+    collections::BTreeMap,
+    fs,
+    io::{Cursor, Read, Seek, Write},
+    path::Path,
+};
+use tempfile::NamedTempFile;
+use zip::{CompressionMethod, ZipArchive, ZipWriter, write::SimpleFileOptions};
+
+type Files<'a> = BTreeMap<String, Cow<'a, [u8]>>;
+
+pub(super) struct Verified {
+    pub archive: ZipArchive<Cursor<Vec<u8>>>,
+    hash: String,
+}
+
+impl Verified {
+    pub fn load(path: &Path, expected: &str) -> Result<Self> {
+        let bytes = fs::read(path)?;
+        let hash = digest(&bytes);
+        ensure!(hash == expected, "JAR checksum changed");
+        let mut archive = ZipArchive::new(Cursor::new(bytes))?;
+        archive.validate_header_consistency()?;
+        Ok(Self { archive, hash })
+    }
+}
+
+fn entries<'a>(
+    headers: &'a [u8],
+    files: &'a Files<'_>,
+) -> impl Iterator<Item = (&'a str, &'a [u8], CompressionMethod)> {
+    std::iter::once((manifest::PATH, headers, CompressionMethod::Deflated)).chain(files.iter().map(
+        |(name, data)| {
+            let method = if name.starts_with("META-INF/jars/") {
+                CompressionMethod::Stored
+            } else {
+                CompressionMethod::Deflated
+            };
+            (name.as_str(), data.as_ref(), method)
+        },
+    ))
+}
+
+/// Bound decompression to the requested inputs. Reading through the final
+/// byte also lets the ZIP reader verify the CRC. Never extract to disk.
+fn compare<R: Read + Seek>(
+    archive: &mut ZipArchive<R>,
+    headers: &[u8],
+    files: &Files<'_>,
+) -> Result<()> {
+    ensure!(archive.len() == files.len() + 1, "JAR file count changed");
+    let mut buffer = [0; 32 * 1024];
+    for (index, (name, data, method)) in entries(headers, files).enumerate() {
+        let mut file = archive.by_index(index)?;
+        ensure!(
+            file.name()? == name
+                && file.compression() == method
+                && file.size() == data.len() as u64,
+            "JAR entry changed: {name}"
+        );
+        for chunk in data.chunks(buffer.len()) {
+            let dst = &mut buffer[..chunk.len()];
+            file.read_exact(dst)?;
+            ensure!(chunk == dst, "JAR data changed: {name}");
+        }
+        ensure!(file.read(&mut buffer[..1])? == 0, "trailing data in {name}");
+    }
+    Ok(())
+}
+
+/// The caller holds the per-output lock until the matching binding receipt
+/// has been published. No partial archive ever becomes a cache hit.
+pub(super) fn publish(
+    output: &Path,
+    headers: &[u8],
+    files: &Files<'_>,
+    previous: Option<Verified>,
+) -> Result<String> {
+    if let Some(mut old) = previous
+        && compare(&mut old.archive, headers, files).is_ok()
+    {
+        eprintln!("Reusing verified mod JAR");
+        return Ok(old.hash);
+    }
+    let mut jar = NamedTempFile::new_in(output.parent().context("missing artifact directory")?)?;
+    let mut zip = ZipWriter::new(jar.as_file_mut());
+    let options = SimpleFileOptions::default().last_modified_time(zip::DateTime::default());
+    for (name, data, method) in entries(headers, files) {
+        zip.start_file(name, options.compression_method(method))?;
+        zip.write_all(data)?;
+    }
+    zip.finish()?;
+    let mut check = ZipArchive::new(jar.reopen()?)?;
+    check.validate_header_consistency()?;
+    compare(&mut check, headers, files)?;
+    drop(check);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        jar.as_file()
+            .set_permissions(fs::Permissions::from_mode(0o644))?;
+    }
+    let hash = file_hash(jar.path())?;
+    if output.is_symlink() || !output.is_file() || !file_hash(output).is_ok_and(|old| old == hash) {
+        jar.persist(output)?;
+    }
+    Ok(hash)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{Duration, UNIX_EPOCH};
+
+    #[test]
+    fn validates_inputs_before_reusing_bytes() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let output = directory.path().join("mod.jar");
+        let headers = b"Manifest-Version: 1.0\r\n\r\n";
+        let mut files = Files::new();
+        let mut library = vec![7; 65537];
+        files.insert(
+            "natives/linux/example.so".to_owned(),
+            Cow::Owned(library.clone()),
+        );
+        files.insert("META-INF/jars/a.jar".to_owned(), Cow::Borrowed(b"data"));
+        files.insert("assets/mod/empty".to_owned(), Cow::Borrowed(b""));
+        let sha = publish(&output, headers, &files, None)?;
+        let open = || Verified::load(&output, &sha);
+        let mut prior = open()?;
+        let mut check =
+            |headers: &[u8], files: &Files<'_>| compare(&mut prior.archive, headers, files);
+        check(headers, &files)?;
+        assert!(check(b"Manifest-Version: 1.1\r\n\r\n", &files).is_err());
+        let mut fewer = files.clone();
+        fewer.remove("assets/mod/empty");
+        assert!(check(headers, &fewer).is_err());
+        fewer.insert("assets/mod/dummy".to_owned(), Cow::Borrowed(b""));
+        assert!(check(headers, &fewer).is_err());
+        let stamp = UNIX_EPOCH + Duration::from_secs(100000);
+        fs::File::options()
+            .write(true)
+            .open(&output)?
+            .set_modified(stamp)?;
+        assert_eq!(publish(&output, headers, &files, Some(open()?))?, sha);
+        assert_eq!(fs::metadata(&output)?.modified()?, stamp);
+        files.insert("META-INF/jars/a.jar".to_owned(), Cow::Borrowed(b"DATA"));
+        assert!(check(headers, &files).is_err());
+        files.insert("META-INF/jars/a.jar".to_owned(), Cow::Borrowed(b"data"));
+        library[65536] = 1;
+        files.insert("natives/linux/example.so".to_owned(), Cow::Owned(library));
+        assert!(check(headers, &files).is_err());
+        let updated = publish(&output, headers, &files, Some(open()?))?;
+        assert_ne!(sha, updated);
+        assert!(open().is_err());
+        let mut renewed = Verified::load(&output, &updated)?;
+        compare(&mut renewed.archive, headers, &files)?;
+        assert_eq!(
+            renewed
+                .archive
+                .by_name("META-INF/jars/a.jar")?
+                .compression(),
+            CompressionMethod::Stored
+        );
+        Ok(())
+    }
+}

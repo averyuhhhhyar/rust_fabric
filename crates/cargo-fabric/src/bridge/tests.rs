@@ -1,5 +1,19 @@
 use super::*;
 use crate::native::PLATFORMS;
+use zip::{ZipWriter, write::SimpleFileOptions};
+
+#[test]
+fn reject_case_variant_manifest_resource() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let dir = root.path().join("meta-inf");
+    fs::create_dir(&dir)?;
+    fs::write(dir.join("Manifest.mf"), b"Main-Class: bad.Launcher\r\n")?;
+    let mut files = BTreeMap::new();
+    let error = resources(root.path(), root.path(), &mut files).unwrap_err();
+    assert!(error.to_string().contains("reserved resource"));
+    assert!(files.is_empty());
+    Ok(())
+}
 
 /// Rebuild a valid ZIP so a bad CRC cannot be mistaken for a successful
 /// metadata, platform or native digest check.
@@ -38,6 +52,12 @@ fn checked_distribution() -> Result<()> {
     let jar = package(&tools, &project, &libs, "")?;
     verify(&tools, &project, &jar)?;
     let first = digest(&fs::read(&jar)?);
+    let report: serde_json::Value =
+        serde_json::from_slice(&fs::read(jar.with_extension("bindings.json"))?)?;
+    assert_eq!(
+        report["compilation"],
+        serde_json::json!({"profile":"release", "native_cpu":false})
+    );
     let repeated = package(&tools, &project, &libs, "")?;
     assert_eq!(first, digest(&fs::read(repeated)?));
 
@@ -86,6 +106,12 @@ fn checked_distribution() -> Result<()> {
         "initializer",
     )?;
     rejected("fabric.mod.json", Some(b"{}"), "fabric.mod.json")?;
+    rejected(manifest::PATH, None, "missing JAR manifest")?;
+    rejected(
+        manifest::PATH,
+        Some(b"Manifest-Version: 1.0\r\nMain-Class: bad.Launcher\r\n\r\n"),
+        "JAR manifest disagrees",
+    )?;
     for lib in &libs {
         let name = format!("natives/{}/{}", lib.platform, lib.filename());
         let reason = if lib.platform == platform() {

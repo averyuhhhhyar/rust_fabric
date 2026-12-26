@@ -6,6 +6,7 @@ mod coverage;
 mod hooks;
 #[cfg(test)]
 mod jvm_tests;
+mod launcher;
 mod loom;
 mod native;
 mod scaffold;
@@ -24,6 +25,7 @@ use tools::Tools;
 enum ToolPath {
     JavaHome,
     GradleHome,
+    GameRunner,
 }
 
 #[derive(Parser)]
@@ -189,7 +191,10 @@ fn main() -> Result<()> {
     if argv.get(1).is_some_and(|arg| arg == "fabric") {
         argv.remove(1);
     }
-    let cli = Cli::parse_from(argv);
+    let cli = Cli::parse_from(&argv);
+    if let Some(runner) = launcher::command(&cli.action, &argv[1..])? {
+        return launcher::run(runner);
+    }
     match cli.action {
         Action::Skill { path, force } => scaffold::skill(&path, force),
         Action::Init { path, setup } => scaffold::init(
@@ -309,6 +314,9 @@ fn main() -> Result<()> {
                 None => return tools.doctor(),
                 Some(ToolPath::JavaHome) => tools.jdk()?,
                 Some(ToolPath::GradleHome) => tools.gradle_home()?,
+                Some(ToolPath::GameRunner) => {
+                    launcher::configured(std::path::Path::new("."))?.unwrap_or_default()
+                }
             };
             println!("{}", path.display());
             Ok(())

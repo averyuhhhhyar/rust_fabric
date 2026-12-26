@@ -113,6 +113,7 @@ fn checked_hooks() -> Result<()> {
         !source.contains("NotLinked"),
         "dead reflection survived selection"
     );
+    check_report(&jar)?;
     for (file, expected) in [
         ("Checked.java", "4096 concurrent"),
         ("Segments.java", "8192 concurrent confined"),
@@ -142,13 +143,76 @@ fn checked_hooks() -> Result<()> {
     Ok(())
 }
 
+fn check_report(jar: &std::path::Path) -> Result<()> {
+    use anyhow::Context;
+    use serde_json::{Value, json};
+    use std::{collections::BTreeSet, fs, io::Read};
+
+    let doc: Value = serde_json::from_slice(&fs::read(jar.with_extension("bindings.json"))?)?;
+    let mut archive = zip::ZipArchive::new(fs::File::open(jar)?)?;
+    let mut entries = BTreeSet::new();
+    for name in archive.file_names() {
+        let name = name?;
+        if let Some(owner) = name.strip_suffix(".class") {
+            entries.insert(owner.replace('/', "."));
+        }
+    }
+    ensure!(
+        doc["generated_classes"] == json!(entries),
+        "incorrect generated class list"
+    );
+    ensure!(
+        doc["sources"]["sha256"] == tools::file_hash(&jar.with_extension("sources.zip"))?,
+        "incorrect source checksum"
+    );
+    let mut segment = false;
+    for hook in doc["hooks"].as_array().context("missing hooks")? {
+        let jvm = &hook["jvm"];
+        let owner = jvm["owner"].as_str().context("missing JVM owner")?;
+        let file = format!("{}.class", owner.replace('.', "/"));
+        let mut bytes = Vec::new();
+        archive.by_name(&file)?.read_to_end(&mut bytes)?;
+        let class = cafebabe::parse_class_with_options(
+            &bytes,
+            cafebabe::ParseOptions::default().parse_bytecode(false),
+        )?;
+        let has_method = |name: &Value, signature: &Value| {
+            class.methods.iter().any(|m| {
+                name.as_str() == Some(&*m.name)
+                    && signature.as_str() == Some(m.descriptor.to_string().as_str())
+            })
+        };
+        ensure!(
+            has_method(&jvm["method"], &jvm["descriptor"]),
+            "missing {jvm} in {file}"
+        );
+        if hook["segments"].is_object() {
+            ensure!(has_method(
+                &hook["segments"]["name"],
+                &hook["segments"]["signature"]
+            ));
+            segment |= owner == "dev.example.Mesh" && jvm["method"] == "copy";
+        }
+    }
+    ensure!(segment, "dual overload not reported");
+    Ok(())
+}
+
 #[test]
 #[ignore = "builds a JNI adapter, checks exception handling and races class-local method caches"]
 fn checked_adapters() -> Result<()> {
     let tools = Tools::new(false)?;
     let project = Project::find(Some("adapters-fixture"), None)?;
-    let lib = project.build(&tools, &tools::platform(), true, false)?;
-    let jar = bridge::package(&tools, &project, &[lib], "-checked")?;
+    for release in [false, true] {
+        let lib = project.build(&tools, &tools::platform(), release, false)?;
+        let suffix = if release { "-checked" } else { "-dev-checked" };
+        let jar = bridge::package(&tools, &project, &[lib], suffix)?;
+        run_adapter_jar(&tools, &project, &jar)?;
+    }
+    Ok(())
+}
+
+fn run_adapter_jar(tools: &Tools, project: &Project, jar: &std::path::Path) -> Result<()> {
     let tmp = tempfile::tempdir_in(&project.target)?;
     let result = tools
         .java("java")?
@@ -158,10 +222,9 @@ fn checked_adapters() -> Result<()> {
             "-Xcheck:jni",
             "-Xverify:all",
             "-XX:MaxJNILocalCapacity=512",
-            "-cp",
+            "-jar",
         ])
         .arg(jar)
-        .arg("dev.example.adapters.Probe")
         .output()?;
     let out = String::from_utf8_lossy(&result.stdout);
     let err = String::from_utf8_lossy(&result.stderr);

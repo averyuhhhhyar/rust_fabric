@@ -146,6 +146,24 @@ fn vulkan_classes(m: &Mod) -> impl Iterator<Item = (&'static str, &'static str, 
     .into_iter()
 }
 
+/// Public export or generated bridge entry, as named by bytecode clients.
+/// The target of a mixin or reflection lookup can have a different descriptor.
+pub(super) fn entrypoint(m: &Mod, id: &str, hook: &Hook) -> Value {
+    let (owner, method) = match hook.action.as_str() {
+        "export" => (
+            hook.get("class", "").to_owned(),
+            hook.get("name", "").to_owned(),
+        ),
+        "reflect" => (format!("{}.NativeBridge", m.namespace), format!("rf{id}")),
+        _ => (wrapper_name(id), "call".to_owned()),
+    };
+    json!({"owner":owner, "method":method, "descriptor":hook.signature})
+}
+
+fn wrapper_name(id: &str) -> String {
+    format!("org.rustfabric.generated.H{id}")
+}
+
 pub fn compile(m: &Mod, tmp: &Path, cmd: &mut Command, classpath: &[PathBuf]) -> Result<()> {
     if m.hooks.values().any(|hook| hook.segment_name().is_some()) {
         source(
@@ -183,7 +201,7 @@ pub fn compile(m: &Mod, tmp: &Path, cmd: &mut Command, classpath: &[PathBuf]) ->
         let sep = if args.is_empty() { "" } else { ", " };
         let ret = &sig.result;
         let give = if ret == "void" { "" } else { "return " };
-        let wrapper = format!("org.rustfabric.generated.H{id}");
+        let wrapper = wrapper_name(id);
         let ns = &m.namespace;
         let implementation = if hook.panama() {
             panama::wrapper(id, ns, hook, &sig)
@@ -530,22 +548,28 @@ pub fn classes(
                 .to_str()
                 .context("invalid class path")?
                 .replace('\\', "/");
-            let bytes = fs::read(&path)?;
-            let class = cafebabe::parse_class_with_options(
-                &bytes,
-                ParseOptions::default().parse_bytecode(false),
-            )
-            .with_context(|| format!("invalid Java adapter class {key}"))?;
-            ensure!(
-                format!("{}.class", class.this_class) == key
-                    && !key.starts_with("META-INF/")
-                    && !key.starts_with("natives/"),
-                "unexpected Java class path {key}"
-            );
-            ensure!(!files.contains_key(&key), "duplicate Java class {key}");
-            files.insert(key, std::borrow::Cow::Owned(bytes));
+            insert_class(key, fs::read(&path)?, files)?;
         }
     }
+    Ok(())
+}
+
+pub(super) fn insert_class(
+    key: String,
+    bytes: Vec<u8>,
+    files: &mut BTreeMap<String, std::borrow::Cow<'_, [u8]>>,
+) -> Result<()> {
+    let class =
+        cafebabe::parse_class_with_options(&bytes, ParseOptions::default().parse_bytecode(false))
+            .with_context(|| format!("invalid Java adapter class {key}"))?;
+    ensure!(
+        format!("{}.class", class.this_class) == key
+            && !key.starts_with("META-INF/")
+            && !key.starts_with("natives/"),
+        "unexpected Java class path {key}"
+    );
+    ensure!(!files.contains_key(&key), "duplicate Java class {key}");
+    files.insert(key, std::borrow::Cow::Owned(bytes));
     Ok(())
 }
 
@@ -587,7 +611,11 @@ fn local_directory(package: &cargo_metadata::Package, key: &str) -> Result<Optio
 
 /// JVM-only interfaces and Mixin plugins need a real class definition.
 /// Opt this directory in explicitly to keep fixtures and tests out of mods.
-pub fn java_sources(package: &cargo_metadata::Package, cmd: &mut Command) -> Result<bool> {
+pub fn java_sources(
+    package: &cargo_metadata::Package,
+    tmp: &Path,
+    cmd: &mut Command,
+) -> Result<bool> {
     let Some(root) = local_directory(package, "java-sources")? else {
         return Ok(false);
     };
@@ -613,7 +641,16 @@ pub fn java_sources(package: &cargo_metadata::Package, cmd: &mut Command) -> Res
         "no Java sources under {}",
         root.display()
     );
-    cmd.args(paths);
+    // Freeze the actual bytes passed to javac. A concurrent editor cannot
+    // associate output from one version with another version's fingerprint.
+    for path in paths {
+        let staged = tmp
+            .join(super::javac::AUTHOR_INPUTS)
+            .join(path.strip_prefix(&root)?);
+        fs::create_dir_all(staged.parent().context("missing Java source root")?)?;
+        fs::write(&staged, fs::read(path)?)?;
+        cmd.arg(staged);
+    }
     Ok(true)
 }
 
