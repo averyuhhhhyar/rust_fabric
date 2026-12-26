@@ -10,9 +10,10 @@ import sys
 import time
 import zipfile
 
+import profiler
 import release
 import report
-from run import HERE, ROOT, SOURCE, clean_env, cpu_name, managed_bin, output, profile, sha256
+from run import HERE, ROOT, SOURCE, clean_env, cpu_name, diagnostics, managed_bin, output, profile, sha256
 
 
 def parse():
@@ -25,7 +26,7 @@ def parse():
     options.add_argument("--forks", type=int, default=6)
     options.add_argument("--warmup", type=float, default=.5)
     options.add_argument("--seconds", type=float, default=.75)
-    options.add_argument("--profile", choices=["timing", "jit", "gc", "jfr", "nmt"],
+    options.add_argument("--profile", choices=profiler.MODES,
                          default="timing")
     args = options.parse_args()
     if not 0 < args.warmup <= 4 or not 0 < args.seconds <= 4:
@@ -115,24 +116,27 @@ def main():
         "packages": packages,
         "adapter_bytes": bytecode, "jar_bytes": jar.stat().st_size, "forks": [],
     }
-    for i in range(args.forks):
-        world = out / f"world-{i}"
-        world.mkdir()
-        (world / "server.properties").write_text("level-seed=260401\n")
-        params = [*controls, *profile(args.profile, out, i), f"-Dbench.fork={i}", f"-Dbench.prefix={namespace}",
-                  f"-Dbench.warmup={args.warmup}", f"-Dbench.seconds={args.seconds}",
-                  f"-Dbench.results={out / f'fork-{i}.jsonl'}"]
-        command = [*launcher, f"-PgameDir={world}", f"-PbenchJvm={json.dumps(params)}"]
-        log = out / f"fork-{i}.log"
-        print(f"Running Fabric section trial {i + 1}/{args.forks}", flush=True)
-        start = time.monotonic()
-        with log.open("w") as stream:
-            result = subprocess.run(command, cwd=out / "java", env=clean_env() | {"JAVA_HOME": str(jdk)},
-                                    stdout=stream, stderr=subprocess.STDOUT, check=False)
-        if result.returncode:
-            raise SystemExit(f"GameTest failed, see {log}")
-        meta["forks"].append({"command": command, "elapsed_s": time.monotonic() - start})
-        (out / "run.json").write_text(json.dumps(meta, indent=2) + "\n")
+    with diagnostics(args.profile, out, args.offline, meta) as native_agent:
+        for i in range(args.forks):
+            world = out / f"world-{i}"
+            world.mkdir()
+            (world / "server.properties").write_text("level-seed=260401\n")
+            params = [*controls, *profile(args.profile, out, i, native_agent), f"-Dbench.fork={i}", f"-Dbench.prefix={namespace}",
+                      f"-Dbench.warmup={args.warmup}", f"-Dbench.seconds={args.seconds}",
+                      f"-Dbench.results={out / f'fork-{i}.jsonl'}"]
+            command = [*launcher, f"-PgameDir={world}", f"-PbenchJvm={json.dumps(params)}"]
+            log = out / f"fork-{i}.log"
+            print(f"Running Fabric section trial {i + 1}/{args.forks}", flush=True)
+            start = time.monotonic()
+            with log.open("w") as stream:
+                result = subprocess.run(command, cwd=out / "java", env=clean_env() | {"JAVA_HOME": str(jdk)},
+                                        stdout=stream, stderr=subprocess.STDOUT, check=False)
+            if result.returncode:
+                raise SystemExit(f"GameTest failed, see {log}")
+            meta["forks"].append({"command": command, "elapsed_s": time.monotonic() - start})
+            (out / "run.json").write_text(json.dumps(meta, indent=2) + "\n")
+            if native_agent or args.profile == "jfr":
+                profiler.validate_jfr(args.profile, out / f"fork-{i}", jdk / "bin/jfr", output)
     for label, package in packages.items():
         path = jar if label == "current" else previous
         if release.check(path) != package:
