@@ -1,4 +1,5 @@
     private static final class @SIDE@Adapters {
+@TICKS@
         static void install(int id) {
             switch (id) {
 @CASES@

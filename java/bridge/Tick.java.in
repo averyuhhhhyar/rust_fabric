@@ -1,0 +1,62 @@
+        private static final class Tick@ID@ {
+            private static final int EVENT = @ID@;
+            private static final int[] INITIAL = Registrations.read(EVENT);
+            private static final ThreadLocal<TickContexts<Tick@ID@>> STATES =
+                ThreadLocal.withInitial(TickContexts::new);
+            private int[] groups;
+            private long[] tail;
+@FIELDS@
+            private Tick@ID@() {
+                grow(INITIAL);
+            }
+
+            private static void install() {
+                @OWNER@.@NAME@.register(Tick@ID@::accept);
+            }
+
+            private static void accept(@SOURCE@ source) {
+                STATES.get().state(source, Tick@ID@::new).invoke(source);
+            }
+
+            private void grow(int[] next) {
+                int size = next.length;
+                tail = size > 64 ? new long[(size - 1) >>> 6] : null;
+@GROW@
+                groups = next;
+            }
+
+            private void invoke(@SOURCE@ source) {
+                if (Registrations.count(EVENT) != groups.length) grow(Registrations.read(EVENT));
+@PREPARE@
+                long first;
+                if (groups.length == 1) {
+                    if (!accepts(0@ARGS@)) return;
+                    first = 1L;
+                } else {
+                    first = 0L;
+                    long any = 0L;
+                    for (int offset = 0; offset < groups.length;) {
+                        long mask = 0L;
+                        int end = offset + Math.min(64, groups.length - offset);
+                        for (int slot = offset; slot < end; ++slot) {
+                            if (accepts(slot@ARGS@)) mask |= 1L << (slot - offset);
+                        }
+                        if (offset == 0) first = mask;
+                        else tail[(offset >>> 6) - 1] = mask;
+                        any |= mask;
+                        offset = end;
+                    }
+                    if (any == 0L) return;
+                }
+                // Rust copies overflow words before calling any listener. A
+                // synchronous reentry can safely overwrite this event's masks.
+                @FIRE@;
+            }
+
+            private boolean accepts(int slot@PARAMS@) {
+                int group = groups[slot];
+                if (group == 0) return true;
+@SELECT@
+            }
+@METHODS@
+        }

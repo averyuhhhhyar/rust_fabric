@@ -25,6 +25,7 @@ use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
 
 mod client;
 mod commands;
+mod filters;
 mod hooks;
 mod nested;
 #[cfg(test)]
@@ -211,12 +212,19 @@ fn adapters(plan: &Plan) -> String {
     for (client, side) in [(true, "Client"), (false, "Server")] {
         let mut ids = vec![];
         let mut cases = vec![];
+        let mut ticks = vec![];
         for event in plan.events.iter().filter(|e| e.client == client) {
-            ids.push(event.id.to_string());
-            cases.push(format!(
-                "                {}",
-                fabric_codegen::adapter(event, plan.layout)
-            ));
+            let id = event.id;
+            ids.push(id.to_string());
+            if let Some(groups) = plan.filters.get(&id) {
+                ticks.push(filters::tick(event, groups, plan.layout));
+                cases.push(format!("                case {id} -> Tick{id}.install();"));
+            } else {
+                cases.push(format!(
+                    "                {}",
+                    fabric_codegen::adapter(event, plan.layout)
+                ));
+            }
         }
         if ids.is_empty() {
             continue;
@@ -228,6 +236,7 @@ fn adapters(plan: &Plan) -> String {
         classes.push(
             include_str!("../../../java/bridge/Adapters.java.in")
                 .replace("@SIDE@", side)
+                .replace("@TICKS@", &ticks.join("\n"))
                 .replace("@CASES@", &cases.join("\n")),
         );
     }
@@ -255,7 +264,13 @@ fn adapters(plan: &Plan) -> String {
     } else {
         ""
     };
+    let eligibility = if plan.filters.is_empty() {
+        ""
+    } else {
+        include_str!("../../../java/bridge/Eligibility.java.in")
+    };
     include_str!("../../../java/bridge/Events.java.in")
+        .replace("@ELIGIBILITY@", eligibility)
         .replace("@PARAMETERS@", &params.join(", "))
         .replace("@ARGUMENTS@", &args.join(", "))
         .replace("@INTERACTION@", interaction)
