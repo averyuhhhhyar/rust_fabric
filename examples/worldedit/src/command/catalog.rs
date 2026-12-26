@@ -596,6 +596,18 @@ pub(super) const COMMANDS: &[Spec] = &[
         generation::pyramid
     ),
     command!(
+        ["green", "/green"],
+        "green",
+        "[-f] [size] [height]",
+        super::weather::run
+    ),
+    command!(
+        ["thaw", "/thaw"],
+        "thaw",
+        "[size] [height]",
+        super::weather::run
+    ),
+    command!(
         ["removeabove", "/removeabove"],
         "removeabove",
         "[size] [height]",

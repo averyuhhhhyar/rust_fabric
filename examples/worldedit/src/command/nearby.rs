@@ -12,7 +12,7 @@ use crate::{
     Error, Result, function::Pattern, math::BlockVector3 as Point, regions::CuboidRegion, settings,
 };
 
-fn height(input: Option<&str>, default: i32) -> Result<i32> {
+pub(super) fn height(input: Option<&str>, default: i32) -> Result<i32> {
     match input {
         None | Some("default-vertical-height") => Ok(default),
         Some(value) => crate::util::numbers::integer(value)

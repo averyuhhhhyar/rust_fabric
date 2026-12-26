@@ -31,6 +31,7 @@ mod snapshot;
 mod target_block;
 pub(crate) mod tool;
 mod utility;
+mod weather;
 mod world;
 
 use crate::{
