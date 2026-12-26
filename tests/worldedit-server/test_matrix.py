@@ -1,0 +1,141 @@
+"""Check coverage accounting independently of the game and stock JAR."""
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from compare import probe_coverage
+from matrix import generate, handlers
+
+
+def command(name, *aliases, parts=()):
+    return {
+        "name": name,
+        "aliases": aliases,
+        "parts": parts,
+        "permissions": ["worldedit.test"],
+    }
+
+
+def subcommands(*commands, required=True):
+    return {"commands": commands, "required": required}
+
+
+def flag(key, **metadata):
+    return dict(flag=key, required=False, **metadata)
+
+
+class Matrix(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.folder = Path(temp.name) / "matrix"
+        self.catalog = Path(temp.name) / "catalog.json"
+
+    def generate(self, *entries):
+        self.catalog.write_text(json.dumps(entries))
+        return generate(self.catalog, self.folder)
+
+    def test_required_parent_and_optional_parent(self):
+        brush = command(
+            "brush",
+            "br",
+            parts=[
+                subcommands(
+                    command(
+                        "apply",
+                        "a",
+                        parts=[subcommands(command("set", "s"))],
+                    )
+                )
+            ],
+        )
+        edit = command(
+            "worldedit", "we", parts=[subcommands(command("version"), required=False)]
+        )
+        result = self.generate(brush, edit)
+        self.assertEqual((result["handlers"], result["paths"]), (3, 12))
+        alias = result["suites"]["alias"]["cases"]
+        guest = result["suites"]["guest"]["cases"]
+        self.assertIn("/br a sphere 2 s stone", [case["input"] for case in alias])
+        self.assertIn("/we", [case["input"] for case in alias])
+        self.assertEqual(
+            [c["input"] for c in guest], ["guest " + c["input"] for c in alias]
+        )
+        self.assertNotIn("//set stone", (self.folder / "guest.txt").read_text())
+
+    def test_switch_values_and_no_upload(self):
+        result = self.generate(
+            command("/set", parts=[flag("m", argument="mask")]),
+            command(
+                "worldedit", parts=[subcommands(command("report", parts=[flag("p")]))]
+            ),
+            command("schematic", parts=[subcommands(command("share"))]),
+        )
+        flags = [c["input"] for c in result["suites"]["flag"]["cases"]]
+        self.assertEqual(
+            flags, ["//set -m stone glass", "complete /worldedit report -p"]
+        )
+        share = result["suites"]["alias"]["cases"][-1]
+        self.assertEqual(
+            share["input"], "/schematic share rf_missing.schem no_such_destination"
+        )
+
+    def test_unhandled_or_duplicate_spelling_fails_closed(self):
+        for part in [{"required": True}, flag("j", argument="unhandled")]:
+            with (
+                self.subTest(part=part),
+                self.assertRaisesRegex(ValueError, "bounded example"),
+            ):
+                list(handlers([command("unknown", parts=[part])]))
+        with self.assertRaisesRegex(ValueError, "Duplicate"):
+            self.generate(command("foo", "bar"), command("bar"))
+
+    def test_truncated_or_relabeled_switches_cannot_count_as_full_coverage(self):
+        matrix = self.generate(
+            command("/set", "/s", parts=[flag("a"), flag("m", argument="mask")])
+        )
+        report = {"steps": 5, "mismatches": []}
+        script = self.folder / "flag.txt"
+        file = self.folder / "coverage.json"
+        suite = matrix["suites"]["flag"]
+        self.assertEqual(probe_coverage(report, file, script)["count"], 2)
+        first, second = suite["cases"]
+        for cases in [
+            [first],
+            [first, dict(second, flag="-m dirt")],
+            [first, dict(second, path="//s")],
+        ]:
+            suite.update(cases=cases, expected=len(cases))
+            file.write_text(json.dumps(matrix))
+            with (
+                self.subTest(cases=cases),
+                self.assertRaisesRegex(ValueError, "catalog"),
+            ):
+                probe_coverage(report, file, script)
+
+    def test_setup_steps_are_not_probes(self):
+        matrix = self.generate(command("/set", "/s"))
+        report = {"steps": 5, "mismatches": [{"step": 1}, {"step": 5}]}
+        script = self.folder / "alias.txt"
+        file = self.folder / "coverage.json"
+        probes = probe_coverage(report, file, script)
+        self.assertEqual((probes["count"], probes["matching"]), (2, 1))
+        self.assertEqual([case["step"] for case in probes["cases"]], [4, 5])
+        first, second = matrix["suites"]["alias"]["cases"]
+        for cases in [
+            [first],
+            [first, first],
+            [first, dict(second, line=-1)],
+            [first, dict(second, line=1)],
+            [first, dict(second, input="//set stone")],
+            [first, dict(second, command="other")],
+        ]:
+            matrix["suites"]["alias"]["cases"] = cases
+            file.write_text(json.dumps(matrix))
+            with self.subTest(cases=cases), self.assertRaises(ValueError):
+                probe_coverage(report, file, script)
+        script.write_text(script.read_text() + "//copy\n")
+        with self.assertRaisesRegex(ValueError, "another script"):
+            probe_coverage(report, file, script)

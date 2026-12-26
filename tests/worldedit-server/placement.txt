@@ -1,0 +1,107 @@
+[player placement]
+/placement
+//placement
+//placement pos1
+//pos1 31,159,30
+//pos2 35,163,34
+//placement pos1 2 1,1,1
+//sphere gold_block 1
+//undo
+//placement min 1 -1,0,1
+//sphere emerald_block 1
+//undo
+//placement max 2 west
+//sphere redstone_block 1
+//undo
+//placement world 1 32,160,32
+//sphere quartz_block 1
+//undo
+//placement player
+//sphere diamond_block 1
+//undo
+//placement here 1 1,0,-1
+/tp @s 36.5 161 35.5
+//sphere glass 1
+//undo
+/toggleplace
+//sphere birch_planks 1
+//undo
+//toggleplace
+//sphere stone 1
+//undo
+/placement min
+//placement max
+//placement PLAYER
+//placement pos1 0 up
+//placement here -1 north
+//placement world 2 1,-2,3
+//placement world 1 1,2
+//placement world here
+//placement world --abc
+//placement unknown
+//placement here 1 0,0,0 extra
+complete //placement
+complete //placement p
+complete //placement m
+complete /placement m
+complete //placement pos1 2 n
+guest //placement player
+guest /toggleplace
+complete guest //placement m
+
+[reversed corners]
+//pos1 35,163,34
+//pos2 31,159,30
+//placement min
+//sphere glass 1
+//undo
+//placement max
+//sphere quartz_block 1
+//undo
+other //placement pos1
+other //sphere stone 1
+//sphere gold_block 1
+//undo
+
+[console placement]
+console /placement
+console //placement pos1
+console //placement player
+console //placement here
+console //placement min
+console //placement max 2 east
+console //placement world 1 32,160,32
+console /toggleplace
+console //toggleplace
+console //pos1 31,159,30
+console //pos2 35,163,34
+console //size
+console //world minecraft:overworld
+console //world world
+complete //world world_
+console //world world_minecraft:overworld
+console //pos1 31,159,30
+console //pos2 35,163,34
+console //size
+console //placement min
+console //placement max
+console //placement pos1 2 1,1,1
+console //sphere stone 1
+console //undo
+console //placement unknown
+console //placement world up
+
+[bounded arithmetic]
+# Observe input acceptance and messages only. Never load or edit remote chunks.
+//placement world 2 2147483647,0,0
+//placement world 2 -2147483648,0,0
+//placement world 2147483647 2,3,4
+//placement world -2147483648 -1,1,0
+//placement here 2147483647 1,1,1
+//placement world 2147483648 1,1,1
+//placement player 1 0,0,2147483648
+//placement player
+//pos1 30000001,1024,-30000000
+//pos2 -30000001,-1024,30000000
+//size
+//sel

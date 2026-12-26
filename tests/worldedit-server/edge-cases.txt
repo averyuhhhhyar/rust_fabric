@@ -1,0 +1,223 @@
+[calculate]
+//calc
+//calc 2+3*4
+//calc 2 + 3
+//calc -1
+//calc pi
+//calc 12345678.125
+//calc 5 / 0
+//calc #
+//calc x
+//calc atan2(1)
+//calc sin(1
+//calc a*=5
+//calc pi = 3
+//calc pi = 3; pi = 4
+//calc e=2
+//calc true = false
+//calc a=2;a=5;a
+//calc 0 / 0
+//calc sqrt(-1)
+//calc floor(1.625) + abs(-4)
+//calc +.3
+//calc 2^-3
+//calc 2 <= 3
+//calc a==-1
+//calc 1 + @
+//calc ()
+//calc 2)
+//calc 2(3+4)
+//calc ((2+3)
+//calc 1e-2
+//calc "2 + 3"
+//calc 'atan2(1)'
+//calc 5\ 4
+
+[quoting]
+//pos1 31,160,31
+//pos2 33,160,33
+//set "st
+//set 'st
+//set "stone"
+//set 'glass'
+//set "stone"x
+//set ""
+//set ''
+//set st"one"
+//set st\one
+//set "stone\""
+//set "stone\\"
+//set stone\
+/tool selwand "extra
+//set "minecraft:oak_log[axis=x]"
+//replace "oak_log[axis=x]" "glass"
+//replace "stone glass"
+//set -
+//set -x stone
+//set -- stone
+//set --foo
+//set stone extra
+//set 2*stone
+//set 1%stone
+//set 🍏
+//count glass
+complete //set "st
+complete //set 'st
+complete //set st"o
+complete //set minecraft:oak_log[ax
+complete //set "stone"
+complete //calc sin(
+guest //calc 3*4
+guest //set "st
+[wand]
+/setblock 31 160 34 minecraft:stone
+/setblock 33 161 34 minecraft:dirt
+//wand
+click left 31 160 34 north
+click right 33 161 34 north
+//size
+//distr
+//set glass
+//undo
+//redo
+//sel
+//size
+
+[bound stick]
+/setblock 31 160 34 minecraft:stone
+/setblock 33 161 34 minecraft:dirt
+/item replace entity @s weapon.mainhand with minecraft:stick
+/tool selwand
+click left 33 161 34 north
+click right 31 160 34 north
+//size
+//distr
+/none
+//sel
+click left 31 160 34 north
+click right 33 161 34 north
+//size
+
+[unbound]
+/setblock 31 160 34 minecraft:stone
+/setblock 33 161 34 minecraft:dirt
+/item replace entity @s weapon.mainhand with minecraft:stick
+click left 31 160 34 north
+click right 33 161 34 north
+//size
+/item replace entity @s weapon.mainhand with minecraft:stone 2
+/tool selwand
+click right 33 161 34 north
+//size
+
+[wand switch]
+/setblock 31 160 34 minecraft:stone
+/setblock 33 161 34 minecraft:dirt
+//wand -n
+click left 31 160 34 north
+click right 33 161 34 north
+//size
+//wand
+/toggleeditwand
+click left 31 160 34 north
+click right 33 161 34 north
+//size
+/toggleeditwand
+click left 31 160 34 north
+click right 33 161 34 north
+//size
+
+[unauthorized]
+/setblock 31 160 34 minecraft:stone
+/setblock 33 161 34 minecraft:dirt
+guest //wand
+guest click left 31 160 34 north
+guest click right 33 161 34 north
+guest //size
+# Dedicated superflat world. The observed volume spans section boundaries
+# x=16/32/48, z=16/32/48 and y=144/160/176.
+[clipped corners]
+//pos1 14,156,29
+//pos2 33,164,48
+//set stone
+/setblock 15 159 31 minecraft:oak_log[axis=x]
+/setblock 16 160 32 minecraft:oak_log[axis=z]
+/setblock 31 159 47 minecraft:oak_log[axis=y]
+/setblock 32 160 48 minecraft:chest[facing=north]
+/item replace block 32 160 48 container.3 with minecraft:diamond 13
+//copy
+//replace stone glass
+//count glass
+//replace oak_log[axis=x] birch_log[axis=x]
+//replace #existing sandstone
+//undo
+//paste
+//undo
+//redo
+
+[empty and mixed]
+//pos1 16,144,16
+//pos2 31,159,31
+//count air
+//copy
+//set stone
+//paste
+//set cave_air
+//count cave_air
+//count air
+//set void_air
+//count void_air
+//set stone
+/setblock 22 147 23 minecraft:cave_air
+/setblock 23 148 22 minecraft:void_air
+/setblock 24 149 22 minecraft:air
+//count cave_air
+//count void_air
+//count air
+//copy
+//replace cave_air red_wool
+//replace void_air green_wool
+//replace air blue_wool
+//paste
+//undo
+//redo
+
+[unknown registry]
+//pos1 30,158,30
+//pos2 34,161,34
+//set stone
+//set rustfabric:missing
+//replace minecraft:invalid_block glass
+//replace stone minecraft:no_such_block
+//copy -m rustfabric:absent
+//count rustfabric:missing
+//count minecraft:stone
+
+[negative unloaded to local]
+# The QA fixture never traverses this source. Read the same region twice.
+//pos1 -8210,-64,-8194
+//pos2 -8206,-61,-8190
+/toggleplace
+//copy
+//copy
+//count bedrock
+//replace grass_block sandstone
+//count sandstone
+//copy
+/toggleplace
+//paste
+//undo
+//redo
+
+[positive unloaded to local]
+//pos1 8190,-64,8206
+//pos2 8194,-61,8210
+/toggleplace
+//replace dirt glass
+//replace glass diamond_block
+//count diamond_block
+//copy
+/toggleplace
+//paste
+//undo
+//redo

@@ -1,0 +1,225 @@
+"""Run the pinned WorldEdit tests from source or replay their bytecode against a Fabric JAR."""
+
+import argparse
+import json
+import os
+import shutil
+import subprocess
+from pathlib import Path
+
+from run import CACHE, HERE, ROOT, digest, stage, tools
+from upstream.results import EXPECTED, inspect
+from upstream.source import REVISION, checkout
+from upstream.transform import platform_transform
+
+
+def java_tools(java, folder):
+    output = folder / "tools"
+    subprocess.run(
+        [
+            java / "bin/javac",
+            "-Xlint:all",
+            "-Werror",
+            "-d",
+            output,
+            HERE / "upstream/TestTargets.java",
+        ],
+        check=True,
+    )
+    return output
+
+
+def bukkit_fixture(java, output, baseline, offline):
+    """Build test-only bindings against the same Bukkit dependencies as the pristine tests."""
+    project = output / "bukkit"
+    source = project / "src"
+    source.mkdir(parents=True)
+    shutil.copyfile(HERE / "bukkit/lib.rs", source / "lib.rs")
+    shutil.copyfile(ROOT / "Cargo.lock", project / "Cargo.lock")
+    package = "worldedit-permission-tests"
+    manifest = project / "Cargo.toml"
+    manifest.write_text(f"""
+[workspace]
+[package]
+name = "{package}"
+version = "0.1.0"
+edition = "2024"
+publish = false
+[lib]
+crate-type = ["cdylib"]
+[dependencies]
+fabric = {{ path = {json.dumps(str(ROOT / "crates/fabric"))}, default-features = false, features = ["mc-26-4-1"] }}
+[lints.rust]
+warnings = "deny"
+""")
+    options = ["--offline"] if offline else []
+    env = {**os.environ, "CARGO_TARGET_DIR": str(ROOT / "target")}
+    subprocess.run(
+        ["cargo", "test", *options, "--manifest-path", manifest],
+        cwd=ROOT,
+        env=env,
+        check=True,
+    )
+    subprocess.run(
+        ["cargo", "fabric", *options, "build", "--manifest-path", manifest, "--debug"],
+        cwd=ROOT,
+        env=env,
+        check=True,
+    )
+    jar = project / "test-only.jar"
+    shutil.copyfile(ROOT / f"target/fabric/{package}-0.1.0-dev.jar", jar)
+    classpath = (baseline / "worldedit-bukkit/test/compile.txt").read_text()
+    classes = project / "classes"
+    subprocess.run(
+        [
+            java / "bin/javac",
+            "-proc:none",
+            "-Xlint:all",
+            "-Werror",
+            "-cp",
+            str(jar) + os.pathsep + classpath,
+            "-d",
+            classes,
+            HERE / "bukkit/DinnerPermsResolver.java",
+        ],
+        check=True,
+    )
+    subprocess.run(
+        [
+            java / "bin/jar",
+            "--update",
+            "--file",
+            jar,
+            "-C",
+            classes,
+            "com/sk89q/wepif/DinnerPermsResolver.class",
+        ],
+        check=True,
+    )
+    return jar
+
+
+def execute(args):
+    source = checkout(args.source, args.offline)
+    output = args.out.resolve()
+    output.mkdir(parents=True, exist_ok=False)
+    java, _ = tools(args.offline)
+    scanner = java_tools(java, output)
+    gradle = [
+        source / "gradlew",
+        "--console=plain",
+        "--no-configuration-cache",
+        "--no-daemon",
+        "--continue",
+        "-I",
+        HERE / "upstream/capture.gradle",
+        f"-PrfResults={output}",
+    ]
+    if args.offline:
+        gradle.append("--offline")
+    metadata = {"source": REVISION, "modules": {}}
+    modules = dict.fromkeys(EXPECTED)
+    if args.jar or args.stock:
+        artifact, sha, version = stage(args, output)
+        metadata.update(jar=sha, version=version)
+        modules = {"worldedit-core": artifact, "worldedit-fabric": artifact}
+        gradle.append(f"-PrfJar={artifact}")
+        if args.bukkit_from:
+            fixture = bukkit_fixture(java, output, args.bukkit_from, args.offline)
+            metadata["bukkit_test_only"] = digest(fixture)
+            modules["worldedit-bukkit"] = fixture
+            gradle.append(f"-PrfBukkit={fixture}")
+        gradle.extend(f":{mod}:test" for mod in modules)
+    else:
+        discovered = {
+            f.parent.name
+            for f in source.glob("worldedit-*/src")
+            if (f / "test/java").is_dir()
+        }
+        if discovered != set(EXPECTED):
+            raise ValueError(f"Unexpected tested modules: {discovered}")
+        gradle.append("test")
+    with (output / "gradle.log").open("w") as log:
+        result = subprocess.run(
+            gradle,
+            env={**os.environ, "JAVA_HOME": str(java)},
+            cwd=source,
+            stdin=subprocess.DEVNULL,
+            stdout=log,
+            stderr=subprocess.STDOUT,
+            check=False,
+        )
+    metadata["gradle_exit_code"] = result.returncode
+    signatures = {}
+    failed = bool(result.returncode)
+    for module, artifact in modules.items():
+        folder = output / module / "test"
+        if not (folder / "compile.txt").is_file():
+            summary = {"issues": ["missing test task output"], "counts": {}}
+        else:
+            subprocess.run(
+                [
+                    java / "bin/java",
+                    "-cp",
+                    scanner,
+                    "TestTargets",
+                    source / module / "src/test/java",
+                    folder,
+                ],
+                check=True,
+            )
+            tests = source / module / "build/classes/java/test"
+            summary, signatures[module] = inspect(module, folder, artifact, tests)
+            if module == "worldedit-core":
+                extra = platform_transform(java, folder, artifact, tests)
+                metadata["platform_transform"] = extra
+                print(
+                    "BlockTransformExtentTest with upstream test platform",
+                    extra["result"],
+                )
+                failed = failed or extra["result"] != "passed"
+        summary["origin"] = "source" if artifact is None else artifact.name
+        print(module, summary["origin"], summary["counts"], *summary["issues"])
+        metadata["modules"][module] = summary
+        failed = failed or bool(summary["issues"])
+    for name, value in [("signatures", signatures), ("tests", metadata)]:
+        (output / f"{name}.json").write_text(json.dumps(value, indent=2) + "\n")
+    if failed:
+        raise SystemExit(
+            f"Test run incomplete or failing. See {output / 'tests.json'} and {output / 'gradle.log'}"
+        )
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--source",
+        type=Path,
+        default=CACHE / REVISION,
+        help="Clean pinned Git checkout",
+    )
+    parser.add_argument("--out", type=Path, required=True, help="New results directory")
+    choice = parser.add_mutually_exclusive_group()
+    choice.add_argument(
+        "--stock",
+        nargs="?",
+        const="download",
+        metavar="REFERENCE_JAR",
+        help="Replay on the released Fabric JAR",
+    )
+    choice.add_argument("--jar", type=Path, help="Replay on this candidate Fabric JAR")
+    parser.add_argument(
+        "--bukkit-from",
+        type=Path,
+        help="Add the separate Rust Bukkit test fixture using a prior source result directory",
+    )
+    parser.add_argument("--offline", action="store_true")
+    args = parser.parse_args()
+    if args.bukkit_from and not args.jar:
+        parser.error("--bukkit-from requires --jar")
+    CACHE.mkdir(parents=True, exist_ok=True)
+    execute(args)
+
+
+if __name__ == "__main__":
+    main()

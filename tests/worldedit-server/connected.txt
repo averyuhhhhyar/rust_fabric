@@ -1,0 +1,37 @@
+[connected]
+/setblock 31 160 34 minecraft:stone
+/setblock 33 161 34 minecraft:dirt
+//wand
+click left 31 160 34 north
+click right 33 161 34 north
+//size
+//distr
+//set glass
+//copy
+//replace glass sandstone
+//paste
+//undo
+//redo
+//schem save rf_client
+//schem save -f rf_client
+/clearclipboard
+//schem load rf_client.schem
+//paste
+//sel
+//size
+/item replace entity @s weapon.mainhand with minecraft:stick
+/tool selwand
+click left 33 161 34 north
+click right 31 160 34 north
+//size
+//distr
+/none
+//sel
+click left 31 160 34 north
+click right 33 161 34 north
+//size
+/item replace entity @s weapon.mainhand with minecraft:stone 2
+/tool selwand
+click right 33 161 34 north
+//size
+//wand -n

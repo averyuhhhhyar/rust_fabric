@@ -1,0 +1,11 @@
+# Run each JAR against the other implementation's actual saved .schem.
+[import]
+/clearclipboard
+//schem load rf_external.schem
+//paste
+//undo
+//redo
+//schem save rf_roundtrip
+/clearclipboard
+//schem load rf_roundtrip.schem
+//paste -o

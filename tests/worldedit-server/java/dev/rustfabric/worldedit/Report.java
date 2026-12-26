@@ -1,0 +1,54 @@
+package dev.rustfabric.worldedit;
+
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import java.io.BufferedWriter;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.server.level.ServerLevel;
+
+final class Report implements AutoCloseable {
+    private static final Gson JSON = new GsonBuilder().disableHtmlEscaping().create();
+    private final BufferedWriter output;
+
+    Report(ServerLevel level, String host) {
+        try {
+            output = Files.newBufferedWriter(Path.of("trace.jsonl"));
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        var versions = new LinkedHashMap<String, String>();
+        for (String id : List.of("minecraft", "fabricloader", "fabric-api", "worldedit")) {
+            var mod = FabricLoader.getInstance().getModContainer(id).orElseThrow();
+            versions.put(id, mod.getMetadata().getVersion().getFriendlyString());
+        }
+        append(Map.of("record", "environment", "schema", 1, "versions", versions, "host", host,
+            "seed", level.getSeed(), "server", level.getServer().getClass().getName(),
+            "java", Runtime.version().toString(), "heapLimit", Runtime.getRuntime().maxMemory()));
+    }
+
+    void append(Object row) {
+        try {
+            output.write(JSON.toJson(row));
+            output.newLine();
+            output.flush();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    @Override
+    public void close() {
+        try {
+            output.close();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+}
