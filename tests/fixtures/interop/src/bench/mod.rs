@@ -1,5 +1,9 @@
 //! Transport comparisons for the development JVM only. Every buffer is private
 //! to the single benchmark thread. No callback can observe a borrowed buffer.
+mod kernels;
+mod ordered;
+
+use fabric::__private::contain_unwind;
 use jni::{
     EnvUnowned,
     elements::ReleaseMode,
@@ -10,7 +14,6 @@ use jni::{
 use std::{
     alloc::{Layout, alloc_zeroed, dealloc},
     cell::RefCell,
-    panic::catch_unwind,
     ptr, slice,
 };
 
@@ -130,7 +133,7 @@ pub unsafe extern "C" fn bench_transfer(data: *mut i8, len: i32, mode: i32, seed
     if data.is_null() || len < 0 || len as usize > LIMIT {
         return -1;
     }
-    catch_unwind(|| {
+    contain_unwind(|| {
         // SAFETY: the private downcall supplies the range described above.
         let bytes = unsafe { slice::from_raw_parts_mut(data, len as usize) };
         operation(bytes, mode, seed)
