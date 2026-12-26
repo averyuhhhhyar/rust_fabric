@@ -273,6 +273,88 @@ mod tests {
         Ok(())
     }
 
+    /// Distinct Java packages let one javac invocation check seven fully
+    /// isolated selections. No class may borrow a sibling's SectionRead,
+    /// transfer direction, block metadata or Brigadier implementation.
+    #[test]
+    #[ignore = "compiles each selected server adapter with the managed JDK"]
+    fn checked_usage_standalone_server_transfers() -> Result<()> {
+        use crate::{
+            bridge::sections,
+            tools::{Tools, run, versions},
+        };
+        use std::{env, fs};
+
+        let tools = Tools::new(false)?;
+        let dir = tempfile::tempdir()?;
+        let root = dir.path();
+        let mut javac = tools.java("javac")?;
+        javac
+            .args([
+                "--release",
+                versions()["java"],
+                "-proc:none",
+                "-encoding",
+                "UTF-8",
+                "-g:none",
+                "-Xlint:all,-classfile",
+                "-Werror",
+                "-d",
+            ])
+            .arg(root);
+        let mut emitted = Vec::new();
+        let mut classpath = None;
+        for (index, key) in [
+            "server.snapshot_into",
+            "server.apply_into",
+            "server.snapshot_points_into",
+            "server.transfer_bytes",
+            "server.biomes",
+            "server.snapshot_biomes",
+            "server.apply_biomes",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let plan = Selection::new(Mode::Selected, [key.to_owned()].into()).plan()?;
+            assert!(plan.includes("server.level"));
+            assert!(!plan.includes("server.blocks"));
+            assert!(!plan.includes("server.commands"));
+            let cp = tools.bridge_classpath(&plan)?;
+            if let Some(existing) = &classpath {
+                assert_eq!(existing, &cp, "different classpath for {key}");
+            } else {
+                javac.arg("-classpath").arg(env::join_paths(&cp)?);
+                classpath = Some(cp);
+            }
+            let namespace = format!("dev.rustfabric.standalone.case{index}");
+            let module: Mod = serde_json::from_value(serde_json::json!({
+                "namespace":namespace,"package":"standalone-server",
+                "id":"standalone_server","class":"StandaloneServer","symbol":"standalone_server_initialize"
+            }))?;
+            compile(&module, &plan, root, &mut javac)?;
+            sections::compile(&module, &plan, root, &mut javac)?;
+            emitted.push((namespace.replace('.', "/"), key, plan));
+        }
+
+        run(&mut javac)?;
+        for (prefix, key, plan) in emitted {
+            let classes = root.join(&prefix);
+            let adapter = fs::read(classes.join("ServerCommands.class"))?;
+            check(Some(&adapter), &prefix, &plan)?;
+            assert_eq!(
+                classes.join("SectionRead.class").exists(),
+                key == "server.snapshot_into"
+            );
+            assert_eq!(
+                classes.join("ServerCommands$TransferScope.class").exists(),
+                key != "server.biomes"
+            );
+            eprintln!("verified isolated Java adapter: {key}");
+        }
+        Ok(())
+    }
+
     #[test]
     fn server_transfers_keep_only_the_selected_abi_and_direction() -> Result<()> {
         let metadata = selected_blocks("server.blocks")?;
