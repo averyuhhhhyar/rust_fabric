@@ -168,6 +168,16 @@ fn choices(
             .flags
             .suggest(preceding.iter().map(|word| word.text.as_ref()), last));
     }
+    if matches!(spec.literals[0], "/generate" | "/generatebiome") {
+        if preceding.iter().any(|arg| !arg.text.starts_with('-')) {
+            return Ok(Vec::new());
+        }
+        return if spec.literals[0] == "/generatebiome" {
+            biome_choices(source, false, &[], last)
+        } else {
+            blocks::pattern(source, last)
+        };
+    }
     if matches!(spec.literals[0], "/setbiome" | "/replacebiome") {
         return biome_choices(source, spec.literals[0] == "/replacebiome", preceding, last);
     }

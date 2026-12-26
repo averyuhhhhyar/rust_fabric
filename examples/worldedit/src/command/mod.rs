@@ -11,6 +11,7 @@ mod completion;
 pub mod context;
 pub(crate) mod distribution;
 mod feedback;
+mod formula;
 mod generation;
 mod history;
 mod layers;

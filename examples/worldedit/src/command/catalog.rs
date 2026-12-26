@@ -141,6 +141,18 @@ pub(super) const COMMANDS: &[Spec] = &[
     ),
     command!(["biomeinfo"], "biome.info", "[-pt]", super::biomes::info),
     command!(
+        ["/generate", "/gen", "/g"],
+        "generation.shape",
+        "[-chor] <pattern> <expression...>",
+        super::formula::generate
+    ),
+    command!(
+        ["/generatebiome", "/genbiome", "/gb"],
+        "generation.shape.biome",
+        "[-chor] <target> <expression...>",
+        super::formula::generate
+    ),
+    command!(
         ["/setbiome"],
         "biome.set",
         "[-p] <target>",

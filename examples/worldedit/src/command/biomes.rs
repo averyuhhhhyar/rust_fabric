@@ -17,7 +17,7 @@ pub(super) fn lookup<'a>(keys: &'a [Biome], raw: &str) -> Option<&'a Biome> {
         .find(|key| key.key() == raw || key.key().strip_prefix("minecraft:") == Some(raw))
 }
 
-fn resolve<'a>(keys: &'a [Biome], raw: &str) -> Result<&'a Biome> {
+pub(super) fn resolve<'a>(keys: &'a [Biome], raw: &str) -> Result<&'a Biome> {
     lookup(keys, &raw.to_lowercase()).ok_or_else(|| {
         Error::bad_value(
             "<target>",
