@@ -5,6 +5,7 @@
 pub(super) mod brush;
 mod cycle;
 mod flood;
+mod info;
 mod lrbuild;
 mod repl;
 mod stack;
@@ -77,6 +78,7 @@ impl Trace {
 
 #[derive(Debug)]
 enum Tool {
+    Info,
     Plant(String),
     RemoveTree,
     Build(Trace, Box<lrbuild::Build>),
@@ -94,6 +96,7 @@ impl Tool {
             Self::Cycle(_) => "worldedit:tool.data-cycler",
             Self::Build(..) => "worldedit:tool.lrbuild",
             Self::Plant(_) => "worldedit:tool.tree",
+            Self::Info => "worldedit:tool.info",
             Self::RemoveTree => "worldedit:tool.deltree",
             Self::Stack(..) => "worldedit:tool.stack",
             Self::Flood(..) => "worldedit:tool.flood-fill",
@@ -106,6 +109,7 @@ impl Tool {
             Self::Cycle(_) => "Block data cycler tool",
             Self::Build(..) => "Long-range building tool",
             Self::Plant(_) => "Tree tool",
+            Self::Info => "Info tool",
             Self::RemoveTree => "Floating tree remover tool",
             Self::Stack(..) => "Stack tool",
             Self::Flood(..) => "Block flood fill tool",
@@ -139,6 +143,12 @@ impl Tool {
                     return Ok(false);
                 };
                 trees::plant(call, at, key)
+            }
+            Self::Info => {
+                let (true, Some(at)) = (right, point) else {
+                    return Ok(false);
+                };
+                info::query(call, at)
             }
             Self::RemoveTree => {
                 let (true, Some(at)) = (right, point) else {
@@ -314,6 +324,7 @@ pub(super) fn toggle(call: &mut Call, args: &mut Arguments) -> Result<()> {
 pub(super) fn bind(call: &mut Call, args: &mut Arguments) -> Result<()> {
     player(call)?;
     let tool = match call.literal {
+        "info" => Some(Tool::Info),
         "tree" => Some(Tool::Plant(trees::tree(
             call,
             args.next().unwrap_or("tree"),
