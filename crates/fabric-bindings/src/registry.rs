@@ -119,6 +119,23 @@ fn table<'local, I: Copy>(
     Ok(cache.get_or_init(|| registry))
 }
 
+/// Share the same lazy item registry with command callbacks.
+#[doc(hidden)]
+pub fn command_items<'local>(
+    env: &mut Env<'local>,
+    bridge: &JClass<'local>,
+) -> Result<&'static Registry<ItemId>> {
+    #[cfg(rf_items)]
+    {
+        table(env, bridge, &ITEMS, jni_str!("itemKeys"), ItemId)
+    }
+    #[cfg(not(rf_items))]
+    {
+        let _ = (env, bridge);
+        super::omitted("__rustfabric_use_v2[table.items]__")
+    }
+}
+
 /// Share the same lazy block registry with command callbacks, which receive
 /// the native bridge class directly instead of a generated event frame.
 #[doc(hidden)]

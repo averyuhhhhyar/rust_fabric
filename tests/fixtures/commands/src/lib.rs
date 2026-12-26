@@ -8,6 +8,27 @@ pub struct CommandFixture;
 
 impl ModInitializer for CommandFixture {
     fn on_initialize() {
+        use fabric::minecraft::InteractionResult;
+        fabric::event::AttackBlockCallback::EVENT.register(|player, _, _, _, _| {
+            let result = commands::with_player(player, |context| {
+                use fabric::server::player::Hand;
+                assert!(!context.redirected());
+                assert_eq!(context.player_name()?.as_deref(), Some("test-mock-player"));
+                assert!(context.player_id()?.is_some());
+                assert_eq!(
+                    context.held_item(Hand::Main)?.as_deref(),
+                    Some("minecraft:wooden_axe")
+                );
+                assert_eq!(
+                    context.held_name(Hand::Main)?.as_deref(),
+                    Some("Wooden Axe")
+                );
+                assert!(context.held_name(Hand::Off)?.is_none());
+                assert_eq!(context.give_item("stick", 1)?, 1);
+                Ok(InteractionResult::Success)
+            })?;
+            Ok(result.unwrap_or(InteractionResult::Pass))
+        });
         commands::register(Command::new("/rf_bulk", bulk).permission("rustfabric:commands.bulk"))
             .unwrap();
         commands::register(
@@ -129,6 +150,16 @@ fn exercise_player(source: &mut Context<'_, '_>) -> Result<()> {
     assert!(source.online_player_id("unknown_actor")?.is_none());
     assert!(source.held_item(Hand::Main)?.is_none());
     assert!(source.held_item(Hand::Off)?.is_none());
+    assert_eq!(
+        source.item_name("minecraft:wooden_axe")?.as_deref(),
+        Some("Wooden Axe")
+    );
+    assert!(source.item_name("rustfabric:missing")?.is_none());
+    assert!(source.item_name("example:bad id")?.is_none());
+    let items = source.items()?;
+    assert!(items.id("minecraft:wooden_axe").is_some());
+    assert!(items.id("unknown:item").is_none());
+    assert!(std::ptr::eq(source.items()?, items));
     assert_eq!(source.give_item("unknown:item", 1)?, 0);
     assert_eq!(source.give_item("stone", 65)?, 0);
     assert_eq!(source.give_item("wooden_axe", 1)?, 1);

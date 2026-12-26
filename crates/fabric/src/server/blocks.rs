@@ -113,7 +113,7 @@ impl<'local> Context<'_, 'local> {
     /// Share MinecraftServer::blocks with commands, loading keys on first use.
     /// These block IDs and raw Minecraft state IDs are distinct numbering systems.
     pub fn blocks(&mut self) -> Result<&'static Registry<BlockId>> {
-        fabric_bindings::command_blocks(self.env, &self.bridge)
+        fabric_bindings::command_blocks(self.env, self.bridge)
     }
 
     /// Read the state's intrinsic attributes. Neither collision shapes nor live
@@ -123,7 +123,7 @@ impl<'local> Context<'_, 'local> {
         let flags = self
             .env
             .call_method(
-                &self.raw,
+                self.raw,
                 jni_str!("stateTraits"),
                 jni_sig!("(I)I"),
                 &[JValue::Int(id.raw())],
@@ -144,7 +144,7 @@ impl<'local> Context<'_, 'local> {
         let id = self
             .env
             .call_method(
-                &self.raw,
+                self.raw,
                 jni_str!("blockState"),
                 jni_sig!("(Ljava/lang/String;)I"),
                 &[JValue::Object(&input)],
@@ -158,7 +158,7 @@ impl<'local> Context<'_, 'local> {
         let obj = self
             .env
             .call_method(
-                &self.raw,
+                self.raw,
                 jni_str!("blockName"),
                 jni_sig!("(I)Ljava/lang/String;"),
                 &[JValue::Int(id.raw())],
@@ -191,7 +191,7 @@ impl<'local> Context<'_, 'local> {
         let obj = self
             .env
             .call_method(
-                &self.raw,
+                self.raw,
                 jni_str!("snapshot"),
                 jni_sig!("(IIIIII)[I"),
                 &args,
@@ -217,7 +217,7 @@ impl<'local> Context<'_, 'local> {
         let obj = self
             .env
             .call_method(
-                &self.raw,
+                self.raw,
                 jni_str!("apply"),
                 jni_sig!("([I)[I"),
                 &[JValue::Object(&input)],

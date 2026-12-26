@@ -83,7 +83,13 @@ pub fn common() {
         }
         Ok(())
     });
-    ServerPlayerEvents::JOIN.register(|player| {
+    ServerPlayerEvents::JOIN.register_local(|player| {
+        let name = player.name()?.string()?;
+        let actor = fabric::server::commands::with_server_player(player, |source| {
+            assert!(source.player_id()?.is_some());
+            source.player_name()
+        })?;
+        assert_eq!(actor, Some(Some(name)));
         assert!(!player.name()?.string()?.is_empty());
         assert!(player.food_data()?.food_level()? >= 0);
         mark(PLAYER);

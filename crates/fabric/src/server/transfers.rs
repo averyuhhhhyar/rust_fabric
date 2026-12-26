@@ -52,7 +52,7 @@ impl Context<'_, '_> {
         let [address, count] = output(states)?;
         self.env
             .call_method(
-                &self.raw,
+                self.raw,
                 jni_str!("snapshotInto"),
                 jni_sig!("(IIIIIIJI)V"),
                 &[
@@ -85,7 +85,7 @@ impl Context<'_, '_> {
         let [address, count] = output(previous)?;
         self.env
             .call_method(
-                &self.raw,
+                self.raw,
                 jni_str!("applyInto"),
                 jni_sig!("(JIJI)V"),
                 &[words, len, address, count],

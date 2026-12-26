@@ -15,7 +15,11 @@ pub fn install() {
         Ok(false)
     });
     AttackBlockCallback::EVENT.register(|_, _, _, _, _| Ok(Pass));
-    AttackBlockCallback::EVENT.register(|_, level, hand, pos, face| {
+    AttackBlockCallback::EVENT.register(|player, level, hand, pos, face| {
+        let actor = fabric::server::commands::with_player(player, |_| {
+            panic!("client supplied a server context")
+        })?;
+        assert_eq!(actor, None::<()>);
         assert_eq!(hand, InteractionHand::MainHand);
         assert_eq!(face, Direction::Up);
         assert!(level.is_client_side()?);

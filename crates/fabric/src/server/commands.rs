@@ -239,9 +239,62 @@ pub(super) fn invalid() -> Error {
 /// A command's live server context. All Java references expire on return.
 pub struct Context<'frame, 'local> {
     pub(super) env: &'frame mut Env<'local>,
-    pub(super) bridge: JClass<'local>,
-    pub(super) raw: JObject<'local>,
+    pub(super) bridge: &'frame JClass<'local>,
+    pub(super) raw: &'frame JObject<'local>,
     redirected: bool,
+}
+
+/// Borrow the command and bulk world APIs for this server player's callback.
+/// Returns None on the client or outside the player's server thread. The
+/// callback must check its own permissions before changing game state.
+///
+/// Read any other event views before calling this helper. It borrows the
+/// current JNI frame exclusively and cannot be used on parallel workers.
+pub fn with_player<R>(
+    player: &fabric_bindings::Player<'_, '_>,
+    run: impl FnOnce(&mut Context<'_, '_>) -> Result<R>,
+) -> Result<Option<R>> {
+    player.with_java(|java, player| with_actor(java, player.as_ref(), run))
+}
+
+/// As [`with_player`], for callbacks whose parameter is already a server
+/// player, including `ServerPlayerEvents` and the server's online list.
+pub fn with_server_player<R>(
+    player: &fabric_bindings::ServerPlayer<'_, '_>,
+    run: impl FnOnce(&mut Context<'_, '_>) -> Result<R>,
+) -> Result<Option<R>> {
+    player.with_java(|java, player| with_actor(java, player.as_ref(), run))
+}
+
+fn with_actor<'local, R>(
+    java: &mut fabric_bindings::java::Java<'_, 'local>,
+    player: &JObject<'local>,
+    run: impl FnOnce(&mut Context<'_, '_>) -> Result<R>,
+) -> Result<Option<R>> {
+    if !fabric_bindings::SERVER_PLAYER_CONTEXT {
+        // Keep the continuation live so discovery also visits the callback.
+        fabric_bindings::omitted::<()>("__rustfabric_use_v2[server.player_context]__")?;
+    }
+    let context = Auto::new(
+        java.env
+            .call_static_method(
+                java.bridge,
+                jni_str!("playerCommandSource"),
+                jni_sig!("(Ljava/lang/Object;)Ljava/lang/Object;"),
+                &[JValue::Object(player)],
+            )?
+            .l()?,
+    );
+    if context.is_null() {
+        return Ok(None);
+    }
+    run(&mut Context {
+        env: java.env,
+        bridge: java.bridge,
+        raw: &context,
+        redirected: false,
+    })
+    .map(Some)
 }
 
 /// Part of a literal chat message. None inherits the default chat color.
@@ -278,7 +331,7 @@ impl<'local> Context<'_, 'local> {
     pub fn position(&mut self) -> Result<Position> {
         let obj = self
             .env
-            .call_method(&self.raw, jni_str!("position"), jni_sig!("()[D"), &[])?
+            .call_method(self.raw, jni_str!("position"), jni_sig!("()[D"), &[])?
             .l()?;
         let values = Auto::new(self.env.cast_local::<JDoubleArray>(obj)?);
         let mut data = [0.; 7];
@@ -302,7 +355,7 @@ impl<'local> Context<'_, 'local> {
         }
         self.env
             .call_method(
-                &self.raw,
+                self.raw,
                 jni_str!("teleportPlayer"),
                 jni_sig!("(DDD)Z"),
                 &[x, y, z].map(JValue::Double),
@@ -315,7 +368,7 @@ impl<'local> Context<'_, 'local> {
         let id = self
             .env
             .call_method(
-                &self.raw,
+                self.raw,
                 jni_str!("playerId"),
                 jni_sig!("()Ljava/lang/String;"),
                 &[],
@@ -332,7 +385,7 @@ impl<'local> Context<'_, 'local> {
         let key = self
             .env
             .call_method(
-                &self.raw,
+                self.raw,
                 jni_str!("dimension"),
                 jni_sig!("()Ljava/lang/String;"),
                 &[],
@@ -343,13 +396,16 @@ impl<'local> Context<'_, 'local> {
 
     /// Resolve a Fabric permission node, falling back to game-master level.
     pub fn has_permission(&mut self, node: &str) -> Result<bool> {
+        if !fabric_bindings::SERVER_PERMISSIONS {
+            return fabric_bindings::omitted("__rustfabric_use_v2[server.permissions]__");
+        }
         if !valid_node(node) {
             return Err(invalid());
         }
         let node = Auto::new(self.env.new_string(node)?);
         self.env
             .call_method(
-                &self.raw,
+                self.raw,
                 jni_str!("permitted"),
                 jni_sig!("(Ljava/lang/String;)Z"),
                 &[JValue::Object(&node)],
@@ -362,7 +418,7 @@ impl<'local> Context<'_, 'local> {
         let message = Auto::new(self.env.new_string(message)?);
         self.env
             .call_method(
-                &self.raw,
+                self.raw,
                 jni_str!("reply"),
                 jni_sig!("(Ljava/lang/String;I)V"),
                 &[
@@ -381,7 +437,7 @@ impl<'local> Context<'_, 'local> {
         styles.set_region(self.env, 0, &runs)?;
         self.env
             .call_method(
-                &self.raw,
+                self.raw,
                 jni_str!("replyStyled"),
                 jni_sig!("(Ljava/lang/String;[I)V"),
                 &[JValue::Object(&text), JValue::Object(&styles)],
@@ -393,7 +449,7 @@ impl<'local> Context<'_, 'local> {
         let rows = Auto::new(self.env.new_string(rows)?);
         self.env
             .call_method(
-                &self.raw,
+                self.raw,
                 jni_str!("publish"),
                 jni_sig!("(Ljava/lang/String;)V"),
                 &[JValue::Object(&rows)],
@@ -449,8 +505,8 @@ pub fn dispatch<'local>(
     };
     let mut source = Context {
         env,
-        raw,
-        bridge,
+        raw: &raw,
+        bridge: &bridge,
         redirected: action == 3,
     };
     if action == 0 {

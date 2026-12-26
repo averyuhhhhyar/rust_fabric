@@ -5,7 +5,7 @@ use cafebabe::ParseOptions;
 use std::{path::Path, process::Command};
 
 pub(super) fn compile(m: &Mod, plan: &Plan, tmp: &Path, javac: &mut Command) -> Result<()> {
-    if plan.includes("server.commands") {
+    if plan.includes("server.context") {
         let feedback = selected(
             include_str!("../../../../java/bridge/ServerFeedback.java.in"),
             |key| plan.includes(key),
@@ -19,7 +19,7 @@ pub(super) fn compile(m: &Mod, plan: &Plan, tmp: &Path, javac: &mut Command) -> 
         hooks::source(
             tmp,
             &format!("{}.ServerCommands", m.namespace),
-            &include_str!("../../../../java/bridge/ServerCommands.java.in")
+            &context_source(plan)
                 .replace("@FEEDBACK@", &feedback)
                 .replace("@BLOCKS@", &blocks)
                 .replace("@BLOCK_ENTITIES@", entities),
@@ -27,6 +27,13 @@ pub(super) fn compile(m: &Mod, plan: &Plan, tmp: &Path, javac: &mut Command) -> 
         )?;
     }
     Ok(())
+}
+
+fn context_source(plan: &Plan) -> String {
+    selected(
+        include_str!("../../../../java/bridge/ServerCommands.java.in"),
+        |key| plan.includes(key),
+    )
 }
 
 fn block_methods(plan: &Plan) -> String {
@@ -53,7 +60,7 @@ fn block_methods(plan: &Plan) -> String {
 pub(super) fn check(class: Option<&[u8]>, prefix: &str, plan: &Plan) -> Result<()> {
     use cafebabe::MethodAccessFlags as Method;
     ensure!(
-        class.is_some() == plan.includes("server.commands"),
+        class.is_some() == plan.includes("server.context"),
         "unexpected or missing ServerCommands class"
     );
     let Some(bytes) = class else {
@@ -68,7 +75,12 @@ pub(super) fn check(class: Option<&[u8]>, prefix: &str, plan: &Plan) -> Result<(
     let blocks = plan.includes("server.blocks");
     let entities = plan.includes("server.block_entities");
     for (name, descriptor, enabled) in [
-        ("install", "()V", true),
+        ("install", "()V", plan.includes("server.commands")),
+        (
+            "permitted",
+            "(Ljava/lang/String;)Z",
+            plan.includes("server.permissions"),
+        ),
         ("replyStyled", "(Ljava/lang/String;[I)V", true),
         (
             "replyRich",
@@ -89,6 +101,16 @@ pub(super) fn check(class: Option<&[u8]>, prefix: &str, plan: &Plan) -> Result<(
             "heldItem",
             "(Z)Ljava/lang/String;",
             plan.includes("server.held_item"),
+        ),
+        (
+            "heldName",
+            "(Z)Ljava/lang/String;",
+            plan.includes("server.held_name"),
+        ),
+        (
+            "itemName",
+            "(Ljava/lang/String;)Ljava/lang/String;",
+            plan.includes("server.item_name"),
         ),
         (
             "giveItem",
@@ -142,6 +164,29 @@ mod tests {
     fn selected_blocks(key: &str) -> Result<String> {
         let plan = Selection::new(Mode::Selected, [key.to_owned()].into()).plan()?;
         Ok(block_methods(&plan))
+    }
+
+    #[test]
+    fn actor_only_events_omit_brigadier_and_native_command_dispatch() -> Result<()> {
+        for (keys, commands, permissions) in [
+            (vec!["server.player_context"], false, false),
+            (
+                vec!["server.player_context", "server.permissions"],
+                false,
+                true,
+            ),
+            (vec!["server.commands"], true, true),
+        ] {
+            let plan = Selection::new(Mode::Selected, keys.into_iter().map(String::from).collect())
+                .plan()?;
+            let source = context_source(&plan);
+            assert_eq!(source.contains("static void install("), commands);
+            assert_eq!(source.contains("CommandRegistrationCallback"), commands);
+            assert_eq!(source.contains("NativeBridge.commandDispatch"), commands);
+            assert_eq!(source.contains("PermissionPredicates"), permissions);
+            assert_eq!(source.contains("boolean permitted("), permissions);
+        }
+        Ok(())
     }
 
     #[test]

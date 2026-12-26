@@ -315,9 +315,13 @@ fn bridge(m: &Mod, libs: &[Library], plan: &Plan) -> Result<String> {
     } else {
         (install.to_owned(), "")
     };
+    let player_context = selected(
+        include_str!("../../../java/bridge/ServerPlayerContext.java.in"),
+        |key| plan.includes(key),
+    );
     Ok(source
         .replace("@INSTALL@", &install)
-        .replace("@COMMANDS@", commands)
+        .replace("@COMMANDS@", &format!("{commands}\n{player_context}"))
         .replace("@EVENTS@", &adapters(plan))
         .replace("@HELPERS@", &game_data(plan))
         .replace("@REFLECTION@", &hooks::reflection(m, plan)?))
@@ -565,7 +569,7 @@ pub fn package(
         "bindings":dir.join("bindings.rs").strip_prefix(&project.target)?,
         "bridge":output.with_extension("java").strip_prefix(&project.target)?,
     });
-    if plan.includes("server.commands") {
+    if plan.includes("server.context") {
         let source = output.with_extension("commands.java");
         fs::copy(
             tmp.path().join(&prefix).join("ServerCommands.java"),
@@ -647,6 +651,11 @@ fn check_native_resources(
             "commandDispatch",
             plan.includes("server.commands"),
             "(Ljava/lang/Object;ILjava/lang/String;Ljava/lang/String;)I",
+        ),
+        (
+            "playerCommandSource",
+            plan.includes("server.player_context"),
+            "(Ljava/lang/Object;)Ljava/lang/Object;",
         ),
         ("itemKeys", plan.includes("table.items"), "()[B"),
         ("blockKeys", plan.includes("table.blocks"), "()[B"),

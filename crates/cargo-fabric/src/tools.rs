@@ -253,7 +253,8 @@ impl Tools {
     }
     pub fn bridge_classpath(&self, plan: &fabric_codegen::usage::Plan) -> Result<Vec<PathBuf>> {
         let commands = plan.includes("server.commands");
-        let game = commands
+        let permissions = plan.includes("server.permissions");
+        let game = plan.includes("server.context")
             || plan.includes("section.read")
             || plan.includes("client.nearby_blocks")
             || !plan.events.is_empty()
@@ -267,9 +268,8 @@ impl Tools {
                     || game
                         && (!url.contains("/fabric-api/")
                             || url.contains("/fabric-api-base/")
-                            || commands
-                                && (url.contains("/fabric-command-api-v2/")
-                                    || url.contains("/fabric-permission-api-v1/"))
+                            || commands && url.contains("/fabric-command-api-v2/")
+                            || permissions && url.contains("/fabric-permission-api-v1/")
                             || plan
                                 .events
                                 .iter()

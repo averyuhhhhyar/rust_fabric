@@ -12,6 +12,13 @@ pub enum Hand {
 }
 
 impl Context<'_, '_> {
+    /// Read the same lazy item key table as MinecraftServer::items.
+    /// Validate a configured item before giving it to a player. An inventory
+    /// can accept zero items even when the registered item is valid.
+    pub fn items(&mut self) -> Result<&'static fabric_bindings::Registry<fabric_bindings::ItemId>> {
+        fabric_bindings::command_items(self.env, self.bridge)
+    }
+
     /// Login name of the player executing this command, if any.
     pub fn player_name(&mut self) -> Result<Option<String>> {
         if !fabric_bindings::SERVER_PLAYER_NAME {
@@ -20,7 +27,7 @@ impl Context<'_, '_> {
         let value = self
             .env
             .call_method(
-                &self.raw,
+                self.raw,
                 jni_str!("playerName"),
                 jni_sig!("()Ljava/lang/String;"),
                 &[],
@@ -41,7 +48,7 @@ impl Context<'_, '_> {
         let value = self
             .env
             .call_method(
-                &self.raw,
+                self.raw,
                 jni_str!("onlinePlayerId"),
                 jni_sig!("(Ljava/lang/String;)Ljava/lang/String;"),
                 &[JValue::Object(&name)],
@@ -62,10 +69,53 @@ impl Context<'_, '_> {
         let value = self
             .env
             .call_method(
-                &self.raw,
+                self.raw,
                 jni_str!("heldItem"),
                 jni_sig!("(Z)Ljava/lang/String;"),
                 &[JValue::Bool(hand == Hand::Off)],
+            )?
+            .l()?;
+        if value.is_null() {
+            return Ok(None);
+        }
+        self.string(value).map(Some)
+    }
+
+    /// The base name of the held item in the server locale. This uses
+    /// Minecraft's item-name component, ignoring any anvil display name.
+    pub fn held_name(&mut self, hand: Hand) -> Result<Option<String>> {
+        if !fabric_bindings::SERVER_HELD_NAME {
+            return fabric_bindings::omitted("__rustfabric_use_v2[server.held_name]__");
+        }
+        let value = self
+            .env
+            .call_method(
+                self.raw,
+                jni_str!("heldName"),
+                jni_sig!("(Z)Ljava/lang/String;"),
+                &[JValue::Bool(hand == Hand::Off)],
+            )?
+            .l()?;
+        if value.is_null() {
+            return Ok(None);
+        }
+        self.string(value).map(Some)
+    }
+
+    /// Default name in the server locale. A malformed or unknown key
+    /// returns None. Recompute after resource changes instead of caching text.
+    pub fn item_name(&mut self, key: &str) -> Result<Option<String>> {
+        if !fabric_bindings::SERVER_ITEM_NAME {
+            return fabric_bindings::omitted("__rustfabric_use_v2[server.item_name]__");
+        }
+        let key = Auto::new(self.env.new_string(key)?);
+        let value = self
+            .env
+            .call_method(
+                self.raw,
+                jni_str!("itemName"),
+                jni_sig!("(Ljava/lang/String;)Ljava/lang/String;"),
+                &[JValue::Object(&key)],
             )?
             .l()?;
         if value.is_null() {
@@ -86,7 +136,7 @@ impl Context<'_, '_> {
         let accepted = self
             .env
             .call_method(
-                &self.raw,
+                self.raw,
                 jni_str!("giveItem"),
                 jni_sig!("(Ljava/lang/String;I)I"),
                 &[JValue::Object(&key), JValue::Int(i32::from(count))],
@@ -104,7 +154,7 @@ impl Context<'_, '_> {
         let value = self
             .env
             .call_method(
-                &self.raw,
+                self.raw,
                 jni_str!("configDir"),
                 jni_sig!("()Ljava/lang/String;"),
                 &[],

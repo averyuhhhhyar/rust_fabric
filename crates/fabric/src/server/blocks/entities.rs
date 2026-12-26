@@ -142,7 +142,7 @@ impl<'local> Context<'_, 'local> {
             }
             let obj = self
                 .env
-                .call_method(&self.raw, jni_str!("takeEntities"), jni_sig!("()[B"), &[])?
+                .call_method(self.raw, jni_str!("takeEntities"), jni_sig!("()[B"), &[])?
                 .l()?;
             let array = Auto::new(self.env.cast_local::<JByteArray>(obj)?);
             if array.len(self.env)? != size {
@@ -170,7 +170,7 @@ impl<'local> Context<'_, 'local> {
         let obj = self
             .env
             .call_method(
-                &self.raw,
+                self.raw,
                 jni_str!("snapshotWithEntities"),
                 jni_sig!("(IIIIII)[I"),
                 &args,
@@ -221,7 +221,7 @@ impl<'local> Context<'_, 'local> {
         let obj = self
             .env
             .call_method(
-                &self.raw,
+                self.raw,
                 jni_str!("applyWithEntities"),
                 jni_sig!("([I[BI)[I"),
                 &[

@@ -169,6 +169,7 @@ pub(super) fn schema_fingerprint(catalog: &str) -> String {
     // The generated method catalog alone cannot distinguish incompatible
     // wire formats used by the hand-written Java and Rust bulk helpers.
     digest.update(b"rust-fabric:slots-v2:presence:commands-v3:scoped-spans-v1:server-feedback-v1");
+    digest.update(b":player-context-v1");
     digest.update(b":tick-filters-v1:mask64:captures");
     digest.update(b":tick-ready-v1:512-publication-words");
     for key in STACK_FIELDS {
@@ -313,18 +314,23 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
     graph.insert("section.read".into(), vec![]);
     graph.insert("section.stream".into(), vec!["section.read".into()]);
     graph.insert("section.clip".into(), vec!["section.read".into()]);
-    graph.insert("server.commands".into(), vec![]);
+    graph.insert("server.context".into(), vec![]);
+    graph.insert("server.commands".into(), vec!["server.permissions".into()]);
     for method in [
         "chat",
         "player_name",
+        "player_context",
+        "permissions",
         "online_player",
         "held_item",
+        "held_name",
+        "item_name",
         "give_item",
         "config_dir",
     ] {
-        graph.insert(format!("server.{method}"), vec!["server.commands".into()]);
+        graph.insert(format!("server.{method}"), vec!["server.context".into()]);
     }
-    graph.insert("server.blocks".into(), vec!["server.commands".into()]);
+    graph.insert("server.blocks".into(), vec!["server.context".into()]);
     graph.insert("server.block_entities".into(), vec!["server.blocks".into()]);
     graph.insert("server.transfers".into(), vec!["server.blocks".into()]);
     graph.insert(
@@ -426,10 +432,17 @@ pub fn prepare(dir: &Path, selection: &Selection) -> Result<PathBuf> {
         ("server_chat", plan.includes("server.chat")),
         ("server_player_name", plan.includes("server.player_name")),
         (
+            "server_player_context",
+            plan.includes("server.player_context"),
+        ),
+        ("server_permissions", plan.includes("server.permissions")),
+        (
             "server_online_player",
             plan.includes("server.online_player"),
         ),
         ("server_held_item", plan.includes("server.held_item")),
+        ("server_held_name", plan.includes("server.held_name")),
+        ("server_item_name", plan.includes("server.item_name")),
         ("server_give_item", plan.includes("server.give_item")),
         ("server_config_dir", plan.includes("server.config_dir")),
         ("server_blocks", plan.includes("server.blocks")),
@@ -635,14 +648,19 @@ mod tests {
         let methods = [
             "server.chat",
             "server.player_name",
+            "server.player_context",
+            "server.permissions",
             "server.online_player",
             "server.held_item",
+            "server.held_name",
+            "server.item_name",
             "server.give_item",
             "server.config_dir",
         ];
         for method in methods {
             let plan = select(&[method])?;
-            assert!(plan.includes("server.commands"));
+            assert!(plan.includes("server.context"));
+            assert!(!plan.includes("server.commands"));
             assert!(!plan.includes("server.blocks"));
             assert!(!plan.includes("table.items"));
             for other in methods {
@@ -655,22 +673,24 @@ mod tests {
     #[test]
     fn commands_omit_block_helpers_until_requested() -> Result<()> {
         let plain = select(&["server.commands"])?;
+        assert!(plain.includes("server.context"));
+        assert!(plain.includes("server.permissions"));
         assert!(!plain.includes("server.blocks"));
         let blocks = select(&["server.blocks"])?;
-        assert!(blocks.includes("server.commands"));
+        assert!(blocks.includes("server.context"));
         assert!(blocks.events.is_empty());
         assert!(!blocks.includes("table.blocks"));
         assert!(!blocks.includes("server.block_entities"));
         let entities = select(&["server.block_entities"])?;
         assert!(entities.includes("server.blocks"));
-        assert!(entities.includes("server.commands"));
+        assert!(entities.includes("server.context"));
         for op in ["snapshot", "apply"] {
             let array = format!("server.{op}");
             let direct = format!("{array}_into");
             let copy = select(&[&array])?;
             let into = select(&[&direct])?;
             assert!(copy.includes("server.blocks"));
-            assert!(into.includes("server.commands"));
+            assert!(into.includes("server.context"));
             assert!(into.includes("server.transfers"));
             assert!(!copy.includes("server.transfers"));
             assert!(!into.includes(&array));
