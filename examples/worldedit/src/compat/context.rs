@@ -7,7 +7,8 @@ use crate::command::context::quote_end;
 /// The JVM supplies the first UTF-16 unit and the eligible closing unit
 /// (zero for one-unit fields, -1 for empty, -2 for null). Replace each
 /// span's first tail by its exclusive end, or zero for an unquoted field.
-/// Report the offending index so the JVM can issue its native diagnostic.
+/// Report the offending index and distinguish an invalid tail encountered
+/// inside a quoted span (-3) from a null standalone argument (-2).
 #[fabric::java_export(class = "dev.rustfabric.worldedit.LegacyArguments", abi = "panama")]
 fn spans(first: &[u16], tails: &mut [i32]) -> i32 {
     if first.len() != tails.len() || i32::try_from(first.len()).is_err() {
@@ -23,7 +24,10 @@ fn spans(first: &[u16], tails: &mut [i32]) -> i32 {
             .enumerate()
             .map(|(j, &last)| (i + j, u16::try_from(last).ok()));
         match quote_end(first[i], fields) {
-            Err(bad) => return bad as i32,
+            Err(bad) => {
+                tails[bad] = -3;
+                return bad as i32;
+            }
             Ok(Some(last)) => {
                 tails[i] = (last + 1) as i32;
                 i = last + 1;
@@ -46,7 +50,11 @@ mod tests {
         let mut edges = [0, 0, 39, -1, 0, 0, 34];
         assert_eq!(spans(&[39, 39, 98, 0, 97, 34, 97], &mut edges), -1);
         assert_eq!(edges, [3, 0, 39, 0, 0, 7, 34]);
-        assert_eq!(spans(&[39, 0], &mut [0, -1]), 1);
+        for bad in [-1, -2] {
+            let mut tails = [0, bad];
+            assert_eq!(spans(&[39, 0], &mut tails), 1);
+            assert_eq!(tails[1], -3);
+        }
         assert_eq!(spans(&[0], &mut [-2]), 0);
         assert_eq!(spans(&[0], &mut []), -2);
     }

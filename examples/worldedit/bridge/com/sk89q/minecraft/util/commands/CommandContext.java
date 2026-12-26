@@ -102,7 +102,16 @@ public class CommandContext {
             }
         }
         int bad = LegacyArguments.spans(first, ends);
-        if (bad >= 0) raw[bad].charAt(-1); // Retain the JVM's exact exception.
+        if (bad >= 0) {
+            // Let the VM report the same failed operation as the legacy parser.
+            if (ends[bad] == -3) {
+                String arg2 = raw[bad];
+                arg2.charAt(arg2.length() - 1);
+            } else {
+                String arg = raw[bad];
+                arg.isEmpty();
+            }
+        }
         if (bad != -1) throw new IllegalStateException("Invalid command field bounds");
         return ends;
     }

@@ -4,6 +4,7 @@ import com.sk89q.minecraft.util.commands.CommandContext;
 import com.sk89q.minecraft.util.commands.CommandException;
 import com.sk89q.minecraft.util.commands.CommandLocals;
 import com.sk89q.minecraft.util.commands.SuggestionContext;
+import com.sk89q.worldedit.internal.util.LogManagerCompat;
 import java.util.AbstractSet;
 import java.util.Arrays;
 import java.util.Iterator;
@@ -114,10 +115,47 @@ public final class ContextChecks {
         System.out.println("RF_RESULT generated " + hash);
     }
 
+    private static void malformedArrays() throws CommandException {
+        String[][] inputs = {
+            {"r", null}, {"r", "'a", null}, {"r", "'a", "", null}, {null, "test"},
+            {}, {"r", "''", "x", null}, {"r", "'a", "b'", null}
+        };
+        for (int index = 0; index < inputs.length; index++) {
+            try {
+                var command = new CommandContext(inputs[index]);
+                assert index == 3 && command.getCommand() == null && command.argsLength() == 1;
+                System.out.println("RF_RESULT null command");
+            } catch (NullPointerException error) {
+                assert index == 0 || index == 1 || index == 5 || index == 6;
+                // JVM diagnostics can name compiler-generated slots under
+                // -g:none. Compare the actual operation independently of names.
+                String method = index == 1 ? "String.length()" : "String.isEmpty()";
+                if (error.getMessage() != null) assert error.getMessage().contains(method) : error;
+                System.out.println("RF_RESULT null field " + method);
+            } catch (StringIndexOutOfBoundsException error) {
+                assert index == 2;
+                System.out.println("RF_RESULT " + error);
+            } catch (ArrayIndexOutOfBoundsException error) {
+                assert index == 4;
+                System.out.println("RF_RESULT " + error);
+            }
+        }
+    }
+
+    private static final class LoggerOwner {
+        static String name() {
+            return LogManagerCompat.getLogger().getName();
+        }
+    }
+
     public static void main(String[] args) throws CommandException {
         sharedState();
         flags();
         errors();
         generated();
+        malformedArrays();
+        assert LogManagerCompat.getLogger().getName().equals(ContextChecks.class.getName());
+        assert LoggerOwner.name().equals(LoggerOwner.class.getName());
+        System.out.println("RF_RESULT logger " + LoggerOwner.name());
     }
 }
