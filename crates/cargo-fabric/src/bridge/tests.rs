@@ -85,7 +85,7 @@ fn checked_distribution() -> Result<()> {
         .by_name(&bridge)?
         .read_to_end(&mut class)?;
     let plan = m.selection()?.plan()?;
-    let dispatch = dispatch_descriptor(plan.layout);
+    let dispatch = dispatch_descriptor(&plan);
     let corrupt = |original: &[u8], key: &[u8], replacement: u8| -> Result<Vec<u8>> {
         let mut altered = original.to_vec();
         let start = altered

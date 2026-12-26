@@ -9,11 +9,12 @@ macro_rules! export_dispatch {
         obj2 : $public ::JObject < 'local >, obj3 : $public ::JObject < 'local >, obj4 :
         $public ::JObject < 'local >, obj5 : $public ::JObject < 'local >, bits0 : i64,
         bits1 : i64, bits2 : i64, bits3 : i64,) -> i32 { $public ::dispatch(env, class,
-        event, [obj0, obj1, obj2, obj3, obj4, obj5,], [bits0, bits1, bits2, bits3,]) }
+        event, [obj0, obj1, obj2, obj3, obj4, obj5,], [bits0, bits1, bits2, bits3,],
+        ::core::option::Option::None) }
     };
 }
 const _: () = assert!(
-    SIGNATURES_API == 12057736633250259641u64,
+    SIGNATURES_API == 8301908439216222048u64,
     "Cargo Fabric and the mod use different binding catalogs"
 );
 pub mod raw {
@@ -866,6 +867,10 @@ pub const ENABLED: &[i32] = &[
     108i32, 109i32, 110i32, 111i32, 112i32, 113i32, 114i32,
 ];
 pub const FILTERS: &[(i32, &str)] = &[];
+pub const PUBLICATION_WORDS: usize = 512usize;
+pub const fn admission_words(_: i32) -> Option<usize> {
+    None
+}
 pub const fn event_mask(_: i32) -> Option<(usize, usize)> {
     None
 }

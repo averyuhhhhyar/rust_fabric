@@ -7,6 +7,7 @@
         private static final java.lang.invoke.VarHandle WORD = ValueLayout.JAVA_INT.varHandle();
         // The library and this private view have the same loading class.
         // 256 registration counts followed by 256 completed-work signals.
+        // Two saturation words follow per event that uses async admission.
         // The Rust publisher stores native-order AtomicI32 values.
         private static final java.lang.foreign.MemorySegment COUNTS = counts();
 
@@ -17,7 +18,7 @@
                 throw new LinkageError("Invalid Rust Fabric registration table");
             }
             return java.lang.foreign.MemorySegment.ofAddress(address)
-                .reinterpret(512L * Integer.BYTES).asReadOnly();
+                .reinterpret(@PUBLICATION_WORDS@L * Integer.BYTES).asReadOnly();
         }
 
         private static int count(int event) {
@@ -40,6 +41,31 @@
             return groups;
         }
     }
+
+    // @if sessions
+    // A token identifies exactly one connection of one client. The weak
+    // owner table holds no Minecraft objects in its values. Closure retires
+    // an in-flight token before notifying Rust, including a tick suspended
+    // inside a Java getter. Negative tokens denote lifecycle notifications.
+    private static final class Session {
+        private static final java.util.concurrent.atomic.AtomicLong NEXT = new java.util.concurrent.atomic.AtomicLong();
+        private static final ThreadLocal<TickContexts<Session>> ACTIVE = ThreadLocal.withInitial(TickContexts::new);
+        private long token = NEXT.updateAndGet(Math::incrementExact);
+
+        private static Session current(Object client) {
+            var entry = ACTIVE.get().entry(client, Session::new);
+            if (entry.state.token == 0L) entry.state = new Session();
+            return entry.state;
+        }
+
+        private static long retire(Object client) {
+            Session session = ACTIVE.get().entry(client, Session::new).state;
+            long old = session.token;
+            session.token = 0L;
+            return -old;
+        }
+    }
+    // @end
 
     // @if ticks
     // Minecraft normally runs one client, one server and a few active levels

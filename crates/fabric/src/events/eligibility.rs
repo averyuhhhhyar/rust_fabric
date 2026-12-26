@@ -21,9 +21,10 @@ use std::{
 
 /// Matches the runtime's eight 32-bit subscription words.
 const EVENTS: usize = 256;
-// The first half publishes registration counts and the second half
-// counts distinct readiness signals with at least one completed queue.
-const WORDS: usize = EVENTS * 2;
+// Counts, completed-work signals, then two saturation words for each
+// selected event with an admission policy. Both generators use the same plan.
+const WORDS: usize = fabric_bindings::PUBLICATION_WORDS;
+const _: () = assert!(WORDS >= 2 * EVENTS);
 struct Registrations {
     counts: [AtomicI32; WORDS],
     groups: RwLock<BTreeMap<i32, Vec<i32>>>,

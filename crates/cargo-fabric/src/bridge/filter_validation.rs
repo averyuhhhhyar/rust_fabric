@@ -21,6 +21,9 @@ pub(super) fn inspect(archive: &mut ZipArchive<File>, prefix: &str, plan: &Plan)
             required.insert(helper.to_owned(), None);
         }
     }
+    if plan.scoped_ticks() {
+        required.insert("Session".to_owned(), None);
+    }
     if plan.filtered_ticks() {
         for helper in ["TickContexts", "TickContexts$Entry"] {
             required.insert(helper.to_owned(), None);
@@ -45,7 +48,7 @@ pub(super) fn inspect(archive: &mut ZipArchive<File>, prefix: &str, plan: &Plan)
             .and_then(|s| s.strip_suffix(".class"))
             && (matches!(
                 helper,
-                "Registrations" | "TickContexts" | "TickContexts$Entry"
+                "Registrations" | "TickContexts" | "TickContexts$Entry" | "Session"
             ) || helper.starts_with("Interactions$")
                 || helper.starts_with("ClientAdapters$Tick")
                 || helper.starts_with("ServerAdapters$Tick"))
@@ -71,6 +74,23 @@ pub(super) fn inspect(archive: &mut ZipArchive<File>, prefix: &str, plan: &Plan)
         )
         .with_context(|| format!("invalid event helper {name}"))?;
         ensure!(*class.this_class == name, "wrong event helper class {name}");
+        if helper == "Session" {
+            let current = format!("(Ljava/lang/Object;)L{name};");
+            for (method, signature) in [
+                ("current", current.as_str()),
+                ("retire", "(Ljava/lang/Object;)J"),
+            ] {
+                ensure!(
+                    class.methods.iter().any(|m| {
+                        *m.name == *method
+                            && m.descriptor.to_string() == signature
+                            && m.access_flags.contains(Method::STATIC)
+                            && !m.access_flags.contains(Method::NATIVE)
+                    }),
+                    "incorrect session adapter {name}.{method}{signature}"
+                );
+            }
+        }
         if let Some(descriptor) = descriptor {
             for (method, signature) in [("install", "()V"), ("accept", descriptor.as_str())] {
                 ensure!(

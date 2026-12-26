@@ -276,6 +276,22 @@ pub fn bindings(
             match id {#(#masks,)* _=>None}
         })
     };
+    let words = plan.publication_words();
+    let mut lanes = plan
+        .admission()
+        .map(|(event, base)| quote!(#event => Some(#base),))
+        .peekable();
+    let admission = if lanes.peek().is_none() {
+        quote!(
+            pub const fn admission_words(_: i32) -> Option<usize> {
+                None
+            }
+        )
+    } else {
+        quote!(pub const fn admission_words(event:i32)->Option<usize> {
+            match event {#(#lanes)* _=>None}
+        })
+    };
     let roots = super::events::roots(&wire, &plan.filters)?;
     let event_ids: Vec<_> = plan.events.iter().map(|e| e.id).collect();
     let full = plan.full();
@@ -292,6 +308,8 @@ pub fn bindings(
         pub const FULL:bool=#full;
         pub const ENABLED:&[i32]=&[#(#event_ids),*];
         pub const FILTERS:&[(i32,&str)]=&[#(#registrations),*];
+        pub const PUBLICATION_WORDS: usize = #words;
+        #admission
         #mask
         #(#views)*
         #roots

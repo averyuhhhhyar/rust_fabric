@@ -168,6 +168,10 @@ pub struct Filter {
     pub timing: Timing,
     #[serde(skip_serializing_if = "Snapshot::is_empty")]
     pub snapshot: Snapshot,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub admission: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub scoped: bool,
 }
 
 fn assign<T>(field: &mut Option<T>, value: T, name: &str) -> Result<()> {
@@ -233,6 +237,8 @@ fn parse(api: &Projection, event: &Event, key: &str, ops: &str) -> Result<Filter
         predicate: Predicate::Constant(true),
         timing: Timing::default(),
         snapshot: Snapshot::default(),
+        admission: false,
+        scoped: false,
     };
     if supports_interaction(event) {
         filter.interaction = Some(Interaction::parse(ops)?);
@@ -260,7 +266,14 @@ fn parse(api: &Projection, event: &Event, key: &str, ops: &str) -> Result<Filter
             filter.snapshot.is_empty(),
             "snapshot must end a tick filter"
         );
-        if let Some(mask) = token.strip_prefix("snapshot_") {
+        let scope = token.strip_prefix("session_");
+        let selector = scope.unwrap_or(token);
+        if let Some(mask) = selector
+            .strip_prefix("snapshot_")
+            .or_else(|| selector.strip_prefix("pending_"))
+        {
+            filter.admission = selector.starts_with("pending_");
+            filter.scoped = scope.is_some();
             ensure!(client && filter.player, "snapshot requires a player");
             filter.snapshot = Snapshot::parse(mask)?;
             continue;
@@ -366,6 +379,10 @@ pub(super) fn collect<'a>(
             .context("unknown event filter id")?;
         let filter = parse(api, event, key, ops).with_context(|| format!("invalid {key:?}"))?;
         let mut deps = vec![event.key()];
+        if filter.scoped {
+            deps.push("event.ClientPlayConnectionEvents.DISCONNECT".into());
+            deps.push("event.ClientLifecycleEvents.CLIENT_STOPPING".into());
+        }
         if filter.snapshot.inventory {
             deps.push("snapshot.Inventory".into());
         }

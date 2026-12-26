@@ -306,7 +306,9 @@ pub fn dispatch<'local>(
     event: i32,
     mut inputs: [JObject<'local>; 6],
     scalars: [i64; 4],
+    session: Option<i64>,
 ) -> i32 {
+    let _ = session;
     unowned
         .with_env(|env| -> Result<i32> {
             let mask = Eligible::capture(env, event, &mut inputs, &scalars)?;
