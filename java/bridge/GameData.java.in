@@ -8,15 +8,19 @@
     // @end
     // @if items
     private static byte[] itemKeys() {
-        return ItemTable.catalog();
+        // The only consumer copies this private array into an owned Rust table.
+        return ItemTable.KEYS;
     }
 
-    // Rust requests this table only on the first read after registry bootstrap.
+    // Java can encode a snapshot before Rust asks for its catalog. Class
+    // initialization publishes the bytes and optional identity map together.
     private static final class ItemTable {
         // @if field.item
         private static final java.util.IdentityHashMap<net.minecraft.world.item.Item, Integer> ITEMS =
             new java.util.IdentityHashMap<>();
         // @end
+
+        private static final byte[] KEYS = catalog();
 
         private static byte[] catalog() {
             var data = new StringBuilder();

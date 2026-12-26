@@ -1,6 +1,9 @@
 package dev.rustfabric.usage;
 
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.MethodType;
 import java.lang.management.ManagementFactory;
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.minecraft.client.Minecraft;
@@ -9,7 +12,27 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.item.ItemStack;
 
 public final class Measure {
-    public static void main(String[] args) {
+    private static void earlySnapshot() throws Throwable {
+        var lookup = MethodHandles.privateLookupIn(NativeBridge.class, MethodHandles.lookup());
+        var encode = lookup.findStatic(NativeBridge.class, "stackData",
+            MethodType.methodType(byte[].class, Object.class));
+        var catalog = lookup.findStatic(NativeBridge.class, "itemKeys", MethodType.methodType(byte[].class));
+        Object stack = new ItemStack(false);
+        byte[] expected = {0, 0, 0, 1, 1, 0, 0, 0, 0}; // one present slot with catalog ID zero
+        for (int i = 0; i < 3; ++i) {
+            if (!Arrays.equals(expected, (byte[]) encode.invokeExact(stack)))
+                throw new AssertionError("Snapshot ID changed after a catalog read");
+            var key = new String((byte[]) catalog.invokeExact(), StandardCharsets.UTF_8);
+            if (!key.equals("demo:custom\n") || BuiltInRegistries.itemReads != 1)
+                throw new AssertionError("Item catalog initialized more than once");
+        }
+    }
+
+    public static void main(String[] args) throws Throwable {
+        if (args.length == 1 && args[0].equals("early")) {
+            earlySnapshot();
+            return;
+        }
         boolean tick = Boolean.parseBoolean(args[0]);
         int items = Integer.parseInt(args[1]);
         int blocks = Integer.parseInt(args[2]);
