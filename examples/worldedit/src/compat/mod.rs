@@ -3,3 +3,4 @@
 //! JVM compatibility adapters for existing WorldEdit callers.
 
 mod convolution;
+mod side_effects;
