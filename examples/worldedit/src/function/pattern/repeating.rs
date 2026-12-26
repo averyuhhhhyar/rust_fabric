@@ -77,8 +77,7 @@ pub(super) fn offset(input: &str, arg: &str) -> Result<Option<Point>> {
         ));
     };
     let parse = |s: &str| {
-        s.parse::<i32>()
-            .map_err(|_| Error::NumberExpected(s.to_owned()))
+        crate::util::numbers::integer(s).ok_or_else(|| Error::NumberExpected(s.to_owned()))
     };
     Ok(Some(Point::new(parse(x)?, parse(y)?, parse(z)?)))
 }
@@ -106,6 +105,32 @@ mod tests {
         );
         assert!(matches!(parse("#copy@[bad,0,2]"),Err(Error::NumberExpected(s)) if s=="bad"));
     }
+    #[test]
+    fn clipboard_offsets_use_signed_java_decimal_characters() {
+        assert_eq!(
+            offset("#copy@[+١,０,-३,]", "<pattern>").unwrap(),
+            Some(Point::new(1, 0, -3))
+        );
+        assert_eq!(
+            offset("#clipboard@[-2147483648,+2147483647,0,,]", "<pattern>").unwrap(),
+            Some(Point::new(i32::MIN, i32::MAX, 0))
+        );
+        for value in [
+            "2147483648",
+            "-2147483649",
+            "１２３４５６７８９０１",
+            "𝟙",
+            " 2",
+            "0x01",
+            "+",
+        ] {
+            let input = format!("#copy@[{value},0,0]");
+            assert!(
+                matches!(offset(&input,"<pattern>"),Err(Error::NumberExpected(invalid)) if invalid==value)
+            );
+        }
+    }
+
     #[test]
     fn repeats_relative_to_minimum_with_wrapping_integer_addition_and_nbt() {
         let start = Point::new(12, -21, 13);
