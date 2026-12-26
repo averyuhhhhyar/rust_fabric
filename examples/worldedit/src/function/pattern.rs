@@ -20,6 +20,13 @@ impl Pattern {
         input: &str,
         arg: &str,
     ) -> Result<Self> {
+        if input.is_empty() {
+            return Err(Error::usage("Not enough arguments."));
+        }
+        // RandomPatternParser declines a lone component, even "1%stone".
+        if parts(input).nth(1).is_none() {
+            return Ok(Self::Block(blocks.state(source, input, arg)?));
+        }
         let mut choices = Vec::new();
         let mut total = 0.;
         for component in parts(input) {
@@ -39,9 +46,6 @@ impl Pattern {
             let id = blocks.state(source, block, arg)?;
             total += weight;
             choices.push((total, id));
-        }
-        if let [(_, id)] = choices.as_slice() {
-            return Ok(Self::Block(*id));
         }
         let seed = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)

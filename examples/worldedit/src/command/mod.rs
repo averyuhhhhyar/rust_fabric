@@ -5,6 +5,7 @@
 mod arguments;
 mod catalog;
 mod clipboard;
+mod completion;
 pub mod context;
 mod feedback;
 mod generation;
@@ -26,7 +27,6 @@ use crate::{
 use arguments::Arguments;
 use fabric::server::{
     blocks::StateId,
-    brigadier::Suggestions,
     commands::{self, Command, Context, Permission, Position},
 };
 
@@ -72,7 +72,7 @@ pub(crate) fn install() {
         let command = Command::new(spec.literals[0], execute)
             .aliases(&spec.literals[1..])
             .requires(permission)
-            .complete(complete);
+            .complete(completion::complete);
         if let Err(error) = commands::register(command) {
             eprintln!("WorldEdit command registration failed: {error}");
         }
@@ -90,16 +90,29 @@ fn execute(source: &mut Context, literal: &str, input: &str) -> fabric::Result<i
         return Ok(0);
     };
     let mut command = std::borrow::Cow::Borrowed(literal);
-    let mut tail = input;
+    // Piston token boundaries differ from Brigadier for leading escapes,
+    // repeated whitespace, and quotes inside a block pattern.
+    let tokens = if input.is_empty() {
+        Vec::new()
+    } else {
+        match crate::internal::command::parse(input, false) {
+            Ok(args) => args,
+            Err(err) => {
+                source.reply_styled(&[
+                    feedback::span("Argument parsing failed: ", feedback::RED),
+                    feedback::span(&err.to_string(), feedback::RED),
+                ])?;
+                return Ok(0);
+            }
+        }
+    };
+    let mut tokens = tokens.iter().map(|t| t.text.as_ref());
     let run = loop {
         let children = match spec.handler {
             Handler::Run(run) => break run,
             Handler::Group(children) => children,
         };
-        let (child, rest) = tail
-            .trim_start()
-            .split_once(' ')
-            .unwrap_or((tail.trim(), ""));
+        let child = tokens.next().unwrap_or_default();
         let Some(next) = children.iter().find(|s| s.literals.contains(&child)) else {
             let options = spec.usage.trim_matches(['<', '>']).replace('|', ", ");
             let reason = if child.is_empty() {
@@ -124,7 +137,6 @@ fn execute(source: &mut Context, literal: &str, input: &str) -> fabric::Result<i
         }
         command.to_mut().push(' ');
         command.to_mut().push_str(child);
-        tail = rest;
         spec = next;
     };
     let player = source.player_id()?;
@@ -141,113 +153,12 @@ fn execute(source: &mut Context, literal: &str, input: &str) -> fabric::Result<i
         is_player: player.is_some(),
         literal: spec.literals[0],
     };
-    let mut args = Arguments::parse(tail, spec.usage);
+    let mut args = Arguments::parse(tokens, spec.usage);
     if let Err(error) = run(&mut call, &mut args) {
         feedback::send_error(source, &command, spec.usage, error)?;
     }
     // WorldEdit's CoreMcCommandWrapper does not propagate command-specific counts.
     Ok(0)
-}
-
-fn complete(source: &mut Context, literal: &str, input: &str) -> fabric::Result<Suggestions> {
-    let choices = suggest(source, literal, input)?;
-    let start = input.rfind([' ', ',']).map_or(0, |last| last + 1);
-    Ok(Suggestions::replace(start, choices))
-}
-
-fn suggest(source: &mut Context, literal: &str, input: &str) -> fabric::Result<Vec<String>> {
-    let Some(mut spec) = lookup(literal) else {
-        return Ok(Vec::new());
-    };
-    let mut input = input;
-    while let Handler::Group(children) = spec.handler {
-        let Some((child, rest)) = input.split_once(' ') else {
-            let mut names = Vec::new();
-            for child in children {
-                if child.permitted(source)? {
-                    names.extend(
-                        child
-                            .literals
-                            .iter()
-                            .filter(|s| s.starts_with(input))
-                            .map(|s| s.to_string()),
-                    );
-                }
-            }
-            return Ok(names);
-        };
-        let Some(next) = children.iter().find(|s| s.literals.contains(&child)) else {
-            return Ok(Vec::new());
-        };
-        if !next.permitted(source)? {
-            return Ok(Vec::new());
-        }
-        spec = next;
-        input = rest;
-    }
-    let token = input.rsplit([' ', ',']).next().unwrap_or_default();
-    let prefix = token.to_lowercase();
-    let collect = |words: &[&str]| {
-        words
-            .iter()
-            .filter(|word| word.starts_with(&prefix))
-            .map(|s| s.to_string())
-            .collect()
-    };
-    if token.starts_with('-') {
-        let mut flags = Vec::new();
-        for group in spec.usage.split("[-").skip(1) {
-            for c in group.chars().take_while(char::is_ascii_lowercase) {
-                let opt = format!("-{c}");
-                if opt.starts_with(&prefix) {
-                    flags.push(opt);
-                }
-            }
-        }
-        return Ok(flags);
-    }
-    Ok(match spec.literals[0] {
-        "save" | "load"
-            if spec.usage.contains("[format]")
-                && input.split_whitespace().filter(|s| *s != "-f").count() > 1 =>
-        {
-            schematic::suggest_format(&prefix)
-        }
-        "load" | "delete" if spec.usage.contains("<schematic>") => {
-            schematic::suggest(source, &prefix)
-        }
-        "/sel" => collect(&[
-            "cuboid",
-            "extend",
-            "poly",
-            "ellipsoid",
-            "sphere",
-            "cyl",
-            "convex",
-        ]),
-        "/expand" | "/contract" | "/shift" if input.contains(' ') => collect(&[
-            "north", "east", "south", "west", "up", "down", "me", "left", "right", "back",
-            "forward",
-        ]),
-        _ if spec.usage.contains("pattern")
-            || spec.usage.contains("mask")
-            || spec.usage.contains("<to>") =>
-        {
-            let mut entries = Vec::new();
-            for key in source.blocks()?.keys() {
-                let candidate = if prefix.contains(':') {
-                    key
-                } else {
-                    key.strip_prefix("minecraft:").unwrap_or(key)
-                };
-                if candidate.starts_with(&prefix) {
-                    entries.push(candidate.to_owned());
-                }
-            }
-            entries
-        }
-        _ => Vec::new(),
-    })
 }
 
 /// One synchronous call with exclusive access to its actor's LocalSession.

@@ -1,8 +1,23 @@
 // SPDX-FileCopyrightText: sk89q, WorldEdit team and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 use super::{BlockCatalog, BlockInfo, parts, split_state};
-use crate::Result;
+use crate::{Error, Result};
 use fabric::server::{blocks::StateId, commands::Context};
+
+/// Complete only the final block token. Commas inside block properties or
+/// quoted NBT belong to the block, including an unfinished final construct.
+pub fn suggestions(input: &str, complete: impl Fn(&str) -> Vec<String>) -> Vec<String> {
+    let blocks = crate::util::string::split_outside_brackets(input, |c| c == ',');
+    let token = blocks.last().copied().unwrap_or_default();
+    let prefix = &input[..input.len() - token.len()];
+    let mut suggestions = complete(token);
+    if !prefix.is_empty() {
+        for text in &mut suggestions {
+            text.insert_str(0, prefix);
+        }
+    }
+    suggestions
+}
 
 #[derive(Debug)]
 enum Predicate {
@@ -49,7 +64,15 @@ impl Mask {
                 "#existing" | "#ex" => Predicate::Existing,
                 "#all" => Predicate::Any,
                 _ => {
-                    let id = blocks.state(source, spec, arg)?;
+                    let id = blocks
+                        .state(source, spec, arg)
+                        .map_err(|error| match error {
+                            // BlocksMaskParser lets MaskFactory report an unmatched component.
+                            Error::Invalid { .. } => {
+                                Error::bad_value(arg, format!("No match for '{part}'."), "any mask")
+                            }
+                            error => error,
+                        })?;
                     let info = blocks.info(source, id)?;
                     let (_, values) = split_state(spec);
                     let properties = values
@@ -100,6 +123,23 @@ impl Mask {
 mod tests {
     use super::*;
     use fabric::server::blocks::StateTraits;
+    #[test]
+    fn mask_suggestions_keep_negation_properties_and_nbt() {
+        for prefix in [
+            "",
+            "!stone,",
+            "chest{CustomName:'a,b'},",
+            "oak_stairs[facing=north,half=bottom],",
+        ] {
+            let input = format!("{prefix}oak_stairs[facing=north,");
+            let output = suggestions(&input, |token| {
+                assert_eq!(token, "oak_stairs[facing=north,");
+                vec![format!("{token}half=")]
+            });
+            assert_eq!(output, [format!("{input}half=")]);
+        }
+    }
+
     #[test]
     fn unspecified_properties_are_wildcards() {
         let info = BlockInfo {

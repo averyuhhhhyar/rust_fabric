@@ -21,7 +21,7 @@ fn flag_bit(c: char) -> u32 {
 }
 
 impl<'a> Arguments<'a> {
-    pub fn parse(input: &'a str, usage: &str) -> Self {
+    pub fn parse(input: impl IntoIterator<Item = &'a str>, usage: &str) -> Self {
         let mut words = VecDeque::new();
         let mut flags = 0;
         let mut options = Vec::new();
@@ -35,8 +35,12 @@ impl<'a> Arguments<'a> {
                 switches |= group.chars().fold(0, |bits, c| bits | flag_bit(c));
             }
         }
-        let mut input = input.split_whitespace();
+        let mut input = input.into_iter();
         while let Some(word) = input.next() {
+            if word == "--" {
+                words.extend(input);
+                break;
+            }
             if let Some(letters) = word.strip_prefix('-')
                 && !letters.is_empty()
             {
@@ -170,7 +174,7 @@ mod tests {
     #[test]
     fn combined_flags_and_negative_numbers_keep_piston_order() {
         let mut args = Arguments::parse(
-            "stone -rh 2,4 -3 -m !air",
+            "stone -rh 2,4 -3 -m !air".split(' '),
             "[-hr] [-m <mask>] <pattern> <radii> [height]",
         );
         assert_eq!(args.next(), Some("stone"));
@@ -183,7 +187,7 @@ mod tests {
 
     #[test]
     fn unknown_flags_are_consumed_as_positional_arguments() {
-        let mut args = Arguments::parse("-q stone 3", "[-hr] <pattern> <radii>");
+        let mut args = Arguments::parse("-q stone 3".split(' '), "[-hr] <pattern> <radii>");
         assert_eq!(args.next(), Some("-q"));
         assert!(args.finish().is_err());
     }

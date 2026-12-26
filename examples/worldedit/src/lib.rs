@@ -6,7 +6,7 @@
 pub mod command;
 mod edit_session;
 mod extent;
-mod function;
+pub mod function;
 mod history;
 pub mod internal;
 mod local_session;

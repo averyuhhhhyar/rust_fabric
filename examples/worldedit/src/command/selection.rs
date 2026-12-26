@@ -212,7 +212,7 @@ pub(super) fn distribution(call: &mut Call, args: &mut Arguments) -> Result<()> 
     let region = call.region()?;
     let mut mask = args
         .option('m')
-        .map(|spec| call.mask(spec, "<sourceMask>"))
+        .map(|spec| call.mask(spec, "[-m <sourceMask>]"))
         .transpose()?;
     let mut histogram = BTreeMap::<String, usize>::new();
     let mut total = 0;

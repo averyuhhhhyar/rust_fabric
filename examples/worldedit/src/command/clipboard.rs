@@ -28,7 +28,11 @@ fn status(call: &mut Call, blocks: usize) -> Result<()> {
 }
 
 fn filter(call: &mut Call, args: &Arguments, paste: bool) -> Result<Filter> {
-    let name = if paste { "<sourceMask>" } else { "<mask>" };
+    let name = if paste {
+        "[-m <sourceMask>]"
+    } else {
+        "[-m <mask>]"
+    };
     Ok(Filter {
         mask: args
             .option('m')
