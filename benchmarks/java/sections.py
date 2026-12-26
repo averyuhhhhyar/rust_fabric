@@ -10,6 +10,7 @@ import sys
 import time
 import zipfile
 
+import release
 import report
 from run import HERE, ROOT, SOURCE, clean_env, cpu_name, managed_bin, output, profile, sha256
 
@@ -73,6 +74,7 @@ def main():
     args = parse()
     jar = args.jar.resolve(strict=True)
     namespace, bytecode = fixture(jar)
+    packages = {"current": release.check(jar)}
     jdk = managed_bin(args.offline).parent
     cmd = ["cargo", "fabric", "doctor", "--print", "gradle-home"]
     gradle = Path(output(cmd + (["--offline"] if args.offline else [])))
@@ -95,6 +97,7 @@ def main():
         "commit": output(["git", "rev-parse", "HEAD"]),
         "dirty": bool(output(["git", "status", "--porcelain"])),
         "inputs": {str(p): sha256(p) for p in [*files, jar, Path(__file__)]},
+        "packages": packages,
         "adapter_bytes": bytecode, "jar_bytes": jar.stat().st_size, "forks": [],
     }
     for i in range(args.forks):
@@ -115,6 +118,8 @@ def main():
             raise SystemExit(f"GameTest failed, see {log}")
         meta["forks"].append({"command": command, "elapsed_s": time.monotonic() - start})
         (out / "run.json").write_text(json.dumps(meta, indent=2) + "\n")
+    if release.check(jar) != packages["current"]:
+        raise ValueError(f"{jar} changed while the server was running")
     report.write(out, args.forks, args.profile, balanced=args.profile == "timing")
     print(out / "summary.md")
 

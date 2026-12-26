@@ -14,6 +14,8 @@ python3 benchmarks/java/sections.py \
   --out target/section-timing --forks 6 --warmup .3 --seconds .5
 ```
 
+Keep the `.bindings.json` file beside its JAR. The script checks the archive SHA-256, platform list, host compatibility, portable release profile and compiler overrides. It records the receipt and native binary hashes, then rejects a trial if the final inputs differ from the initial ones. Use the standard release build shown above.
+
 The script stages an isolated Loom project and uses Cargo Fabric's JDK and Gradle. Pass `--offline` after caching all dependencies. Run on an idle system with no other Minecraft tests or compilation. Each fork runs a fresh GameTest server with the same level seed. Profiles `jit`, `gc`, `jfr` and `nmt` use separate output directories and should be interpreted separately.
 
 ## Workloads

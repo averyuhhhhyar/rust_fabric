@@ -42,57 +42,97 @@
     }
 
     private static final class Snapshots {
-        private static byte[] stacks(Object source) throws IOException {
-            var bytes = new ByteArrayOutputStream(512);
-            try (var out = new DataOutputStream(bytes)) {
+        private static final java.lang.invoke.VarHandle INT = java.lang.invoke.MethodHandles
+            .byteArrayViewVarHandle(int[].class, java.nio.ByteOrder.BIG_ENDIAN);
+        // Retain at most one small array per caller. No live game or mod
+        // objects are held by the JVM thread after a frame is complete.
+        private static final ThreadLocal<byte[]> SCRATCH = new ThreadLocal<>();
+        private static final int KEEP_BYTES = 8192;
+
+        private byte[] bytes;
+        private int used;
+
+        private Snapshots() {
+            bytes = SCRATCH.get();
+            if (bytes == null) bytes = new byte[512];
+            else SCRATCH.set(null); // Nested reads must borrow a different array.
+        }
+
+        private static byte[] stacks(Object source) {
+            var out = new Snapshots();
+            try {
                 // @if stack
                 if (source instanceof net.minecraft.world.item.ItemStack stack) {
                     out.writeInt(1);
-                    writeStack(out, stack);
-                    return bytes.toByteArray();
+                    out.writeStack(stack);
+                    return java.util.Arrays.copyOf(out.bytes, out.used);
                 }
                 // @end
                 // @if inventory
                 var inventory = (net.minecraft.world.entity.player.Inventory) source;
                 int slots = inventory.getContainerSize();
                 out.writeInt(slots);
-                for (int i = 0; i < slots; i++) writeStack(out, inventory.getItem(i));
+                for (int i = 0; i < slots; ++i) out.writeStack(inventory.getItem(i));
+                return java.util.Arrays.copyOf(out.bytes, out.used);
                 // @end
                 // @if stack_only
                 throw new IllegalArgumentException("Expected an ItemStack");
                 // @end
+            } finally {
+                if (out.bytes.length <= KEEP_BYTES) SCRATCH.set(out.bytes);
             }
-            // @if inventory
-            return bytes.toByteArray();
-            // @end
         }
 
-        private static void writeStack(DataOutputStream out, net.minecraft.world.item.ItemStack stack)
-                throws IOException {
+        private void reserve(int n) {
+            if (n <= bytes.length - used) return;
+            int required = Math.addExact(used, n);
+            bytes = java.util.Arrays.copyOf(bytes, Math.max(bytes.length * 2, required));
+        }
+
+        private void writeInt(int value) {
+            reserve(Integer.BYTES);
+            INT.set(bytes, used, value);
+            used += Integer.BYTES;
+        }
+
+        private void writeBoolean(boolean value) {
+            reserve(1);
+            bytes[used++] = (byte) (value ? 1 : 0);
+        }
+
+        // @if field.name
+        private void writeName(String value) {
+            byte[] utf8 = value.getBytes(StandardCharsets.UTF_8);
+            writeInt(utf8.length);
+            reserve(utf8.length);
+            System.arraycopy(utf8, 0, bytes, used, utf8.length);
+            used += utf8.length;
+        }
+        // @end
+
+        private void writeStack(net.minecraft.world.item.ItemStack stack) {
             boolean present = !stack.isEmpty();
-            out.writeBoolean(present);
+            writeBoolean(present);
             if (!present) return;
             // @if field.item
             Integer index = ItemTable.ITEMS.get(stack.getItem());
             if (index == null) throw new IllegalStateException("Item registered after first registry read");
-            out.writeInt(index);
+            writeInt(index);
             // @end
             // @if field.count
-            out.writeInt(stack.getCount());
+            writeInt(stack.getCount());
             // @end
             // @if field.damage
-            out.writeInt(stack.getDamageValue());
+            writeInt(stack.getDamageValue());
             // @end
             // @if field.max_damage
-            out.writeInt(stack.getMaxDamage());
+            writeInt(stack.getMaxDamage());
             // @end
             // @if field.is_stackable
-            out.writeBoolean(stack.isStackable());
+            writeBoolean(stack.isStackable());
             // @end
             // @if field.name
-            byte[] name = stack.getHoverName().getString().getBytes(StandardCharsets.UTF_8);
-            out.writeInt(name.length);
-            out.write(name);
+            writeName(stack.getHoverName().getString());
             // @end
         }
     }
