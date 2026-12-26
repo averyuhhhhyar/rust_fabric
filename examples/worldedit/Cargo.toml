@@ -8,6 +8,7 @@ publish = false
 
 [package.metadata.fabric]
 java-sources = "bridge"
+java-provided = ["guava"]
 
 [lib]
 crate-type = ["cdylib", "rlib"]
