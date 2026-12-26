@@ -21,6 +21,8 @@ pub(crate) struct Settings {
     pub snapshot_dir: String,
     pub experimental_snapshots: bool,
     pub navigation_glass: bool,
+    pub default_change_limit: i32,
+    pub max_change_limit: i32,
     pub calculation_timeout: i32,
     pub max_calculation_timeout: i32,
 }
@@ -44,6 +46,8 @@ impl Default for Settings {
             snapshot_dir: String::new(),
             experimental_snapshots: true,
             navigation_glass: true,
+            default_change_limit: -1,
+            max_change_limit: -1,
             calculation_timeout: CALCULATION_TIMEOUT,
             max_calculation_timeout: MAX_CALCULATION_TIMEOUT,
         }
@@ -186,6 +190,12 @@ impl Settings {
                     .map(|n| n.max(0) as u32)
                     .unwrap_or(NAVIGATION_DISTANCE)
             }
+            "default-max-changed-blocks" => {
+                self.default_change_limit = crate::util::numbers::integer(&value).unwrap_or(-1);
+            }
+            "max-changed-blocks" => {
+                self.max_change_limit = crate::util::numbers::integer(&value).unwrap_or(-1);
+            }
             "max-calculation-timeout" => {
                 self.max_calculation_timeout =
                     crate::util::numbers::integer(&value).unwrap_or(MAX_CALCULATION_TIMEOUT)
@@ -241,6 +251,18 @@ fn unescape(input: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn fabric_block_change_limits_are_independent() {
+        let config =
+            super::Settings::read(&b"default-max-changed-blocks=41\nmax-changed-blocks=98\n"[..])
+                .unwrap();
+        assert_eq!(config.default_change_limit, 41);
+        assert_eq!(config.max_change_limit, 98);
+        let config = super::Settings::read(&b"default-max-changed-blocks=x\n"[..]).unwrap();
+        assert_eq!(config.default_change_limit, -1);
+        assert_eq!(config.max_change_limit, -1);
+    }
+
     #[test]
     fn backups_default_off_and_read_only_admin_configured_directory() {
         let options = super::Settings::default();

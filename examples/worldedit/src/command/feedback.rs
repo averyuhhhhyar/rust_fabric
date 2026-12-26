@@ -85,6 +85,16 @@ pub(super) fn send_error(
 ) -> fabric::Result<()> {
     match error {
         Error::Game(error) => return Err(error),
+        Error::ChangeLimit(limit) => {
+            if literal == "brush" {
+                return source.reply("Max blocks change limit reached.", RED);
+            }
+            return source.reply_styled(&[
+                span("Max blocks changed in an operation reached (", RED),
+                span(&limit.to_string(), RED),
+                span(").", RED),
+            ]);
+        }
         Error::User(message) => return source.reply(&message, RED),
         Error::Usage(message) => source.reply(&message, RED)?,
         Error::InvalidFilename(name) => {

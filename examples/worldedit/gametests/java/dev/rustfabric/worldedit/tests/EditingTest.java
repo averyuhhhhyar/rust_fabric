@@ -103,9 +103,42 @@ public final class EditingTest {
         run.accept("/clearclipboard");
         treePlacement(test, run, center.above(20));
         sideEffects(test, run, center.above(20));
+        changeLimit(test, run, center.above(20));
         run.accept("//world");
         System.out.println("worldedit:command-history-ok");
         test.succeed();
+    }
+
+    private static void changeLimit(GameTestHelper test, Consumer<String> run, BlockPos first) {
+        var level = test.getLevel();
+        var second = first.east();
+        var oldFirst = level.getBlockState(first);
+        var oldSecond = level.getBlockState(second);
+        try {
+            level.setBlockAndUpdate(first, Blocks.AIR.defaultBlockState());
+            level.setBlockAndUpdate(second, Blocks.AIR.defaultBlockState());
+            run.accept("//pos1 " + first.getX() + "," + first.getY() + "," + first.getZ());
+            run.accept("//pos2 " + second.getX() + "," + second.getY() + "," + second.getZ());
+            run.accept("//limit 1");
+            run.accept("//set stone");
+            check(test, first, Blocks.STONE);
+            check(test, second, Blocks.AIR);
+            run.accept("//undo");
+            check(test, first, Blocks.AIR);
+            run.accept("//limit 0");
+            run.accept("//set stone");
+            check(test, first, Blocks.AIR);
+            run.accept("//limit");
+            run.accept("//set stone");
+            check(test, first, Blocks.STONE);
+            check(test, second, Blocks.STONE);
+            run.accept("//undo");
+            check(test, first, Blocks.AIR);
+            check(test, second, Blocks.AIR);
+        } finally {
+            level.setBlockAndUpdate(first, oldFirst);
+            level.setBlockAndUpdate(second, oldSecond);
+        }
     }
 
     private static void sideEffects(GameTestHelper test, Consumer<String> run, BlockPos power) {

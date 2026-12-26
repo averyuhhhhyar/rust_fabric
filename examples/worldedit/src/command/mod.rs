@@ -121,6 +121,32 @@ fn execute(source: &mut Context, literal: &str, input: &str) -> fabric::Result<i
     execute_in(source, literal, input, player, false)
 }
 
+fn limit(call: &mut Call, args: &mut Arguments) -> Result<()> {
+    let config = crate::settings::load(call.source)?;
+    let value = args
+        .next()
+        .map(|raw| arguments::integer(raw, "[limit]").map(|n| n.max(-1)))
+        .transpose()?;
+    args.finish()?;
+    let limit = value.unwrap_or(config.default_change_limit);
+    let max = config.max_change_limit;
+    let (prefix, value, color) = if max >= 0
+        && limit > max
+        && !call.source.has_permission("worldedit:limit.unrestricted")?
+    {
+        ("Your maximum allowable limit is ", max, feedback::RED)
+    } else {
+        call.state.change_limit = value;
+        ("Block change limit set to ", limit, feedback::PURPLE)
+    };
+    call.source.reply_styled(&[
+        feedback::span(prefix, color),
+        feedback::span(&value.to_string(), color),
+        feedback::span(".", color),
+    ])?;
+    Ok(())
+}
+
 const NEED_WORLD: &str = "You need to provide a world (Try //world)";
 
 fn execute_in(

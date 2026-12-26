@@ -25,6 +25,7 @@ pub struct LocalSession {
     pub(crate) mask: Option<Mask>,
     pub(crate) snapshot: Option<String>,
     pub(crate) timezone: String,
+    pub(crate) change_limit: Option<i32>,
     pub(crate) timeout: Option<i32>,
     pub(crate) effects: crate::util::side_effect_set::SideEffectSet,
     placement: Placement,

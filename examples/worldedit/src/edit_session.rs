@@ -27,10 +27,34 @@ pub(crate) enum Destination {
     Check(Vec<StateId>),
 }
 
+#[derive(Debug)]
+struct BlockLimit {
+    maximum: i32,
+    remaining: i32,
+}
+
+impl BlockLimit {
+    fn new(maximum: i32) -> Option<Self> {
+        (maximum >= 0).then_some(Self {
+            maximum,
+            remaining: maximum,
+        })
+    }
+
+    fn admit(&mut self) -> bool {
+        if self.remaining == 0 {
+            return false;
+        }
+        self.remaining -= 1;
+        true
+    }
+}
+
 pub(crate) struct EditSession<'a, 'env, 'local> {
     source: &'a mut Context<'env, 'local>,
     state: &'a mut LocalSession,
     pos: Position,
+    limit: Option<BlockLimit>,
     pending: Edits,
     entities: BlockEntities,
     history: ChangeSet,
@@ -47,7 +71,18 @@ impl<'a, 'env, 'local> EditSession<'a, 'env, 'local> {
         pos: Position,
         action: impl FnOnce(&mut Self) -> Result<()>,
     ) -> Result<usize> {
+        let config = crate::settings::load(source)?;
+        let mut limit = state.change_limit.unwrap_or(config.default_change_limit);
+        let max = config.max_change_limit;
+        if max >= 0
+            && (limit < 0 || limit > max)
+            && !source.has_permission("worldedit:limit.unrestricted")?
+        {
+            state.change_limit = Some(max);
+            limit = max;
+        }
         let mut session = Self {
+            limit: BlockLimit::new(limit),
             source,
             state,
             pos,
@@ -132,6 +167,17 @@ impl<'a, 'env, 'local> EditSession<'a, 'env, 'local> {
         if !p.in_world(self.pos) {
             return Ok(false);
         }
+        // BlockChangeLimiter wraps MaskingExtent. Count attempted writes,
+        // including repeats and destinations rejected by the session mask.
+        if let Some(limit) = &mut self.limit
+            && !limit.admit()
+        {
+            let maximum = limit.maximum;
+            // Preserve the accepted prefix and its undo record even when
+            // the limit falls inside a pending JNI batch.
+            self.flush()?;
+            return Err(Error::ChangeLimit(maximum));
+        }
         if let Some(mask) = &mut self.state.mask {
             let previous = match before {
                 Some(state) => state,
@@ -214,4 +260,21 @@ pub(crate) fn read(source: &mut Context, region: CuboidRegion) -> Result<Vec<Sta
         }
     }
     Ok(states)
+}
+
+#[cfg(test)]
+mod limit_tests {
+    use super::BlockLimit;
+
+    #[test]
+    fn limits_are_per_operation_and_stop_before_the_first_excess_write() {
+        assert!(BlockLimit::new(-1).is_none());
+        for maximum in [0, 1, 2, 1000] {
+            let mut limit = BlockLimit::new(maximum).unwrap();
+            assert!((0..maximum).all(|_| limit.admit()));
+            assert!(!limit.admit());
+            assert!(!limit.admit());
+            assert_eq!(limit.maximum, maximum);
+        }
+    }
 }

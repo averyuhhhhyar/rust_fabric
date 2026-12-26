@@ -55,6 +55,7 @@ enum Error {
     Game(fabric::FabricError),
     User(String),
     Usage(String),
+    ChangeLimit(i32),
     DuplicateFlag(char),
     InvalidSubcommand(String),
     InvalidFilename(String),
