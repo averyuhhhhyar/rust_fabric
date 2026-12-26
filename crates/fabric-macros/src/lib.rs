@@ -26,7 +26,18 @@ macro_rules! java_hook {
 java_hook!(
     java_export,
     "export",
-    "Export a synchronous Rust function as a public static Java method."
+    r#"Export a synchronous Rust function as a public static Java method.
+
+`abi = "panama"` supports primitive values and borrowed numeric slices.
+By default arrays are copied through private native memory. Use
+`segments = "methodName"` for a second Java overload taking caller-owned,
+confined native MemorySegments. The Rust borrow ends on return. A writable
+slice must never overlap another argument or any concurrent use.
+
+```compile_fail
+#[fabric::java_export(class = "example.Borrow", abi = "panama", segments = "store")]
+fn store(data: &'static [i32]) {}
+```"#
 );
 java_hook!(
     mixin,

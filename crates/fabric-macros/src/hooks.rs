@@ -7,11 +7,14 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use syn::{Error, FnArg, ItemFn, LitStr, Pat, ReturnType, Type, parse::Parser, spanned::Spanned};
 
+mod panama;
+
 #[derive(Copy, Clone)]
 struct Value {
     desc: &'static str,
     variant: &'static str,
     get: &'static str,
+    writable: bool,
 }
 
 fn ty_name(ty: &Type) -> Option<String> {
@@ -43,12 +46,27 @@ fn value(ty: &Type) -> syn::Result<Value> {
             ));
         }
     };
-    Ok(Value { desc, variant, get })
+    Ok(Value {
+        desc,
+        variant,
+        get,
+        writable: false,
+    })
 }
 
 impl Value {
-    fn slice(mut self, ty: &Type) -> syn::Result<Self> {
-        self.desc = match self.desc {
+    fn slice(ty: &Type, writable: bool) -> syn::Result<Self> {
+        if ty_name(ty).as_deref() == Some("u8") {
+            return Ok(Self {
+                desc: "[B",
+                variant: "UnsignedByte",
+                get: "b",
+                writable,
+            });
+        }
+        let mut element = value(ty)?;
+        element.writable = writable;
+        element.desc = match element.desc {
             "I" => "[I",
             "J" => "[J",
             "B" => "[B",
@@ -57,17 +75,15 @@ impl Value {
             "F" => "[F",
             "D" => "[D",
             _ => {
-                return Err(Error::new_spanned(
-                    ty,
-                    "Panama expects an immutable numeric slice",
-                ));
+                return Err(Error::new_spanned(ty, "Panama expects a numeric slice"));
             }
         };
-        Ok(self)
+        Ok(element)
     }
 
     fn abi(self) -> TokenStream {
         match self.desc.trim_start_matches('[') {
+            "B" if self.variant == "UnsignedByte" => quote!(u8),
             "B" => quote!(i8),
             "S" => quote!(i16),
             "C" => quote!(u16),
@@ -95,6 +111,7 @@ fn options(args: TokenStream) -> syn::Result<BTreeMap<String, String>> {
             name.as_str(),
             "class"
                 | "abi"
+                | "segments"
                 | "name"
                 | "method"
                 | "kind"
@@ -173,10 +190,15 @@ pub fn expand(action: &str, args: TokenStream, mut item: ItemFn) -> syn::Result<
         }
         let ty = if panama
             && let Type::Reference(reference) = arg.ty.as_ref()
-            && reference.mutability.is_none()
             && let Type::Slice(slice) = reference.elem.as_ref()
         {
-            value(&slice.elem)?.slice(&arg.ty)?
+            if reference.lifetime.is_some() {
+                return Err(Error::new(
+                    arg.span(),
+                    "Panama slices live only for one call. Omit the explicit lifetime",
+                ));
+            }
+            Value::slice(&slice.elem, reference.mutability.is_some())?
         } else {
             value(&arg.ty)?
         };
@@ -217,12 +239,33 @@ pub fn expand(action: &str, args: TokenStream, mut item: ItemFn) -> syn::Result<
             "Panama exports accept primitives and numeric slices and return a primitive or ()",
         ));
     }
+    let segments = opts.contains_key("segments");
+    if segments && (!panama || !descriptor.contains('[')) {
+        return Err(fail(
+            "segments requires a Panama export with at least one numeric slice",
+        ));
+    }
+    let writable = params
+        .iter()
+        .enumerate()
+        .filter(|(_, (_, ty, _))| ty.writable)
+        .map(|(i, _)| i.to_string())
+        .collect::<Vec<_>>();
+    if !writable.is_empty() {
+        opts.insert("writes".into(), writable.join(","));
+    }
     let package =
         std::env::var("CARGO_PKG_NAME").map_err(|_| fail("missing Cargo package name"))?;
     let record = serde_json::json!({"action":action,"options":opts,"signature":descriptor,"package":package,"function":name.to_string()});
     let json = serde_json::to_vec(&record).map_err(|e| fail(&e.to_string()))?;
     let hash = HEXLOWER.encode(&Sha256::digest(&json)[..12]);
-    let mut data = b"RFH1".to_vec();
+    // Older packagers cannot safely copy writes back or validate direct borrows.
+    let mut data = if segments || !writable.is_empty() {
+        b"RFH2"
+    } else {
+        b"RFH1"
+    }
+    .to_vec();
     data.extend((json.len() as u32).to_le_bytes());
     data.extend(json);
     let length = data.len();
@@ -280,10 +323,19 @@ pub fn expand(action: &str, args: TokenStream, mut item: ItemFn) -> syn::Result<
         });
         return Ok(quote! {#item const _:()={#metadata};});
     }
+    if panama {
+        let native = panama::expand(&hash, &name, params.iter().map(|p| p.1), result, segments);
+        return Ok(quote! {
+            #item
+            const _: () = {
+                #metadata
+                #native
+            };
+        });
+    }
     let symbol = format!("Java_org_rustfabric_generated_H{hash}_invoke");
     let mut args = Vec::new();
     let mut call = Vec::new();
-    let mut slices = Vec::new();
     let mut string_inputs = Vec::new();
     if context.is_some() {
         call.push(quote!(&mut ::fabric::java::Java {
@@ -294,24 +346,6 @@ pub fn expand(action: &str, args: TokenStream, mut item: ItemFn) -> syn::Result<
     for (i, (_, ty, _)) in params.iter().enumerate() {
         let arg = format_ident!("a{i}");
         let abi = ty.abi();
-        if ty.desc.starts_with('[') {
-            let len = format_ident!("n{i}");
-            args.push(quote!(#arg: *const #abi, #len: i32));
-            slices.push(quote! {
-                if #len < 0 || (#len > 0 && (#arg.is_null() || !#arg.is_aligned())) {
-                    return -2;
-                }
-                let #arg = if #len == 0 {
-                    &[][..]
-                } else {
-                    // SAFETY: the private FFM adapter copies a numeric array
-                    // into its own arena, which stays live through this call.
-                    unsafe { ::std::slice::from_raw_parts(#arg, #len as usize) }
-                };
-            });
-            call.push(quote!(#arg));
-            continue;
-        }
         args.push(quote!(#arg:#abi));
         if ty.desc == "Ljava/lang/String;" {
             // Convert before the optional Java context exclusively borrows the environment.
@@ -320,45 +354,6 @@ pub fn expand(action: &str, args: TokenStream, mut item: ItemFn) -> syn::Result<
         call.push(quote!(#arg));
     }
     let ret = result.abi();
-    if panama {
-        let symbol = format!("rustfabric_panama_{hash}");
-        let (out, write) = if result.desc == "V" {
-            (quote!(), quote!())
-        } else {
-            (
-                quote!(__out: *mut #ret,),
-                quote! {
-                    if __out.is_null() { return -2; }
-                    // SAFETY: the adapter allocated an aligned result slot
-                    // of the declared primitive type for this invocation.
-                    unsafe { __out.write(__value); }
-                },
-            )
-        };
-        return Ok(quote! {
-            #item
-            const _: () = {
-                #metadata
-                // SAFETY: the name is derived from the full declaration.
-                // The matching Panama adapter uses the same C ABI and types.
-                #[unsafe(export_name = #symbol)]
-                pub unsafe extern "C" fn invoke(#out #(#args),*) -> i32 {
-                    #(#slices)*
-                    match ::std::panic::catch_unwind(|| #name(#(#call),*)) {
-                        Ok(__value) => {
-                            #write
-                            0
-                        }
-                        Err(payload) => {
-                            // A panic payload may itself panic on drop.
-                            ::std::mem::forget(payload);
-                            -1
-                        }
-                    }
-                }
-            };
-        });
-    }
     let propagate = fallible.then(|| quote!(?));
     let finish = if result.desc == "Ljava/lang/String;" {
         quote!(__env.new_string(__value))
@@ -387,4 +382,43 @@ pub fn expand(action: &str, args: TokenStream, mut item: ItemFn) -> syn::Result<
             }
         };
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn direct_buffers_require_numeric_slices_and_an_elided_lifetime() {
+        let options = quote!(class = "example.Test", abi = "panama", segments = "direct");
+        for item in [
+            syn::parse_quote!(
+                fn escape(_: &'static [i32]) {}
+            ),
+            syn::parse_quote!(
+                fn escape(x: &'static [i32]) {}
+            ),
+            syn::parse_quote!(
+                fn escape(x: &'static mut [i32]) {}
+            ),
+            syn::parse_quote!(
+                fn invalid(x: &[bool]) {}
+            ),
+            syn::parse_quote!(
+                fn scalar(x: i32) {}
+            ),
+        ] {
+            assert!(expand("export", options.clone(), item).is_err());
+        }
+        assert!(
+            expand(
+                "export",
+                quote!(class = "example.Test", segments = "x"),
+                syn::parse_quote!(
+                    fn invalid(x: i32) {}
+                )
+            )
+            .is_err()
+        );
+    }
 }

@@ -113,27 +113,32 @@ fn checked_hooks() -> Result<()> {
         !source.contains("NotLinked"),
         "dead reflection survived selection"
     );
-    let result = tools
-        .java("java")?
-        .args([
-            "--enable-native-access=ALL-UNNAMED",
-            "-Xcheck:jni",
-            "-XX:MaxJNILocalCapacity=512",
-            "-cp",
-        ])
-        .arg(jar)
-        .arg(project.root.join("tests/fixtures/hooks/Checked.java"))
-        .output()?;
-    let out = String::from_utf8_lossy(&result.stdout);
-    let err = String::from_utf8_lossy(&result.stderr);
-    ensure!(
-        result.status.success()
-            && out.contains("4096 concurrent")
-            && !out.contains("WARNING")
-            && !err.contains("WARNING"),
-        "checked hooks failed: {out} {err}"
-    );
-    println!("{out}");
+    for (file, expected) in [
+        ("Checked.java", "4096 concurrent"),
+        ("Segments.java", "8192 concurrent confined"),
+    ] {
+        let result = tools
+            .java("java")?
+            .args([
+                "--enable-native-access=ALL-UNNAMED",
+                "-Xcheck:jni",
+                "-XX:MaxJNILocalCapacity=512",
+                "-cp",
+            ])
+            .arg(&jar)
+            .arg(project.root.join("tests/fixtures/hooks").join(file))
+            .output()?;
+        let out = String::from_utf8_lossy(&result.stdout);
+        let err = String::from_utf8_lossy(&result.stderr);
+        ensure!(
+            result.status.success()
+                && out.contains(expected)
+                && !out.contains("WARNING")
+                && !err.contains("WARNING"),
+            "checked hooks in {file} failed: {out} {err}"
+        );
+        println!("{out}");
+    }
     Ok(())
 }
 

@@ -187,7 +187,8 @@ pub mod __private {
     pub use fabric_bindings::{if_commands, if_vulkan};
     pub use fabric_runtime::jni;
     pub use fabric_runtime::{
-        Entries, EnvUnowned, JClass, JObject, Missing, Probe, flags, initialize,
+        Entries, EnvUnowned, JClass, JObject, Missing, Probe, Segment, flags, initialize,
+        with_segments,
     };
     #[cfg(feature = "vulkan")]
     pub use fabric_vulkan::export_vulkan;

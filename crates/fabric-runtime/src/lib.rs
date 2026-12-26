@@ -4,12 +4,15 @@
 use std::marker::PhantomData;
 use std::sync::atomic::{AtomicI32, AtomicU32, Ordering};
 
+mod segments;
 mod subscriptions;
 pub use jni;
 pub use jni::{
     EnvUnowned,
     objects::{JClass, JObject},
 };
+#[doc(hidden)]
+pub use segments::{Segment, with_segments};
 
 /// Runs in both physical environments.
 pub trait ModInitializer {

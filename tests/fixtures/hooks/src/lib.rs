@@ -118,3 +118,5 @@ fn before_square(value: i32) {
         println!("rf_hooks:injected");
     }
 }
+
+mod segments;

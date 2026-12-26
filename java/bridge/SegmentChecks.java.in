@@ -1,0 +1,33 @@
+import java.lang.foreign.MemorySegment;
+import java.lang.foreign.ValueLayout;
+
+/** Validate direct downcall slices before crossing the native boundary. */
+public final class SegmentChecks {
+    private SegmentChecks() {}
+
+    // A segment backed by a confined arena is accessible by its owner only.
+    // Use a distinct Thread identity to reject shared/global segments. No
+    // thread is started and no thread object is created per invocation.
+    private static final Thread OTHER = Thread.ofVirtual().unstarted(() -> {});
+
+    public static int length(MemorySegment segment, ValueLayout type, boolean writable) {
+        if (!segment.scope().isAlive()) throw new IllegalStateException("Closed segment");
+        if (!segment.isAccessibleBy(Thread.currentThread())) throw new WrongThreadException();
+        if (!segment.isNative() || segment.isMapped()) {
+            throw new IllegalArgumentException("Expected native memory from a confined arena");
+        }
+        long bytes = segment.byteSize();
+        if (bytes == 0) return 0;
+        if (segment.isAccessibleBy(OTHER)) {
+            throw new IllegalArgumentException("Shared or global memory cannot be borrowed exclusively");
+        }
+        if (writable && segment.isReadOnly()) {
+            throw new IllegalArgumentException("Expected writable memory");
+        }
+        if (segment.address() == 0 || segment.address() % type.byteAlignment() != 0
+                || bytes % type.byteSize() != 0 || bytes / type.byteSize() > Integer.MAX_VALUE) {
+            throw new IllegalArgumentException("Invalid segment bounds or alignment for " + type);
+        }
+        return (int) (bytes / type.byteSize());
+    }
+}
