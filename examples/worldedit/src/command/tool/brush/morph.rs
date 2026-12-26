@@ -167,6 +167,16 @@ mod tests {
         }
     }
     #[test]
+    fn non_integer_morph_parameters_reach_the_last_converter() {
+        use crate::command::arguments::FlagRules;
+        let rules = FlagRules::from_usage("");
+        let mut args = Arguments::parse(["2.5", "0", "3", "1"], rules).unwrap();
+        assert!(
+            matches!(Morph::parse("morph", &mut args), Err(crate::Error::Invalid { arg, .. }) if arg == "[numDilateIterations]")
+        );
+    }
+
+    #[test]
     fn first_to_reach_frequency_wins_mixed_faces() {
         let solid = cell(1, false);
         let air = cell(0, true);
