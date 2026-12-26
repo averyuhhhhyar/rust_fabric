@@ -3,6 +3,7 @@
 //! Piston-style command dispatch. Parameter parsing and user-visible failures
 //! remain separate from the server-thread mutation and session code.
 mod arguments;
+mod biomes;
 mod calculate;
 mod catalog;
 mod clipboard;

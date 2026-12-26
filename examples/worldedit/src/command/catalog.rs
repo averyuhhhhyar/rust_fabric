@@ -81,6 +81,18 @@ const SCHEMATIC: &[Spec] = &[
 ];
 
 pub(super) const COMMANDS: &[Spec] = &[
+    command!(
+        ["/setbiome"],
+        "biome.set",
+        "[-p] <target>",
+        super::biomes::edit
+    ),
+    command!(
+        ["/replacebiome"],
+        "biome.set",
+        "[-p] <from> <target>",
+        super::biomes::edit
+    ),
     command!(["/world"], "world", "[world]", super::world::select),
     group!(["tool"], "", "<selwand|navwand|none>", TOOLS),
     command!(["none"], "", "", tool::bind),

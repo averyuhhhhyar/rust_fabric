@@ -72,6 +72,7 @@ impl Schematic {
             .map(|idx| ids[idx as usize])
             .collect();
         Ok(BlockArrayClipboard {
+            biomes: None,
             region: self.region,
             origin: self.origin,
             states,
@@ -110,6 +111,7 @@ impl ClipboardHolder {
             }
         }
         Ok(Arc::new(BlockArrayClipboard {
+            biomes: None,
             region,
             origin,
             states,
@@ -138,6 +140,7 @@ mod tests {
             ),
         ]);
         let data = BlockArrayClipboard {
+            biomes: None,
             region: CuboidRegion::new(Point::new(-4, 64, 22), Point::new(-3, 65, 23)),
             origin: Point::new(1, 62, 22),
             states: [3, 1, 1, 2, 1, 1, 3, 2].map(state).into(),
