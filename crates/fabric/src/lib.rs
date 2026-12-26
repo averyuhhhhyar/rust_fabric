@@ -164,6 +164,7 @@ pub mod client {
 }
 pub mod event {
     pub use crate::events::server::*;
+    pub use crate::events::{Captured, Guarded, Tick, filter};
 }
 pub mod networking {
     pub use fabric_bindings::PacketSender;

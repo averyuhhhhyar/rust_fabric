@@ -60,12 +60,44 @@ pub mod client {
         args, ['frame, 'local], arg0 : [& fabric_bindings::Minecraft < 'frame, 'local >]
         => object_arg!(args, 0usize, Minecraft)
     );
+    impl tick::Source<37i32> for ClientEvent {
+        const EVENT: &'static Self = &ClientEvent(
+            Key::new(
+                37i32,
+                "__rustfabric_use_v2[event.ClientTickEvents.START_CLIENT_TICK]__",
+            ),
+        );
+    }
+    impl tick::Source<38i32> for ClientEvent {
+        const EVENT: &'static Self = &ClientEvent(
+            Key::new(
+                38i32,
+                "__rustfabric_use_v2[event.ClientTickEvents.END_CLIENT_TICK]__",
+            ),
+        );
+    }
     event_api!(
         ClientTickEventsStartLevelTick, notification, client, [],
         ClientLifecycleEvents::CLIENT_STOPPING, args, ['frame, 'local], arg0 : [&
         fabric_bindings::ClientLevel < 'frame, 'local >] => object_arg!(args, 0usize,
         ClientLevel)
     );
+    impl tick::Source<39i32> for ClientTickEventsStartLevelTick {
+        const EVENT: &'static Self = &ClientTickEventsStartLevelTick(
+            Key::new(
+                39i32,
+                "__rustfabric_use_v2[event.ClientTickEvents.START_LEVEL_TICK]__",
+            ),
+        );
+    }
+    impl tick::Source<40i32> for ClientTickEventsStartLevelTick {
+        const EVENT: &'static Self = &ClientTickEventsStartLevelTick(
+            Key::new(
+                40i32,
+                "__rustfabric_use_v2[event.ClientTickEvents.END_LEVEL_TICK]__",
+            ),
+        );
+    }
     event_api!(
         ClientReceiveMessageEventsAllowGame, [bool], client, [],
         ClientLifecycleEvents::CLIENT_STOPPING, args, ['frame, 'local], arg0 : [&
@@ -437,33 +469,13 @@ pub mod client {
     pub struct ClientTickEvents;
     impl ClientTickEvents {
         ///net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.START_CLIENT_TICK from fabric-lifecycle-events-v1. Callback arguments are `client`. Policy is `Notify`.
-        pub const START_CLIENT_TICK: ClientEvent = ClientEvent(
-            Key::new(
-                37i32,
-                "__rustfabric_use_v2[event.ClientTickEvents.START_CLIENT_TICK]__",
-            ),
-        );
+        pub const START_CLIENT_TICK: tick::Tick<37i32, ClientEvent> = tick::Tick::new();
         ///net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.END_CLIENT_TICK from fabric-lifecycle-events-v1. Callback arguments are `client`. Policy is `Notify`.
-        pub const END_CLIENT_TICK: ClientEvent = ClientEvent(
-            Key::new(
-                38i32,
-                "__rustfabric_use_v2[event.ClientTickEvents.END_CLIENT_TICK]__",
-            ),
-        );
+        pub const END_CLIENT_TICK: tick::Tick<38i32, ClientEvent> = tick::Tick::new();
         ///net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.START_LEVEL_TICK from fabric-lifecycle-events-v1. Callback arguments are `level`. Policy is `Notify`.
-        pub const START_LEVEL_TICK: ClientTickEventsStartLevelTick = ClientTickEventsStartLevelTick(
-            Key::new(
-                39i32,
-                "__rustfabric_use_v2[event.ClientTickEvents.START_LEVEL_TICK]__",
-            ),
-        );
+        pub const START_LEVEL_TICK: tick::Tick<39i32, ClientTickEventsStartLevelTick> = tick::Tick::new();
         ///net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.END_LEVEL_TICK from fabric-lifecycle-events-v1. Callback arguments are `level`. Policy is `Notify`.
-        pub const END_LEVEL_TICK: ClientTickEventsStartLevelTick = ClientTickEventsStartLevelTick(
-            Key::new(
-                40i32,
-                "__rustfabric_use_v2[event.ClientTickEvents.END_LEVEL_TICK]__",
-            ),
-        );
+        pub const END_LEVEL_TICK: tick::Tick<40i32, ClientTickEventsStartLevelTick> = tick::Tick::new();
     }
     pub struct ScreenEvents;
     impl ScreenEvents {
@@ -708,12 +720,44 @@ pub mod server {
         MinecraftServer), arg1 : [bool] => args.scalars[0usize] != 0, arg2 : [bool] =>
         args.scalars[1usize] != 0
     );
+    impl tick::Source<62i32> for ServerEvent {
+        const EVENT: &'static Self = &ServerEvent(
+            Key::new(
+                62i32,
+                "__rustfabric_use_v2[event.ServerTickEvents.START_SERVER_TICK]__",
+            ),
+        );
+    }
+    impl tick::Source<63i32> for ServerEvent {
+        const EVENT: &'static Self = &ServerEvent(
+            Key::new(
+                63i32,
+                "__rustfabric_use_v2[event.ServerTickEvents.END_SERVER_TICK]__",
+            ),
+        );
+    }
     event_api!(
         ServerTickEventsStartLevelTick, notification, shared, [Send, Sync],
         ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
         fabric_bindings::ServerLevel < 'frame, 'local >] => object_arg!(args, 0usize,
         ServerLevel)
     );
+    impl tick::Source<64i32> for ServerTickEventsStartLevelTick {
+        const EVENT: &'static Self = &ServerTickEventsStartLevelTick(
+            Key::new(
+                64i32,
+                "__rustfabric_use_v2[event.ServerTickEvents.START_LEVEL_TICK]__",
+            ),
+        );
+    }
+    impl tick::Source<65i32> for ServerTickEventsStartLevelTick {
+        const EVENT: &'static Self = &ServerTickEventsStartLevelTick(
+            Key::new(
+                65i32,
+                "__rustfabric_use_v2[event.ServerTickEvents.END_LEVEL_TICK]__",
+            ),
+        );
+    }
     event_api!(
         ServerMessageEventsAllowChatMessage, [bool], shared, [Send, Sync],
         ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
@@ -1362,33 +1406,13 @@ pub mod server {
     pub struct ServerTickEvents;
     impl ServerTickEvents {
         ///net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents.START_SERVER_TICK from fabric-lifecycle-events-v1. Callback arguments are `server`. Policy is `Notify`.
-        pub const START_SERVER_TICK: ServerEvent = ServerEvent(
-            Key::new(
-                62i32,
-                "__rustfabric_use_v2[event.ServerTickEvents.START_SERVER_TICK]__",
-            ),
-        );
+        pub const START_SERVER_TICK: tick::Tick<62i32, ServerEvent> = tick::Tick::new();
         ///net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents.END_SERVER_TICK from fabric-lifecycle-events-v1. Callback arguments are `server`. Policy is `Notify`.
-        pub const END_SERVER_TICK: ServerEvent = ServerEvent(
-            Key::new(
-                63i32,
-                "__rustfabric_use_v2[event.ServerTickEvents.END_SERVER_TICK]__",
-            ),
-        );
+        pub const END_SERVER_TICK: tick::Tick<63i32, ServerEvent> = tick::Tick::new();
         ///net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents.START_LEVEL_TICK from fabric-lifecycle-events-v1. Callback arguments are `level`. Policy is `Notify`.
-        pub const START_LEVEL_TICK: ServerTickEventsStartLevelTick = ServerTickEventsStartLevelTick(
-            Key::new(
-                64i32,
-                "__rustfabric_use_v2[event.ServerTickEvents.START_LEVEL_TICK]__",
-            ),
-        );
+        pub const START_LEVEL_TICK: tick::Tick<64i32, ServerTickEventsStartLevelTick> = tick::Tick::new();
         ///net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents.END_LEVEL_TICK from fabric-lifecycle-events-v1. Callback arguments are `level`. Policy is `Notify`.
-        pub const END_LEVEL_TICK: ServerTickEventsStartLevelTick = ServerTickEventsStartLevelTick(
-            Key::new(
-                65i32,
-                "__rustfabric_use_v2[event.ServerTickEvents.END_LEVEL_TICK]__",
-            ),
-        );
+        pub const END_LEVEL_TICK: tick::Tick<65i32, ServerTickEventsStartLevelTick> = tick::Tick::new();
     }
     pub struct UseBlockCallback;
     impl UseBlockCallback {
