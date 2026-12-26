@@ -65,22 +65,13 @@ pub(super) fn run(
                 column.extend((0..size.y as usize).filter(|&y| occupied[&data.states[index(y)]]));
                 moves(&column, |y, source| {
                     let before = data.states[index(y)];
-                    if let Some(mask) = mask {
-                        let (source, blocks) = session.registry();
-                        if !mask.test(blocks, source, before)? {
-                            return Ok(());
-                        }
-                    }
                     let dest = bounds.min() + Point::new(x, y as i32, z);
-                    match source.map(index) {
-                        Some(row) => session.set_full(
-                            dest,
-                            data.states[row],
-                            Some(before),
-                            data.entities.get(&row),
-                        ),
-                        None => session.set_known(dest, air, Some(before)),
-                    }
+                    let (next, tag) = match source.map(index) {
+                        Some(row) => (data.states[row], data.entities.get(&row)),
+                        None => (air, None),
+                    };
+                    session.queue_masked(dest, next, Some(before), tag, mask.as_mut())?;
+                    Ok(())
                 })?;
             }
         }

@@ -156,24 +156,17 @@ impl Brush {
             .0
             .snapshot_points_into(positions, &mut states)?;
         for (&[x, y, z], raw) in positions.iter().zip(states) {
-            let Some((before, replacement)) =
-                paint_state(&mut self.pattern, Point::new(x, y, z), raw, |before| {
-                    if let Some(mask) = &mut self.mask {
-                        let (source, blocks) = session.registry();
-                        mask.test(blocks, source, before)
-                    } else {
-                        Ok(true)
-                    }
-                })?
-            else {
-                continue;
-            };
-            session.set_full(
-                Point::new(x, y, z),
-                replacement.state,
-                Some(before),
-                replacement.tag,
-            )?;
+            let point = Point::new(x, y, z);
+            paint_state(&mut self.pattern, point, raw, |before, replacement| {
+                session.queue_masked(
+                    point,
+                    replacement.state,
+                    Some(before),
+                    replacement.tag,
+                    self.mask.as_mut(),
+                )?;
+                Ok(())
+            })?;
         }
         Ok(())
     }
@@ -185,13 +178,13 @@ fn paint_state(
     pattern: &mut Pattern,
     at: Point,
     raw: i32,
-    allowed: impl FnOnce(StateId) -> Result<bool>,
-) -> Result<Option<(StateId, Sample<'_>)>> {
+    write: impl FnOnce(StateId, Sample<'_>) -> Result<()>,
+) -> Result<()> {
     let replacement = pattern.sample(at);
-    let Some(before) = StateId::from_raw(raw) else {
-        return Ok(None);
-    };
-    Ok(allowed(before)?.then_some((before, replacement)))
+    if let Some(before) = StateId::from_raw(raw) {
+        write(before, replacement)?;
+    }
+    Ok(())
 }
 
 fn held(call: &mut Call) -> Result<String> {
@@ -509,11 +502,15 @@ mod tests {
             let expected = reference.sample(Point::ZERO);
             let raw = if i % 7 == 0 { -1 } else { 1 };
             let matches = i % 3 == 0;
-            let observed = paint_state(&mut actual, Point::ZERO, raw, |_| Ok(matches)).unwrap();
-            assert_eq!(
-                observed.map(|(_, next)| next),
-                (matches && raw >= 0).then_some(expected)
-            );
+            let mut observed = None;
+            paint_state(&mut actual, Point::ZERO, raw, |_, sample| {
+                if matches {
+                    observed = Some(sample.state);
+                }
+                Ok(())
+            })
+            .unwrap();
+            assert_eq!(observed, (matches && raw >= 0).then_some(expected.state));
         }
         assert_eq!(actual.sample(Point::ZERO), reference.sample(Point::ZERO));
     }

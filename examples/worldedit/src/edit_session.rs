@@ -170,6 +170,19 @@ impl<'a, 'env, 'local> EditSession<'a, 'env, 'local> {
         before: Option<StateId>,
         tag: Option<&Arc<[u8]>>,
     ) -> Result<bool> {
+        self.queue_masked(p, state, before, tag, None)
+    }
+
+    /// BrushTool intersects the brush and global masks inside the block
+    /// limiter. Share a single pre-write state between both predicates.
+    pub fn queue_masked(
+        &mut self,
+        p: Point,
+        state: StateId,
+        before: Option<StateId>,
+        tag: Option<&Arc<[u8]>>,
+        brush: Option<&mut Mask>,
+    ) -> Result<bool> {
         if !p.in_world(self.pos) {
             return Ok(false);
         }
@@ -184,7 +197,7 @@ impl<'a, 'env, 'local> EditSession<'a, 'env, 'local> {
             self.flush()?;
             return Err(Error::ChangeLimit(maximum));
         }
-        if let Some(mask) = &mut self.state.mask {
+        if self.state.mask.is_some() || brush.is_some() {
             let previous = match before {
                 Some(state) => state,
                 None => {
@@ -199,7 +212,14 @@ impl<'a, 'env, 'local> EditSession<'a, 'env, 'local> {
                     value
                 }
             };
-            if !mask.test(&mut self.state.blocks, self.source, previous)? {
+            if let Some(mask) = &mut self.state.mask
+                && !mask.test(&mut self.state.blocks, self.source, previous)?
+            {
+                return Ok(false);
+            }
+            if let Some(mask) = brush
+                && !mask.test(&mut self.state.blocks, self.source, previous)?
+            {
                 return Ok(false);
             }
         }
