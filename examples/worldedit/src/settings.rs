@@ -21,16 +21,21 @@ pub(crate) struct Settings {
     pub max_calculation_timeout: i32,
 }
 
+const NAVIGATION_DISTANCE: u32 = 50;
+const VERTICAL_HEIGHT: i32 = 256;
+const CALCULATION_TIMEOUT: i32 = 100;
+const MAX_CALCULATION_TIMEOUT: i32 = 300;
+
 impl Default for Settings {
     fn default() -> Self {
         Self {
             selection: "minecraft:wooden_axe".to_owned(),
             navigation: "minecraft:compass".to_owned(),
-            navigation_distance: 50,
-            vertical_height: 256,
+            navigation_distance: NAVIGATION_DISTANCE,
+            vertical_height: VERTICAL_HEIGHT,
             navigation_glass: true,
-            calculation_timeout: 100,
-            max_calculation_timeout: 300,
+            calculation_timeout: CALCULATION_TIMEOUT,
+            max_calculation_timeout: MAX_CALCULATION_TIMEOUT,
         }
     }
 }
@@ -99,7 +104,7 @@ impl Settings {
 
     fn property(&mut self, line: &str) {
         let mut escaped = false;
-        let Some((i, delimiter)) = line.char_indices().find(|&(_, c)| {
+        let separator = line.char_indices().find(|&(_, c)| {
             if escaped {
                 escaped = false;
                 return false;
@@ -109,16 +114,20 @@ impl Settings {
                 return false;
             }
             c == '=' || c == ':' || WHITESPACE.contains(&c)
-        }) else {
-            return;
+        });
+        let (key, value) = if let Some((i, delimiter)) = separator {
+            let mut value = line[i + 1..].trim_start_matches(WHITESPACE);
+            if WHITESPACE.contains(&delimiter)
+                && let Some(tail) = value.strip_prefix(['=', ':'])
+            {
+                value = tail.trim_start_matches(WHITESPACE);
+            }
+            (&line[..i], value)
+        } else {
+            // Properties.load stores a bare key with an empty value.
+            (line, "")
         };
-        let key = unescape(&line[..i]);
-        let mut value = line[i + 1..].trim_start_matches(WHITESPACE);
-        if WHITESPACE.contains(&delimiter)
-            && let Some(tail) = value.strip_prefix(['=', ':'])
-        {
-            value = tail.trim_start_matches(WHITESPACE);
-        }
+        let key = unescape(key);
         let value = unescape(value);
         match key.as_str() {
             "wand-item" => self.selection = item_id(&value),
@@ -126,25 +135,24 @@ impl Settings {
             "nav-use-glass" => {
                 self.navigation_glass = value.eq_ignore_ascii_case("true") || value == "1"
             }
+            // PropertiesConfiguration.getInt reads only the last entry.
+            // An invalid duplicate falls back to the original setting.
             "default-vertical-height" => {
-                if let Some(n) = crate::util::numbers::integer(&value) {
-                    self.vertical_height = n;
-                }
+                self.vertical_height =
+                    crate::util::numbers::integer(&value).unwrap_or(VERTICAL_HEIGHT)
             }
             "nav-wand-distance" => {
-                if let Some(n) = crate::util::numbers::integer(&value) {
-                    self.navigation_distance = n.max(0) as u32;
-                }
+                self.navigation_distance = crate::util::numbers::integer(&value)
+                    .map(|n| n.max(0) as u32)
+                    .unwrap_or(NAVIGATION_DISTANCE)
             }
             "max-calculation-timeout" => {
-                if let Some(n) = crate::util::numbers::integer(&value) {
-                    self.max_calculation_timeout = n;
-                }
+                self.max_calculation_timeout =
+                    crate::util::numbers::integer(&value).unwrap_or(MAX_CALCULATION_TIMEOUT)
             }
             "calculation-timeout" => {
-                if let Some(n) = crate::util::numbers::integer(&value) {
-                    self.calculation_timeout = n;
-                }
+                self.calculation_timeout =
+                    crate::util::numbers::integer(&value).unwrap_or(CALCULATION_TIMEOUT)
             }
             _ => {}
         }
@@ -194,6 +202,27 @@ fn unescape(input: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn java_properties_uses_the_last_value_including_bare_or_invalid_entries() {
+        let properties = concat!(
+            "wand-item=stick\nwand-item\n",
+            "nav-wand-item=stick\nnav-wand-\\u0069tem\n",
+            "nav-use-glass=true\nnav-use-glass\n",
+            "nav-wand-distance=0\nnav-wand-distance=invalid\n",
+            "default-vertical-height=3\ndefault-vertical-height=abc\n",
+            "calculation-timeout=123\ncalculation-timeout\n",
+            "max-calculation-timeout=2\nmax-calculation-timeout=2147483648"
+        );
+        let config = Settings::read(properties.as_bytes()).unwrap();
+        assert_eq!(config.selection, "minecraft:");
+        assert_eq!(config.navigation, "minecraft:");
+        assert!(!config.navigation_glass);
+        assert_eq!(config.vertical_height, 256);
+        assert_eq!(config.navigation_distance, 50);
+        assert_eq!(config.calculation_timeout, 100);
+        assert_eq!(config.max_calculation_timeout, 300);
+    }
 
     #[test]
     fn properties_stream_keeps_defaults_and_reads_java_escaped_separators() {
