@@ -26,12 +26,12 @@ fn weighted_tail(input: &str) -> &str {
 }
 
 pub(super) fn pattern(source: &mut Context, input: &str) -> fabric::Result<Vec<String>> {
-    let token = weighted_tail(input);
-    let mut choices = if token.starts_with('#') {
-        clipboard(token)
-    } else {
-        suggest(source, token)?
-    };
+    let (_, part) = mask::tail(input);
+    let token = weighted_tail(part);
+    let mut choices = pattern_prefixes(token);
+    if !token.starts_with('#') {
+        choices.extend(suggest(source, token)?);
+    }
     if token.len() != input.len() {
         let prefix = &input[..input.len() - token.len()];
         for choice in &mut choices {
@@ -39,6 +39,22 @@ pub(super) fn pattern(source: &mut Context, input: &str) -> fabric::Result<Vec<S
         }
     }
     Ok(choices)
+}
+
+/// PatternFactory offers parser prefixes for an empty term. The
+/// clipboard coordinate template appears only after a matching prefix.
+fn pattern_prefixes(input: &str) -> Vec<String> {
+    if input.is_empty() {
+        return ["##", "##*", "#clipboard", "*", "^"]
+            .map(str::to_owned)
+            .into();
+    }
+    if !input.starts_with('#') {
+        return Vec::new();
+    }
+    let mut names = super::starting_with(&["##", "##*"], input);
+    names.extend(clipboard(input));
+    names
 }
 
 fn clipboard(input: &str) -> Vec<String> {
@@ -253,6 +269,23 @@ mod tests {
             values: values.iter().map(|s| s.to_string()).collect(),
         }
     }
+    #[test]
+    fn clipboard_prefixes_respect_pattern_comma_and_weight_boundaries() {
+        for input in ["", "dirt,", "5%", "stone,10%"] {
+            let token = weighted_tail(mask::tail(input).1);
+            assert_eq!(
+                pattern_prefixes(token),
+                ["##", "##*", "#clipboard", "*", "^"]
+            );
+        }
+        assert_eq!(
+            pattern_prefixes("#"),
+            ["##", "##*", "#clipboard", "#clipboard@[x,y,z]"]
+        );
+        assert_eq!(pattern_prefixes("#co"), ["#copy", "#copy@[x,y,z]"]);
+        assert!(pattern_prefixes("stone").is_empty());
+    }
+
     #[test]
     fn percentages_apply_only_to_the_last_pattern_outside_brackets() {
         for input in ["50%stone,50%oa", "1.%oa", "stone[axis=x,type=a],1.5%oa"] {
