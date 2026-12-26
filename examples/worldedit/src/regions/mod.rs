@@ -21,6 +21,10 @@ pub(crate) struct Selection {
 }
 
 impl Selection {
+    pub fn is_cuboid(&self) -> bool {
+        self.round.is_none() && self.polygon.is_none() && self.hull.is_none()
+    }
+
     pub fn hull_counts(&self) -> Option<(usize, usize)> {
         self.hull.as_deref().map(Hull::counts)
     }
@@ -121,7 +125,7 @@ pub(crate) struct Selector {
 impl Selector {
     pub fn region(&self) -> Result<CuboidRegion> {
         let selection = self.selection()?;
-        if selection.round.is_some() || selection.polygon.is_some() || selection.hull.is_some() {
+        if !selection.is_cuboid() {
             return Err(Error::message("A cuboid selection is required."));
         }
         Ok(selection.bounds)

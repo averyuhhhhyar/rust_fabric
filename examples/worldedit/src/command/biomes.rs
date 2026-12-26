@@ -60,15 +60,15 @@ pub(super) fn edit(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let target = resolve(&keys, args.required("<target>")?)?;
     args.finish()?;
     call.require_world()?;
-    let region = if args.flag('p') {
+    let selection = if args.flag('p') {
         let p = actor_position(call)?;
-        CuboidRegion::new(p, p)
+        CuboidRegion::new(p, p).into()
     } else {
-        call.region()?
+        call.selection()?
     };
     let mut changed = 0;
     call.edit(|session| {
-        changed = session.replace_biomes(region, filter, target)?;
+        changed = session.replace_biomes(&selection, filter, target)?;
         Ok(())
     })?;
     call.info(format!(
@@ -111,29 +111,41 @@ pub(super) fn info(call: &mut Call, args: &mut Arguments) -> Result<()> {
     use std::collections::HashSet;
     args.finish()?;
     call.require_world()?;
-    let (region, caption) = if args.flag('t') {
+    let (selection, caption) = if args.flag('t') {
         if !call.is_player {
             return Err(Error::message("Raytracing commands require a player!"));
         }
         let p = trace(call, Target::Existing, 300)?
             .ok_or_else(|| Error::message("No block in sight!"))?;
-        (CuboidRegion::new(p, p), "Biomes at line of sight point: ")
+        (
+            CuboidRegion::new(p, p).into(),
+            "Biomes at line of sight point: ",
+        )
     } else if args.flag('p') {
         let p = actor_position(call)?;
-        (CuboidRegion::new(p, p), "Biomes at your position: ")
+        (CuboidRegion::new(p, p).into(), "Biomes at your position: ")
     } else {
-        (call.region()?, "Biomes in your selection: ")
+        (call.selection()?, "Biomes in your selection: ")
     };
+    let region = selection.bounds;
     region.checked_len()?;
     let mut visited = HashSet::new();
     let mut keys = Vec::new();
     for tile in region.tiles() {
         let batch = call.source.snapshot_biomes(tile)?;
-        // A batch's palette contains only biomes present in the region, in
-        // encounter order. Do not scan the expanded cells a second time.
-        for key in batch.palette() {
+        let mut collect = |key: &Biome| {
             if visited.insert(key.clone()) {
                 keys.push(key.clone());
+            }
+        };
+        if selection.is_cuboid() {
+            // A cuboid includes every key in the palette. Other shapes
+            // can exclude every occurrence of a particular biome.
+            batch.palette().iter().for_each(collect);
+        } else {
+            let tile = CuboidRegion::new(tile.min.into(), tile.max.into());
+            for slot in selected_slots(&selection, tile, batch.slots(), batch.palette().len()) {
+                collect(&batch.palette()[slot]);
             }
         }
     }
@@ -155,6 +167,30 @@ pub(super) fn info(call: &mut Call, args: &mut Arguments) -> Result<()> {
     Ok(())
 }
 
+fn selected_slots(
+    selection: &crate::regions::Selection,
+    tile: CuboidRegion,
+    slots: &[i32],
+    count: usize,
+) -> Vec<usize> {
+    let mut seen = vec![false; count];
+    let mut ordered = Vec::new();
+    for (point, &slot) in tile.points().zip(slots) {
+        let index = slot as usize;
+        if let Some(visited) = seen.get_mut(index)
+            && !*visited
+            && selection.contains(point)
+        {
+            *visited = true;
+            ordered.push(index);
+            if ordered.len() == count {
+                break;
+            }
+        }
+    }
+    ordered
+}
+
 fn actor_position(call: &Call) -> Result<Point> {
     if !call.is_player {
         return Err(Error::message(
@@ -167,6 +203,24 @@ fn actor_position(call: &Call) -> Result<Point> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn selection_scans_skip_missing_slots_and_outside_occurrences() {
+        use crate::regions::{SelectionMode, Selector};
+        let mut selector = Selector::default();
+        selector.switch(SelectionMode::Polygon { extend: false });
+        selector.set(false, Point::ZERO).unwrap();
+        selector.set(true, Point::EAST * 2).unwrap();
+        selector.set(true, Point::SOUTH * 2).unwrap();
+        let selection = selector.selection().unwrap();
+        assert!(!selection.is_cuboid());
+        // The lower right triangle is outside. Slot 3 never occurs inside.
+        let slots = [-1, 2, 2, 1, 1, 3, 0, 3, 3];
+        assert_eq!(
+            selected_slots(&selection, selection.bounds, &slots, 4),
+            [2, 1, 0]
+        );
+    }
 
     #[test]
     fn translation_key_preserves_the_namespace_and_converts_nested_paths() {

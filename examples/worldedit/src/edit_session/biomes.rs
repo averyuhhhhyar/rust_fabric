@@ -14,10 +14,11 @@ pub(crate) enum Filter {
 impl EditSession<'_, '_, '_> {
     pub fn replace_biomes(
         &mut self,
-        region: CuboidRegion,
+        selection: &crate::regions::Selection,
         mut filter: Filter,
         target: &Biome,
     ) -> Result<usize> {
+        let region = selection.bounds;
         region.checked_len()?;
         let mut changed = 0;
         for tile in region.tiles() {
@@ -44,7 +45,7 @@ impl EditSession<'_, '_, '_> {
             let points = CuboidRegion::new(tile.min.into(), tile.max.into()).points();
             let mut edits = BiomeEdits::default();
             for (i, p) in points.enumerate() {
-                if !p.in_world(self.pos) {
+                if !p.in_world(self.pos) || !selection.contains(p) {
                     continue;
                 }
                 if let Some((batch, matches)) = &by_biome
