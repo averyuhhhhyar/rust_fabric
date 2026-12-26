@@ -45,16 +45,23 @@ fn selection_validation_precedes_network_and_cache_access() -> Result<()> {
 }
 
 #[test]
-fn minecraft_guava_pin_covers_the_runtime_dependency_and_uses_no_base_slot() -> Result<()> {
+fn minecraft_provided_pins_cover_runtime_dependencies_and_use_no_base_slot() -> Result<()> {
     let tmp = tempdir()?;
     let tools = Tools::in_directory(tmp.path(), true)?;
-    let options = json!({"java-provided": ["guava"]});
+    let options = json!({"java-provided": ["guava", "log4j-api"]});
     let selected = tools.manifest.select_provided(&options, true)?;
     let names: Vec<_> = selected
         .iter()
         .map(|d| d.0.rsplit('/').next().unwrap())
         .collect();
-    assert_eq!(names, ["guava-33.8.0-jre.jar", "failureaccess-1.0.3.jar"]);
+    assert_eq!(
+        names,
+        [
+            "guava-33.8.0-jre.jar",
+            "failureaccess-1.0.3.jar",
+            "log4j-api-2.26.0.jar"
+        ]
+    );
     assert!(
         selected
             .iter()
