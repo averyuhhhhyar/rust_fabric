@@ -3,7 +3,7 @@ package net.minecraft.client.player;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.phys.Vec3;
 
-public final class LocalPlayer {
+public final class LocalPlayer extends dev.rustfabric.samples.Projected.LocalPlayerBase {
     private final Thread owner = Thread.currentThread();
     private final int id;
     private int value;
