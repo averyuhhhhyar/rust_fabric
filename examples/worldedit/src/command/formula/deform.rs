@@ -72,16 +72,42 @@ pub(in crate::command) fn deform(call: &mut Call, args: &mut Arguments) -> Resul
         coordinates(region, region.min())
     });
     let mut formula = Formula::compile(call, &input, target, &["x", "y", "z"])?;
+    let positions = || bounds.points().filter(|&p| selection.contains(p));
+    let plan = sample(
+        call,
+        &mut formula,
+        source,
+        positions(),
+        clipboard.as_deref(),
+    )?;
+    let position = navigation::free_position(call, Point::floor(call.pos))?;
+    let affected = plan.apply(call, positions(), None)?;
+    position.apply(call)?;
+    call.source.reply_styled(&[
+        span(&affected.to_string(), PURPLE),
+        span(" blocks have been deformed.", PURPLE),
+    ])?;
+    Ok(())
+}
+
+/// Read every source before applying the first write. Both command and
+/// brush use the same sparse, tagged snapshot and expression coordinate rules.
+fn sample(
+    call: &mut Call,
+    formula: &mut Formula,
+    source: Coordinates,
+    positions: impl Iterator<Item = Point>,
+    clipboard: Option<&crate::extent::clipboard::BlockArrayClipboard>,
+) -> Result<Plan> {
     let air = call.block("air")?;
     let mut plan = Plan::default();
     let mut batch = Vec::new();
-    let positions = || bounds.points().filter(|&p| selection.contains(p));
-    for point in positions() {
+    for point in positions {
         // The expression return value is ignored. Its variable assignments
         // determine the source coordinates, even for zero and negative values.
         formula.evaluate(call.source, point, Input::Deform)?;
-        let sample = output(&formula, source)?;
-        if let Some(data) = &clipboard {
+        let sample = output(formula, source)?;
+        if let Some(data) = clipboard {
             let index = data
                 .selection
                 .bounds
@@ -101,19 +127,95 @@ pub(in crate::command) fn deform(call: &mut Call, args: &mut Arguments) -> Resul
         }
     }
     plan.read(call.source, &batch, air)?;
-    let position = navigation::free_position(call, Point::floor(call.pos))?;
-    let affected = call.edit(|session| {
-        for (i, point) in positions().enumerate() {
-            session.set_full(point, plan.states[i], None, plan.tags.get(&i))?;
-        }
+
+    Ok(plan)
+}
+
+impl Plan {
+    fn apply(
+        &self,
+        call: &mut Call,
+        positions: impl Iterator<Item = Point>,
+        mut mask: Option<&mut crate::function::Mask>,
+    ) -> Result<usize> {
+        call.edit(|session| {
+            for (i, point) in positions.enumerate() {
+                session.queue_masked(
+                    point,
+                    self.states[i],
+                    None,
+                    self.tags.get(&i),
+                    mask.as_deref_mut(),
+                )?;
+            }
+            Ok(())
+        })
+    }
+}
+
+/// Deform's program and optional placement origin belong to the bound
+/// brush. Its selection and timeout are read again at each click.
+pub(in crate::command) struct Deformation {
+    pub(in crate::command) expression: String,
+    formula: Formula,
+    offset: Option<Point>,
+}
+
+impl std::fmt::Debug for Deformation {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Deformation")
+            .field("offset", &self.offset)
+            .finish_non_exhaustive()
+    }
+}
+impl Deformation {
+    pub(in crate::command) fn parse(call: &mut Call, args: &mut Arguments) -> Result<Self> {
+        let expression = args.next().unwrap_or("y-=0.2").to_owned();
+        let initial = crate::regions::CuboidRegion::new(Point::ZERO, Point::ZERO);
+        let mut formula = Formula::compile(
+            call,
+            &expression,
+            Coordinates::new(initial, Point::ZERO, true, false, false),
+            &["x", "y", "z"],
+        )?;
+        formula.program.optimize();
+        let offset = if args.flag('r') {
+            Some(Point::ZERO)
+        } else if args.flag('o') {
+            Some(call.origin()?)
+        } else {
+            None
+        };
+        Ok(Self {
+            expression,
+            formula,
+            offset,
+        })
+    }
+
+    pub(in crate::command) fn apply(
+        &mut self,
+        call: &mut Call,
+        bounds: crate::regions::CuboidRegion,
+        contains: impl Fn(Point) -> bool,
+        mask: Option<&mut crate::function::Mask>,
+    ) -> Result<()> {
+        bounds.checked_len()?;
+        let transform = Coordinates::new(
+            bounds,
+            self.offset.unwrap_or_default(),
+            false,
+            self.offset.is_some(),
+            false,
+        );
+        self.formula.coordinates = transform;
+        self.formula.timeout = super::calculate::timeout(call)?;
+        self.formula.mappings = super::Mappings::default();
+        let positions = || bounds.points().filter(|&point| contains(point));
+        let plan = sample(call, &mut self.formula, transform, positions(), None)?;
+        plan.apply(call, positions(), mask)?;
         Ok(())
-    })?;
-    position.apply(call)?;
-    call.source.reply_styled(&[
-        span(&affected.to_string(), PURPLE),
-        span(" blocks have been deformed.", PURPLE),
-    ])?;
-    Ok(())
+    }
 }
 
 #[cfg(test)]

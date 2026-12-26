@@ -4,7 +4,7 @@
 //! slots for the entire visit, including out-of-region hull samples.
 mod deform;
 mod space;
-pub(super) use deform::deform;
+pub(super) use deform::{Deformation, deform};
 
 use super::{
     Arguments, Call, biomes, calculate,

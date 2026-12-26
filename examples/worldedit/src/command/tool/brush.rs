@@ -32,6 +32,7 @@ enum Shape {
     Biome(Geometry, bool, fabric::server::biomes::Biome),
     Region(Geometry, Mode),
     Sphere,
+    Deform(Geometry, Box<crate::command::formula::Deformation>),
     Generate(generator::Generator),
     Smooth(smooth::Smoother),
     Snow(Geometry, bool),
@@ -51,6 +52,7 @@ impl Shape {
             Self::Snow(..) => "worldedit:brush.snow",
             Self::Smooth(brush) => brush.permission(),
             Self::Generate(generator) => generator.permission(),
+            Self::Deform(..) => "worldedit:brush.deform",
             Self::Sphere => "worldedit:brush.sphere",
             Self::Extinguish => "worldedit:brush.ex",
             Self::Gravity(_) => "worldedit:brush.gravity",
@@ -129,6 +131,16 @@ impl Brush {
             }
             Shape::Generate(ref generator) => {
                 generator.apply(call, origin, radius, self.mask.as_mut())?;
+                return Ok(true);
+            }
+            Shape::Deform(geometry, ref mut deform) => {
+                let bounds = geometry.bounds(origin, radius)?;
+                deform.apply(
+                    call,
+                    bounds,
+                    |point| geometry.contains(point - origin, radius),
+                    self.mask.as_mut(),
+                )?;
                 return Ok(true);
             }
             Shape::Clipboard(ref stamp) => {
@@ -313,6 +325,19 @@ pub(in crate::command) fn equip(call: &mut Call, args: &mut Arguments) -> Result
             Pattern::Block(call.block("air")?),
             radius,
         )
+    } else if call.literal == "deform" {
+        let geometry = Geometry::parse(args.required("<shape>")?)?;
+        let radius = if args.peek().is_some_and(|s| s.parse::<f64>().is_ok()) {
+            double(args.required("[radius]")?, "[radius]", "any double")?
+        } else {
+            5.
+        };
+        let deform = crate::command::formula::Deformation::parse(call, args)?;
+        (
+            Shape::Deform(geometry, Box::new(deform)),
+            Pattern::Block(call.block("air")?),
+            radius,
+        )
     } else if call.literal == "snow" {
         let geometry = Geometry::parse(args.required("<shape>")?)?;
         let radius = double(args.next().unwrap_or("5"), "[radius]", "any double")?;
@@ -451,6 +476,11 @@ fn report(call: &mut Call, shape: &Shape, radius: f64) -> Result<()> {
         Shape::Generate(generator) => call.source.reply_styled(&[
             span("Set brush to ", PURPLE),
             span(&generator.description(), PURPLE),
+            span(".", PURPLE),
+        ])?,
+        Shape::Deform(_, deform) => call.source.reply_styled(&[
+            span("Set brush to ", PURPLE),
+            span(&format!("deformation of {}", deform.expression), PURPLE),
             span(".", PURPLE),
         ])?,
         Shape::Smooth(brush) => return brush.report(call, radius),

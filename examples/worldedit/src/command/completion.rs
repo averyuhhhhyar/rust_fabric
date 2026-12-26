@@ -162,14 +162,14 @@ fn choices(
     if spec.usage.contains("<shape>") {
         if preceding
             .iter()
-            .all(|arg| matches!(arg.text.as_ref(), "-c" | "-s"))
+            .all(|arg| matches!(arg.text.as_ref(), "-c" | "-s" | "-o" | "-r" | "-ro" | "-or"))
         {
             return Ok(starting_with(
                 super::tool::brush::SHAPES,
                 &last.to_ascii_lowercase(),
             ));
         }
-        if spec.literals[0] == "snow" {
+        if matches!(spec.literals[0], "snow" | "deform") {
             return Ok(Vec::new());
         }
         if spec.literals[0] == "biome" {
