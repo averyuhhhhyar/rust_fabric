@@ -489,7 +489,13 @@ pub fn package(
     // Only serialize competing publishers of the same mod variant. Keep the
     // lock outside the JAR in a stable location across atomic replacements.
     let _publication = publication_lock(&output)?;
-    for (name, bytes) in java.compile(&output)? {
+    let classes = java.compile(&output)?;
+    let generated_classes = classes
+        .keys()
+        .filter_map(|path| path.strip_suffix(".class"))
+        .map(|class| class.replace('/', "."))
+        .collect::<BTreeSet<_>>();
+    for (name, bytes) in classes {
         ensure!(
             files.insert(name, bytes).is_none(),
             "class collides with nested module"
@@ -585,10 +591,13 @@ pub fn package(
     let report = output.with_extension("bindings.json");
     let mut result = serde_json::to_value(&plan)?;
     let adapters = output.with_extension("sources.zip");
-    publish(&adapters, &java.archive()?)?;
+    let generated_sources = java.archive()?;
+    publish(&adapters, &generated_sources)?;
     result["javac_sha256"] = json!(java.fingerprint);
+    result["generated_classes"] = json!(generated_classes);
     result["sources"] = json!({
         "adapters":adapters.strip_prefix(&project.target)?,
+        "sha256":digest(&generated_sources),
         "bindings":dir.join("bindings.rs").strip_prefix(&project.target)?,
         "bridge":output.with_extension("java").strip_prefix(&project.target)?,
     });
@@ -610,6 +619,7 @@ pub fn package(
         .map(|(id, h)| {
             let mut entry =
                 json!({"id":id,"function":h.function,"action":h.action,"signature":h.signature});
+            entry["jvm"] = hooks::entrypoint(m, id, h);
             if h.panama() {
                 entry["abi"] = json!("panama");
                 if let Some(name) = h.segment_name() {

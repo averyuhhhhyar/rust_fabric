@@ -146,6 +146,24 @@ fn vulkan_classes(m: &Mod) -> impl Iterator<Item = (&'static str, &'static str, 
     .into_iter()
 }
 
+/// Public export or generated bridge entry, as named by bytecode clients.
+/// The target of a mixin or reflection lookup can have a different descriptor.
+pub(super) fn entrypoint(m: &Mod, id: &str, hook: &Hook) -> Value {
+    let (owner, method) = match hook.action.as_str() {
+        "export" => (
+            hook.get("class", "").to_owned(),
+            hook.get("name", "").to_owned(),
+        ),
+        "reflect" => (format!("{}.NativeBridge", m.namespace), format!("rf{id}")),
+        _ => (wrapper_name(id), "call".to_owned()),
+    };
+    json!({"owner":owner, "method":method, "descriptor":hook.signature})
+}
+
+fn wrapper_name(id: &str) -> String {
+    format!("org.rustfabric.generated.H{id}")
+}
+
 pub fn compile(m: &Mod, tmp: &Path, cmd: &mut Command, classpath: &[PathBuf]) -> Result<()> {
     if m.hooks.values().any(|hook| hook.segment_name().is_some()) {
         source(
@@ -183,7 +201,7 @@ pub fn compile(m: &Mod, tmp: &Path, cmd: &mut Command, classpath: &[PathBuf]) ->
         let sep = if args.is_empty() { "" } else { ", " };
         let ret = &sig.result;
         let give = if ret == "void" { "" } else { "return " };
-        let wrapper = format!("org.rustfabric.generated.H{id}");
+        let wrapper = wrapper_name(id);
         let ns = &m.namespace;
         let implementation = if hook.panama() {
             panama::wrapper(id, ns, hook, &sig)
