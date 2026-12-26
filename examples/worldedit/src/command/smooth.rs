@@ -147,9 +147,23 @@ impl Terrain {
     }
 }
 
+/// Piston skips an optional positional when its converter rejects the
+/// current token and there is another positional to try. Only //smooth
+/// has a positional mask. //snowsmooth accepts its mask via -m.
+fn iterations(args: &mut Arguments, snow: bool) -> Result<i32> {
+    if !snow
+        && args
+            .peek()
+            .is_some_and(|word| crate::util::numbers::integer(word).is_none())
+    {
+        return Ok(1);
+    }
+    args.integer("[iterations]", 1)
+}
+
 pub(super) fn run(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let snow = call.literal == "/snowsmooth";
-    let iterations = args.integer("[iterations]", 1)?;
+    let iterations = iterations(args, snow)?;
     let (snow_depth, mask) = if snow {
         let blocks = args
             .option('l')
@@ -205,4 +219,22 @@ pub(super) fn run(call: &mut Call, args: &mut Arguments) -> Result<()> {
     call.info(format!(
         "{subject}'s height map smoothed. {changed} blocks changed."
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn the_mask_may_be_the_only_positional_argument() {
+        for name in ["stone", "bad", "grass_block,dirt"] {
+            let mut args = Arguments::parse([name], Default::default()).unwrap();
+            assert_eq!(iterations(&mut args, false).unwrap(), 1);
+            assert_eq!(args.next(), Some(name));
+            let mut args = Arguments::parse([name], Default::default()).unwrap();
+            assert!(iterations(&mut args, true).is_err());
+        }
+        let mut args = Arguments::parse(["2", "stone"], Default::default()).unwrap();
+        assert_eq!(iterations(&mut args, false).unwrap(), 2);
+        assert_eq!(args.next(), Some("stone"));
+    }
 }

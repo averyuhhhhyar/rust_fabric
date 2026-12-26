@@ -6,6 +6,37 @@ use crate::function::mask;
 use fabric::server::{blocks::BlockProperty, commands::Context, player::Hand};
 use std::collections::BTreeSet;
 
+// RandomPatternParser permits an optional decimal point after the digits.
+fn weighted_tail(input: &str) -> &str {
+    let (_, part) = mask::tail(input);
+    let Some((weight, token)) = part.split_once('%') else {
+        return input;
+    };
+    let (whole, fraction) = weight.split_once('.').unwrap_or((weight, ""));
+    if !whole.is_empty()
+        && whole
+            .bytes()
+            .chain(fraction.bytes())
+            .all(|b| b.is_ascii_digit())
+    {
+        token
+    } else {
+        input
+    }
+}
+
+pub(super) fn pattern(source: &mut Context, input: &str) -> fabric::Result<Vec<String>> {
+    let token = weighted_tail(input);
+    let mut choices = suggest(source, token)?;
+    if token.len() != input.len() {
+        let prefix = &input[..input.len() - token.len()];
+        for choice in &mut choices {
+            choice.insert_str(0, prefix);
+        }
+    }
+    Ok(choices)
+}
+
 pub(super) fn suggest(source: &mut Context, input: &str) -> fabric::Result<Vec<String>> {
     let (previous, part) = mask::tail(input);
     let raw = part.trim_start_matches('!');
@@ -115,7 +146,7 @@ pub(in crate::command) fn namespaced<'a>(
 }
 
 fn properties(block: &str, props: &str, available: &[BlockProperty]) -> Vec<String> {
-    if props.to_lowercase() != props {
+    if props.ends_with(']') || props.to_lowercase() != props {
         return Vec::new();
     }
     let (previous, last) = props.rsplit_once(',').map_or(("", props), |(prior, tail)| {
@@ -200,6 +231,16 @@ mod tests {
             values: values.iter().map(|s| s.to_string()).collect(),
         }
     }
+    #[test]
+    fn percentages_apply_only_to_the_last_pattern_outside_brackets() {
+        for input in ["50%stone,50%oa", "1.%oa", "stone[axis=x,type=a],1.5%oa"] {
+            assert_eq!(weighted_tail(input), "oa");
+        }
+        for input in ["!5%a", ".1%a", "2.1.3%a", "%a", "50%stone,oa", "-3%a"] {
+            assert_eq!(weighted_tail(input), input);
+        }
+    }
+
     #[test]
     fn only_one_namespace_may_be_omitted() {
         let keys = ["minecraft:stone", "other:stone", "other:stick"];

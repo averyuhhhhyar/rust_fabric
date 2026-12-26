@@ -98,11 +98,12 @@ fn count(
     };
     if clipboard {
         let holder = clipboard::holder(call)?;
-        for &state in &holder.data.states {
+        for state in holder.data.selected_states() {
             add(call, state)?;
         }
     } else {
-        let region = call.region()?;
+        let selection = call.selection()?;
+        let region = selection.bounds;
         region.checked_len()?;
         let mut states = Vec::new();
         for tile in region.tiles() {
@@ -111,7 +112,11 @@ fn count(
                 .ok_or_else(|| Error::message("Outside the world."))?;
             states.resize(len, 0);
             call.source.snapshot_into(tile, &mut states)?;
-            for &raw in &states {
+            let tile_bounds = crate::regions::CuboidRegion::new(tile.min.into(), tile.max.into());
+            for (point, &raw) in tile_bounds.points().zip(&states) {
+                if !selection.contains(point) {
+                    continue;
+                }
                 add(
                     call,
                     StateId::from_raw(raw).ok_or_else(|| Error::message("Outside the world."))?,

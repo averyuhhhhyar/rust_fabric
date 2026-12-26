@@ -35,10 +35,58 @@ macro_rules! group {
     }
 }
 
+const BRUSHES: &[Spec] = &[
+    command!(
+        ["cylinder", "cyl", "c"],
+        "brush.cylinder",
+        "[-h] <pattern> [radius] [height]",
+        tool::brush::equip
+    ),
+    command!(["none", "unbind"], "", "", tool::brush::unbind),
+    command!(
+        ["sphere", "s"],
+        "brush.sphere",
+        "[-h] <pattern> [radius]",
+        tool::brush::equip
+    ),
+];
 const TOOLS: &[Spec] = &[
     command!(["none", "unbind"], "", "", tool::bind),
     command!(["selwand"], "setwand", "", tool::bind),
     command!(["navwand"], "setwand", "", tool::bind),
+];
+
+const SNAPSHOTS: &[Spec] = &[
+    command!(
+        ["after"],
+        "snapshots.restore",
+        "<date>",
+        super::snapshot::by_date
+    ),
+    command!(
+        ["before"],
+        "snapshots.restore",
+        "<date>",
+        super::snapshot::by_date
+    ),
+    command!(
+        ["list"],
+        "snapshots.list",
+        "[-p <page>]",
+        super::snapshot::list
+    ),
+    command!(
+        ["sel"],
+        "snapshots.restore",
+        "<index>",
+        super::snapshot::select
+    ),
+    command!(
+        ["use"],
+        "snapshots.restore",
+        "<name>",
+        super::snapshot::use_name
+    ),
 ];
 
 const SCHEMATIC: &[Spec] = &[
@@ -80,7 +128,68 @@ const SCHEMATIC: &[Spec] = &[
     ),
 ];
 
+const WORLD_EDIT: &[Spec] = &[command!(
+    ["tz"],
+    "",
+    "<timezone>",
+    super::snapshot::timezone
+)];
 pub(super) const COMMANDS: &[Spec] = &[
+    group!(
+        ["brush", "br", "/brush", "/br"],
+        "",
+        "<cylinder|none|sphere>",
+        BRUSHES
+    ),
+    command!(
+        ["mask"],
+        "brush.options.mask",
+        "[mask]",
+        tool::brush::option
+    ),
+    command!(
+        ["tracemask"],
+        "brush.options.tracemask",
+        "[mask]",
+        tool::brush::option
+    ),
+    command!(
+        ["material", "/material"],
+        "brush.options.material",
+        "<pattern>",
+        tool::brush::option
+    ),
+    command!(
+        ["size"],
+        "brush.options.size",
+        "<size>",
+        tool::brush::option
+    ),
+    command!(
+        ["range"],
+        "brush.options.range",
+        "<range>",
+        tool::brush::option
+    ),
+    command!(
+        ["searchitem", "/searchitem", "/l", "/search"],
+        "searchitem",
+        "[-bi] [-p <page>] <query...>",
+        super::search::search_item
+    ),
+    command!(
+        ["restore", "/restore"],
+        "snapshots.restore",
+        "[snapshot]",
+        super::snapshot::restore
+    ),
+    group!(["worldedit", "we"], "", "<tz>", WORLD_EDIT),
+    group!(
+        ["snapshot", "snap"],
+        "snapshots.list" | "snapshots.restore",
+        "<after|before|list|sel|use>",
+        SNAPSHOTS
+    ),
     command!(
         ["biomelist", "biomels"],
         "biome.list",
@@ -88,6 +197,18 @@ pub(super) const COMMANDS: &[Spec] = &[
         super::biomes::list
     ),
     command!(["biomeinfo"], "biome.info", "[-pt]", super::biomes::info),
+    command!(
+        ["/generate", "/gen", "/g"],
+        "generation.shape",
+        "[-chor] <pattern> <expression...>",
+        super::formula::generate
+    ),
+    command!(
+        ["/generatebiome", "/genbiome", "/gb"],
+        "generation.shape.biome",
+        "[-chor] <target> <expression...>",
+        super::formula::generate
+    ),
     command!(
         ["/setbiome"],
         "biome.set",
@@ -99,6 +220,19 @@ pub(super) const COMMANDS: &[Spec] = &[
         "biome.set",
         "[-p] <from> <target>",
         super::biomes::edit
+    ),
+    command!(
+        ["/timeout"],
+        "timeout",
+        "[limit]",
+        super::calculate::set_timeout
+    ),
+    command!(["/fast"], "fast", "[fastMode]", super::performance::fast),
+    command!(
+        ["/perf"],
+        "perf",
+        "[-h] [sideEffect] [newState]",
+        super::performance::perf
     ),
     command!(["/world"], "world", "[world]", super::world::select),
     group!(["tool"], "", "<selwand|navwand|none>", TOOLS),
@@ -337,6 +471,36 @@ pub(super) const COMMANDS: &[Spec] = &[
         "region.overlay",
         "<pattern>",
         super::layers::run
+    ),
+    command!(
+        ["/flora"],
+        "region.flora",
+        "[density]",
+        super::layers::flora
+    ),
+    command!(
+        ["pumpkins"],
+        "generation.pumpkins",
+        "[size]",
+        super::layers::pumpkins::run
+    ),
+    command!(
+        ["/feature"],
+        "generation.feature",
+        "<feature>",
+        super::feature::run
+    ),
+    command!(
+        ["/forest"],
+        "region.forest",
+        "[type] [density]",
+        super::layers::forest::run
+    ),
+    command!(
+        ["forestgen"],
+        "generation.forest",
+        "[size] [type] [density]",
+        super::layers::forest::run
     ),
     command!(["/naturalize"], "region.naturalize", "", super::layers::run),
     command!(

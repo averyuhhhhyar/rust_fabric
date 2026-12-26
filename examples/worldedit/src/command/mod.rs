@@ -10,7 +10,9 @@ mod clipboard;
 mod completion;
 pub mod context;
 pub(crate) mod distribution;
+mod feature;
 mod feedback;
+mod formula;
 mod generation;
 mod history;
 mod layers;
@@ -18,11 +20,14 @@ mod liquid;
 mod navigation;
 mod nearby;
 mod pagination;
+mod performance;
 mod region;
 mod registry_order;
 mod schematic;
+mod search;
 mod selection;
 mod smooth;
+mod snapshot;
 mod target_block;
 pub(crate) mod tool;
 mod utility;
@@ -247,6 +252,10 @@ impl Call<'_, '_, '_> {
             .then_some(())
             .ok_or_else(|| Error::message(NEED_WORLD))
     }
+    fn selection(&self) -> Result<crate::regions::Selection> {
+        self.require_world()?;
+        self.state.selector.selection()
+    }
     fn region(&self) -> Result<CuboidRegion> {
         self.require_world()?;
         self.state.selector.region()
@@ -267,6 +276,9 @@ impl Call<'_, '_, '_> {
     }
     fn edit(&mut self, action: impl FnOnce(&mut EditSession) -> Result<()>) -> Result<usize> {
         self.require_world()?;
-        EditSession::run(self.source, self.state, self.pos, action)
+        let policy = performance::policy(self.state.effects);
+        self.source.with_block_updates(policy, |source| {
+            Ok(EditSession::run(source, self.state, self.pos, action))
+        })?
     }
 }

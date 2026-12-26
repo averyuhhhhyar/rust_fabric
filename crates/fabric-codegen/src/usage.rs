@@ -172,6 +172,7 @@ pub(super) fn schema_fingerprint(catalog: &str) -> String {
     // The generated method catalog alone cannot distinguish incompatible
     // wire formats used by the hand-written Java and Rust bulk helpers.
     digest.update(b"rust-fabric:slots-v2:presence:commands-v3:scoped-spans-v1:server-feedback-v2");
+    digest.update(b":styled-hover-v1:flag128:count4096:end-tint");
     digest.update(b":player-context-v1:sparse-snapshot-v1:flight-time-v1");
     digest.update(b":tick-filters-v1:mask64:captures");
     digest.update(b":vulkan-v4:client-ui-v1:sections-v1:explicit-services");
@@ -180,6 +181,8 @@ pub(super) fn schema_fingerprint(catalog: &str) -> String {
     digest.update(b":interactions-v1:side-hand-mask64");
     digest.update(b":tick-snapshot-v1:slots-v2:position-velocity-health:3-inline:4-overflow");
     digest.update(b":level-context-v1:dimension-type-name");
+    digest.update(b":command-level-v1:server-level-local");
+    digest.update(b":block-updates-v1:skip-neighbors1:skip-place2:validate4:skip-paths8:light16");
     digest.update(b":block-properties-v1:lines-tabs");
     digest.update(b":biomes-v1:key-lines:batch-local-i32:xyz-slot");
     digest.update(b":tick-admission-v1:two-words-per-selected-event");
@@ -393,6 +396,7 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
         "player_name",
         "levels",
         "with_level",
+        "level_java",
         "player_context",
         "permissions",
         "online_player",
@@ -407,7 +411,7 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
         graph.insert(format!("server.{method}"), vec!["server.context".into()]);
     }
     graph.insert("server.level".into(), vec!["server.context".into()]);
-    for method in ["blocks", "transfers", "biomes"] {
+    for method in ["blocks", "transfers", "biomes", "block_updates"] {
         graph.insert(format!("server.{method}"), vec!["server.level".into()]);
     }
     graph.insert("server.biome_io".into(), vec!["server.transfers".into()]);
@@ -533,6 +537,7 @@ pub fn prepare(dir: &Path, selection: &Selection) -> Result<PathBuf> {
         ("server_player_name", plan.includes("server.player_name")),
         ("server_levels", plan.includes("server.levels")),
         ("server_with_level", plan.includes("server.with_level")),
+        ("server_level_java", plan.includes("server.level_java")),
         (
             "server_player_context",
             plan.includes("server.player_context"),
@@ -556,6 +561,10 @@ pub fn prepare(dir: &Path, selection: &Selection) -> Result<PathBuf> {
         ),
         ("server_apply_biomes", plan.includes("server.apply_biomes")),
         ("server_blocks", plan.includes("server.blocks")),
+        (
+            "server_block_updates",
+            plan.includes("server.block_updates"),
+        ),
         (
             "server_block_properties",
             plan.includes("server.block_properties"),
@@ -974,6 +983,7 @@ mod tests {
             "server.player_name",
             "server.levels",
             "server.with_level",
+            "server.level_java",
             "server.player_context",
             "server.permissions",
             "server.online_player",
@@ -1053,6 +1063,13 @@ mod tests {
         assert!(!blocks.includes("table.blocks"));
         assert!(!blocks.includes("server.block_entities"));
         assert!(!blocks.includes("server.block_properties"));
+        assert!(!blocks.includes("server.block_updates"));
+        let updates = select(&["server.block_updates"])?;
+        assert!(updates.includes("server.context"));
+        assert!(updates.includes("server.level"));
+        assert!(!updates.includes("server.blocks"));
+        assert!(!updates.includes("server.transfers"));
+        assert!(!updates.includes("server.commands"));
         let properties = select(&["server.block_properties"])?;
         assert!(properties.includes("server.blocks"));
         assert!(!properties.includes("server.transfers"));

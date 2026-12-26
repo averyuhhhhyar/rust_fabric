@@ -2,7 +2,76 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! A selector keeps the player's original corner order. Bounds and snapshots
 //! are normalized only when an operation needs them.
+mod convex;
 mod cuboid_region;
+use convex::Hull;
+use std::sync::Arc;
+pub(crate) mod round;
+use polygonal_2d::Polygon;
+use round::{Kind, Round};
+
+/// The dense storage layout remains cuboidal, even for curved selections.
+/// Check membership before consuming a pattern or emitting a mutation.
+#[derive(Clone, Debug)]
+pub(crate) struct Selection {
+    pub bounds: CuboidRegion,
+    pub round: Option<Round>,
+    polygon: Option<Polygon>,
+    hull: Option<Arc<Hull>>,
+}
+
+impl Selection {
+    pub fn is_cuboid(&self) -> bool {
+        self.round.is_none() && self.polygon.is_none() && self.hull.is_none()
+    }
+
+    /// Regions.asFlatRegion preserves polygons and cylinders. Regions
+    /// without their own column iterator use the whole bounding cuboid.
+    pub fn covers_column(&self, point: Point) -> bool {
+        let column = Point::new(point.x, self.bounds.min().y, point.z);
+        if self.polygon.is_some() || self.round.is_some_and(|shape| shape.kind == Kind::Cylinder) {
+            self.contains(column)
+        } else {
+            self.bounds.contains(column)
+        }
+    }
+
+    pub fn hull_counts(&self) -> Option<(usize, usize)> {
+        self.hull.as_deref().map(Hull::counts)
+    }
+    pub fn polygon_count(&self) -> Option<usize> {
+        self.polygon.as_ref().map(Polygon::len)
+    }
+    pub fn contains(&self, point: Point) -> bool {
+        if let Some(hull) = &self.hull {
+            return hull.contains(point);
+        }
+        if let Some(poly) = &self.polygon {
+            return poly.contains(point);
+        }
+        self.round.map_or_else(
+            || self.bounds.contains(point),
+            |shape| shape.contains(point),
+        )
+    }
+    pub fn volume(&self) -> u64 {
+        if let Some(poly) = &self.polygon {
+            return poly.volume();
+        }
+        self.round
+            .map_or_else(|| self.bounds.volume(), Round::volume)
+    }
+}
+impl From<CuboidRegion> for Selection {
+    fn from(bounds: CuboidRegion) -> Self {
+        Self {
+            bounds,
+            round: None,
+            polygon: None,
+            hull: None,
+        }
+    }
+}
 pub mod polygonal_2d;
 
 pub(crate) use cuboid_region::CuboidRegion;
@@ -14,6 +83,11 @@ pub(crate) enum SelectionMode {
     #[default]
     Cuboid,
     Extend,
+    Round(Kind),
+    Convex,
+    Polygon {
+        extend: bool,
+    },
 }
 
 impl SelectionMode {
@@ -21,55 +95,248 @@ impl SelectionMode {
         match key.to_ascii_lowercase().as_str() {
             "cuboid" => Some(Self::Cuboid),
             "extend" => Some(Self::Extend),
+            "poly" => Some(Self::Polygon { extend: false }),
+            "polyextend" => Some(Self::Polygon { extend: true }),
+            "ellipsoid" => Some(Self::Round(Kind::Ellipsoid)),
+            "convex" => Some(Self::Convex),
+            "cyl" => Some(Self::Round(Kind::Cylinder)),
+            "sphere" => Some(Self::Round(Kind::Sphere)),
             _ => None,
         }
     }
 
     pub const fn message(self) -> &'static str {
         match self {
+            Self::Polygon { extend: false } => {
+                "2D polygon selector: Left/right click to add a point."
+            }
+            Self::Polygon { extend: true } => {
+                "2D polygon selector: left click for a starting point, right click to extend"
+            }
+            Self::Convex => {
+                "Convex polyhedral selector: Left click=First vertex, right click to add more."
+            }
+            Self::Round(kind) => kind.message(),
             Self::Cuboid => "Cuboid: left click for point 1, right click for point 2",
             Self::Extend => "Cuboid: left click for a starting point, right click to extend",
         }
     }
 }
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct Selector {
     mode: SelectionMode,
+    polygon: Option<Polygon>,
+    hull: Option<Arc<Hull>>,
+    round: Option<Round>,
     pub primary: Option<Point>,
     pub secondary: Option<Point>,
 }
 
 impl Selector {
-    pub fn region(self) -> Result<CuboidRegion> {
+    pub fn region(&self) -> Result<CuboidRegion> {
+        let selection = self.selection()?;
+        if !selection.is_cuboid() {
+            return Err(Error::message("A cuboid selection is required."));
+        }
+        Ok(selection.bounds)
+    }
+
+    pub fn selection(&self) -> Result<Selection> {
+        if let Some(hull) = &self.hull {
+            let bounds = hull
+                .bounds()
+                .ok_or_else(|| Error::message("Make a region selection first."))?;
+            return Ok(Selection {
+                bounds,
+                round: None,
+                polygon: None,
+                hull: Some(hull.clone()),
+            });
+        }
+        if let Some(poly) = &self.polygon {
+            if poly.len() < 3 {
+                return Err(Error::message("Make a region selection first."));
+            }
+            return Ok(Selection {
+                bounds: poly.bounds(),
+                round: None,
+                polygon: Some(poly.clone()),
+                hull: None,
+            });
+        }
         let (a, b) = self
             .primary
             .zip(self.secondary)
             .ok_or_else(|| Error::message("Make a region selection first."))?;
-        Ok(CuboidRegion::new(a, b))
+        Ok(Selection {
+            bounds: self
+                .round
+                .map_or_else(|| CuboidRegion::new(a, b), Round::bounds),
+            round: self.round,
+            polygon: None,
+            hull: None,
+        })
     }
 
     pub fn select(&mut self, region: CuboidRegion) {
+        if matches!(
+            self.mode,
+            SelectionMode::Convex | SelectionMode::Round(_) | SelectionMode::Polygon { .. }
+        ) {
+            self.polygon = None;
+            self.hull = None;
+            self.mode = SelectionMode::Cuboid;
+            self.round = None;
+        }
         self.primary = Some(region.pos1);
         self.secondary = Some(region.pos2);
     }
 
+    pub fn shift(&mut self, delta: Point, pos: fabric::server::commands::Position) -> Result<()> {
+        let old = self.selection()?;
+        if old.is_cuboid() {
+            self.select(old.bounds.translate(delta).bounded(pos));
+            return Ok(());
+        }
+        drop(old);
+        self.shift_shape(delta);
+        Ok(())
+    }
+
+    fn shift_shape(&mut self, delta: Point) {
+        if let Some(shape) = &mut self.round {
+            shape.shift(delta);
+        }
+        if let Some(poly) = &mut self.polygon {
+            poly.shift(delta);
+        }
+        if let Some(hull) = &mut self.hull {
+            Arc::make_mut(hull).shift(delta);
+        }
+        self.primary = self.primary.map(|p| p + delta);
+        self.secondary = self.secondary.map(|p| p + delta);
+    }
+
     pub fn clear(&mut self) {
+        self.polygon = None;
+        self.hull = None;
+        self.round = None;
         self.primary = None;
         self.secondary = None;
     }
 
     pub fn switch(&mut self, mode: SelectionMode) {
+        if self.mode == mode {
+            return;
+        }
+        if matches!(
+            (self.mode, mode),
+            (SelectionMode::Polygon { .. }, SelectionMode::Polygon { .. })
+        ) {
+            self.mode = mode;
+            return;
+        }
+        let old = self.selection().ok();
+        let previous = self.round;
         self.mode = mode;
-        if mode == SelectionMode::Extend
-            && let Ok(region) = self.region()
-        {
-            self.select(CuboidRegion::new(region.min(), region.max()));
+        self.clear();
+        if mode == SelectionMode::Convex {
+            if let Some(selection) = old {
+                let mut hull = Hull::default();
+                let (a, b) = (selection.bounds.min(), selection.bounds.max());
+                let polygon = selection
+                    .polygon
+                    .unwrap_or_else(|| Polygon::from_box(selection.bounds));
+                for &(x, z) in polygon.vertices() {
+                    hull.add(Point::new(x, a.y, z));
+                    hull.add(Point::new(x, b.y, z));
+                }
+                self.hull = Some(Arc::new(hull));
+                self.primary = Some(a);
+                self.secondary = Some(b);
+            }
+        } else if matches!(mode, SelectionMode::Polygon { .. }) {
+            if let Some(selection) = old {
+                self.polygon = Some(Polygon::from_box(selection.bounds));
+                self.primary = Some(selection.bounds.min());
+                self.secondary = Some(selection.bounds.max());
+            }
+        } else if let SelectionMode::Round(kind) = mode {
+            if let Some(shape) = previous
+                && shape.kind != Kind::Cylinder
+                && kind == Kind::Ellipsoid
+            {
+                let mut next = shape;
+                next.kind = kind;
+                self.round = Some(next);
+            } else if let Some(ref selection) = old {
+                self.round = Some(Round::from_bounds(kind, selection.bounds));
+            }
+            if let Some(shape) = self.round {
+                self.primary = Some(shape.primary());
+                self.secondary = old.map(|_| shape.bounds().max());
+            }
+        } else if let Some(selection) = old {
+            self.select(CuboidRegion::new(
+                selection.bounds.min(),
+                selection.bounds.max(),
+            ));
         }
     }
 
     pub fn update(&mut self, secondary: bool, point: Point) -> bool {
-        if self.mode == SelectionMode::Extend {
+        if self.mode == SelectionMode::Convex {
+            if !secondary {
+                self.clear();
+            }
+            let hull = self.hull.get_or_insert_with(Arc::default);
+            if !Arc::make_mut(hull).add(point) {
+                return false;
+            }
+            if secondary {
+                self.secondary = Some(point);
+            } else {
+                self.primary = Some(point);
+            }
+            true
+        } else if let SelectionMode::Polygon { extend } = self.mode {
+            if secondary {
+                if let Some(poly) = &mut self.polygon {
+                    if !poly.add(point, extend) {
+                        return false;
+                    }
+                } else {
+                    self.polygon = Some(Polygon::start(point));
+                }
+                self.secondary = Some(point);
+            } else {
+                if self.primary == Some(point) {
+                    return false;
+                }
+                self.primary = Some(point);
+                self.secondary = None;
+                self.polygon = Some(Polygon::start(point));
+            }
+            true
+        } else if let SelectionMode::Round(kind) = self.mode {
+            if secondary {
+                let Some(shape) = self.round.as_mut() else {
+                    return false;
+                };
+                shape.extend(point);
+                self.primary = Some(shape.primary());
+                self.secondary = Some(point);
+            } else {
+                if self.primary == Some(point) && self.secondary.is_none() {
+                    return false;
+                }
+                self.primary = Some(point);
+                self.secondary = None;
+                self.round = Some(Round::new(kind, point));
+            }
+            true
+        } else if self.mode == SelectionMode::Extend {
             let next = if secondary && let Some((first, last)) = self.primary.zip(self.secondary) {
                 (first.min(point), last.max(point))
             } else {
@@ -88,10 +355,34 @@ impl Selector {
     }
 
     pub fn set(&mut self, secondary: bool, point: Point) -> Result<String> {
+        if secondary && self.mode == SelectionMode::Round(Kind::Cylinder) && self.round.is_none() {
+            return Err(Error::message(
+                "You must select the center point before setting the radius.",
+            ));
+        }
         if !self.update(secondary, point) {
             return Err(Error::message("Position already set."));
         }
         let kind = match (self.mode, secondary) {
+            (SelectionMode::Convex, false) => {
+                return Ok(format!("Started new selection with vertex {point}."));
+            }
+            (SelectionMode::Convex, true) => {
+                return Ok(format!("Added vertex {point} to the selection."));
+            }
+            (SelectionMode::Polygon { .. }, false) => {
+                return Ok(format!("Starting a new polygon at {point}."));
+            }
+            (SelectionMode::Polygon { .. }, true) => {
+                let n = self.polygon.as_ref().map_or(0, Polygon::len);
+                return Ok(format!("Added point #{n} at {point}."));
+            }
+            (SelectionMode::Round(_), _) => {
+                return self
+                    .round
+                    .map(|shape| shape.explain(secondary))
+                    .ok_or_else(|| Error::message("Make a region selection first."));
+            }
             (SelectionMode::Cuboid, false) => "First position set to",
             (SelectionMode::Cuboid, true) => "Second position set to",
             (SelectionMode::Extend, false) => "Started selection at",
@@ -107,6 +398,72 @@ impl Selector {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn flat_layers_keep_cylinder_footprints_and_box_spheres() {
+        for mode in ["sphere", "cyl"] {
+            let mut selector = Selector::default();
+            selector.switch(SelectionMode::parse(mode).unwrap());
+            selector.set(false, Point::ZERO).unwrap();
+            selector.set(true, Point::new(5, 0, 5)).unwrap();
+            let selection = selector.selection().unwrap();
+            assert!(selection.covers_column(Point::UP * 100));
+            assert_eq!(
+                selection.covers_column(selection.bounds.max()),
+                mode == "sphere"
+            );
+            assert!(!selection.covers_column(selection.bounds.max() + Point::EAST));
+        }
+    }
+
+    #[test]
+    fn shifting_keeps_shape_membership_without_moving_the_clipboard() {
+        let delta = Point::new(-7, 3, 11);
+        for mode in ["sphere", "ellipsoid", "cyl", "poly", "polyextend", "convex"] {
+            let mut selector = Selector::default();
+            selector.switch(SelectionMode::parse(mode).unwrap());
+            for (i, point) in [
+                Point::ZERO,
+                Point::EAST * 3,
+                Point::SOUTH * 3,
+                Point::UP * 3 + Point::EAST + Point::SOUTH,
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                selector.set(i > 0, point).unwrap();
+            }
+            let copied = selector.selection().unwrap();
+            selector.shift_shape(delta);
+            let shifted = selector.selection().unwrap();
+            assert_eq!(shifted.bounds, copied.bounds.translate(delta), "{mode}");
+            assert_eq!(copied.volume(), shifted.volume(), "{mode}");
+            if mode == "convex" {
+                // WorldEdit rebuilds each face from its translated vertices.
+                // Rounding in the normalized dot product excludes (2,0,1)
+                // after this shift. Compare both complete 4x4x4 sections.
+                let membership = |shape: &Selection| {
+                    shape
+                        .bounds
+                        .points()
+                        .enumerate()
+                        .fold(0u64, |bits, (i, p)| {
+                            bits | (u64::from(shape.contains(p)) << i)
+                        })
+                };
+                assert_eq!(membership(&copied), 0x0020_0020_0020_137f);
+                assert_eq!(membership(&shifted), 0x0020_0020_0020_133f);
+                continue;
+            }
+            for p in copied.bounds.points() {
+                assert_eq!(
+                    copied.contains(p),
+                    shifted.contains(p + delta),
+                    "{mode} {p}"
+                );
+            }
+        }
+    }
+
     use super::*;
     #[test]
     fn selections_keep_order_and_report_inclusive_volume() {

@@ -1,8 +1,54 @@
 // SPDX-FileCopyrightText: sk89q, WorldEdit team and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Historical WorldEdit item numbers. These were retired before dynamic
+//! Historical WorldEdit item and block numbers. These were retired before dynamic
 //! registry IDs. Always resolve the returned key against the current server.
+mod legacy_blocks;
 mod legacy_items;
+
+/// Return the historical block state specification. The server must resolve
+/// it against its own registry before it can be used in an edit.
+pub fn legacy_block(id: i32, data: i32) -> Option<&'static str> {
+    if !(0..=4095).contains(&id) || !(0..=15).contains(&data) {
+        return None;
+    }
+    let key = ((id << 4) | data) as u16;
+    let index = legacy_blocks::BLOCKS
+        .binary_search_by_key(&key, |entry| entry.0)
+        .ok()?;
+    Some(legacy_blocks::BLOCKS[index].1)
+}
+
+/// Historical states sometimes omit properties introduced by later versions.
+/// Let the caller compare resolved states instead of comparing literal text.
+pub fn legacy_from_block<E>(
+    name: &str,
+    mut matches: impl FnMut(&str) -> std::result::Result<bool, E>,
+) -> std::result::Result<Option<(i32, i32)>, E> {
+    use std::{collections::HashMap, sync::LazyLock};
+    type Candidates = HashMap<&'static str, Vec<(u16, &'static str)>>;
+    static BY_NAME: LazyLock<Candidates> = LazyLock::new(|| {
+        let mut by_name = Candidates::new();
+        for &(packed, state) in legacy_blocks::BLOCKS {
+            let name = state.split_once('[').map_or(state, |(name, _)| name);
+            by_name.entry(name).or_default().push((packed, state));
+        }
+        by_name
+    });
+    let mut resolved = None;
+    if let Some(states) = BY_NAME.get(name) {
+        for &(packed, state) in states {
+            if matches(state)? {
+                // Multiple legacy keys may refer to the same state. Avoid
+                // guessing until their upstream iteration order is known.
+                if resolved.is_some() {
+                    return Ok(None);
+                }
+                resolved = Some((i32::from(packed >> 4), i32::from(packed & 15)));
+            }
+        }
+    }
+    Ok(resolved)
+}
 
 /// Port of LocalConfiguration.convertLegacyItem and LegacyMapper.getItemFromLegacy.
 pub fn legacy_item(value: &str) -> Option<&'static str> {
@@ -28,6 +74,37 @@ pub fn convert_legacy_item(value: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn block_lookups_keep_data_bits_and_check_against_live_properties() {
+        assert_eq!(legacy_blocks::BLOCKS.len(), 1682);
+        for &(key, name) in legacy_blocks::BLOCKS {
+            assert_eq!(
+                legacy_block(i32::from(key >> 4), i32::from(key & 15)),
+                Some(name)
+            );
+        }
+        assert_eq!(legacy_block(17, 4), Some("minecraft:oak_log[axis=x]"));
+        let resolved = legacy_from_block::<()>("minecraft:oak_log", |name| {
+            Ok(name == "minecraft:oak_log[axis=x]")
+        })
+        .unwrap();
+        assert_eq!(resolved, Some((17, 4)));
+        assert_eq!(
+            legacy_from_block::<()>("minecraft:water", |name| Ok(
+                name == "minecraft:water[level=0]"
+            ))
+            .unwrap(),
+            None
+        );
+        assert_eq!(legacy_block(-1, 0), None);
+        assert_eq!(legacy_block(0, 16), None);
+        assert_eq!(legacy_block(4096, 0), None);
+        assert_eq!(
+            legacy_from_block::<()>("test:stone", |_| panic!("missing key")).unwrap(),
+            None
+        );
+    }
 
     #[test]
     fn legacy_numbers_select_names_instead_of_raw_runtime_ids() {

@@ -23,14 +23,7 @@ fn radii<const N: usize>(args: &mut Arguments, minimum: f64) -> Result<[f64; N]>
     }
 }
 
-/// AbstractPlayerActor.findFreePosition queries the original extent while the
-/// edit is still buffered. Capture the placement origin before moving the player.
-fn find_free_position(call: &mut Call) -> Result<()> {
-    let start = Point::floor(call.pos);
-    super::navigation::find_free_position(call, start)
-}
-
-fn check_size(half: Point, height: i32) -> Result<()> {
+pub(super) fn check_size(half: Point, height: i32) -> Result<()> {
     let min = Point::new(-half.x, 0, -half.z);
     let max = Point::new(half.x, height.saturating_sub(1).max(0), half.z);
     CuboidRegion::new(min, max).checked_len()?;
@@ -49,16 +42,17 @@ pub(super) fn sphere(call: &mut Call, args: &mut Arguments) -> Result<()> {
     }
     let [x, y, z] = radius.map(|r| (r + 0.5).ceil() as i32);
     check_size(Point::new(x, y, z), y.saturating_mul(2).saturating_add(1))?;
-    find_free_position(call)?;
+    let position = super::navigation::free_position(call, Point::floor(call.pos))?;
     let affected = call.edit(|edit| {
         make_sphere(radius, hollow, |offset| {
             edit.set(origin + offset, pattern.next())
         })
     })?;
+    position.apply(call)?;
     call.info(format!("{affected} blocks have been created."))
 }
 
-fn make_sphere(
+pub(super) fn make_sphere(
     radius: [f64; 3],
     hollow: bool,
     mut place: impl FnMut(Point) -> Result<()>,
@@ -108,20 +102,30 @@ fn make_sphere(
     Ok(())
 }
 
+/// EditSession.makeCylinder moves the base first, then clamps the base
+/// to the floor. A downward brush therefore keeps its full height there.
+pub(super) fn cylinder_height(origin: &mut Point, height: i32, floor: i32, ceiling: i32) -> i32 {
+    let Some(size) = height.checked_abs() else {
+        // Java's negation of Integer.MIN_VALUE stays negative, so no rows run.
+        return 0;
+    };
+    if height < 0 {
+        origin.y = origin.y.saturating_sub(size);
+    }
+    origin.y = origin.y.max(floor);
+    size.min(ceiling.saturating_sub(origin.y).saturating_add(1))
+        .max(0)
+}
+
 pub(super) fn cylinder(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let mut pattern = call.pattern(args)?;
     let radius = radii::<2>(args, 1.)?;
-    let mut height = args.integer("[height]", 1)?;
+    let height = args.integer("[height]", 1)?;
     args.finish()?;
     call.check_radius(radius[0].max(radius[1]).max(f64::from(height)))?;
     let hollow = call.literal == "/hcyl" || args.flag('h');
     let mut origin = call.origin()?;
-    if height < 0 {
-        height = height.saturating_abs();
-        origin = origin - Point::UP * height;
-    }
-    origin.y = origin.y.max(call.pos.min_y);
-    height = height.min(call.pos.max_y.saturating_sub(origin.y).saturating_add(1));
+    let height = cylinder_height(&mut origin, height, call.pos.min_y, call.pos.max_y);
     check_size(
         Point::new(radius[0].ceil() as i32, 0, radius[1].ceil() as i32),
         height,
@@ -134,7 +138,7 @@ pub(super) fn cylinder(call: &mut Call, args: &mut Arguments) -> Result<()> {
     call.info(format!("{affected} blocks have been created."))
 }
 
-fn make_cylinder(
+pub(super) fn make_cylinder(
     radius: [f64; 2],
     height: i32,
     hollow: bool,
@@ -249,12 +253,13 @@ pub(super) fn pyramid(call: &mut Call, args: &mut Arguments) -> Result<()> {
     check_size(Point::new(height, 0, height), height)?;
     let hollow = args.flag('h') || call.literal == "/hpyramid";
     let origin = call.origin()?;
-    find_free_position(call)?;
+    let position = super::navigation::free_position(call, Point::floor(call.pos))?;
     let affected = call.edit(|edit| {
         make_pyramid(height, hollow, |offset| {
             edit.set(origin + offset, pattern.next())
         })
     })?;
+    position.apply(call)?;
     call.info(format!("{affected} blocks have been created."))
 }
 

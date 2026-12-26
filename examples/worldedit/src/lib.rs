@@ -19,9 +19,13 @@ mod settings;
 pub mod util;
 pub mod world {
     pub mod registry;
+    pub(crate) mod chunk {
+        pub(crate) mod anvil_chunk_18;
+    }
     pub mod snapshot {
         pub mod experimental {
             pub mod fs;
+            pub(crate) mod restore;
         }
     }
 }

@@ -2,6 +2,131 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Inclusive block geometry for a WorldEdit polygonal region.
 
+use super::{CuboidRegion, Point};
+use std::sync::Arc;
+
+#[derive(Clone, Debug)]
+pub(super) struct Polygon {
+    points: Arc<Vec<(i32, i32)>>,
+    bounds: CuboidRegion,
+}
+impl Polygon {
+    pub fn start(p: Point) -> Self {
+        Self {
+            points: Arc::new(vec![(p.x, p.z)]),
+            bounds: CuboidRegion::new(p, p),
+        }
+    }
+    pub fn from_box(bounds: CuboidRegion) -> Self {
+        let (a, b) = (bounds.min(), bounds.max());
+        Self {
+            points: Arc::new(vec![(a.x, a.z), (b.x, a.z), (b.x, b.z), (a.x, b.z)]),
+            bounds,
+        }
+    }
+    pub fn shift(&mut self, delta: Point) {
+        for (x, z) in Arc::make_mut(&mut self.points) {
+            *x = x.saturating_add(delta.x);
+            *z = z.saturating_add(delta.z);
+        }
+        self.bounds = self.bounds.translate(delta);
+    }
+    pub fn vertices(&self) -> &[(i32, i32)] {
+        &self.points
+    }
+    pub fn len(&self) -> usize {
+        self.points.len()
+    }
+    pub fn bounds(&self) -> CuboidRegion {
+        self.bounds
+    }
+    pub fn volume(&self) -> u64 {
+        volume(&self.points, self.bounds.min().y, self.bounds.max().y).unwrap_or(u64::MAX)
+    }
+    pub fn contains(&self, p: Point) -> bool {
+        self.bounds.contains(p) && contains(&self.points, p.x, p.z)
+    }
+    pub fn add(&mut self, p: Point, extend: bool) -> bool {
+        let point = (p.x, p.z);
+        let index = if extend && self.points.len() >= 3 {
+            if self.points.contains(&point) {
+                return false;
+            }
+            nearest(&self.points, point)
+        } else {
+            if self.points.last() == Some(&point) {
+                return false;
+            }
+            self.points.len()
+        };
+        Arc::make_mut(&mut self.points).insert(index, point);
+        self.bounds = CuboidRegion::new(self.bounds.min().min(p), self.bounds.max().max(p));
+        true
+    }
+}
+
+// ExtendingPolygonal2DRegionSelector checks the closing edge first and
+// retains the earlier edge when multiple distances are equal.
+fn nearest(points: &[(i32, i32)], point: (i32, i32)) -> usize {
+    let diff = |a: (i32, i32), b: (i32, i32)| {
+        (
+            f64::from(a.0) - f64::from(b.0),
+            f64::from(a.1) - f64::from(b.1),
+        )
+    };
+    let mut best = f64::INFINITY;
+    let mut index = 0;
+    let mut previous = points[points.len() - 1];
+    for (i, &next) in points.iter().enumerate() {
+        let (dx, dz) = diff(next, previous);
+        let length = (dx * dx + dz * dz).sqrt();
+        let (x, z) = diff(point, previous);
+        let (ux, uz) = (dx / length, dz / length);
+        let projection = x * ux + z * uz;
+        let distance = if projection <= 0. {
+            (x * x + z * z).sqrt()
+        } else if projection >= length {
+            let (x, z) = diff(point, next);
+            (x * x + z * z).sqrt()
+        } else {
+            (z * ux - x * uz).abs()
+        };
+        if distance < best {
+            index = i;
+            best = distance;
+        }
+        previous = next;
+    }
+    index
+}
+
+#[cfg(test)]
+mod selector_tests {
+    use super::*;
+    #[test]
+    fn polygon_bounds_cover_only_selected_columns_and_snapshots_are_immutable() {
+        let mut poly = Polygon::start(Point::new(26, 158, 26));
+        for p in [
+            Point::new(30, 161, 26),
+            Point::new(30, 160, 30),
+            Point::new(25, 158, 31),
+        ] {
+            assert!(poly.add(p, false));
+        }
+        assert_eq!(poly.volume(), 104);
+        assert_eq!(
+            poly.bounds().points().filter(|&p| poly.contains(p)).count(),
+            104
+        );
+        let snapshot = poly.clone();
+        assert!(!poly.add(Point::new(26, 160, 26), true));
+        assert!(poly.add(Point::new(28, 160, 24), true));
+        assert_eq!(poly.points[1], (28, 24));
+        assert_eq!(snapshot.len(), 4);
+        assert_eq!(snapshot.volume(), 104);
+    }
+}
+
 fn gcd(mut a: u32, mut b: u32) -> u32 {
     while b != 0 {
         (a, b) = (b, a % b);

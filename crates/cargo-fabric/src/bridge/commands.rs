@@ -12,9 +12,12 @@ pub(super) fn compile(m: &Mod, plan: &Plan, tmp: &Path, javac: &mut Command) -> 
         );
         let blocks = block_methods(plan);
         let entities = if plan.includes("server.block_entities") {
-            include_str!("../../../../java/bridge/ServerBlockEntities.java.in")
+            selected(
+                include_str!("../../../../java/bridge/ServerBlockEntities.java.in"),
+                |key| plan.includes(key),
+            )
         } else {
-            ""
+            String::new()
         };
         hooks::source(
             tmp,
@@ -23,7 +26,7 @@ pub(super) fn compile(m: &Mod, plan: &Plan, tmp: &Path, javac: &mut Command) -> 
                 .replace("@FEEDBACK@", &feedback)
                 .replace("@BLOCKS@", &blocks)
                 .replace("@BIOMES@", &biome_methods(plan))
-                .replace("@BLOCK_ENTITIES@", entities),
+                .replace("@BLOCK_ENTITIES@", &entities),
             javac,
         )?;
     }
@@ -58,6 +61,13 @@ fn block_methods(plan: &Plan) -> String {
             }
             "read" => plan.includes("server.snapshot") || plan.includes("server.snapshot_into"),
             "write" => plan.includes("server.apply") || plan.includes("server.apply_into"),
+            "update_writes" => {
+                plan.includes("server.block_updates")
+                    && (plan.includes("server.apply")
+                        || plan.includes("server.apply_into")
+                        || plan.includes("server.block_entities"))
+            }
+            "server.block_updates" => plan.includes(key),
             "input" => {
                 plan.includes("server.snapshot_points_into")
                     || plan.includes("server.apply_into")
@@ -107,6 +117,16 @@ pub(super) fn check(class: Option<&[u8]>, prefix: &str, plan: &Plan) -> Result<(
             "levels",
             "()[Ljava/lang/String;",
             plan.includes("server.levels"),
+        ),
+        (
+            "commandLevel",
+            "()Lnet/minecraft/server/level/ServerLevel;",
+            plan.includes("server.level_java"),
+        ),
+        (
+            "withBlockUpdates",
+            "(I)Ljava/lang/Object;",
+            plan.includes("server.block_updates"),
         ),
         (
             "withLevel",
@@ -248,6 +268,41 @@ mod tests {
     }
 
     #[test]
+    fn update_scope_does_not_enable_writers() -> Result<()> {
+        for key in [
+            "server.apply",
+            "server.apply_into",
+            "server.block_entities",
+            "server.snapshot",
+            "server.with_level",
+        ] {
+            for enabled in [false, true] {
+                let mut calls = vec![key.to_owned()];
+                if enabled {
+                    calls.push("server.block_updates".to_owned());
+                }
+                let plan = Selection::new(Mode::Selected, calls.into_iter().collect()).plan()?;
+                let writes = matches!(
+                    key,
+                    "server.apply" | "server.apply_into" | "server.block_entities"
+                );
+                assert_eq!(context_source(&plan).contains("withBlockUpdates("), enabled);
+                let helpers = block_methods(&plan);
+                assert_eq!(helpers.contains("finishWrite("), enabled && writes);
+                assert_eq!(
+                    helpers.contains("writeRecords("),
+                    matches!(key, "server.apply" | "server.apply_into")
+                );
+                assert_eq!(
+                    helpers.contains("updateFromNeighbourShapes("),
+                    enabled && matches!(key, "server.apply" | "server.apply_into")
+                );
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
     fn biome_adapters_only_include_selected_operations() -> Result<()> {
         for key in [
             "server.blocks",
@@ -305,6 +360,8 @@ mod tests {
         let mut emitted = Vec::new();
         let mut classpath = None;
         for (index, key) in [
+            "server.level_java",
+            "server.block_updates",
             "server.snapshot_into",
             "server.apply_into",
             "server.snapshot_points_into",
@@ -317,7 +374,7 @@ mod tests {
         .enumerate()
         {
             let plan = Selection::new(Mode::Selected, [key.to_owned()].into()).plan()?;
-            assert!(plan.includes("server.level"));
+            assert_eq!(plan.includes("server.level"), key != "server.level_java");
             assert!(!plan.includes("server.blocks"));
             assert!(!plan.includes("server.commands"));
             let cp = tools.bridge_classpath(&plan)?;
@@ -348,7 +405,10 @@ mod tests {
             );
             assert_eq!(
                 classes.join("ServerCommands$TransferScope.class").exists(),
-                key != "server.biomes"
+                !matches!(
+                    key,
+                    "server.biomes" | "server.level_java" | "server.block_updates"
+                )
             );
             eprintln!("verified isolated Java adapter: {key}");
         }

@@ -42,7 +42,30 @@ final class ServerCommands {
 
     ServerCommands(CommandSourceStack source) {
         this.source = source;
+        // @if server.block_updates
+        this.updateOptions = 0;
+        // @end
     }
+
+    // @if server.block_updates
+    // Keep these bits in sync with BlockUpdates::options.
+    private static final int SKIP_NEIGHBORS = 1;
+    private static final int SKIP_PLACEMENT = 2;
+    private static final int VALIDATE = 4;
+    private static final int SKIP_PATHS = 8;
+    private static final int CHECK_LIGHT = 16;
+
+    private final int updateOptions;
+
+    private ServerCommands(CommandSourceStack source, int updateOptions) {
+        this.source = source;
+        this.updateOptions = updateOptions;
+    }
+
+    private Object withBlockUpdates(int options) {
+        return new ServerCommands(source, options);
+    }
+    // @end
 
     // @if server.commands
     // NativeBridge.initialize is synchronized. A mod with multiple
@@ -195,13 +218,26 @@ final class ServerCommands {
     }
     // @end
 
+    // @if server.level_java
+    private net.minecraft.server.level.ServerLevel commandLevel() {
+        if (!source.getServer().isSameThread()) {
+            throw new IllegalStateException("Server level requested off the owning thread");
+        }
+        return source.getLevel();
+    }
+    // @end
+
     // @if server.with_level
     private Object withLevel(String key) {
         var id = Identifier.tryParse(key);
         if (id == null) return null;
         for (var level : source.getServer().getAllLevels()) {
             if (level.dimension().identifier().equals(id)) {
-                return new ServerCommands(source.withLevel(level).withPosition(source.getPosition()));
+                var nested = source.withLevel(level).withPosition(source.getPosition());
+                // @if server.block_updates
+                if (updateOptions != 0) return new ServerCommands(nested, updateOptions);
+                // @end
+                return new ServerCommands(nested);
             }
         }
         return null;

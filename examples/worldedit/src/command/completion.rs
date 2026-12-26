@@ -8,7 +8,48 @@ use crate::{
     internal::command::{ExtractedArg, escape, parse, quote},
     util::string::byte_index,
 };
-use fabric::server::{biomes::Biome, brigadier::Suggestions};
+use fabric::server::{
+    biomes::Biome,
+    brigadier::{FlagWord, Suggestions},
+};
+
+/// Prefixes registered by MaskFactory in addition to block and hand names.
+const MASK_PREFIXES: &[&str] = &[
+    "!",
+    "##",
+    "#air",
+    "#clipboard",
+    "#dregion",
+    "#existing",
+    "#exposed",
+    "#fullcube",
+    "#region",
+    "#solid",
+    "$",
+    "%",
+    "<",
+    "=",
+    ">",
+    "^=[",
+    "^[",
+    "~",
+];
+
+fn mask_flag(spec: &Spec, word: &str) -> bool {
+    matches!(
+        FlagWord::parse(word, |c| spec.flags.kind(c)),
+        Ok(FlagWord::Group {
+            option: Some('m'),
+            ..
+        })
+    ) && (spec.usage.contains("[-m <mask>]") || spec.usage.contains("[-m <sourceMask>]"))
+}
+
+fn mask_choices(source: &mut Context, prefix: &str) -> fabric::Result<Vec<String>> {
+    let mut choices = blocks::suggest(source, prefix)?;
+    choices.extend(starting_with(MASK_PREFIXES, prefix));
+    Ok(choices)
+}
 
 pub(super) fn complete(
     source: &mut Context,
@@ -67,6 +108,19 @@ pub(super) fn complete(
             .collect();
         return Ok(Suggestions::replace(input.len(), formats));
     }
+    if mask_flag(spec, &last.text) {
+        let mut names = mask_choices(source, "")?;
+        for name in &mut names {
+            name.insert(0, ' ');
+        }
+        return Ok(Suggestions::replace(input.len(), names));
+    }
+    if preceding
+        .last()
+        .is_some_and(|arg| mask_flag(spec, &arg.text))
+    {
+        return Ok(ranged(input, last, mask_choices(source, &last.text)?));
+    }
     if spec.literals[0] == "/pos" && last.text == "-s" {
         let names = super::selection::positions::CHOICES
             .iter()
@@ -105,6 +159,24 @@ fn choices(
     preceding: &[ExtractedArg],
     last: &str,
 ) -> fabric::Result<Vec<String>> {
+    if spec.literals[0] == "/feature" && preceding.is_empty() {
+        let keys = super::feature::Kind::Feature.keys(source)?;
+        let lower = last.to_lowercase();
+        if super::feature::lookup(&keys, &lower).is_some() {
+            return Ok(Vec::new());
+        }
+        return Ok(blocks::namespaced(keys.lines(), &lower));
+    }
+    if (spec.literals[0] == "/forest" && preceding.is_empty())
+        || (spec.literals[0] == "forestgen" && preceding.len() == 1)
+    {
+        let keys = super::layers::forest::tree_keys(source)?;
+        let lower = last.to_lowercase();
+        if super::feature::lookup(&keys, &lower).is_some() {
+            return Ok(Vec::new());
+        }
+        return Ok(blocks::namespaced(keys.lines(), &lower));
+    }
     if spec.literals[0] == "/world" && preceding.is_empty() {
         return super::world::suggestions(source, last);
     }
@@ -113,6 +185,16 @@ fn choices(
         return Ok(spec
             .flags
             .suggest(preceding.iter().map(|word| word.text.as_ref()), last));
+    }
+    if matches!(spec.literals[0], "/generate" | "/generatebiome") {
+        if preceding.iter().any(|arg| !arg.text.starts_with('-')) {
+            return Ok(Vec::new());
+        }
+        return if spec.literals[0] == "/generatebiome" {
+            biome_choices(source, false, &[], last)
+        } else {
+            blocks::pattern(source, last)
+        };
     }
     if matches!(spec.literals[0], "/setbiome" | "/replacebiome") {
         return biome_choices(source, spec.literals[0] == "/replacebiome", preceding, last);
@@ -126,6 +208,17 @@ fn choices(
         }
         "load" | "delete" if spec.usage.contains("<schematic>") => {
             schematic::suggest(source, &prefix)
+        }
+        "/fast" if preceding.is_empty() => starting_with(&super::performance::STATES, &prefix),
+        "/perf" => {
+            let mut words = preceding.iter().filter(|word| word.text != "-h");
+            match (words.next(), words.next()) {
+                (None, _) => super::performance::suggestions(&prefix),
+                (Some(arg), None) if super::performance::effect(&arg.text).is_some() => {
+                    starting_with(&super::performance::STATES, &prefix)
+                }
+                _ => Vec::new(),
+            }
         }
         "placement" if preceding.is_empty() => {
             starting_with(super::selection::PLACEMENT_TYPES, &prefix)
@@ -147,12 +240,10 @@ fn choices(
             ],
             &prefix,
         ),
-        _ if spec.usage.contains("pattern")
-            || spec.usage.contains("mask")
-            || spec.usage.contains("<to>") =>
-        {
-            blocks::suggest(source, last)?
+        _ if spec.usage.contains("pattern") || spec.usage.contains("<to>") => {
+            blocks::pattern(source, last)?
         }
+        _ if spec.usage.contains("mask") => blocks::suggest(source, last)?,
         _ => Vec::new(),
     })
 }
@@ -199,6 +290,18 @@ fn biome_mask(keys: &[Biome], input: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mask_completion_requires_a_final_valued_flag() {
+        let copy = lookup("/copy").unwrap();
+        for word in ["-m", "-em", "-bem"] {
+            assert!(mask_flag(copy, word));
+        }
+        for word in ["-me", "-b", "-xm", "--"] {
+            assert!(!mask_flag(copy, word));
+        }
+        assert!(!mask_flag(lookup("/sphere").unwrap(), "-m"));
+    }
 
     #[test]
     fn biome_masks_retain_the_named_prefix_and_exclude_previous_entries() {

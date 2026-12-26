@@ -1,6 +1,6 @@
 use fabric::{
     ModInitializer, Result,
-    java::Java,
+    java::{JObject, Java},
     server::commands::{self, Command, Context, Permission, Span},
 };
 
@@ -65,6 +65,13 @@ impl ModInitializer for CommandFixture {
     }
 }
 
+#[fabric::java_method(
+    class = "net.minecraft.server.level.ServerLevel",
+    name = "getMinY",
+    kind = "virtual"
+)]
+fn minimum_y(java: &mut Java, level: &JObject<'_>) -> Result<i32> {}
+
 #[fabric::java_method(class = "java.lang.Math", name = "abs")]
 fn absolute(java: &mut Java, value: i32) -> Result<i32> {}
 
@@ -74,6 +81,25 @@ fn parse_int(java: &mut Java, value: &str) -> Result<i32> {}
 fn bulk(source: &mut Context<'_, '_>, name: &str, args: &str) -> Result<i32> {
     assert_eq!(name, "/rf_bulk");
     assert_eq!(source.redirected(), matches!(args, "" | "  space  β"));
+    if let Some(value) = args.strip_prefix("level ") {
+        let original = source.dimension()?;
+        let other = source
+            .levels()?
+            .into_iter()
+            .find(|other| other.dimension != original && other.dimension == "minecraft:the_nether")
+            .expect("missing Nether");
+        let start = source.with_level_java(minimum_y)?;
+        let result = source.with_level(&other.dimension, |nested| {
+            let expected = nested.position()?.min_y;
+            assert_ne!(expected, start);
+            nested.with_level_java(|java, level| {
+                assert_eq!(minimum_y(java, level)?, expected);
+                parse_int(java, value)
+            })
+        })?;
+        assert_eq!(original, source.dimension()?);
+        return Ok(result.expect("Nether stays loaded"));
+    }
     if let Some(value) = args.strip_prefix("generated ") {
         let current = source.dimension()?;
         let result = source.with_level(&current, |nested| {
@@ -90,6 +116,11 @@ fn bulk(source: &mut Context<'_, '_>, name: &str, args: &str) -> Result<i32> {
     }
     if args == "player" {
         exercise_player(source)?;
+        return Ok(1);
+    }
+    #[cfg(feature = "entities")]
+    if let Some(mode) = args.strip_prefix("updates ") {
+        exercise_updates(source, mode)?;
         return Ok(1);
     }
     #[cfg(feature = "blocks")]
@@ -182,9 +213,20 @@ fn exercise_chat(source: &mut Context<'_, '_>) -> Result<()> {
             .hover("Ω", None)
             .click(Click::Copy("🚀")),
         RichSpan::new(" greet")
+            .hover_styled(&[])
             .italic()
             .click(Click::Suggest("/say hello")),
         RichSpan::new(" help")
+            .hover_styled(&[
+                Span {
+                    text: "Click ",
+                    color: None,
+                },
+                Span {
+                    text: "🛠",
+                    color: Some(0x55ff55),
+                },
+            ])
             .underlined()
             .click(Click::Run("/help")),
         RichSpan::new("!")
@@ -224,6 +266,116 @@ fn exercise_player(source: &mut Context<'_, '_>) -> Result<()> {
         Some("minecraft:wooden_axe")
     );
     assert_eq!(source.give_item("dirt", 8)?, 8);
+    Ok(())
+}
+
+#[cfg(feature = "entities")]
+fn exercise_updates(source: &mut Context<'_, '_>, mode: &str) -> Result<()> {
+    use fabric::server::{
+        blocks::{BlockEntities, BlockPos, Edits, Volume},
+        commands::BlockUpdates,
+    };
+    let origin = source.position()?;
+    let pos = BlockPos::new(
+        origin.x.floor() as i32,
+        origin.y.floor() as i32,
+        origin.z.floor() as i32,
+    );
+    let region = Volume { min: pos, max: pos };
+    let air = source.block_state("air")?.unwrap();
+    let power = source.block_state("redstone_block")?.unwrap();
+    let mut edits = Edits::default();
+    let quiet = BlockUpdates {
+        neighbors: false,
+        on_place: false,
+        entity_ai: false,
+        ..Default::default()
+    };
+    match mode {
+        "tag" => {
+            let above = BlockPos::new(pos.x, pos.y + 1, pos.z);
+            let copy = source.snapshot_with_entities(Volume {
+                min: above,
+                max: above,
+            })?;
+            let old = source.snapshot_with_entities(region)?;
+            assert_ne!(copy.entities, old.entities);
+            let chest = source.block_state("chest")?.unwrap();
+            assert_eq!(old.states, [chest.raw()]);
+            edits.push(pos, chest);
+            source.with_block_updates(quiet, |nested| {
+                let prior = nested.apply_with_entities(&edits, &copy.entities)?;
+                assert_eq!(prior.states, old.states);
+                assert_eq!(prior.entities, old.entities);
+                Ok(())
+            })?;
+            assert_eq!(
+                source.snapshot_with_entities(region)?.entities,
+                copy.entities
+            );
+        }
+        "quiet" | "entities" => {
+            edits.push(pos, power);
+            let level = source.dimension()?;
+            source.with_block_updates(quiet, |nested| {
+                let old = nested
+                    .with_level(&level, |child| {
+                        if mode == "entities" {
+                            Ok(child
+                                .apply_with_entities(&edits, &BlockEntities::default())?
+                                .states)
+                        } else {
+                            child.apply(&edits)
+                        }
+                    })?
+                    .unwrap();
+                assert_eq!(old, [air.raw()]);
+                Ok(())
+            })?;
+            assert_eq!(source.snapshot(region)?, [power.raw()]);
+        }
+        "validate" => {
+            edits.push(pos, source.block_state("torch")?.unwrap());
+            let validate = BlockUpdates {
+                validate: true,
+                ..quiet
+            };
+            source.with_block_updates(validate, |nested| {
+                assert_eq!(nested.apply(&edits)?, [-1]);
+                Ok(())
+            })?;
+        }
+        "normal" => {
+            edits.push(pos, power);
+            source.with_block_updates(quiet, |outer| {
+                outer.with_block_updates(BlockUpdates::default(), |normal| {
+                    assert_eq!(normal.apply(&edits)?, [air.raw()]);
+                    Ok(())
+                })?;
+                let mut undo = Edits::default();
+                undo.push(pos, air);
+                assert_eq!(outer.apply(&undo)?, [power.raw()]);
+                Ok(())
+            })?;
+            assert_eq!(source.snapshot(region)?, [air.raw()]);
+        }
+        "emit" => {
+            edits.push(pos, source.block_state("glowstone")?.unwrap());
+            let light = BlockUpdates {
+                check_light: true,
+                ..quiet
+            };
+            source.with_block_updates(light, |scope| {
+                assert_eq!(scope.apply(&edits)?, [air.raw()]);
+                Ok(())
+            })?;
+        }
+        "undo" => {
+            edits.push(pos, air);
+            assert_eq!(source.apply(&edits)?, [power.raw()]);
+        }
+        _ => panic!("unknown test case {mode}"),
+    }
     Ok(())
 }
 

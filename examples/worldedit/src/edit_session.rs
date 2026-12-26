@@ -19,6 +19,14 @@ use fabric::server::{
 
 use std::sync::Arc;
 
+/// A masked operation may skip its entire source tile when every
+/// destination is excluded. Otherwise keep the live states for set_full.
+pub(crate) enum Destination {
+    Excluded,
+    Any,
+    Check(Vec<StateId>),
+}
+
 pub(crate) struct EditSession<'a, 'env, 'local> {
     source: &'a mut Context<'env, 'local>,
     state: &'a mut LocalSession,
@@ -54,7 +62,9 @@ impl<'a, 'env, 'local> EditSession<'a, 'env, 'local> {
         result.map(|()| affected)
     }
 
-    fn flush(&mut self) -> Result<()> {
+    /// Make this edit's pending writes visible to a game-side generator.
+    /// This preserves one undo entry across all the generated trees.
+    pub fn flush(&mut self) -> Result<()> {
         if self.pending.is_empty() {
             return Ok(());
         }
@@ -79,6 +89,19 @@ impl<'a, 'env, 'local> EditSession<'a, 'env, 'local> {
         Ok(())
     }
 
+    pub fn destination(&mut self, region: CuboidRegion) -> Result<Destination> {
+        let Some(mask) = &mut self.state.mask else {
+            return Ok(Destination::Any);
+        };
+        let states = read(self.source, region)?;
+        for &state in &states {
+            if mask.test(&mut self.state.blocks, self.source, state)? {
+                return Ok(Destination::Check(states));
+            }
+        }
+        Ok(Destination::Excluded)
+    }
+
     pub fn set(&mut self, p: Point, state: StateId) -> Result<()> {
         self.set_known(p, state, None)
     }
@@ -94,8 +117,20 @@ impl<'a, 'env, 'local> EditSession<'a, 'env, 'local> {
         before: Option<StateId>,
         tag: Option<&Arc<[u8]>>,
     ) -> Result<()> {
+        self.queue(p, state, before, tag).map(|_| ())
+    }
+
+    /// Return whether the edit passed both the world and mask checks.
+    /// Multi-step generators must only expose accepted writes to later steps.
+    pub fn queue(
+        &mut self,
+        p: Point,
+        state: StateId,
+        before: Option<StateId>,
+        tag: Option<&Arc<[u8]>>,
+    ) -> Result<bool> {
         if !p.in_world(self.pos) {
-            return Ok(());
+            return Ok(false);
         }
         if let Some(mask) = &mut self.state.mask {
             let previous = match before {
@@ -107,13 +142,13 @@ impl<'a, 'env, 'local> EditSession<'a, 'env, 'local> {
                     };
                     let raw = self.source.snapshot(volume)?;
                     let Some(value) = StateId::from_raw(raw[0]) else {
-                        return Ok(());
+                        return Ok(false);
                     };
                     value
                 }
             };
             if !mask.test(&mut self.state.blocks, self.source, previous)? {
-                return Ok(());
+                return Ok(false);
             }
         }
         if let Some(tag) = tag {
@@ -126,18 +161,23 @@ impl<'a, 'env, 'local> EditSession<'a, 'env, 'local> {
         if self.pending.len() == BATCH {
             self.flush()?;
         }
-        Ok(())
+        Ok(true)
     }
 
     pub fn set_blocks(
         &mut self,
-        region: CuboidRegion,
+        selection: impl Into<crate::regions::Selection>,
         pattern: &mut Pattern,
         mut filter: Option<&mut Mask>,
     ) -> Result<()> {
+        let selection = selection.into();
+        let region = selection.bounds;
         region.checked_len()?;
         if self.state.mask.is_none() && filter.is_none() {
             for p in region.points() {
+                if !selection.contains(p) {
+                    continue;
+                }
                 self.set(p, pattern.next())?;
             }
             return Ok(());
@@ -146,6 +186,9 @@ impl<'a, 'env, 'local> EditSession<'a, 'env, 'local> {
             let points = CuboidRegion::new(tile.min.into(), tile.max.into()).points();
             let snapshot = self.source.snapshot(tile)?;
             for (p, raw) in points.zip(snapshot) {
+                if !selection.contains(p) {
+                    continue;
+                }
                 let Some(current) = StateId::from_raw(raw) else {
                     continue;
                 };

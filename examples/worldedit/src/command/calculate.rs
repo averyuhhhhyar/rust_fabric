@@ -136,6 +136,54 @@ pub(super) fn install() {
         });
 }
 
+pub(super) fn timeout(call: &mut Call) -> Result<i32> {
+    let config = crate::settings::load(call.source)?;
+    let mut timeout = call.state.timeout.unwrap_or(config.calculation_timeout);
+    let limit = config.max_calculation_timeout;
+    if limit >= 0
+        && (timeout < 0 || timeout > limit)
+        && !call
+            .source
+            .has_permission("worldedit:timeout.unrestricted")?
+    {
+        timeout = limit;
+        call.state.timeout = Some(limit);
+    }
+    Ok(timeout)
+}
+
+/// GeneralCommands.timeout accepts a negative value as -1. SessionManager
+/// reapplies any permission cap when the actor next uses the session.
+pub(super) fn set_timeout(call: &mut Call, args: &mut Arguments) -> Result<()> {
+    let config = crate::settings::load(call.source)?;
+    let value = args
+        .next()
+        .map(|raw| super::arguments::integer(raw, "[limit]").map(|n| n.max(-1)))
+        .transpose()?;
+    args.finish()?;
+    let timeout = value.unwrap_or(config.calculation_timeout);
+    let max = config.max_calculation_timeout;
+    let denied = max >= 0
+        && timeout > max
+        && !call
+            .source
+            .has_permission("worldedit:timeout.unrestricted")?;
+    let (prefix, value, color) = if denied {
+        ("Your maximum allowable timeout is ", max, feedback::RED)
+    } else {
+        call.state.timeout = value;
+        ("Timeout time set to ", timeout, feedback::PURPLE)
+    };
+    // The Java command discards the immutable component returned by
+    // append, so the optional return-to-default hint is absent in game.
+    call.source.reply_styled(&[
+        span(prefix, color),
+        span(&value.to_string(), color),
+        span("ms.", color),
+    ])?;
+    Ok(())
+}
+
 pub(super) fn calculate(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let first = args.required("<input...>")?;
     let words: Vec<_> = std::iter::once(first)
@@ -157,17 +205,7 @@ pub(super) fn calculate(call: &mut Call, args: &mut Arguments) -> Result<()> {
         }
     };
     let label = format!("[{}] = ", words.join(", "));
-    let config = crate::settings::load(call.source)?;
-    let mut timeout = config.calculation_timeout;
-    let limit = config.max_calculation_timeout;
-    if limit >= 0
-        && (timeout < 0 || timeout > limit)
-        && !call
-            .source
-            .has_permission("worldedit:timeout.unrestricted")?
-    {
-        timeout = limit;
-    }
+    let timeout = timeout(call)?;
     let (Some(id), Some(name)) = (call.source.player_id()?, call.source.player_name()?) else {
         // A non-player command source cannot be looked up in a later tick.
         Reply::compute(expression, label, timeout).send(call.source)?;

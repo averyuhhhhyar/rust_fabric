@@ -24,6 +24,15 @@ class GenerationTests(unittest.TestCase):
         keys = rows({"4095:15": "minecraft:stick", "0:0": "minecraft:air"})
         self.assertEqual(keys, [(0, "minecraft:air"), (65535, "minecraft:stick")])
 
+    def test_properties_only_for_block_states(self):
+        state = "minecraft:oak_log[axis=x,waterlogged=false]"
+        self.assertEqual(rows({"17:4": state}, blocks=True), [(276, state)])
+        with self.assertRaises(ValueError):
+            rows({"17:4": state})
+        for value in ["[]", "[axis]", "[axis=]", "[axis=x,]", "[a=0]extra"]:
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                rows({"17:4": "minecraft:oak_log" + value}, blocks=True)
+
     def test_source_digest(self):
         with tempfile.TemporaryDirectory() as directory:
             checkout = Path(directory)

@@ -6,7 +6,7 @@ pub mod mask;
 mod pattern;
 
 pub(crate) use mask::Mask;
-pub(crate) use pattern::Pattern;
+pub(crate) use pattern::{Noise, Pattern};
 
 use crate::{Error, Result};
 use fabric::server::{

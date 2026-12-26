@@ -21,20 +21,80 @@ import net.minecraft.world.level.block.Blocks;
 
 public final class CommandTest {
     @GameTest
+    public void blockUpdates(GameTestHelper test) throws Exception {
+        var level = test.getLevel();
+        var server = level.getServer();
+        var pos = test.absolutePos(new BlockPos(1, 2, 1));
+        var lamp = pos.east();
+        var source = server.createCommandSourceStack(level).withPosition(Vec3.atCenterOf(pos));
+        var chunk = level.getChunkAt(pos);
+        var holder = level.getChunkSource().chunkMap.getUpdatingChunkIfPresent(chunk.getPos().pack());
+        if (holder == null) throw new AssertionError("missing test chunk holder");
+        level.setBlockAndUpdate(pos, Blocks.CHEST.defaultBlockState());
+        level.setBlockAndUpdate(pos.above(), Blocks.CHEST.defaultBlockState());
+        ((Container) level.getBlockEntity(pos.above())).setItem(0, new ItemStack(Items.DIAMOND, 7));
+        holder.broadcastChanges(chunk);
+        test.assertTrue(!holder.hasChangesToBroadcast(), "tag setup was not flushed");
+        var tag = server.getCommands().parseBox().parse("/rf_bulk updates tag", ParseContext.of(source))
+            .unpack().getTopContext().copyFor(source);
+        test.assertTrue(tag.getCommand().run(tag) == 1, "tag-only update failed");
+        test.assertTrue(holder.hasChangesToBroadcast(), "tag-only change did not request client sync");
+        var stack = ((Container) level.getBlockEntity(pos)).getItem(0);
+        test.assertTrue(stack.is(Items.DIAMOND) && stack.getCount() == 7, "tag-only change lost inventory");
+        level.setBlockAndUpdate(pos.above(), Blocks.AIR.defaultBlockState());
+        level.setBlockAndUpdate(pos, Blocks.AIR.defaultBlockState());
+        level.setBlockAndUpdate(pos.below(), Blocks.AIR.defaultBlockState());
+        level.setBlockAndUpdate(lamp, Blocks.REDSTONE_LAMP.defaultBlockState());
+        var lit = net.minecraft.world.level.block.state.properties.BlockStateProperties.LIT;
+        for (String step : new String[] {"validate", "quiet", "undo", "entities", "undo", "normal", "emit"}) {
+            var parsed = server.getCommands().parseBox().parse("/rf_bulk updates " + step, ParseContext.of(source))
+                .unpack().getTopContext().copyFor(source);
+            // Use a clean starting flag to prove each actual write marks the chunk.
+            // Restore it before leaving this synchronous step, even on failure.
+            holder.broadcastChanges(chunk);
+            test.assertTrue(!holder.hasChangesToBroadcast(), "setup not flushed before " + step);
+            chunk.tryMarkSaved();
+            try {
+                test.assertTrue(parsed.getCommand().run(parsed) == 1, "update invocation " + step);
+                if (!step.equals("validate")) {
+                    test.assertTrue(chunk.isUnsaved(), "clean chunk after " + step);
+                    test.assertTrue(holder.hasChangesToBroadcast(), "missing client sync after " + step);
+                }
+            } finally {
+                chunk.markUnsaved();
+            }
+            var expected = switch (step) {
+                case "quiet", "entities" -> Blocks.REDSTONE_BLOCK;
+                case "emit" -> Blocks.GLOWSTONE;
+                default -> Blocks.AIR;
+            };
+            test.assertTrue(level.getBlockState(pos).is(expected), "wrong state after " + step);
+            if (!step.equals("emit")) {
+                test.assertTrue(level.getBlockState(lamp).getValue(lit) == step.equals("normal"),
+                    "unexpected lamp after " + step);
+            }
+        }
+        test.succeedWhen(() -> test.assertTrue(
+            level.getBrightness(net.minecraft.world.level.LightLayer.BLOCK, pos) == 15,
+            "light did not reach the glowstone's emission"));
+    }
+
+    @GameTest
     public void generatedCalls(GameTestHelper test) throws Exception {
         var level = test.getLevel();
         var server = level.getServer();
         var source = server.createCommandSourceStack(level);
-        for (String value : new String[] {"-27", "bad", "27"}) {
+        for (String value : new String[] {"generated -27", "generated bad", "generated 27",
+                                         "level 27", "level bad", "level 27"}) {
             var command = server.getCommands().parseBox()
-                .parse("/rf_bulk generated " + value, ParseContext.of(source))
+                .parse("/rf_bulk " + value, ParseContext.of(source))
                 .unpack().getTopContext().copyFor(source);
             try {
-                if (command.getCommand().run(command) != 27 || value.equals("bad")) {
+                if (command.getCommand().run(command) != 27 || value.endsWith(" bad")) {
                     throw new AssertionError("wrong return from scoped Java call");
                 }
             } catch (NumberFormatException expected) {
-                if (!value.equals("bad") || !expected.getMessage().contains(value)) throw expected;
+                if (!value.endsWith(" bad") || !expected.getMessage().contains("bad")) throw expected;
             }
         }
         test.succeed();
@@ -68,7 +128,52 @@ public final class CommandTest {
                 || style.getColor() == null || style.getColor().getValue() != 0xff55ff) {
             throw new AssertionError("translated feedback did not preserve keys, color and hover");
         }
+        var empty = spans.get(1).getStyle().getHoverEvent();
+        if (!(empty instanceof HoverEvent.ShowText blank) || !blank.value().getString().isEmpty()) {
+            throw new AssertionError("expected empty tooltip");
+        }
+        var help = spans.get(2).getStyle();
+        if (!(help.getHoverEvent() instanceof HoverEvent.ShowText tooltip)
+                || !(help.getClickEvent() instanceof net.minecraft.network.chat.ClickEvent.RunCommand click)
+                || !click.command().equals("/help") || !help.isUnderlined()) {
+            throw new AssertionError("missing hover or action");
+        }
+        var parts = tooltip.value().getSiblings();
+        if (parts.size() != 2 || !parts.getFirst().getString().equals("Click ")
+                || !parts.getLast().getString().equals("🛠")
+                || parts.getLast().getStyle().getColor().getValue() != 0x55ff55) {
+            throw new AssertionError("tooltip did not retain text and colors");
+        }
+        malformedFeedback(source);
+        test.assertTrue(messages.size() == 1, "malformed feedback leaked a message");
         test.succeed();
+    }
+
+    private static void malformedFeedback(net.minecraft.commands.CommandSourceStack source) throws Exception {
+        var adapter = Class.forName("dev.rustfabric.rust_0fabric_0commands.ServerCommands");
+        var constructor = adapter.getDeclaredConstructor(net.minecraft.commands.CommandSourceStack.class);
+        constructor.setAccessible(true);
+        var context = constructor.newInstance(source);
+        var reply = adapter.getDeclaredMethod("replyRich", String.class, int[].class);
+        reply.setAccessible(true);
+        for (int[] runs : new int[][] {
+                {1, 2, 2, -1, 1},
+                {1, 2, 2, -1, -1, 128},
+                {1, 2, 2, -1, Integer.MAX_VALUE, 128},
+                {1, 2, 2, -1, 1, 128},
+                {1, 2, 2, -1, 0, 128},
+                {1, 2, 2, -1, 1, 128, 0, -1},
+                {1, 2, 2, -1, 1, 128, 3, -1},
+                {1, 2, 2, -1, 1, 128, 2, -2},
+                {1, 2, 2, -1, 1, 128, 2, 0x1000000}
+        }) {
+            try {
+                reply.invoke(context, "ab", runs);
+                throw new AssertionError("invalid feedback accepted");
+            } catch (java.lang.reflect.InvocationTargetException expected) {
+                if (!(expected.getCause() instanceof IllegalArgumentException)) throw expected;
+            }
+        }
     }
 
     @GameTest

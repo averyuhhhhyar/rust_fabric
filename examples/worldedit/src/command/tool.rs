@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Wand commands in SelectionCommands and ToolCommands. Players can change
 //! the item bound to a wand. A request for another wand reuses that item.
+pub(super) mod brush;
 use super::{
     Arguments, Call,
     feedback::{AQUA, GOLD, GRAY, PURPLE, rich},
@@ -53,6 +54,7 @@ impl Wand {
 #[derive(Debug, Default)]
 pub(crate) struct Wands {
     active: HashMap<String, Wand>,
+    brushes: HashMap<String, Rc<std::cell::RefCell<brush::Brush>>>,
     selection: Option<String>,
     navigation: Option<String>,
     config: Option<Rc<Settings>>,
@@ -101,12 +103,14 @@ impl Wands {
         };
         if let Some(previous) = slot.replace(item.clone()) {
             self.active.remove(&previous);
+            self.brushes.remove(&previous);
         }
+        self.brushes.remove(&item);
         self.active.insert(item, wand);
     }
 
     fn unbind(&mut self, item: &str) -> bool {
-        let active = self.active.remove(item).is_some();
+        let active = self.active.remove(item).is_some() || self.brushes.remove(item).is_some();
         if self.selection.as_deref() == Some(item) {
             self.selection = None;
         } else if self.navigation.as_deref() == Some(item) {
@@ -271,9 +275,11 @@ fn click(player: &Player, point: Option<Point>, right: bool) -> fabric::Result<I
             return Ok(false);
         };
         state.wands.prepare(source)?;
-        let Some(wand) = state.wands.active.get(&item).copied() else {
+        let wand = state.wands.active.get(&item).copied();
+        let brush = state.wands.brushes.get(&item).cloned();
+        if wand.is_none() && (!right || brush.is_none()) {
             return Ok(false);
-        };
+        }
         let now = source.game_time()?;
         // A block interaction may be followed by an item event for the same
         // click. CoreMcWorldEdit coalesces this duplicate for one tick.
@@ -284,7 +290,30 @@ fn click(player: &Player, point: Option<Point>, right: bool) -> fabric::Result<I
             return Ok(previous);
         }
         let handled = match wand {
-            Wand::Selection => {
+            None => {
+                let Some(brush) = brush else { return Ok(false) };
+                let Ok(mut brush) = brush.try_borrow_mut() else {
+                    return Ok(false);
+                };
+                let pos = source.position()?;
+                let mut call = Call {
+                    source,
+                    state: &mut state,
+                    pos,
+                    is_player: true,
+                    has_world: true,
+                    literal: "brush",
+                    child_command: true,
+                };
+                match brush.act(&mut call) {
+                    Ok(result) => result,
+                    Err(error) => {
+                        super::feedback::send_error(call.source, "brush", "", error)?;
+                        true
+                    }
+                }
+            }
+            Some(wand @ Wand::Selection) => {
                 if let Some(point) = point
                     && wand.can_use(source)?
                 {
@@ -296,7 +325,7 @@ fn click(player: &Player, point: Option<Point>, right: bool) -> fabric::Result<I
                     false
                 }
             }
-            Wand::Navigation => {
+            Some(Wand::Navigation) => {
                 let permission = if right {
                     "worldedit:navigation.thru.tool"
                 } else {
