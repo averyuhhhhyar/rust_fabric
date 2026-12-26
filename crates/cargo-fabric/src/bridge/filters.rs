@@ -22,6 +22,7 @@ const SWITCH_WIDTH: usize = 32;
 struct State {
     fields: BTreeMap<&'static str, &'static str>,
     tests: BTreeMap<Atom, usize>,
+    changes: BTreeMap<&'static str, &'static str>,
     methods: String,
 }
 
@@ -138,12 +139,15 @@ impl State {
             )
             .unwrap();
             if let Some(change) = t.changed {
-                let read = match change {
-                    Change::SelectedSlot => "player.getInventory().getSelectedSlot()",
-                    Change::BlockPosition => "player.blockPosition().asLong()",
-                    Change::ChunkPosition => "player.chunkPosition().pack()",
+                let (name, read) = match change {
+                    Change::SelectedSlot => {
+                        ("selectedSlot", "player.getInventory().getSelectedSlot()")
+                    }
+                    Change::BlockPosition => ("blockPosition", "player.blockPosition().asLong()"),
+                    Change::ChunkPosition => ("chunkPosition", "player.chunkPosition().pack()"),
                 };
-                writeln!(body, "long value = {read};").unwrap();
+                self.changes.insert(name, read);
+                writeln!(body, "long value = frame.{name}(player);").unwrap();
             }
             self.transition(filter, &mut body);
             if reject.is_empty() {
@@ -383,6 +387,35 @@ impl Invocation {
         }
     }
 
+    /// Cache the value, never the decision. Listener baselines and delivery
+    /// limits remain independent. A nested getter uses its own scratch frame.
+    fn changes(&mut self, state: &State) {
+        if state.changes.is_empty() {
+            return;
+        }
+        self.scratch
+            .push_str("                private int sampled;\n");
+        self.prepare
+            .push_str("                if (frame.size > 1) frame.sampled = 0;\n");
+        for (index, (name, read)) in state.changes.iter().enumerate() {
+            let flag = 1 << index;
+            writeln!(
+                self.scratch,
+                r"                private long {name};
+                private long {name}({PLAYER} player) {{
+                    if (size > 1 && (sampled & {flag}) != 0) return {name};
+                    long value = {read};
+                    if (size > 1) {{
+                        {name} = value;
+                        sampled |= {flag};
+                    }}
+                    return value;
+                }}"
+            )
+            .unwrap();
+        }
+    }
+
     /// Each generated test runs on demand in ordinary short-circuit order.
     /// Bits exist only for predicates actually present in this event.
     fn tests(&mut self, state: &mut State, groups: &[Filter], screen: bool) {
@@ -479,6 +512,7 @@ pub(super) fn tick(
     let mut invocation = Invocation::default();
     invocation.inputs(&state, groups, epoch, screen);
     invocation.timers(&state, epoch);
+    invocation.changes(&state);
     invocation.tests(&mut state, groups, screen);
     let select = switches(groups.len(), &mut state.methods);
     let fire = fire(event, groups, layout, &mut invocation);
@@ -639,6 +673,26 @@ mod tests {
         assert!(!source.contains("Registrations"));
         assert!(!source.contains("class Tick38"));
         assert_eq!(source.matches(".register(").count(), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn changed_inputs_are_lazy_and_shared_across_registration_groups() -> Result<()> {
+        let ordinary = selected(&["filter.38.player.sprinting.when"])?;
+        assert!(!ordinary.contains("sampled"));
+        let source = selected(&["filter.38.player.slot", "filter.38.player.slot.take_2"])?;
+        assert_eq!(
+            source
+                .matches("player.getInventory().getSelectedSlot()")
+                .count(),
+            1
+        );
+        assert_eq!(source.matches("frame.selectedSlot(player)").count(), 2);
+        assert!(source.contains("if (frame.size > 1) frame.sampled = 0;"));
+        assert!(!source.contains("player.chunkPosition()"));
+        assert!(!source.contains("player.blockPosition()"));
+        let limited = source.split_once("if (delivered[slot] >= 2L)").unwrap().1;
+        assert!(limited.contains("frame.selectedSlot(player)"));
         Ok(())
     }
 

@@ -34,6 +34,7 @@ impl ClientModInitializer for TickChecks {
         match mode.as_str() {
             "entry" => helper::inventory(Ticks::END_CLIENT_TICK),
             "history" => history(),
+            "changes" => changes(),
             "dynamic" => dynamic(),
             "nested" => nested(),
             "predicate" => predicate(),
@@ -91,6 +92,34 @@ fn history() {
         hit(6);
         Ok(())
     });
+}
+
+fn changes() {
+    let end = Ticks::END_CLIENT_TICK.require_player();
+    for base in [0, 3] {
+        end.changed(Player::selected_slot())
+            .register_local(move |_| {
+                hit(base);
+                Ok(())
+            });
+        end.changed(Player::block_position())
+            .register_local(move |_| {
+                hit(base + 1);
+                Ok(())
+            });
+        end.changed(Player::chunk_position())
+            .once()
+            .register_local(move |_| {
+                hit(base + 2);
+                Ok(())
+            });
+    }
+    end.changed(Player::selected_slot())
+        .once()
+        .register_local(|_| {
+            hit(6);
+            Ok(())
+        });
 }
 
 fn dynamic() {
