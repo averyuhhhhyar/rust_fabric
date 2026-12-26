@@ -3,6 +3,7 @@
 //! Integer block coordinates, with a checked boundary at the game API.
 mod block_map;
 pub mod convolution;
+pub(crate) mod height_map;
 mod position_list;
 pub(crate) mod transform;
 pub use block_map::BlockMap;

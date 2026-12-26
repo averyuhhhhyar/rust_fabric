@@ -321,6 +321,18 @@ pub(super) const COMMANDS: &[Spec] = &[
     ),
     command!(["/set"], "region.set", "<pattern>", region::set),
     command!(
+        ["/smooth"],
+        "region.smooth",
+        "[iterations] [mask]",
+        super::smooth::run
+    ),
+    command!(
+        ["/snowsmooth"],
+        "region.snowsmooth",
+        "[iterations] [-l <snowBlockCount>] [-m <mask>]",
+        super::smooth::run
+    ),
+    command!(
         ["/overlay"],
         "region.overlay",
         "<pattern>",

@@ -22,6 +22,7 @@ mod region;
 mod registry_order;
 mod schematic;
 mod selection;
+mod smooth;
 mod target_block;
 pub(crate) mod tool;
 mod utility;
