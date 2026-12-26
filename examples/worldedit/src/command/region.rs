@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Selection edits from RegionCommands, including boundary traversal and
 //! EditSession's flood-based hollowing algorithm.
-mod order;
+pub(super) mod order;
 mod spline;
 use super::{
     Arguments, Call,

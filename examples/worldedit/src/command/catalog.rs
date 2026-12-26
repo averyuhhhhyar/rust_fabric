@@ -155,6 +155,8 @@ const BRUSHES: &[Spec] = &[
     ),
 ];
 const TOOLS: &[Spec] = &[
+    command!(["tree"], "tool.tree", "[type]", tool::bind),
+    command!(["deltree"], "tool.deltree", "", tool::bind),
     command!(
         ["lrbuild"],
         "tool.lrbuild",
@@ -359,7 +361,7 @@ pub(super) const COMMANDS: &[Spec] = &[
     group!(
         ["tool"],
         "",
-        "<floodfill|none|navwand|farwand|selwand|cycler|repl|stacker|lrbuild>",
+        "<floodfill|none|navwand|farwand|selwand|cycler|repl|stacker|tree|lrbuild|deltree>",
         TOOLS
     ),
     command!(
@@ -383,6 +385,8 @@ pub(super) const COMMANDS: &[Spec] = &[
         "<primary> <secondary>",
         tool::bind
     ),
+    command!(["tree"], "tool.tree", "[type]", tool::bind),
+    command!(["deltree"], "tool.deltree", "", tool::bind),
     command!(["none"], "", "", tool::bind),
     command!(["selwand", "/selwand"], "setwand", "", tool::bind),
     command!(["navwand", "/navwand"], "setwand", "", tool::bind),

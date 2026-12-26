@@ -85,7 +85,7 @@ pub(super) fn order(points: &mut [Point]) -> bool {
 )]
 fn sort(java: &mut Java, coordinates: &JObject<'_>) -> fabric::Result<()> {}
 
-pub(super) fn visit(source: &mut Context, points: &mut [Point]) -> Result<()> {
+pub(in crate::command) fn visit(source: &mut Context, points: &mut [Point]) -> Result<()> {
     if order(points) {
         return Ok(());
     }

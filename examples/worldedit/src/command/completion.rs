@@ -239,7 +239,7 @@ fn choices(
         }
         return Ok(blocks::namespaced(keys.lines(), &lower));
     }
-    if (spec.literals[0] == "/forest" && preceding.is_empty())
+    if (matches!(spec.literals[0], "/forest" | "tree") && preceding.is_empty())
         || (spec.literals[0] == "forestgen" && preceding.len() == 1)
     {
         let keys = super::layers::forest::tree_keys(source)?;

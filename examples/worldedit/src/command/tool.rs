@@ -8,6 +8,7 @@ mod flood;
 mod lrbuild;
 mod repl;
 mod stack;
+mod trees;
 use super::{
     Arguments, Call,
     feedback::{AQUA, GOLD, GRAY, PURPLE, rich},
@@ -76,6 +77,8 @@ impl Trace {
 
 #[derive(Debug)]
 enum Tool {
+    Plant(String),
+    RemoveTree,
     Build(Trace, Box<lrbuild::Build>),
     Cycle(Option<String>),
     Distance(Trace),
@@ -90,6 +93,8 @@ impl Tool {
             Self::Replace(_) => "worldedit:tool.replacer",
             Self::Cycle(_) => "worldedit:tool.data-cycler",
             Self::Build(..) => "worldedit:tool.lrbuild",
+            Self::Plant(_) => "worldedit:tool.tree",
+            Self::RemoveTree => "worldedit:tool.deltree",
             Self::Stack(..) => "worldedit:tool.stack",
             Self::Flood(..) => "worldedit:tool.flood-fill",
         }
@@ -100,6 +105,8 @@ impl Tool {
             Self::Replace(_) => "Block replacer tool",
             Self::Cycle(_) => "Block data cycler tool",
             Self::Build(..) => "Long-range building tool",
+            Self::Plant(_) => "Tree tool",
+            Self::RemoveTree => "Floating tree remover tool",
             Self::Stack(..) => "Stack tool",
             Self::Flood(..) => "Block flood fill tool",
         }
@@ -126,6 +133,18 @@ impl Tool {
             Self::Build(trace, build) => {
                 let at = trace.target(call)?;
                 build.act(call, at, right)
+            }
+            Self::Plant(key) => {
+                let (true, Some(at)) = (right, point) else {
+                    return Ok(false);
+                };
+                trees::plant(call, at, key)
+            }
+            Self::RemoveTree => {
+                let (true, Some(at)) = (right, point) else {
+                    return Ok(false);
+                };
+                trees::remove(call, at)
             }
             Self::Replace(replacer) => {
                 let Some(at) = point else { return Ok(false) };
@@ -295,6 +314,11 @@ pub(super) fn toggle(call: &mut Call, args: &mut Arguments) -> Result<()> {
 pub(super) fn bind(call: &mut Call, args: &mut Arguments) -> Result<()> {
     player(call)?;
     let tool = match call.literal {
+        "tree" => Some(Tool::Plant(trees::tree(
+            call,
+            args.next().unwrap_or("tree"),
+        )?)),
+        "deltree" => Some(Tool::RemoveTree),
         "lrbuild" => {
             let primary = args.required("<primary>")?;
             let secondary = args.required("<secondary>")?;
