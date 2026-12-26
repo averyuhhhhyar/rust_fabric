@@ -3,8 +3,17 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
-from upstream.results import inspect, inventory, origins, results
+from upstream.results import (
+    EXPECTED,
+    IDENTITIES,
+    identities,
+    inspect,
+    inventory,
+    origins,
+    results,
+)
 
 
 class Replay(unittest.TestCase):
@@ -34,6 +43,46 @@ class Replay(unittest.TestCase):
         self.assertEqual(
             targets, {"b.Factory": ["run ()void", "run (int)int"], "b.Other": []}
         )
+
+    def test_duplicate_names_keep_exact_multiplicity(self):
+        one = {"class": "A", "method": "run", "kind": "TestFactory"}
+        two = dict(one, method="alternate")
+        alpha = {"class": "A", "name": "[1]"}
+        beta = {"class": "A", "name": "[2]"}
+        expected = identities([one, two], [alpha, beta, alpha])
+        # Different parameterized methods can legitimately share a display name.
+        self.assertEqual(identities([two, one], [alpha, alpha, beta]), expected)
+        self.assertNotEqual(identities([one, one], [alpha, alpha, beta]), expected)
+        self.assertNotEqual(identities([one, two], [beta, alpha, beta]), expected)
+        self.assertNotEqual(
+            identities([one, two], [alpha, beta, {**alpha, "class": "B"}]),
+            expected,
+        )
+
+    def test_a_duplicate_cannot_replace_a_missing_case(self):
+        self.targets.write_text("a.Suite\tmethod\ttest\tTestFactory\n")
+        self.log.write_text(
+            f"[info][class,load] com.sk89q.Edit source: {self.jar.as_uri()}"
+        )
+        xml = (
+            '<testsuite><testcase classname="a.Suite" name="first"/>'
+            '<testcase classname="a.Suite" name="second"/></testsuite>'
+        )
+        self.xml.write_text(xml)
+        pinned = identities(inventory(self.folder)[0], results(self.folder)[0])
+        with (
+            patch.dict(EXPECTED, {"fixture": (1, 2)}),
+            patch.dict(IDENTITIES, {"fixture": pinned}),
+        ):
+            baseline, _ = inspect("fixture", self.folder, self.jar, self.tests)
+            self.assertEqual(baseline["issues"], [])
+            self.xml.write_text(xml.replace("second", "first"))
+            duplicate, _ = inspect("fixture", self.folder, self.jar, self.tests)
+            self.assertEqual(duplicate["counts"], baseline["counts"])
+            self.assertEqual(
+                duplicate["issues"],
+                ["declaration or case identities differ from pinned source"],
+            )
 
     def test_discovery_failures_are_not_executed_cases(self):
         self.xml.write_text("""<testsuite>
