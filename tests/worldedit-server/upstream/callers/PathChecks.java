@@ -20,7 +20,15 @@ public final class PathChecks {
         var parents = new ArrayList<Path>();
         for (Path p = path; p != null; p = p.getParent()) parents.add(p);
         Collections.reverse(parents);
-        var actual = MorePaths.iterPaths(path).toList();
+        var traversal = MorePaths.iterPaths(path).spliterator();
+        int required = Spliterator.ORDERED | Spliterator.SIZED | Spliterator.SUBSIZED
+            | Spliterator.IMMUTABLE | Spliterator.NONNULL;
+        assert traversal.hasCharacteristics(required) : traversal.characteristics();
+        assert traversal.getExactSizeIfKnown() == parents.size();
+        var actual = new ArrayList<Path>();
+        var prefix = traversal.trySplit();
+        if (prefix != null) prefix.forEachRemaining(actual::add);
+        traversal.forEachRemaining(actual::add);
         assert parents.equals(actual) : actual;
         assert actual.getLast() == path;
         for (var p : actual) assert p.getFileSystem() == path.getFileSystem();
@@ -56,6 +64,13 @@ public final class PathChecks {
         assert oldest.compare(missing, old) < 0;
         assert newest.compare(missing, old) > 0;
         assert newest.compare(missing, parent.resolve("unreadable")) == 0;
+        // Reuse the same comparators across live changes on both providers.
+        Files.setLastModifiedTime(old, FileTime.fromMillis(1893456000000L));
+        assert oldest.compare(old, recent) > 0;
+        assert newest.compare(old, recent) < 0;
+        Files.delete(same);
+        assert oldest.compare(same, missing) == 0;
+        assert newest.compare(same, recent) > 0;
         System.out.println("RF_RESULT timestamp equal, missing and ordered");
     }
 
