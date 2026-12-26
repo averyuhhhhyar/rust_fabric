@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Brigadier strips the first slash. The strings below are Piston literals,
 //! which may themselves start with another slash.
-use super::{Spec, generation, history, region, selection, utility};
+use super::{Spec, clipboard, generation, history, region, selection, utility};
 
 macro_rules! command {
     ([$($literal:literal),+], $permission:literal, $usage:literal, $run:path) => {
@@ -16,6 +16,55 @@ macro_rules! command {
 }
 
 pub(super) const COMMANDS: &[Spec] = &[
+    command!(
+        ["/copy"],
+        "clipboard.copy",
+        "[-be] [-m <mask>]",
+        clipboard::copy_cut
+    ),
+    command!(
+        ["/cut"],
+        "clipboard.cut",
+        "[-be] [-m <mask>] [leavePattern]",
+        clipboard::copy_cut
+    ),
+    command!(
+        ["/paste"],
+        "clipboard.paste",
+        "[-abenosv] [-m <sourceMask>]",
+        clipboard::paste
+    ),
+    command!(
+        ["/rotate"],
+        "clipboard.rotate",
+        "<rotateY> [rotateX] [rotateZ]",
+        clipboard::rotate
+    ),
+    command!(
+        ["/flip", "/mirror"],
+        "clipboard.flip",
+        "[direction]",
+        clipboard::flip
+    ),
+    command!(["clearclipboard"], "clipboard.clear", "", clipboard::clear),
+    command!(
+        ["/move"],
+        "region.move",
+        "[-abes] [-m <mask>] [multiplier] [offset] [replace]",
+        clipboard::move_stack
+    ),
+    command!(
+        ["/stack"],
+        "region.stack",
+        "[-abers] [-m <mask>] [count] [offset]",
+        clipboard::move_stack
+    ),
+    command!(
+        ["/revolve"],
+        "revolve",
+        "[-ber] [-m <mask>] <pasteCount>",
+        clipboard::revolve
+    ),
     command!(
         ["/pos1"],
         "selection.pos",

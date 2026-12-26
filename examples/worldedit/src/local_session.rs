@@ -2,19 +2,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! WorldEdit LocalSession and history, owned by the server thread.
 use crate::{
-    edit_session::ChangeSet,
+    extent::clipboard::ClipboardHolder,
     function::{BlockCatalog, Mask},
+    history::History,
     regions::Selector,
 };
-use std::{
-    cell::RefCell,
-    collections::{HashMap, VecDeque},
-    rc::Rc,
-};
+use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
 #[derive(Default)]
 pub(crate) struct LocalSession {
     pub selector: Selector,
+    pub clipboard: Option<ClipboardHolder>,
     pub history: History,
     pub blocks: BlockCatalog,
     pub mask: Option<Mask>,
@@ -38,28 +36,6 @@ pub(crate) fn clear() {
 pub(crate) fn for_actor(identity: String, dimension: String) -> Rc<RefCell<LocalSession>> {
     SESSIONS
         .with_borrow_mut(|sessions| Rc::clone(sessions.entry((identity, dimension)).or_default()))
-}
-
-#[derive(Default)]
-pub(crate) struct History {
-    pub past: VecDeque<ChangeSet>,
-    pub future: Vec<ChangeSet>,
-}
-
-impl History {
-    // LocalSession.MAX_HISTORY_SIZE in the reference configuration.
-    const LIMIT: usize = 15;
-
-    pub fn remember(&mut self, change: ChangeSet) {
-        if change.is_empty() {
-            return;
-        }
-        self.future.clear();
-        self.past.push_back(change);
-        if self.past.len() > Self::LIMIT {
-            self.past.pop_front();
-        }
-    }
 }
 
 #[cfg(test)]

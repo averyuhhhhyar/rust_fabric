@@ -73,10 +73,17 @@ fn modes(call: &mut Call) -> Result<()> {
 
 pub(super) fn size(call: &mut Call, args: &mut Arguments) -> Result<()> {
     args.finish()?;
-    let r = call.region()?;
-    call.info("Type: cuboid")?;
-    call.info(format!("Position 1: {}", r.pos1))?;
-    call.info(format!("Position 2: {}", r.pos2))?;
+    let r = if args.flag('c') {
+        let clip = super::clipboard::holder(call)?;
+        call.info(format!("Offset: {}", clip.data.origin))?;
+        clip.data.region
+    } else {
+        let region = call.region()?;
+        call.info("Type: cuboid")?;
+        call.info(format!("Position 1: {}", region.pos1))?;
+        call.info(format!("Position 2: {}", region.pos2))?;
+        region
+    };
     call.info(format!("Size: {}", r.size()))?;
     let distance = (r.pos2 - r.pos1).squared_length().sqrt();
     call.info(format!("Cuboid distance: {distance:?}"))?;

@@ -4,6 +4,7 @@
 //! remain separate from the server-thread mutation and session code.
 mod arguments;
 mod catalog;
+mod clipboard;
 mod feedback;
 mod generation;
 mod history;

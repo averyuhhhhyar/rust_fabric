@@ -1,0 +1,255 @@
+// SPDX-FileCopyrightText: sk89q, WorldEdit team and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! ClipboardCommands and the buffered overlapping copies used by RegionCommands.
+use super::{
+    Arguments, Call,
+    arguments::{coordinates, direction, double, integer},
+};
+use crate::{
+    Error, Result,
+    extent::clipboard::{BlockArrayClipboard, ClipboardHolder, Filter},
+    function::Pattern,
+    math::{BlockVector3 as Point, transform::Transform},
+};
+
+const EMPTY: &str = "Your clipboard is empty. Use //copy first.";
+
+pub(super) fn holder(call: &Call) -> Result<ClipboardHolder> {
+    call.state
+        .clipboard
+        .clone()
+        .ok_or_else(|| Error::message(EMPTY))
+}
+
+fn status(call: &mut Call, blocks: usize) -> Result<()> {
+    call.info(format!("{blocks} blocks affected"))?;
+    call.info("0 biomes affected")?;
+    call.info("0 entities affected")
+}
+
+fn filter(call: &mut Call, args: &Arguments, paste: bool) -> Result<Filter> {
+    let name = if paste { "<sourceMask>" } else { "<mask>" };
+    Ok(Filter {
+        mask: args
+            .option('m')
+            .map(|spec| call.mask(spec, name))
+            .transpose()?,
+        ignore_air: args.flag('a'),
+        ignore_void: paste && !args.flag('v'),
+    })
+}
+
+fn replacement(call: &mut Call, args: &mut Arguments, name: &str) -> Result<Pattern> {
+    let input = args.next().unwrap_or("air");
+    Pattern::parse(&mut call.state.blocks, call.source, input, name)
+}
+
+pub(super) fn copy_cut(call: &mut Call, args: &mut Arguments) -> Result<()> {
+    let mut leave = if call.literal == "/cut" {
+        Some(replacement(call, args, "[leavePattern]")?)
+    } else {
+        None
+    };
+    let filter = filter(call, args, false)?;
+    args.finish()?;
+    let region = call.region()?;
+    let origin = call.origin()?;
+    let mut data = BlockArrayClipboard::capture(call.source, region, origin)?;
+    let palette = data.palette(
+        call.source,
+        &mut call.state.blocks,
+        Transform::default(),
+        filter,
+    )?;
+    if let Some(pattern) = &mut leave {
+        call.edit(|edit| {
+            for (_, p, state) in data.selected(&palette) {
+                edit.set_known(p, pattern.next(), Some(state))?;
+            }
+            Ok(())
+        })?;
+    }
+    let count = data.clear_unselected(&palette, call.block("air")?);
+    call.state.clipboard = Some(data.into());
+    status(call, count)
+}
+
+pub(super) fn paste(call: &mut Call, args: &mut Arguments) -> Result<()> {
+    let filter = filter(call, args, true)?;
+    args.finish()?;
+    let ClipboardHolder { data, transform } = holder(call)?;
+    let to = if args.flag('o') {
+        data.origin
+    } else {
+        call.origin()?
+    };
+    let only_select = args.flag('n');
+    let mut count = 0;
+    if !only_select {
+        let palette = data.palette(call.source, &mut call.state.blocks, transform, filter)?;
+        call.edit(|edit| {
+            count = data.paste(edit, &palette, to, transform, 0.)?;
+            Ok(())
+        })?;
+    }
+    if only_select || args.flag('s') {
+        call.state
+            .selector
+            .select(data.transformed_region(to, transform));
+    }
+    if only_select {
+        call.info("Selected clipboard paste region.")
+    } else {
+        call.info(format!("The clipboard has been pasted at {to}"))?;
+        status(call, count)
+    }
+}
+
+pub(super) fn clear(call: &mut Call, args: &mut Arguments) -> Result<()> {
+    args.finish()?;
+    call.state.clipboard = None;
+    call.info("Clipboard cleared.")
+}
+
+pub(super) fn rotate(call: &mut Call, args: &mut Arguments) -> Result<()> {
+    let angle = |s: &str, name| double(s, name, "any double");
+    let y = angle(args.required("<rotateY>")?, "<rotateY>")?;
+    let x = angle(args.next().unwrap_or("0"), "[rotateX]")?;
+    let z = angle(args.next().unwrap_or("0"), "[rotateZ]")?;
+    args.finish()?;
+    if [x, y, z].iter().any(|value| (value % 90.).abs() > 0.001) {
+        call.source.reply("Note: Interpolation is not yet supported, so angles that are multiples of 90 is recommended.",0xaaaaaa)?;
+    }
+    let clip = call
+        .state
+        .clipboard
+        .as_mut()
+        .ok_or_else(|| Error::message(EMPTY))?;
+    clip.transform = clip.transform.rotate(y, x, z);
+    call.info("The clipboard copy has been rotated.")
+}
+
+pub(super) fn flip(call: &mut Call, args: &mut Arguments) -> Result<()> {
+    let dir = direction(args.next(), call.pos)?;
+    args.finish()?;
+    let clip = call
+        .state
+        .clipboard
+        .as_mut()
+        .ok_or_else(|| Error::message(EMPTY))?;
+    clip.transform = clip.transform.flip(dir);
+    call.info("The clipboard copy has been flipped.")
+}
+
+fn move_offset(call: &Call, args: &mut Arguments) -> Result<Point> {
+    match args.next() {
+        Some(raw) if raw.contains(',') => coordinates(raw, "[offset]"),
+        dir => direction(dir, call.pos),
+    }
+}
+
+pub(super) fn move_stack(call: &mut Call, args: &mut Arguments) -> Result<()> {
+    let moving = call.literal == "/move";
+    let count = if args.peek().is_some_and(|s| s.parse::<i32>().is_ok()) {
+        args.integer(if moving { "[multiplier]" } else { "[count]" }, 1)?
+    } else {
+        1
+    };
+    let direction = move_offset(call, args)?;
+    let mut replace = if moving {
+        Some(replacement(call, args, "[replace]")?)
+    } else {
+        None
+    };
+    let filter = filter(call, args, false)?;
+    args.finish()?;
+    if count < 1 {
+        return Err(Error::message(if moving {
+            "Multiplier must be >= 1"
+        } else {
+            "Count must be >= 1"
+        }));
+    }
+    let region = call.region()?;
+    let offset = if moving || args.flag('r') {
+        direction
+    } else {
+        direction.scale(region.size())
+    };
+    let copies = if moving { 1 } else { count };
+    let stride = if moving { offset * count } else { offset };
+    let total = region.checked_len()?.saturating_mul(copies as usize);
+    if total > 16 * 1024 * 1024 {
+        return Err(Error::message("Too many blocks in the operation."));
+    }
+    // Capture first, preserving the source when it overlaps a destination.
+    let origin = region.min();
+    let data = BlockArrayClipboard::capture(call.source, region, origin)?;
+    let transform = Transform::default();
+    let palette = data.palette(call.source, &mut call.state.blocks, transform, filter)?;
+    let mut changed = 0;
+    call.edit(|edit| {
+        if let Some(pattern) = &mut replace {
+            for (_, p, state) in data.selected(&palette) {
+                edit.set_known(p, pattern.next(), Some(state))?;
+            }
+        }
+        for n in 1..=copies {
+            changed += data.paste(edit, &palette, origin + stride * n, transform, 0.)?;
+        }
+        Ok(())
+    })?;
+    if args.flag('s') {
+        call.state
+            .selector
+            .select(region.translate(offset * count).bounded(call.pos));
+    }
+    if moving {
+        call.info(format!("{changed} blocks moved."))
+    } else {
+        call.info(format!("{changed} blocks changed. Undo with //undo"))
+    }
+}
+
+pub(super) fn revolve(call: &mut Call, args: &mut Arguments) -> Result<()> {
+    let count = integer(args.required("<pasteCount>")?, "<pasteCount>")?;
+    let mut filter = filter(call, args, true)?;
+    args.finish()?;
+    if count < 2 {
+        return Err(Error::message("Paste count must be at least 2."));
+    }
+    let region = call.region()?;
+    if region.checked_len()?.saturating_mul(count as usize) > 16 * 1024 * 1024 {
+        return Err(Error::message("Too many blocks in the operation."));
+    }
+    let origin = call.origin()?;
+    let mut data = BlockArrayClipboard::capture(call.source, region, origin)?;
+    filter.ignore_air = true;
+    let selected = data.palette(
+        call.source,
+        &mut call.state.blocks,
+        Transform::default(),
+        filter,
+    )?;
+    data.clear_unselected(&selected, call.block("air")?);
+    let step = if args.flag('r') { -360. } else { 360. } / f64::from(count);
+    call.edit(|edit| {
+        for i in 1..count {
+            let transform = Transform::default().rotate(step * f64::from(i), 0., 0.);
+            let (source, blocks) = edit.registry();
+            let palette = data.palette(
+                source,
+                blocks,
+                transform,
+                Filter {
+                    ignore_air: true,
+                    ignore_void: true,
+                    mask: None,
+                },
+            )?;
+            data.paste(edit, &palette, origin, transform, 0.5)?;
+        }
+        Ok(())
+    })?;
+    call.info(format!("The selection has been pasted {count} times."))
+}

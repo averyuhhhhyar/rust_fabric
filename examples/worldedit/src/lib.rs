@@ -5,7 +5,9 @@
 //! in Rust, while reads and writes use game-thread batches.
 mod command;
 mod edit_session;
+mod extent;
 mod function;
+mod history;
 mod local_session;
 mod math;
 mod platform {

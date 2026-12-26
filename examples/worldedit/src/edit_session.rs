@@ -5,87 +5,33 @@
 //! separately from actual world changes.
 use crate::{
     Error, Result,
-    function::{Mask, Pattern},
-    local_session::{History, LocalSession},
+    function::{BlockCatalog, Mask, Pattern},
+    history::{BATCH, ChangeSet},
+    local_session::LocalSession,
     math::BlockVector3 as Point,
     regions::CuboidRegion,
 };
 use fabric::server::{
-    blocks::{BlockPos, Edits, StateId, Volume},
+    blocks::{BlockEntities, Edits, MAX_ENTITY_BYTES, StateId, Volume},
     commands::{Context, Position},
 };
 
-// Keep an edit's working transfer arrays small even for a very large selection.
-const BATCH: usize = 65_536;
-
-#[derive(Debug)]
-struct BlockChange {
-    at: BlockPos,
-    before: StateId,
-    after: StateId,
-}
-
-#[derive(Default, Debug)]
-pub(crate) struct ChangeSet {
-    blocks: Vec<BlockChange>,
-    affected: usize,
-}
-
-impl ChangeSet {
-    pub fn is_empty(&self) -> bool {
-        self.affected == 0
-    }
-
-    fn replay(&self, source: &mut Context, redo: bool) -> Result<()> {
-        let mut edits = Edits::with_capacity(BATCH.min(self.blocks.len()));
-        let mut add = |change: &BlockChange| -> Result<()> {
-            edits.push(change.at, if redo { change.after } else { change.before });
-            if edits.len() == BATCH {
-                source.apply(&edits)?;
-                edits.clear();
-            }
-            Ok(())
-        };
-        if redo {
-            self.blocks.iter().try_for_each(&mut add)?;
-        } else {
-            self.blocks.iter().rev().try_for_each(&mut add)?;
-        }
-        source.apply(&edits)?;
-        Ok(())
-    }
-}
-
-impl History {
-    pub fn step(&mut self, source: &mut Context, redo: bool) -> Result<bool> {
-        let next = if redo {
-            self.future.last()
-        } else {
-            self.past.back()
-        };
-        let Some(change) = next else { return Ok(false) };
-        // Move the cursor only after all batches completed successfully.
-        change.replay(source, redo)?;
-        if redo {
-            if let Some(change) = self.future.pop() {
-                self.past.push_back(change);
-            }
-        } else if let Some(change) = self.past.pop_back() {
-            self.future.push(change);
-        }
-        Ok(true)
-    }
-}
+use std::sync::Arc;
 
 pub(crate) struct EditSession<'a, 'env, 'local> {
     source: &'a mut Context<'env, 'local>,
     state: &'a mut LocalSession,
     pos: Position,
     pending: Edits,
+    entities: BlockEntities,
     history: ChangeSet,
 }
 
 impl<'a, 'env, 'local> EditSession<'a, 'env, 'local> {
+    pub fn registry(&mut self) -> (&mut Context<'env, 'local>, &mut BlockCatalog) {
+        (self.source, &mut self.state.blocks)
+    }
+
     pub fn run(
         source: &'a mut Context<'env, 'local>,
         state: &'a mut LocalSession,
@@ -97,6 +43,7 @@ impl<'a, 'env, 'local> EditSession<'a, 'env, 'local> {
             state,
             pos,
             pending: Edits::default(),
+            entities: BlockEntities::default(),
             history: ChangeSet::default(),
         };
         let result = action(&mut session).and_then(|()| session.flush());
@@ -110,20 +57,23 @@ impl<'a, 'env, 'local> EditSession<'a, 'env, 'local> {
         if self.pending.is_empty() {
             return Ok(());
         }
-        let old = self.source.apply(&self.pending)?;
-        self.history.affected += self.pending.len();
-        self.history.blocks.extend(
-            self.pending
-                .iter()
-                .zip(old)
-                .filter_map(|((at, after), id)| {
-                    Some(BlockChange {
+        crate::history::write_batches(self.source, &self.pending, &self.entities, |start, old| {
+            self.history.affected += old.states.len();
+            for (row, ((at, after), raw)) in
+                self.pending.iter().skip(start).zip(old.states).enumerate()
+            {
+                if let Some(before) = StateId::from_raw(raw) {
+                    self.history.record(
                         at,
+                        before,
                         after,
-                        before: StateId::from_raw(id)?,
-                    })
-                }),
-        );
+                        old.entities.get(row),
+                        self.entities.get(start + row),
+                    );
+                }
+            }
+        })?;
+        self.entities.clear();
         self.pending.clear();
         Ok(())
     }
@@ -133,6 +83,16 @@ impl<'a, 'env, 'local> EditSession<'a, 'env, 'local> {
     }
 
     pub fn set_known(&mut self, p: Point, state: StateId, before: Option<StateId>) -> Result<()> {
+        self.set_full(p, state, before, None)
+    }
+
+    pub fn set_full(
+        &mut self,
+        p: Point,
+        state: StateId,
+        before: Option<StateId>,
+        tag: Option<&Arc<[u8]>>,
+    ) -> Result<()> {
         if !p.in_world(self.pos) {
             return Ok(());
         }
@@ -154,6 +114,12 @@ impl<'a, 'env, 'local> EditSession<'a, 'env, 'local> {
             if !mask.test(&mut self.state.blocks, self.source, previous)? {
                 return Ok(());
             }
+        }
+        if let Some(tag) = tag {
+            if self.entities.encoded_len() + 8 + tag.len() > MAX_ENTITY_BYTES {
+                self.flush()?;
+            }
+            self.entities.insert(self.pending.len(), Arc::clone(tag))?;
         }
         self.pending.push(p.into(), state);
         if self.pending.len() == BATCH {
@@ -204,30 +170,4 @@ pub(crate) fn read(source: &mut Context, region: CuboidRegion) -> Result<Vec<Sta
         }
     }
     Ok(states)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn history_drops_the_oldest_edit_and_invalidates_redo_only_for_new_edits() {
-        let mut history = History::default();
-        for n in 1..=20 {
-            history.remember(ChangeSet {
-                affected: n,
-                ..Default::default()
-            });
-        }
-        assert_eq!(history.past.len(), 15);
-        assert_eq!(history.past[0].affected, 6);
-        history.future.push(history.past.pop_back().unwrap());
-        history.remember(ChangeSet::default());
-        assert_eq!(history.future.len(), 1);
-        history.remember(ChangeSet {
-            affected: 1,
-            ..Default::default()
-        });
-        assert!(history.future.is_empty());
-    }
 }
