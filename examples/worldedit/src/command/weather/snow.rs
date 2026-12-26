@@ -57,7 +57,11 @@ struct Change {
     check: bool,
 }
 
-fn apply(edit: &mut EditSession, changes: &[Change]) -> Result<()> {
+fn apply(
+    edit: &mut EditSession,
+    changes: &[Change],
+    mut mask: Option<&mut crate::function::Mask>,
+) -> Result<()> {
     let points: Vec<_> = changes
         .iter()
         .filter(|change| change.check)
@@ -76,7 +80,13 @@ fn apply(edit: &mut EditSession, changes: &[Change]) -> Result<()> {
     let mut decisions = allowed.into_iter();
     for change in changes {
         if !change.check || decisions.next() == Some(1) {
-            edit.set_known(change.at, change.next, Some(change.current))?;
+            edit.queue_masked(
+                change.at,
+                change.next,
+                Some(change.current),
+                None,
+                mask.as_deref_mut(),
+            )?;
         }
     }
     Ok(())
@@ -103,6 +113,23 @@ pub(in crate::command) fn run(call: &mut Call, args: &mut Arguments) -> Result<(
     let (origin, radius, height) = area(call, args)?;
     let stack = args.flag('s');
     let region = cylinder(origin, radius, height).bounded(call.pos);
+    let count = cover(call, region, stack, None, |point| {
+        in_radius(origin, point, radius)
+    })?;
+    call.source.reply_styled(&[
+        span(&count.to_string(), PURPLE),
+        span(" surfaces have been covered.", PURPLE),
+    ])?;
+    Ok(())
+}
+
+pub(in crate::command) fn cover(
+    call: &mut Call,
+    region: CuboidRegion,
+    stack: bool,
+    mut mask: Option<&mut crate::function::Mask>,
+    contains: impl Fn(Point) -> bool,
+) -> Result<usize> {
     let scan = CuboidRegion::new(region.min(), region.max() + Point::UP).bounded(call.pos);
     let states = edit_session::read(call.source, scan)?;
     let mut types = HashMap::new();
@@ -137,7 +164,7 @@ pub(in crate::command) fn run(call: &mut Call, args: &mut Arguments) -> Result<(
     let count = call.edit(|edit| {
         let mut batch = Vec::new();
         layers::visit(region, &ground, |point, index, _| {
-            if !in_radius(origin, point, radius) {
+            if !contains(point) {
                 return Ok(false);
             }
             let current = states[index];
@@ -169,18 +196,14 @@ pub(in crate::command) fn run(call: &mut Call, args: &mut Arguments) -> Result<(
                 });
             }
             if batch.len() == BATCH {
-                apply(edit, &batch)?;
+                apply(edit, &batch, mask.as_deref_mut())?;
                 batch.clear();
             }
             Ok(false)
         })?;
-        apply(edit, &batch)
+        apply(edit, &batch, mask)
     })?;
-    call.source.reply_styled(&[
-        span(&count.to_string(), PURPLE),
-        span(" surfaces have been covered.", PURPLE),
-    ])?;
-    Ok(())
+    Ok(count)
 }
 
 #[cfg(test)]

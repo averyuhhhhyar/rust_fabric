@@ -30,6 +30,7 @@ enum Shape {
     Biome(Geometry, bool, fabric::server::biomes::Biome),
     Region(Geometry, Mode),
     Sphere,
+    Snow(Geometry, bool),
     Splatter(i32),
     Extinguish,
     Gravity(i32),
@@ -43,6 +44,7 @@ impl Shape {
             Self::Biome(..) => "worldedit:brush.biome",
             Self::Region(_, mode) => mode.permission(),
             Self::Splatter(_) => "worldedit:brush.splatter",
+            Self::Snow(..) => "worldedit:brush.snow",
             Self::Sphere => "worldedit:brush.sphere",
             Self::Extinguish => "worldedit:brush.ex",
             Self::Gravity(_) => "worldedit:brush.gravity",
@@ -96,6 +98,25 @@ impl Brush {
         let extent = (radius + 0.5).ceil().max(0.) as i32;
         let mut region = None;
         let height = match self.shape {
+            Shape::Snow(shape, stack) => {
+                let mut bounds = shape.bounds(origin, radius)?;
+                if shape == Geometry::Cylinder {
+                    let height = (radius / 2.) as i32;
+                    bounds.pos1.y = origin.y.saturating_sub(height);
+                    bounds.pos2.y = origin.y.saturating_add(height);
+                }
+                crate::command::weather::snow::cover(
+                    call,
+                    bounds.bounded(call.pos),
+                    stack,
+                    self.mask.as_mut(),
+                    |p| {
+                        // ApplyLayer flattens ellipsoids to their bounding cuboid.
+                        shape != Geometry::Cylinder || shape.contains(p - origin, radius)
+                    },
+                )?;
+                return Ok(true);
+            }
             Shape::Clipboard(ref stamp) => {
                 stamp.paste(call, origin, self.mask.as_mut())?;
                 return Ok(true);
@@ -269,7 +290,15 @@ fn install(tools: &mut super::Wands, key: String, brush: Brush) -> Result<()> {
 
 pub(in crate::command) fn equip(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let key = held(call)?;
-    let (shape, pattern, radius) = if call.literal == "clipboard" {
+    let (shape, pattern, radius) = if call.literal == "snow" {
+        let geometry = Geometry::parse(args.required("<shape>")?)?;
+        let radius = double(args.next().unwrap_or("5"), "[radius]", "any double")?;
+        (
+            Shape::Snow(geometry, args.flag('s')),
+            Pattern::Block(call.block("air")?),
+            radius,
+        )
+    } else if call.literal == "clipboard" {
         let stamp = stamp::Stamp::bind(call, args)?;
         (
             Shape::Clipboard(Rc::new(stamp)),
@@ -360,6 +389,18 @@ pub(in crate::command) fn equip(call: &mut Call, args: &mut Arguments) -> Result
     }
     install(&mut call.state.wands, key, brush)?;
     match shape {
+        Shape::Snow(_, stack) => call.source.reply_styled(&[
+            span("Set brush to ", PURPLE),
+            span(
+                if stack {
+                    "set snow stacker"
+                } else {
+                    "set snow"
+                },
+                PURPLE,
+            ),
+            span(".", PURPLE),
+        ])?,
         Shape::Clipboard(_) => call.info("Clipboard brush shape equipped.")?,
         Shape::Biome(..) => {
             call.source.reply_styled(&[
