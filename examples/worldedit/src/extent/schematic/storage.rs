@@ -3,6 +3,7 @@
 //! Confine schematic operations to the mod's selected directory. A failed
 //! encode must leave an existing file untouched, even for a forced save.
 use super::{Schematic, sponge};
+use crate::util::io::file::more_paths::valid_relative_name;
 use crate::{Error, Result, extent::clipboard::ClipboardHolder, function::BlockCatalog};
 use cap_std::{
     ambient_authority,
@@ -11,7 +12,7 @@ use cap_std::{
 use fabric::server::commands::Context;
 use std::{
     io::{self, BufReader, BufWriter, Write},
-    path::{Component, Path, PathBuf},
+    path::{Path, PathBuf},
     sync::atomic::{AtomicUsize, Ordering},
     time::SystemTime,
 };
@@ -27,19 +28,6 @@ pub(crate) struct FileInfo {
 
 fn problem(err: io::Error) -> Error {
     Error::message(format!("Schematic file error: {err}"))
-}
-
-fn valid(name: &str) -> bool {
-    !name.is_empty()
-        && name.len() <= 1024
-        && !name.contains(['\\', ':', '\0'])
-        && !name.chars().any(char::is_control)
-        && name
-            .split('/')
-            .all(|s| !s.is_empty() && !s.starts_with('.') && !s.ends_with(['.', ' ']))
-        && Path::new(name)
-            .components()
-            .all(|c| matches!(c, Component::Normal(_)))
 }
 
 // WorldEdit's SAFE_FILENAME_REGEX allows ASCII letters, digits and a
@@ -78,7 +66,7 @@ impl Folder {
 
     fn existing(&self, name: &str) -> Result<PathBuf> {
         let path = Path::new(name);
-        if !valid(name)
+        if !valid_relative_name(name)
             || !recognized(path)
             || !self.0.symlink_metadata(path).is_ok_and(|m| m.is_file())
         {
@@ -88,7 +76,7 @@ impl Folder {
     }
 
     fn target(&self, name: &str, force: bool) -> Result<(PathBuf, bool)> {
-        if !valid(name) {
+        if !valid_relative_name(name) {
             return Err(Error::message("Invalid file name."));
         }
         if !allowed_characters(name) {
@@ -196,7 +184,7 @@ impl Folder {
                 let entry = entry.map_err(problem)?;
                 let path = prefix.join(entry.file_name());
                 let name = path.to_string_lossy().replace('\\', "/");
-                if !valid(&name) || !allowed_characters(&name) {
+                if !valid_relative_name(&name) || !allowed_characters(&name) {
                     continue;
                 }
                 let kind = entry.file_type().map_err(problem)?;

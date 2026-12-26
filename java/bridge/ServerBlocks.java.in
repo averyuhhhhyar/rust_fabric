@@ -164,6 +164,28 @@
     }
     // @end
 
+    // @if server.snapshot_points_into
+    private void snapshotPointsInto(long points, int length, long states, int count) {
+        if (count < 0 || count > 1 << 20 || length != 3 * count) {
+            throw new IllegalArgumentException("Expected XYZ triples and one state per point");
+        }
+        var world = level();
+        var at = new net.minecraft.core.BlockPos.MutableBlockPos();
+        try (var scope = new TransferScope()) {
+            var input = scope.inputInts(points, length);
+            var output = scope.outputInts(states, count);
+            for (int i = 0; i < count; ++i) {
+                at.set(input.getAtIndex(ValueLayout.JAVA_INT, i * 3L),
+                    input.getAtIndex(ValueLayout.JAVA_INT, i * 3L + 1),
+                    input.getAtIndex(ValueLayout.JAVA_INT, i * 3L + 2));
+                int id = world.isInWorldBounds(at)
+                    ? net.minecraft.world.level.block.Block.getId(world.getBlockState(at)) : -1;
+                output.setAtIndex(ValueLayout.JAVA_INT, i, id);
+            }
+        }
+    }
+    // @end
+
     // @if write
     private void writeRecords(MemorySegment words, MemorySegment previous, int count) {
         var world = level();

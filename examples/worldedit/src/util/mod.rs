@@ -1,4 +1,11 @@
 // SPDX-FileCopyrightText: sk89q, WorldEdit team and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
+pub mod io {
+    pub mod file {
+        pub mod more_paths;
+    }
+}
+pub mod location;
 pub(crate) mod numbers;
+pub mod side_effect_set;
 pub mod string;

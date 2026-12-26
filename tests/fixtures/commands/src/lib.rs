@@ -146,6 +146,8 @@ fn exercise_chat(source: &mut Context<'_, '_>) -> Result<()> {
 fn exercise_player(source: &mut Context<'_, '_>) -> Result<()> {
     use fabric::server::player::Hand;
     assert!(source.config_dir()?.is_absolute());
+    assert!(!source.set_flying(true)?);
+    assert!(source.game_time()? >= 0);
     assert_eq!(source.player_name()?.as_deref(), Some("test-mock-player"));
     assert!(source.online_player_id("unknown_actor")?.is_none());
     assert!(source.held_item(Hand::Main)?.is_none());
@@ -301,6 +303,25 @@ fn exercise_transfers(
     assert!(source.snapshot_into(region, &mut words[..1]).is_err());
     source.snapshot_into(region, &mut words[2..4])?;
     assert_eq!(words[2..4], [stone.raw(), oak.raw()]);
+    let xyz = |p: BlockPos| [p.x, p.y, p.z];
+    let coords = [
+        xyz(region.min),
+        xyz(region.max),
+        [0, i32::MAX, 0],
+        xyz(region.min),
+        xyz(region.max),
+    ];
+    source.snapshot_points_into(&[], &mut [])?;
+    assert!(
+        source
+            .snapshot_points_into(&coords, &mut words[..3])
+            .is_err()
+    );
+    source.snapshot_points_into(&coords[1..], &mut words[1..5])?;
+    assert_eq!(
+        words,
+        [i32::MIN, oak.raw(), -1, stone.raw(), oak.raw(), i32::MIN]
+    );
     let mut edits = Edits::default();
     source.apply_into(&edits, &mut [])?;
     edits.push(region.min, oak);

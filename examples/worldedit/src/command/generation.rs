@@ -6,7 +6,7 @@ use super::{
     Arguments, Call,
     arguments::{double, integer},
 };
-use crate::{Error, Result, edit_session, math::BlockVector3 as Point, regions::CuboidRegion};
+use crate::{Error, Result, math::BlockVector3 as Point, regions::CuboidRegion};
 
 fn radii<const N: usize>(args: &mut Arguments, minimum: f64) -> Result<[f64; N]> {
     let expected = format!("up to {N} comma separated values of: any double");
@@ -26,44 +26,8 @@ fn radii<const N: usize>(args: &mut Arguments, minimum: f64) -> Result<[f64; N]>
 /// AbstractPlayerActor.findFreePosition queries the original extent while the
 /// edit is still buffered. Capture the placement origin before moving the player.
 fn find_free_position(call: &mut Call) -> Result<()> {
-    if !call.is_player {
-        return Ok(());
-    }
-    let origin = Point::floor(call.pos);
-    let end = Point::new(
-        origin.x,
-        call.pos.max_y.min(origin.y.saturating_add(256)),
-        origin.z,
-    );
-    if end.y < origin.y {
-        return Ok(());
-    }
-    let states = edit_session::read(call.source, CuboidRegion::new(origin, end))?;
-    let mut free = 0;
-    for (index, state) in states.into_iter().enumerate() {
-        if call
-            .state
-            .blocks
-            .info(call.source, state)?
-            .traits
-            .legacy_solid
-        {
-            free = 0;
-        } else {
-            free += 1;
-        }
-        if free == 2 {
-            if index > 1 {
-                call.source.teleport_player(
-                    f64::from(origin.x) + 0.5,
-                    f64::from(origin.y) + index as f64 - 1.,
-                    f64::from(origin.z) + 0.5,
-                )?;
-            }
-            break;
-        }
-    }
-    Ok(())
+    let start = Point::floor(call.pos);
+    super::navigation::find_free_position(call, start)
 }
 
 fn check_size(half: Point, height: i32) -> Result<()> {

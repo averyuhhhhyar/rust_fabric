@@ -169,7 +169,7 @@ pub(super) fn schema_fingerprint(catalog: &str) -> String {
     // The generated method catalog alone cannot distinguish incompatible
     // wire formats used by the hand-written Java and Rust bulk helpers.
     digest.update(b"rust-fabric:slots-v2:presence:commands-v3:scoped-spans-v1:server-feedback-v1");
-    digest.update(b":player-context-v1");
+    digest.update(b":player-context-v1:sparse-snapshot-v1:flight-time-v1");
     digest.update(b":tick-filters-v1:mask64:captures");
     digest.update(b":vulkan-v4:client-ui-v1:sections-v1");
     digest.update(b":tick-ready-v1:512-publication-words");
@@ -343,6 +343,8 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
         "online_player",
         "held_item",
         "held_name",
+        "flight",
+        "game_time",
         "item_name",
         "give_item",
         "config_dir",
@@ -352,6 +354,10 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
     graph.insert("server.blocks".into(), vec!["server.context".into()]);
     graph.insert("server.block_entities".into(), vec!["server.blocks".into()]);
     graph.insert("server.transfers".into(), vec!["server.blocks".into()]);
+    graph.insert(
+        "server.snapshot_points_into".into(),
+        vec!["server.transfers".into()],
+    );
     graph.insert(
         "server.transfer_bytes".into(),
         vec!["server.transfers".into()],
@@ -464,6 +470,8 @@ pub fn prepare(dir: &Path, selection: &Selection) -> Result<PathBuf> {
         ),
         ("server_held_item", plan.includes("server.held_item")),
         ("server_held_name", plan.includes("server.held_name")),
+        ("server_flight", plan.includes("server.flight")),
+        ("server_game_time", plan.includes("server.game_time")),
         ("server_item_name", plan.includes("server.item_name")),
         ("server_give_item", plan.includes("server.give_item")),
         ("server_config_dir", plan.includes("server.config_dir")),
@@ -476,6 +484,10 @@ pub fn prepare(dir: &Path, selection: &Selection) -> Result<PathBuf> {
             plan.includes("server.snapshot_into"),
         ),
         ("server_apply_into", plan.includes("server.apply_into")),
+        (
+            "server_snapshot_points_into",
+            plan.includes("server.snapshot_points_into"),
+        ),
         ("probe", plan.probing()),
         ("vulkan", plan.includes("vulkan.dispatch")),
         ("world", plan.includes("vulkan.world")),
@@ -691,6 +703,8 @@ mod tests {
             "server.online_player",
             "server.held_item",
             "server.held_name",
+            "server.flight",
+            "server.game_time",
             "server.item_name",
             "server.give_item",
             "server.config_dir",
@@ -710,6 +724,19 @@ mod tests {
 
     #[test]
     fn commands_omit_block_helpers_until_requested() -> Result<()> {
+        let sparse = select(&["server.snapshot_points_into"])?;
+        assert!(sparse.includes("server.transfers"));
+        assert!(sparse.includes("server.context"));
+        assert!(!sparse.includes("server.commands"));
+        for key in [
+            "server.snapshot",
+            "server.snapshot_into",
+            "server.apply",
+            "server.apply_into",
+            "server.transfer_bytes",
+        ] {
+            assert!(!sparse.includes(key));
+        }
         let plain = select(&["server.commands"])?;
         assert!(plain.includes("server.context"));
         assert!(plain.includes("server.permissions"));

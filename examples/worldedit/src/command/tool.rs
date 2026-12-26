@@ -70,7 +70,7 @@ impl Wands {
     }
 }
 
-fn player(call: &Call) -> Result<()> {
+pub(super) fn player(call: &Call) -> Result<()> {
     if call.is_player {
         Ok(())
     } else {

@@ -128,3 +128,9 @@ Plain blocks cause no extra NBT transfer. The packager includes the NBT adapter 
 `cargo fabric test -p commands-fixture --server -F transfers` also exercises both transfer paths on the same section, including repeated edits, invalid positions, unmodified guard words and mismatched lengths. The fixture also compares every cell of two 19 × 17 × 23 boxes to `ServerLevel.getBlockState`, one crossing loaded section boundaries and one starting below the world.
 
 `cargo fabric test -p commands-fixture --server` dispatches the same command on a real Fabric server with and without permission. It checks a Unicode argument tail, nested redirects with empty and space-prefixed arguments, block-state resolution, writes, snapshots and unchanged-block results. Even direct invocation of a parsed node rejects an unauthorized actor or an off-thread caller. Build the fixture with `--no-default-features` to check that command-only code omits all block helpers. The selection tests also cover the dependency from block edits to the command adapter.
+
+### Sparse coordinates
+
+Use `snapshot_points_into(&[[x, y, z], ...], &mut states)` for a trace or sparse selection whose bounding cuboid contains many unrelated blocks. Supply initialized buffers of equal length up to `MAX_BATCH`. Every input row produces one raw state ID, including repeats, with -1 for an out-of-bounds point. A single synchronous call borrows unpadded XYZ words and mutable result words through the same confined native transfer used for volume snapshots. Limit a trace to a chunk at a time so passing a distant target cannot load chunks beyond an early obstruction.
+
+The optional game_time helper returns the dimension's current game time. Use it to coalesce related interactions and reset state on disconnect or dimension change. The set_flying helper changes the player's active flight state if allowed by Minecraft. It cannot grant permission to fly.

@@ -3,7 +3,8 @@
 //! Brigadier strips the first slash. The strings below are Piston literals,
 //! which may themselves start with another slash.
 use super::{
-    Handler, Spec, clipboard, generation, history, region, schematic, selection, tool, utility,
+    Handler, Spec, clipboard, generation, history, navigation, region, schematic, selection, tool,
+    utility,
 };
 
 macro_rules! command {
@@ -74,6 +75,45 @@ const SCHEMATIC: &[Spec] = &[
 ];
 
 pub(super) const COMMANDS: &[Spec] = &[
+    command!(["/hpos1"], "selection.hpos", "", navigation::hpos),
+    command!(["/hpos2"], "selection.hpos", "", navigation::hpos),
+    command!(
+        ["unstuck", "!"],
+        "navigation.unstuck",
+        "",
+        navigation::unstuck
+    ),
+    command!(
+        ["ascend", "asc"],
+        "navigation.ascend",
+        "[levels]",
+        navigation::levels
+    ),
+    command!(
+        ["descend", "desc"],
+        "navigation.descend",
+        "[levels]",
+        navigation::levels
+    ),
+    command!(
+        ["jumpto", "j"],
+        "navigation.jumpto.command",
+        "",
+        navigation::travel
+    ),
+    command!(["thru"], "navigation.thru.command", "", navigation::travel),
+    command!(
+        ["ceil"],
+        "navigation.ceiling",
+        "[-fg] [clearance]",
+        navigation::elevate
+    ),
+    command!(
+        ["up"],
+        "navigation.up",
+        "[-fg] <distance>",
+        navigation::elevate
+    ),
     command!(
         ["/calculate", "/calc", "/eval", "/evaluate", "/solve"],
         "calc",

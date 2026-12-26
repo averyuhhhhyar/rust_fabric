@@ -45,12 +45,17 @@ fn block_methods(plan: &Plan) -> String {
         |key| match key {
             "read" => plan.includes("server.snapshot") || plan.includes("server.snapshot_into"),
             "write" => plan.includes("server.apply") || plan.includes("server.apply_into"),
-            "input" => plan.includes("server.apply_into") || plan.includes("server.transfer_bytes"),
+            "input" => {
+                plan.includes("server.snapshot_points_into")
+                    || plan.includes("server.apply_into")
+                    || plan.includes("server.transfer_bytes")
+            }
             "server.transfer_bytes"
             | "server.transfers"
             | "server.snapshot"
             | "server.apply"
             | "server.snapshot_into"
+            | "server.snapshot_points_into"
             | "server.apply_into" => plan.includes(key),
             _ => panic!("unknown Java block helper {key}"),
         },
@@ -112,6 +117,8 @@ pub(super) fn check(class: Option<&[u8]>, prefix: &str, plan: &Plan) -> Result<(
             "(Ljava/lang/String;)Ljava/lang/String;",
             plan.includes("server.item_name"),
         ),
+        ("setFlying", "(Z)Z", plan.includes("server.flight")),
+        ("gameTime", "()J", plan.includes("server.game_time")),
         (
             "giveItem",
             "(Ljava/lang/String;I)I",
@@ -134,6 +141,11 @@ pub(super) fn check(class: Option<&[u8]>, prefix: &str, plan: &Plan) -> Result<(
         ("applyInto", "(JIJI)V", plan.includes("server.apply_into")),
         ("blockState", "(Ljava/lang/String;)I", blocks),
         ("blockName", "(I)Ljava/lang/String;", blocks),
+        (
+            "snapshotPointsInto",
+            "(JIJI)V",
+            plan.includes("server.snapshot_points_into"),
+        ),
         ("snapshotWithEntities", "(IIIIII)[I", entities),
         ("applyWithEntities", "([I[BI)[I", entities),
         ("takeEntities", "()[B", entities),
@@ -209,6 +221,13 @@ mod tests {
         assert!(write.contains(".asReadOnly()"));
         assert!(!write.contains("int[] apply("));
         assert!(!write.contains("readVolume"));
+        let sparse = selected_blocks("server.snapshot_points_into")?;
+        assert!(sparse.contains("snapshotPointsInto("));
+        assert!(sparse.contains("inputInts"));
+        assert!(sparse.contains("outputInts"));
+        for excluded in ["inputBytes", "readVolume", "writeRecords", "snapshotInto("] {
+            assert!(!sparse.contains(excluded));
+        }
         let nbt = selected_blocks("server.transfer_bytes")?;
         assert!(nbt.contains("inputBytes"));
         assert!(nbt.contains("outputBytes"));
