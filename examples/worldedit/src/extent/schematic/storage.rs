@@ -10,6 +10,7 @@ use cap_std::{
     fs::{Dir, OpenOptions},
 };
 use fabric::server::commands::Context;
+use std::sync::Arc;
 use std::{
     io::{self, BufReader, BufWriter, Write},
     path::{Path, PathBuf},
@@ -145,7 +146,10 @@ impl Folder {
             return Err(Error::InvalidFilename(name.into()));
         }
         let file = self.0.open(path).map_err(problem)?;
-        let contents = sponge::read(BufReader::new(file))?;
+        let mut contents = sponge::read(BufReader::new(file))?;
+        if let Some(volume) = &mut contents.biomes {
+            Arc::make_mut(volume).resolve(&source.biomes()?);
+        }
         let data = contents.clipboard(|state| blocks.state(source, state, "<schematic>"))?;
         Ok(data.into())
     }
@@ -215,6 +219,7 @@ mod tests {
             origin: Point::ZERO,
             palette: vec!["minecraft:stone".into()],
             cells: vec![0],
+            biomes: None,
             entities: Default::default(),
         }
     }

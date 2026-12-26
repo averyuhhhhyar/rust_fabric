@@ -6,6 +6,7 @@ mod nbt;
 mod sponge;
 pub(crate) mod storage;
 
+use super::biomes::BiomeVolume;
 use super::clipboard::{BlockArrayClipboard, ClipboardHolder, Filter};
 use crate::{
     Error, Result,
@@ -24,6 +25,7 @@ struct Schematic {
     origin: Point,
     palette: Vec<String>,
     cells: Vec<u32>,
+    biomes: Option<Arc<BiomeVolume>>,
     entities: BTreeMap<usize, Arc<[u8]>>,
 }
 
@@ -52,6 +54,7 @@ impl Schematic {
             origin: data.origin,
             palette,
             cells,
+            biomes: data.biomes.clone(),
             entities: data.entities.clone(),
         })
     }
@@ -72,7 +75,7 @@ impl Schematic {
             .map(|idx| ids[idx as usize])
             .collect();
         Ok(BlockArrayClipboard {
-            biomes: None,
+            biomes: self.biomes,
             region: self.region,
             origin: self.origin,
             states,
@@ -96,6 +99,11 @@ impl ClipboardHolder {
         let region = self.data.transformed_region(origin, self.transform);
         let air = blocks.state(source, "minecraft:air", "<pattern>")?;
         let mut states = vec![air; region.checked_len()?];
+        let mut biomes = self
+            .data
+            .biomes
+            .as_ref()
+            .map(|data| data.blank_like(states.len()));
         let mut entities = BTreeMap::new();
         let palette = self
             .data
@@ -106,12 +114,15 @@ impl ClipboardHolder {
                 .index(to)
                 .ok_or_else(|| Error::message("Invalid transformed clipboard bounds."))?;
             states[dest] = state;
+            if let (Some(input), Some(output)) = (&self.data.biomes, &mut biomes) {
+                output.cells[dest] = input.cells[index];
+            }
             if let Some(tag) = self.data.entities.get(&index) {
                 entities.insert(dest, Arc::clone(tag));
             }
         }
         Ok(Arc::new(BlockArrayClipboard {
-            biomes: None,
+            biomes: biomes.map(Arc::new),
             region,
             origin,
             states,
@@ -140,7 +151,12 @@ mod tests {
             ),
         ]);
         let data = BlockArrayClipboard {
-            biomes: None,
+            biomes: Some(Arc::new(BiomeVolume {
+                palette: ["custom:desert", "minecraft:desert"]
+                    .map(|name| fabric::server::biomes::Biome::from_key(name).unwrap())
+                    .into(),
+                cells: vec![1, 1, 0, 1, 0, 1, 0, 0],
+            })),
             region: CuboidRegion::new(Point::new(-4, 64, 22), Point::new(-3, 65, 23)),
             origin: Point::new(1, 62, 22),
             states: [3, 1, 1, 2, 1, 1, 3, 2].map(state).into(),
@@ -161,6 +177,7 @@ mod tests {
             .clipboard(|name| Ok(state(names.iter().position(|s| *s == name).unwrap() as i32)))
             .unwrap();
         assert_eq!(result.states, data.states);
+        assert_eq!(result.biomes, data.biomes);
         assert_eq!(result.origin, data.origin);
         assert_eq!(result.region, data.region);
         assert_eq!(
@@ -189,6 +206,18 @@ mod tests {
             // Walls report 60 placements, including shared corners.
             48
         );
+        let sample = read("rf_biomes.schem");
+        assert_eq!(sample.region.size(), Point::new(8, 4, 8));
+        let volume = sample.biomes.unwrap();
+        assert_eq!(volume.cells.len(), 256);
+        for (index, biome) in volume.iter().enumerate() {
+            let expected = match (index % 8, index / 8 % 8) {
+                (0..4, 0..4) => "minecraft:desert",
+                (4..8, 4..8) => "minecraft:badlands",
+                _ => "minecraft:plains",
+            };
+            assert_eq!(biome.key(), expected, "cell {index}");
+        }
         let chest = read("rf_container.schem");
         let raw: HashMap<String, Value> = nbt::read(&chest.entities[&0]).unwrap();
         let Value::List(items) = &raw["Items"] else {

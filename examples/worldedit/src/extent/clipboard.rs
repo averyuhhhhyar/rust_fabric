@@ -35,7 +35,7 @@ pub(crate) struct BlockArrayClipboard {
     pub region: CuboidRegion,
     pub origin: Point,
     pub states: Vec<StateId>,
-    pub biomes: Option<BiomeVolume>,
+    pub biomes: Option<Arc<BiomeVolume>>,
     pub entities: BTreeMap<usize, Arc<[u8]>>,
 }
 
@@ -90,7 +90,7 @@ impl BlockArrayClipboard {
             });
             biomes.clear(skipped);
         }
-        self.biomes = (count != 0).then_some(biomes);
+        self.biomes = (count != 0).then(|| Arc::new(biomes));
         Ok(count)
     }
 

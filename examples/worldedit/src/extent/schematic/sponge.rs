@@ -1,12 +1,13 @@
 // SPDX-FileCopyrightText: sk89q, WorldEdit team and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! SpongeSchematicV3Writer and the block-data part of the Sponge v1–v3
+//! SpongeSchematicV3Writer and the block and biome data of the Sponge v1–v3
 //! readers. The encoded indices run along X, then Z, then Y.
 use super::{
-    Schematic,
+    BiomeVolume, Schematic,
     nbt::{self, invalid},
 };
 use crate::{Error, Result, math::BlockVector3 as Point, regions::CuboidRegion};
+use fabric::server::biomes::Biome;
 use fastnbt::{ByteArray, IntArray, Value};
 use flate2::{Compression, read::GzDecoder, write::GzEncoder};
 use std::{
@@ -118,17 +119,32 @@ fn metadata(origin: Point) -> Value {
     ]))
 }
 
-fn encode_blocks(s: &Schematic) -> Result<Value> {
+fn encode_palette<'a>(names: impl Iterator<Item = &'a str>, cells: &[u32]) -> Result<Compound> {
     let mut palette = Compound::new();
-    for (i, name) in s.palette.iter().enumerate() {
-        if palette.insert(name.clone(), Value::Int(i as i32)).is_some() {
+    for (i, name) in names.enumerate() {
+        if i >= PALETTE_LIMIT
+            || palette
+                .insert(name.to_owned(), Value::Int(i as i32))
+                .is_some()
+        {
             return Err(invalid());
         }
     }
-    let mut data = Vec::with_capacity(s.cells.len());
-    for &index in &s.cells {
+    let mut data = Vec::with_capacity(cells.len());
+    for &index in cells {
+        if index as usize >= palette.len() {
+            return Err(invalid());
+        }
         varint(&mut data, index);
     }
+    Ok(Compound::from([
+        ("Palette".into(), Value::Compound(palette)),
+        ("Data".into(), Value::ByteArray(ByteArray::new(data))),
+    ]))
+}
+
+fn encode_blocks(s: &Schematic) -> Result<Value> {
+    let mut blocks = encode_palette(s.palette.iter().map(String::as_str), &s.cells)?;
     let mut entities = Vec::with_capacity(s.entities.len());
     let size = s.region.size();
     for (&i, tag) in &s.entities {
@@ -151,11 +167,8 @@ fn encode_blocks(s: &Schematic) -> Result<Value> {
             ("Data".into(), Value::Compound(raw)),
         ])));
     }
-    Ok(Value::Compound(Compound::from([
-        ("Palette".into(), Value::Compound(palette)),
-        ("Data".into(), Value::ByteArray(ByteArray::new(data))),
-        ("BlockEntities".into(), Value::List(entities)),
-    ])))
+    blocks.insert("BlockEntities".into(), Value::List(entities));
+    Ok(Value::Compound(blocks))
 }
 
 pub(super) fn write(s: &Schematic, mut file: impl Write) -> Result<()> {
@@ -165,10 +178,10 @@ pub(super) fn write(s: &Schematic, mut file: impl Write) -> Result<()> {
             .map(|n| Value::Short(n as i16))
             .map_err(|_| Error::message("Schematic dimensions cannot exceed 65535 blocks."))
     };
-    if s.palette.len() > PALETTE_LIMIT {
+    if s.cells.len() != s.region.checked_len()? {
         return Err(invalid());
     }
-    let schematic = Compound::from([
+    let mut schematic = Compound::from([
         ("Version".into(), Value::Int(3)),
         ("DataVersion".into(), Value::Int(DATA_VERSION)),
         ("Metadata".into(), metadata(s.origin)),
@@ -178,6 +191,13 @@ pub(super) fn write(s: &Schematic, mut file: impl Write) -> Result<()> {
         ("Offset".into(), vector(s.region.min() - s.origin)),
         ("Blocks".into(), encode_blocks(s)?),
     ]);
+    if let Some(volume) = &s.biomes {
+        if volume.cells.len() != s.cells.len() {
+            return Err(invalid());
+        }
+        let tags = encode_palette(volume.palette.iter().map(Biome::key), &volume.cells)?;
+        schematic.insert("Biomes".into(), Value::Compound(tags));
+    }
     let root = Compound::from([("Schematic".into(), Value::Compound(schematic))]);
     let mut encoder = GzEncoder::new(&mut file, Compression::default());
     fastnbt::to_writer(&mut encoder, &root)
@@ -237,6 +257,50 @@ fn decode_palette(map: Compound) -> Result<Vec<String>> {
         *slot = name;
     }
     Ok(palette)
+}
+
+fn decode_biomes(
+    s: &mut Compound,
+    version: i32,
+    region: CuboidRegion,
+) -> Result<Option<BiomeVolume>> {
+    let (palette, data) = match version {
+        2 if s.contains_key("BiomeData") => {
+            let palette = compound(s.remove("BiomePalette"))?;
+            if integer(s, "BiomePaletteMax")? as usize != palette.len() {
+                return Err(invalid());
+            }
+            (palette, s.remove("BiomeData"))
+        }
+        3 if s.contains_key("Biomes") => {
+            let mut container = compound(s.remove("Biomes"))?;
+            (
+                compound(container.remove("Palette"))?,
+                container.remove("Data"),
+            )
+        }
+        _ => return Ok(None),
+    };
+    let palette: Vec<_> = decode_palette(palette)?
+        .into_iter()
+        .map(|key| Biome::from_key(&key).ok_or_else(invalid))
+        .collect::<Result<_>>()?;
+    let Some(Value::ByteArray(raw)) = data else {
+        return Err(invalid());
+    };
+    // Version 2 stores one value per X,Z column. Version 3 uses all
+    // three axes, with X varying fastest and Y slowest, as do blocks.
+    let layers = if version == 2 {
+        region.size().y as usize
+    } else {
+        1
+    };
+    let len = region.checked_len()?;
+    let mut cells = unpack(&raw, len / layers, palette.len())?;
+    if layers > 1 {
+        cells = cells.repeat(layers);
+    }
+    Ok(Some(BiomeVolume { palette, cells }))
 }
 
 fn decode_entities(
@@ -315,6 +379,7 @@ pub(super) fn read(input: impl Read) -> Result<Schematic> {
     }
     let (region, origin) = extent(&s, version)?;
     let len = region.checked_len()?;
+    let biomes = decode_biomes(&mut s, version, region)?.map(Arc::new);
     let mut blocks = if version == 3 {
         compound(s.remove("Blocks"))?
     } else {
@@ -331,6 +396,7 @@ pub(super) fn read(input: impl Read) -> Result<Schematic> {
         .or_else(|| blocks.remove("TileEntities"));
     let entities = decode_entities(tags, region, version)?;
     Ok(Schematic {
+        biomes,
         region,
         origin,
         palette,
@@ -342,6 +408,58 @@ pub(super) fn read(input: impl Read) -> Result<Schematic> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn version_two_biome_columns_expand_through_y_and_validate_the_palette() {
+        let region = CuboidRegion::new(Point::new(12, 4, -3), Point::new(14, 6, -2));
+        let mut raw = Compound::from([
+            (
+                "BiomePalette".into(),
+                Value::Compound(Compound::from([
+                    ("minecraft:plains".into(), Value::Int(0)),
+                    ("data:custom".into(), Value::Int(1)),
+                ])),
+            ),
+            ("BiomePaletteMax".into(), Value::Int(2)),
+            (
+                "BiomeData".into(),
+                Value::ByteArray(ByteArray::new(vec![1, 1, 0, 1, 0, 0])),
+            ),
+        ]);
+        let biome = decode_biomes(&mut raw.clone(), 2, region).unwrap().unwrap();
+        assert_eq!(biome.cells, [1, 1, 0, 1, 0, 0].repeat(3));
+        assert_eq!(biome.palette[1].key(), "data:custom");
+        assert!(
+            decode_biomes(&mut raw.clone(), 1, region)
+                .unwrap()
+                .is_none()
+        );
+        raw.insert("BiomePaletteMax".into(), Value::Int(1));
+        assert!(decode_biomes(&mut raw, 2, region).is_err());
+    }
+
+    #[test]
+    fn malformed_version_three_biome_containers_fail_before_paste() {
+        let region = CuboidRegion::new(Point::ZERO, Point::new(2, 0, 0));
+        let decode = |key: &str, cells: Vec<i8>| {
+            let tags = Compound::from([
+                (
+                    "Palette".into(),
+                    Value::Compound(Compound::from([(key.into(), Value::Int(0))])),
+                ),
+                ("Data".into(), Value::ByteArray(ByteArray::new(cells))),
+            ]);
+            decode_biomes(
+                &mut Compound::from([("Biomes".into(), Value::Compound(tags))]),
+                3,
+                region,
+            )
+        };
+        assert!(decode("bad\nkey", vec![0; 3]).is_err());
+        assert!(decode("minecraft:plains", vec![0; 2]).is_err());
+        assert!(decode("minecraft:plains", vec![0, 1, 0]).is_err());
+        assert!(decode("minecraft:plains", vec![0; 3]).is_ok());
+    }
+
     #[test]
     fn continuation_bytes_preserve_large_ids_and_reject_bad_counts() {
         let input = [0, 127, 128, 255, 16383, 16384, 65535];
