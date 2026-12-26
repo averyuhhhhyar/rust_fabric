@@ -13,7 +13,7 @@ pub(super) fn clear(call: &mut Call, args: &mut Arguments) -> Result<()> {
 pub(super) fn undo_redo(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let times = args
         .peek()
-        .and_then(|s| s.parse::<i32>().ok())
+        .and_then(crate::util::numbers::integer)
         .map(|n| {
             args.next();
             n.max(1)

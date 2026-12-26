@@ -7,8 +7,9 @@ mod legacy_items;
 /// Port of LocalConfiguration.convertLegacyItem and LegacyMapper.getItemFromLegacy.
 pub fn legacy_item(value: &str) -> Option<&'static str> {
     let (number, data) = value.split_once(':').unwrap_or((value, "0"));
-    let number = number.parse::<u16>().ok()?;
-    let data = data.parse::<u16>().ok()?;
+    let number = u16::try_from(crate::util::numbers::integer(number)?).ok()?;
+    let metadata = i8::try_from(crate::util::numbers::integer(data)?).ok()?;
+    let data = u16::try_from(metadata).ok()?;
     if number > 4095 || data > 15 {
         return None;
     }
@@ -17,6 +18,11 @@ pub fn legacy_item(value: &str) -> Option<&'static str> {
         .binary_search_by_key(&key, |row| row.0)
         .ok()?;
     Some(legacy_items::ITEMS[index].1)
+}
+
+/// LocalConfiguration leaves unrecognized IDs and arbitrary names untouched.
+pub fn convert_legacy_item(value: &str) -> &str {
+    legacy_item(value).unwrap_or(value)
 }
 
 #[cfg(test)]
@@ -28,6 +34,13 @@ mod tests {
         assert_eq!(legacy_item("271"), Some("minecraft:wooden_axe"));
         assert_eq!(legacy_item("345:0"), Some("minecraft:compass"));
         assert_eq!(legacy_item("280"), Some("minecraft:stick"));
+        assert_eq!(legacy_item("+２７１:-０"), Some("minecraft:wooden_axe"));
+        assert_eq!(legacy_item("-०"), Some("minecraft:air"));
+        for raw in [
+            "STICK", "Bad Item", "-1", "280:128", "280:256", "271:𝟘", "271:0:1",
+        ] {
+            assert_eq!(convert_legacy_item(raw), raw);
+        }
         for key in [
             "-1",
             "1:16",

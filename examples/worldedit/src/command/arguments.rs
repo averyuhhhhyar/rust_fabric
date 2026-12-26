@@ -97,9 +97,8 @@ impl<'a> Arguments<'a> {
 }
 
 pub fn integer(input: &str, arg: &'static str) -> Result<i32> {
-    input
-        .parse()
-        .map_err(|_| Error::bad_value(arg, number_error(input), "any integer"))
+    crate::util::numbers::integer(input)
+        .ok_or_else(|| Error::bad_value(arg, number_error(input), "any integer"))
 }
 
 pub fn number_error(input: &str) -> String {
@@ -127,7 +126,7 @@ pub fn coordinates(raw: &str, arg: &'static str) -> Result<Point> {
     let [x, y, z] = parts.as_slice() else {
         return Err(bad("Must have exactly 3 vector components".to_owned()));
     };
-    let parse = |s: &str| s.parse().map_err(|_| bad(number_error(s)));
+    let parse = |s: &str| crate::util::numbers::integer(s).ok_or_else(|| bad(number_error(s)));
     Ok(Point::new(parse(x)?, parse(y)?, parse(z)?))
 }
 

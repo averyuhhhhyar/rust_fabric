@@ -169,7 +169,10 @@ pub(super) fn adjust(call: &mut Call, args: &mut Arguments) -> Result<()> {
             }
             "/shift" => region = region.translate(direction(args.next(), call.pos)? * amount),
             _ => {
-                let reverse = if args.peek().is_some_and(|s| s.parse::<i32>().is_ok()) {
+                let reverse = if args
+                    .peek()
+                    .is_some_and(|s| crate::util::numbers::integer(s).is_some())
+                {
                     args.integer("[reverseAmount]", 0)?
                 } else {
                     0
@@ -328,7 +331,7 @@ pub(super) fn placement(call: &mut Call, args: &mut Arguments) -> Result<()> {
             ));
         }
     };
-    let multiplier = match args.peek().and_then(|raw| raw.parse::<i32>().ok()) {
+    let multiplier = match args.peek().and_then(crate::util::numbers::integer) {
         Some(multiplier) => {
             args.next();
             multiplier

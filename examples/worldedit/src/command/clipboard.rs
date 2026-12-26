@@ -154,7 +154,10 @@ fn move_offset(call: &Call, args: &mut Arguments) -> Result<Point> {
 
 pub(super) fn move_stack(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let moving = call.literal == "/move";
-    let count = if args.peek().is_some_and(|s| s.parse::<i32>().is_ok()) {
+    let count = if args
+        .peek()
+        .is_some_and(|s| crate::util::numbers::integer(s).is_some())
+    {
         args.integer(if moving { "[multiplier]" } else { "[count]" }, 1)?
     } else {
         1
