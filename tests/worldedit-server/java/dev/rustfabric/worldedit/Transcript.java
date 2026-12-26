@@ -17,6 +17,7 @@ import java.util.concurrent.TimeUnit;
 import net.minecraft.commands.ServerPlayerSuggestionContext;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.gamerules.GameRules;
 import net.minecraft.world.item.ItemStack;
 
 /** Each group gets a clean volume and new player sessions. Preserve the text of every command. */
@@ -46,6 +47,8 @@ final class Transcript implements AutoCloseable {
 
     Transcript(ServerLevel level, String host) {
         this.level = level;
+        // Natural grass decay is independent of the tested edit operations.
+        level.getGameRules().set(GameRules.RANDOM_TICK_SPEED, 0, level.getServer());
         this.region = new Region(level, 12, 140, 12, 41, 41, 41);
         try {
             script = Files.readAllLines(Path.of("commands.txt"));
@@ -78,9 +81,10 @@ final class Transcript implements AutoCloseable {
                 continue;
             }
             if (group == null) throw new IllegalArgumentException("Expected [case] before command " + line);
-            int slash = action.indexOf('/');
-            if (slash < 0) throw new IllegalArgumentException("No command at line " + line);
-            String prefix = action.substring(0, slash).trim();
+            boolean click = action.indexOf('/') < 0;
+            int start = click ? action.indexOf("click ") : action.indexOf('/');
+            if (start < 0) throw new IllegalArgumentException("No command or click at line " + line);
+            String prefix = action.substring(0, start).trim();
             boolean suggest = prefix.equals("complete") || prefix.startsWith("complete ");
             actor = suggest ? prefix.substring(8).trim() : prefix;
             if (actor.isEmpty()) actor = "operator";
@@ -89,8 +93,20 @@ final class Transcript implements AutoCloseable {
             }
             current = players.computeIfAbsent(actor,
                 name -> new RecordingPlayer(level, name + groups, !name.equals("guest")));
-            input = action.substring(slash);
-            if (suggest) {
+            input = action.substring(start);
+            if (click) {
+                if (suggest) throw new IllegalArgumentException("A click cannot request completions");
+                var interaction = BlockClick.parse(input);
+                var capture = new Feedback(current.player);
+                capture.begin();
+                try {
+                    interaction.send(current.player, Math.multiplyExact(line, 2));
+                } finally {
+                    capture.end();
+                }
+                record("click", "synchronous", capture.messages(), List.of());
+                return false;
+            } else if (suggest) {
                 pending = suggest(current.player, input);
                 deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(4);
                 if (!pollSuggestions()) return false;

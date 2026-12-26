@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 from compare import compare, compatible, load
-from run import CACHE, REFERENCE, digest
+from run import CACHE, REFERENCE, digest, script_inputs
 
 
 def observation():
@@ -32,6 +32,36 @@ def observation():
 
 
 class Comparison(unittest.TestCase):
+    def test_literal_click_commands_and_quoted_inputs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            script = Path(tmp) / "commands.txt"
+            script.write_text(
+                "[clicks]\n# ignore\nother click left -1 43 0\n"
+                'guest click right 5 6 -7 north\n//set "st\n'
+                "complete guest //set minecraft:oak_log[\n"
+                "other //calc 5 / 0\n"
+            )
+            self.assertEqual(
+                script_inputs(script),
+                [
+                    "click left -1 43 0",
+                    "click right 5 6 -7 north",
+                    '//set "st',
+                    "//set minecraft:oak_log[",
+                    "//calc 5 / 0",
+                ],
+            )
+
+    def test_click_rows_must_match_the_action_and_actor(self):
+        left = dict(observation(), record="click", input="click left 31 160 34 north")
+        for changed in [
+            dict(left, record="command"),
+            dict(left, actor="guest"),
+            dict(left, input="click right 31 160 34 north"),
+        ]:
+            with self.assertRaisesRegex(ValueError, "script order"):
+                compare([left], [changed])
+
     def test_same_rgb_still_checks_click_targets(self):
         left = observation()
         right = observation()

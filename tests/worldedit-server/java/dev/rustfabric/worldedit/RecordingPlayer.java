@@ -8,6 +8,9 @@ import java.util.Optional;
 import java.util.UUID;
 import net.minecraft.network.Connection;
 import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
+import net.minecraft.network.protocol.game.ServerboundAcceptTeleportationPacket;
+import net.minecraft.network.protocol.game.ServerboundPlayerLoadedPacket;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
@@ -32,8 +35,11 @@ final class RecordingPlayer implements AutoCloseable {
         channel = new EmbeddedChannel(wire);
         players.placeNewPlayer(wire, player, cookie);
         player.setNoGravity(true);
-        home();
+        // Finish login before placing the test player. The packet listener
+        // rejects interactions while a teleport or world load is pending.
         drain();
+        player.connection.handleAcceptPlayerLoad(new ServerboundPlayerLoadedPacket());
+        home();
     }
 
     void home() {
@@ -49,7 +55,14 @@ final class RecordingPlayer implements AutoCloseable {
         channel.flush();
         Object packet;
         while ((packet = channel.readOutbound()) != null) {
-            ReferenceCountUtil.release(packet);
+            try {
+                if (packet instanceof ClientboundPlayerPositionPacket position) {
+                    player.connection.handleAcceptTeleportPacket(new ServerboundAcceptTeleportationPacket(
+                        position.id(), player.getX(), player.getY(), player.getZ(), player.getYRot(), player.getXRot()));
+                }
+            } finally {
+                ReferenceCountUtil.release(packet);
+            }
         }
     }
 

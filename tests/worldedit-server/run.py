@@ -199,11 +199,7 @@ def launch(args, folder, java, gradle):
     expired = [row.get("input") for row in rows if row.get("outcome") == "timeout"]
     if expired or rows[-1].get("timeouts"):
         raise SystemExit(f"Timed out waiting for replies in {out}: {expired}")
-    commands = [
-        line[line.index("/") :]
-        for line in script.read_text().splitlines()
-        if line.strip() and not line.startswith(("#", "["))
-    ]
+    commands = script_inputs(script)
     if (
         rows[0]["versions"]["worldedit"] != version
         or rows[-1].get("record") != "complete"
@@ -225,6 +221,15 @@ def launch(args, folder, java, gradle):
         + "\n"
     )
     print(f"{args.host} {version} produced {len(rows) - 2} observations under {out}")
+
+
+def script_inputs(script):
+    """Remove actor and completion prefixes while preserving exact command text."""
+    return [
+        line[line.index("/" if "/" in line else "click ") :]
+        for line in script.read_text().splitlines()
+        if line.strip() and not line.startswith(("#", "["))
+    ]
 
 
 def verify_reference(plan, rows, out):
@@ -261,6 +266,39 @@ def verify_reference(plan, rows, out):
             or not (out / "rf_fixture.schem").is_file()
         ):
             raise ValueError("Schematic round trip changed the selected volume")
+    elif plan["script"] == digest(HERE / "edge-cases.txt"):
+        check("calculate", "//calc 2+3*4", 0, "[2+3*4] = 14")
+        check("quoting", '//set "st', 0, "Argument parsing failed: Unterminated quote")
+        check(
+            "wand",
+            "click left 31 160 34 north",
+            0,
+            "First position set to (31, 160, 34).",
+        )
+        check(
+            "wand",
+            "click right 33 161 34 north",
+            0,
+            "Second position set to (33, 161, 34) (6).",
+        )
+        check("wand", "//set glass", 6, "Operation completed (6 blocks affected).")
+        check(
+            "bound stick",
+            "click left 33 161 34 north",
+            0,
+            "First position set to (33, 161, 34).",
+        )
+        check("empty and mixed", "//count cave_air", 0, "Counted: 0")
+        check("empty and mixed", "//count cave_air", 0, "Counted: 1")
+        check("negative unloaded to local", "//count bedrock", 0, "Counted: 25")
+        check(
+            "positive unloaded to local",
+            "//replace dirt glass",
+            0,
+            "50 blocks have been replaced.",
+        )
+        for group in ("negative unloaded to local", "positive unloaded to local"):
+            check(group, "//paste", 100, "100 blocks affected")
     elif plan["script"] == digest(HERE / "interop.txt"):
         check("import", "//paste", 75, "75 blocks affected")
         check("import", "//schem save rf_roundtrip", 0, "rf_roundtrip saved.")
@@ -305,6 +343,14 @@ def main():
         help="Retain the disposable test installation",
     )
     args = parser.parse_args()
+    if (
+        args.commands is not None
+        and args.host != "dedicated"
+        and digest(args.commands) == digest(HERE / "edge-cases.txt")
+    ):
+        parser.error(
+            "--commands edge-cases.txt requires the dedicated superflat server"
+        )
     if args.catalog and (not args.stock or args.host != "gametest"):
         parser.error("--catalog requires --stock and the gametest host")
     if args.host == "dedicated" and not args.eula_accepted:
