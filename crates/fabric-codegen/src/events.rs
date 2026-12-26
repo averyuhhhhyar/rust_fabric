@@ -276,7 +276,25 @@ pub fn export(plan: &Plan) -> TokenStream {
             .collect();
         let object_pad = (count.objects..6).map(|_| quote!($public::JObject::null()));
         let scalar_pad = (count.scalars..4).map(|_| quote!(0));
+        let filters = (!plan.filters.is_empty()).then(|| {
+            quote! {
+                #[unsafe(export_name=concat!($symbol,"Counts"))]
+                pub extern "system" fn dispatch_counts<'local>(
+                    _env:$public::EnvUnowned<'local>, _class:$public::JClass<'local>,
+                )->i64 {
+                    $public::counts()
+                }
+
+                #[unsafe(export_name=concat!($symbol,"Groups"))]
+                pub extern "system" fn dispatch_groups<'local>(
+                    env:$public::EnvUnowned<'local>, _class:$public::JClass<'local>, event:i32,
+                )->$public::jni::objects::JIntArray<'local> {
+                    $public::groups(env,event)
+                }
+            }
+        });
         quote! {
+            #filters
             #[unsafe(export_name=$symbol)]
             pub extern "system" fn dispatch<'local>(
                 env:$public::EnvUnowned<'local>,class:$public::JClass<'local>,event:i32,
