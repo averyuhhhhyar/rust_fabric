@@ -183,6 +183,19 @@ impl<'a, 'env, 'local> EditSession<'a, 'env, 'local> {
         tag: Option<&Arc<[u8]>>,
         brush: Option<&mut Mask>,
     ) -> Result<bool> {
+        if !self.admit(p, before, brush)? {
+            return Ok(false);
+        }
+        self.enqueue(p, state, tag)?;
+        Ok(true)
+    }
+
+    fn admit(
+        &mut self,
+        p: Point,
+        before: Option<StateId>,
+        brush: Option<&mut Mask>,
+    ) -> Result<bool> {
         if !p.in_world(self.pos) {
             return Ok(false);
         }
@@ -223,6 +236,10 @@ impl<'a, 'env, 'local> EditSession<'a, 'env, 'local> {
                 return Ok(false);
             }
         }
+        Ok(true)
+    }
+
+    fn enqueue(&mut self, p: Point, state: StateId, tag: Option<&Arc<[u8]>>) -> Result<()> {
         if let Some(tag) = tag {
             if self.entities.encoded_len() + 8 + tag.len() > MAX_ENTITY_BYTES {
                 self.flush()?;
@@ -233,7 +250,42 @@ impl<'a, 'env, 'local> EditSession<'a, 'env, 'local> {
         if self.pending.len() == BATCH {
             self.flush()?;
         }
-        Ok(true)
+        Ok(())
+    }
+
+    /// Check masks and limits in the original resampling order. Only reorder
+    /// admitted writes, so a limit still selects the same operation prefix.
+    pub fn set_column(
+        &mut self,
+        column: &mut Vec<(Point, StateId, StateId)>,
+        mut brush: Option<&mut Mask>,
+        priority: impl Fn(StateId, StateId) -> u8,
+    ) -> Result<()> {
+        let mut count = 0;
+        let mut result = Ok(());
+        for i in 0..column.len() {
+            let (point, before, _) = column[i];
+            match self.admit(point, Some(before), brush.as_deref_mut()) {
+                Ok(true) => {
+                    column.swap(count, i);
+                    count += 1;
+                }
+                Ok(false) => {}
+                Err(error) => {
+                    result = Err(error);
+                    break;
+                }
+            }
+        }
+        column.truncate(count);
+        column.sort_by_key(|&(_, before, after)| priority(before, after));
+        for (point, _, next) in column.drain(..) {
+            self.enqueue(point, next, None)?;
+        }
+        if result.is_err() {
+            self.flush()?;
+        }
+        result
     }
 
     pub fn set_blocks(

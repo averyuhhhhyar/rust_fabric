@@ -33,8 +33,13 @@ struct Terrain {
 }
 
 impl Terrain {
-    fn read(call: &mut Call, mut mask: Option<Mask>, snow: bool) -> Result<Self> {
-        let region = call.region()?.bounded(call.pos);
+    fn read(
+        call: &mut Call,
+        region: CuboidRegion,
+        mut mask: Option<&mut Mask>,
+        snow: bool,
+    ) -> Result<Self> {
+        let region = region.bounded(call.pos);
         let bounds = if snow {
             CuboidRegion::new(region.min(), region.max() + Point::UP).bounded(call.pos)
         } else {
@@ -115,13 +120,18 @@ impl Terrain {
         }
     }
 
-    fn filter(&self, iterations: i32, snow: bool) -> Result<(Vec<f32>, Vec<f32>)> {
+    fn filter(
+        &self,
+        iterations: i32,
+        snow: bool,
+        kernel_radius: usize,
+    ) -> Result<(Vec<f32>, Vec<f32>)> {
         let width = self.region.size().x as usize;
         let depth = self.region.size().z as usize;
         let size = width * depth;
         let original: Vec<_> = (0..size).map(|i| self.height(i, snow)).collect();
         let mut filtered = original.clone();
-        let kernel = Kernel::gaussian(5, 1.).expect("constant Gaussian kernel");
+        let kernel = Kernel::gaussian(kernel_radius, 1.).expect("constant Gaussian kernel");
         let smoother = HeightMapFilter::new(&kernel);
         for _ in 0..iterations {
             let mut next = smoother
@@ -164,7 +174,7 @@ fn iterations(args: &mut Arguments, snow: bool) -> Result<i32> {
 pub(super) fn run(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let snow = call.literal == "/snowsmooth";
     let iterations = iterations(args, snow)?;
-    let (snow_depth, mask) = if snow {
+    let (snow_depth, mut mask) = if snow {
         let blocks = args
             .option('l')
             .map_or(Ok(1), |s| integer(s, "[-l <snowBlockCount>]"))?;
@@ -182,8 +192,26 @@ pub(super) fn run(call: &mut Call, args: &mut Arguments) -> Result<()> {
         )
     };
     args.finish()?;
-    let terrain = Terrain::read(call, mask, snow)?;
-    let (input, output) = terrain.filter(iterations, snow)?;
+    let region = call.region()?;
+    let changed = apply(call, region, iterations, snow_depth, mask.as_mut(), None, 5)?;
+    let subject = if snow { "Snow" } else { "Terrain" };
+    call.info(format!(
+        "{subject}'s height map smoothed. {changed} blocks changed."
+    ))
+}
+
+pub(super) fn apply(
+    call: &mut Call,
+    region: CuboidRegion,
+    iterations: i32,
+    snow_depth: Option<i32>,
+    ground: Option<&mut Mask>,
+    mut destination: Option<&mut Mask>,
+    kernel_radius: usize,
+) -> Result<usize> {
+    let snow = snow_depth.is_some();
+    let terrain = Terrain::read(call, region, ground, snow)?;
+    let (input, output) = terrain.filter(iterations, snow, kernel_radius)?;
     let mut snow_ids = [terrain.air; 9];
     if snow {
         snow_ids[0] = call.block("minecraft:snow_block")?;
@@ -194,6 +222,7 @@ pub(super) fn run(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let max = terrain.region.max().y as f32;
     let mut changed = 0usize;
     call.edit(|edit| {
+        let mut column = Vec::new();
         for (index, (old, new)) in input.into_iter().zip(output).enumerate() {
             let mut p = terrain.column(index);
             let mut top = p;
@@ -207,23 +236,64 @@ pub(super) fn run(call: &mut Call, args: &mut Arguments) -> Result<()> {
                     Fill::SnowBlock => snow_ids[0],
                     Fill::SnowLayer(n) => snow_ids[usize::from(n)],
                 };
-                edit.set_known(p, state, Some(terrain.state(p)))?;
+                let before = terrain.state(p);
+                if snow {
+                    column.push((p, before, state));
+                } else {
+                    edit.queue_masked(p, state, Some(before), None, destination.as_deref_mut())?;
+                }
                 // HeightMap counts attempted writes even under a global mask.
                 changed += 1;
                 Ok(())
             })?;
+            if snow {
+                // MultiStageReorder clears existing layers before changing
+                // support and places new snow last. Reversing that sequence
+                // likewise restores solid support before the old snow on undo.
+                edit.set_column(&mut column, destination.as_deref_mut(), |before, after| {
+                    snow_stage(
+                        terrain.materials[&before].snow.is_some(),
+                        snow_ids[1..].contains(&after),
+                    )
+                })?;
+            }
         }
         Ok(())
     })?;
-    let subject = if snow { "Snow" } else { "Terrain" };
-    call.info(format!(
-        "{subject}'s height map smoothed. {changed} blocks changed."
-    ))
+    Ok(changed)
+}
+
+fn snow_stage(was_layer: bool, is_layer: bool) -> u8 {
+    if is_layer {
+        2
+    } else if was_layer {
+        0
+    } else {
+        1
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn snow_and_support_replay_in_survival_order() {
+        let mut writes = [
+            ("support", false, false),
+            ("lower cap", false, true),
+            ("remove upper cap", true, false),
+        ];
+        writes.sort_by_key(|&(_, before, after)| snow_stage(before, after));
+        assert_eq!(
+            writes.map(|(name, _, _)| name),
+            ["remove upper cap", "support", "lower cap"]
+        );
+        writes.reverse();
+        assert_eq!(
+            writes.map(|(name, _, _)| name),
+            ["lower cap", "support", "remove upper cap"]
+        );
+    }
     #[test]
     fn the_mask_may_be_the_only_positional_argument() {
         for name in ["stone", "bad", "grass_block,dirt"] {

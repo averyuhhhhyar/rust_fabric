@@ -24,7 +24,7 @@ pub fn suggestions(input: &str, complete: impl Fn(&str) -> Vec<String>) -> Vec<S
     suggestions
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 enum Predicate {
     Any,
     Existing,
@@ -47,7 +47,7 @@ impl Predicate {
     }
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Mask {
     alternatives: Vec<(bool, Predicate)>,
     // -1 is unobserved. Only the first encounter with a state needs metadata.

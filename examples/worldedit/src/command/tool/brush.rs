@@ -4,6 +4,7 @@
 //! and changing its shape preserves the range, destination and trace masks.
 mod gravity;
 mod operation;
+mod smooth;
 mod stamp;
 use super::{block_item_error, player};
 use crate::{
@@ -30,6 +31,7 @@ enum Shape {
     Biome(Geometry, bool, fabric::server::biomes::Biome),
     Region(Geometry, Mode),
     Sphere,
+    Smooth(smooth::Smoother),
     Snow(Geometry, bool),
     Splatter(i32),
     Extinguish,
@@ -45,6 +47,7 @@ impl Shape {
             Self::Region(_, mode) => mode.permission(),
             Self::Splatter(_) => "worldedit:brush.splatter",
             Self::Snow(..) => "worldedit:brush.snow",
+            Self::Smooth(brush) => brush.permission(),
             Self::Sphere => "worldedit:brush.sphere",
             Self::Extinguish => "worldedit:brush.ex",
             Self::Gravity(_) => "worldedit:brush.gravity",
@@ -98,6 +101,10 @@ impl Brush {
         let extent = (radius + 0.5).ceil().max(0.) as i32;
         let mut region = None;
         let height = match self.shape {
+            Shape::Smooth(ref mut brush) => {
+                brush.apply(call, origin, radius, self.mask.as_mut())?;
+                return Ok(true);
+            }
             Shape::Snow(shape, stack) => {
                 let mut bounds = shape.bounds(origin, radius)?;
                 if shape == Geometry::Cylinder {
@@ -290,7 +297,14 @@ fn install(tools: &mut super::Wands, key: String, brush: Brush) -> Result<()> {
 
 pub(in crate::command) fn equip(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let key = held(call)?;
-    let (shape, pattern, radius) = if call.literal == "snow" {
+    let (shape, pattern, radius) = if matches!(call.literal, "smooth" | "snowsmooth") {
+        let (brush, radius) = smooth::Smoother::parse(call, args)?;
+        (
+            Shape::Smooth(brush),
+            Pattern::Block(call.block("air")?),
+            radius,
+        )
+    } else if call.literal == "snow" {
         let geometry = Geometry::parse(args.required("<shape>")?)?;
         let radius = double(args.next().unwrap_or("5"), "[radius]", "any double")?;
         (
@@ -389,6 +403,7 @@ pub(in crate::command) fn equip(call: &mut Call, args: &mut Arguments) -> Result
     }
     install(&mut call.state.wands, key, brush)?;
     match shape {
+        Shape::Smooth(brush) => return brush.report(call, radius),
         Shape::Snow(_, stack) => call.source.reply_styled(&[
             span("Set brush to ", PURPLE),
             span(
