@@ -156,6 +156,9 @@ Use `--features a,b` and `--no-default-features` to control mod features. For re
 
 | Command | Purpose |
 | --- | --- |
+| `cargo fabric cache status` | Count managed downloads, toolchains, linker inputs and abandoned work |
+| `cargo fabric cache verify` | Recompute the SHA-256 of each cached download offline |
+| `cargo fabric cache clean [--dry-run]` | Remove interrupted operations whose installer has exited |
 | `cargo fabric api [query] [--json]` | Search supported types, members, helpers and callback signatures offline |
 | `cargo fabric doctor` | Check the managed compiler, classpath and installed Rust targets |
 | `cargo fabric build` | Host-only debug JAR with local CPU settings |
@@ -170,6 +173,10 @@ Use `--features a,b` and `--no-default-features` to control mod features. For re
 | `cargo fabric generate --check` | Validate the binding snapshot against source and bytecode |
 
 Use `-p <package>` or `--manifest-path <path>` to select a mod. Game runs and binding generation provision a pinned Gradle distribution and use Fabric Loom. They need a network connection on first use. A client run needs a display and graphics support. A normal server launch leaves Minecraft's EULA decision to the operator.
+
+Worktrees can share one cache. Cargo Fabric locks each download and tool installation separately and publishes it after verification. If a process exits during extraction, the next installer removes its unfinished work. A damaged legacy tool directory is preserved under `recovered-*` before repair.
+
+The cache commands never fetch dependencies. Status reports logical file lengths. Verification covers published downloads, including optional dependencies already cached, and does not require unused downloads or audit extracted files. Preview cleanup with `cargo fabric cache clean --dry-run`. Cleanup skips active installers, unrecognized files, completed entries and recovered copies. A completed version may still be in use by another project.
 
 Set `RUST_FABRIC_HOME` to relocate the CLI cache or `RUST_FABRIC_JDK` to use an existing JDK 25. Run `cargo fabric --offline package` after warming all Cargo, target and tool caches. Game launches also depend on Gradle, Loom and game assets. The managed tooling does not change the system Java configuration.
 

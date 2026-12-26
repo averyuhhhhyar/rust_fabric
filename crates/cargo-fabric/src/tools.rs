@@ -1,5 +1,9 @@
 //! Private, content-pinned tool cache. No process-global JAVA_HOME or PATH edits.
+mod cache;
 mod dependencies;
+mod staging;
+
+pub use cache::CacheAction;
 
 use anyhow::{Context, Result, bail, ensure};
 use data_encoding::HEXLOWER;
@@ -17,7 +21,7 @@ use std::{
     process::Command,
     time::Duration,
 };
-use tempfile::{NamedTempFile, tempdir_in};
+use tempfile::NamedTempFile;
 use zip::ZipArchive;
 
 #[derive(Clone, Deserialize)]
@@ -80,8 +84,10 @@ impl Tools {
     }
 
     fn download(&self, Download(url, sha): &Download) -> Result<PathBuf> {
-        let dir = self.root.join("downloads").join(sha);
-        fs::create_dir_all(&dir)?;
+        let downloads = self.root.join("downloads");
+        staging::directory(&downloads)?;
+        let dir = downloads.join(sha);
+        staging::directory(&dir)?;
         let dest = dir.join(url.rsplit('/').next().unwrap());
         let lock = File::options()
             .create(true)
@@ -89,7 +95,7 @@ impl Tools {
             .write(true)
             .open(dir.join("download.lock"))?;
         lock.lock()?;
-        if dest.is_file() && file_hash(&dest)? == *sha {
+        if dest.symlink_metadata().is_ok_and(|m| m.is_file()) && file_hash(&dest)? == *sha {
             return Ok(dest);
         }
         ensure!(
@@ -97,7 +103,9 @@ impl Tools {
             "missing verified cache entry for {url}, run once without --offline"
         );
         eprintln!("Fetching {url}");
-        let mut tmp = NamedTempFile::new_in(&dir)?;
+        let entry = staging::Entry::acquire(&self.root, sha)?;
+        let stage = entry.stage()?;
+        let mut tmp = NamedTempFile::new_in(stage.path())?;
         let mut response = ureq::get(url)
             .config()
             .timeout_global(Some(Duration::from_secs(600)))
@@ -113,38 +121,17 @@ impl Tools {
         Ok(dest)
     }
 
-    fn install(&self, name: &str, download: &Download, executable: &str) -> Result<PathBuf> {
-        let base = self.root.join(format!("{name}-{}", &download.1[..16]));
-        let dir = if name == "jdk" && cfg!(target_os = "macos") {
-            base.join("Contents/Home")
-        } else {
-            base.clone()
-        };
-        if dir.join(executable).is_file() {
-            return Ok(dir);
-        }
-        let archive = self.download(download)?;
-        let temp = tempdir_in(&self.root)?;
-        let file = File::open(archive)?;
-        if download.0.ends_with(".zip") {
-            ZipArchive::new(file)?.extract(temp.path())?;
-        } else if download.0.ends_with(".xz") {
-            tar::Archive::new(XzReader::new(file, false)).unpack(temp.path())?;
-        } else {
-            tar::Archive::new(GzDecoder::new(file)).unpack(temp.path())?;
-        }
-        let root = fs::read_dir(temp.path())?
-            .filter_map(|p| p.ok())
-            .map(|p| p.path())
-            .find(|p| p.is_dir())
-            .context("empty toolchain archive")?;
-        if let Err(e) = fs::rename(root, &base)
-            && !dir.join(executable).is_file()
-        {
-            return Err(e).context("installing toolchain");
-        }
-        ensure!(dir.join(executable).is_file(), "invalid {name} archive");
-        Ok(dir)
+    fn install(&self, name: &str, download: &Download, required: &[&str]) -> Result<PathBuf> {
+        let slot = format!("{name}-{}", &download.1[..16]);
+        staging::publish(&self.root, &slot, required, |unpack| {
+            let archive = File::open(self.download(download)?)?;
+            if download.0.ends_with(".zip") {
+                ZipArchive::new(archive)?.extract(unpack)?;
+            } else {
+                tar::Archive::new(GzDecoder::new(archive)).unpack(unpack)?;
+            }
+            staging::single_root(unpack)
+        })
     }
 
     #[cfg(test)]
@@ -200,12 +187,24 @@ impl Tools {
             .jdk
             .get(&host)
             .with_context(|| format!("no managed JDK for {host}"))?;
-        self.install("jdk", download, &javac)
+        let home = if cfg!(target_os = "macos") {
+            "Contents/Home/"
+        } else {
+            ""
+        };
+        let java = format!("{home}bin/java{}", env::consts::EXE_SUFFIX);
+        let javac = format!("{home}{javac}");
+        let modules = format!("{home}lib/modules");
+        let dir = self.install("jdk", download, &[&java, &javac, &modules])?;
+        Ok(dir.join(home))
     }
 
     pub fn gradle_home(&self) -> Result<PathBuf> {
         let cli = format!("lib/gradle-gradle-cli-main-{}.jar", versions()["gradle"]);
-        self.install("gradle", &self.manifest.gradle, &cli)
+        let version = versions()["gradle"];
+        let agent = format!("lib/agents/gradle-instrumentation-agent-{version}.jar");
+        let launcher = format!("lib/gradle-launcher-{version}.jar");
+        self.install("gradle", &self.manifest.gradle, &[&cli, &agent, &launcher])
     }
 
     /// Launch the pinned distribution with its own CLI and instrumentation agent.
@@ -252,47 +251,55 @@ impl Tools {
             "windows-x86_64" => self.manifest.windows.1.clone(),
             _ => digest(darwin.as_bytes()),
         };
-        let out = self.root.join(format!("link-{target}-{}", &key[..16]));
-        if out.is_dir() {
-            return Ok(out);
-        }
-        let tmp = tempdir_in(&self.root)?;
-        match target {
-            "windows-x86_64" => {
-                let archive = File::open(self.download(&self.manifest.windows)?)?;
-                let mut tar = tar::Archive::new(XzReader::new(archive, false));
-                for item in tar.entries()? {
-                    let mut item = item?;
-                    let path = item.path()?.into_owned();
-                    if path.extension().is_some_and(|s| s == "a") {
-                        item.unpack(tmp.path().join(path.file_name().unwrap()))?;
+        let slot = format!("link-{target}-{}", &key[..16]);
+        let required: &[&str] = match target {
+            "windows-x86_64" => &["libkernel32.a", "libmsvcrt.a", "libws2_32.a"],
+            "linux-x86_64" => &[
+                "libc.so",
+                "libc_nonshared.a",
+                "libm.so",
+                "libdl.so",
+                "libpthread.so",
+                "libld.so",
+                "libgcc_s.so",
+                "librt.so",
+                "libutil.so",
+            ],
+            "macos-x86_64" | "macos-aarch64" => &["libc.tbd", "libm.tbd", "libSystem.tbd"],
+            _ => bail!("unsupported linker target {target}"),
+        };
+        staging::publish(&self.root, &slot, required, |tmp| {
+            match target {
+                "windows-x86_64" => {
+                    let archive = File::open(self.download(&self.manifest.windows)?)?;
+                    let mut tar = tar::Archive::new(XzReader::new(archive, false));
+                    for item in tar.entries()? {
+                        let mut item = item?;
+                        let path = item.path()?.into_owned();
+                        if item.header().entry_type().is_file()
+                            && path.extension().is_some_and(|s| s == "a")
+                        {
+                            item.unpack(tmp.join(path.file_name().unwrap()))?;
+                        }
                     }
                 }
-                ensure!(
-                    tmp.path().join("libkernel32.a").exists(),
-                    "missing Windows import libraries"
-                );
-            }
-            "linux-x86_64" => {
-                for dep in &self.manifest.linux {
-                    linux_inputs(&self.download(dep)?, tmp.path())?;
+                "linux-x86_64" => {
+                    for dep in &self.manifest.linux {
+                        linux_inputs(&self.download(dep)?, tmp)?;
+                    }
+                }
+                _ => {
+                    // On Apple hosts use the platform SDK. Elsewhere use a small
+                    // text-based interface for the libSystem calls used by std.
+                    for name in ["libc.tbd", "libm.tbd", "libSystem.tbd"] {
+                        fs::write(tmp.join(name), darwin)?;
+                    }
                 }
             }
-            _ => {
-                // On Apple hosts use the platform SDK. Elsewhere use a small
-                // text-based interface for the libSystem calls used by std.
-                for name in ["libc.tbd", "libm.tbd", "libSystem.tbd"] {
-                    fs::write(tmp.path().join(name), darwin)?;
-                }
-            }
-        }
-        if let Err(e) = fs::rename(tmp.path(), &out)
-            && !out.is_dir()
-        {
-            return Err(e.into());
-        }
-        Ok(out)
+            Ok(tmp.to_owned())
+        })
     }
+
     pub fn bridge_classpath(&self, plan: &fabric_codegen::usage::Plan) -> Result<Vec<PathBuf>> {
         let commands = plan.includes("server.commands");
         let permissions = plan.includes("server.permissions");
