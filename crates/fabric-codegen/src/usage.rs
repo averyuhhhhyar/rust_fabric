@@ -133,6 +133,8 @@ pub struct Plan {
     pub selection: Selection,
     pub retained: BTreeMap<String, BTreeSet<String>>,
     pub events: Vec<Event>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub filters: crate::filters::Groups,
     pub layout: Layout,
 }
 
@@ -273,6 +275,7 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
             "duplicate event {key}"
         );
     }
+    let filters = crate::filters::collect(api, &report.events, selection.calls.iter(), &mut graph)?;
     // The static translator verifies the keys and resolves the complete
     // transitive graph against the production class files during generation.
     for key in selection
@@ -362,6 +365,7 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
         .collect();
     Ok(Plan {
         layout: Layout::new(&events),
+        filters,
         selection,
         retained,
         events,
