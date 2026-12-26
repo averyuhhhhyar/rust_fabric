@@ -9,6 +9,7 @@ mod feedback;
 mod generation;
 mod history;
 mod region;
+mod schematic;
 mod selection;
 mod utility;
 
@@ -29,8 +30,28 @@ use fabric::server::{
 struct Spec {
     literals: &'static [&'static str],
     permission: &'static str,
+    alternatives: &'static [&'static str],
     usage: &'static str,
-    run: fn(&mut Call, &mut Arguments) -> Result<()>,
+    handler: Handler,
+}
+
+enum Handler {
+    Run(fn(&mut Call, &mut Arguments) -> Result<()>),
+    Group(&'static [Spec]),
+}
+
+impl Spec {
+    fn permitted(&self, source: &mut Context) -> fabric::Result<bool> {
+        if self.permission.is_empty() || source.has_permission(self.permission)? {
+            return Ok(true);
+        }
+        for node in self.alternatives {
+            if source.has_permission(node)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
 }
 
 fn lookup(literal: &str) -> Option<&'static Spec> {
@@ -56,8 +77,43 @@ pub(crate) fn install() {
 }
 
 fn execute(source: &mut Context, literal: &str, input: &str) -> fabric::Result<i32> {
-    let Some(spec) = lookup(literal) else {
+    let Some(mut spec) = lookup(literal) else {
         return Ok(0);
+    };
+    let mut command = std::borrow::Cow::Borrowed(literal);
+    let mut tail = input;
+    let run = loop {
+        let children = match spec.handler {
+            Handler::Run(run) => break run,
+            Handler::Group(children) => children,
+        };
+        let (child, rest) = tail
+            .trim_start()
+            .split_once(' ')
+            .unwrap_or((tail.trim(), ""));
+        let Some(next) = children.iter().find(|s| s.literals.contains(&child)) else {
+            let options = spec.usage.trim_matches(['<', '>']).replace('|', ", ");
+            let reason = if child.is_empty() {
+                "No sub-command provided.".into()
+            } else {
+                format!("Invalid sub-command '{child}'.")
+            };
+            feedback::send_error(
+                source,
+                &command,
+                spec.usage,
+                Error::usage(format!("{reason} Options: {options}")),
+            )?;
+            return Ok(0);
+        };
+        if !next.permitted(source)? {
+            source.reply("You are not permitted to do that.", feedback::RED)?;
+            return Ok(0);
+        }
+        command.to_mut().push(' ');
+        command.to_mut().push_str(child);
+        tail = rest;
+        spec = next;
     };
     let player = source.player_id()?;
     let session = local_session::for_actor(player.clone().unwrap_or_default(), source.dimension()?);
@@ -73,18 +129,44 @@ fn execute(source: &mut Context, literal: &str, input: &str) -> fabric::Result<i
         is_player: player.is_some(),
         literal: spec.literals[0],
     };
-    let mut args = Arguments::parse(input, spec.usage);
-    if let Err(error) = (spec.run)(&mut call, &mut args) {
-        feedback::send_error(source, literal, spec.usage, error)?;
+    let mut args = Arguments::parse(tail, spec.usage);
+    if let Err(error) = run(&mut call, &mut args) {
+        feedback::send_error(source, &command, spec.usage, error)?;
     }
     // WorldEdit's CoreMcCommandWrapper does not propagate command-specific counts.
     Ok(0)
 }
 
 fn suggest(source: &mut Context, literal: &str, input: &str) -> fabric::Result<Vec<String>> {
-    let Some(spec) = lookup(literal) else {
+    let Some(mut spec) = lookup(literal) else {
         return Ok(Vec::new());
     };
+    let mut input = input;
+    while let Handler::Group(children) = spec.handler {
+        let Some((child, rest)) = input.split_once(' ') else {
+            let mut names = Vec::new();
+            for child in children {
+                if child.permitted(source)? {
+                    names.extend(
+                        child
+                            .literals
+                            .iter()
+                            .filter(|s| s.starts_with(input))
+                            .map(|s| s.to_string()),
+                    );
+                }
+            }
+            return Ok(names);
+        };
+        let Some(next) = children.iter().find(|s| s.literals.contains(&child)) else {
+            return Ok(Vec::new());
+        };
+        if !next.permitted(source)? {
+            return Ok(Vec::new());
+        }
+        spec = next;
+        input = rest;
+    }
     let token = input.rsplit([' ', ',']).next().unwrap_or_default();
     let prefix = token.to_lowercase();
     let collect = |words: &[&str]| {
@@ -107,6 +189,13 @@ fn suggest(source: &mut Context, literal: &str, input: &str) -> fabric::Result<V
         return Ok(flags);
     }
     Ok(match spec.literals[0] {
+        "save" | "load"
+            if spec.usage.contains("[format]")
+                && input.split_whitespace().filter(|s| *s != "-f").count() > 1 =>
+        {
+            schematic::suggest_format(&prefix)
+        }
+        "load" | "delete" if spec.usage.contains("<schematic>") => schematic::suggest(&prefix),
         "/sel" => collect(&[
             "cuboid",
             "extend",

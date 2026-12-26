@@ -13,7 +13,14 @@ java-sources = "bridge"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+cap-std = "4.0.3"
 fabric = { path = "../../crates/fabric", default-features = false, features = ["mc-26-4-1"] }
+fastnbt = "2.6.3"
+flate2.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
 
 [lints]
 workspace = true

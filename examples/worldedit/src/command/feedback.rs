@@ -72,7 +72,8 @@ pub(super) fn send_error(
             source.reply_styled(&parts)?;
         }
     }
-    let mut parts = vec![span("Usage: ", RED), span("/", GOLD), span(literal, GOLD)];
+    let mut parts = vec![span("Usage: ", RED), span("/", GOLD)];
+    usage_parts(literal, &mut parts);
     if !usage.is_empty() {
         parts.push(span(" ", RED));
         usage_parts(usage, &mut parts);

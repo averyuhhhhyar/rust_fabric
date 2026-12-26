@@ -63,6 +63,16 @@ public final class EditingTest {
         run.accept("//rotate 90");
         run.accept("//paste -o");
         checkChest(test, center);
+        String schematic = "rf_chest_" + java.util.UUID.randomUUID();
+        run.accept("//schem save " + schematic);
+        run.accept("//schematic save -f " + schematic);
+        run.accept("/clearclipboard");
+        run.accept("//set glass");
+        check(test, center, Blocks.GLASS);
+        run.accept("/schem load " + schematic + ".schem");
+        run.accept("//paste");
+        checkChest(test, center);
+        run.accept("//schem delete " + schematic + ".schem");
         run.accept("/clearclipboard");
         System.out.println("worldedit:command-history-ok");
         test.succeed();

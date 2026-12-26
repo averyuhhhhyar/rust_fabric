@@ -2,20 +2,78 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Brigadier strips the first slash. The strings below are Piston literals,
 //! which may themselves start with another slash.
-use super::{Spec, clipboard, generation, history, region, selection, utility};
+use super::{Handler, Spec, clipboard, generation, history, region, schematic, selection, utility};
 
 macro_rules! command {
-    ([$($literal:literal),+], $permission:literal, $usage:literal, $run:path) => {
+    ([$($literal:literal),+], $permission:literal $(| $alternative:literal)*, $usage:literal, $run:path) => {
         Spec {
             literals: &[$($literal),+],
             permission: if $permission.is_empty() {""} else {concat!("worldedit:",$permission)},
             usage: $usage,
-            run: $run,
+            alternatives: &[$(concat!("worldedit:",$alternative)),*],
+            handler: Handler::Run($run),
         }
     }
 }
 
+macro_rules! group {
+    ([$($literal:literal),+], $permission:literal, $usage:literal, $children:expr) => {
+        Spec {
+            literals: &[$($literal),+],
+            permission: concat!("worldedit:", $permission),
+            alternatives: &[],
+            usage: $usage,
+            handler: Handler::Group($children),
+        }
+    }
+}
+
+const SCHEMATIC: &[Spec] = &[
+    command!(
+        ["delete", "d"],
+        "schematic.delete",
+        "<schematic>",
+        schematic::delete
+    ),
+    command!(
+        ["formats", "listformats", "f"],
+        "schematic.formats",
+        "",
+        schematic::formats
+    ),
+    command!(
+        ["list", "all", "ls"],
+        "schematic.list",
+        "[-dn] [-p <page>]",
+        schematic::list
+    ),
+    command!(
+        ["save"],
+        "schematic.save" | "clipboard.save",
+        "[-f] <filename> [format]",
+        schematic::save
+    ),
+    command!(
+        ["load"],
+        "schematic.load" | "clipboard.load",
+        "<schematic> [format]",
+        schematic::load
+    ),
+    command!(
+        ["share"],
+        "schematic.share" | "clipboard.share",
+        "[schematicName] [destination] [format]",
+        schematic::share
+    ),
+];
+
 pub(super) const COMMANDS: &[Spec] = &[
+    group!(
+        ["schematic", "schem", "/schematic", "/schem"],
+        "schematic.list",
+        "<list|formats|load|delete|save|share>",
+        SCHEMATIC
+    ),
     command!(
         ["/copy"],
         "clipboard.copy",
