@@ -43,9 +43,9 @@ The [snapshot reader](src/world/snapshot/experimental/fs/mod.rs) reads directori
 
 ## Historical item numbers
 
-The WorldEdit compatibility table resolves historical item numbers such as `271:0` to resource keys. Resolve those names in the running server registry. Registry assignments can vary between servers.
+The WorldEdit compatibility tables map historical item numbers such as `271:0` to resource keys and block numbers such as `17:4` to block states. Resolve those names in the running server registry. Registry assignments can vary between servers.
 
-The table is part of this GPL example. Ordinary builds need no generator or source checkout. Maintainers can reproduce it with Python 3 and the pinned EngineHub source named above. Set `WORLDEDIT_SOURCE` to the checkout root and run these checks from the Rust workspace. Omit `--check` to write the generated file.
+The tables are part of this GPL example. Ordinary builds need no generator or source checkout. Maintainers can reproduce them with Python 3 and the pinned EngineHub source named above. Set `WORLDEDIT_SOURCE` to the checkout root and run these checks from the Rust workspace. Omit `--check` to write the generated files.
 
 ```sh
 python3 -B examples/worldedit/scripts/generate_legacy_items.py "$WORLDEDIT_SOURCE" --check
