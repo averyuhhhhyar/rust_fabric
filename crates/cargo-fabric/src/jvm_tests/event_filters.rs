@@ -36,6 +36,7 @@ fn checked_event_filters() -> Result<()> {
             "servers",
             "ready",
         ],
+        Adapter::Instrumented,
     )
 }
 
@@ -59,6 +60,7 @@ fn checked_interaction_filters() -> Result<()> {
         "interactions",
         "dev.rustfabric.actions.Check",
         &["hands"],
+        Adapter::Instrumented,
     )
 }
 
@@ -97,6 +99,7 @@ fn checked_snapshot_filters() -> Result<()> {
             "samples",
             "dev.rustfabric.samples.Check",
             &[mode],
+            Adapter::Instrumented,
         )?;
     }
     project.full_api = true;
@@ -117,7 +120,31 @@ fn checked_snapshot_filters() -> Result<()> {
         "samples",
         "dev.rustfabric.samples.Check",
         &["full"],
+        Adapter::Packaged,
     )
+}
+
+#[test]
+#[ignore = "stresses the real Rust publication path in two checked JVMs"]
+fn checked_tick_publication() -> Result<()> {
+    let tools = Tools::new(false)?;
+    let project = Project::find(Some("ticks-fixture"), None)?;
+    let lib = project.build(&tools, &tools::platform(), true, false)?;
+    let jar = bridge::package(&tools, &project, &[lib], "-publication")?;
+    execute(
+        &tools,
+        &project,
+        jar,
+        "ticks",
+        "dev.rustfabric.ticks.Publication",
+        &["dynamic", "ready"],
+        Adapter::Packaged,
+    )
+}
+
+enum Adapter {
+    Instrumented,
+    Packaged,
 }
 
 fn execute(
@@ -127,6 +154,7 @@ fn execute(
     fixture: &str,
     main: &str,
     modes: &[&str],
+    adapter: Adapter,
 ) -> Result<()> {
     let work = tempfile::tempdir_in(&project.target)?;
     let source_text = std::fs::read_to_string(jar.with_extension("java"))?;
@@ -151,22 +179,38 @@ fn execute(
         .arg(shared.join("event/Event.java"));
     if modes != ["full"] {
         ensure!(
-            source_text.matches("int result = dispatch(").count() == 1,
-            "changed dispatch site requires updating test instrumentation"
+            !source_text.contains("START_CLIENT_TICK"),
+            "unused tick survived selection"
         );
-        ensure!(
-            !source_text.contains("START_CLIENT_TICK")
-                && source_text.contains("class ItemTable")
-                    == (fixture == "samples" && modes == ["identity"]),
-            "unused tick or registry table survived selection"
-        );
-        let instrumented = source_text.replace(
-            "int result = dispatch(",
-            "Check.transitions.incrementAndGet(); int result = dispatch(",
-        );
-        let bridge = work.path().join("NativeBridge.java");
-        std::fs::write(&bridge, instrumented)?;
-        javac.arg(&bridge);
+    }
+    ensure!(
+        source_text.contains("class ItemTable")
+            == (modes == ["full"] || (fixture == "samples" && modes == ["identity"])),
+        "unexpected or missing item table"
+    );
+    match adapter {
+        Adapter::Instrumented => {
+            ensure!(
+                source_text.matches("int result = dispatch(").count() == 1,
+                "changed dispatch site requires updating test instrumentation"
+            );
+            let instrumented = source_text.replace(
+                "int result = dispatch(",
+                "Check.transitions.incrementAndGet(); int result = dispatch(",
+            );
+            let bridge = work.path().join("NativeBridge.java");
+            std::fs::write(&bridge, instrumented)?;
+            javac.arg(bridge);
+        }
+        Adapter::Packaged if fixture == "ticks" => {
+            // No class shadows NativeBridge in the publication stress test.
+            javac.arg(
+                project
+                    .root
+                    .join("tests/fixtures/ticks/publication/Publication.java"),
+            );
+        }
+        Adapter::Packaged => {}
     }
     if fixture == "samples" {
         let usage = project.root.join("tests/fixtures/usage/java/net/minecraft");
