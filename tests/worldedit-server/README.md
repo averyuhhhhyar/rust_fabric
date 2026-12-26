@@ -14,8 +14,11 @@ out=target/worldedit-check
 python3 "$suite/run.py" --stock --out "$out/java"
 python3 "$suite/run.py" --jar "$candidate" --out "$out/rust"
 python3 "$suite/compare.py" "$out/java" "$out/rust" --json "$out/diff.json"
+python3 "$suite/watch.py" --offline
 python3 -m unittest discover -s "$suite"
 ```
+
+The QA launcher caps combined game output at 8 MiB. On overflow or timeout it signals only this run's test JVM through its private watch directory. The game gets five seconds for ordinary shutdown before forced exit. Any aborted run is excluded from comparison. The separate `watch.py` checks use disposable JVMs and the managed JDK, including cancellation before startup and a stalled shutdown hook.
 
 By default the runner uses Fabric GameTest. For a dedicated server, first read the [Minecraft EULA](https://aka.ms/MinecraftEULA). If you accept, add `--host dedicated --eula-accepted` to **both** launches and use new output directories. The dedicated server binds to the IPv4 loopback address on an ephemeral port, keeps authentication and the whitelist enabled, and disables RCON, query, status and external player slots. The runner creates the EULA file only in the disposable dedicated installation. Pass `--keep-game` to retain the installation under the output directory for investigation.
 

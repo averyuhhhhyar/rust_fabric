@@ -4,6 +4,7 @@
   "version": "1.0.0",
   "environment": "*",
   "entrypoints": {
+    "preLaunch": ["dev.rustfabric.worldedit.LauncherGuard"],
     "main": [
       "dev.rustfabric.worldedit.CommandTests"
     ],
