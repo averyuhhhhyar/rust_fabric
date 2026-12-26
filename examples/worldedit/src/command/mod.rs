@@ -11,9 +11,11 @@ pub mod context;
 mod feedback;
 mod generation;
 mod history;
+mod navigation;
 mod region;
 mod schematic;
 mod selection;
+mod target_block;
 pub(crate) mod tool;
 mod utility;
 
