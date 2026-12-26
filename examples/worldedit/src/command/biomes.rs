@@ -1,14 +1,18 @@
 // SPDX-FileCopyrightText: sk89q, WorldEdit team and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! BiomeCommands.setBiome and replaceBiome. Keep the active registry local
+//! BiomeCommands. Keep the active registry local
 //! to this call. A server or data pack reload can replace any dynamic key.
-use super::{Arguments, Call};
+use super::{
+    Arguments, Call,
+    feedback::{PURPLE, rich},
+};
 use crate::{
     Error, Result, edit_session::biomes::Filter, math::BlockVector3 as Point, regions::CuboidRegion,
 };
 use fabric::server::biomes::Biome;
+use fabric::server::chat::RichSpan;
 
-fn lookup<'a>(keys: &'a [Biome], raw: &str) -> Option<&'a Biome> {
+pub(super) fn lookup<'a>(keys: &'a [Biome], raw: &str) -> Option<&'a Biome> {
     keys.iter()
         .find(|key| key.key() == raw || key.key().strip_prefix("minecraft:") == Some(raw))
 }
@@ -55,13 +59,9 @@ pub(super) fn edit(call: &mut Call, args: &mut Arguments) -> Result<()> {
     };
     let target = resolve(&keys, args.required("<target>")?)?;
     args.finish()?;
+    call.require_world()?;
     let region = if args.flag('p') {
-        if !call.is_player {
-            return Err(Error::message(
-                "Command sender must be present in the world to use the -p flag.",
-            ));
-        }
-        let p = Point::floor(call.pos);
+        let p = actor_position(call)?;
         CuboidRegion::new(p, p)
     } else {
         call.region()?
@@ -76,9 +76,109 @@ pub(super) fn edit(call: &mut Call, args: &mut Arguments) -> Result<()> {
     ))
 }
 
+// CoreMcBiomeRegistry uses Minecraft's Util.makeDescriptionId("biome", id).
+// Preserve the translation key so the recipient chooses the displayed name.
+fn name(key: &Biome) -> String {
+    format!("biome.{}", key.key().replace([':', '/'], "."))
+}
+
+pub(super) fn list(call: &mut Call, args: &mut Arguments) -> Result<()> {
+    let number = match args.option('p') {
+        Some(raw) => super::arguments::integer(raw, "[-p <page>]")?,
+        None => 1,
+    };
+    args.finish()?;
+    let mut entries = call.source.biomes()?;
+    let Some(page) = super::pagination::Page::select(call, number, entries.len())? else {
+        return Ok(());
+    };
+    super::registry_order::sort(&mut entries, Biome::key);
+    let selected = &entries[page.range()];
+    let names = selected.iter().map(name).collect::<Vec<_>>();
+    let rows = selected.iter().zip(&names).map(|(key, title)| {
+        [
+            rich(key.key(), PURPLE),
+            rich(" (", PURPLE),
+            RichSpan::translatable(title).color(PURPLE),
+            rich(")", PURPLE),
+        ]
+    });
+    page.reply(call, "Available Biomes", "/biomelist", rows)
+}
+
+pub(super) fn info(call: &mut Call, args: &mut Arguments) -> Result<()> {
+    use super::target_block::{Target, trace};
+    use std::collections::HashSet;
+    args.finish()?;
+    call.require_world()?;
+    let (region, caption) = if args.flag('t') {
+        if !call.is_player {
+            return Err(Error::message("Raytracing commands require a player!"));
+        }
+        let p = trace(call, Target::Existing, 300)?
+            .ok_or_else(|| Error::message("No block in sight!"))?;
+        (CuboidRegion::new(p, p), "Biomes at line of sight point: ")
+    } else if args.flag('p') {
+        let p = actor_position(call)?;
+        (CuboidRegion::new(p, p), "Biomes at your position: ")
+    } else {
+        (call.region()?, "Biomes in your selection: ")
+    };
+    region.checked_len()?;
+    let mut visited = HashSet::new();
+    let mut keys = Vec::new();
+    for tile in region.tiles() {
+        let batch = call.source.snapshot_biomes(tile)?;
+        // A batch's palette contains only biomes present in the region, in
+        // encounter order. Do not scan the expanded cells a second time.
+        for key in batch.palette() {
+            if visited.insert(key.clone()) {
+                keys.push(key.clone());
+            }
+        }
+    }
+    super::registry_order::sort(&mut keys, Biome::key);
+    let names = keys.iter().map(name).collect::<Vec<_>>();
+    let mut parts = Vec::with_capacity(1 + 2 * keys.len());
+    parts.push(rich(caption, PURPLE));
+    for (i, (key, title)) in keys.iter().zip(&names).enumerate() {
+        if i != 0 {
+            parts.push(rich(", ", PURPLE));
+        }
+        parts.push(
+            RichSpan::translatable(title)
+                .color(PURPLE)
+                .hover(key.key(), None),
+        );
+    }
+    call.source.reply_rich(&parts)?;
+    Ok(())
+}
+
+fn actor_position(call: &Call) -> Result<Point> {
+    if !call.is_player {
+        return Err(Error::message(
+            "Command sender must be present in the world to use the -p flag.",
+        ));
+    }
+    Ok(Point::floor(call.pos))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn translation_key_preserves_the_namespace_and_converts_nested_paths() {
+        assert_eq!(
+            name(&Biome::from_key("minecraft:desert").unwrap()),
+            "biome.minecraft.desert"
+        );
+        assert_eq!(
+            name(&Biome::from_key("custom:a/b.c").unwrap()),
+            "biome.custom.a.b.c"
+        );
+    }
 
     #[test]
     fn arguments_resolve_from_the_live_registry_without_assuming_indices() {

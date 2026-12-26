@@ -82,6 +82,13 @@ const SCHEMATIC: &[Spec] = &[
 
 pub(super) const COMMANDS: &[Spec] = &[
     command!(
+        ["biomelist", "biomels"],
+        "biome.list",
+        "[-p <page>]",
+        super::biomes::list
+    ),
+    command!(["biomeinfo"], "biome.info", "[-pt]", super::biomes::info),
+    command!(
         ["/setbiome"],
         "biome.set",
         "[-p] <target>",
