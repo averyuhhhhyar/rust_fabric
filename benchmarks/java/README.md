@@ -2,6 +2,8 @@
 
 This development directory works with the same JDK as `cargo fabric build`. Its classes and measurement dependencies stay outside mod JARs. See [the experiment inventory](inventory.md) for workloads, controls and decisions.
 
+[JNI and foreign memory transfers](transfers.md) includes commands, validation and a scalar comparison.
+
 ## Inspect a packaged bridge
 
 Run from the repository root with one or more generated JARs.
