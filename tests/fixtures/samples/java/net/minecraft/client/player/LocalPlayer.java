@@ -10,7 +10,7 @@ public final class LocalPlayer extends dev.rustfabric.samples.Projected.LocalPla
     public final Inventory inventory = new Inventory();
     public boolean sneak, sprint, creative, ground;
     public int positions, velocities, health, inventories;
-    public Runnable onId, onVelocity;
+    public Runnable onId, onVelocity, onInventory;
 
     public LocalPlayer(int id) {
         this.id = id;
@@ -63,6 +63,9 @@ public final class LocalPlayer extends dev.rustfabric.samples.Projected.LocalPla
     public Inventory getInventory() {
         checkThread();
         ++inventories;
+        var callback = onInventory;
+        onInventory = null;
+        if (callback != null) callback.run();
         return inventory;
     }
 }

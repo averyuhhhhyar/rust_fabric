@@ -36,6 +36,8 @@ mod nested;
 mod sections;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+pub(crate) use tests::check_session_archive;
 
 const TEMPLATE: &str = include_str!("../../../java/bridge/NativeBridge.java.in");
 const INITIALIZERS: [(&str, &str, &str, &str); 4] = [

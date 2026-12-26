@@ -12,6 +12,9 @@ identity = []
 motion = []
 mixed = []
 pending = []
+gated = ["pending"]
+admission = []
+reconnect = []
 
 [dependencies]
 fabric = { path = "../../../crates/fabric", features = ["mc-26-4-1"] }

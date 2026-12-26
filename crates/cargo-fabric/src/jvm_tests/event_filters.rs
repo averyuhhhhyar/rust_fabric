@@ -120,6 +120,43 @@ fn checked_snapshot_filters() -> Result<()> {
     )
 }
 
+#[test]
+#[ignore = "runs the real busy-word publication protocol in checked JVMs"]
+fn checked_async_admission() -> Result<()> {
+    let tools = Tools::new(false)?;
+    let mut project = Project::find(Some("samples-fixture"), None)?;
+    project.features = vec!["gated".into()];
+    let lib = project.build(&tools, &tools::platform(), true, false)?;
+    let plan = lib.metadata.selection()?.plan()?;
+    ensure!(plan.publication_words() == 514 && !plan.scoped_ticks());
+    let jar = bridge::package(&tools, &project, &[lib], "-gated")?;
+    execute(
+        &tools,
+        &project,
+        jar,
+        "samples",
+        "dev.rustfabric.samples.Check",
+        &["gated"],
+    )?;
+    project.features = vec!["admission".into()];
+    let lib = project.build(&tools, &tools::platform(), true, false)?;
+    let plan = lib.metadata.selection()?.plan()?;
+    ensure!(!plan.full() && plan.events.len() == 4);
+    ensure!(plan.publication_words() == 516 && plan.scoped_ticks());
+    ensure!(plan.admission().collect::<Vec<_>>() == [(37, 512), (38, 514)]);
+    ensure!(plan.includes("field.count") && !plan.includes("field.name"));
+    let jar = bridge::package(&tools, &project, &[lib], "-admission")?;
+    bridge::check_session_archive(&project, &jar)?;
+    execute(
+        &tools,
+        &project,
+        jar,
+        "samples",
+        "dev.rustfabric.samples.Check",
+        &["admission", "backlog", "scopes", "network"],
+    )
+}
+
 fn execute(
     tools: &Tools,
     project: &Project,
@@ -155,7 +192,7 @@ fn execute(
             "changed dispatch site requires updating test instrumentation"
         );
         ensure!(
-            !source_text.contains("START_CLIENT_TICK")
+            (source_text.contains("START_CLIENT_TICK") == modes.contains(&"admission"))
                 && source_text.contains("class ItemTable")
                     == (fixture == "samples" && modes == ["identity"]),
             "unused tick or registry table survived selection"

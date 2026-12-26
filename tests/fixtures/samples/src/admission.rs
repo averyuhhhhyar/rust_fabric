@@ -1,0 +1,149 @@
+//! Live registration slots can outnumber predicate groups by a wide margin.
+//! Exercise the native word boundary with the real projected adapter.
+use super::{ClientTickEvents, InventorySnapshot, Player, add};
+
+struct Done;
+impl Drop for Done {
+    fn drop(&mut self) {
+        add(6, 1);
+    }
+}
+
+async fn block(slot: usize, slots: InventorySnapshot) {
+    let _done = Done;
+    add(slot, i64::from(slots[1].count()));
+    std::future::pending::<()>().await;
+}
+
+fn scopes() {
+    use fabric::client::event::ClientPlayConnectionEvents;
+    use std::cell::Cell;
+
+    // If a user observer fails, cancellation must already have run.
+    ClientPlayConnectionEvents::DISCONNECT.register_local(|_, client| {
+        if let Some(player) = client.player()? {
+            let _ = player.id()?;
+        }
+        Ok(())
+    });
+    let tick = ClientTickEvents::END_CLIENT_TICK.require_player();
+    let attached = Cell::new(false);
+    tick.register_local(move |client| {
+        if !attached.replace(true) {
+            tick.when(Player::is_creative())
+                .snapshot(Player::health())
+                .max_concurrency::<2>()
+                .cancel_on_disconnect()
+                .register_async(|health| async move {
+                    let _done = Done;
+                    add(2, (health * 4.0) as i64);
+                    std::future::pending::<()>().await;
+                })
+                .unwrap();
+        }
+        add(0, i64::from(client.player().id()?));
+        Ok(())
+    });
+    tick.snapshot(Player::inventory())
+        .max_concurrency::<4>()
+        .skip_if_busy()
+        .cancel_on_disconnect()
+        .register_async(|slots| block(1, slots))
+        .unwrap();
+    tick.snapshot(Player::inventory()).register_local(|slots| {
+        add(3, i64::from(slots[1].count()));
+        Ok(())
+    });
+}
+
+pub(super) fn install() {
+    if std::env::var("RUST_FABRIC_TICKS").as_deref() == Ok("scopes") {
+        scopes();
+        return;
+    }
+    let tick = ClientTickEvents::END_CLIENT_TICK.require_player();
+    if std::env::var("RUST_FABRIC_TICKS").as_deref() == Ok("network") {
+        tick.snapshot(Player::inventory())
+            .skip_if_busy()
+            .cancel_on_disconnect()
+            .register_async(|slots| block(1, slots))
+            .unwrap();
+        return;
+    }
+    let start = ClientTickEvents::START_CLIENT_TICK.require_player();
+    if std::env::var("RUST_FABRIC_TICKS").as_deref() == Ok("backlog") {
+        // Stop observers run after cleanup, even if registered first.
+        fabric::client::event::ClientLifecycleEvents::CLIENT_STOPPING.register_local(|client| {
+            if let Some(player) = client.player()? {
+                let _ = player.id()?;
+            }
+            Ok(())
+        });
+        tick.snapshot(Player::inventory())
+            .ordered()
+            .queue::<1>()
+            .register_async(|slots| block(1, slots))
+            .unwrap();
+        tick.snapshot(Player::position())
+            .keep_latest()
+            .register_async(|position| async move {
+                let _done = Done;
+                add(2, super::coordinates(position));
+                std::future::pending::<()>().await;
+            })
+            .unwrap();
+        return;
+    }
+    // Slot zero registers slot 64 after selection. The first event reenters
+    // from getInventory() after the outer once() has reserved its delivery.
+    tick.when(Player::is_sneaking())
+        .once()
+        .register_local(move |_| {
+            add(0, 1);
+            tick.when(Player::is_creative())
+                .snapshot(Player::inventory())
+                .skip_if_busy()
+                .cancel_on_disconnect()
+                .register_async(|slots| block(4, slots))
+                .unwrap();
+            Ok(())
+        });
+    let never = Player::is_creative() & !Player::is_creative();
+    for _ in 1..31 {
+        tick.when(never).register_local(|_| panic!("contradiction"));
+    }
+    let active = tick.when(Player::is_sneaking());
+    active
+        .snapshot(Player::inventory())
+        .skip_if_busy()
+        .cancel_on_disconnect()
+        .register_async(|slots| block(1, slots))
+        .unwrap();
+    tick.when(Player::is_sprinting())
+        .snapshot(Player::inventory())
+        .max_concurrency::<2>()
+        .skip_if_busy()
+        .cancel_on_disconnect()
+        .register_async(|slots| block(3, slots))
+        .unwrap();
+    for _ in 33..63 {
+        tick.when(never).register_local(|_| panic!("contradiction"));
+    }
+    active
+        .snapshot(Player::inventory())
+        .skip_if_busy()
+        .cancel_on_disconnect()
+        .register_async(|slots| block(2, slots))
+        .unwrap();
+    for _ in 0..31 {
+        start
+            .when(never)
+            .register_local(|_| panic!("contradiction"));
+    }
+    start
+        .snapshot(Player::inventory())
+        .skip_if_busy()
+        .cancel_on_disconnect()
+        .register_async(|slots| block(5, slots))
+        .unwrap();
+}
