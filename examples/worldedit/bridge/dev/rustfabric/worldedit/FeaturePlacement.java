@@ -32,17 +32,17 @@ import net.minecraft.world.level.levelgen.feature.TreeFeature;
 import net.minecraft.world.level.levelgen.placement.PlacedFeature;
 
 /**
- * Collect Minecraft's placed-feature writes without bypassing Rust masks and
+ * Collect Minecraft's tree and feature writes without bypassing Rust masks and
  * history. Only forward known read methods. Never expose a mutable chunk, the
  * live level or an existing block entity to a feature through this adapter.
  */
-public final class TreePlacement implements InvocationHandler {
+public final class FeaturePlacement implements InvocationHandler {
     private final ServerLevel level;
     private final RandomSource random = RandomSource.create();
     private final LinkedHashMap<BlockPos, BlockState> writes = new LinkedHashMap<>();
     private final HashMap<BlockPos, BlockEntity> entities = new HashMap<>();
 
-    private TreePlacement(ServerLevel level) {
+    private FeaturePlacement(ServerLevel level) {
         this.level = level;
     }
 
@@ -52,7 +52,14 @@ public final class TreePlacement implements InvocationHandler {
             || feature instanceof CoralTreeFeature;
     }
 
-    public static String keys(ServerLevel level) {
+    public static String keys(ServerLevel level, String kind) {
+        if (kind.equals("feature")) {
+            var keys = new StringBuilder();
+            for (var key : level.registryAccess().lookupOrThrow(Registries.FEATURE).keySet()) {
+                keys.append(key).append('\n');
+            }
+            return keys.toString();
+        }
         var registry = level.registryAccess().lookupOrThrow(Registries.PLACED_FEATURE);
         var keys = new StringBuilder();
         for (var key : registry.keySet()) {
@@ -62,27 +69,31 @@ public final class TreePlacement implements InvocationHandler {
         return keys.toString();
     }
 
-    public static String generate(ServerLevel level, String key, int x, int y, int z) throws IOException {
-        var registry = level.registryAccess().lookupOrThrow(Registries.PLACED_FEATURE);
-        var feature = registry.getValue(Identifier.parse(key));
-        if (feature == null || !tree(feature)) return "0\n";
-
-        var capture = new TreePlacement(level);
+    public static String generate(ServerLevel level, String kind, String key, int x, int y, int z) throws IOException {
+        var capture = new FeaturePlacement(level);
         var view = (WorldGenLevel) Proxy.newProxyInstance(WorldGenLevel.class.getClassLoader(),
             new Class<?>[] {WorldGenLevel.class}, capture);
         var origin = new BlockPos(x, y, z);
-        // TreeGenerator attempts up to ten placements on the same edit session.
-        for (int i = 0; i < 10; ++i) {
-            try {
-                if (feature.place(view, level.getChunkSource().getGenerator(), capture.random, origin)) {
+        var id = Identifier.parse(key);
+        var generator = level.getChunkSource().getGenerator();
+        try {
+            if (kind.equals("feature")) {
+                var feature = level.registryAccess().lookupOrThrow(Registries.FEATURE).getValue(id);
+                return capture.encode(feature != null && feature.place(view, generator, capture.random, origin));
+            }
+            var tree = level.registryAccess().lookupOrThrow(Registries.PLACED_FEATURE).getValue(id);
+            if (tree == null || !tree(tree)) return "0\n";
+            // TreeGenerator attempts up to ten placements on the same edit session.
+            for (int i = 0; i < 10; ++i) {
+                if (tree.place(view, generator, capture.random, origin)) {
                     return capture.encode(true);
                 }
-            } catch (UnsupportedOperationException unsupported) {
-                // Some modded decorators require live access. Discard the isolated plan.
-                return "unsupported\n";
             }
+            return capture.encode(false);
+        } catch (UnsupportedOperationException unsupported) {
+            // Some decorators require live access. Discard the isolated plan.
+            return "unsupported\n";
         }
-        return capture.encode(false);
     }
 
     private BlockState read(BlockPos pos) {
@@ -92,7 +103,7 @@ public final class TreePlacement implements InvocationHandler {
 
     private boolean write(BlockPos pos, BlockState state) {
         if (!level.isInWorldBounds(pos) || read(pos) == state) return false;
-        if (writes.size() >= 65536) throw new UnsupportedOperationException("oversized tree");
+        if (writes.size() >= 65536) throw new UnsupportedOperationException("oversized placement");
         pos = pos.immutable();
         writes.put(pos, state);
         entities.remove(pos);

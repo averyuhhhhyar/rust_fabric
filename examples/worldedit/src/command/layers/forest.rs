@@ -4,9 +4,9 @@
 //! Only a vanilla placed feature runs in Java. Resolve the actual keys from
 //! the command level and feed its captured writes through the edit session.
 use super::{
-    Arguments, Call, CuboidRegion, Noise, Point, Result, StateId, Terrain, classify, edit_session,
-    visit,
+    Arguments, Call, CuboidRegion, Noise, Point, Result, Terrain, classify, edit_session, visit,
 };
+use crate::command::feature::{Kind, lookup, place};
 use crate::{
     Error,
     command::{
@@ -16,111 +16,15 @@ use crate::{
     edit_session::EditSession,
     regions::Selection,
 };
-use fabric::{
-    java::{JObject, Java},
-    server::commands::{Context, Position},
-};
-use std::sync::Arc;
-
-#[fabric::java_method(
-    class = "dev.rustfabric.worldedit.TreePlacement",
-    name = "keys",
-    descriptor = "(Lnet/minecraft/server/level/ServerLevel;)Ljava/lang/String;"
-)]
-fn registry(java: &mut Java, level: &JObject<'_>) -> fabric::Result<String> {}
-
-#[fabric::java_method(
-    class = "dev.rustfabric.worldedit.TreePlacement",
-    name = "generate",
-    descriptor = "(Lnet/minecraft/server/level/ServerLevel;Ljava/lang/String;III)Ljava/lang/String;"
-)]
-fn generate(
-    java: &mut Java,
-    level: &JObject<'_>,
-    key: &str,
-    x: i32,
-    y: i32,
-    z: i32,
-) -> fabric::Result<String> {
-}
+use fabric::server::commands::{Context, Position};
 
 const RANDOM: &str = "worldedit:random";
 const PINE: &str = "worldedit:pine";
 
 pub(in crate::command) fn tree_keys(source: &mut Context) -> fabric::Result<String> {
-    let mut keys = source.with_level_java(registry)?;
+    let mut keys = Kind::Tree.keys(source)?;
     keys.push_str("worldedit:random\nworldedit:pine\n");
     Ok(keys)
-}
-
-pub(in crate::command) fn lookup<'a>(keys: &'a str, raw: &str) -> Option<&'a str> {
-    keys.lines()
-        .find(|key| *key == raw || key.strip_prefix("minecraft:") == Some(raw))
-}
-
-struct Change {
-    at: Point,
-    block: StateId,
-    tag: Option<Arc<[u8]>>,
-}
-
-fn invalid() -> Error {
-    Error::message("Invalid tree placement data.")
-}
-
-fn decode(row: &str) -> Result<Change> {
-    let mut fields = row.split(' ');
-    let mut number = || {
-        fields
-            .next()
-            .and_then(|s| s.parse::<i32>().ok())
-            .ok_or_else(invalid)
-    };
-    let at = Point::new(number()?, number()?, number()?);
-    let block = StateId::from_raw(number()?).ok_or_else(invalid)?;
-    let tag = if let Some(hex) = fields.next() {
-        if fields.next().is_some()
-            || !hex.is_ascii()
-            || hex.is_empty()
-            || !hex.len().is_multiple_of(2)
-        {
-            return Err(invalid());
-        }
-        let bytes = (0..hex.len())
-            .step_by(2)
-            .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).map_err(|_| invalid()))
-            .collect::<Result<Vec<_>>>()?;
-        Some(Arc::from(bytes))
-    } else {
-        None
-    };
-    Ok(Change { at, block, tag })
-}
-
-fn place(edit: &mut EditSession, point: Point, key: &str) -> Result<bool> {
-    // Later placements need to see previous trees, including partial
-    // writes from a failed attempt and only the states that passed masks.
-    edit.flush()?;
-    let data = edit
-        .registry()
-        .0
-        .with_level_java(|java, level| generate(java, level, key, point.x, point.y, point.z))?;
-    let mut lines = data.lines();
-    let success = match lines.next() {
-        Some("1") => true,
-        Some("0") => false,
-        Some("unsupported") => {
-            return Err(Error::message(
-                "This tree requires unsupported world access.",
-            ));
-        }
-        _ => return Err(invalid()),
-    };
-    let writes = lines.map(decode).collect::<Result<Vec<_>>>()?;
-    for change in writes {
-        edit.set_full(change.at, change.block, None, change.tag.as_ref())?;
-    }
-    Ok(success)
 }
 
 // WorldEdit's custom pine is generated with oak blocks, independently of
@@ -227,7 +131,7 @@ fn plant(call: &mut Call, region: Selection, density: f64, key: &str, keys: &str
             let success = if key == PINE {
                 pine(edit, base, pos, &mut noise)?
             } else {
-                place(edit, base, key)?
+                place(Kind::Tree, edit, base, key)?
             };
             count += usize::from(success);
             Ok(false)
@@ -289,15 +193,5 @@ mod tests {
         assert_eq!(lookup(keys, "minecraft:oak"), Some("minecraft:oak"));
         assert_eq!(lookup(keys, "pine"), None);
         assert_eq!(lookup(keys, "worldedit:pine"), Some(PINE));
-    }
-    #[test]
-    fn decode_owns_coordinates_and_entity_payloads() {
-        let change = decode("-21 -1 7 5 0a000000").unwrap();
-        assert_eq!(change.at, Point::new(-21, -1, 7));
-        assert_eq!(change.block.raw(), 5);
-        assert_eq!(change.tag.as_deref(), Some(&[10, 0, 0, 0][..]));
-        for row in ["-1", "0 0 0 -1", "0 0 0 1 f", "0 0 0 1 é", "0 0 0 1 00 00"] {
-            assert!(decode(row).is_err());
-        }
     }
 }

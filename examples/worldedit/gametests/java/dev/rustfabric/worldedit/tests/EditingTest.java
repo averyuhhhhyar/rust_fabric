@@ -162,10 +162,10 @@ public final class EditingTest {
             }
         });
         try {
-            var api = Class.forName("dev.rustfabric.worldedit.TreePlacement");
+            var api = Class.forName("dev.rustfabric.worldedit.FeaturePlacement");
             var generate = api.getMethod("generate", net.minecraft.server.level.ServerLevel.class,
-                String.class, int.class, int.class, int.class);
-            var plan = (String) generate.invoke(null, level, "minecraft:oak",
+                String.class, String.class, int.class, int.class, int.class);
+            var plan = (String) generate.invoke(null, level, "tree", "minecraft:oak",
                 plant.getX(), plant.getY(), plant.getZ());
             if (!plan.startsWith("1\n") || plan.lines().count() < 3) {
                 throw new AssertionError("Oak capture failed: " + plan);
@@ -179,6 +179,13 @@ public final class EditingTest {
             unchanged.run();
             run.accept("//gmask");
             run.accept("//forest oak 100");
+            check(test, plant, Blocks.OAK_LOG);
+            run.accept("//undo");
+            unchanged.run();
+            String base = plant.getX() + "," + plant.getY() + "," + plant.getZ();
+            run.accept("//pos1 " + base);
+            run.accept("//pos2 " + base);
+            run.accept("//feature oak");
             check(test, plant, Blocks.OAK_LOG);
             run.accept("//undo");
             unchanged.run();

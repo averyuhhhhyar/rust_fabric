@@ -10,6 +10,7 @@ mod clipboard;
 mod completion;
 pub mod context;
 pub(crate) mod distribution;
+mod feature;
 mod feedback;
 mod formula;
 mod generation;

@@ -159,12 +159,20 @@ fn choices(
     preceding: &[ExtractedArg],
     last: &str,
 ) -> fabric::Result<Vec<String>> {
+    if spec.literals[0] == "/feature" && preceding.is_empty() {
+        let keys = super::feature::Kind::Feature.keys(source)?;
+        let lower = last.to_lowercase();
+        if super::feature::lookup(&keys, &lower).is_some() {
+            return Ok(Vec::new());
+        }
+        return Ok(blocks::namespaced(keys.lines(), &lower));
+    }
     if (spec.literals[0] == "/forest" && preceding.is_empty())
         || (spec.literals[0] == "forestgen" && preceding.len() == 1)
     {
         let keys = super::layers::forest::tree_keys(source)?;
         let lower = last.to_lowercase();
-        if super::layers::forest::lookup(&keys, &lower).is_some() {
+        if super::feature::lookup(&keys, &lower).is_some() {
             return Ok(Vec::new());
         }
         return Ok(blocks::namespaced(keys.lines(), &lower));
