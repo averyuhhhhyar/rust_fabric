@@ -178,6 +178,7 @@ pub(super) fn schema_fingerprint(catalog: &str) -> String {
     digest.update(b":level-context-v1:dimension-type-name");
     digest.update(b":command-level-v1:server-level-local");
     digest.update(b":block-updates-v1:skip-neighbors1:skip-place2:validate4:skip-paths8:light16");
+    digest.update(b":destroy-blocks-v1:native-xyz-i32:drops-bool:budget-i32:ids-done-status-size-i32:0-complete-1-budget-2-refused:take-entities");
     digest.update(b":entity-points-v1:native-xyz-i32:ids-size-i32:take-entities");
     digest.update(b":block-properties-v1:lines-tabs");
     digest.update(b":biomes-v1:key-lines:batch-local-i32:xyz-slot");
@@ -375,6 +376,10 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
     );
     graph.insert("server.block_entities".into(), vec!["server.blocks".into()]);
     graph.insert(
+        "server.destroy_blocks".into(),
+        vec!["server.transfers".into()],
+    );
+    graph.insert(
         "server.snapshot_points_with_entities".into(),
         vec!["server.transfers".into()],
     );
@@ -518,6 +523,10 @@ pub fn prepare(dir: &Path, selection: &Selection) -> Result<PathBuf> {
             plan.includes("server.block_properties"),
         ),
         ("server_entities", plan.includes("server.block_entities")),
+        (
+            "server_destroy_blocks",
+            plan.includes("server.destroy_blocks"),
+        ),
         (
             "server_snapshot_points_with_entities",
             plan.includes("server.snapshot_points_with_entities"),
@@ -818,6 +827,24 @@ mod tests {
         ] {
             assert!(!with_tags.includes(key));
             assert!(!select(&[key])?.includes("server.snapshot_points_with_entities"));
+        }
+        let destroy = select(&["server.destroy_blocks"])?;
+        assert!(destroy.includes("server.transfers"));
+        assert!(destroy.includes("server.context"));
+        for key in [
+            "server.commands",
+            "server.blocks",
+            "server.block_entities",
+            "server.block_updates",
+            "server.snapshot_points_into",
+            "server.snapshot_points_with_entities",
+            "server.snapshot",
+            "server.snapshot_into",
+            "server.apply",
+            "server.apply_into",
+        ] {
+            assert!(!destroy.includes(key));
+            assert!(!select(&[key])?.includes("server.destroy_blocks"));
         }
         let sparse = select(&["server.snapshot_points_into"])?;
         assert!(sparse.includes("server.transfers"));
