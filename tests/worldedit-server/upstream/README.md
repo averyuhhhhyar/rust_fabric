@@ -32,3 +32,16 @@ Bukkit is a different host. Neither Fabric JAR contains a Bukkit implementation.
 Inspect `tests.json` for executed cases, skipped cases, discovery failures, missing classes, implementation classes and the Gradle exit status. `signatures.json` inventories directly referenced types and erased members through javac's symbol model. This inventory helps locate missing adapters. Reflection and indirect runtime lookups can require additional types. The per-module `test/` directories retain XML reports, JVM class loading logs, compile and runtime paths and per-method symbol references. Keep these machine-specific files out of Git.
 
 The runner fails for missing tests, unexpected skips, linkage and discovery errors, test assertion failures or failed platform replay. A JAR lacking core adapters can pass the Fabric permission tests while failing overall. The failure report preserves that distinction.
+
+## Diagnose core suites independently
+
+If JUnit discovery fails for a class, the Gradle run may omit other classes that could run. After the successful source baseline above, replay the original core classes in the same checkout, one outer class at a time.
+
+```bash
+python3 "$suite/core_replay.py" --baseline "$out/source" --stock --out "$out/control-core"
+python3 "$suite/core_replay.py" --baseline "$out/source" --jar "$candidate" --out "$out/rust-core"
+```
+
+Supply the same `--source` path for all commands when using a custom checkout. The diagnostic verifies test bytecode, resources and ordered dependency digests before and after execution. It excludes the upstream implementation from the runtime path. It launches the test classes in a shared JVM with a separate JUnit discovery request per class. Static state can persist across requests.
+
+Check `tests.json` and `suites.jsonl` for every suite's discovered count, individual unique IDs, statuses and failures. A disabled class contributes its discovered tests as skips. Cases absent due to a discovery error do not count as skips or successes. The diagnostic exits unsuccessfully if the inventory or statuses differ from the pinned reference. Compare `surface.json` for public class headers and directly declared public and protected JVM members under `com.sk89q`. These declarations alone cannot establish runtime compatibility. Keep this diagnostic separate from the complete Gradle result.

@@ -8,6 +8,7 @@ import subprocess
 from pathlib import Path
 
 from run import CACHE, HERE, ROOT, digest, stage, tools
+from upstream.core_inputs import fingerprint, inputs
 from upstream.results import EXPECTED, inspect
 from upstream.source import REVISION, checkout
 from upstream.transform import platform_transform
@@ -171,6 +172,8 @@ def execute(args):
             tests = source / module / "build/classes/java/test"
             summary, signatures[module] = inspect(module, folder, artifact, tests)
             if module == "worldedit-core":
+                if artifact is None:
+                    metadata["coreInputs"] = fingerprint(*inputs(source, folder))
                 extra = platform_transform(java, folder, artifact, tests)
                 metadata["platform_transform"] = extra
                 print(
