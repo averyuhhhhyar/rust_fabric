@@ -40,7 +40,10 @@ pub(super) fn check(class: Option<&[u8]>, prefix: &str, plan: &Plan) -> Result<(
     let blocks = plan.includes("server.blocks");
     for (name, descriptor, enabled) in [
         ("install", "()V", true),
+        ("replyStyled", "(Ljava/lang/String;[I)V", true),
+        ("teleportPlayer", "(DDD)Z", true),
         ("snapshot", "(IIIIII)[I", blocks),
+        ("stateTraits", "(I)I", blocks),
         ("apply", "([I)[I", blocks),
         ("blockState", "(Ljava/lang/String;)I", blocks),
         ("blockName", "(I)Ljava/lang/String;", blocks),

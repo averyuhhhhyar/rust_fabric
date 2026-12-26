@@ -96,6 +96,27 @@ final class ServerCommands {
         source.sendSystemMessage(Component.literal(text).withColor(rgb));
     }
 
+    private void replyStyled(String text, int[] runs) {
+        var message = Component.empty();
+        int start = 0;
+        for (int i = 0; i < runs.length; i += 2) {
+            int end = runs[i];
+            var span = Component.literal(text.substring(start, end));
+            int rgb = runs[i + 1];
+            if (rgb >= 0) span.withColor(rgb);
+            message.append(span);
+            start = end;
+        }
+        source.sendSystemMessage(message);
+    }
+
+    private boolean teleportPlayer(double x, double y, double z) {
+        var player = source.getPlayer();
+        if (player == null) return false;
+        player.teleportTo(x, y, z);
+        return true;
+    }
+
     private String playerId() {
         var player = source.getPlayer();
         return player == null ? null : player.getUUID().toString();

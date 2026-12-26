@@ -3,10 +3,10 @@
 use super::{Backing, Stored};
 use super::{Frame, Inventory, ItemStack, Minecraft, MinecraftServer};
 use jni::{
-    JValue,
+    Env, JValue,
     errors::{Error, Result},
     jni_sig, jni_str,
-    objects::{Auto, JByteArray, JObject},
+    objects::{Auto, JByteArray, JClass, JObject},
     strings::JNIStr,
 };
 use std::{
@@ -93,8 +93,9 @@ pub fn cached_blocks() -> Option<&'static Registry<BlockId>> {
 }
 
 #[cfg(any(rf_items, rf_blocks))]
-fn table<I: Copy>(
-    frame: Frame<'_, '_>,
+fn table<'local, I: Copy>(
+    env: &mut Env<'local>,
+    bridge: &JClass<'local>,
     cache: &'static OnceLock<Registry<I>>,
     method: &'static JNIStr,
     index: impl Fn(u32) -> I,
@@ -110,13 +111,30 @@ fn table<I: Copy>(
     if let Some(table) = cache.get() {
         return Ok(table);
     }
-    let mut env = frame.env.borrow_mut();
     let data = env
-        .call_static_method(&frame.bridge, method, jni_sig!("()[B"), &[])?
+        .call_static_method(bridge, method, jni_sig!("()[B"), &[])?
         .l()?;
     let array = Auto::new(env.cast_local::<JByteArray>(data)?);
     let registry = Registry::parse(&env.convert_byte_array(&*array)?, index)?;
     Ok(cache.get_or_init(|| registry))
+}
+
+/// Share the same lazy block registry with command callbacks, which receive
+/// the native bridge class directly instead of a generated event frame.
+#[doc(hidden)]
+pub fn command_blocks<'local>(
+    env: &mut Env<'local>,
+    bridge: &JClass<'local>,
+) -> Result<&'static Registry<BlockId>> {
+    #[cfg(rf_blocks)]
+    {
+        table(env, bridge, &BLOCKS, jni_str!("blockKeys"), BlockId)
+    }
+    #[cfg(not(rf_blocks))]
+    {
+        let _ = (env, bridge);
+        super::omitted("__rustfabric_use_v2[table.blocks]__")
+    }
 }
 
 macro_rules! registry_view {
@@ -145,7 +163,14 @@ macro_rules! registry_view {
                         game.$lookup()
                     });
                 }
-                table(self.local()?.0, &$cache, jni_str!($method), $id)
+                let frame = self.local()?.0;
+                table(
+                    &mut frame.env.borrow_mut(),
+                    &frame.bridge,
+                    &$cache,
+                    jni_str!($method),
+                    $id,
+                )
             }
         }
     };
@@ -331,7 +356,13 @@ fn decode(
 #[cfg(any(rf_inventory, rf_stack))]
 fn stacks(frame: Frame<'_, '_>, source: &JObject<'_>) -> Result<InventorySnapshot> {
     #[cfg(rf_field_item)]
-    let items = table(frame, &ITEMS, jni_str!("itemKeys"), ItemId)?;
+    let items = table(
+        &mut frame.env.borrow_mut(),
+        &frame.bridge,
+        &ITEMS,
+        jni_str!("itemKeys"),
+        ItemId,
+    )?;
     let mut env = frame.env.borrow_mut();
     let data = env
         .call_static_method(

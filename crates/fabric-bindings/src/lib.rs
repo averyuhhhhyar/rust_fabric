@@ -131,6 +131,7 @@ macro_rules! if_vulkan {
 mod registry;
 pub use registry::{
     BlockId, InventorySnapshot, ItemId, Registry, StackSnapshot, cached_blocks, cached_items,
+    command_blocks,
 };
 
 #[cfg(feature = "parallel")]

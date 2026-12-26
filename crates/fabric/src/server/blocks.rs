@@ -5,6 +5,7 @@
 //! large jobs can tile without exhausting the JVM local-reference table.
 use super::commands::{Context, invalid};
 use crate::Result;
+use fabric_bindings::{BlockId, Registry};
 use jni::{
     JValue, jni_sig, jni_str,
     objects::{Auto, JIntArray, JObject},
@@ -24,6 +25,15 @@ impl StateId {
     pub const fn raw(self) -> i32 {
         self.0
     }
+}
+
+/// Invariant, position-independent attributes of a registered block state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StateTraits {
+    pub air: bool,
+    pub legacy_solid: bool,
+    pub liquid: bool,
+    pub block_entity: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -98,6 +108,33 @@ fn retain() -> Result<()> {
 }
 
 impl<'local> Context<'_, 'local> {
+    /// Share MinecraftServer::blocks with commands, loading keys on first use.
+    /// These block IDs and raw Minecraft state IDs are distinct numbering systems.
+    pub fn blocks(&mut self) -> Result<&'static Registry<BlockId>> {
+        fabric_bindings::command_blocks(self.env, &self.bridge)
+    }
+
+    /// Read the state's intrinsic attributes. Neither collision shapes nor live
+    /// block-entity values can be inferred from these flags.
+    pub fn state_traits(&mut self, id: StateId) -> Result<Option<StateTraits>> {
+        retain()?;
+        let flags = self
+            .env
+            .call_method(
+                &self.raw,
+                jni_str!("stateTraits"),
+                jni_sig!("(I)I"),
+                &[JValue::Int(id.raw())],
+            )?
+            .i()?;
+        Ok((flags >= 0).then_some(StateTraits {
+            air: flags & 1 != 0,
+            legacy_solid: flags & 2 != 0,
+            liquid: flags & 4 != 0,
+            block_entity: flags & 8 != 0,
+        }))
+    }
+
     /// Parse a Minecraft state string such as minecraft:oak_log[axis=x].
     pub fn block_state(&mut self, name: &str) -> Result<Option<StateId>> {
         retain()?;

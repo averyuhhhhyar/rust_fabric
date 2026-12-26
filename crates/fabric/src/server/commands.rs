@@ -15,7 +15,7 @@ use jni::{
     Env, JValue,
     errors::{Error, JniError},
     jni_sig, jni_str,
-    objects::{Auto, JDoubleArray, JObject, JString},
+    objects::{Auto, JClass, JDoubleArray, JIntArray, JObject, JString},
 };
 use std::{
     collections::BTreeMap,
@@ -147,7 +147,15 @@ pub(super) fn invalid() -> Error {
 /// A command's live server context. All Java references expire on return.
 pub struct Context<'frame, 'local> {
     pub(super) env: &'frame mut Env<'local>,
+    pub(super) bridge: JClass<'local>,
     pub(super) raw: JObject<'local>,
+}
+
+/// Part of a literal chat message. None inherits the default chat color.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Span<'a> {
+    pub text: &'a str,
+    pub color: Option<u32>,
 }
 
 /// Position and rotation at dispatch time. Coordinates retain sub-block precision.
@@ -186,6 +194,22 @@ impl<'local> Context<'_, 'local> {
             min_y: data[5] as i32,
             max_y: data[6] as i32,
         })
+    }
+
+    /// Move the executing player within their dimension, retaining rotation.
+    /// Returns false for non-player sources and invalid destination coordinates.
+    pub fn teleport_player(&mut self, x: f64, y: f64, z: f64) -> Result<bool> {
+        if !spawnable(x, y, z) {
+            return Ok(false);
+        }
+        self.env
+            .call_method(
+                &self.raw,
+                jni_str!("teleportPlayer"),
+                jni_sig!("(DDD)Z"),
+                &[x, y, z].map(JValue::Double),
+            )?
+            .z()
     }
 
     /// Return the player UUID, or None for command blocks and console sources.
@@ -251,6 +275,22 @@ impl<'local> Context<'_, 'local> {
             .v()
     }
 
+    /// Send several colors as one literal message with one Java call.
+    pub fn reply_styled(&mut self, spans: &[Span<'_>]) -> Result<()> {
+        let (text, runs) = styled_text(spans)?;
+        let text = Auto::new(self.env.new_string(text)?);
+        let styles = Auto::new(JIntArray::new(self.env, runs.len())?);
+        styles.set_region(self.env, 0, &runs)?;
+        self.env
+            .call_method(
+                &self.raw,
+                jni_str!("replyStyled"),
+                jni_sig!("(Ljava/lang/String;[I)V"),
+                &[JValue::Object(&text), JValue::Object(&styles)],
+            )?
+            .v()
+    }
+
     fn publish(&mut self, rows: &str) -> Result<()> {
         let rows = Auto::new(self.env.new_string(rows)?);
         self.env
@@ -262,6 +302,26 @@ impl<'local> Context<'_, 'local> {
             )?
             .v()
     }
+}
+
+// Level.isInSpawnableBounds is inclusive at the negative world edge only.
+fn spawnable(x: f64, y: f64, z: f64) -> bool {
+    let horizontal = -30_000_000.0..30_000_000.0;
+    let vertical = -20_000_000.0..20_000_000.0;
+    horizontal.contains(&x) && vertical.contains(&y) && horizontal.contains(&z)
+}
+
+fn styled_text(spans: &[Span<'_>]) -> Result<(String, Vec<i32>)> {
+    let mut text = String::new();
+    let mut runs = Vec::with_capacity(spans.len() * 2);
+    let mut end = 0usize;
+    for span in spans {
+        text.push_str(span.text);
+        end += span.text.encode_utf16().count();
+        runs.push(i32::try_from(end).map_err(|_| invalid())?);
+        runs.push(span.color.map_or(-1, |rgb| (rgb & 0xffffff) as i32));
+    }
+    Ok((text, runs))
 }
 
 fn list(commands: &Registry) -> String {
@@ -282,6 +342,7 @@ fn list(commands: &Registry) -> String {
 #[doc(hidden)]
 pub fn dispatch<'local>(
     env: &mut Env<'local>,
+    bridge: JClass<'local>,
     raw: JObject<'local>,
     action: i32,
     literal: JString<'local>,
@@ -293,7 +354,7 @@ pub fn dispatch<'local>(
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     };
-    let mut source = Context { env, raw };
+    let mut source = Context { env, raw, bridge };
     if action == 0 {
         // A full API build can load with no commands. The bootstrap probe
         // must not resolve Minecraft server classes in that case.
@@ -329,6 +390,47 @@ pub fn dispatch<'local>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn teleport_uses_half_open_bounds_on_all_axes() {
+        for (axis, limit) in [30_000_000_f64, 20_000_000., 30_000_000.]
+            .into_iter()
+            .enumerate()
+        {
+            let valid = |value| {
+                let mut xyz = [0.; 3];
+                xyz[axis] = value;
+                spawnable(xyz[0], xyz[1], xyz[2])
+            };
+            assert!(valid(-limit));
+            assert!(valid(limit.next_down()));
+            for invalid in [
+                (-limit).next_down(),
+                limit,
+                f64::NAN,
+                f64::INFINITY,
+                f64::NEG_INFINITY,
+            ] {
+                assert!(!valid(invalid));
+            }
+        }
+    }
+
+    #[test]
+    fn span_offsets_count_java_utf16_code_units() {
+        let (text, words) = styled_text(&[
+            Span {
+                text: "⛏ 🟨",
+                color: Some(0xffabcdef),
+            },
+            Span {
+                text: "\n漢",
+                color: None,
+            },
+        ])
+        .unwrap();
+        assert_eq!(text, "⛏ 🟨\n漢");
+        assert_eq!(words, [4, 0xabcdef, 6, -1]);
+    }
     #[test]
     fn registry_rejects_duplicate_literals_and_invalid_access_before_publication() {
         let mut registry = Registry::new();

@@ -31,9 +31,13 @@ Minecraft removes one leading slash. The example registers `/whereami`. A litera
 
 The default policy requires game-master permission. A Fabric permission node also falls back to game-master access when no provider decides. Call `.public()` to explicitly allow everyone. The adapter rechecks the requirement at execution and suggestion time.
 
+For multi-colored output, pass literal `Span` values to `context.reply_styled`. The bridge sends one chat message, counts Unicode UTF-16 offsets for Java, and never parses the text as JSON or a command. Use `context.teleport_player(x, y, z)` to move the executing player in the current dimension while preserving orientation. It returns false for console sources or coordinates outside Minecraft's supported range. Choose a safe destination before teleporting.
+
 ## Reading and writing blocks
 
 Use `context.block_state("oak_log[axis=x]")` to resolve a state and `context.block_name(id)` to recover its canonical form. Raw state IDs belong to the active Minecraft registry.
+
+`context.blocks()` shares the lazy key registry with server and client events. Its `BlockId` identifies a block type, while a `StateId` additionally identifies its property values. Use `context.state_traits(id)` for intrinsic air, legacy solidity, liquid and block-entity flags. Legacy solidity is unsuitable for collision tests, which can depend on neighboring blocks and the player.
 
 `context.snapshot(Volume { min, max })` reads inclusive bounds. X changes fastest, followed by Z and then Y. An invalid world position returns -1. `Edits` stores ordered positions and state IDs and supports repeated writes to the same coordinate. `context.apply(&edits)` uses Minecraft's ordinary update path and reports the previous state ID per successful write. An unchanged, invalid or rejected position returns -1. These methods transfer state IDs only. They do not capture block-entity data. A Minecraft exception can interrupt an edit after earlier writes have taken effect.
 

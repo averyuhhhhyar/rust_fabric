@@ -21,6 +21,15 @@
             net.minecraft.world.level.block.Block.stateById(id));
     }
 
+    // Keep legacy material semantics available separately from collision shape.
+    @SuppressWarnings("deprecation")
+    private int stateTraits(int id) {
+        var state = net.minecraft.world.level.block.Block.stateById(id);
+        if (net.minecraft.world.level.block.Block.getId(state) != id) return -1;
+        return (state.isAir() ? 1 : 0) | (state.isSolid() ? 2 : 0)
+            | (state.liquid() ? 4 : 0) | (state.hasBlockEntity() ? 8 : 0);
+    }
+
     private int[] snapshot(int x0, int y0, int z0, int x1, int y1, int z1) {
         var world = level();
         int width = Math.addExact(Math.subtractExact(x1, x0), 1);

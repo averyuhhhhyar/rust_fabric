@@ -170,13 +170,13 @@ fn expand(args: Tokens, item: ItemStruct) -> syn::Result<Tokens> {
                 #[unsafe(export_name = #command)]
                 pub extern "system" fn command<'local>(
                     mut env: rf::EnvUnowned<'local>,
-                    _class: rf::JClass<'local>,
+                    class: rf::JClass<'local>,
                     context: rf::JObject<'local>,
                     action: i32,
                     literal: rf::jni::objects::JString<'local>,
                     args: rf::jni::objects::JString<'local>,
                 ) -> i32 {
-                    env.with_env(|env| rf::dispatch_command(env, context, action, literal, args))
+                    env.with_env(|env| rf::dispatch_command(env, class, context, action, literal, args))
                         .resolve::<rf::jni::errors::ThrowRuntimeExAndDefault>()
                 }
             }
