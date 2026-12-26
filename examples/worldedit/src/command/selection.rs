@@ -5,7 +5,7 @@ pub(super) mod positions;
 use super::{
     Arguments, Call,
     arguments::{coordinates, direction, integer},
-    feedback::{GOLD, GRAY, PURPLE, YELLOW, rich},
+    feedback::{GOLD, GRAY, PURPLE, YELLOW, rich, span},
 };
 use crate::local_session::{Placement, PlacementType};
 use crate::regions::{Selection, SelectionMode, round::Kind};
@@ -52,7 +52,11 @@ pub(super) fn select(call: &mut Call, args: &mut Arguments) -> Result<()> {
                     SelectionMode::Round(Kind::Ellipsoid) => "ELLIPSOID",
                     SelectionMode::Round(Kind::Cylinder) => "CYLINDER",
                 };
-                call.info(format!("Default selector set to {code}."))?;
+                call.source.reply_styled(&[
+                    span("Your default region selector is now ", PURPLE),
+                    span(code, PURPLE),
+                    span(".", PURPLE),
+                ])?;
             }
             Ok(())
         }

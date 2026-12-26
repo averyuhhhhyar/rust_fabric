@@ -48,6 +48,12 @@ fn replacement(call: &mut Call, args: &mut Arguments, name: &str) -> Result<Patt
     Pattern::parse(&mut call.state.blocks, call.source, input, name)
 }
 
+fn overlaps(size: Point, offset: Point) -> bool {
+    offset.x.wrapping_abs() < size.x
+        && offset.y.wrapping_abs() < size.y
+        && offset.z.wrapping_abs() < size.z
+}
+
 pub(super) fn copy_cut(call: &mut Call, args: &mut Arguments) -> Result<()> {
     // Copy has no positional parameters. A stray word before its mask
     // makes Piston reject the command before converting the option.
@@ -198,6 +204,13 @@ pub(super) fn move_stack(call: &mut Call, args: &mut Arguments) -> Result<()> {
     } else {
         direction.scale(region.size())
     };
+    // EditSession.stackRegionBlockUnits checks the selection bounds,
+    // including for non-cuboid regions. Moves can overlap their source.
+    if !moving && overlaps(region.size(), offset) {
+        return Err(Error::message(
+            "Stack offset must not collide with the region when using block units",
+        ));
+    }
     let copies = if moving { 1 } else { count };
     let stride = if moving { offset * count } else { offset };
     let total = region.checked_len()?.saturating_mul(copies as usize);
@@ -286,4 +299,18 @@ pub(super) fn revolve(call: &mut Call, args: &mut Arguments) -> Result<()> {
         Ok(())
     })?;
     call.info(format!("The selection has been pasted {count} times."))
+}
+
+#[cfg(test)]
+mod intersection_tests {
+    use super::*;
+    #[test]
+    fn stack_requires_clearance_along_at_least_one_axis() {
+        let size = Point::new(5, 3, 5);
+        assert!(overlaps(size, Point::EAST));
+        assert!(overlaps(size, Point::new(-4, 2, 4)));
+        assert!(!overlaps(size, Point::new(-5, 2, 0)));
+        assert!(!overlaps(size, Point::new(1, -3, 1)));
+        assert!(!overlaps(size, Point::new(0, 1, 5)));
+    }
 }
