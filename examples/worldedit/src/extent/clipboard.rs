@@ -114,6 +114,16 @@ impl BlockArrayClipboard {
         to: Point,
         transform: Transform,
     ) -> Result<usize> {
+        self.paste_biomes_masked(edit, to, transform, None)
+    }
+
+    pub fn paste_biomes_masked(
+        &self,
+        edit: &mut EditSession,
+        to: Point,
+        transform: Transform,
+        mask: Option<&mut Mask>,
+    ) -> Result<usize> {
         let Some(data) = &self.biomes else {
             return Ok(0);
         };
@@ -124,7 +134,7 @@ impl BlockArrayClipboard {
             .zip(data.iter())
             .filter(|(point, _)| self.selection.contains(*point))
             .map(|(p, key)| (to + transform.point(p - self.origin, 0.), key));
-        edit.paste_biomes(rows)
+        edit.paint_biomes(rows, mask)
     }
 
     pub fn palette(

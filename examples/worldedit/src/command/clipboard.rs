@@ -27,7 +27,7 @@ fn status(call: &mut Call, blocks: usize, biomes: usize) -> Result<()> {
     call.info("0 entities affected")
 }
 
-fn filter(call: &mut Call, args: &Arguments, paste: bool) -> Result<Filter> {
+pub(super) fn filter(call: &mut Call, args: &Arguments, paste: bool) -> Result<Filter> {
     let name = if paste {
         "[-m <sourceMask>]"
     } else {

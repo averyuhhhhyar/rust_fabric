@@ -4,6 +4,7 @@
 //! and changing its shape preserves the range, destination and trace masks.
 mod gravity;
 mod operation;
+mod stamp;
 use super::{block_item_error, player};
 use crate::{
     Error, Result,
@@ -25,6 +26,7 @@ use std::{cell::RefCell, rc::Rc};
 
 #[derive(Clone, Debug)]
 enum Shape {
+    Clipboard(Rc<stamp::Stamp>),
     Biome(Geometry, bool, fabric::server::biomes::Biome),
     Region(Geometry, Mode),
     Sphere,
@@ -36,6 +38,7 @@ enum Shape {
 impl Shape {
     fn permission(&self) -> &'static str {
         match self {
+            Self::Clipboard(_) => "worldedit:brush.clipboard",
             Self::Biome(..) => "worldedit:brush.biome",
             Self::Region(_, mode) => mode.permission(),
             Self::Sphere => "worldedit:brush.sphere",
@@ -91,6 +94,10 @@ impl Brush {
         let extent = (radius + 0.5).ceil().max(0.) as i32;
         let mut region = None;
         let height = match self.shape {
+            Shape::Clipboard(ref stamp) => {
+                stamp.paste(call, origin, self.mask.as_mut())?;
+                return Ok(true);
+            }
             Shape::Biome(geometry, column, ref target) => {
                 operation::biome(
                     call,
@@ -230,7 +237,14 @@ fn install(tools: &mut super::Wands, key: String, brush: Brush) -> Result<()> {
 
 pub(in crate::command) fn equip(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let key = held(call)?;
-    let (shape, pattern, radius) = if call.literal == "biome" {
+    let (shape, pattern, radius) = if call.literal == "clipboard" {
+        let stamp = stamp::Stamp::bind(call, args)?;
+        (
+            Shape::Clipboard(Rc::new(stamp)),
+            Pattern::Block(call.block("air")?),
+            0.,
+        )
+    } else if call.literal == "biome" {
         let (geometry, radius) = operation::region(args)?;
         let keys = call.source.biomes()?;
         let name = args.required("<biomeType>")?;
@@ -301,6 +315,7 @@ pub(in crate::command) fn equip(call: &mut Call, args: &mut Arguments) -> Result
     }
     install(&mut call.state.wands, key, brush)?;
     match shape {
+        Shape::Clipboard(_) => call.info("Clipboard brush shape equipped.")?,
         Shape::Biome(..) => {
             call.source.reply_styled(&[
                 span("Set brush to ", PURPLE),
