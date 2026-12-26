@@ -77,6 +77,16 @@ fn expected_parts<'a>(expected: &'a Expected, parts: &mut Vec<Span<'a>>) {
     }
 }
 
+/// Preserve the two-line diagnostic. A native error has no Java stack
+/// trace, so the hover repeats the exception summary.
+pub(super) fn illegal_argument(source: &mut Context, detail: &str) -> crate::Result<()> {
+    let diagnostic = format!("java.lang.IllegalArgumentException: {detail}");
+    eprintln!("WorldEdit: {diagnostic}");
+    source.reply("Please report this error: [See console]", RED)?;
+    source.reply_rich(&[RichSpan::new(&diagnostic).hover(&diagnostic, None)])?;
+    Ok(())
+}
+
 pub(super) fn send_error(
     source: &mut Context,
     literal: &str,

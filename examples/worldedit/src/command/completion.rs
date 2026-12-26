@@ -159,6 +159,20 @@ fn choices(
     preceding: &[ExtractedArg],
     last: &str,
 ) -> fabric::Result<Vec<String>> {
+    if spec.usage.starts_with("<shape>") {
+        if preceding.is_empty() {
+            return Ok(starting_with(
+                super::tool::brush::SHAPES,
+                &last.to_ascii_lowercase(),
+            ));
+        }
+        if matches!(spec.literals[0], "paint" | "apply")
+            && !preceding.iter().any(|arg| arg.text == "set")
+        {
+            return Ok(starting_with(&["set"], last));
+        }
+        return blocks::pattern(source, last);
+    }
     if preceding.is_empty()
         && let Some(kind) = super::feature::Kind::command(spec.literals[0])
     {

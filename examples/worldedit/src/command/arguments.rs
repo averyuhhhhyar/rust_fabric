@@ -168,6 +168,10 @@ impl<'a> Arguments<'a> {
     pub fn next(&mut self) -> Option<&'a str> {
         self.words.pop_front()
     }
+    pub fn remaining(&self) -> usize {
+        self.words.len()
+    }
+
     pub fn peek(&self) -> Option<&'a str> {
         self.words.front().copied()
     }

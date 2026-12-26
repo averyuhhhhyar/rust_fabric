@@ -1,0 +1,205 @@
+// SPDX-FileCopyrightText: sk89q, WorldEdit team and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! OperationFactoryBrush, RegionFactoryConverter and the set operations from
+//! ApplyBrushCommands and PaintBrushCommands. Region visitors visit a point
+//! once, unlike the symmetry-based sphere and cylinder generation brushes.
+use super::{Arguments, Call, Error, Point, Result, double};
+use crate::{Expected, command::layers, edit_session, function::Noise, regions::CuboidRegion};
+
+pub(in crate::command) const NAMES: &[&str] = &["cuboid", "sphere", "cyl"];
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum Geometry {
+    Cuboid,
+    Sphere,
+    Cylinder,
+}
+
+impl Geometry {
+    pub(super) fn parse(raw: &str) -> Result<Self> {
+        match raw.to_ascii_lowercase().as_str() {
+            "cuboid" => Ok(Self::Cuboid),
+            "sphere" => Ok(Self::Sphere),
+            "cyl" | "cylinder" => Ok(Self::Cylinder),
+            _ => Err(Error::invalid(
+                "<shape>",
+                format!("Not a known region type: {raw}"),
+                Expected::Choices(NAMES),
+            )),
+        }
+    }
+
+    pub(super) fn bounds(self, center: Point, radius: f64) -> Result<CuboidRegion> {
+        let (lo, hi) = if self == Self::Cuboid {
+            let r = radius as i32;
+            if r < 0 {
+                return Err(Error::message("apothem => 0 required"));
+            }
+            (r, r)
+        } else {
+            // ToBlockPoint floors both endpoints, including at negative
+            // centers. A fractional radius extends farther on the low side.
+            (radius.ceil() as i32, radius.floor() as i32)
+        };
+        let offset = |r| Point::new(r, if self == Self::Cylinder { 0 } else { r }, r);
+        let bounds = CuboidRegion::new(center - offset(lo), center + offset(hi));
+        bounds.checked_len()?;
+        Ok(bounds)
+    }
+
+    pub(super) fn contains(self, delta: Point, radius: f64) -> bool {
+        let square = |n: i32| (f64::from(n) / (radius + 0.5)).powi(2);
+        match self {
+            Self::Cuboid => true,
+            Self::Sphere => square(delta.x) + square(delta.y) + square(delta.z) <= 1.,
+            Self::Cylinder => square(delta.x) + square(delta.z) <= 1.,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Mode {
+    Set,
+    Apply,
+    Paint(f64),
+}
+
+impl Mode {
+    pub(super) fn permission(self) -> &'static str {
+        match self {
+            Self::Set => "worldedit:brush.set",
+            Self::Apply => "worldedit:brush.apply",
+            Self::Paint(_) => "worldedit:brush.paint",
+        }
+    }
+    pub(super) fn description(self) -> &'static str {
+        if matches!(self, Self::Paint(_)) {
+            "scatter replace blocks"
+        } else {
+            "set replace blocks"
+        }
+    }
+}
+
+pub(super) fn region(args: &mut Arguments) -> Result<(Geometry, f64)> {
+    let shape = Geometry::parse(args.required("<shape>")?)?;
+    let radius = if args.remaining() > 1 && !matches!(args.peek(), Some("set" | "forest" | "item"))
+    {
+        double(args.required("[radius]")?, "[radius]", "any double")?
+    } else {
+        5.
+    };
+    Ok((shape, radius))
+}
+
+pub(super) fn mode(literal: &str, args: &mut Arguments) -> Result<Mode> {
+    let mode = match literal {
+        "set" => return Ok(Mode::Set),
+        "paint" => {
+            let density = if args.peek() == Some("set") {
+                20.
+            } else {
+                double(args.required("[density]")?, "[density]", "any double")?
+            };
+            Mode::Paint(density)
+        }
+        _ => Mode::Apply,
+    };
+    let child = args.required("<type>")?;
+    if child != "set" {
+        return Err(Error::InvalidSubcommand(child.to_owned()));
+    }
+    Ok(mode)
+}
+
+pub(super) struct Region {
+    geometry: Geometry,
+    origin: Point,
+    radius: f64,
+    bounds: CuboidRegion,
+    surface: Option<(Vec<bool>, f64)>,
+}
+
+impl Region {
+    pub(super) fn prepare(
+        call: &mut Call,
+        geometry: Geometry,
+        mode: Mode,
+        origin: Point,
+        radius: f64,
+    ) -> Result<Self> {
+        let bounds = geometry.bounds(origin, radius)?;
+        let mut result = Self {
+            geometry,
+            origin,
+            radius,
+            bounds,
+            surface: None,
+        };
+        if let Mode::Paint(density) = mode {
+            result.bounds = bounds.bounded(call.pos);
+            let scan = CuboidRegion::new(result.bounds.min(), result.bounds.max() + Point::UP)
+                .bounded(call.pos);
+            let states = edit_session::read(call.source, scan)?;
+            let mut ground = Vec::with_capacity(states.len());
+            for state in states {
+                ground.push(!call.state.blocks.info(call.source, state)?.traits.air);
+            }
+            result.surface = Some((ground, density));
+        }
+        Ok(result)
+    }
+
+    pub(super) fn visit(self, mut place: impl FnMut(Point) -> Result<()>) -> Result<()> {
+        if let Some((ground, density)) = self.surface {
+            // Regions.asFlatRegion retains the cylinder footprint. An
+            // ellipsoid instead paints its entire horizontal bounding box.
+            let mut noise = Noise::new();
+            layers::visit(self.bounds, &ground, |point, _, _| {
+                let offset = point - self.origin;
+                if (self.geometry != Geometry::Cylinder
+                    || self.geometry.contains(offset, self.radius))
+                    && noise.sample(100.) <= density
+                {
+                    place(offset)?;
+                }
+                Ok(false)
+            })
+        } else {
+            for point in self.bounds.points() {
+                let offset = point - self.origin;
+                if self.geometry.contains(offset, self.radius) {
+                    place(offset)?;
+                }
+            }
+            Ok(())
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn inclusive_radii_and_fractional_bounds_match_region_factories() {
+        let center = Point::new(-37, 91, 10);
+        for (shape, n) in [
+            (Geometry::Cuboid, 125),
+            (Geometry::Cylinder, 21),
+            (Geometry::Sphere, 81),
+        ] {
+            let bounds = shape.bounds(center, 2.).unwrap();
+            assert_eq!(
+                bounds
+                    .points()
+                    .filter(|p| shape.contains(*p - center, 2.))
+                    .count(),
+                n
+            );
+        }
+        let sphere = Geometry::Sphere.bounds(center, 1.5).unwrap();
+        assert_eq!(sphere.min(), center - Point::new(2, 2, 2));
+        assert_eq!(sphere.max(), center + Point::new(1, 1, 1));
+        assert!(Geometry::Sphere.bounds(center, 1000000.).is_err());
+    }
+}

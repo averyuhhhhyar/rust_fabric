@@ -3,6 +3,7 @@
 //! BrushCommands and ToolUtilCommands. A brush belongs to the held item,
 //! and changing its shape preserves the range, destination and trace masks.
 mod gravity;
+mod operation;
 use super::{block_item_error, player};
 use crate::{
     Error, Result,
@@ -18,10 +19,13 @@ use crate::{
     math::BlockVector3 as Point,
 };
 use fabric::server::{blocks::StateId, chat::Click, player::Hand};
+pub(in crate::command) use operation::NAMES as SHAPES;
+use operation::{Geometry, Mode, Region};
 use std::{cell::RefCell, rc::Rc};
 
 #[derive(Clone, Copy, Debug)]
 enum Shape {
+    Region(Geometry, Mode),
     Sphere,
     Extinguish,
     Gravity(i32),
@@ -31,6 +35,7 @@ enum Shape {
 impl Shape {
     fn permission(self) -> &'static str {
         match self {
+            Self::Region(_, mode) => mode.permission(),
             Self::Sphere => "worldedit:brush.sphere",
             Self::Extinguish => "worldedit:brush.ex",
             Self::Gravity(_) => "worldedit:brush.gravity",
@@ -82,7 +87,12 @@ impl Brush {
             .ok_or_else(|| Error::message("No block in sight!"))?;
         let radius = self.radius;
         let extent = (radius + 0.5).ceil().max(0.) as i32;
+        let mut region = None;
         let height = match self.shape {
+            Shape::Region(geometry, mode) => {
+                region = Some(Region::prepare(call, geometry, mode, origin, radius)?);
+                1
+            }
             Shape::Sphere | Shape::Extinguish => extent.saturating_mul(2).saturating_add(1),
             Shape::Gravity(height) => {
                 gravity::run(call, origin, radius, height, &mut self.mask)?;
@@ -110,7 +120,9 @@ impl Brush {
                 }
                 Ok(())
             };
-            if matches!(shape, Shape::Cylinder(_)) {
+            if let Some(region) = region {
+                region.visit(&mut place)?;
+            } else if matches!(shape, Shape::Cylinder(_)) {
                 generation::make_cylinder([radius; 2], height, hollow, &mut place)?;
             } else {
                 generation::make_sphere([radius; 3], hollow, &mut place)?;
@@ -211,7 +223,22 @@ fn install(tools: &mut super::Wands, key: String, brush: Brush) -> Result<()> {
 
 pub(in crate::command) fn equip(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let key = held(call)?;
-    let (shape, pattern, radius) = if matches!(call.literal, "extinguish" | "gravity") {
+    let (shape, pattern, radius) = if matches!(call.literal, "set" | "paint" | "apply") {
+        let (geometry, radius) = operation::region(args)?;
+        let mode = operation::mode(call.literal, args)?;
+        let pattern = call.pattern(args)?;
+        if let Mode::Paint(density) = mode
+            && !(0.0..=100.0).contains(&density)
+        {
+            let detail = if density < 0. {
+                "density must be >= 0"
+            } else {
+                "density must be <= 1"
+            };
+            return crate::command::feedback::illegal_argument(call.source, detail);
+        }
+        (Shape::Region(geometry, mode), pattern, radius)
+    } else if matches!(call.literal, "extinguish" | "gravity") {
         let radius = double(args.next().unwrap_or("5"), "[radius]", "any double")?;
         let shape = if call.literal == "gravity" {
             let height = match args.option('h') {
@@ -257,6 +284,11 @@ pub(in crate::command) fn equip(call: &mut Call, args: &mut Arguments) -> Result
     }
     install(&mut call.state.wands, key, brush)?;
     match shape {
+        Shape::Region(_, mode) => call.source.reply_styled(&[
+            span("Set brush to ", PURPLE),
+            span(mode.description(), PURPLE),
+            span(".", PURPLE),
+        ])?,
         Shape::Gravity(_) => call.source.reply_styled(&[
             span("Gravity brush equipped (", PURPLE),
             span(&(radius as i32).to_string(), PURPLE),
