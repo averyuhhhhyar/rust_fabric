@@ -321,6 +321,13 @@ pub(super) const COMMANDS: &[Spec] = &[
     ),
     command!(["/set"], "region.set", "<pattern>", region::set),
     command!(
+        ["/overlay"],
+        "region.overlay",
+        "<pattern>",
+        super::layers::run
+    ),
+    command!(["/naturalize"], "region.naturalize", "", super::layers::run),
+    command!(
         ["/replace", "/re", "/rep"],
         "region.replace",
         "[from] <to>",

@@ -13,6 +13,7 @@ pub(crate) mod distribution;
 mod feedback;
 mod generation;
 mod history;
+mod layers;
 mod liquid;
 mod navigation;
 mod nearby;
