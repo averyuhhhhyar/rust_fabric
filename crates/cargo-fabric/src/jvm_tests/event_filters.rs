@@ -62,6 +62,57 @@ fn checked_interaction_filters() -> Result<()> {
     )
 }
 
+#[test]
+#[ignore = "checks five release payloads and the full-API adapter with the managed JDK"]
+fn checked_snapshot_filters() -> Result<()> {
+    let tools = Tools::new(false)?;
+    let mut project = Project::find(Some("samples-fixture"), None)?;
+    for mode in ["count", "identity", "motion", "mixed", "pending"] {
+        project.features = if mode == "count" {
+            Vec::new()
+        } else {
+            vec![mode.to_owned()]
+        };
+        let lib = project.build(&tools, &tools::platform(), true, false)?;
+        let plan = lib.metadata.selection()?.plan()?;
+        ensure!(!plan.full() && plan.filters.len() == 1 && plan.filters.contains_key(&38));
+        ensure!(plan.events.len() == if mode == "pending" { 2 } else { 1 });
+        ensure!(plan.has_type("LocalPlayer") == (mode == "mixed"));
+        ensure!(plan.has_type("ClientLevel") == (mode == "mixed"));
+        ensure!(plan.includes("snapshot.Inventory") == (mode != "motion"));
+        ensure!(plan.includes("field.name") == (mode == "mixed"));
+        ensure!(plan.includes("table.items") == (mode == "identity"));
+        ensure!(!plan.includes("table.blocks") && !plan.includes("snapshot.ItemStack"));
+        let shape = match mode {
+            "mixed" => (6, 4),
+            "motion" => (2, 4),
+            _ => (3, 1),
+        };
+        ensure!((plan.layout.objects, plan.layout.scalars) == shape);
+        let jar = bridge::package(&tools, &project, &[lib], &format!("-{mode}"))?;
+        execute(
+            &tools,
+            &project,
+            jar,
+            "samples",
+            "dev.rustfabric.samples.Check",
+            &[mode],
+        )?;
+    }
+    project.full_api = true;
+    project.features = vec!["mixed".into()];
+    let lib = project.build(&tools, &tools::platform(), false, false)?;
+    let plan = lib.metadata.selection()?.plan()?;
+    ensure!(plan.full() && plan.filters.contains_key(&38));
+    ensure!((plan.layout.objects, plan.layout.scalars) == (6, 4));
+    let jar = bridge::package(&tools, &project, &[lib], "-mixed-full")?;
+    let source = std::fs::read_to_string(jar.with_extension("java"))?;
+    ensure!(source.matches("Tick38::accept").count() == 1);
+    ensure!(source.matches("stackData(player.getInventory())").count() == 1);
+    ensure!(source.contains("frame.values = new long[4]"));
+    Ok(())
+}
+
 fn execute(
     tools: &Tools,
     project: &Project,
@@ -77,7 +128,9 @@ fn execute(
         "changed dispatch site requires updating test instrumentation"
     );
     ensure!(
-        !source_text.contains("START_CLIENT_TICK") && !source_text.contains("class ItemTable"),
+        !source_text.contains("START_CLIENT_TICK")
+            && source_text.contains("class ItemTable")
+                == (fixture == "samples" && modes == ["identity"]),
         "unused tick or registry table survived selection"
     );
     let instrumented = source_text.replace(
@@ -106,7 +159,20 @@ fn execute(
         .arg(&source)
         .arg(&bridge)
         .arg(shared.join("event/Event.java"));
-    if fixture == "ticks" {
+    if fixture == "samples" {
+        let usage = project.root.join("tests/fixtures/usage/java/net/minecraft");
+        for name in [
+            "core/DefaultedRegistry.java",
+            "core/registries/BuiltInRegistries.java",
+            "resources/Identifier.java",
+            "network/chat/Component.java",
+            "world/item/Item.java",
+            "world/level/block/Block.java",
+        ] {
+            javac.arg(usage.join(name));
+        }
+    }
+    if matches!(fixture, "ticks" | "samples") {
         javac.arg(shared.join("client/event/lifecycle/v1/ClientTickEvents.java"));
     } else {
         ensure!(

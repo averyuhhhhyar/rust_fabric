@@ -1,0 +1,68 @@
+package net.minecraft.client.player;
+
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.phys.Vec3;
+
+public final class LocalPlayer {
+    private final Thread owner = Thread.currentThread();
+    private final int id;
+    private int value;
+    public final Inventory inventory = new Inventory();
+    public boolean sneak, sprint, creative, ground;
+    public int positions, velocities, health, inventories;
+    public Runnable onId, onVelocity;
+
+    public LocalPlayer(int id) {
+        this.id = id;
+        update(id);
+    }
+
+    public void update(int value) {
+        this.value = value;
+        inventory.stack.count = value;
+    }
+
+    private void checkThread() {
+        if (Thread.currentThread() != owner) throw new AssertionError("Invalid live player access");
+    }
+
+    public boolean isShiftKeyDown() { return sneak; }
+    public boolean isSprinting() { return sprint; }
+    public boolean onGround() { return ground; }
+    public boolean isCreative() { return creative; }
+
+    public int getId() {
+        checkThread();
+        var callback = onId;
+        onId = null;
+        if (callback != null) callback.run();
+        return id;
+    }
+
+    public Vec3 position() {
+        checkThread();
+        ++positions;
+        return new Vec3(value, -0.0, value + 0.25);
+    }
+
+    public Vec3 getDeltaMovement() {
+        checkThread();
+        ++velocities;
+        var callback = onVelocity;
+        onVelocity = null;
+        if (callback != null) callback.run();
+        return new Vec3(value + 100.0, -2.5, Double.MIN_VALUE);
+    }
+
+    public float getHealth() {
+        checkThread();
+        ++health;
+        return value * 0.25f;
+    }
+
+    public Inventory getInventory() {
+        checkThread();
+        ++inventories;
+        return inventory;
+    }
+}

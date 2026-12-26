@@ -1,0 +1,158 @@
+//! Entry-time snapshots from compiler-selected Rust registrations.
+use fabric::{
+    client::event::ClientTickEvents,
+    event::filter::Player,
+    minecraft::{InventorySnapshot, cached_items},
+    prelude::*,
+};
+use std::{
+    cell::RefCell,
+    rc::Rc,
+    sync::{
+        Arc,
+        atomic::{AtomicI64, Ordering},
+    },
+};
+
+#[fabric::init(id = "samples")]
+pub struct Samples;
+
+static TOTALS: [AtomicI64; 8] = [const { AtomicI64::new(0) }; 8];
+
+fn add(slot: usize, value: i64) {
+    TOTALS[slot].fetch_add(value, Ordering::Release);
+}
+
+#[fabric::java_export(class = "dev.rustfabric.samples.Trace", abi = "panama")]
+fn total(slot: i32) -> i64 {
+    TOTALS
+        .get(slot as usize)
+        .map_or(-1, |value| value.load(Ordering::Acquire))
+}
+
+impl ClientModInitializer for Samples {
+    fn on_initialize_client() {
+        if cfg!(feature = "mixed") {
+            mixed();
+        } else if cfg!(feature = "pending") {
+            pending();
+        } else if cfg!(feature = "motion") {
+            ClientTickEvents::END_CLIENT_TICK
+                .require_player()
+                .when(Player::is_sneaking())
+                .snapshot(Player::position())
+                .register(|position| {
+                    add(0, coordinates(position));
+                    Ok(())
+                });
+        } else {
+            ClientTickEvents::END_CLIENT_TICK
+                .require_player()
+                .snapshot(Player::inventory())
+                .register(read_inventory);
+        }
+    }
+}
+
+fn read_inventory(slots: InventorySnapshot) -> fabric::Result<()> {
+    assert_eq!(slots.len(), 2);
+    assert!(slots[0].is_empty());
+    if cfg!(feature = "identity") {
+        assert_eq!(slots[0].item(), None);
+        let keys = cached_items().expect("inventory identifiers initialized the catalog");
+        assert_eq!(keys.key(slots[1].item().unwrap()), "demo:custom");
+        add(0, 1);
+    } else {
+        add(0, i64::from(slots[1].count()));
+    }
+    Ok(())
+}
+
+fn coordinates([x, y, z]: [f64; 3]) -> i64 {
+    assert_eq!(y.to_bits(), (-0.0_f64).to_bits());
+    assert_eq!(z, x + 0.25);
+    x as i64
+}
+
+fn mixed() {
+    let tick = ClientTickEvents::END_CLIENT_TICK.require_player();
+    // The mock getId() can mutate both the old player's data and the
+    // client's player and world. Later readers must retain the entry data.
+    tick.require_world().register_local(|client| {
+        let _ = client.world();
+        let _ = client.player().id()?;
+        add(0, 1);
+        Ok(())
+    });
+
+    let inventory = tick.when(Player::is_sneaking());
+    let shared = Rc::new(RefCell::new(None));
+    let first = Rc::clone(&shared);
+    inventory
+        .snapshot((
+            Player::position(),
+            Player::velocity(),
+            Player::health(),
+            Player::inventory(),
+        ))
+        .register_local(move |(position, velocity, health, slots)| {
+            let value = coordinates(position);
+            assert_eq!(velocity, [value as f64 + 100.0, -2.5, f64::from_bits(1)]);
+            assert_eq!(health, value as f32 * 0.25);
+            assert_eq!(i64::from(slots[1].count()), value);
+            assert_eq!(slots[1].name(), "Pick ⛏ 🟨");
+            *first.borrow_mut() = Some(Arc::downgrade(&slots));
+            add(1, value);
+            Ok(())
+        });
+    for _ in 0..65 {
+        let shared = Rc::clone(&shared);
+        inventory
+            .snapshot(Player::inventory())
+            .register_local(move |slots| {
+                let previous = shared.borrow().as_ref().unwrap().upgrade().unwrap();
+                assert!(Arc::ptr_eq(&slots, &previous));
+                add(4, i64::from(slots[1].count()));
+                Ok(())
+            });
+    }
+    tick.when(Player::is_sprinting())
+        .snapshot((Player::velocity(), Player::position()))
+        .register(|(velocity, position)| {
+            assert_eq!(velocity[0], position[0] + 100.0);
+            add(2, coordinates(position));
+            Ok(())
+        });
+    tick.when(Player::is_on_ground())
+        .snapshot(Player::position())
+        .register(|position| {
+            add(5, coordinates(position));
+            Ok(())
+        });
+    tick.when(Player::is_creative())
+        .snapshot(Player::health())
+        .register(|health| {
+            add(3, (health * 4.0) as i64);
+            Ok(())
+        });
+}
+
+fn pending() {
+    struct Notice;
+    impl Drop for Notice {
+        fn drop(&mut self) {
+            add(1, 1);
+        }
+    }
+    let origin = std::thread::current().id();
+    ClientTickEvents::END_CLIENT_TICK
+        .require_player()
+        .snapshot(Player::inventory())
+        .register_async(move |inventory| async move {
+            let _notice = Notice;
+            assert_ne!(origin, std::thread::current().id());
+            add(0, i64::from(inventory[1].count()));
+            std::future::pending::<()>().await;
+        })
+        .unwrap();
+}

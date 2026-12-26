@@ -472,6 +472,8 @@ macro_rules! event_api {
 
 mod action;
 pub use action::Action;
+mod snapshot;
+pub use snapshot::{Snapshot, SnapshotTick};
 mod tick;
 #[cfg(any(feature = "parallel", feature = "async"))]
 pub use tick::ReadyTick;
