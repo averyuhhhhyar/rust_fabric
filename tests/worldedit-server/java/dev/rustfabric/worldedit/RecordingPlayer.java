@@ -51,19 +51,30 @@ final class RecordingPlayer implements AutoCloseable {
     void drain() {
         // During a server tick Minecraft can batch packet writes. This in-memory
         // peer may leave before vanilla resumes flushing the player list.
-        channel.runPendingTasks();
-        channel.flush();
-        Object packet;
-        while ((packet = channel.readOutbound()) != null) {
-            try {
-                if (packet instanceof ClientboundPlayerPositionPacket position) {
-                    player.connection.handleAcceptTeleportPacket(new ServerboundAcceptTeleportationPacket(
-                        position.id(), player.getX(), player.getY(), player.getZ(), player.getYRot(), player.getXRot()));
+        // Acknowledging a position can enqueue a correction. Drain each finite
+        // batch first and accept only the last teleport, as it supersedes older IDs.
+        for (int round = 0; round < 4; round++) {
+            channel.runPendingTasks();
+            channel.flush();
+            int count = channel.outboundMessages().size();
+            int latest = -1;
+            for (int i = 0; i < count; i++) {
+                Object packet = channel.readOutbound();
+                try {
+                    if (packet instanceof ClientboundPlayerPositionPacket position) latest = position.id();
+                } finally {
+                    ReferenceCountUtil.release(packet);
                 }
-            } finally {
-                ReferenceCountUtil.release(packet);
             }
+            if (latest == -1) return;
+            // An embedded channel has no network tick. Use the same authoritative
+            // position baseline that the server listener refreshes before processing
+            // movement on the next tick. Never acknowledge a client-chosen position.
+            player.connection.resetPosition();
+            player.connection.handleAcceptTeleportPacket(new ServerboundAcceptTeleportationPacket(
+                latest, player.getX(), player.getY(), player.getZ(), player.getYRot(), player.getXRot()));
         }
+        throw new IllegalStateException("Embedded player received repeated teleport corrections");
     }
 
     @Override

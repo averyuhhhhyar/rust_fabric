@@ -400,6 +400,23 @@ def verify_reference(plan, rows, out):
             0,
             "Now placing at (-2, 0, 0).",
         )
+    elif plan["script"] == digest(HERE / "navigation.txt"):
+        check("up blocked", "/up 1", 0, "You would hit something above you.")
+        for command, message, y in (
+            ("/ascend", "Ascended 1 levels.", 164),
+            ("/desc 2", "Descended 2 levels.", 160),
+            ("/ascend 0", "Ascended 3 levels.", 172),
+            ("/descend -1", "Descended 4 levels.", -60),
+        ):
+            result = check("ascending levels", command, 0, message)
+            if result["position"] != [32.5, y, 32.5]:
+                raise ValueError(f"Wrong destination after {command}")
+        check(
+            "aim and selection",
+            "//hpos2",
+            0,
+            "Second position set to (32, 161, 37) (2).",
+        )
     elif plan["script"] == digest(HERE / "interop.txt"):
         check("import", "//paste", 75, "75 blocks affected")
         check("import", "//schem save rf_roundtrip", 0, "rf_roundtrip saved.")
