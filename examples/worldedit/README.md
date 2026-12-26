@@ -32,3 +32,14 @@ Try `//pos1`, move a few blocks, then run `//pos2`, `//size`, `//set stone`, `//
 Only the entries in the command catalog are wired. This version covers cuboid selections, masks and patterns, region changes, line drawing, shape generation, flood fills, undo, redo, block clipboards and local Sponge schematics. Advanced selectors, tools, mobile entities, biomes, some block-specific rotations and the complete JVM API still need work. Each selection read is bounded to 16,777,216 cells and 32 MiB of encoded block-entity data per batch. History is held in memory per actor and dimension. It keeps up to fifteen edits, evicting older entries above an estimated 96 MiB while retaining the latest edit even if larger. Do not use it on a production world.
 
 Schematic I/O runs synchronously. MCEdit conversion, Mojang data upgrades, online sharing and non-block data are unfinished. Keep originals if a file contains entities or biomes. The format names follow the reference command vocabulary. Local files use a confined directory, regular file checks and a staged write with no overwrite by default. The default config path assumes the process starts in its game directory. Schematic imports are limited to 128 MiB of decompressed NBT, 64 levels of nesting, 65,536 block states and 32 MiB of block-entity tags.
+
+## Historical item numbers
+
+The WorldEdit compatibility table resolves historical item numbers such as `271:0` to resource keys. Resolve those names in the running server registry. Registry assignments can vary between servers.
+
+The table is part of this GPL example. Ordinary builds need no generator or source checkout. Maintainers can reproduce it with Python 3 and the pinned EngineHub source named above. Set `WORLDEDIT_SOURCE` to the checkout root and run these checks from the Rust workspace. Omit `--check` to write the generated file.
+
+```sh
+python3 -B examples/worldedit/scripts/generate_legacy_items.py "$WORLDEDIT_SOURCE" --check
+python3 -B examples/worldedit/scripts/test_generate_legacy_items.py
+```

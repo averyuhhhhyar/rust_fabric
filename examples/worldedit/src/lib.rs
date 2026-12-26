@@ -16,6 +16,9 @@ mod platform {
 }
 mod regions;
 pub mod util;
+pub mod world {
+    pub mod registry;
+}
 
 use fabric::{ModInitializer, event::ServerLifecycleEvents};
 
