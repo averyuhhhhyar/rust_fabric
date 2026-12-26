@@ -1,9 +1,11 @@
 //! Private, content-pinned tool cache. No process-global JAVA_HOME or PATH edits.
 mod cache;
 mod dependencies;
+mod provided;
 pub(crate) mod staging;
 
 pub use cache::CacheAction;
+pub(crate) use provided::Provided;
 
 use anyhow::{Context, Result, bail, ensure};
 use data_encoding::HEXLOWER;
@@ -36,6 +38,17 @@ struct Manifest {
     mixin: Vec<Download>,
     vulkan: Vec<Download>,
     classpath: Vec<Download>,
+    provided: BTreeMap<String, Vec<Download>>,
+}
+
+impl Manifest {
+    fn java_dependencies(&self) -> impl Iterator<Item = &Download> {
+        self.classpath
+            .iter()
+            .chain(&self.mixin)
+            .chain(&self.vulkan)
+            .chain(self.provided.values().flatten())
+    }
 }
 
 pub fn platform() -> String {
@@ -164,10 +177,7 @@ impl Tools {
         let pin = relative.parent()?.to_str()?;
         let filename = relative.file_name()?.to_str()?;
         self.manifest
-            .classpath
-            .iter()
-            .chain(&self.manifest.mixin)
-            .chain(&self.manifest.vulkan)
+            .java_dependencies()
             .find(|dep| dep.1 == pin && dep.0.rsplit('/').next() == Some(filename))
             .map(|dep| dep.1.as_str())
     }

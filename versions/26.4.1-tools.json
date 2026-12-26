@@ -39,6 +39,18 @@
       "da8ad24d0bf7efb0674a906f59a7d441692b641718371f3bce6762b191a169fd"
     ]
   ],
+  "provided": {
+    "guava": [
+      [
+        "https://libraries.minecraft.net/com/google/guava/guava/33.8.0-jre/guava-33.8.0-jre.jar",
+        "97b79ec3f2c0a6313a0c2df51ce1abdf8907e6531803467b81efcaaf99b35161"
+      ],
+      [
+        "https://libraries.minecraft.net/com/google/guava/failureaccess/1.0.3/failureaccess-1.0.3.jar",
+        "cbfc3906b19b8f55dd7cfd6dfe0aa4532e834250d7f080bd8d211a3e246b59cb"
+      ]
+    ]
+  },
   "classpath": [
     [
       "https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-command-api-v2/4.0.6+d014d2f6ed/fabric-command-api-v2-4.0.6+d014d2f6ed.jar",

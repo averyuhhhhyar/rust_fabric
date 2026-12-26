@@ -119,12 +119,7 @@ impl Artifact {
         );
         let path = id.path();
         let prefix = id.prefix();
-        let managed = manifest
-            .classpath
-            .iter()
-            .chain(&manifest.mixin)
-            .chain(&manifest.vulkan);
-        for dep in managed {
+        for dep in manifest.java_dependencies() {
             let Some(pin) = [CENTRAL, FABRIC, MINECRAFT]
                 .into_iter()
                 .find_map(|origin| dep.0.strip_prefix(origin))
@@ -223,7 +218,7 @@ impl Lock {
 
 // A multi-release replacement inside one JAR is legal. The same binary name
 // in two different dependencies makes class loading depend on path order.
-fn check_classes<'a>(
+pub(super) fn check_classes<'a>(
     path: &Path,
     coordinate: &'a str,
     owners: &mut BTreeMap<String, &'a str>,
