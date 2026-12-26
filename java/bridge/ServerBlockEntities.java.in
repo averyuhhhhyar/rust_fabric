@@ -1,0 +1,172 @@
+    // Per-invocation state. The extra word on each returned ID array is the
+    // encoded byte count. No second JNI call is needed for ordinary blocks.
+    private static final int MAX_ENTITY_BYTES = 32 * 1024 * 1024;
+    private byte[] pendingEntities;
+
+    private byte[] takeEntities() {
+        byte[] result = pendingEntities;
+        pendingEntities = null;
+        return result;
+    }
+
+    private static final class CapturedEntities {
+        private java.io.ByteArrayOutputStream bytes;
+        private java.io.DataOutputStream output;
+
+        java.io.ByteArrayOutputStream prepare(net.minecraft.nbt.CompoundTag tag, int limit)
+                throws java.io.IOException {
+            var data = new java.io.ByteArrayOutputStream();
+            net.minecraft.nbt.NbtIo.write(tag, new java.io.DataOutputStream(data));
+            int used = bytes == null ? 0 : bytes.size();
+            return data.size() <= limit - used - 8 ? data : null;
+        }
+
+        void add(int row, java.io.ByteArrayOutputStream data) throws java.io.IOException {
+            if (bytes == null) {
+                bytes = new java.io.ByteArrayOutputStream();
+                output = new java.io.DataOutputStream(bytes);
+            }
+            output.writeInt(row);
+            output.writeInt(data.size());
+            data.writeTo(output);
+        }
+    }
+
+    private int[] finishEntities(int[] states, CapturedEntities capture) {
+        pendingEntities = capture.bytes == null ? null : capture.bytes.toByteArray();
+        states[states.length - 1] = pendingEntities == null ? 0 : pendingEntities.length;
+        return states;
+    }
+
+    private static net.minecraft.nbt.CompoundTag captureEntity(
+            net.minecraft.server.level.ServerLevel world, net.minecraft.core.BlockPos pos) {
+        var entity = world.getBlockEntity(pos);
+        if (entity == null) return null;
+        var data = entity.saveWithFullMetadata(world.registryAccess());
+        // A paste is position-independent. Keep the block-entity ID and all
+        // components, then provide the destination position during loading.
+        data.remove("x");
+        data.remove("y");
+        data.remove("z");
+        return data;
+    }
+
+    private int[] snapshotWithEntities(int x0, int y0, int z0, int x1, int y1, int z1)
+            throws java.io.IOException {
+        var world = level();
+        int width = Math.addExact(Math.subtractExact(x1, x0), 1);
+        int height = Math.addExact(Math.subtractExact(y1, y0), 1);
+        int depth = Math.addExact(Math.subtractExact(z1, z0), 1);
+        int count = Math.multiplyExact(Math.multiplyExact(width, depth), height);
+        int[] states = new int[Math.addExact(count, 1)];
+        var captured = new CapturedEntities();
+        var pos = new net.minecraft.core.BlockPos.MutableBlockPos();
+        int row = 0;
+        for (int y = 0; y < height; ++y) {
+            for (int z = 0; z < depth; ++z) {
+                for (int x = 0; x < width; ++x, ++row) {
+                    pos.set(x0 + x, y0 + y, z0 + z);
+                    if (!world.isInWorldBounds(pos)) {
+                        states[row] = -1;
+                        continue;
+                    }
+                    var state = world.getBlockState(pos);
+                    states[row] = net.minecraft.world.level.block.Block.getId(state);
+                    if (state.hasBlockEntity()) {
+                        var tag = captureEntity(world, pos);
+                        if (tag != null) {
+                            var data = captured.prepare(tag, MAX_ENTITY_BYTES);
+                            if (data == null) throw new java.io.IOException("Block-entity snapshot is too large");
+                            captured.add(row, data);
+                        }
+                    }
+                }
+            }
+        }
+        return finishEntities(states, captured);
+    }
+
+    private static java.util.Map<Integer, net.minecraft.world.level.block.entity.BlockEntity>
+            readEntities(net.minecraft.server.level.ServerLevel world, int[] words, byte[] data)
+            throws java.io.IOException {
+        if (data == null) return java.util.Map.of();
+        if (data.length > MAX_ENTITY_BYTES) throw new java.io.IOException("Oversized block-entity payload");
+        var result = new java.util.HashMap<Integer, net.minecraft.world.level.block.entity.BlockEntity>();
+        var input = new java.io.DataInputStream(new java.io.ByteArrayInputStream(data));
+        var quota = net.minecraft.nbt.NbtAccounter.create(MAX_ENTITY_BYTES * 4L);
+        while (input.available() != 0) {
+            int row = input.readInt();
+            int length = input.readInt();
+            if (row < 0 || row >= words.length / 4 || length < 4 || length > input.available()
+                    || result.containsKey(row)) {
+                throw new java.io.IOException("Invalid block-entity row");
+            }
+            int offset = row * 4;
+            var pos = new net.minecraft.core.BlockPos(words[offset], words[offset+1], words[offset+2]);
+            var state = net.minecraft.world.level.block.Block.stateById(words[offset+3]);
+            var payload = new java.io.DataInputStream(new java.io.ByteArrayInputStream(
+                data, data.length - input.available(), length));
+            input.skipNBytes(length);
+            var tag = net.minecraft.nbt.NbtIo.read(payload, quota);
+            if (payload.available() != 0 || !state.hasBlockEntity()) {
+                throw new java.io.IOException("Unexpected block-entity data");
+            }
+            var entity = net.minecraft.world.level.block.entity.BlockEntity.loadStatic(
+                pos, state, tag, world.registryAccess());
+            if (entity == null || !entity.isValidBlockState(state)) {
+                throw new java.io.IOException("Block-entity type mismatches target state");
+            }
+            result.put(row, entity);
+        }
+        return result;
+    }
+
+    private int[] applyWithEntities(int[] words, byte[] data, int budget) throws java.io.IOException {
+        var world = level();
+        var captured = new CapturedEntities();
+        int count = words.length / 4;
+        int[] previous = new int[count + 2];
+        java.util.Map<Integer, net.minecraft.world.level.block.entity.BlockEntity> incoming;
+        try {
+            incoming = readEntities(world, words, data);
+        } catch (java.io.IOException | net.minecraft.nbt.NbtException
+                | net.minecraft.nbt.ReportedNbtException malformed) {
+            // A negative completion count becomes a Rust argument error.
+            // No mutation has occurred, including for preceding ordinary rows.
+            previous[count] = -1;
+            return finishEntities(previous, captured);
+        }
+        int flags = net.minecraft.world.level.block.Block.UPDATE_ALL
+            | net.minecraft.world.level.block.Block.UPDATE_SUPPRESS_DROPS
+            | net.minecraft.world.level.block.Block.UPDATE_SKIP_BLOCK_ENTITY_SIDEEFFECTS;
+        previous[count] = count;
+        for (int row = 0; row < count; ++row) {
+            int offset = row * 4;
+            var pos = new net.minecraft.core.BlockPos(words[offset], words[offset+1], words[offset+2]);
+            int id = words[offset+3];
+            previous[row] = -1;
+            if (!world.isInWorldBounds(pos)) continue;
+            var state = net.minecraft.world.level.block.Block.stateById(id);
+            if (net.minecraft.world.level.block.Block.getId(state) != id) continue;
+            var old = world.getBlockState(pos);
+            var nextEntity = incoming.isEmpty() ? null : incoming.get(row);
+            if (old == state && nextEntity == null) continue;
+            var oldTag = old.hasBlockEntity() ? captureEntity(world, pos) : null;
+            // Size the actual prior state immediately before each ordered
+            // write. A repeated position can differ from its initial state.
+            var encoded = oldTag == null ? null : captured.prepare(oldTag, budget);
+            if (oldTag != null && encoded == null) {
+                previous[count] = row;
+                break;
+            }
+            if (old != state && !world.setBlock(pos, state, flags)) continue;
+            previous[row] = net.minecraft.world.level.block.Block.getId(old);
+            if (encoded != null) captured.add(row, encoded);
+            if (nextEntity != null) {
+                world.setBlockEntity(nextEntity);
+                nextEntity.setChanged();
+                world.sendBlockUpdated(pos, state, state, net.minecraft.world.level.block.Block.UPDATE_CLIENTS);
+            }
+        }
+        return finishEntities(previous, captured);
+    }

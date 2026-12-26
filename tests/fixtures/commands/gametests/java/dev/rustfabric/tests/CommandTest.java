@@ -7,6 +7,10 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.permissions.PermissionSet;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.Container;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Blocks;
 
 public final class CommandTest {
     @GameTest
@@ -29,6 +33,15 @@ public final class CommandTest {
         server.getCommands().performPrefixedCommand(source, command);
         server.getCommands().performPrefixedCommand(source, "execute positioned ~ ~ ~ run /rf_bulk");
         server.getCommands().performPrefixedCommand(source, "execute positioned ~ ~ ~ run /rf_bulk   space  β");
+        level.setBlockAndUpdate(pos, Blocks.CHEST.defaultBlockState());
+        ((Container) level.getBlockEntity(pos)).setItem(0, new ItemStack(Items.DIAMOND, 7));
+        server.getCommands().performPrefixedCommand(source, "//rf_bulk entities");
+        for (var at : new BlockPos[] {pos, pos.above()}) {
+            var stack = ((Container) level.getBlockEntity(at)).getItem(0);
+            if (!stack.is(Items.DIAMOND) || stack.getCount() != 7) {
+                throw new AssertionError("missing block entity inventory at " + at);
+            }
+        }
         test.succeed();
     }
 }

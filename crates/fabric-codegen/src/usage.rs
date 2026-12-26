@@ -285,6 +285,7 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
     graph.insert("client.nearby_blocks".into(), vec![]);
     graph.insert("server.commands".into(), vec![]);
     graph.insert("server.blocks".into(), vec!["server.commands".into()]);
+    graph.insert("server.block_entities".into(), vec!["server.blocks".into()]);
     graph.insert("vulkan.dispatch".into(), vec![]);
     for operation in ["frame", "ray_query", "world", "prepare"] {
         graph.insert(
@@ -370,6 +371,7 @@ pub fn prepare(dir: &Path, selection: &Selection) -> Result<PathBuf> {
         ("subset", true),
         ("commands", plan.includes("server.commands")),
         ("server_blocks", plan.includes("server.blocks")),
+        ("server_entities", plan.includes("server.block_entities")),
         ("probe", plan.probing()),
         ("vulkan", plan.includes("vulkan.dispatch")),
         ("world", plan.includes("vulkan.world")),
@@ -523,6 +525,10 @@ mod tests {
         assert!(blocks.includes("server.commands"));
         assert!(blocks.events.is_empty());
         assert!(!blocks.includes("table.blocks"));
+        assert!(!blocks.includes("server.block_entities"));
+        let entities = select(&["server.block_entities"])?;
+        assert!(entities.includes("server.blocks"));
+        assert!(entities.includes("server.commands"));
         assert!(!select(&[])?.includes("server.commands"));
         Ok(())
     }

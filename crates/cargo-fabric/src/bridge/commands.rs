@@ -11,11 +11,17 @@ pub(super) fn compile(m: &Mod, plan: &Plan, tmp: &Path, javac: &mut Command) -> 
         } else {
             ""
         };
+        let entities = if plan.includes("server.block_entities") {
+            include_str!("../../../../java/bridge/ServerBlockEntities.java.in")
+        } else {
+            ""
+        };
         hooks::source(
             tmp,
             &format!("{}.ServerCommands", m.namespace),
             &include_str!("../../../../java/bridge/ServerCommands.java.in")
-                .replace("@BLOCKS@", blocks),
+                .replace("@BLOCKS@", blocks)
+                .replace("@BLOCK_ENTITIES@", entities),
             javac,
         )?;
     }
@@ -38,6 +44,7 @@ pub(super) fn check(class: Option<&[u8]>, prefix: &str, plan: &Plan) -> Result<(
         "wrong server command class"
     );
     let blocks = plan.includes("server.blocks");
+    let entities = plan.includes("server.block_entities");
     for (name, descriptor, enabled) in [
         ("install", "()V", true),
         ("replyStyled", "(Ljava/lang/String;[I)V", true),
@@ -47,6 +54,9 @@ pub(super) fn check(class: Option<&[u8]>, prefix: &str, plan: &Plan) -> Result<(
         ("apply", "([I)[I", blocks),
         ("blockState", "(Ljava/lang/String;)I", blocks),
         ("blockName", "(I)Ljava/lang/String;", blocks),
+        ("snapshotWithEntities", "(IIIIII)[I", entities),
+        ("applyWithEntities", "([I[BI)[I", entities),
+        ("takeEntities", "()[B", entities),
     ] {
         let mut matching = adapter.methods.iter().filter(|m| *m.name == *name);
         let method = matching.next();

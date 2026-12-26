@@ -90,6 +90,8 @@ pub const fn retains_reflection(id: &str) -> bool {
 pub const COMMANDS: bool = cfg!(rf_commands) || FULL;
 #[doc(hidden)]
 pub const SERVER_BLOCKS: bool = cfg!(rf_server_blocks) || FULL;
+#[doc(hidden)]
+pub const SERVER_ENTITIES: bool = cfg!(rf_server_entities) || FULL;
 
 // Keep handlers reachable during the probe even if they are only called by
 // Java. The final artifact retains the symbol only when a command is used.

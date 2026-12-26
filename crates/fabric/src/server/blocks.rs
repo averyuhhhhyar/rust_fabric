@@ -4,7 +4,9 @@
 //! rather than raw IDs, in persistent files. Batches have a shared limit so
 //! large jobs can tile without exhausting the JVM local-reference table.
 use super::commands::{Context, invalid};
+mod entities;
 use crate::Result;
+pub use entities::{BlockBatch, BlockEntities, MAX_ENTITY_BYTES};
 use fabric_bindings::{BlockId, Registry};
 use jni::{
     JValue, jni_sig, jni_str,

@@ -8,8 +8,9 @@ publish = false
 crate-type = ["cdylib"]
 
 [features]
-default = ["blocks"]
+default = ["entities"]
 blocks = []
+entities = ["blocks"]
 
 [dependencies]
 fabric = { path = "../../../crates/fabric", default-features = false, features = ["mc-26-4-1"] }

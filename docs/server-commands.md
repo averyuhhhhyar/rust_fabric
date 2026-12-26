@@ -43,6 +43,16 @@ Use `context.block_state("oak_log[axis=x]")` to resolve a state and `context.blo
 
 Each call supports up to `MAX_BATCH` positions. For larger jobs, divide the region into tiles. Keep the live context on its originating server thread. Workers can process owned arrays and build edits, then return those edits for application on the server thread. With the standard Fabric API dependency, `cargo fabric build` resolves the pinned command and permission modules for compilation. The JAR's bindings report lists the generated command source when it is used.
 
+### Preserving block entities
+
+For a clipboard or undo log, call `context.snapshot_with_entities(volume)`. Its `BlockBatch` contains the same X/Z/Y-ordered IDs and a sparse `BlockEntities` table. Each table entry pairs a row index with a shared, uncompressed big-endian NBT compound. The compound includes the Minecraft entity type ID and components. Coordinates come from the destination row so a copied chest retains its inventory at a new location.
+
+`context.apply_with_entities(&edits, &entities)` returns the prior IDs and tags of changed positions. It suppresses replacement drops to avoid duplicating inventories. All supplied payloads are decoded and matched to target block states before the first write. Invalid rows and duplicate indices are errors. Each encoded table is limited to `MAX_ENTITY_BYTES` (32 MiB including eight framing bytes per payload).
+
+Check `batch.next_row` after each write. The adapter sizes each old tag immediately before the associated write, including when several edits target one block. If the next tag would exceed the return budget, the adapter leaves that row untouched and returns the completed prefix with its undo data. Save the prefix, then resume with `context.apply_entity_window(&edits, &entities, next_row, MAX_ENTITY_BYTES)`. The returned IDs and tags start at local index zero. The next row is an absolute input index. If it equals the requested starting row, a single tag exceeded the budget and no progress was possible. A complete batch has no next row. Snapshots have no writes and fail if the entire result exceeds the limit. Unexpected server exceptions during mutation can still interrupt a batch.
+
+Plain blocks cause no extra NBT transfer. The packager includes the NBT adapter only for mods using the extended methods. The existing state-only methods remain available for callers that intentionally omit entity data.
+
 ## Verification
 
 `cargo fabric test -p commands-fixture --server` dispatches the same command on a real Fabric server with and without permission. It checks a Unicode argument tail, nested redirects with empty and space-prefixed arguments, block-state resolution, writes, snapshots and unchanged-block results. Even direct invocation of a parsed node rejects an unauthorized actor or an off-thread caller. Build the fixture with `--no-default-features` to check that command-only code omits all block helpers. The selection tests also cover the dependency from block edits to the command adapter.
