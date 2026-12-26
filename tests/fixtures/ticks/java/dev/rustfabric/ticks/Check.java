@@ -1,0 +1,269 @@
+package dev.rustfabric.ticks;
+
+import java.util.SplittableRandom;
+import java.util.concurrent.atomic.AtomicLong;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
+import net.minecraft.client.gui.screens.inventory.InventoryScreen;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.Level;
+
+import static net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.*;
+import static net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents.*;
+
+public final class Check {
+    // The checked harness injects this counter immediately before dispatch
+    // in a copy of the generated Java. Production and benchmark JARs omit it.
+    static final AtomicLong transitions = new AtomicLong();
+
+    private static void check(boolean pass, String message) {
+        if (!pass) throw new AssertionError(message);
+    }
+
+    private static void tick(Minecraft client) {
+        END_CLIENT_TICK.handler().onEndTick(client);
+    }
+
+    private static void counts(long transitionsExpected, long... listeners) {
+        check(transitions.get() == transitionsExpected,
+            "expected " + transitionsExpected + " native entries, got " + transitions);
+        for (int i = 0; i < listeners.length; ++i) {
+            long actual = Trace.hits(i);
+            check(actual == listeners[i], "listener " + i + " expected " + listeners[i] + ", got " + actual);
+        }
+    }
+
+    private static void entry(Minecraft client) {
+        for (int i = 0; i < 100; ++i) tick(client);
+        counts(0, 0);
+        client.gui.screen = new InventoryScreen();
+        tick(client);
+        for (int i = 0; i < 100; ++i) {
+            client.gui.screen = new InventoryScreen();
+            tick(client);
+        }
+        counts(1, 1);
+        client.gui.screen = null;
+        tick(client);
+        client.gui.screen = new InventoryScreen();
+        tick(client);
+        counts(2, 2);
+        client.player = null;
+        client.level = null;
+        tick(client);
+        counts(2, 2);
+        client.player = new LocalPlayer(7);
+        client.level = new ClientLevel();
+        tick(client);
+        client.player = new LocalPlayer(7);
+        tick(client);
+        client.level = new ClientLevel();
+        tick(client);
+        counts(5, 5);
+    }
+
+    private static void history(Minecraft client) {
+        var random = new SplittableRandom(8251661);
+        long[] expected = new long[7];
+        boolean before = false, previousInput = false;
+        int last = 0;
+        long entries = 0;
+        var p = client.player;
+        for (int n = 1; n <= 4096; ++n) {
+            long prior = java.util.Arrays.stream(expected).sum();
+            if (n % 3 == 1 && n > 1 && (last == 0 || n - last >= 5) && expected[0] < 2) {
+                ++expected[0];
+                last = n;
+            }
+            int slot = random.nextInt(5);
+            long block = random.nextInt(-2, 3);
+            long chunk = random.nextBoolean() ? Long.MIN_VALUE : Long.MAX_VALUE;
+            if (n > 1) {
+                if (slot != p.inventory.slot) ++expected[1];
+                if (block != p.block.asLong()) ++expected[2];
+                if (chunk != p.chunk.pack()) ++expected[3];
+            }
+            p.inventory.slot = slot;
+            p.block = new BlockPos(block);
+            p.chunk = new ChunkPos(chunk);
+            p.sneak = random.nextBoolean();
+            if (p.sneak == previousInput && p.sneak != before) {
+                ++expected[p.sneak ? 4 : 5];
+                ++expected[6];
+                before = p.sneak;
+            }
+            previousInput = p.sneak;
+            tick(client);
+            if (prior != java.util.Arrays.stream(expected).sum()) ++entries;
+            if (n % 64 == 0) counts(entries, expected);
+        }
+        check(p.sneakReads == 4096, "duplicate predicate evaluation");
+    }
+
+    private static void dynamic(Minecraft client) {
+        client.player.sneak = true;
+        tick(client);
+        counts(1, 1, 0);
+        // The late listener sees its own initial false state.
+        tick(client);
+        tick(client);
+        counts(2, 1, 1);
+        client.player.sprint = true;
+        tick(client);
+        counts(3, 1, 1);
+        for (int n = 2; n < 137; ++n) check(Trace.hits(n) == 1, "late listener " + n);
+        client.player.sneak = false;
+        client.player.sprint = false;
+        tick(client);
+        client.player.sneak = true;
+        tick(client);
+        counts(4, 2, 2);
+    }
+
+    private static void nested(Minecraft client) {
+        client.player.sneak = true;
+        client.onRead = () -> {
+            client.player.sneak = false;
+            client.player.sprint = true;
+            tick(client);
+        };
+        tick(client);
+        counts(2);
+        for (int n = 0; n < 1024; ++n) check(Trace.hits(n) == 1, "nested listener " + n);
+        check(client.player.sneakReads == 2 && client.player.sprintReads == 2, "shared test cache");
+    }
+
+    private static void predicate(Minecraft client) {
+        var p = client.player;
+        p.sneak = true;
+        // The outer adapter has already written the second word and memoized
+        // sneaking when the sprint getter reenters with opposite predicates.
+        p.onSprint = () -> {
+            p.sneak = false;
+            p.sprint = true;
+            tick(client);
+            p.sneak = true;
+            p.sprint = false;
+        };
+        tick(client);
+        counts(2);
+        check(p.sneakReads == 2 && p.sprintReads == 2, "reentered predicate cache");
+        for (int n = 0; n < 192; ++n) check(Trace.hits(n) == 1, "outer listener " + n);
+        for (int n = 192; n < 257; ++n) check(Trace.hits(n) == 0, "premature listener " + n);
+        p.onSprint = () -> { throw new IllegalStateException("deliberate getter failure"); };
+        try {
+            tick(client);
+            throw new AssertionError("Expected predicate exception");
+        } catch (IllegalStateException expected) {
+            check(expected.getMessage().equals("deliberate getter failure"), expected.toString());
+        }
+        counts(2);
+        tick(client);
+        counts(3);
+        for (int n = 192; n < 257; ++n) check(Trace.hits(n) == 1, "late listener " + n);
+    }
+
+    private static void sparse(Minecraft client) {
+        tick(client);
+        counts(0);
+        client.player.sneak = true;
+        tick(client);
+        counts(1);
+        check(Trace.hits(1023) == 1, "single eligible slot in last mask word");
+        client.player.sneak = false;
+        for (int n = 0; n < 100; ++n) tick(client);
+        counts(1);
+        for (int n = 0; n < 1023; ++n) check(Trace.hits(n) == 0, "stale mask bit " + n);
+        check(Trace.hits(1023) == 1, "stale overflow word");
+    }
+
+    private static void snapshot(Minecraft client) {
+        client.player.sneak = true;
+        client.onRead = () -> {
+            client.player = new LocalPlayer(99);
+            client.level = null;
+        };
+        tick(client);
+        counts(1, 1, 1);
+        tick(client);
+        counts(2, 2, 1);
+    }
+
+    private static void parallel(Minecraft client) {
+        client.player.sneak = true;
+        tick(client);
+        counts(1, 1, 0);
+        client.player.sprint = true;
+        for (int i = 0; i < 256; ++i) tick(client);
+        counts(257, 257, 256);
+    }
+
+    private static void guards(Minecraft client) {
+        client.gui.screen = new CreativeModeInventoryScreen();
+        tick(client);
+        counts(1, 1, 0);
+        client.level.key = Level.NETHER;
+        tick(client);
+        client.level.key = Level.OVERWORLD;
+        client.player.water = true;
+        tick(client);
+        client.player.water = false;
+        client.focused = false;
+        tick(client);
+        counts(1, 1, 0);
+        client.singleplayer = false;
+        tick(client);
+        tick(client);
+        counts(2, 1, 1);
+    }
+
+    private static void servers() throws InterruptedException {
+        var tick = END_SERVER_TICK.handler();
+        var a = new MinecraftServer();
+        var b = new MinecraftServer();
+        tick.onEndTick(a);
+        tick.onEndTick(b);
+        tick.onEndTick(a);
+        tick.onEndTick(b);
+        tick.onEndTick(a);
+        counts(4, 2, 2);
+        var workers = new Thread[4];
+        for (int i = 0; i < workers.length; ++i) {
+            workers[i] = Thread.ofPlatform().start(() -> {
+                var server = new MinecraftServer();
+                for (int n = 0; n < 1000; ++n) tick.onEndTick(server);
+            });
+        }
+        for (var worker : workers) worker.join();
+        counts(2008, 2002, 6);
+    }
+
+    public static void main(String[] args) throws Exception {
+        var mod = new TickChecksClient();
+        mod.onInitializeClient();
+        mod.onInitializeClient();
+        String mode = args[0];
+        check(!START_CLIENT_TICK.registered(), "unused start adapter");
+        check(END_CLIENT_TICK.registered() != mode.equals("servers"), "active client event");
+        check(END_SERVER_TICK.registered() == mode.equals("servers"), "active server event");
+        var client = new Minecraft();
+        switch (mode) {
+            case "entry" -> entry(client);
+            case "history" -> history(client);
+            case "dynamic" -> dynamic(client);
+            case "nested" -> nested(client);
+            case "predicate" -> predicate(client);
+            case "sparse" -> sparse(client);
+            case "snapshot" -> snapshot(client);
+            case "parallel" -> parallel(client);
+            case "guards" -> guards(client);
+            case "servers" -> servers();
+            default -> throw new AssertionError(mode);
+        }
+        System.out.println(mode + " passed with " + transitions + " native entries");
+    }
+}
