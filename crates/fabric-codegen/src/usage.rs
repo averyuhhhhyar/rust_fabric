@@ -179,7 +179,7 @@ pub(super) fn schema_fingerprint(catalog: &str) -> String {
     digest.update(b":interactions-v1:side-hand-mask64");
     digest.update(b":tick-snapshot-v1:slots-v2:position-velocity-health:3-inline:4-overflow");
     digest.update(b":tick-admission-v1:two-words-per-selected-event");
-    digest.update(b":tick-session-v1:optional-trailing-i64");
+    digest.update(b":tick-session-v2:optional-i64:client-slot32:play-generation31");
     for key in STACK_FIELDS {
         digest.update(key);
     }

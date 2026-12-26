@@ -357,8 +357,9 @@ fn render_adapter(event: &Event, layout: Layout, route: Route) -> String {
         .chain(scalars)
         .collect::<Vec<_>>();
     let fire = if let Route::Retire(index) = &route {
+        let handler = if *index == 0 { "null" } else { "a0" };
         format!(
-            "fireSession({}, Session.retire(a{index}))",
+            "fireSession({}, Session.retire(a{index}, {handler}))",
             forwarded.join(", ")
         )
     } else {

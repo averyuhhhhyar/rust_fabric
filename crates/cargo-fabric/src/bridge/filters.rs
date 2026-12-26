@@ -112,6 +112,9 @@ impl State {
         if filter.player {
             body.push_str("if (player == null) return false;\n");
         }
+        if filter.scoped {
+            body.push_str("if (frame.session.token == 0L) return false;\n");
+        }
         if filter.world {
             body.push_str("if (world == null) return false;\n");
         }
@@ -329,6 +332,11 @@ impl Invocation {
         }
         if player {
             self.parameter(PLAYER, "player", (!epoch).then_some("source.player"));
+            if groups.iter().any(|filter| filter.scoped) {
+                self.scratch
+                    .push_str("                private Session session;\n");
+                self.prepare.push_str("                var session = Session.current(source, player == null ? null : source.getConnection());\n                frame.session = session;\n");
+            }
         }
         if world {
             self.parameter(WORLD, "world", (!epoch).then_some("source.level"));
@@ -469,11 +477,6 @@ pub(super) fn tick(
         .count()
         > 1;
     let mut invocation = Invocation::default();
-    if groups.iter().any(|filter| filter.scoped) {
-        invocation
-            .prepare
-            .push_str("                var session = Session.current(source);\n");
-    }
     invocation.inputs(&state, groups, epoch, screen);
     invocation.timers(&state, epoch);
     invocation.tests(&mut state, groups, screen);
@@ -528,11 +531,11 @@ mod tests {
         assert!(!ordinary.contains("class Session") && !ordinary.contains("fireSession("));
         let scoped = selected(&["filter.38.player.session_pending_1"])?;
         assert!(scoped.contains("long bits0, long session);"));
-        assert_eq!(scoped.matches("Session.retire(a1)").count(), 1);
-        assert_eq!(scoped.matches("Session.retire(a0)").count(), 1);
+        assert_eq!(scoped.matches("Session.retire(a1, a0)").count(), 1);
+        assert_eq!(scoped.matches("Session.retire(a0, null)").count(), 1);
         assert!(scoped.contains("return fireSession("));
         let read = scoped.find("stackData(player.getInventory())").unwrap();
-        assert!(scoped.find("Session.current(source)").unwrap() < read);
+        assert!(scoped.find("Session.current(source,").unwrap() < read);
         assert!(read < scoped.find("first, session.token)").unwrap());
         Ok(())
     }

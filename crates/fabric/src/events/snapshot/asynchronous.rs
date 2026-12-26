@@ -194,7 +194,7 @@ impl<const ID: i32, P: Program, S: Snapshot, Q: Queue, const N: usize, const D: 
                     if !D {
                         receiver.submit(S::read(&args.samples)?);
                     } else if let Some(owner) = session::active() {
-                        receiver.submit_for(owner, S::read(&args.samples)?);
+                        receiver.submit_if(owner.id, S::read(&args.samples)?, || owner.active());
                     }
                     Ok(())
                 }),

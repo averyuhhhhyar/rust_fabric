@@ -23,6 +23,7 @@ pub(super) fn inspect(archive: &mut ZipArchive<File>, prefix: &str, plan: &Plan)
     }
     if plan.scoped_ticks() {
         required.insert("Session".to_owned(), None);
+        required.insert("Session$Slot".to_owned(), None);
     }
     if plan.filtered_ticks() {
         for helper in ["TickContexts", "TickContexts$Entry"] {
@@ -48,7 +49,11 @@ pub(super) fn inspect(archive: &mut ZipArchive<File>, prefix: &str, plan: &Plan)
             .and_then(|s| s.strip_suffix(".class"))
             && (matches!(
                 helper,
-                "Registrations" | "TickContexts" | "TickContexts$Entry" | "Session"
+                "Registrations"
+                    | "TickContexts"
+                    | "TickContexts$Entry"
+                    | "Session"
+                    | "Session$Slot"
             ) || helper.starts_with("Interactions$")
                 || helper.starts_with("ClientAdapters$Tick")
                 || helper.starts_with("ServerAdapters$Tick"))
@@ -75,10 +80,10 @@ pub(super) fn inspect(archive: &mut ZipArchive<File>, prefix: &str, plan: &Plan)
         .with_context(|| format!("invalid event helper {name}"))?;
         ensure!(*class.this_class == name, "wrong event helper class {name}");
         if helper == "Session" {
-            let current = format!("(Ljava/lang/Object;)L{name};");
+            let current = format!("(Ljava/lang/Object;Ljava/lang/Object;)L{name};");
             for (method, signature) in [
                 ("current", current.as_str()),
-                ("retire", "(Ljava/lang/Object;)J"),
+                ("retire", "(Ljava/lang/Object;Ljava/lang/Object;)J"),
             ] {
                 ensure!(
                     class.methods.iter().any(|m| {

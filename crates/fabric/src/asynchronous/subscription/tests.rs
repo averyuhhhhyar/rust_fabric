@@ -357,3 +357,45 @@ fn repeated_owner_replacement_does_not_accumulate_session_signals() {
     assert_eq!(state.generations.len(), 1);
     assert_eq!(state.generations[0].owner, 4096);
 }
+
+#[test]
+fn a_retired_poll_finishes_before_the_new_session_can_use_its_slot() {
+    static WORD: AtomicI32 = AtomicI32::new(0);
+    let runtime = runtime();
+    let (started, rx) = mpsc::channel();
+    let (release, wait) = mpsc::channel();
+    let wait = Arc::new(Mutex::new(wait));
+    let tasks = Subscription::new(
+        runtime.handle().clone(),
+        move |input| {
+            let started = started.clone();
+            let wait = Arc::clone(&wait);
+            async move {
+                started.send(input).unwrap();
+                if input == 1 {
+                    // Simulate a poll that has begun and cannot be interrupted.
+                    wait.lock().unwrap().recv_timeout(DEADLINE).unwrap();
+                    pending::<()>().await;
+                }
+            }
+        },
+        Busy::test_lane(&WORD),
+        policy(1, Waiting::Queue(1)),
+    );
+    tasks.submit_for(11, 1);
+    assert_eq!(rx.recv_timeout(DEADLINE), Ok(1));
+    tasks.submit_for(11, 2);
+    assert_eq!(WORD.load(Ordering::Acquire), 1);
+    tasks.cancel_for(11);
+    assert_eq!(WORD.load(Ordering::Acquire), 0);
+    tasks.submit_for(17, 3);
+    assert_eq!(WORD.load(Ordering::Acquire), 1);
+    tasks.cancel_for(11);
+    assert_eq!(WORD.load(Ordering::Acquire), 1);
+    assert!(rx.try_recv().is_err());
+    release.send(()).unwrap();
+    assert_eq!(rx.recv_timeout(DEADLINE), Ok(3));
+    wait_for(|| tasks.lock().running == 0);
+    assert_eq!(WORD.load(Ordering::Acquire), 0);
+    assert!(rx.try_recv().is_err());
+}

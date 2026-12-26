@@ -153,13 +153,20 @@ where
     Fut: Future<Output = ()> + Send + 'static,
 {
     pub(crate) fn submit(self: &Arc<Self>, input: I) {
-        self.submit_for(0, input);
+        self.submit_if(0, input, || true);
     }
 
-    pub(crate) fn submit_for(self: &Arc<Self>, owner: i64, value: I) {
+    #[cfg(test)]
+    fn submit_for(self: &Arc<Self>, owner: i64, value: I) {
+        self.submit_if(owner, value, || true);
+    }
+
+    pub(crate) fn submit_if(self: &Arc<Self>, owner: i64, value: I, active: impl FnOnce() -> bool) {
         let input = {
             let mut state = self.lock();
-            if state.stopped || self.full(&state) {
+            // A concurrent disconnect marks the session closed before it
+            // takes this lock. It either cancels this input or we reject it.
+            if state.stopped || self.full(&state) || !active() {
                 return;
             }
             let input = Input {

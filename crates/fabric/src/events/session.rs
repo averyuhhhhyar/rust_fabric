@@ -1,30 +1,111 @@
-//! Java snapshots contain no live client handle on async workers. A scoped
-//! subscription carries a per-connection integer instead. Nested disconnects
-//! invalidate only active frames of that owner. A callback registered in the
-//! meantime belongs to the next Java selection, as with every other event.
-use std::{cell::RefCell, rc::Rc};
-
-struct State {
-    current: i64,
-    parents: Vec<i64>,
-}
+//! A play disconnect can arrive on a network thread. Only a numeric identity,
+//! cancellation flags and weak references to Send + Sync schedulers cross
+//! threads. Client callbacks and live Minecraft objects stay on their owner.
+use std::{
+    cell::RefCell,
+    collections::BTreeMap,
+    rc::Rc,
+    sync::{
+        Arc, Mutex, PoisonError, Weak,
+        atomic::{AtomicBool, Ordering},
+    },
+};
 
 type Stops = Rc<Vec<Rc<dyn Fn()>>>;
-type Cancellations = Rc<Vec<Rc<dyn Fn(i64)>>>;
+type Cancel = dyn Fn(i64) + Send + Sync;
 
 thread_local! {
     static STOP: RefCell<Stops> = RefCell::default();
-    static CANCEL: RefCell<Cancellations> = RefCell::default();
-    static STATE: RefCell<State> = const { RefCell::new(State { current: 0, parents:Vec::new() }) };
+    static CANCEL: RefCell<Vec<Arc<Cancel>>> = const { RefCell::new(Vec::new()) };
+    static LAST: RefCell<Option<Arc<Session>>> = const { RefCell::new(None) };
+    static CURRENT: RefCell<Option<Arc<Session>>> = const { RefCell::new(None) };
 }
 
-// Lifecycle cleanup runs before user observers. Even a failed callback
-// cannot prevent cancellation. Subscribe each source only once per mod.
-pub(super) fn subscribe(handler: impl Fn(i64) + 'static) {
+pub(super) struct Session {
+    pub id: i64,
+    closed: AtomicBool,
+}
+impl Session {
+    pub(super) fn active(&self) -> bool {
+        !self.closed.load(Ordering::Acquire)
+    }
+}
+
+struct Registry {
+    // One high-water mark per reusable weak Java client slot. The generation
+    // prevents a late positive dispatch from reviving a closed connection.
+    slots: BTreeMap<u32, Arc<Session>>,
+    listeners: Vec<Weak<Cancel>>,
+}
+
+impl Registry {
+    const fn new() -> Self {
+        Self {
+            slots: BTreeMap::new(),
+            listeners: Vec::new(),
+        }
+    }
+
+    fn add(&mut self, handler: &Arc<Cancel>) {
+        self.listeners.retain(|weak| weak.strong_count() != 0);
+        self.listeners.push(Arc::downgrade(handler));
+    }
+
+    fn observe(registry: &Mutex<Self>, token: i64) -> Option<Arc<Session>> {
+        let id = token.checked_abs()?;
+        let slot = id as u32;
+        if id >> 32 == 0 || slot > i32::MAX as u32 {
+            return None;
+        }
+        let mut registry = registry.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut retire = None;
+        if let Some(current) = registry.slots.get(&slot) {
+            if id < current.id {
+                return None;
+            }
+            if id == current.id && token > 0 {
+                return current.active().then(|| Arc::clone(current));
+            }
+            if !current.closed.swap(true, Ordering::AcqRel) {
+                retire = Some(current.id);
+            }
+            if id == current.id && retire.is_none() {
+                return None;
+            }
+        }
+        let next = Arc::new(Session {
+            id,
+            closed: AtomicBool::new(token < 0),
+        });
+        registry.slots.insert(slot, Arc::clone(&next));
+        if let Some(retired) = retire {
+            let handlers = registry
+                .listeners
+                .iter()
+                .filter_map(Weak::upgrade)
+                .collect::<Vec<_>>();
+            drop(registry);
+            // Neither the registry lock nor a thread-local borrow is held
+            // while notifying workers or dropping their pending inputs.
+            for cancel in handlers {
+                cancel(retired);
+            }
+        }
+        (token > 0).then_some(next)
+    }
+}
+
+static REGISTRY: Mutex<Registry> = Mutex::new(Registry::new());
+
+pub(super) fn subscribe(handler: impl Fn(i64) + Send + Sync + 'static) {
+    let handler: Arc<Cancel> = Arc::new(handler);
+    REGISTRY
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .add(&handler);
     let first = CANCEL.with_borrow_mut(|listeners| {
-        let first = listeners.is_empty();
-        Rc::make_mut(listeners).push(Rc::new(handler));
-        first
+        listeners.push(handler);
+        listeners.len() == 1
     });
     if first {
         for key in [
@@ -36,7 +117,6 @@ pub(super) fn subscribe(handler: impl Fn(i64) + 'static) {
         }
     }
 }
-
 // Default subscriptions have no session token and live until client stop.
 // Run cleanup before any stop observer can throw or panic.
 pub(super) fn on_stop(handler: impl Fn() + 'static) {
@@ -63,100 +143,134 @@ pub(super) fn stop(event: i32) {
     }
 }
 
-// ID zero means the Java adapter detected a retired session, or the event is
-// not scoped. Positive IDs deliver data. Negative IDs cancel that session.
-pub(super) struct Guard {
-    restore: bool,
-}
+pub(super) struct Guard(Option<Arc<Session>>);
 impl Guard {
     pub(super) fn enter(token: i64) -> Self {
-        let restore = STATE.with_borrow_mut(|state| {
-            if let Some(retired) = token.checked_neg().filter(|id| *id > 0) {
-                for entry in &mut state.parents {
-                    if *entry == retired {
-                        *entry = 0;
-                    }
-                }
-                if state.current == retired {
-                    state.current = 0;
-                }
-            }
-            let parent = std::mem::replace(&mut state.current, token);
-            if parent != 0 {
-                state.parents.push(parent);
-            }
-            parent != 0
-        });
-        let guard = Self { restore };
-        if let Some(owner) = retiring() {
-            let listeners = CANCEL.with_borrow(Rc::clone);
-            for cancel in listeners.iter() {
-                cancel(owner);
-            }
-        }
-        guard
+        // The common same-connection path takes no registry lock. Closing a
+        // session publishes to all these thread-local handles at once.
+        let current = if token <= 0 {
+            Registry::observe(&REGISTRY, token)
+        } else if let Some(cached) =
+            LAST.with_borrow(|last| last.as_ref().filter(|session| session.id == token).cloned())
+        {
+            cached.active().then_some(cached)
+        } else {
+            let next = Registry::observe(&REGISTRY, token);
+            LAST.set(next.clone());
+            next
+        };
+        Self(CURRENT.replace(current))
     }
 }
-
 impl Drop for Guard {
     fn drop(&mut self) {
-        STATE.with_borrow_mut(|state| {
-            state.current = if self.restore {
-                state.parents.pop().expect("balanced event frames")
-            } else {
-                0
-            };
-        });
+        CURRENT.set(self.0.take());
     }
 }
 
-pub(super) fn active() -> Option<i64> {
-    let token = STATE.with_borrow(|state| state.current);
-    (token > 0).then_some(token)
-}
-
-pub(super) fn retiring() -> Option<i64> {
-    let token = STATE.with_borrow(|state| state.current);
-    token.checked_neg().filter(|id| *id > 0)
+pub(super) fn active() -> Option<Arc<Session>> {
+    CURRENT.with_borrow(|current| current.as_ref().filter(|s| s.active()).cloned())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn nested_closure_invalidates_only_matching_owner_frames() {
-        let first = Guard::enter(11);
-        let other = Guard::enter(13);
-        let nested = Guard::enter(11);
-        assert_eq!(active(), Some(11));
-        {
-            let _closing = Guard::enter(-11);
-            assert_eq!(active(), None);
-            assert_eq!(retiring(), Some(11));
-            let _reconnected = Guard::enter(19);
-            assert_eq!(active(), Some(19));
-            assert_eq!(retiring(), None);
-        }
-        assert_eq!(active(), None);
-        drop(nested);
-        assert_eq!(active(), Some(13));
-        drop(other);
-        assert_eq!(active(), None);
-        drop(first);
-        assert_eq!(active(), None);
+    const fn token(generation: i64, slot: u32) -> i64 {
+        generation << 32 | slot as i64
     }
 
     #[test]
-    fn stale_getters_and_panics_restore_the_enclosing_owner() {
-        let _first = Guard::enter(7);
-        let result = std::panic::catch_unwind(|| {
-            let _stale = Guard::enter(0);
-            assert_eq!(active(), None);
-            assert_eq!(retiring(), None);
-            panic!("nested observer");
+    fn off_thread_retirement_suppresses_suspended_and_late_positive_frames() {
+        let a = token(1, 1);
+        let b = token(2, 2);
+        let next = token(3, 1);
+        let outer = Guard::enter(a);
+        let old = active().unwrap();
+        let nested = Guard::enter(b);
+        std::thread::spawn(move || drop(Guard::enter(-a)))
+            .join()
+            .unwrap();
+        assert!(!old.active());
+        assert_eq!(active().unwrap().id, b);
+        drop(nested);
+        assert!(active().is_none());
+        {
+            let _late = Guard::enter(a);
+            assert!(active().is_none());
+        }
+        {
+            let _new = Guard::enter(next);
+            std::thread::spawn(move || drop(Guard::enter(-a)))
+                .join()
+                .unwrap();
+            assert_eq!(active().unwrap().id, next);
+        }
+        assert!(active().is_none());
+        drop(outer);
+    }
+
+    #[test]
+    fn clients_on_separate_game_threads_keep_independent_epochs() {
+        let joined = std::sync::Barrier::new(3);
+        let closed = std::sync::Barrier::new(3);
+        std::thread::scope(|scope| {
+            for slot in [101, 102] {
+                let joined = &joined;
+                let closed = &closed;
+                scope.spawn(move || {
+                    let id = token(4, slot);
+                    let _outer = Guard::enter(id);
+                    joined.wait();
+                    closed.wait();
+                    assert_eq!(active().is_some(), slot == 102);
+                    let _repeat = Guard::enter(id);
+                    assert_eq!(active().is_some(), slot == 102);
+                });
+            }
+            joined.wait();
+            drop(Guard::enter(-token(4, 101)));
+            closed.wait();
         });
-        assert!(result.is_err());
-        assert_eq!(active(), Some(7));
+    }
+
+    #[test]
+    fn retirement_before_first_dispatch_cannot_be_undone_by_old_tokens() {
+        let registry = Mutex::new(Registry::new());
+        for invalid in [0, i64::MIN, 1, -1, token(1, u32::MAX)] {
+            assert!(Registry::observe(&registry, invalid).is_none());
+        }
+        for i in 1..=2048 {
+            let id = token(i, 7);
+            assert!(Registry::observe(&registry, -id).is_none());
+            assert!(Registry::observe(&registry, id).is_none());
+            assert!(Registry::observe(&registry, -id).is_none());
+        }
+        assert_eq!(registry.lock().unwrap().slots.len(), 1);
+    }
+
+    #[test]
+    fn cancellation_runs_outside_the_registry_lock_and_releases_weak_subscriptions() {
+        let registry = Arc::new(Mutex::new(Registry::new()));
+        let notified = Arc::new(Mutex::new(Vec::new()));
+        let handler: Arc<Cancel> = {
+            let registry = Arc::clone(&registry);
+            let notified = Arc::clone(&notified);
+            Arc::new(move |id| {
+                assert!(registry.try_lock().is_ok());
+                notified.lock().unwrap().push(id);
+            })
+        };
+        registry.lock().unwrap().add(&handler);
+        let first = Registry::observe(&registry, token(1, 5)).unwrap();
+        let second = Registry::observe(&registry, token(2, 5)).unwrap();
+        assert!(!first.active() && second.active());
+        assert!(Registry::observe(&registry, -first.id).is_none());
+        assert!(Registry::observe(&registry, -second.id).is_none());
+        assert_eq!(*notified.lock().unwrap(), vec![first.id, second.id]);
+        drop(handler);
+        let next: Arc<Cancel> = Arc::new(|_| {});
+        registry.lock().unwrap().add(&next);
+        assert_eq!(registry.lock().unwrap().listeners.len(), 1);
     }
 }
