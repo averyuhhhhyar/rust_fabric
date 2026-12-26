@@ -14,7 +14,7 @@ macro_rules! export_dispatch {
     };
 }
 const _: () = assert!(
-    SIGNATURES_API == 16955437338152512823u64,
+    SIGNATURES_API == 780598338540909863u64,
     "Cargo Fabric and the mod use different binding catalogs"
 );
 pub mod raw {
@@ -14191,6 +14191,10 @@ impl<'frame, 'local> Vec3<'frame, 'local> {
         let value = raw.is_finite(&env)?;
         Ok(value)
     }
+}
+pub const NETWORK_EVENTS: bool = true;
+pub const fn network_delivery(id: i32) -> bool {
+    matches!(id, 88i32 | 89i32 | 91i32 | 94i32 | 97i32 | 98i32 | 99i32 | 102i32)
 }
 #[derive(Clone, Default)]
 #[doc(hidden)]

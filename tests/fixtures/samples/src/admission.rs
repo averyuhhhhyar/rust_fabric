@@ -20,7 +20,13 @@ fn scopes() {
     use std::cell::Cell;
 
     // If a user observer fails, cancellation must already have run.
-    ClientPlayConnectionEvents::DISCONNECT.register_local(|_, client| {
+    let owner = std::thread::current().id();
+    ClientPlayConnectionEvents::DISCONNECT.register_local(move |_, client| {
+        if owner != std::thread::current().id() {
+            assert!(client.player().is_err());
+            assert!(client.with_java(|_, _| Ok(())).is_err());
+            return Ok(());
+        }
         if let Some(player) = client.player()? {
             let _ = player.id()?;
         }
@@ -41,7 +47,11 @@ fn scopes() {
                 })
                 .unwrap();
         }
-        add(0, i64::from(client.player().id()?));
+        let id = client.player().id()?;
+        // The getter can suspend this live view during a network disconnect.
+        assert_eq!(client.player().id()?, id);
+        client.with_java(|_, _| Ok(()))?;
+        add(0, i64::from(id));
         Ok(())
     });
     tick.snapshot(Player::inventory())
@@ -56,6 +66,40 @@ fn scopes() {
     });
 }
 
+fn network() {
+    use fabric::client::event::ClientPlayConnectionEvents;
+    use std::cell::Cell;
+
+    thread_local! {
+        static PHASE: Cell<u8> = const { Cell::new(0) };
+    }
+    let registering = std::thread::current().id();
+    let disconnect = ClientPlayConnectionEvents::DISCONNECT;
+    // Even when registered earlier, ordinary callbacks follow local ones.
+    // Neither automatic parallelism nor thread-local registration can move
+    // this sequence away from the original network thread.
+    disconnect.register(|_, _| {
+        assert_eq!(PHASE.replace(3), 2);
+        Ok(())
+    });
+    disconnect.register_local(move |_, client| {
+        assert_ne!(std::thread::current().id(), registering);
+        assert_eq!(PHASE.replace(1), 0);
+        assert!(client.with_java(|_, _| Ok(())).is_err());
+        assert!(client.player().is_err());
+        Ok(())
+    });
+    disconnect.register_local(|_, _| {
+        assert_eq!(PHASE.replace(2), 1);
+        Ok(())
+    });
+    disconnect.register(|_, _| {
+        assert_eq!(PHASE.replace(0), 3);
+        add(7, 1);
+        Ok(())
+    });
+}
+
 pub(super) fn install() {
     if std::env::var("RUST_FABRIC_TICKS").as_deref() == Ok("scopes") {
         scopes();
@@ -63,6 +107,7 @@ pub(super) fn install() {
     }
     let tick = ClientTickEvents::END_CLIENT_TICK.require_player();
     if std::env::var("RUST_FABRIC_TICKS").as_deref() == Ok("network") {
+        network();
         tick.snapshot(Player::inventory())
             .skip_if_busy()
             .cancel_on_disconnect()

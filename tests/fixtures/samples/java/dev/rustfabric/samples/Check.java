@@ -304,7 +304,7 @@ public final class Check {
         } catch (ArithmeticException expected) {
             expect("generation after overflow", generation.getInt(null), Integer.MAX_VALUE);
         }
-        totals(11, 0, 21, 0, 0, 0, 0, 3);
+        totals(11, 0, 21, 0, 0, 0, 0, 3, 7);
     }
 
     private static void scopes(Minecraft client) throws InterruptedException {
@@ -316,7 +316,7 @@ public final class Check {
         totals(2, 7, 0, 0, 7);
         client.connection = new ClientPacketListener();
         first.onId = () -> {
-            disconnect(client);
+            retireFromNetwork(client, client.connection);
             client.connection = new ClientPacketListener();
             client.player = new LocalPlayer(13);
             client.player.creative = true;

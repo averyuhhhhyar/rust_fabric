@@ -21,7 +21,7 @@ use std::{
 
 type Ordinary = dyn FnMut(&Arguments<'_, '_>) -> Result<u8> + Send;
 type ClientLocal = dyn Fn(&Arguments<'_, '_>) -> Result<()>;
-type ServerLocal = dyn Fn(&Arguments<'_, '_>) -> Result<()> + Send + Sync;
+type SharedLocal = dyn Fn(&Arguments<'_, '_>) -> Result<()> + Send + Sync;
 type Entries<T> = BTreeMap<i32, List<Registered<T>>>;
 type Registry<T> = RwLock<Entries<T>>;
 
@@ -58,7 +58,7 @@ thread_local! {
     static CLIENT_LOCAL: RefCell<Entries<Rc<ClientLocal>>> = const { RefCell::new(BTreeMap::new()) };
     static DISPATCHING: Cell<bool> = const { Cell::new(false) };
 }
-static SERVER_LOCAL: Registry<Arc<ServerLocal>> = RwLock::new(BTreeMap::new());
+static SHARED_LOCAL: Registry<Arc<SharedLocal>> = RwLock::new(BTreeMap::new());
 static ORDINARY: Registry<Arc<Mutex<Ordinary>>> = RwLock::new(BTreeMap::new());
 
 fn add<T: Clone>(registry: &Registry<T>, key: Key, listener: T) {
@@ -167,7 +167,7 @@ fn shared_local(
     key: Key,
     handler: impl Fn(&Arguments<'_, '_>) -> Result<()> + Send + Sync + 'static,
 ) {
-    add(&SERVER_LOCAL, key, Arc::new(handler));
+    add(&SHARED_LOCAL, key, Arc::new(handler));
 }
 
 /// The standard interaction outcomes for Fabric item, block and entity callbacks.
@@ -257,7 +257,8 @@ fn run(
             }
         });
     }
-    if client {
+    let network = fabric_bindings::network_delivery(event);
+    if client && !network {
         let local = CLIENT_LOCAL.with_borrow(|map| map.get(&event).cloned().unwrap_or_default());
         local.call(|f| {
             if active(f.slot) {
@@ -267,7 +268,7 @@ fn run(
             }
         })?;
     } else {
-        listeners(&SERVER_LOCAL, event).call(|f| {
+        listeners(&SHARED_LOCAL, event).call(|f| {
             if active(f.slot) {
                 (f.callback)(&args)
             } else {
@@ -289,7 +290,9 @@ fn run(
         }
     }
     #[cfg(feature = "parallel")]
-    if !guard.nested
+    // Do not run the scoped game-thread service loop on Netty.
+    if !network
+        && !guard.nested
         && let List::Many(group) = &callbacks
         && let Some(pool) = crate::parallel::workers()
     {
@@ -311,6 +314,37 @@ fn run(
     Ok(0)
 }
 
+// A network callback uses the sign bit of its event id when the Java
+// owner reports a different thread. Validate before touching session state.
+fn delivery(wire_id: i32, session: Option<i64>) -> Result<(i32, bool)> {
+    let event = wire_id & i32::MAX;
+    let off_owner = wire_id < 0;
+    if event > i32::from(u8::MAX) || (off_owner && !fabric_bindings::network_delivery(event)) {
+        return Err(Error::WrongObjectType);
+    }
+    if let Some(token) = session
+        && token != 0
+    {
+        // Positive tokens come only from client ticks. A retirement is
+        // valid only on the two matching client lifecycle endpoints.
+        let valid_origin = if token > 0 {
+            event == client::ClientTickEvents::START_CLIENT_TICK.event_id()
+                || event == client::ClientTickEvents::END_CLIENT_TICK.event_id()
+        } else {
+            event == client::ClientPlayConnectionEvents::DISCONNECT.0.id
+                || event == client::ClientLifecycleEvents::CLIENT_STOPPING.0.id
+        };
+        let id = token.unsigned_abs();
+        if !valid_origin
+            || !(1..=i32::MAX as u64).contains(&(id >> 32))
+            || id as u32 > i32::MAX as u32
+        {
+            return Err(Error::WrongObjectType);
+        }
+    }
+    Ok((event, off_owner))
+}
+
 /// One native transition per Fabric event, including the return decision.
 /// Primitive values cross as bits. No Java object array is needed.
 pub fn dispatch<'local>(
@@ -321,16 +355,15 @@ pub fn dispatch<'local>(
     scalars: [i64; 4],
     session: Option<i64>,
 ) -> i32 {
-    #[cfg(not(feature = "async"))]
-    let _ = session;
     unowned
         .with_env(|env| -> Result<i32> {
+            let (event, off_owner) = delivery(event, session)?;
             #[cfg(feature = "async")]
             let _owner = session.map(session::Guard::enter);
             #[cfg(feature = "async")]
             session::stop(event);
             let mask = Eligible::capture(env, event, &mut inputs, &scalars)?;
-            let frame = fabric_bindings::Context::new(env, class);
+            let frame = fabric_bindings::Context::new(env, class, off_owner);
             let (args, client, policy) = Arguments::decode(&frame, event, inputs, scalars)?;
             let result = run(event, args, client, policy, &mask)?;
             Ok((subscriptions() << 8) | i32::from(result))
@@ -509,6 +542,51 @@ mod tests {
             slots: std::array::from_fn(|_| Stored::Empty),
             scalars: [0; 4],
             samples: Default::default(),
+        }
+    }
+
+    #[test]
+    fn network_delivery_uses_the_shared_registry_even_on_the_client() {
+        for key in [
+            client::ClientPlayConnectionEvents::DISCONNECT.0,
+            client::ClientConfigurationConnectionEvents::DISCONNECT.0,
+            client::ClientConfigurationConnectionEvents::INIT.0,
+            client::ClientConfigurationConnectionEvents::START.0,
+            server::ServerConfigurationConnectionEvents::BEFORE_CONFIGURE.0,
+            server::ServerConfigurationConnectionEvents::CONFIGURE.0,
+            server::ServerPlayConnectionEvents::DISCONNECT.0,
+            server::ServerConfigurationConnectionEvents::DISCONNECT.0,
+        ] {
+            assert!(fabric_bindings::network_delivery(key.id));
+            assert_eq!(delivery(key.id, None).unwrap(), (key.id, false));
+            assert_eq!(
+                delivery(key.id | i32::MIN, Some(0)).unwrap(),
+                (key.id, true)
+            );
+        }
+        let disconnect = client::ClientPlayConnectionEvents::DISCONNECT.0.id | i32::MIN;
+        let start = client::ClientConfigurationConnectionEvents::START.0.id | i32::MIN;
+        let tick = client::ClientTickEvents::END_CLIENT_TICK.event_id();
+        let token = 1_i64 << 32;
+        assert!(delivery(tick, Some(token)).is_ok());
+        assert!(delivery(disconnect, Some(-token)).is_ok());
+        assert!(delivery(disconnect, Some(token)).is_err());
+        assert!(delivery(start, Some(-token)).is_err());
+        assert!(delivery(tick, Some(-token)).is_err());
+        for invalid in [i64::MIN, -1, -(token + i64::from(u32::MAX))] {
+            assert!(delivery(disconnect, Some(invalid)).is_err());
+        }
+        let init = client::ClientPlayConnectionEvents::INIT.0.id;
+        assert!(!fabric_bindings::network_delivery(init));
+        for invalid in [
+            init | i32::MIN,
+            i32::MIN,
+            -1,
+            -2,
+            1 << 30,
+            (1 << 30) | i32::MIN,
+        ] {
+            assert!(delivery(invalid, None).is_err());
         }
     }
 

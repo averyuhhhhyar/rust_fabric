@@ -248,13 +248,15 @@ pub struct View<'frame, 'local, T: Into<JObject<'local>>> {
 pub struct Context<'frame, 'local> {
     env: RefCell<&'frame mut Env<'local>>,
     bridge: JClass<'local>,
+    off_owner: bool,
 }
 
 impl<'frame, 'local> Context<'frame, 'local> {
-    pub fn new(env: &'frame mut Env<'local>, bridge: JClass<'local>) -> Self {
+    pub fn new(env: &'frame mut Env<'local>, bridge: JClass<'local>, off_owner: bool) -> Self {
         Self {
             env: RefCell::new(env),
             bridge,
+            off_owner,
         }
     }
 }
@@ -274,6 +276,7 @@ impl<'frame, 'local, T: Into<JObject<'local>>> View<'frame, 'local, T> {
     }
     /// Access Java on the original callback thread. A worker proxy returns
     /// an error, so use register_local for reflection on live views.
+    /// Raw access is disabled during off-owner network callbacks.
     pub fn with_java<R>(
         &self,
         run: impl FnOnce(&mut java::Java<'_, 'local>, &T) -> Result<R>,
@@ -294,6 +297,11 @@ impl<'frame, 'local, T: Into<JObject<'local>>> View<'frame, 'local, T> {
 
     fn local(&self) -> Result<(Frame<'frame, 'local>, &T)> {
         match &self.inner {
+            // This covers generated getters and writes, bulk snapshots,
+            // screen tests, command contexts and unrestricted JNI access.
+            Backing::Live(frame, _) if NETWORK_EVENTS && frame.off_owner => {
+                Err(jni::errors::Error::SecurityViolation)
+            }
             Backing::Live(frame, raw) => Ok((*frame, raw)),
             #[cfg(feature = "parallel")]
             Backing::Shared(_) => Err(jni::errors::Error::WrongObjectType),

@@ -93,6 +93,19 @@ impl Event {
     pub fn family(&self) -> &str {
         self.owner.rsplit('.').next().unwrap()
     }
+    /// Fabric may deliver a disconnect from Netty's channelInactive before
+    /// the main thread handles it. Configuration setup on both sides can
+    /// also run in packet handling. Environment and delivery are independent.
+    pub fn network_delivery(&self) -> bool {
+        self.module == "fabric-networking-api-v1"
+            && match (self.family(), self.name.as_str()) {
+                ("ClientConfigurationConnectionEvents", "INIT" | "START")
+                | ("ServerConfigurationConnectionEvents", "BEFORE_CONFIGURE" | "CONFIGURE") => true,
+                (family, "DISCONNECT") => family.ends_with("ConnectionEvents"),
+                _ => false,
+            }
+    }
+
     pub fn key(&self) -> String {
         format!("event.{}.{}", self.family(), self.name)
     }

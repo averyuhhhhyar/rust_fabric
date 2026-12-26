@@ -161,6 +161,34 @@ pub mod client {
             fabric_vulkan::register_prepare(callback);
         }
     }
+    /// Client events. Fabric may deliver configuration INIT, START and
+    /// connection DISCONNECT on Netty. Their local callbacks require `Send + Sync`
+    /// and must avoid game-thread work. Other local client callbacks can
+    /// capture thread-local state.
+    ///
+    /// ```
+    /// use fabric::client::event::ClientPlayConnectionEvents;
+    /// use std::{cell::Cell, rc::Rc, sync::atomic::{AtomicBool, Ordering}};
+    /// let ready = Rc::new(Cell::new(false));
+    /// ClientPlayConnectionEvents::INIT.register_local(move |_, _| {
+    ///     ready.set(true);
+    ///     Ok(())
+    /// });
+    /// static DISCONNECTED: AtomicBool = AtomicBool::new(false);
+    /// ClientPlayConnectionEvents::DISCONNECT.register_local(|_, _| {
+    ///     DISCONNECTED.store(true, Ordering::Release);
+    ///     Ok(())
+    /// });
+    /// ```
+    ///
+    /// ```compile_fail
+    /// use fabric::client::event::ClientPlayConnectionEvents;
+    /// let closed = std::rc::Rc::new(std::cell::Cell::new(false));
+    /// ClientPlayConnectionEvents::DISCONNECT.register_local(move |_, _| {
+    ///     closed.set(true);
+    ///     Ok(())
+    /// });
+    /// ```
     pub mod event {
         pub use crate::events::client::*;
     }

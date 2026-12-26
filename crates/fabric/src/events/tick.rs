@@ -67,6 +67,10 @@ impl<const ID: i32, E, P, const A: bool, const B: bool> Tick<ID, E, P, A, B> {
         Self(PhantomData)
     }
 
+    pub(super) const fn event_id(self) -> i32 {
+        ID
+    }
+
     fn key(self) -> Key
     where
         P: Program,
