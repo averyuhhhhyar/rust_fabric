@@ -98,6 +98,23 @@ impl Assertions {
     }
 }
 
+fn game_directory(
+    root: &Path,
+    package: &str,
+    instance: &str,
+    test: bool,
+    test_root: Option<PathBuf>,
+) -> Result<PathBuf> {
+    if !test {
+        return Ok(root.join("run").join(instance));
+    }
+    let Some(path) = test_root else {
+        return Ok(root.join("tests").join(instance));
+    };
+    ensure!(path.is_absolute(), "RUST_FABRIC_TEST_ROOT must be absolute");
+    Ok(path.join(package).join(instance))
+}
+
 pub fn launch(
     tools: &Tools,
     project: &Project,
@@ -111,9 +128,13 @@ pub fn launch(
         .join("loom")
         .join(project.package.name.as_str());
     let instance = renderer.map_or_else(|| side.to_owned(), |backend| format!("{side}-{backend}"));
-    let game_dir = root
-        .join(if test { "tests" } else { "run" })
-        .join(&instance);
+    let game_dir = game_directory(
+        &root,
+        project.package.name.as_str(),
+        &instance,
+        test,
+        std::env::var_os("RUST_FABRIC_TEST_ROOT").map(PathBuf::from),
+    )?;
     fs::create_dir_all(&game_dir)?;
     if let Some(backend) = renderer {
         ensure!(
@@ -226,6 +247,29 @@ pub fn merged_jar(tools: &Tools) -> Result<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn test_root_only_redirects_game_tests() -> Result<()> {
+        let root = Path::new("loom/sample");
+        let scratch = std::env::current_dir()?;
+        let custom = || Some(scratch.clone());
+        assert_eq!(
+            game_directory(root, "sample", "server", false, custom())?,
+            root.join("run/server")
+        );
+        assert_eq!(
+            game_directory(root, "sample", "server", true, None)?,
+            root.join("tests/server")
+        );
+        for instance in ["server", "client", "client-vulkan"] {
+            assert_eq!(
+                game_directory(root, "sample", instance, true, custom())?,
+                scratch.join("sample").join(instance)
+            );
+        }
+        assert!(game_directory(root, "sample", "server", true, Some("rel".into())).is_err());
+        Ok(())
+    }
+
     #[test]
     fn rejects_duplicate_or_missing_output() {
         let expectations = Assertions {

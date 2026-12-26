@@ -101,7 +101,9 @@ The [lifecycle fixture](../tests/fixtures/lifecycle/src/lib.rs) checks physical-
 
 The [catalog fixture](../tests/fixtures/all-events/build.rs) generates neutral Rust listeners from the validated callback signatures. It registers 72 common and server events and another 43 on the physical client. The Java bridge checks the number installed against the distinct Rust subscriptions. Each listener logs `RUST_FABRIC_OBSERVED` on its first invocation. The GameTests check key lifecycle transitions and reject any client invocation on the dedicated server. Events that depend on other player actions can remain registered without firing.
 
-Logs live at `target/fabric/loom/<package>/tests/<side>/test.log`. The dedicated test also writes `results.xml`. The client needs a display. On a headless Linux runner with Xvfb and Mesa, run the command under `xvfb-run -a` with `LIBGL_ALWAYS_SOFTWARE=1` and `ALSOFT_DRIVERS=null`.
+By default each GameTest profile lives under `target/fabric/loom/<package>/tests/<side>`. To isolate CI jobs, set `RUST_FABRIC_TEST_ROOT` for one command to an absolute directory owned by that job. GameTests then use `<root>/<package>/<side>`, with a separate side such as `client-vulkan` for a selected renderer. Use a fresh root for a clean world. The CLI leaves the profile in place for inspection. This setting has no effect on ordinary game runs, packaged JARs or Gradle project caches.
+
+Each profile contains `test.log`. The dedicated test also writes `results.xml`. The client needs a display. On a headless Linux runner with Xvfb and Mesa, run the command under `xvfb-run -a` with `LIBGL_ALWAYS_SOFTWARE=1` and `ALSOFT_DRIVERS=null`.
 
 ## Binding selection and first use
 

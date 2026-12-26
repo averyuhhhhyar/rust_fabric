@@ -158,6 +158,7 @@ enum Action {
         selection: Selection,
     },
     /// Test Rust, native loading and optional Fabric GameTests.
+    #[command(after_help = "Set RUST_FABRIC_TEST_ROOT to an absolute GameTest directory.")]
     Test {
         #[command(flatten)]
         selection: Selection,
