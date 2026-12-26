@@ -171,3 +171,20 @@ if let Some(previous) = source.apply_biomes(&edits)? {
 Use `BiomeEdits` for up to `MAX_BATCH` ordered writes per call. Each row contains X, Y, Z and a batch-local i32 key index. The game thread resolves all keys before the first write. A missing data pack key returns `None` without changing the world. The result uses input order and includes the previous biome for each successful write, including repeated positions. Out-of-bounds positions return no biome. A Java exception may leave partial changes.
 
 The adapter updates resolved biome palettes, marks changed chunks dirty and notifies watching clients. It leaves world generation and blocks alone. The scoped addresses are valid only until the call returns. Worker tasks can own batches or prepare edits, but must return them to the server thread for application.
+
+### Call a generated Java method
+
+Use `with_java` for a typed Java operation that must run on the command thread. The same bridge is available in `with_level` and player contexts. A failed method call may leave a pending exception, so propagate the error immediately. The current command context is exclusively borrowed, and a local object cannot leave the callback. Return owned strings or numbers before scheduling worker tasks.
+
+```rust
+use fabric::{Result, java::Java, server::commands::Context};
+
+#[fabric::java_method(class = "java.lang.Integer", name = "parseInt")]
+fn parse_int(java: &mut Java, value: &str) -> Result<i32> {}
+
+fn parse_like_java(source: &mut Context, input: &str) -> Result<i32> {
+    source.with_java(|java| parse_int(java, input))
+}
+```
+
+This example illustrates Java conversion rules. Prefer ordinary Rust parsing where equivalent. For multiple records, transfer a batch in one adapter call instead of invoking the method for every block.

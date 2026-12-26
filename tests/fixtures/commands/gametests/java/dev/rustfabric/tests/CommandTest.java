@@ -21,6 +21,26 @@ import net.minecraft.world.level.block.Blocks;
 
 public final class CommandTest {
     @GameTest
+    public void generatedCalls(GameTestHelper test) throws Exception {
+        var level = test.getLevel();
+        var server = level.getServer();
+        var source = server.createCommandSourceStack(level);
+        for (String value : new String[] {"-27", "bad", "27"}) {
+            var command = server.getCommands().parseBox()
+                .parse("/rf_bulk generated " + value, ParseContext.of(source))
+                .unpack().getTopContext().copyFor(source);
+            try {
+                if (command.getCommand().run(command) != 27 || value.equals("bad")) {
+                    throw new AssertionError("wrong return from scoped Java call");
+                }
+            } catch (NumberFormatException expected) {
+                if (!value.equals("bad") || !expected.getMessage().contains(value)) throw expected;
+            }
+        }
+        test.succeed();
+    }
+
+    @GameTest
     public void translatedFeedback(GameTestHelper test) throws Exception {
         var level = test.getLevel();
         var server = level.getServer();
