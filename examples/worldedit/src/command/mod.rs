@@ -13,6 +13,7 @@ mod feedback;
 mod generation;
 mod history;
 mod navigation;
+mod nearby;
 mod pagination;
 mod region;
 mod registry_order;
@@ -228,6 +229,10 @@ impl Call<'_, '_, '_> {
         self.source.reply(text.as_ref(), feedback::PURPLE)?;
         Ok(())
     }
+    fn check_radius(&mut self, radius: impl Into<f64>) -> Result<()> {
+        crate::settings::load(self.source)?.check_radius(radius.into())
+    }
+
     fn origin(&self) -> Result<Point> {
         self.state
             .placement_position(self.is_player.then(|| Point::floor(self.pos)))

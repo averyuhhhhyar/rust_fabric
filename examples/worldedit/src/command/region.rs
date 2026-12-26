@@ -4,7 +4,10 @@
 //! EditSession's flood-based hollowing algorithm.
 use super::{Arguments, Call, arguments::double};
 use crate::{
-    Result, edit_session, function::Pattern, math::BlockVector3 as Point, regions::CuboidRegion,
+    Result, edit_session,
+    function::{Mask, Pattern},
+    math::BlockVector3 as Point,
+    regions::CuboidRegion,
 };
 use std::collections::{HashSet, VecDeque};
 
@@ -16,13 +19,13 @@ pub(super) fn set(call: &mut Call, args: &mut Arguments) -> Result<()> {
     call.info(format!("Operation completed ({count} blocks affected)."))
 }
 
-pub(super) fn replace(call: &mut Call, args: &mut Arguments) -> Result<()> {
+pub(super) fn replacement(call: &mut Call, args: &mut Arguments) -> Result<(Mask, Pattern)> {
     let first = args.required("<to>")?;
     let (from, to) = args
         .next()
         .map_or(("#existing", first), |second| (first, second));
     // Piston reinterprets a failed optional source as the required target.
-    let mut mask = match call.mask(from, "[from]") {
+    let mask = match call.mask(from, "[from]") {
         Ok(mask) => mask,
         Err(crate::Error::Invalid { .. }) => {
             Pattern::parse(&mut call.state.blocks, call.source, first, "<to>")?;
@@ -30,8 +33,13 @@ pub(super) fn replace(call: &mut Call, args: &mut Arguments) -> Result<()> {
         }
         Err(error) => return Err(error),
     };
-    let mut pattern = Pattern::parse(&mut call.state.blocks, call.source, to, "<to>")?;
+    let pattern = Pattern::parse(&mut call.state.blocks, call.source, to, "<to>")?;
     args.finish()?;
+    Ok((mask, pattern))
+}
+
+pub(super) fn replace(call: &mut Call, args: &mut Arguments) -> Result<()> {
+    let (mut mask, mut pattern) = replacement(call, args)?;
     let region = call.region()?;
     let count = call.edit(|edit| edit.set_blocks(region, &mut pattern, Some(&mut mask)))?;
     call.info(format!("{count} blocks have been replaced."))
