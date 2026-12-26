@@ -36,42 +36,31 @@ pub(super) fn apply(
     };
     let position = call.pos;
     let mut point = origin;
-    let mut left = range;
-    let mut coords = Vec::with_capacity(32);
-    let mut states = [-1; 32];
     match call.edit(|edit| {
-        while left > 0 {
-            coords.clear();
-            while left > 0 && coords.len() < states.len() {
-                point = point + direction;
-                if !point.in_world(position) {
-                    left = 0;
-                    break;
-                }
-                coords.push([point.x, point.y, point.z]);
-                left -= 1;
-            }
-            if coords.is_empty() {
+        for _ in 0..range {
+            point = point + direction;
+            if !point.in_world(position) {
                 break;
             }
+            // StackTool disables buffering. A mask failure can stop the tool
+            // immediately before a chunk boundary. Do not fetch the next
+            // point or its chunk before checking this one and flushing it.
+            let mut states = [-1];
             edit.registry()
                 .0
-                .snapshot_points_into(&coords, &mut states[..coords.len()])?;
-            for (&[x, y, z], &raw) in coords.iter().zip(&states) {
-                let Some(before) = StateId::from_raw(raw) else {
-                    return Ok(());
-                };
-                let (source, blocks) = edit.registry();
-                if !mask.test(blocks, source, before)? {
-                    return Ok(());
-                }
-                edit.set_full(
-                    Point::new(x, y, z),
-                    state,
-                    Some(before),
-                    batch.entities.get(0),
-                )?;
+                .snapshot_points_into(&[[point.x, point.y, point.z]], &mut states)?;
+            let Some(before) = StateId::from_raw(states[0]) else {
+                break;
+            };
+            let (source, blocks) = edit.registry();
+            if !mask.test(blocks, source, before)? {
+                break;
             }
+            // Cap the visited prefix, not the declared range. The first
+            // obstruction or change limit may stop an INT_MAX range early.
+            crate::regions::CuboidRegion::new(origin + direction, point).checked_len()?;
+            edit.set_full(point, state, Some(before), batch.entities.get(0))?;
+            edit.flush()?;
         }
         Ok(())
     }) {
