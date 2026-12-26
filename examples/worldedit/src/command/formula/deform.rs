@@ -159,6 +159,7 @@ pub(in crate::command) struct Deformation {
     pub(in crate::command) expression: String,
     formula: Formula,
     offset: Option<Point>,
+    pub(in crate::command) permission: &'static str,
 }
 
 impl std::fmt::Debug for Deformation {
@@ -170,7 +171,12 @@ impl std::fmt::Debug for Deformation {
 }
 impl Deformation {
     pub(in crate::command) fn parse(call: &mut Call, args: &mut Arguments) -> Result<Self> {
-        let expression = args.next().unwrap_or("y-=0.2").to_owned();
+        let (permission, expression) = match call.literal {
+            "raise" => ("worldedit:brush.raise", "y-=1"),
+            "lower" => ("worldedit:brush.lower", "y+=1"),
+            _ => ("worldedit:brush.deform", args.next().unwrap_or("y-=0.2")),
+        };
+        let expression = expression.to_owned();
         let initial = crate::regions::CuboidRegion::new(Point::ZERO, Point::ZERO);
         let mut formula = Formula::compile(
             call,
@@ -179,7 +185,7 @@ impl Deformation {
             &["x", "y", "z"],
         )?;
         formula.program.optimize();
-        let offset = if args.flag('r') {
+        let offset = if call.literal != "deform" || args.flag('r') {
             Some(Point::ZERO)
         } else if args.flag('o') {
             Some(call.origin()?)
@@ -187,6 +193,7 @@ impl Deformation {
             None
         };
         Ok(Self {
+            permission,
             expression,
             formula,
             offset,

@@ -52,7 +52,7 @@ impl Shape {
             Self::Snow(..) => "worldedit:brush.snow",
             Self::Smooth(brush) => brush.permission(),
             Self::Generate(generator) => generator.permission(),
-            Self::Deform(..) => "worldedit:brush.deform",
+            Self::Deform(_, brush) => brush.permission,
             Self::Sphere => "worldedit:brush.sphere",
             Self::Extinguish => "worldedit:brush.ex",
             Self::Gravity(_) => "worldedit:brush.gravity",
@@ -325,9 +325,11 @@ pub(in crate::command) fn equip(call: &mut Call, args: &mut Arguments) -> Result
             Pattern::Block(call.block("air")?),
             radius,
         )
-    } else if call.literal == "deform" {
+    } else if matches!(call.literal, "deform" | "raise" | "lower") {
         let geometry = Geometry::parse(args.required("<shape>")?)?;
-        let radius = if args.peek().is_some_and(|s| s.parse::<f64>().is_ok()) {
+        let radius = if call.literal != "deform" {
+            double(args.next().unwrap_or("5"), "[radius]", "any double")?
+        } else if args.peek().is_some_and(|s| s.parse::<f64>().is_ok()) {
             double(args.required("[radius]")?, "[radius]", "any double")?
         } else {
             5.

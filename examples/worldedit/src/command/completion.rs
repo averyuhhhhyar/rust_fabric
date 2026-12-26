@@ -169,7 +169,7 @@ fn choices(
                 &last.to_ascii_lowercase(),
             ));
         }
-        if matches!(spec.literals[0], "snow" | "deform") {
+        if matches!(spec.literals[0], "snow" | "deform" | "raise" | "lower") {
             return Ok(Vec::new());
         }
         if spec.literals[0] == "biome" {
