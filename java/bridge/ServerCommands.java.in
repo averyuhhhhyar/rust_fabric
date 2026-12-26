@@ -59,7 +59,10 @@ final class ServerCommands {
                 int start = command.getRange().getStart();
                 int end = start + name.length();
                 String args = end < input.length() ? input.substring(end + 1) : "";
-                return NativeBridge.commandDispatch(context, start == 0 ? EXECUTE : REDIRECT, name, args);
+                // ParseBox supports both a trimmed String and a StringReader
+                // positioned immediately after the optional command slash.
+                boolean direct = start == 0 || (start == 1 && input.charAt(0) == '/');
+                return NativeBridge.commandDispatch(context, direct ? EXECUTE : REDIRECT, name, args);
             };
             var arguments = Commands.argument("args", StringArgument.greedyString())
                 .executes(run)

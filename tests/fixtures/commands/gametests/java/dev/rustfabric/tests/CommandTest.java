@@ -60,6 +60,11 @@ public final class CommandTest {
             }
             if (alias.getCommand().run(alias) != expected++) throw new AssertionError("operator group " + raw);
         }
+        var prefixed = new StringReader("//rf_short β");
+        prefixed.skip();
+        var direct = server.getCommands().parseBox().parse(prefixed, ParseContext.of(source))
+            .unpack().getTopContext().copyFor(source);
+        if (direct.getCommand().run(direct) != 14) throw new AssertionError("skipped slash");
         var player = (ServerPlayer) test.makeMockServerPlayer(GameType.CREATIVE);
         var input = "//rf_paths 😀 β \"two wo";
         var reader = new StringReader(input);

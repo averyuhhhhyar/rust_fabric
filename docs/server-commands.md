@@ -35,7 +35,7 @@ For multi-colored output, pass literal `Span` values to `context.reply_styled`. 
 
 ### Permissions, aliases and completions
 
-Call `aliases(&["othername"])` to register additional literals atomically. A collision rejects the entire registration. Each callback sees the literal the player actually invoked. `context.redirected()` reports whether execution started inside another command, such as `/execute run`. Its argument tail still starts after the invoked literal.
+Call `aliases(&["othername"])` to register additional literals atomically. A collision rejects the entire registration. Each callback sees the literal the player actually invoked. `context.redirected()` reports whether execution started inside another command, such as `/execute run`. It treats a skipped leading slash in a `StringReader` as a direct invocation. A dispatcher that starts at another nonzero cursor position counts as a redirect. The argument tail still starts after the invoked literal.
 
 Use `.requires(Permission::level::<2>())` for game-master permission or `.requires(Permission::AnyOf(&["example:edit", "example:admin"]))` for alternatives. `Permission::AllOf` requires every node. Groups must be nonempty. Each node uses the same Fabric fallback as `.permission(...)`.
 
