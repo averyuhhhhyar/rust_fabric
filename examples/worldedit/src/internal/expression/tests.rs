@@ -219,3 +219,43 @@ fn balanced_depth_and_long_flat_chains_are_bounded_on_a_small_stack() {
         .join()
         .unwrap();
 }
+
+#[test]
+fn malformed_expressions_report_the_first_offending_token() {
+    for (source, column, fragment) in [
+        ("a=0;\n a=(1+2; b=3", 7, "(1+2;"),
+        ("a=0; a=\n    ~;", 5, "~;"),
+        ("1+(2;3", 4, "+(2;"),
+        ("x=(1,3);", 4, "(1,"),
+        ("sin(~)", 5, "(~)"),
+        ("((1+));", 4, "((1+)"),
+        ("a=x+;", 4, "+;"),
+    ] {
+        let error = Expression::compile(source, &[]).err().unwrap();
+        assert_eq!(error.kind, ErrorKind::Parser, "{source}");
+        assert_eq!(error.position, column, "{source}");
+        assert_eq!(
+            error.message,
+            format!(
+                "Parser error at {}: no viable alternative at input '{fragment}'",
+                column + 1
+            )
+        );
+    }
+
+    for (source, column, detail) in [
+        (
+            "if(0,1/0,-0)",
+            4,
+            "mismatched input ',' expecting {'+', '-', '*', '/', '%', POWER",
+        ),
+        ("if(1;)2", 4, "extraneous input ';' expecting ')'"),
+        ("sin(1,", 6, "mismatched input '<EOF>' expecting"),
+        ("a=;\n", 2, "mismatched input ';' expecting"),
+    ] {
+        let error = Expression::compile(source, &[]).err().unwrap();
+        assert_eq!(error.kind, ErrorKind::Parser, "{source}");
+        assert_eq!(error.position, column, "{source}");
+        assert!(error.message.contains(detail), "{source}: {error}");
+    }
+}

@@ -8,6 +8,7 @@ use super::{
     lexer::{Token, lex},
 };
 
+mod diagnostics;
 mod statements;
 
 pub(super) fn parse(input: &str, slots: &mut Locals) -> Result<(Vec<Expr>, Vec<Statement>)> {
@@ -18,9 +19,9 @@ pub(super) fn parse(input: &str, slots: &mut Locals) -> Result<(Vec<Expr>, Vec<S
         code: Vec::new(),
         depth: 0,
     };
-    parser.validate_parentheses()?;
-    let statements = parser.statements()?;
-    parser.expect("")?;
+    let statements = parser
+        .program()
+        .map_err(|original| parser.grammar_error().unwrap_or(original))?;
     Ok((parser.code, statements))
 }
 
@@ -33,6 +34,13 @@ struct Parser<'a, 's> {
 }
 
 impl<'a> Parser<'a, '_> {
+    fn program(&mut self) -> Result<Vec<Statement>> {
+        self.validate_parentheses()?;
+        let statements = self.statements()?;
+        self.expect("")?;
+        Ok(statements)
+    }
+
     fn validate_parentheses(&self) -> Result<()> {
         let mut openings = Vec::new();
         for (index, token) in self.tokens.iter().enumerate() {
