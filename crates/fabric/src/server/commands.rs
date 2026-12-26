@@ -10,6 +10,7 @@
 //! # Ok(())
 //! # }
 //! ```
+mod levels;
 use super::brigadier::Suggestions;
 use crate::Result;
 use jni::{
@@ -18,6 +19,7 @@ use jni::{
     jni_sig, jni_str,
     objects::{Auto, JClass, JDoubleArray, JIntArray, JObject, JString},
 };
+pub use levels::LevelInfo;
 use std::{
     collections::{BTreeMap, BTreeSet},
     fmt,

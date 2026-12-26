@@ -11,6 +11,7 @@
 //!     });
 //! }
 //! ```
+pub mod biomes;
 pub mod blocks;
 pub mod brigadier;
 pub mod chat;

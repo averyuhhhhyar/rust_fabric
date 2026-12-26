@@ -22,6 +22,7 @@ pub(super) fn compile(m: &Mod, plan: &Plan, tmp: &Path, javac: &mut Command) -> 
             &context_source(plan)
                 .replace("@FEEDBACK@", &feedback)
                 .replace("@BLOCKS@", &blocks)
+                .replace("@BIOMES@", &biome_methods(plan))
                 .replace("@BLOCK_ENTITIES@", entities),
             javac,
         )?;
@@ -36,21 +37,36 @@ fn context_source(plan: &Plan) -> String {
     )
 }
 
+fn biome_methods(plan: &Plan) -> String {
+    selected(
+        include_str!("../../../../java/bridge/ServerBiomes.java.in"),
+        |key| plan.includes(key),
+    )
+}
+
 fn block_methods(plan: &Plan) -> String {
-    if !plan.includes("server.blocks") {
+    if !plan.includes("server.level") {
         return String::new();
     }
     selected(
         include_str!("../../../../java/bridge/ServerBlocks.java.in"),
         |key| match key {
+            "volume" => {
+                plan.includes("server.snapshot")
+                    || plan.includes("server.snapshot_into")
+                    || plan.includes("server.snapshot_biomes")
+            }
             "read" => plan.includes("server.snapshot") || plan.includes("server.snapshot_into"),
             "write" => plan.includes("server.apply") || plan.includes("server.apply_into"),
             "input" => {
                 plan.includes("server.snapshot_points_into")
                     || plan.includes("server.apply_into")
+                    || plan.includes("server.apply_biomes")
                     || plan.includes("server.transfer_bytes")
             }
             "server.transfer_bytes"
+            | "server.block_properties"
+            | "server.blocks"
             | "server.transfers"
             | "server.snapshot"
             | "server.apply"
@@ -87,6 +103,16 @@ pub(super) fn check(class: Option<&[u8]>, prefix: &str, plan: &Plan) -> Result<(
             plan.includes("server.permissions"),
         ),
         ("replyStyled", "(Ljava/lang/String;[I)V", true),
+        (
+            "levels",
+            "()[Ljava/lang/String;",
+            plan.includes("server.levels"),
+        ),
+        (
+            "withLevel",
+            "(Ljava/lang/String;)Ljava/lang/Object;",
+            plan.includes("server.with_level"),
+        ),
         (
             "replyRich",
             "(Ljava/lang/String;[I)V",
@@ -141,6 +167,26 @@ pub(super) fn check(class: Option<&[u8]>, prefix: &str, plan: &Plan) -> Result<(
         ("applyInto", "(JIJI)V", plan.includes("server.apply_into")),
         ("blockState", "(Ljava/lang/String;)I", blocks),
         ("blockName", "(I)Ljava/lang/String;", blocks),
+        (
+            "biomeKeys",
+            "()Ljava/lang/String;",
+            plan.includes("server.biomes"),
+        ),
+        (
+            "snapshotBiomes",
+            "(IIIIIIJI)Ljava/lang/String;",
+            plan.includes("server.snapshot_biomes"),
+        ),
+        (
+            "applyBiomes",
+            "(Ljava/lang/String;JIJI)Ljava/lang/String;",
+            plan.includes("server.apply_biomes"),
+        ),
+        (
+            "blockProperties",
+            "(Ljava/lang/String;)Ljava/lang/String;",
+            plan.includes("server.block_properties"),
+        ),
         (
             "snapshotPointsInto",
             "(JIJI)V",
@@ -202,9 +248,121 @@ mod tests {
     }
 
     #[test]
+    fn biome_adapters_only_include_selected_operations() -> Result<()> {
+        for key in [
+            "server.blocks",
+            "server.biomes",
+            "server.snapshot_biomes",
+            "server.apply_biomes",
+        ] {
+            let plan = Selection::new(Mode::Selected, [key.to_owned()].into()).plan()?;
+            let code = biome_methods(&plan);
+            let helpers = block_methods(&plan);
+            assert_eq!(code.contains("biomeKeys("), key == "server.biomes");
+            assert_eq!(
+                code.contains("snapshotBiomes("),
+                key == "server.snapshot_biomes"
+            );
+            assert_eq!(code.contains("applyBiomes("), key == "server.apply_biomes");
+            assert_eq!(helpers.contains("inputInts("), key == "server.apply_biomes");
+            assert_eq!(helpers.contains("volume("), key == "server.snapshot_biomes");
+            assert_eq!(helpers.contains("blockState("), key == "server.blocks");
+            assert!(helpers.contains("ServerLevel level("));
+            assert!(!helpers.contains("readVolume("));
+        }
+        Ok(())
+    }
+
+    /// Distinct Java packages let one javac invocation check seven fully
+    /// isolated selections. No class may borrow a sibling's SectionRead,
+    /// transfer direction, block metadata or Brigadier implementation.
+    #[test]
+    #[ignore = "compiles each selected server adapter with the managed JDK"]
+    fn checked_usage_standalone_server_transfers() -> Result<()> {
+        use crate::{
+            bridge::sections,
+            tools::{Tools, run, versions},
+        };
+        use std::{env, fs};
+
+        let tools = Tools::new(false)?;
+        let dir = tempfile::tempdir()?;
+        let root = dir.path();
+        let mut javac = tools.java("javac")?;
+        javac
+            .args([
+                "--release",
+                versions()["java"],
+                "-proc:none",
+                "-encoding",
+                "UTF-8",
+                "-g:none",
+                "-Xlint:all,-classfile",
+                "-Werror",
+                "-d",
+            ])
+            .arg(root);
+        let mut emitted = Vec::new();
+        let mut classpath = None;
+        for (index, key) in [
+            "server.snapshot_into",
+            "server.apply_into",
+            "server.snapshot_points_into",
+            "server.transfer_bytes",
+            "server.biomes",
+            "server.snapshot_biomes",
+            "server.apply_biomes",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let plan = Selection::new(Mode::Selected, [key.to_owned()].into()).plan()?;
+            assert!(plan.includes("server.level"));
+            assert!(!plan.includes("server.blocks"));
+            assert!(!plan.includes("server.commands"));
+            let cp = tools.bridge_classpath(&plan)?;
+            if let Some(existing) = &classpath {
+                assert_eq!(existing, &cp, "different classpath for {key}");
+            } else {
+                javac.arg("-classpath").arg(env::join_paths(&cp)?);
+                classpath = Some(cp);
+            }
+            let namespace = format!("dev.rustfabric.standalone.case{index}");
+            let module: Mod = serde_json::from_value(serde_json::json!({
+                "namespace":namespace,"package":"standalone-server",
+                "id":"standalone_server","class":"StandaloneServer","symbol":"standalone_server_initialize"
+            }))?;
+            compile(&module, &plan, root, &mut javac)?;
+            sections::compile(&module, &plan, root, &mut javac)?;
+            emitted.push((namespace.replace('.', "/"), key, plan));
+        }
+
+        run(&mut javac)?;
+        for (prefix, key, plan) in emitted {
+            let classes = root.join(&prefix);
+            let adapter = fs::read(classes.join("ServerCommands.class"))?;
+            check(Some(&adapter), &prefix, &plan)?;
+            assert_eq!(
+                classes.join("SectionRead.class").exists(),
+                key == "server.snapshot_into"
+            );
+            assert_eq!(
+                classes.join("ServerCommands$TransferScope.class").exists(),
+                key != "server.biomes"
+            );
+            eprintln!("verified isolated Java adapter: {key}");
+        }
+        Ok(())
+    }
+
+    #[test]
     fn server_transfers_keep_only_the_selected_abi_and_direction() -> Result<()> {
         let metadata = selected_blocks("server.blocks")?;
         assert!(!metadata.contains("TransferScope"));
+        assert!(!metadata.contains("blockProperties("));
+        let properties = selected_blocks("server.block_properties")?;
+        assert!(properties.contains("blockProperties("));
+        assert!(!properties.contains("TransferScope"));
         assert!(!metadata.contains("readVolume"));
         assert!(!metadata.contains("writeRecords"));
 

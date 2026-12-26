@@ -171,13 +171,16 @@ pub(super) fn schema_fingerprint(catalog: &str) -> String {
     let mut digest = Sha256::new();
     // The generated method catalog alone cannot distinguish incompatible
     // wire formats used by the hand-written Java and Rust bulk helpers.
-    digest.update(b"rust-fabric:slots-v2:presence:commands-v3:scoped-spans-v1:server-feedback-v1");
+    digest.update(b"rust-fabric:slots-v2:presence:commands-v3:scoped-spans-v1:server-feedback-v2");
     digest.update(b":player-context-v1:sparse-snapshot-v1:flight-time-v1");
     digest.update(b":tick-filters-v1:mask64:captures");
     digest.update(b":vulkan-v4:client-ui-v1:sections-v1:explicit-services");
     digest.update(b":tick-ready-v1:512-publication-words");
     digest.update(b":interactions-v1:side-hand-mask64");
     digest.update(b":tick-snapshot-v1:slots-v2:position-velocity-health:3-inline:4-overflow");
+    digest.update(b":level-context-v1:dimension-type-name");
+    digest.update(b":block-properties-v1:lines-tabs");
+    digest.update(b":biomes-v1:key-lines:batch-local-i32:xyz-slot");
     for key in STACK_FIELDS {
         digest.update(key);
     }
@@ -359,6 +362,8 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
     for method in [
         "chat",
         "player_name",
+        "levels",
+        "with_level",
         "player_context",
         "permissions",
         "online_player",
@@ -372,9 +377,19 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
     ] {
         graph.insert(format!("server.{method}"), vec!["server.context".into()]);
     }
-    graph.insert("server.blocks".into(), vec!["server.context".into()]);
+    graph.insert("server.level".into(), vec!["server.context".into()]);
+    for method in ["blocks", "transfers", "biomes"] {
+        graph.insert(format!("server.{method}"), vec!["server.level".into()]);
+    }
+    graph.insert("server.biome_io".into(), vec!["server.transfers".into()]);
+    for method in ["snapshot_biomes", "apply_biomes"] {
+        graph.insert(format!("server.{method}"), vec!["server.biome_io".into()]);
+    }
+    graph.insert(
+        "server.block_properties".into(),
+        vec!["server.blocks".into()],
+    );
     graph.insert("server.block_entities".into(), vec!["server.blocks".into()]);
-    graph.insert("server.transfers".into(), vec!["server.blocks".into()]);
     graph.insert(
         "server.snapshot_points_into".into(),
         vec!["server.transfers".into()],
@@ -486,6 +501,8 @@ pub fn prepare(dir: &Path, selection: &Selection) -> Result<PathBuf> {
         ("commands", plan.includes("server.commands")),
         ("server_chat", plan.includes("server.chat")),
         ("server_player_name", plan.includes("server.player_name")),
+        ("server_levels", plan.includes("server.levels")),
+        ("server_with_level", plan.includes("server.with_level")),
         (
             "server_player_context",
             plan.includes("server.player_context"),
@@ -502,7 +519,17 @@ pub fn prepare(dir: &Path, selection: &Selection) -> Result<PathBuf> {
         ("server_item_name", plan.includes("server.item_name")),
         ("server_give_item", plan.includes("server.give_item")),
         ("server_config_dir", plan.includes("server.config_dir")),
+        ("server_biomes", plan.includes("server.biomes")),
+        (
+            "server_snapshot_biomes",
+            plan.includes("server.snapshot_biomes"),
+        ),
+        ("server_apply_biomes", plan.includes("server.apply_biomes")),
         ("server_blocks", plan.includes("server.blocks")),
+        (
+            "server_block_properties",
+            plan.includes("server.block_properties"),
+        ),
         ("server_entities", plan.includes("server.block_entities")),
         ("server_snapshot", plan.includes("server.snapshot")),
         ("server_apply", plan.includes("server.apply")),
@@ -809,6 +836,8 @@ mod tests {
         let methods = [
             "server.chat",
             "server.player_name",
+            "server.levels",
+            "server.with_level",
             "server.player_context",
             "server.permissions",
             "server.online_player",
@@ -828,6 +857,36 @@ mod tests {
             assert!(!plan.includes("table.items"));
             for other in methods {
                 assert_eq!(plan.includes(other), method == other);
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn biome_transfers_do_not_pull_in_blocks_or_commands() -> Result<()> {
+        let operations = [
+            "server.biomes",
+            "server.snapshot_biomes",
+            "server.apply_biomes",
+        ];
+        for key in operations {
+            let plan = select(&[key])?;
+            assert!(plan.includes("server.context"));
+            assert!(plan.includes("server.level"));
+            assert_eq!(plan.includes("server.transfers"), key != "server.biomes");
+            for operation in operations {
+                assert_eq!(plan.includes(operation), key == operation);
+            }
+            for other in [
+                "server.blocks",
+                "server.commands",
+                "table.blocks",
+                "section.read",
+                "server.transfer_bytes",
+                "server.apply_into",
+                "server.snapshot_into",
+            ] {
+                assert!(!plan.includes(other));
             }
         }
         Ok(())
@@ -857,6 +916,11 @@ mod tests {
         assert!(blocks.events.is_empty());
         assert!(!blocks.includes("table.blocks"));
         assert!(!blocks.includes("server.block_entities"));
+        assert!(!blocks.includes("server.block_properties"));
+        let properties = select(&["server.block_properties"])?;
+        assert!(properties.includes("server.blocks"));
+        assert!(!properties.includes("server.transfers"));
+        assert!(!properties.includes("table.blocks"));
         let entities = select(&["server.block_entities"])?;
         assert!(entities.includes("server.blocks"));
         assert!(entities.includes("server.context"));

@@ -11,6 +11,11 @@ import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 // @if server.permissions
 import net.fabricmc.fabric.api.permission.v1.PermissionPredicates;
 // @end
+// @if server.biome_io
+import net.minecraft.core.Holder;
+import net.minecraft.world.level.biome.Biome;
+import net.minecraft.world.level.chunk.ChunkAccess;
+// @end
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.arguments.StringArgument;
@@ -172,7 +177,39 @@ final class ServerCommands {
         return new double[] {pos.x(), pos.y(), pos.z(), angles.y, angles.x, level.getMinY(), level.getMaxY()};
     }
 
+    // @if server.levels
+    private String[] levels() {
+        var server = source.getServer();
+        var types = server.registryAccess().lookupOrThrow(
+            net.minecraft.core.registries.Registries.DIMENSION_TYPE);
+        var rows = new java.util.ArrayList<String>();
+        for (var level : server.getAllLevels()) {
+            var type = types.getKey(level.dimensionType());
+            if (type == null) throw new IllegalStateException("Unregistered dimension type");
+            rows.add(level.dimension().identifier().toString());
+            rows.add(type.toString());
+            var data = (net.minecraft.world.level.storage.ServerLevelData) level.getLevelData();
+            rows.add(data.getLevelName());
+        }
+        return rows.toArray(String[]::new);
+    }
+    // @end
+
+    // @if server.with_level
+    private Object withLevel(String key) {
+        var id = Identifier.tryParse(key);
+        if (id == null) return null;
+        for (var level : source.getServer().getAllLevels()) {
+            if (level.dimension().identifier().equals(id)) {
+                return new ServerCommands(source.withLevel(level).withPosition(source.getPosition()));
+            }
+        }
+        return null;
+    }
+    // @end
+
 @FEEDBACK@
 @BLOCKS@
+@BIOMES@
 @BLOCK_ENTITIES@
 }

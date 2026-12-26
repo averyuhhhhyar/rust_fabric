@@ -7,6 +7,9 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.GameType;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.commands.ParseContext;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.HoverEvent;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.permissions.PermissionSet;
@@ -17,6 +20,37 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
 
 public final class CommandTest {
+    @GameTest
+    public void translatedFeedback(GameTestHelper test) throws Exception {
+        var level = test.getLevel();
+        var server = level.getServer();
+        var messages = new java.util.ArrayList<Component>();
+        var capture = new net.minecraft.commands.CommandSource() {
+            public void sendSystemMessage(Component message) { messages.add(message); }
+            public boolean acceptsSuccess() { return true; }
+            public boolean acceptsFailure() { return true; }
+            public boolean shouldInformAdmins() { return false; }
+        };
+        var source = server.createCommandSourceStack(level).withSource(capture);
+        var parsed = server.getCommands().parseBox().parse("/rf_bulk styled", ParseContext.of(source))
+            .unpack().getTopContext().copyFor(source);
+        if (parsed.getCommand().run(parsed) != 1 || messages.size() != 1) {
+            throw new AssertionError("all feedback spans must arrive together");
+        }
+        var spans = messages.getFirst().getSiblings();
+        var name = spans.getLast();
+        var style = name.getStyle();
+        if (spans.size() != 5 || !spans.getFirst().getString().equals("🪓")
+                || !(name.getContents() instanceof TranslatableContents c)
+                || !c.getKey().equals("biome.minecraft.desert")
+                || !(style.getHoverEvent() instanceof HoverEvent.ShowText tip)
+                || !tip.value().getString().equals("minecraft:desert")
+                || style.getColor() == null || style.getColor().getValue() != 0xff55ff) {
+            throw new AssertionError("translated feedback did not preserve keys, color and hover");
+        }
+        test.succeed();
+    }
+
     @GameTest
     public void player(GameTestHelper test) throws Exception {
         var level = test.getLevel();

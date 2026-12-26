@@ -5,6 +5,7 @@
 //! large jobs can tile without exhausting the JVM local-reference table.
 use super::commands::{Context, invalid};
 mod entities;
+mod properties;
 use crate::Result;
 pub use entities::{BlockBatch, BlockEntities, MAX_ENTITY_BYTES};
 use fabric_bindings::{BlockId, Registry};
@@ -12,6 +13,7 @@ use jni::{
     JValue, jni_sig, jni_str,
     objects::{Auto, JIntArray, JObject},
 };
+pub use properties::BlockProperty;
 
 /// Maximum positions per JNI transfer. An operation may comprise many batches.
 pub const MAX_BATCH: usize = 1 << 20;

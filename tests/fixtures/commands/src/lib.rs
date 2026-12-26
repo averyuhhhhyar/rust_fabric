@@ -67,6 +67,10 @@ impl ModInitializer for CommandFixture {
 fn bulk(source: &mut Context<'_, '_>, name: &str, args: &str) -> Result<i32> {
     assert_eq!(name, "/rf_bulk");
     assert_eq!(source.redirected(), matches!(args, "" | "  space  β"));
+    if args == "styled" {
+        exercise_chat(source)?;
+        return Ok(1);
+    }
     if args == "player" {
         exercise_player(source)?;
         return Ok(1);
@@ -87,6 +91,7 @@ fn bulk(source: &mut Context<'_, '_>, name: &str, args: &str) -> Result<i32> {
     assert!(!source.teleport_player(f64::NAN, 1., 2.)?);
     assert!(source.has_permission("rustfabric:commands.bulk")?);
     assert!(!source.dimension()?.is_empty());
+    exercise_levels(source)?;
     match args {
         #[cfg(feature = "entities")]
         "entities" => {
@@ -122,6 +127,35 @@ fn bulk(source: &mut Context<'_, '_>, name: &str, args: &str) -> Result<i32> {
     Ok(1)
 }
 
+fn exercise_levels(source: &mut Context) -> Result<()> {
+    let current = source.dimension()?;
+    let pos = source.position()?;
+    let levels = source.levels()?;
+    assert!(levels.iter().any(|level| level.dimension == current));
+    for descriptor in levels {
+        assert!(!descriptor.dimension_type.is_empty());
+        let key = &descriptor.dimension;
+        let seen = source.with_level(key, |level| {
+            assert_eq!(level.dimension()?, *key);
+            let scoped = level.position()?;
+            assert_eq!([scoped.x, scoped.y, scoped.z], [pos.x, pos.y, pos.z]);
+            let nested = level.with_level(&current, |original| original.dimension())?;
+            assert_eq!(nested.as_ref(), Some(&current));
+            level.dimension()
+        })?;
+        assert_eq!(seen.as_ref(), Some(key));
+        assert_eq!(source.dimension()?, current);
+    }
+    for absent in ["bad dimension", "rustfabric:absent"] {
+        assert!(
+            source
+                .with_level::<()>(absent, |_| panic!("unloaded level"))?
+                .is_none()
+        );
+    }
+    Ok(())
+}
+
 // The mock player has no packet connection. Send chat from the server source.
 fn exercise_chat(source: &mut Context<'_, '_>) -> Result<()> {
     use fabric::server::chat::{Click, RichSpan};
@@ -140,6 +174,9 @@ fn exercise_chat(source: &mut Context<'_, '_>) -> Result<()> {
             .strikethrough()
             .bold()
             .hover("end", Some(0x55ff55)),
+        RichSpan::translatable("biome.minecraft.desert")
+            .color(0xff55ff)
+            .hover("minecraft:desert", None),
     ])
 }
 
@@ -278,6 +315,13 @@ fn exercise_blocks(source: &mut Context<'_, '_>) -> Result<()> {
     assert!(std::ptr::eq(blocks, source.blocks()?));
     let oak = source.block_state("oak_log[axis=x]")?.unwrap();
     assert_eq!(source.block_name(oak)?, "minecraft:oak_log[axis=x]");
+    assert!(source.block_properties("rustfabric:missing")?.is_none());
+    assert!(source.block_properties("bad:key!")?.is_none());
+    assert!(source.block_properties("stone")?.unwrap().is_empty());
+    let properties = source.block_properties("minecraft:oak_log")?.unwrap();
+    assert_eq!(properties.len(), 1);
+    assert_eq!(properties[0].name, "axis");
+    assert_eq!(properties[0].values, ["x", "y", "z"]);
     assert!(source.block_state("invalid:no_such_state")?.is_none());
     let mut edits = Edits::default();
     edits.push(start, stone);
@@ -287,6 +331,80 @@ fn exercise_blocks(source: &mut Context<'_, '_>) -> Result<()> {
     assert_eq!(source.apply(&edits)?, [-1, -1]);
     #[cfg(feature = "transfers")]
     exercise_transfers(source, region)?;
+    #[cfg(feature = "transfers")]
+    exercise_biomes(source, region)?;
+    Ok(())
+}
+
+#[cfg(feature = "transfers")]
+fn exercise_biomes(
+    source: &mut Context<'_, '_>,
+    region: fabric::server::blocks::Volume,
+) -> Result<()> {
+    use fabric::server::{
+        biomes::{Biome, BiomeEdits},
+        blocks::{BlockPos, Volume},
+    };
+    let keys = source.biomes()?;
+    let find = |key: &str| {
+        keys.iter()
+            .find(|candidate| candidate.key() == key)
+            .unwrap()
+    };
+    let first = find("minecraft:desert");
+    let second = find("minecraft:badlands");
+    let saved = source.snapshot_biomes(region)?;
+    assert_eq!(saved.len(), 2);
+    let before = saved.get(0).unwrap();
+    let neighbor = saved.get(1).unwrap();
+    let blocks = source.snapshot(region)?;
+
+    // Bad palette entries reject the entire batch before the first edit.
+    let mut edits = BiomeEdits::default();
+    assert!(source.apply_biomes(&edits)?.unwrap().is_empty());
+    edits.push(region.min, first)?;
+    edits.push(region.max, &Biome::from_key("rustfabric:missing").unwrap())?;
+    assert!(source.apply_biomes(&edits)?.is_none());
+    assert!(source.snapshot_biomes(region)?.iter().eq(saved.iter()));
+
+    // Repeated positions see each previous edit, including no-op writes.
+    edits.clear();
+    let outside = BlockPos::new(region.min.x, i32::MAX, region.min.z);
+    edits.push(region.min, first)?;
+    edits.push(outside, first)?;
+    edits.push(region.min, first)?;
+    edits.push(region.min, second)?;
+    let result = source.apply_biomes(&edits)?.unwrap();
+    assert!(
+        result
+            .iter()
+            .eq([Some(before), None, Some(first), Some(first)])
+    );
+    let current = source.snapshot_biomes(region)?;
+    assert!(current.iter().eq([Some(second), Some(neighbor)]));
+    assert!(
+        source
+            .snapshot_biomes(Volume {
+                min: outside,
+                max: outside
+            })?
+            .palette()
+            .is_empty()
+    );
+    assert!(
+        source
+            .snapshot_biomes(Volume {
+                min: outside,
+                max: region.min
+            })
+            .is_err()
+    );
+
+    edits.clear();
+    edits.push(region.min, before)?;
+    assert_eq!(source.apply_biomes(&edits)?.unwrap().get(0), Some(second));
+    assert!(source.snapshot_biomes(region)?.iter().eq(saved.iter()));
+    assert_eq!(source.snapshot(region)?, blocks);
     Ok(())
 }
 

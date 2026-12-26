@@ -1,10 +1,11 @@
     private net.minecraft.server.level.ServerLevel level() {
         if (!source.getServer().isSameThread()) {
-            throw new IllegalStateException("Block access requires the server thread");
+            throw new IllegalStateException("Level access requires the server thread");
         }
         return source.getLevel();
     }
 
+    // @if server.blocks
     private int blockState(String name) {
         try {
             var reader = new com.mojang.brigadier.StringReader(name);
@@ -21,6 +22,30 @@
             net.minecraft.world.level.block.Block.stateById(id));
     }
 
+    // @if server.block_properties
+    private String blockProperties(String key) {
+        var id = Identifier.tryParse(key);
+        if (id == null) return null;
+        var registry = level().registryAccess().lookupOrThrow(net.minecraft.core.registries.Registries.BLOCK);
+        var block = registry.getOptional(id).orElse(null);
+        if (block == null) return null;
+        var rows = new StringBuilder();
+        for (var property : block.defaultBlockState().getProperties()) {
+            appendProperty(rows, property);
+        }
+        return rows.toString();
+    }
+
+    private static <T extends Comparable<T>> void appendProperty(StringBuilder rows,
+            net.minecraft.world.level.block.state.properties.Property<T> property) {
+        rows.append(property.getName());
+        for (var value : property.getPossibleValues()) {
+            rows.append('\t').append(property.getName(value));
+        }
+        rows.append('\n');
+    }
+    // @end
+
     // Keep legacy material semantics available separately from collision shape.
     @SuppressWarnings("deprecation")
     private int stateTraits(int id) {
@@ -30,6 +55,7 @@
             | (state.liquid() ? 4 : 0) | (state.hasBlockEntity() ? 8 : 0);
     }
 
+    // @end
     // @if server.transfers
     // These addresses are trusted only for a single synchronous native call.
     // No memory, address or view can be passed into world code or to a worker.
@@ -70,7 +96,7 @@
     }
     // @end
 
-    // @if read
+    // @if volume
     private static int extent(int start, int end) {
         if (end < start) throw new IllegalArgumentException("Inverted volume");
         return Math.addExact(Math.subtractExact(end, start), 1);
@@ -82,6 +108,8 @@
         return count;
     }
 
+    // @end
+    // @if read
     // Only read already-loaded, ordinary sections. If a chunk needs loading,
     // restart in the original order so callbacks see the same world operations.
     private static boolean readLoaded(net.minecraft.server.level.ServerLevel world,

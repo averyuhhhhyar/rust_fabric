@@ -67,6 +67,8 @@ The last letter in a group may consume the next word. Repeated flags keep their 
 
 Use `context.reply` for plain messages or `reply_styled` for color runs. The optional `reply_rich` helper adds formatting, hover text, clipboard actions and command links. It sends all spans in one message. Only use trusted commands for clickable links.
 
+Use `RichSpan::translatable("biome.minecraft.desert")` for a translation key without format arguments. Minecraft resolves the name using the receiving client’s language and resource packs. Use `RichSpan::new(text)` for a literal string such as a command or player name.
+
 ```rust
 use fabric::server::chat::{Click, RichSpan};
 
@@ -134,3 +136,38 @@ Plain blocks cause no extra NBT transfer. The packager includes the NBT adapter 
 Use `snapshot_points_into(&[[x, y, z], ...], &mut states)` for a trace or sparse selection whose bounding cuboid contains many unrelated blocks. Supply initialized buffers of equal length up to `MAX_BATCH`. Every input row produces one raw state ID, including repeats, with -1 for an out-of-bounds point. A single synchronous call borrows unpadded XYZ words and mutable result words through the same confined native transfer used for volume snapshots. Limit a trace to a chunk at a time so passing a distant target cannot load chunks beyond an early obstruction.
 
 The optional game_time helper returns the dimension's current game time. Use it to coalesce related interactions and reset state on disconnect or dimension change. The set_flying helper changes the player's active flight state if allowed by Minecraft. It cannot grant permission to fly.
+
+### Target another loaded level
+
+`Context::levels` returns owned `LevelInfo` values with the dimension key, dimension type, and save name. The dimension key identifies a level even if two loaded levels share a dimension type. Use `with_level` to borrow a new context with that key and the same absolute position. The server resolves it each time. Missing or unloaded dimensions produce `None`. The original level, position, inventory, permissions, and reply destination are unchanged.
+
+```rust
+let count = source.with_level("minecraft:the_nether", |nether| {
+    let data = nether.snapshot(region)?;
+    Ok(data.len())
+})?;
+```
+
+Recheck dimension-specific permissions before a cross-level mutation. Only owned data can leave the server callback.
+
+### Query block properties
+
+`source.block_properties("minecraft:oak_log")?` returns an owned list of names and legal state values. For an oak log the list contains `axis` with `x`, `y` and `z`. An unknown identifier returns `None` and a block such as stone returns an empty list. One server call reads all the properties for the requested block. The block key table remains lazy.
+
+### Read and update biomes
+
+`source.biomes()?` enumerates loaded registry keys. `source.snapshot_biomes(volume)?` returns the resolved biome at each block in X, Z, Y order on 26.4.1. The batch owns a key palette and one native-endian i32 slot per block. -1 marks missing cells. Compare keys when crossing batches. Never persist a slot number.
+
+```rust
+use fabric::server::biomes::{Biome, BiomeEdits};
+let desert = Biome::from_key("minecraft:desert").unwrap();
+let mut edits = BiomeEdits::default();
+edits.push(position, &desert)?;
+if let Some(previous) = source.apply_biomes(&edits)? {
+    assert_eq!(previous.len(), 1);
+}
+```
+
+Use `BiomeEdits` for up to `MAX_BATCH` ordered writes per call. Each row contains X, Y, Z and a batch-local i32 key index. The game thread resolves all keys before the first write. A missing data pack key returns `None` without changing the world. The result uses input order and includes the previous biome for each successful write, including repeated positions. Out-of-bounds positions return no biome. A Java exception may leave partial changes.
+
+The adapter updates resolved biome palettes, marks changed chunks dirty and notifies watching clients. It leaves world generation and blocks alone. The scoped addresses are valid only until the call returns. Worker tasks can own batches or prepare edits, but must return them to the server thread for application.
