@@ -6,6 +6,13 @@ pub struct Usage;
 
 impl ClientModInitializer for Usage {
     fn on_initialize_client() {
+        #[cfg(feature = "lifecycle")]
+        {
+            use fabric::client::event::{ClientLifecycleEvents, ClientPlayConnectionEvents};
+            ClientLifecycleEvents::CLIENT_STOPPING.register_local(|_| Ok(()));
+            ClientPlayConnectionEvents::JOIN.register_local(|_, _, _| Ok(()));
+            ClientPlayConnectionEvents::DISCONNECT.register_local(|_, _| Ok(()));
+        }
         #[cfg(feature = "reflection")]
         fabric::retain_all();
         #[cfg(any(
