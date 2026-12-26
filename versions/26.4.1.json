@@ -1,0 +1,1154 @@
+{
+  "classes": {
+    "Minecraft": {
+      "java": "net.minecraft.client.Minecraft",
+      "members": [
+        "gui",
+        "player",
+        "hasSingleplayerServer",
+        "getFps",
+        "isPaused",
+        "level",
+        "getConnection",
+        "getSingleplayerServer",
+        "getFrameTimeNs"
+      ]
+    },
+    "Gui": {
+      "java": "net.minecraft.client.gui.Gui",
+      "members": [
+        "screen"
+      ]
+    },
+    "Screen": {
+      "java": "net.minecraft.client.gui.screens.Screen",
+      "members": [
+        "getTitle",
+        "width",
+        "height"
+      ]
+    },
+    "InventoryScreen": {
+      "java": "net.minecraft.client.gui.screens.inventory.InventoryScreen"
+    },
+    "LocalPlayer": {
+      "java": "net.minecraft.client.player.LocalPlayer",
+      "members": [
+        "getInventory",
+        "getName",
+        "getHealth",
+        "getMaxHealth",
+        "isAlive",
+        "isCreative",
+        "isSpectator",
+        "getX",
+        "getY",
+        "getZ",
+        "getId",
+        "getBlockX",
+        "getBlockY",
+        "getBlockZ",
+        "getYRot",
+        "getXRot",
+        "getBbWidth",
+        "getBbHeight",
+        "getEyeHeight",
+        "getAirSupply",
+        "getMaxAirSupply",
+        "getDeltaMovement",
+        "position",
+        "blockPosition",
+        "isCrouching",
+        "isSprinting",
+        "isShiftKeyDown",
+        "isInWater",
+        "isOnFire",
+        "isInvisible",
+        "isPassenger",
+        "isVehicle",
+        "onGround",
+        "isRemoved",
+        "getVehicle",
+        "getCustomName",
+        "hasCustomName",
+        "getArmorValue",
+        "getAbsorptionAmount",
+        "isDeadOrDying",
+        "isSleeping",
+        "isUsingItem",
+        "getMainHandItem",
+        "getOffhandItem",
+        "getItemBySlot",
+        "getUseItem",
+        "getFoodData",
+        "getScore",
+        "getAttackStrengthScale",
+        "experienceLevel",
+        "totalExperience",
+        "experienceProgress",
+        "getItemInHand"
+      ],
+      "writes": [
+        "setHealth"
+      ]
+    },
+    "Inventory": {
+      "java": "net.minecraft.world.entity.player.Inventory",
+      "members": [
+        "getItem",
+        "getContainerSize",
+        "isEmpty",
+        "getSelectedSlot",
+        "getSelectedItem",
+        "getTimesChanged"
+      ],
+      "writes": [
+        "setSelectedSlot"
+      ],
+      "rename": {
+        "getItem": "stack",
+        "getContainerSize": "size"
+      }
+    },
+    "ItemStack": {
+      "java": "net.minecraft.world.item.ItemStack",
+      "members": [
+        "getHoverName",
+        "getCount",
+        "isEmpty",
+        "isStackable",
+        "isDamageableItem",
+        "getCustomName",
+        "getItemName",
+        "getDamageValue",
+        "getMaxDamage",
+        "isDamaged",
+        "getItem",
+        "getBarWidth",
+        "getBarColor",
+        "getPopTime",
+        "isBarVisible",
+        "isEnchanted",
+        "isEnchantable",
+        "hasFoil"
+      ],
+      "rename": {
+        "getHoverName": "name"
+      },
+      "writes": [
+        "setCount",
+        "setDamageValue",
+        "grow",
+        "shrink"
+      ]
+    },
+    "Component": {
+      "java": "net.minecraft.network.chat.Component",
+      "members": [
+        "getString",
+        "getSiblings"
+      ]
+    },
+    "MinecraftServer": {
+      "java": "net.minecraft.server.MinecraftServer",
+      "members": [
+        "getTickCount",
+        "getPlayerCount",
+        "isDedicatedServer",
+        "isRunning",
+        "getServerVersion",
+        "getPlayerNames",
+        "getMotd",
+        "getPlayerList",
+        "getAverageTickTimeNanos",
+        "getTickTimesNanos",
+        "overworld",
+        "getPort",
+        "isHardcore",
+        "isSingleplayer",
+        "isPublished",
+        "playerIdleTimeout",
+        "hidesOnlinePlayers"
+      ],
+      "writes": [
+        "setMotd",
+        "setPlayerIdleTimeout"
+      ]
+    },
+    "PlayerList": {
+      "java": "net.minecraft.server.players.PlayerList",
+      "members": [
+        "getPlayers",
+        "getPlayerByName",
+        "getMaxPlayers",
+        "getViewDistance",
+        "getSimulationDistance"
+      ]
+    },
+    "ServerPlayer": {
+      "java": "net.minecraft.server.level.ServerPlayer",
+      "members": [
+        "getInventory",
+        "getName",
+        "getHealth",
+        "getMaxHealth",
+        "isAlive",
+        "isCreative",
+        "isSpectator",
+        "getX",
+        "getY",
+        "getZ",
+        "getId",
+        "getBlockX",
+        "getBlockY",
+        "getBlockZ",
+        "getYRot",
+        "getXRot",
+        "getBbWidth",
+        "getBbHeight",
+        "getEyeHeight",
+        "getAirSupply",
+        "getMaxAirSupply",
+        "getDeltaMovement",
+        "position",
+        "blockPosition",
+        "isCrouching",
+        "isSprinting",
+        "isShiftKeyDown",
+        "isInWater",
+        "isOnFire",
+        "isInvisible",
+        "isPassenger",
+        "isVehicle",
+        "onGround",
+        "isRemoved",
+        "getVehicle",
+        "getCustomName",
+        "hasCustomName",
+        "getArmorValue",
+        "getAbsorptionAmount",
+        "isDeadOrDying",
+        "isSleeping",
+        "isUsingItem",
+        "getMainHandItem",
+        "getOffhandItem",
+        "getItemBySlot",
+        "getUseItem",
+        "getFoodData",
+        "getScore",
+        "getAttackStrengthScale",
+        "getIpAddress",
+        "entityInteractionRange",
+        "blockInteractionRange",
+        "experienceLevel",
+        "totalExperience",
+        "experienceProgress",
+        "getItemInHand"
+      ],
+      "writes": [
+        "setHealth"
+      ]
+    },
+    "Item": {
+      "java": "net.minecraft.world.item.Item",
+      "members": [
+        "getDefaultMaxStackSize",
+        "getDefaultInstance",
+        "getDescriptionId"
+      ]
+    },
+    "FoodData": {
+      "java": "net.minecraft.world.food.FoodData",
+      "members": [
+        "getFoodLevel",
+        "needsFood",
+        "getSaturationLevel"
+      ],
+      "writes": [
+        "setFoodLevel",
+        "setSaturation"
+      ]
+    },
+    "Player": {
+      "java": "net.minecraft.world.entity.player.Player",
+      "members": [
+        "getId",
+        "getName",
+        "getX",
+        "getY",
+        "getZ",
+        "getBlockX",
+        "getBlockY",
+        "getBlockZ",
+        "getYRot",
+        "getXRot",
+        "getBbWidth",
+        "getBbHeight",
+        "getEyeHeight",
+        "getAirSupply",
+        "getMaxAirSupply",
+        "getDeltaMovement",
+        "position",
+        "blockPosition",
+        "isAlive",
+        "isCrouching",
+        "isSprinting",
+        "isShiftKeyDown",
+        "isInWater",
+        "isOnFire",
+        "isInvisible",
+        "isPassenger",
+        "isVehicle",
+        "onGround",
+        "isRemoved",
+        "getVehicle",
+        "getCustomName",
+        "hasCustomName",
+        "getHealth",
+        "getMaxHealth",
+        "getArmorValue",
+        "getAbsorptionAmount",
+        "isDeadOrDying",
+        "isSleeping",
+        "isUsingItem",
+        "getMainHandItem",
+        "getOffhandItem",
+        "getItemBySlot",
+        "getUseItem",
+        "getInventory",
+        "getFoodData",
+        "isCreative",
+        "isSpectator",
+        "getScore",
+        "getAttackStrengthScale",
+        "experienceLevel",
+        "totalExperience",
+        "experienceProgress",
+        "getItemInHand"
+      ],
+      "writes": [
+        "setHealth"
+      ]
+    },
+    "LivingEntity": {
+      "java": "net.minecraft.world.entity.LivingEntity",
+      "members": [
+        "getId",
+        "getName",
+        "getX",
+        "getY",
+        "getZ",
+        "getBlockX",
+        "getBlockY",
+        "getBlockZ",
+        "getYRot",
+        "getXRot",
+        "getBbWidth",
+        "getBbHeight",
+        "getEyeHeight",
+        "getAirSupply",
+        "getMaxAirSupply",
+        "getDeltaMovement",
+        "position",
+        "blockPosition",
+        "isAlive",
+        "isCrouching",
+        "isSprinting",
+        "isShiftKeyDown",
+        "isInWater",
+        "isOnFire",
+        "isInvisible",
+        "isPassenger",
+        "isVehicle",
+        "onGround",
+        "isRemoved",
+        "getVehicle",
+        "getCustomName",
+        "hasCustomName",
+        "getHealth",
+        "getMaxHealth",
+        "getArmorValue",
+        "getAbsorptionAmount",
+        "isDeadOrDying",
+        "isSleeping",
+        "isUsingItem",
+        "getMainHandItem",
+        "getOffhandItem",
+        "getItemBySlot",
+        "getUseItem",
+        "getItemInHand"
+      ],
+      "writes": [
+        "setHealth"
+      ]
+    },
+    "Entity": {
+      "java": "net.minecraft.world.entity.Entity",
+      "members": [
+        "getId",
+        "getName",
+        "getX",
+        "getY",
+        "getZ",
+        "getBlockX",
+        "getBlockY",
+        "getBlockZ",
+        "getYRot",
+        "getXRot",
+        "getBbWidth",
+        "getBbHeight",
+        "getEyeHeight",
+        "getAirSupply",
+        "getMaxAirSupply",
+        "getDeltaMovement",
+        "position",
+        "blockPosition",
+        "isAlive",
+        "isCrouching",
+        "isSprinting",
+        "isShiftKeyDown",
+        "isInWater",
+        "isOnFire",
+        "isInvisible",
+        "isPassenger",
+        "isVehicle",
+        "onGround",
+        "isRemoved",
+        "getVehicle",
+        "getCustomName",
+        "hasCustomName",
+        "getPose"
+      ]
+    },
+    "Vec3": {
+      "java": "net.minecraft.world.phys.Vec3",
+      "members": [
+        "x",
+        "y",
+        "z",
+        "length",
+        "lengthSqr",
+        "horizontalDistance",
+        "horizontalDistanceSqr",
+        "isFinite"
+      ]
+    },
+    "BlockPos": {
+      "java": "net.minecraft.core.BlockPos",
+      "members": [
+        "getX",
+        "getY",
+        "getZ",
+        "asLong",
+        "toShortString",
+        "above",
+        "below",
+        "north",
+        "south",
+        "west",
+        "east"
+      ]
+    },
+    "ChunkPos": {
+      "java": "net.minecraft.world.level.ChunkPos",
+      "members": [
+        "getMiddleBlockX",
+        "getMiddleBlockZ",
+        "getMinBlockX",
+        "getMinBlockZ",
+        "getMaxBlockX",
+        "getMaxBlockZ",
+        "getRegionX",
+        "getRegionZ",
+        "getWorldPosition",
+        "pack"
+      ]
+    },
+    "LevelChunk": {
+      "java": "net.minecraft.world.level.chunk.LevelChunk",
+      "members": [
+        "getPos",
+        "getFullStatus",
+        "getLevel",
+        "isEmpty",
+        "getInhabitedTime",
+        "getMinY",
+        "isLightCorrect",
+        "isUnsaved"
+      ]
+    },
+    "BlockEntity": {
+      "java": "net.minecraft.world.level.block.entity.BlockEntity",
+      "members": [
+        "getBlockPos",
+        "getBlockState",
+        "getLevel",
+        "isRemoved",
+        "hasLevel"
+      ]
+    },
+    "BlockState": {
+      "java": "net.minecraft.world.level.block.state.BlockState",
+      "members": [
+        "getBlock",
+        "isAir",
+        "isSolid",
+        "getLightEmission",
+        "isSignalSource",
+        "hasBlockEntity"
+      ]
+    },
+    "Block": {
+      "java": "net.minecraft.world.level.block.Block",
+      "members": [
+        "getName",
+        "defaultBlockState",
+        "asItem",
+        "getDescriptionId"
+      ]
+    },
+    "ClientLevel": {
+      "java": "net.minecraft.client.multiplayer.ClientLevel",
+      "members": [
+        "isClientSide",
+        "isRaining",
+        "isThundering",
+        "isDarkOutside",
+        "isBrightOutside",
+        "getSeaLevel",
+        "getSkyDarken",
+        "getBlockState",
+        "getBlockEntity",
+        "isEmptyBlock",
+        "getLevelData",
+        "getEntityCount",
+        "getServerSimulationDistance"
+      ]
+    },
+    "ServerLevel": {
+      "java": "net.minecraft.server.level.ServerLevel",
+      "members": [
+        "isClientSide",
+        "isRaining",
+        "isThundering",
+        "isDarkOutside",
+        "isBrightOutside",
+        "getSeaLevel",
+        "getSkyDarken",
+        "getBlockState",
+        "getBlockEntity",
+        "isEmptyBlock",
+        "getLevelData",
+        "getServer",
+        "getSeed",
+        "getLogicalHeight",
+        "isFlat",
+        "isHandlingTick",
+        "players",
+        "getRandomPlayer"
+      ]
+    },
+    "Level": {
+      "java": "net.minecraft.world.level.Level",
+      "members": [
+        "isClientSide",
+        "isRaining",
+        "isThundering",
+        "isDarkOutside",
+        "isBrightOutside",
+        "getSeaLevel",
+        "getSkyDarken",
+        "getBlockState",
+        "getBlockEntity",
+        "isEmptyBlock",
+        "getLevelData"
+      ]
+    },
+    "LevelData": {
+      "java": "net.minecraft.world.level.storage.LevelData",
+      "members": [
+        "getGameTime",
+        "isHardcore",
+        "isDifficultyLocked"
+      ]
+    },
+    "EquipmentSlot": {
+      "java": "net.minecraft.world.entity.EquipmentSlot",
+      "members": [
+        "getId",
+        "getIndex",
+        "getName",
+        "getSerializedName",
+        "isArmor"
+      ]
+    },
+    "DamageSource": {
+      "java": "net.minecraft.world.damagesource.DamageSource",
+      "members": [
+        "getMsgId",
+        "getEntity",
+        "getDirectEntity",
+        "getFoodExhaustion",
+        "isDirect",
+        "scalesWithDifficulty",
+        "isCreativePlayer",
+        "getSourcePosition"
+      ]
+    },
+    "MobEffectInstance": {
+      "java": "net.minecraft.world.effect.MobEffectInstance",
+      "members": [
+        "getDuration",
+        "getAmplifier",
+        "isInfiniteDuration",
+        "isAmbient",
+        "isVisible",
+        "showIcon"
+      ]
+    },
+    "ClientPacketListener": {
+      "java": "net.minecraft.client.multiplayer.ClientPacketListener",
+      "members": [
+        "isAcceptingMessages",
+        "hasClientLoaded",
+        "getLevel",
+        "onlineMode"
+      ]
+    },
+    "ServerGamePacketListenerImpl": {
+      "java": "net.minecraft.server.network.ServerGamePacketListenerImpl",
+      "members": [
+        "isAcceptingMessages",
+        "hasClientLoaded",
+        "getPlayer"
+      ]
+    },
+    "ClientConfigurationPacketListenerImpl": {
+      "java": "net.minecraft.client.multiplayer.ClientConfigurationPacketListenerImpl",
+      "members": [
+        "isAcceptingMessages"
+      ]
+    },
+    "ServerConfigurationPacketListenerImpl": {
+      "java": "net.minecraft.server.network.ServerConfigurationPacketListenerImpl",
+      "members": [
+        "isAcceptingMessages"
+      ]
+    },
+    "PacketSender": {
+      "java": "net.fabricmc.fabric.api.networking.v1.PacketSender",
+      "writes": [
+        "disconnect"
+      ],
+      "module": "fabric-networking-api-v1"
+    },
+    "EffectEventContext": {
+      "java": "net.fabricmc.fabric.api.entity.event.v1.effect.EffectEventContext",
+      "members": [
+        "isFromCommand"
+      ],
+      "module": "fabric-entity-events-v1"
+    },
+    "PlayerChatMessage": {
+      "java": "net.minecraft.network.chat.PlayerChatMessage",
+      "members": [
+        "signedContent",
+        "decoratedContent",
+        "isSystem",
+        "hasSignature",
+        "isFullyFiltered",
+        "salt"
+      ]
+    },
+    "CommandSourceStack": {
+      "java": "net.minecraft.commands.CommandSourceStack",
+      "members": [
+        "getTextName",
+        "getDisplayName",
+        "getLevel",
+        "getServer",
+        "getPlayer",
+        "getEntity",
+        "getPosition",
+        "isPlayer"
+      ]
+    },
+    "EntitySpawnReason": {
+      "java": "net.minecraft.world.entity.EntitySpawnReason",
+      "by_value": true
+    },
+    "RegistryAccess": {
+      "java": "net.minecraft.core.RegistryAccess"
+    },
+    "CloseableResourceManager": {
+      "java": "net.minecraft.server.packs.resources.CloseableResourceManager"
+    },
+    "FullChunkStatus": {
+      "java": "net.minecraft.server.level.FullChunkStatus",
+      "by_value": true
+    },
+    "ChatTypeBound": {
+      "java": "net.minecraft.network.chat.ChatType$Bound"
+    },
+    "Pose": {
+      "java": "net.minecraft.world.entity.Pose",
+      "by_value": true
+    },
+    "MutableComponent": {
+      "java": "net.minecraft.network.chat.MutableComponent",
+      "members": [
+        "getString",
+        "getSiblings"
+      ]
+    },
+    "ClientLevelData": {
+      "java": "net.minecraft.client.multiplayer.ClientLevel$ClientLevelData",
+      "members": [
+        "getGameTime",
+        "isHardcore",
+        "isDifficultyLocked"
+      ]
+    },
+    "IntegratedServer": {
+      "java": "net.minecraft.client.server.IntegratedServer",
+      "members": [
+        "getPlayerCount",
+        "getServerVersion",
+        "getTickCount",
+        "getPlayerList"
+      ]
+    },
+    "ChatScreen": {
+      "java": "net.minecraft.client.gui.screens.ChatScreen"
+    },
+    "TitleScreen": {
+      "java": "net.minecraft.client.gui.screens.TitleScreen"
+    },
+    "CreativeModeInventoryScreen": {
+      "java": "net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen"
+    },
+    "PauseScreen": {
+      "java": "net.minecraft.client.gui.screens.PauseScreen"
+    },
+    "CraftingScreen": {
+      "java": "net.minecraft.client.gui.screens.inventory.CraftingScreen"
+    },
+    "DeathScreen": {
+      "java": "net.minecraft.client.gui.screens.DeathScreen"
+    },
+    "OptionsScreen": {
+      "java": "net.minecraft.client.gui.screens.options.OptionsScreen"
+    },
+    "ContainerScreen": {
+      "java": "net.minecraft.client.gui.screens.inventory.ContainerScreen"
+    },
+    "FurnaceScreen": {
+      "java": "net.minecraft.client.gui.screens.inventory.FurnaceScreen"
+    },
+    "AnvilScreen": {
+      "java": "net.minecraft.client.gui.screens.inventory.AnvilScreen"
+    },
+    "BookViewScreen": {
+      "java": "net.minecraft.client.gui.screens.inventory.BookViewScreen"
+    },
+    "InteractionHand": {
+      "java": "net.minecraft.world.InteractionHand",
+      "by_value": true
+    },
+    "Direction": {
+      "java": "net.minecraft.core.Direction",
+      "by_value": true
+    },
+    "HitResultType": {
+      "java": "net.minecraft.world.phys.HitResult$Type",
+      "by_value": true
+    },
+    "BlockHitResult": {
+      "java": "net.minecraft.world.phys.BlockHitResult",
+      "members": [
+        "getBlockPos",
+        "getDirection",
+        "isInside",
+        "isWorldBorderHit",
+        "getType",
+        "getLocation"
+      ]
+    },
+    "EntityHitResult": {
+      "java": "net.minecraft.world.phys.EntityHitResult",
+      "members": [
+        "getEntity",
+        "getType",
+        "getLocation"
+      ]
+    },
+    "UseOnContext": {
+      "java": "net.minecraft.world.item.context.UseOnContext",
+      "members": [
+        "getClickedPos",
+        "getClickedBlockState",
+        "getClickedFace",
+        "getClickLocation",
+        "isInside",
+        "getItemInHand",
+        "getHand",
+        "getLevel",
+        "getHorizontalDirection",
+        "isSecondaryUseActive",
+        "getRotation",
+        "getPlayer"
+      ]
+    }
+  },
+  "events": [
+    {
+      "module": "fabric-entity-events-v1",
+      "owner": "net.fabricmc.fabric.api.entity.event.v1.EntitySleepEvents",
+      "names": [
+        "START_SLEEPING",
+        "STOP_SLEEPING",
+        "ALLOW_RESETTING_TIME",
+        "ALLOW_SETTING_SPAWN"
+      ]
+    },
+    {
+      "module": "fabric-entity-events-v1",
+      "owner": "net.fabricmc.fabric.api.entity.event.v1.ServerEntityCombatEvents",
+      "names": [
+        "AFTER_KILLED_OTHER_ENTITY"
+      ]
+    },
+    {
+      "module": "fabric-entity-events-v1",
+      "owner": "net.fabricmc.fabric.api.entity.event.v1.ServerEntityLevelChangeEvents",
+      "names": [
+        "AFTER_ENTITY_CHANGE_LEVEL",
+        "AFTER_PLAYER_CHANGE_LEVEL"
+      ]
+    },
+    {
+      "module": "fabric-entity-events-v1",
+      "owner": "net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents",
+      "names": [
+        "ALLOW_DAMAGE",
+        "AFTER_DAMAGE",
+        "ALLOW_DEATH",
+        "AFTER_DEATH"
+      ]
+    },
+    {
+      "module": "fabric-entity-events-v1",
+      "owner": "net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents",
+      "names": [
+        "COPY_FROM",
+        "AFTER_RESPAWN",
+        "JOIN",
+        "LEAVE"
+      ]
+    },
+    {
+      "module": "fabric-entity-events-v1",
+      "owner": "net.fabricmc.fabric.api.entity.event.v1.effect.ServerMobEffectEvents",
+      "names": [
+        "ALLOW_ADD",
+        "BEFORE_ADD",
+        "AFTER_ADD",
+        "ALLOW_EARLY_REMOVE",
+        "BEFORE_REMOVE",
+        "AFTER_REMOVE"
+      ]
+    },
+    {
+      "module": "fabric-events-interaction-v0",
+      "owner": "net.fabricmc.fabric.api.event.client.player.ClientHotbarScrollEvents",
+      "names": [
+        "ALLOW",
+        "BEFORE",
+        "AFTER"
+      ]
+    },
+    {
+      "module": "fabric-events-interaction-v0",
+      "owner": "net.fabricmc.fabric.api.event.client.player.ClientPlayerBlockBreakEvents",
+      "names": [
+        "AFTER"
+      ]
+    },
+    {
+      "module": "fabric-events-interaction-v0",
+      "owner": "net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents",
+      "names": [
+        "BEFORE",
+        "AFTER",
+        "CANCELED"
+      ]
+    },
+    {
+      "module": "fabric-lifecycle-events-v1",
+      "owner": "net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientBlockEntityEvents",
+      "names": [
+        "BLOCK_ENTITY_LOAD",
+        "BLOCK_ENTITY_UNLOAD"
+      ]
+    },
+    {
+      "module": "fabric-lifecycle-events-v1",
+      "owner": "net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents",
+      "names": [
+        "CHUNK_LOAD",
+        "CHUNK_UNLOAD"
+      ]
+    },
+    {
+      "module": "fabric-lifecycle-events-v1",
+      "owner": "net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientEntityEvents",
+      "names": [
+        "ENTITY_LOAD",
+        "ENTITY_UNLOAD"
+      ]
+    },
+    {
+      "module": "fabric-lifecycle-events-v1",
+      "owner": "net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLevelEvents",
+      "names": [
+        "AFTER_CLIENT_LEVEL_CHANGE"
+      ]
+    },
+    {
+      "module": "fabric-lifecycle-events-v1",
+      "owner": "net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents",
+      "names": [
+        "CLIENT_STARTED",
+        "CLIENT_STOPPING"
+      ]
+    },
+    {
+      "module": "fabric-lifecycle-events-v1",
+      "owner": "net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents",
+      "names": [
+        "START_CLIENT_TICK",
+        "END_CLIENT_TICK",
+        "START_LEVEL_TICK",
+        "END_LEVEL_TICK"
+      ]
+    },
+    {
+      "module": "fabric-lifecycle-events-v1",
+      "owner": "net.fabricmc.fabric.api.event.lifecycle.v1.CommonLifecycleEvents",
+      "names": [
+        "TAGS_LOADED"
+      ]
+    },
+    {
+      "module": "fabric-lifecycle-events-v1",
+      "owner": "net.fabricmc.fabric.api.event.lifecycle.v1.ServerBlockEntityEvents",
+      "names": [
+        "BLOCK_ENTITY_LOAD",
+        "BLOCK_ENTITY_UNLOAD"
+      ]
+    },
+    {
+      "module": "fabric-lifecycle-events-v1",
+      "owner": "net.fabricmc.fabric.api.event.lifecycle.v1.ServerChunkEvents",
+      "names": [
+        "CHUNK_LOAD",
+        "CHUNK_UNLOAD",
+        "FULL_CHUNK_STATUS_CHANGE"
+      ]
+    },
+    {
+      "module": "fabric-lifecycle-events-v1",
+      "owner": "net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents",
+      "names": [
+        "ENTITY_LOAD",
+        "ALLOW_LOAD",
+        "ENTITY_UNLOAD",
+        "EQUIPMENT_CHANGE"
+      ]
+    },
+    {
+      "module": "fabric-lifecycle-events-v1",
+      "owner": "net.fabricmc.fabric.api.event.lifecycle.v1.ServerLevelEvents",
+      "names": [
+        "LOAD",
+        "UNLOAD"
+      ]
+    },
+    {
+      "module": "fabric-lifecycle-events-v1",
+      "owner": "net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents",
+      "names": [
+        "SERVER_STARTING",
+        "SERVER_STARTED",
+        "SERVER_STOPPING",
+        "SERVER_STOPPED",
+        "SYNC_DATA_PACK_CONTENTS",
+        "START_DATA_PACK_RELOAD",
+        "END_DATA_PACK_RELOAD",
+        "BEFORE_SAVE",
+        "AFTER_SAVE"
+      ]
+    },
+    {
+      "module": "fabric-lifecycle-events-v1",
+      "owner": "net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents",
+      "names": [
+        "START_SERVER_TICK",
+        "END_SERVER_TICK",
+        "START_LEVEL_TICK",
+        "END_LEVEL_TICK"
+      ]
+    },
+    {
+      "module": "fabric-message-api-v1",
+      "owner": "net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents",
+      "names": [
+        "ALLOW_GAME",
+        "GAME",
+        "GAME_CANCELED",
+        "ALLOW_TITLE",
+        "TITLE",
+        "TITLE_CANCELED",
+        "ALLOW_SUBTITLE",
+        "SUBTITLE",
+        "SUBTITLE_CANCELED",
+        "CLEAR_TITLES"
+      ]
+    },
+    {
+      "module": "fabric-message-api-v1",
+      "owner": "net.fabricmc.fabric.api.client.message.v1.ClientSendMessageEvents",
+      "names": [
+        "ALLOW_CHAT",
+        "ALLOW_COMMAND",
+        "CHAT",
+        "COMMAND",
+        "CHAT_CANCELED",
+        "COMMAND_CANCELED"
+      ]
+    },
+    {
+      "module": "fabric-message-api-v1",
+      "owner": "net.fabricmc.fabric.api.message.v1.ServerMessageEvents",
+      "names": [
+        "ALLOW_CHAT_MESSAGE",
+        "ALLOW_GAME_MESSAGE",
+        "ALLOW_COMMAND_MESSAGE",
+        "CHAT_MESSAGE",
+        "GAME_MESSAGE",
+        "COMMAND_MESSAGE"
+      ]
+    },
+    {
+      "module": "fabric-networking-api-v1",
+      "owner": "net.fabricmc.fabric.api.client.networking.v1.ClientConfigurationConnectionEvents",
+      "names": [
+        "INIT",
+        "START",
+        "COMPLETE",
+        "DISCONNECT"
+      ]
+    },
+    {
+      "module": "fabric-networking-api-v1",
+      "owner": "net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents",
+      "names": [
+        "INIT",
+        "JOIN",
+        "DISCONNECT"
+      ]
+    },
+    {
+      "module": "fabric-networking-api-v1",
+      "owner": "net.fabricmc.fabric.api.networking.v1.EntityTrackingEvents",
+      "names": [
+        "START_TRACKING",
+        "STOP_TRACKING"
+      ]
+    },
+    {
+      "module": "fabric-networking-api-v1",
+      "owner": "net.fabricmc.fabric.api.networking.v1.ServerConfigurationConnectionEvents",
+      "names": [
+        "BEFORE_CONFIGURE",
+        "CONFIGURE",
+        "DISCONNECT"
+      ]
+    },
+    {
+      "module": "fabric-networking-api-v1",
+      "owner": "net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents",
+      "names": [
+        "INIT",
+        "JOIN",
+        "DISCONNECT"
+      ]
+    },
+    {
+      "module": "fabric-screen-api-v1",
+      "owner": "net.fabricmc.fabric.api.client.screen.v1.ScreenEvents",
+      "names": [
+        "BEFORE_INIT",
+        "AFTER_INIT"
+      ]
+    },
+    {
+      "module": "fabric-events-interaction-v0",
+      "owner": "net.fabricmc.fabric.api.event.player.AttackBlockCallback",
+      "names": [
+        "EVENT"
+      ]
+    },
+    {
+      "module": "fabric-events-interaction-v0",
+      "owner": "net.fabricmc.fabric.api.event.player.AttackEntityCallback",
+      "names": [
+        "EVENT"
+      ]
+    },
+    {
+      "module": "fabric-events-interaction-v0",
+      "owner": "net.fabricmc.fabric.api.event.player.UseBlockCallback",
+      "names": [
+        "EVENT"
+      ]
+    },
+    {
+      "module": "fabric-events-interaction-v0",
+      "owner": "net.fabricmc.fabric.api.event.player.UseEntityCallback",
+      "names": [
+        "EVENT"
+      ]
+    },
+    {
+      "module": "fabric-events-interaction-v0",
+      "owner": "net.fabricmc.fabric.api.event.player.UseItemCallback",
+      "names": [
+        "EVENT"
+      ]
+    },
+    {
+      "module": "fabric-events-interaction-v0",
+      "owner": "net.fabricmc.fabric.api.event.player.ItemEvents",
+      "names": [
+        "USE_ON",
+        "USE"
+      ]
+    },
+    {
+      "module": "fabric-events-interaction-v0",
+      "owner": "net.fabricmc.fabric.api.event.player.BlockEvents",
+      "names": [
+        "USE_ITEM_ON",
+        "USE_WITHOUT_ITEM"
+      ]
+    },
+    {
+      "module": "fabric-events-interaction-v0",
+      "owner": "net.fabricmc.fabric.api.event.client.player.ClientPreAttackCallback",
+      "names": [
+        "EVENT"
+      ]
+    }
+  ]
+}

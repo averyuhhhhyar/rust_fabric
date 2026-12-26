@@ -1,0 +1,43 @@
+    private static final java.util.BitSet installed = new java.util.BitSet();
+    private static volatile int installedRevision;
+
+    // One transition returns both a subscription revision and a Fabric result.
+    private static native int dispatch(@PARAMETERS@);
+
+    private static int fire(@PARAMETERS@) {
+        int result = dispatch(@ARGUMENTS@);
+        int revision = result >>> 8;
+        if (revision > installedRevision) install(revision);
+        return result & 0xff;
+    }
+@INTERACTION@
+    private static synchronized void install(int revision) {
+        if (revision <= installedRevision) return;
+        for (int word : new int[] { @WORDS@ }) {
+            int bits;
+            try {
+                bits = (int) INIT.invokeExact(~word);
+            } catch (Throwable cause) {
+                throw new LinkageError("Cannot read Rust Fabric subscriptions", cause);
+            }
+            while (bits != 0) {
+                int id = word * 32 + Integer.numberOfTrailingZeros(bits);
+                bits &= bits - 1;
+                if (installed.get(id)) continue;
+                switch (id) {
+@ROUTES@
+                    default -> throw new LinkageError("Unexpected Rust Fabric event " + id);
+                }
+                installed.set(id);
+            }
+        }
+        // Each revision represents one distinct Rust subscription. A concurrent
+        // subscription may already be visible in a word before its new revision.
+        if (installed.cardinality() < revision) {
+            throw new LinkageError("Missing Fabric event adapter for revision " + revision);
+        }
+        installedRevision = revision;
+    }
+
+    // Keep client-only types out of the dedicated server verifier.
+@ADAPTERS@

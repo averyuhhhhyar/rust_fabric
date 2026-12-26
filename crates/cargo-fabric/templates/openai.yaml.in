@@ -1,0 +1,4 @@
+interface:
+  display_name: "Cargo Fabric"
+  short_description: "Build, test, and package Rust mods for Minecraft Fabric"
+  default_prompt: "Use $cargo-fabric to implement and verify a Rust Fabric mod."

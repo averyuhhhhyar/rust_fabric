@@ -1,0 +1,105 @@
+use super::*;
+use crate::native::PLATFORMS;
+
+/// Rebuild a valid ZIP so a bad CRC cannot be mistaken for a successful
+/// metadata, platform or native digest check.
+fn change_entry(source: &Path, dest: &Path, entry: &str, replace: Option<&[u8]>) -> Result<()> {
+    let mut reader = ZipArchive::new(fs::File::open(source)?)?;
+    let mut writer = ZipWriter::new(fs::File::create(dest)?);
+    let mut found = false;
+    for index in 0..reader.len() {
+        let file = reader.by_index(index)?;
+        if file.name()? == entry {
+            found = true;
+            if let Some(bytes) = replace {
+                writer.start_file(entry, SimpleFileOptions::default())?;
+                writer.write_all(bytes)?;
+            }
+        } else {
+            writer.raw_copy_file(file)?;
+        }
+    }
+    ensure!(found, "missing test entry {entry}");
+    writer.finish()?;
+    Ok(())
+}
+
+#[test]
+#[ignore = "builds the four release libraries and uses the managed JDK"]
+fn checked_distribution() -> Result<()> {
+    let tools = Tools::new(false)?;
+    let mut project = Project::find(Some("hello-world"), None)?;
+    let libs = PLATFORMS
+        .iter()
+        .map(|target| project.build(&tools, target, true, false))
+        .collect::<Result<Vec<_>>>()?;
+    let tmp = tempfile::tempdir()?;
+    project.target = tmp.path().to_path_buf();
+    let jar = package(&tools, &project, &libs, "")?;
+    verify(&tools, &project, &jar)?;
+    let first = digest(&fs::read(&jar)?);
+    let repeated = package(&tools, &project, &libs, "")?;
+    assert_eq!(first, digest(&fs::read(repeated)?));
+
+    let other = Project::find(Some("lifecycle-fixture"), None)?;
+    assert!(
+        inspect(&other, &jar)
+            .unwrap_err()
+            .to_string()
+            .contains("belongs to")
+    );
+
+    let bad = tmp.path().join("edited.jar");
+    let rejected = |name: &str, bytes: Option<&[u8]>, reason: &str| -> Result<()> {
+        change_entry(&jar, &bad, name, bytes)?;
+        let error = inspect(&project, &bad).unwrap_err().to_string();
+        ensure!(error.contains(reason), "expected {reason}, got {error}");
+        Ok(())
+    };
+    let m = &libs[0].metadata;
+    let prefix = m.namespace.replace('.', "/");
+    let bridge = format!("{prefix}/NativeBridge.class");
+    let mut class = Vec::new();
+    ZipArchive::new(fs::File::open(&jar)?)?
+        .by_name(&bridge)?
+        .read_to_end(&mut class)?;
+    let signature = b"(ILjava/lang/Object;)I";
+    let start = class
+        .windows(signature.len())
+        .position(|s| s == signature)
+        .context("missing one-object dispatcher")?;
+    class[start + signature.len() - 1] = b'J';
+    rejected(&bridge, Some(&class), "wrong Java signature for dispatch")?;
+    rejected(
+        &format!("{prefix}/NativeBridge$ClientAdapters.class"),
+        None,
+        "missing helper",
+    )?;
+    rejected(
+        &format!("{prefix}/NativeBridge$Snapshots.class"),
+        None,
+        "missing helper",
+    )?;
+    rejected(
+        &format!("{prefix}/{}Client.class", m.class),
+        None,
+        "initializer",
+    )?;
+    rejected("fabric.mod.json", Some(b"{}"), "fabric.mod.json")?;
+    for lib in &libs {
+        let name = format!("natives/{}/{}", lib.platform, lib.filename());
+        let reason = if lib.platform == platform() {
+            "missing host binary"
+        } else {
+            "resource list"
+        };
+        rejected(&name, None, reason)?;
+        let mut changed = lib.bytes.clone();
+        changed.extend_from_slice(b"changed");
+        rejected(&name, Some(&changed), "digest mismatch")?;
+        if lib.platform != libs[0].platform {
+            rejected(&name, Some(&libs[0].bytes), "binary format")?;
+        }
+    }
+    Ok(())
+}

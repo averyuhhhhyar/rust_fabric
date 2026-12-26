@@ -1,0 +1,4 @@
+{
+  "schemaVersion": 1, "id":"rustfabric-hook-gametest", "version":"1.0.0",
+  "entrypoints":{"fabric-gametest":["dev.rustfabric.tests.HookTest"]}
+}

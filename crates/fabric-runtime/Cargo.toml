@@ -1,0 +1,13 @@
+[package]
+name = "fabric-runtime"
+edition.workspace = true
+version.workspace = true
+
+[dependencies]
+jni.workspace = true
+
+[dev-dependencies]
+loom.workspace = true
+
+[lints]
+workspace = true

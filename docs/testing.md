@@ -1,0 +1,145 @@
+# Compatibility and tests
+
+The initial target is Minecraft **26.4.1** with official names, Java 25, Fabric Loader 0.20.1 and Fabric API 0.170.1+26.4.1. [Version pins](../versions/26.4.1.properties) also select Loom 1.20.2 and Gradle 9.9.4 for generation and game launches. Ordinary packaging uses the managed Java compiler directly.
+
+## Supported surface
+
+The [selection manifest](../versions/26.4.1.json) covers **115 Fabric events in 39 families**. It selects 64 game and Fabric types with 527 method and field bindings, counting inherited members and overloads. Run `cargo fabric --offline api` for the complete list or `cargo fabric api --json` for names, signatures, descriptors, event policies and module IDs.
+
+| Fabric module | Events | Examples |
+| --- | ---: | --- |
+| `fabric-lifecycle-events-v1` | 38 | Client, server and level ticks, loading, chunks, entities and block entities |
+| `fabric-message-api-v1` | 22 | Client send and receive, server chat, commands and game messages |
+| `fabric-entity-events-v1` | 21 | Sleep, damage, death, combat, players, status effects and level changes |
+| `fabric-events-interaction-v0` | 17 | Attack, use, block breaking, hotbar scrolling and pre-attack |
+| `fabric-networking-api-v1` | 15 | Play and configuration connections, tracking and disconnects |
+| `fabric-screen-api-v1` | 2 | `ScreenEvents::BEFORE_INIT` and `AFTER_INIT` |
+
+The 88 notification events return `fabric::Result<()>`. The other 27 events run in registration order, with no parallel or async registration on a decision. The table describes how Rust combines listeners into the one answer returned to Fabric.
+
+| Policy | Event count | Callback result inside `Result` | Continuation rule |
+| --- | ---: | --- | --- |
+| `StopOnFalse` | 14 | `bool` | Return on the first false |
+| `StopOnTrue` | 1 | `bool` | Return on the first true |
+| `AllTrue` | 3 | `bool` | Run every callback and combine with logical AND |
+| `FirstNonPass` | 5 | `InteractionResult` | Continue while the result is `Pass` |
+| `FirstNonNull` | 4 | `Option<InteractionResult>` | Continue while the result is `None`. `Some(Pass)` terminates |
+
+Live object views borrow the callback frame. The bindings cover players, inventories, item stacks, text components, entities, levels, chunks, block states, positions, screens, connection handlers and other callback data. Arrays and lists become `Vec`, nulls become `Option`, and strings cross as `String` or `&str`. The six copied enums are `Direction`, `EntitySpawnReason`, `FullChunkStatus`, `HitResultType`, `InteractionHand` and `Pose`. Overloads have distinct names such as `x()` and `x_with_double(...)`.
+
+The scope follows Fabric mod authoring. Specialized entrypoints, arbitrary Java classes, rendering pipelines, command registration and general packet serialization are outside this catalog. The validation count describes generated and checked signatures. The GameTests below cover a subset at runtime.
+
+### Extending the bindings
+
+1. Select classes, members and Fabric event fields in the version manifest. Add a module's pinned sources and compile inputs when needed. Review the event invoker's result policy and the callback thread. List mutators under `writes` so the generated proxy serializes them and clears cached reads.
+2. Run `cargo fabric generate`. Tree-sitter parses the selected Java source and the generator checks JVM bytecode. Inspect `target/fabric/bindings/inputs.report.json` for owners, descriptors, nullability and unsupported declarations. This command maintains the framework catalog. A mod author can package directly without running it.
+3. Review nullability and enum order. A getter may return a nullable backing field even when its declaration lacks an annotation. The dedicated GameTest server can return a null message of the day.
+4. Keep new derived datasets independently lazy. Add dependency edges in [usage.rs](../crates/fabric-codegen/src/usage.rs), implement the corresponding Rust and Java gates, and extend the first-use fixture.
+5. Run `cargo fabric generate --check`, the projection tests and relevant GameTests. Check in the catalog, signatures, event API and generated Rust sources together. Keep downloaded game inputs in the cache.
+
+## Test matrix
+
+Run from the framework root. For a prebuilt JAR, use `--jar <file>` in place of `--production`. The plain `test` command builds a host development JAR unless given one of these options.
+
+| Check | Command | Evidence |
+| --- | --- | --- |
+| Workspace | `bash scripts/check.sh` | Formatting, locked check, Clippy, tests, compile-fail doctests and staged whitespace |
+| Offline catalog | `cargo fabric --offline api UseItemCallback --json` | Rust parameter types, game names, continuation policy and binding key |
+| Projection | `cargo test -p fabric-codegen` | Each validated event selected independently, dependency closure, enum conversion and an empty projection |
+| Mod-specific generation | `cargo test -p cargo-fabric checked_usage -- --ignored --nocapture` | Generated sources, packaged classes, JVM first-use counts, feature variants and full-API controls |
+| Target mismatch on Linux | `cargo test -p cargo-fabric checked_target_usage -- --ignored --nocapture` | Reject differing Windows and Linux binding selections |
+| Code generation | `cargo fabric generate --check` | The checked-in API matches the pinned source and class descriptors |
+| Distribution | `cargo test -p cargo-fabric checked_distribution -- --ignored --nocapture` | Reproducible packaging and rejection of a wrong mod, missing initializer or adapter, incorrect dispatcher signature, missing or altered libraries and incorrect architectures |
+| JVM interop | `cargo test -p cargo-fabric checked_jni -- --ignored --nocapture` | One Java adapter, one or 1,000 ordinary callbacks, 1,000 local listeners, nested dispatch, exception and panic recovery, 100,000 temporary references |
+| HelloWorld | `cargo fabric test -p hello-world --production --client --server` | Inventory opened twice with exact slot output, client-only mod isolation on a dedicated server |
+| Initializers and events | `cargo fabric test -p lifecycle-fixture --production --client --server` | All three entrypoints, 36 selected events, ordered and concurrent callbacks, async work, live reads, writes and owned snapshots |
+| Complete catalog registration | `cargo fabric test -p all-events-fixture --client --server` | Every adapter registers in the client JVM. The dedicated server loads only shared adapters. The log lists actual invocations |
+| Reuse cached tools | `cargo fabric --offline package` | All four binaries build with warm tool, target and Cargo caches |
+
+For a minimal feature check use `cargo test -p fabric --no-default-features --features mc-26-4-1`. Repeat with `,async` or `,parallel` appended to the feature. Omitting the Minecraft feature must fail compilation.
+
+The JVM test runs a small instrumented Java fixture under `-Xcheck:jni` with a 512-reference limit. It checks that 1,000 concurrent reads of the same getter in a single event make one Java call on the original thread. An injected getter fires a nested event while the outer workers wait. The inner callbacks must finish inline. The fixture also checks listener registration during dispatch and that a new event starts with a fresh read cache.
+
+### Real game tests
+
+The launcher uses [Fabric's automated testing APIs](https://docs.fabricmc.net/develop/automatic-testing). The [shared client test](../tests/gametests/java/dev/rustfabric/tests/ClientSmoke.java) creates an integrated world. The [server test](../tests/gametests/java/dev/rustfabric/tests/ServerSmoke.java) exercises a dedicated GameTest server. Add mod-specific Java tests under `gametests/java`, their test mod metadata under `gametests/resources`, and exact filtered output expectations in `gametests/client-output.json` or `gametests/server-output.json`. These tests live outside the distribution JAR.
+
+[HelloWorld's test](../examples/hello-world/gametests/java/dev/rustfabric/tests/InventoryTest.java) clears the inventory, places diamonds and an apple in nonadjacent slots, and waits for the changes to reach the client. It holds the inventory open for six ticks, closes it and repeats. The following three lines must appear exactly twice, once per opening.
+
+```text
+Player inventory:
+Slot 3: Diamond x3
+Slot 9: Apple x1
+```
+
+The [lifecycle fixture](../tests/fixtures/lifecycle/src/lib.rs) checks physical-side isolation, registration on a later tick, player lists and names, overloaded methods, snapshot order, async thread identity, independent registry initialization, and cache invalidation after a server write. The [extended event checks](../tests/fixtures/lifecycle/src/expanded.rs) cover level and chunk ticks, entity loading, network joins, screen dimensions, nullable block entities and Unicode messages. [Interaction checks](../tests/fixtures/lifecycle/src/interaction.rs) use [Fabric invokers in the running game](../tests/fixtures/lifecycle/gametests/java/dev/rustfabric/tests/FabricEventsTest.java) to exercise return policies, enum arguments, nullable hit results and six object arguments in one call. The integrated server exercises the message-of-the-day write and restore. The dedicated test also accepts the nullable case.
+
+The [catalog fixture](../tests/fixtures/all-events/build.rs) generates neutral Rust listeners from the validated callback signatures. It registers 72 common and server events and another 43 on the physical client. The Java bridge checks the number installed against the distinct Rust subscriptions. Each listener logs `RUST_FABRIC_OBSERVED` on its first invocation. The GameTests check key lifecycle transitions and reject any client invocation on the dedicated server. Events that depend on other player actions can remain registered without firing.
+
+Logs live at `target/fabric/loom/<package>/tests/<side>/test.log`. The dedicated test also writes `results.xml`. The client needs a display. On a headless Linux runner with Xvfb and Mesa, run the command under `xvfb-run -a` with `LIBGL_ALWAYS_SOFTWARE=1` and `ALSOFT_DRIVERS=null`.
+
+## Binding selection and first use
+
+The compiler builds the mod twice with matching features and target. Discovery links lightweight method and registration guards. The CLI reads their markers from linked data sections, follows receiver, parameter and return types, then emits a smaller Rust implementation and Java bridge. Rust still needs signatures for unused source code to type-check. Shared declarations provide those signatures, while the generated JNI implementations follow the selection. The CLI rejects stale catalogs, inconsistent targets and surviving discovery guards. A residual guard triggers a full rebuild before packaging. Use `--full-api` if calls are determined outside compiled Rust. A runtime branch can retain both paths.
+
+The `.bindings.json` file next to a JAR records the mode, direct calls, dependencies, event signatures, maximum object and scalar arguments, source paths and SHA-256. Paths in `sources` are relative to `target/fabric/`. An empty mod has no dispatch export, adapters or game JNI methods. A tick-only mod has one adapter with one object argument. HelloWorld uses four JNI members, one screen test and an inventory snapshot. It ships neither registry table.
+
+Run `cargo test --locked -p cargo-fabric checked_usage -- --ignored --nocapture` to write `target/fabric/usage-matrix.json`. The [Rust fixture](../tests/fixtures/usage/src/lib.rs) exercises Cargo features, a generic dependency, a macro, a trait object and an explicit reflection fallback. The [Java harness](../tests/fixtures/usage/java/dev/rustfabric/usage/Measure.java) runs each artifact in three fresh JVMs under `-Xcheck:jni`. It verifies zero registry reads during initialization, one installation per subscribed event, three tick messages for each active case, exact registry traversals and the Java field reads below.
+
+| Snapshot use | Data transferred over three ticks | Registry loads |
+| --- | --- | --- |
+| Display one nonempty slot and one empty slot | Six presence checks, three counts and three display names | None |
+| Read an item ID | Three presence checks and three item lookups | Item table once |
+| Check durability and stackability | Three presence, damage, maximum damage and stackability reads each | None |
+| Compare whole stacks and print debug data | Nine presence checks and six reads of every other field | Item table once |
+
+The helper sends one presence byte per slot. Only observed fields follow each nonempty slot. A mod that needs registry keys without snapshot IDs also omits the Java object-to-index map. The Rust table persists for the life of the loaded mod, including across integrated world changes. Persist namespaced keys when saving data.
+
+### Measured selection costs
+
+These Linux x86-64 release measurements used Rust 1.100.1, the managed JDK 25, warm dependency caches and the same Cargo feature set within each pair. Every cell gives **selected / full**. Build times are a single run. Package time includes the native build. JVM startup here measures the two idempotent initializer calls inside a running JVM. Memory is used Java heap plus non-heap after the fixture, excluding native allocations. Both JVM numbers are medians of three runs.
+
+| Fixture | Native build (ms) | Package (ms) | Initialization (ms) | JVM used (MiB) | JAR (bytes) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Empty | 1,823 / 4,782 | 2,258 / 6,386 | 79.07 / 79.07 | 18.12 / 18.20 | 175,198 / 392,543 |
+| Tick only | 1,975 / 1,515 | 3,206 / 3,118 | 79.14 / 79.15 | 18.40 / 19.22 | 306,639 / 401,681 |
+| Items | 2,017 / 1,615 | 3,249 / 3,257 | 84.34 / 85.10 | 18.18 / 19.19 | 325,467 / 418,989 |
+| Blocks | 2,056 / 1,567 | 3,324 / 3,192 | 81.48 / 82.62 | 18.17 / 19.19 | 324,777 / 418,914 |
+| Both tables | 2,052 / 1,593 | 3,305 / 3,217 | 82.07 / 86.45 | 18.19 / 19.18 | 328,051 / 421,088 |
+
+All five selected JARs were smaller. The full builds after the first reused one compiled binding set. Selected builds paid for discovery and the change in bindings between fixtures. Small timing and memory differences may vary across runs. The measurements do not establish a general startup or gameplay speedup.
+
+For HelloWorld, the selected Rust implementation was 9,544 bytes and the full generated implementation was 756,461 bytes. Those numbers exclude shared type declarations. The single-platform Linux JAR was 478,863 bytes with selection and 584,570 bytes with `--full-api`, a reduction of 18.1%. The four-platform JAR shrank from 2,138,232 bytes to 1,776,776 bytes, a reduction of 16.9%. The selected universal JAR and both full-API controls produced the exact inventory output above. The catalog smoke session observed 47 distinct events on the client and 18 on the dedicated server, with 49 distinct events across both. The number fired can vary by world.
+
+## Distribution checks
+
+| JAR platform | Library format | Linux development host verification |
+| --- | --- | --- |
+| `linux-x86_64` | ELF x86-64 | Native JVM loading, client and dedicated GameTests |
+| `windows-x86_64` | PE x86-64 | Cross-link, exports, both native initialization handshakes and checked JNI callbacks with the Windows JDK under Wine |
+| `macos-x86_64` | Mach-O x86-64 | Cross-link, architecture, exports and metadata |
+| `macos-aarch64` | Mach-O ARM64 | Cross-link, architecture, exports and metadata |
+
+The manual [compatibility workflow](../.github/workflows/compatibility.yml) builds native libraries and runs checked JNI tests on four runners, assembles a JAR from those libraries, cross-builds another, and loads both on each native host. It runs game tests on Linux. A separate job creates a standalone mod with no Java or Gradle on `PATH`, builds all four targets using Cargo's default release profile and loads the JAR offline. Check each runner's result before claiming native runtime support.
+
+`cargo fabric test --jar` checks the native paths and SHA-256 digests embedded in the compiled Java bridge against every native in the JAR before loading the host library. This also catches a changed library when an earlier test populated the extraction cache.
+
+For native builds on separate machines, check out the same revision and lockfile, run `cargo fabric native --out native` on each host, merge the four pairs of files and run `cargo fabric package --from-dir native`. For a mixed build, supply any missing pair with `cargo fabric native --target <platform> --out native`. Assembly verifies revision, lockfile, package, version, architecture and library digest. Use trusted builders. A digest detects a mismatched file and does not authenticate the builder. Custom dependencies with C toolchains, extra SDK symbols or platform frameworks may need this route. The built-in cross-link inputs cover the supplied Rust examples.
+
+## Measuring dispatch
+
+Run `cargo test -p cargo-fabric measure_jvm -- --ignored --nocapture` to measure a release library in the Java fixture. For Rust-only group dispatch, run `cargo test -p fabric --release --features mc-26-4-1,parallel compare_dispatch -- --ignored --nocapture`.
+
+The following local measurements used Linux x86-64, a Ryzen 5 9600X, JDK 25 and four Rayon workers. Each JVM measurement is the median of seven timed batches after three warmup batches. Times include one Java-to-Rust event dispatch. The work is synthetic. Actual ticks, workloads and hardware differ.
+
+| Work per event | Ordered local | Ordinary registration |
+| --- | ---: | ---: |
+| 1 short callback | 125 ns | 138 ns |
+| 10 short callbacks | 147 ns | 3.69 µs |
+| 1,000 short callbacks | 2.21 µs | 15.15 µs |
+| 1 getter | 171 ns | 192 ns |
+| 8 callbacks with 200,000 floating-point iterations each | 1.74 ms | 0.45 ms |
+
+Ten ordinary callbacks sharing the same getter took 8.02 µs and performed one Java read. Scheduling and forwarding dominate that short workload. Use `register_local` for small ordered operations. Keep CPU-heavy callbacks independent, or capture one owned snapshot for a group. A single ordinary listener runs inline. A multi-listener event waits for its Rayon work to finish. Tokio tasks run independently with at most one pending invocation per listener.
+
+The same harness measured a scalar call at 5.12 ns through JNI and 5.65 ns through Panama. Summing 4,096 bytes took 491 ns with a JNI byte-array copy and 384 ns with a preallocated foreign memory segment. The latter timing excludes filling the segment. These measurements do not establish a general Minecraft performance improvement. The production bridge uses Panama for initialization, JNI for typed game access and one bulk Java call per inventory transfer. Requesting item IDs also incurs a one-time registry transfer.

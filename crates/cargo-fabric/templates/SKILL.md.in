@@ -1,0 +1,79 @@
+---
+name: cargo-fabric
+description: "Create, edit, build, test, and package Rust Minecraft Fabric mods with cargo fabric. Use for #[fabric::init] entrypoints, generated Minecraft bindings, event listeners, mixins, typed Java interop, Vulkan frame hooks, and universal native JARs."
+---
+
+# Cargo Fabric
+
+Work from the mod crate. In a Cargo workspace pass `-p <package>` to select a mod. Use `cargo fabric --help` for the installed command set and `cargo fabric doctor` to check tools and cache paths.
+
+## Author a mod
+
+- `cargo fabric init` prepares the current crate. `cargo fabric new my-mod` creates one. Both install this skill. `cargo fabric skill` installs the guide independently and preserves local edits. Use `cargo fabric skill --force` only when replacing an edited skill is intended.
+- Keep a Rust 2024 `cdylib` with exactly one Minecraft feature on the `fabric` dependency. This release targets `mc-26-4-1`.
+- Mark one concrete struct with `#[fabric::init]`. Cargo supplies the defaults. An optional attribute such as `#[fabric::init(id = "inventory-log", group = "com.example")]` overrides metadata.
+- Implement any combination of `ModInitializer::on_initialize`, `ClientModInitializer::on_initialize_client`, and `DedicatedServerModInitializer::on_initialize_server`. The methods take no receiver. Rust infers Fabric entrypoints, even across modules. Keep client code in client initialization. For work that must precede game initialization, implement `PreLaunchEntrypoint::on_pre_launch`. Keep early setup independent of game classes.
+- Write gameplay logic in Rust. Treat generated Java, native metadata and fabric.mod.json as build outputs.
+
+```rust
+use fabric::prelude::*;
+use fabric::client::event::ClientTickEvents;
+
+#[fabric::init]
+pub struct ExampleMod;
+
+impl ClientModInitializer for ExampleMod {
+    fn on_initialize_client() {
+        ClientTickEvents::END_CLIENT_TICK.register(|client| {
+            if let Some(player) = client.player()? {
+                let _size = player.inventory()?.size()?;
+            }
+            Ok(())
+        });
+    }
+}
+```
+
+## Find bindings
+
+Run `cargo fabric --offline api <query>` before writing a binding call. Search by Rust path, Fabric family, Java name or argument type. Try `cargo fabric api UseItemCallback`, `cargo fabric api getItemInHand` and `cargo fabric api InventoryScreen`. Add `--json` to see module IDs, behavior and binding keys. Check the returned signatures and use official names for the selected Minecraft version.
+
+Import client events from `fabric::client::event` and common or server events from `fabric::event`. Game types live under `fabric::minecraft`. Use `Option` for nullable values. Live objects are borrowed. Strings, collections, primitive values and copied enums such as `InteractionHand` have Rust representations.
+
+## Choose an event API
+
+Register during initialization and propagate binding errors with `?`. Return `Ok(())` for a notification. The mod shares one Java listener per event. Java views belong to the current callback.
+
+- For decisions, return the requested `bool`, `InteractionResult` or `Option<InteractionResult>` inside `Ok`. Both registration methods run in order. Check the catalog policy. `FirstNonPass` continues with `InteractionResult::Pass` and `FirstNonNull` continues with `None`. Use parallel and async methods only for notifications.
+- `register(move |game| { ... })` accepts independent, movable closures. A single listener runs inline. Multiple ordinary callbacks can run concurrently and finish in the same tick. Capture a mutable Rust flag directly. The framework protects each listener and routes Java operations back to the game thread.
+- Use `register_local` for ordered changes, client-only `Rc` state, and short game operations with many reads. Local notification listeners run first. Client-local state belongs to the registering client thread. Several individual writes from different parallel callbacks can interleave. Use one local callback when the whole sequence needs to stay together.
+- Use `parallel` or `parallel_collect` to capture one owned snapshot and process it using several Rust functions. The latter returns the results to the game thread in registration order.
+- `register_async(async_function)` and `register_async(|| async { ... })` return `std::io::Result<()>`. Tokio polls a single pending future per listener. For game data use `register_async_with` with a game-thread snapshot returning `Ok(Some(owned_data))` or `Ok(None)` and a function consuming it. Futures must be `Send + 'static`. Never pass JNI references to another thread or wait for the game thread from a worker.
+- Call `client.items()?` or `client.blocks()?` to load namespaced registry keys on first use. Persist keys such as `minecraft:diamond`. The dense Rust indices are process-local. Use `player.inventory()?.snapshot()?` to inspect many slots in one Java call. Snapshots stay unchanged after game mutations. Only the observed fields are transferred. Reading a snapshot's `item()` loads the item table on first use. Equality and debug formatting retain all fields.
+
+The default Cargo features include `parallel` and `async`. For a small inline-only mod disable default features and keep `mc-26-4-1`. Measure the actual workload before attributing a speedup to parallelism.
+
+## Check the selected bindings
+
+Packaging discovers reachable Rust calls, including calls in other crates and macros. Forward the intended mod features with `--features` and `--no-default-features`. Inspect the `.bindings.json` report next to the JAR to see retained methods, events, helpers, reasons and generated source paths. Keep runtime tables lazy. For dynamic selection of generated bindings or a target-specific mismatch, use `--full-api` consistently on every target. Keep Java hooks and entrypoints identical across targets. Ordinary mods need no binding annotations or manual code generation.
+
+## Cross the Java boundary
+
+- Prefer a typed binding when one exists. For an uncovered Java member, declare a function with `#[fabric::java_method(class = "java.lang.Math", name = "abs")]` and the signature `fn abs(java: &mut Java, value: i32) -> fabric::Result<i32> {}`. Import `fabric::java::Java`. Use a view's `with_java` on the owning thread. Other kinds include `virtual`, `constructor`, `get`, `set`, `get_static` and `set_static`. For a virtual call pass a borrowed `JObject` after the Java context.
+- Expose a free Rust function with `#[fabric::java_export(class = "dev.example.Calculator", name = "sum")]`. The generated Java method is static. Use a distinct Java package per mod.
+- For a mixin use a fully qualified owner, an exact JVM descriptor, and the least invasive injection that works. Example attribute `#[fabric::mixin(class = "net.minecraft.util.Mth", method = "square(I)I", kind = "modify_return")]` on `fn result(value: i32) -> i32 { value }`. The default injection runs at the head. Validate a mixin in an actual game launch on the side that loads its target.
+- Use `cargo fabric api --statics square` and `cargo fabric coverage --json` for the static translation report. Native functions such as `fabric::statics::mth::square_i32` return a separate `StaticError` on failure. They use pinned original behavior, bypass JVM initialization and later mixins, and affect only explicit Rust calls. Use the Java path when live Java behavior matters. Plain Cargo checks use signatures. Package the mod to link the translated bodies.
+
+## Render with Vulkan
+
+Enable the `vulkan` feature on the `fabric` dependency. During client initialization call `fabric::client::vulkan::register(|frame| { ... })`. The callback runs after world post-processing and before the HUD. `with_frame` returns `None` outside that render-thread scope and on OpenGL. Panama passes Minecraft's Vulkan handles directly.
+
+Record commands only on the borrowed command buffer. Leave submission and device lifetime to Minecraft. Restore the image layout, synchronize memory accesses, check format and extent, and keep render resources per device using `frame.with_resource`. Test both renderer paths and check Vulkan validation output.
+
+## Verify and distribute
+
+1. Run `cargo fmt --check`, `cargo check`, `cargo clippy --all-targets -- -D warnings` and `cargo test`. The first package or game launch may need network access. The CLI provisions its JDK, Gradle and other tools.
+2. Use `cargo fabric build --debug` for a host-only dev JAR. Use `cargo fabric run client` to launch locally. Keep any server EULA decision with the user.
+3. Use `cargo fabric build` or its alias `cargo fabric package` for a portable optimized release with Linux x86-64, Windows x86-64 and both Mac architectures. Each JVM extracts only its matching library. Keep `--native` for a host CPU build. Use `--target linux-x86_64` for one portable platform. Use `--debuginfo` for release symbols or repeat `--rustc-arg=-Cforce-frame-pointers=yes` with other supported codegen flags. A named Cargo profile works with `--profile`.
+4. Check the printed path with `cargo fabric test --jar <path>`. Add `--client` or `--server` for GameTests. With `--client`, select `--renderer vulkan` or `--renderer opengl`. Check the logs for the behavior the mod promises. Report compilation, native loading, and in-game verification separately for each target.
+5. Install the JAR in the matching Fabric Loader profile with its declared dependencies, normally Fabric API. Check JVM architecture, Java version, native resources and loader logs for failures. Custom launchers may need `--enable-native-access=ALL-UNNAMED`.

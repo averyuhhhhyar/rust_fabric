@@ -1,0 +1,12 @@
+[package]
+name = "fabric-adapters"
+edition.workspace = true
+version.workspace = true
+description = "Frame-bound JNI primitives for generated JVM class adapters."
+
+[dependencies]
+jni.workspace = true
+jni-sys.workspace = true
+
+[lints]
+workspace = true

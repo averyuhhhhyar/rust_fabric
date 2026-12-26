@@ -1,0 +1,41 @@
+    // Each nested holder is initialized once by the mod class loader. Never
+    // cache a JNI environment, a local reference, or another loader's Class.
+    private static MethodHandle reflect(String owner, String name, String kind,
+                                        String signature, String declared) {
+        try {
+            ClassLoader loader = NativeBridge.class.getClassLoader();
+            Class<?> target = Class.forName(owner, false, loader);
+            var lookup = java.lang.invoke.MethodHandles.lookup();
+            try {
+                lookup = java.lang.invoke.MethodHandles.privateLookupIn(target, lookup);
+            } catch (IllegalAccessException inaccessible) {
+                lookup = java.lang.invoke.MethodHandles.publicLookup();
+            }
+            var bridge = java.lang.invoke.MethodType.fromMethodDescriptorString(signature, loader);
+            var type = switch (kind) {
+                case "virtual", "get", "set" -> bridge.dropParameterTypes(0, 1);
+                default -> bridge;
+            };
+            if (!declared.isEmpty()) {
+                type = java.lang.invoke.MethodType.fromMethodDescriptorString(declared, loader);
+            }
+            MethodHandle resolved = switch (kind) {
+                case "constructor" -> lookup.findConstructor(target, type.changeReturnType(void.class));
+                case "static" -> lookup.findStatic(target, name, type);
+                case "virtual" -> lookup.findVirtual(target, name, type);
+                case "get", "get_static", "set", "set_static" -> {
+                    boolean get = kind.startsWith("get");
+                    Class<?> field = get ? type.returnType() : type.parameterType(0);
+                    var handle = kind.endsWith("_static")
+                        ? lookup.findStaticVarHandle(target, name, field)
+                        : lookup.findVarHandle(target, name, field);
+                    yield handle.toMethodHandle(get ? java.lang.invoke.VarHandle.AccessMode.GET_VOLATILE
+                                                    : java.lang.invoke.VarHandle.AccessMode.SET_VOLATILE);
+                }
+                default -> throw new IllegalArgumentException(kind);
+            };
+            return resolved.asType(bridge);
+        } catch (ReflectiveOperationException failure) {
+            throw new LinkageError("Cannot bind " + owner + "." + name + signature, failure);
+        }
+    }

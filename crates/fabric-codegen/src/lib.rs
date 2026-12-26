@@ -1,0 +1,303 @@
+//! Build a versioned API from Fabric and Minecraft source paired with bytecode.
+#![forbid(unsafe_code)]
+mod emit;
+mod events;
+mod index;
+pub use index::{ApiEntry, lookup};
+mod parse;
+pub mod statics;
+pub mod usage;
+pub use events::adapter;
+
+use anyhow::{Context, Result, ensure};
+use parse::{Jars, Member};
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    path::{Path, PathBuf},
+};
+
+const PROJECTION: &str = include_str!("../../../versions/26.4.1.json");
+const CATALOG: &str = include_str!("../../fabric-bindings/src/catalog.json");
+
+#[derive(Deserialize)]
+struct Projection {
+    classes: BTreeMap<String, Class>,
+    events: Vec<Family>,
+}
+#[derive(Deserialize)]
+struct Class {
+    java: String,
+    module: Option<String>,
+    #[serde(default)]
+    by_value: bool,
+    #[serde(default)]
+    members: Vec<String>,
+    #[serde(default)]
+    writes: Vec<String>,
+    #[serde(default)]
+    rename: BTreeMap<String, String>,
+}
+#[derive(Deserialize)]
+struct Family {
+    owner: String,
+    names: Vec<String>,
+    module: String,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct Argument {
+    pub ty: String,
+    pub name: String,
+    pub by_value: bool,
+    pub nullable: bool,
+}
+
+impl Argument {
+    pub fn scalar(&self) -> bool {
+        self.by_value || matches!(self.ty.as_str(), "bool" | "i32" | "i64" | "f32" | "f64")
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
+#[serde(rename_all = "snake_case")]
+pub enum Behavior {
+    Notify,
+    StopOnFalse,
+    StopOnTrue,
+    AllTrue,
+    FirstNonPass,
+    FirstNonNull,
+}
+impl Behavior {
+    pub fn interaction(self) -> bool {
+        matches!(self, Self::FirstNonPass | Self::FirstNonNull)
+    }
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct Event {
+    pub owner: String,
+    pub name: String,
+    pub module: String,
+    pub client: bool,
+    pub id: i32,
+    pub args: Vec<Argument>,
+    pub behavior: Behavior,
+}
+
+impl Event {
+    pub fn family(&self) -> &str {
+        self.owner.rsplit('.').next().unwrap()
+    }
+    pub fn key(&self) -> String {
+        format!("event.{}.{}", self.family(), self.name)
+    }
+}
+
+fn projection() -> Projection {
+    serde_json::from_str(PROJECTION).expect("checked projection")
+}
+fn catalog() -> Report {
+    serde_json::from_str(CATALOG).expect("checked API catalog")
+}
+pub fn events() -> Vec<Event> {
+    catalog().events
+}
+
+pub fn modules() -> Vec<String> {
+    let api = projection();
+    api.events
+        .into_iter()
+        .map(|e| e.module)
+        .chain(api.classes.into_values().filter_map(|c| c.module))
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect()
+}
+
+#[derive(Deserialize)]
+struct Inputs {
+    game: PathBuf,
+    game_sources: PathBuf,
+    modules: BTreeMap<String, Module>,
+}
+
+#[derive(Deserialize)]
+struct Module {
+    classes: PathBuf,
+    sources: PathBuf,
+}
+
+#[derive(Serialize, Deserialize, Default)]
+struct Report {
+    generated: BTreeMap<String, Vec<Member>>,
+    values: BTreeMap<String, Vec<String>>,
+    events: Vec<Event>,
+    unsupported: Vec<String>,
+}
+
+fn argument(api: &Projection, descriptor: &str, nullable: bool, name: String) -> Result<Argument> {
+    let ty = match descriptor {
+        "Ljava/lang/String;" => "String".into(),
+        _ => {
+            if let Some((_, _, name)) = parse::primitive(descriptor) {
+                name.to_owned()
+            } else {
+                api.classes
+                    .iter()
+                    .find(|(_, c)| descriptor == format!("L{};", c.java.replace('.', "/")))
+                    .map(|(name, _)| name.to_owned())
+                    .with_context(|| format!("unbound Fabric argument {descriptor}"))?
+            }
+        }
+    };
+    let by_value = api.classes.get(&ty).is_some_and(|c| c.by_value);
+    Ok(Argument {
+        ty,
+        nullable,
+        name,
+        by_value,
+    })
+}
+
+fn event_family(
+    api: &Projection,
+    family: &Family,
+    jar: &mut Jars,
+    events: &mut Vec<Event>,
+) -> Result<()> {
+    let fields = jar.members(&family.owner, &family.names, true)?;
+    for name in &family.names {
+        let field = fields
+            .iter()
+            .find(|f| &f.name == name)
+            .context("missing event field")?;
+        let parse::Callback { args, behavior } = jar
+            .check_event(field)
+            .with_context(|| format!("validating {name}"))?;
+        let args = args
+            .into_iter()
+            .map(|(desc, null, name)| argument(api, &desc, null, name))
+            .collect::<Result<Vec<_>>>()?;
+        ensure!(
+            args.iter().filter(|a| a.scalar()).count() <= 4
+                && args.iter().filter(|a| !a.scalar()).count() <= 6,
+            "too many arguments to {name}"
+        );
+        let id = i32::try_from(events.len())?;
+        ensure!(
+            id < 256,
+            "too many events for the native subscription table"
+        );
+        events.push(Event {
+            owner: family.owner.clone(),
+            name: name.clone(),
+            module: family.module.clone(),
+            client: family.owner.contains(".client."),
+            id,
+            args,
+            behavior,
+        });
+    }
+    Ok(())
+}
+
+fn write_checked(path: &Path, generated: &str, check: bool) -> Result<()> {
+    if fs::read_to_string(path).is_ok_and(|prev| prev == generated) {
+        return Ok(());
+    }
+    ensure!(
+        !check,
+        "stale {}, run cargo fabric generate",
+        path.display()
+    );
+    fs::write(path, generated)?;
+    Ok(())
+}
+
+/// The checked-in schema keeps regular builds independent of Java and Loom.
+pub fn generate(inputs_file: &Path, output: &Path, check: bool) -> Result<()> {
+    let inputs: Inputs = serde_json::from_slice(&fs::read(inputs_file)?)?;
+    let mut game = Jars::new(&inputs.game, &inputs.game_sources)?;
+    let mut jars = BTreeMap::new();
+    for (name, module) in inputs.modules {
+        jars.insert(name, Jars::new(&module.classes, &module.sources)?);
+    }
+    let api = projection();
+    let mut report = Report::default();
+    for (name, class) in &api.classes {
+        let selected = class
+            .members
+            .iter()
+            .chain(&class.writes)
+            .cloned()
+            .collect::<Vec<_>>();
+        let jar = match class.module.as_ref() {
+            Some(module) => jars.get_mut(module).context("missing Fabric module")?,
+            None => &mut game,
+        };
+        if class.by_value {
+            ensure!(
+                selected.is_empty(),
+                "enum {name} must have no direct object methods"
+            );
+            report
+                .values
+                .insert(name.clone(), jar.constants(&class.java)?);
+        }
+        match jar.members(&class.java, &selected, false) {
+            Ok(mut members) => {
+                for m in &mut members {
+                    m.write = class.writes.contains(&m.name);
+                }
+                report.generated.insert(name.clone(), members);
+            }
+            Err(e) => report.unsupported.push(format!("{name}: {e:#}")),
+        }
+    }
+    for family in &api.events {
+        let jar = jars
+            .get_mut(&family.module)
+            .context("missing Fabric API module")?;
+        if let Err(e) = event_family(&api, family, jar, &mut report.events) {
+            report.unsupported.push(format!("{}: {e:#}", family.owner));
+        }
+    }
+    let report_file = inputs_file.with_extension("report.json");
+    fs::write(&report_file, serde_json::to_vec_pretty(&report)?)?;
+    ensure!(
+        report.unsupported.is_empty(),
+        "binding validation failed:\n{}",
+        report.unsupported.join("\n")
+    );
+    let schema = serde_json::to_string(&report)?;
+    let digest = usage::schema_fingerprint(&schema);
+    let all = usage::plan(
+        &api,
+        &report,
+        usage::Selection {
+            api: digest.clone(),
+            mode: usage::Mode::Full,
+            calls: BTreeSet::new(),
+        },
+    )?;
+    let generated = emit::bindings(&api, &report, &all, false)?;
+    let facade = emit::bindings(&api, &report, &all, true)?;
+    let event_api = events::api(&report.events)?;
+    write_checked(&output.with_file_name("catalog.json"), &schema, check)?;
+    write_checked(&output.with_file_name("signatures.rs"), &facade, check)?;
+    write_checked(&output.with_file_name("event_api.rs"), &event_api, check)?;
+    write_checked(output, &generated, check)?;
+    println!(
+        "Validated {} types, {} members and {} events in {} Fabric modules. API {}. Report at {}",
+        report.generated.len(),
+        report.generated.values().map(Vec::len).sum::<usize>(),
+        report.events.len(),
+        jars.len(),
+        digest,
+        report_file.display()
+    );
+    Ok(())
+}

@@ -1,0 +1,8 @@
+{
+  "prefixes": ["rf:"],
+  "lines": [
+    "rf:common", "rf:dedicated", "rf:starting dedicated=true",
+    "rf:started 0", "rf:server-start-tick", "rf:server-tick",
+    "rf:stopping parallel=true", "rf:stopped"
+  ]
+}

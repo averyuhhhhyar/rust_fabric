@@ -1,0 +1,481 @@
+//! Inspect declarations only. Bodies are never emitted or executed.
+use super::Behavior;
+use anyhow::{Context, Result, bail, ensure};
+use cafebabe::{FieldAccessFlags as Field, MethodAccessFlags as Method, ParseOptions};
+use std::{fs::File, io::Read, path::Path};
+use tree_sitter::{Node, Parser};
+use zip::ZipArchive;
+
+pub struct Jars {
+    classes: ZipArchive<File>,
+    sources: ZipArchive<File>,
+    parser: Parser,
+}
+
+/// A source declaration paired with its public, erased JVM descriptor.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct Member {
+    pub name: String,
+    pub descriptor: String,
+    pub owner: String,
+    pub nullable: bool,
+    pub java_type: String,
+    pub parameters: Vec<String>,
+    pub is_method: bool,
+    pub write: bool,
+}
+
+pub struct Callback {
+    pub args: Vec<(String, bool, String)>,
+    pub behavior: Behavior,
+}
+
+impl Jars {
+    pub fn new(classes: &Path, sources: &Path) -> Result<Self> {
+        let mut parser = Parser::new();
+        parser.set_language(&tree_sitter_java::LANGUAGE.into())?;
+        Ok(Self {
+            classes: ZipArchive::new(File::open(classes)?)?,
+            sources: ZipArchive::new(File::open(sources)?)?,
+            parser,
+        })
+    }
+
+    fn class(&mut self, class: &str) -> Result<Vec<u8>> {
+        let mut bytes = Vec::new();
+        self.classes
+            .by_name(&format!("{class}.class"))?
+            .read_to_end(&mut bytes)?;
+        Ok(bytes)
+    }
+
+    pub fn members(&mut self, java: &str, names: &[String], events: bool) -> Result<Vec<Member>> {
+        let mut missing = names.to_vec();
+        let mut found = Vec::new();
+        let mut queue = std::collections::VecDeque::from([java.replace('.', "/")]);
+        let mut visited = std::collections::BTreeSet::new();
+        while let Some(class) = queue.pop_front() {
+            if !visited.insert(class.clone())
+                || self
+                    .classes
+                    .index_for_name(&format!("{class}.class"))
+                    .is_none()
+            {
+                if visited.len() == 1 {
+                    bail!("missing class {java}");
+                }
+                continue;
+            }
+            let bytes = self
+                .class(&class)
+                .with_context(|| format!("reading {class}"))?;
+            let info = cafebabe::parse_class_with_options(
+                &bytes,
+                ParseOptions::default().parse_bytecode(false),
+            )?;
+            ensure!(*info.this_class == class, "class file mismatch for {class}");
+            if missing.is_empty() {
+                break;
+            }
+            let mut java_src = String::new();
+            let outer = class.split('$').next().unwrap();
+            self.sources
+                .by_name(&format!("{outer}.java"))?
+                .read_to_string(&mut java_src)?;
+            let decls = declarations(&mut self.parser, &java_src, &class, &missing)?;
+            for mut decl in decls {
+                let matches: Vec<String> = if decl.is_method {
+                    info.methods
+                        .iter()
+                        .filter(|m| {
+                            m.name == decl.name
+                                && m.access_flags.contains(Method::PUBLIC)
+                                && !m.access_flags.intersects(Method::STATIC | Method::BRIDGE)
+                                && m.descriptor.parameters.len() == decl.parameters.len()
+                                && m.descriptor
+                                    .parameters
+                                    .iter()
+                                    .zip(&decl.parameters)
+                                    .all(|(d, t)| type_matches(&d.to_string(), t))
+                        })
+                        .map(|m| m.descriptor.to_string())
+                        .collect()
+                } else {
+                    info.fields
+                        .iter()
+                        .filter(|f| {
+                            f.name == decl.name
+                                && f.access_flags.contains(Field::PUBLIC)
+                                && f.access_flags.contains(Field::STATIC) == events
+                        })
+                        .map(|f| f.descriptor.to_string())
+                        .collect()
+                };
+                if matches.is_empty() {
+                    continue;
+                }
+                let [sig] = matches.as_slice() else {
+                    bail!("ambiguous overload {class}.{}: {matches:?}", decl.name)
+                };
+                let ret = sig.split(')').next_back().unwrap_or(sig);
+                ensure!(
+                    type_matches(ret, &decl.java_type),
+                    "{class}.{} source {} disagrees with {sig}",
+                    decl.name,
+                    decl.java_type
+                );
+                decl.descriptor.clone_from(sig);
+                missing.retain(|n| n != &decl.name);
+                found.push(decl);
+            }
+            if missing.is_empty() {
+                break;
+            }
+            // Concrete superclasses take priority over default interface methods.
+            if let Some(parent) = &info.super_class {
+                queue.push_front(parent.to_string());
+            }
+            queue.extend(info.interfaces.iter().map(ToString::to_string));
+        }
+        ensure!(
+            missing.is_empty(),
+            "missing public member(s) of {java}: {missing:?}"
+        );
+        let getters: Vec<_> = found
+            .iter()
+            .filter(|m| m.is_method && m.parameters.is_empty())
+            .map(|m| m.name.clone())
+            .collect();
+        found.retain(|m| m.is_method || !getters.contains(&m.name));
+        Ok(found)
+    }
+
+    /// Both the declaration order and the compiled constants must agree.
+    /// Fabric passes enum ordinals as primitives without any Java allocation.
+    pub fn constants(&mut self, java: &str) -> Result<Vec<String>> {
+        let path = java.replace('.', "/");
+        let bytes = self.class(&path)?;
+        let info = cafebabe::parse_class(&bytes)?;
+        let compiled = info
+            .fields
+            .iter()
+            .filter(|f| f.access_flags.contains(Field::ENUM))
+            .map(|f| f.name.to_string())
+            .collect::<Vec<_>>();
+        let mut src = String::new();
+        let outer = path.split('$').next().unwrap();
+        self.sources
+            .by_name(&format!("{outer}.java"))?
+            .read_to_string(&mut src)?;
+        let tree = self
+            .parser
+            .parse(&src, None)
+            .context("Java parser cancelled")?;
+        let body = class_body(tree.root_node(), &src, &path)?;
+        let declared = body
+            .named_children(&mut body.walk())
+            .filter(|node| node.kind() == "enum_constant")
+            .filter_map(|node| node.child_by_field_name("name"))
+            .map(|node| &src[node.byte_range()])
+            .collect::<Vec<_>>();
+        ensure!(
+            !compiled.is_empty() && declared == compiled,
+            "enum constant mismatch for {java}"
+        );
+        Ok(compiled)
+    }
+
+    pub fn check_event(&mut self, field: &Member) -> Result<Callback> {
+        let ty = field
+            .java_type
+            .strip_prefix("Event<")
+            .and_then(|s| s.strip_suffix('>'))
+            .context("expected Event<Listener>")?;
+        ensure!(
+            field.descriptor == "Lnet/fabricmc/fabric/api/event/Event;",
+            "invalid event {}",
+            field.name
+        );
+        let inner = ty.rsplit('.').next().unwrap();
+        let path = if field.owner.rsplit('/').next() == Some(inner) {
+            field.owner.clone()
+        } else {
+            format!("{}${inner}", field.owner)
+        };
+        let bytes = self.class(&path)?;
+        let info = cafebabe::parse_class(&bytes)?;
+        let methods: Vec<_> = info
+            .methods
+            .iter()
+            .filter(|m| m.access_flags.contains(Method::ABSTRACT))
+            .collect();
+        let [method] = methods.as_slice() else {
+            bail!("{} must have exactly one callback method", field.name)
+        };
+        let mut src = String::new();
+        self.sources
+            .by_name(&format!("{}.java", field.owner))?
+            .read_to_string(&mut src)?;
+        let tree = self
+            .parser
+            .parse(&src, None)
+            .context("Java parser cancelled")?;
+        let body = class_body(tree.root_node(), &src, &path)?;
+        let params = body
+            .named_children(&mut body.walk())
+            .find(|n| {
+                n.kind() == "method_declaration"
+                    && n.child_by_field_name("name")
+                        .is_some_and(|name| src[name.byte_range()] == *method.name)
+            })
+            .and_then(|n| n.child_by_field_name("parameters"))
+            .with_context(|| format!("no callback parameters for {path}"))?;
+        let args: Vec<_> = params
+            .named_children(&mut params.walk())
+            .filter(|n| n.kind() == "formal_parameter")
+            .collect();
+        ensure!(
+            args.len() == method.descriptor.parameters.len(),
+            "parameter mismatch for {path}"
+        );
+        let mut signature = Vec::new();
+        for (node, desc) in args.iter().zip(&method.descriptor.parameters) {
+            let ty = &src[node
+                .child_by_field_name("type")
+                .context("missing argument type")?
+                .byte_range()];
+            let descriptor = desc.to_string();
+            ensure!(
+                type_matches(&descriptor, ty),
+                "argument {ty} disagrees with {descriptor} on {path}"
+            );
+            let name = &src[node
+                .child_by_field_name("name")
+                .context("missing parameter name")?
+                .byte_range()];
+            signature.push((
+                descriptor,
+                src[node.byte_range()].contains("@Nullable"),
+                name.to_owned(),
+            ));
+        }
+        let descriptor = method.descriptor.to_string();
+        let owner = class_body(tree.root_node(), &src, &field.owner)?;
+        let value = owner
+            .named_children(&mut owner.walk())
+            .filter(|n| matches!(n.kind(), "field_declaration" | "constant_declaration"))
+            .filter_map(|n| n.child_by_field_name("declarator"))
+            .find(|n| {
+                n.child_by_field_name("name")
+                    .is_some_and(|key| src[key.byte_range()] == field.name)
+            })
+            .and_then(|n| n.child_by_field_name("value"))
+            .context("no Fabric event initializer")?;
+        let init = &src[value.byte_range()];
+        let behavior = match descriptor.rsplit(')').next().unwrap() {
+            "V" => Behavior::Notify,
+            "Z" if init.contains("ALL_TRUE") => Behavior::AllTrue,
+            "Z" if init.contains("STOP_ON_FALSE") => Behavior::StopOnFalse,
+            "Z" if init.contains("STOP_ON_TRUE") => Behavior::StopOnTrue,
+            "Lnet/minecraft/world/InteractionResult;"
+                if init.contains("invokerUntil") && init.contains("InteractionResult.PASS") =>
+            {
+                Behavior::FirstNonPass
+            }
+            "Lnet/minecraft/world/InteractionResult;" if init.contains("FIRST_NON_NULL") => {
+                Behavior::FirstNonNull
+            }
+            _ => bail!("unsupported Fabric callback policy for {path}: {descriptor}"),
+        };
+        Ok(Callback {
+            args: signature,
+            behavior,
+        })
+    }
+}
+
+pub fn named_primitive(name: &str) -> Option<(&'static str, &'static str, &'static str)> {
+    ["I", "Z", "J", "S", "B", "F", "D", "C"]
+        .into_iter()
+        .filter_map(primitive)
+        .find(|(java, _, _)| *java == name)
+}
+
+pub fn primitive(desc: &str) -> Option<(&'static str, &'static str, &'static str)> {
+    Some(match desc {
+        "Z" => ("boolean", "jboolean", "bool"),
+        "B" => ("byte", "jbyte", "i8"),
+        "S" => ("short", "jshort", "i16"),
+        "I" => ("int", "jint", "i32"),
+        "J" => ("long", "jlong", "i64"),
+        "F" => ("float", "jfloat", "f32"),
+        "D" => ("double", "jdouble", "f64"),
+        "C" => ("char", "jchar", "u16"),
+        _ => return None,
+    })
+}
+
+fn type_matches(desc: &str, java: &str) -> bool {
+    let erased = java.split('<').next().unwrap().trim();
+    if let Some((name, _, _)) = primitive(desc) {
+        return name == erased;
+    }
+    if let Some(elem) = desc.strip_prefix('[') {
+        return erased
+            .strip_suffix("[]")
+            .is_some_and(|base| type_matches(elem, base));
+    }
+    if desc == "V" {
+        return erased == "void";
+    }
+    let Some(path) = desc.strip_prefix('L').and_then(|s| s.strip_suffix(';')) else {
+        return false;
+    };
+    path.replace('/', ".") == erased
+        || path.rsplit('/').next().unwrap().replace('$', ".") == erased
+        || path.rsplit(['/', '$']).next() == Some(erased)
+}
+
+fn class_body<'a>(mut parent: Node<'a>, src: &str, class: &str) -> Result<Node<'a>> {
+    for name in class.rsplit('/').next().unwrap().split('$') {
+        parent = parent
+            .named_children(&mut parent.walk())
+            .find(|n| {
+                n.child_by_field_name("name")
+                    .is_some_and(|v| &src[v.byte_range()] == name)
+            })
+            .and_then(|n| n.child_by_field_name("body"))
+            .with_context(|| format!("missing body of {class}"))?;
+    }
+    Ok(parent)
+}
+
+fn declarations(
+    parser: &mut Parser,
+    src: &str,
+    class: &str,
+    names: &[String],
+) -> Result<Vec<Member>> {
+    let tree = parser.parse(src, None).context("Java parser cancelled")?;
+    let text = |node: Node<'_>| &src[node.byte_range()];
+    let body = class_body(tree.root_node(), src, class)?;
+    let body = body
+        .named_children(&mut body.walk())
+        .find(|n| n.kind() == "enum_body_declarations")
+        .unwrap_or(body);
+    // Some simple Minecraft getters omit the annotation on the public
+    // method even though the private field they return can be null.
+    let nullable_fields: Vec<_> = body
+        .named_children(&mut body.walk())
+        .filter(|n| n.kind() == "field_declaration")
+        .filter(|n| {
+            n.child_by_field_name("type")
+                .is_some_and(|t| src[n.start_byte()..t.end_byte()].contains("@Nullable"))
+        })
+        .filter_map(|n| {
+            n.child_by_field_name("declarator")?
+                .child_by_field_name("name")
+        })
+        .map(text)
+        .collect();
+    let mut members = vec![];
+    for node in body.named_children(&mut body.walk()) {
+        let is_method = node.kind() == "method_declaration";
+        let field = match node.kind() {
+            "method_declaration" => node,
+            "field_declaration" | "constant_declaration" => node
+                .child_by_field_name("declarator")
+                .context("no field declarator")?,
+            _ => continue,
+        };
+        let Some(name) = field.child_by_field_name("name").map(text) else {
+            continue;
+        };
+        if !names.iter().any(|n| n == name) {
+            continue;
+        }
+        let typ = node
+            .child_by_field_name("type")
+            .context("no declaration type")?;
+        let mut parameters = vec![];
+        if let Some(args) = node.child_by_field_name("parameters") {
+            for param in args
+                .named_children(&mut args.walk())
+                .filter(|arg| arg.kind() == "formal_parameter")
+            {
+                parameters.push(
+                    text(
+                        param
+                            .child_by_field_name("type")
+                            .context("missing parameter type")?,
+                    )
+                    .to_owned(),
+                );
+            }
+        }
+        let nullable_getter = node
+            .child_by_field_name("body")
+            .filter(|block| block.named_child_count() == 1)
+            .and_then(|block| block.named_child(0))
+            .filter(|stmt| stmt.kind() == "return_statement")
+            .and_then(|stmt| stmt.named_child(0))
+            .filter(|expr| expr.kind() == "field_access")
+            .filter(|expr| {
+                expr.child_by_field_name("object")
+                    .is_some_and(|obj| obj.kind() == "this")
+            })
+            .and_then(|expr| expr.child_by_field_name("field"))
+            .is_some_and(|field| nullable_fields.contains(&text(field)));
+        members.push(Member {
+            owner: class.into(),
+            name: name.into(),
+            is_method,
+            write: false,
+            parameters,
+            nullable: nullable_getter
+                || src[node.start_byte()..typ.end_byte()].contains("@Nullable"),
+            java_type: text(typ).replace("@Nullable ", ""),
+            descriptor: String::new(),
+        });
+    }
+    Ok(members)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn infers_nullability_only_for_a_direct_getter() -> Result<()> {
+        let mut parser = Parser::new();
+        parser.set_language(&tree_sitter_java::LANGUAGE.into())?;
+        let source = r#"class Game {
+            private @Nullable String motd;
+            public String getMotd() { return this.motd; }
+            public String title() { return this.motd == null ? "" : this.motd; }
+        }"#;
+        let fields = declarations(
+            &mut parser,
+            source,
+            "Game",
+            &["getMotd".into(), "title".into()],
+        )?;
+        assert!(fields[0].nullable);
+        assert!(!fields[1].nullable);
+        Ok(())
+    }
+    #[test]
+    fn ignores_calls_and_keeps_overloads() {
+        let mut p = Parser::new();
+        p.set_language(&tree_sitter_java::LANGUAGE.into()).unwrap();
+        let source = "class Mod { @Nullable String value; int get(int i){return get();} int get(){return 1;} }";
+        let decls =
+            declarations(&mut p, source, "test/Mod", &["get".into(), "value".into()]).unwrap();
+        assert_eq!(decls.len(), 3);
+        assert!(decls[0].nullable);
+        assert_eq!(decls[1].parameters, ["int"]);
+        assert!(decls[2].parameters.is_empty());
+        assert!(type_matches("[I", "int[]"));
+        assert!(type_matches("Ljava/util/List;", "List<Item>"));
+        assert!(!type_matches("Ljava/lang/String;", "int"));
+    }
+}

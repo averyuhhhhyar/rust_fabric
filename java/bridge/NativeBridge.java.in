@@ -1,0 +1,118 @@
+package @PACKAGE@;
+
+import java.io.IOException;
+import java.io.ByteArrayOutputStream;
+import java.io.DataOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.lang.foreign.FunctionDescriptor;
+import java.lang.foreign.Linker;
+import java.lang.foreign.SymbolLookup;
+import java.lang.foreign.ValueLayout;
+import java.lang.invoke.MethodHandle;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.security.MessageDigest;
+import java.util.HexFormat;
+import java.util.Locale;
+
+public final class NativeBridge {
+    private static final MethodHandle INIT = load();
+    private static int initialized;
+
+    private NativeBridge() {}
+
+    // Access from generated classes in other packages also triggers <clinit>.
+    public static void ensureLoaded() {}
+
+    private static String platform() {
+        String system = System.getProperty("os.name").toLowerCase(Locale.ROOT);
+        String os = system.startsWith("windows") ? "windows" :
+            system.startsWith("mac") ? "macos" : system;
+        String arch = switch (System.getProperty("os.arch").toLowerCase(Locale.ROOT)) {
+            case "amd64", "x86_64" -> "x86_64";
+            case "arm64", "aarch64" -> "aarch64";
+            default -> System.getProperty("os.arch");
+        };
+        return os + "-" + arch;
+    }
+
+    private record Library(String resource, String sha256) {
+        private boolean valid(byte[] data) throws Exception {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(data)).equals(sha256);
+        }
+
+        Path extract() throws Exception {
+            Path base = Path.of(System.getProperty("rustfabric.cache",
+                Path.of(System.getProperty("user.home"), ".cache", "rust-fabric", "natives").toString()));
+            Path dir = Files.createDirectories(base.resolve("@ID@").resolve(sha256)).toAbsolutePath();
+            Path target = dir.resolve(resource.substring(resource.lastIndexOf('/') + 1));
+            if (Files.isRegularFile(target) && valid(Files.readAllBytes(target))) {
+                return target;
+            }
+            try (var stream = NativeBridge.class.getResourceAsStream(resource)) {
+                if (stream == null) throw new IOException("Missing native resource " + resource);
+                byte[] data = stream.readAllBytes();
+                if (!valid(data)) throw new IOException("Native digest mismatch for " + resource);
+                Path tmp = Files.createTempFile(dir, "extract-", ".part");
+                try {
+                    Files.write(tmp, data);
+                    try {
+                        Files.move(tmp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                    } catch (AtomicMoveNotSupportedException ignored) {
+                        Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
+                    } catch (IOException e) {
+                        if (!Files.exists(target) || !valid(Files.readAllBytes(target))) throw e;
+                    }
+                } finally {
+                    Files.deleteIfExists(tmp);
+                }
+            }
+            return target;
+        }
+    }
+
+    @SuppressWarnings("restricted")
+    private static MethodHandle load() {
+        String platform = platform();
+        Library library = switch (platform) {
+@LIBRARIES@
+            default -> throw new UnsatisfiedLinkError("@ID@ does not include " + platform +
+                ". Available platforms: @PLATFORMS@");
+        };
+        try {
+            System.load(library.extract().toString());
+            var symbol = SymbolLookup.loaderLookup().findOrThrow("@SYMBOL@");
+            var init = Linker.nativeLinker().downcallHandle(symbol,
+                FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.JAVA_INT));
+            if ((int) init.invokeExact(0) != (0x52460200 | @FLAGS@)) {
+                throw new LinkageError("Rust Fabric ABI or initializer mismatch for @ID@");
+            }
+            return init;
+        } catch (Throwable e) {
+            throw new LinkageError("Cannot load @ID@ for " + platform, e);
+        }
+    }
+
+    static synchronized void initialize(int kind) {
+        if ((initialized & kind) != 0) return;
+        int requested;
+        try {
+            requested = (int) INIT.invokeExact(kind);
+        } catch (Throwable e) {
+            throw new IllegalStateException("Failed to initialize @ID@", e);
+        }
+        if (requested < 0) throw new IllegalStateException("Rust initializer failed for @ID@ (" + requested + ")");
+        if (kind == 8) {
+            if (requested != 0) throw new IllegalStateException("Prelaunch cannot register game events");
+        } else {
+            @INSTALL@
+        }
+        initialized |= kind;
+    }
+
+@REFLECTION@
+@HELPERS@
+@EVENTS@
+}

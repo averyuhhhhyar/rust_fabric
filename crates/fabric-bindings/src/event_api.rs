@@ -1,0 +1,1414 @@
+// Generated from the validated Fabric callback signatures.
+pub mod client {
+    use super::*;
+    event_api!(
+        ClientHotbarScrollEventsAllow, [bool], client, [],
+        ClientLifecycleEvents::CLIENT_STOPPING, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::Inventory < 'frame, 'local >] => object_arg!(args, 0usize,
+        Inventory), arg1 : [i32] => args.scalars[0usize] as i32, arg2 : [i32] => args
+        .scalars[1usize] as i32, arg3 : [f64] => f64::from_bits(args.scalars[2usize] as
+        u64), arg4 : [f64] => f64::from_bits(args.scalars[3usize] as u64)
+    );
+    event_api!(
+        ClientHotbarScrollEventsBefore, notification, client, [],
+        ClientLifecycleEvents::CLIENT_STOPPING, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::Inventory < 'frame, 'local >] => object_arg!(args, 0usize,
+        Inventory), arg1 : [i32] => args.scalars[0usize] as i32, arg2 : [i32] => args
+        .scalars[1usize] as i32, arg3 : [f64] => f64::from_bits(args.scalars[2usize] as
+        u64), arg4 : [f64] => f64::from_bits(args.scalars[3usize] as u64)
+    );
+    event_api!(
+        ClientPlayerBlockBreakEventsAfter, notification, client, [],
+        ClientLifecycleEvents::CLIENT_STOPPING, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::ClientLevel < 'frame, 'local >] => object_arg!(args, 0usize,
+        ClientLevel), arg1 : [& fabric_bindings::LocalPlayer < 'frame, 'local >] =>
+        object_arg!(args, 1usize, LocalPlayer), arg2 : [& fabric_bindings::BlockPos <
+        'frame, 'local >] => object_arg!(args, 2usize, BlockPos), arg3 : [&
+        fabric_bindings::BlockState < 'frame, 'local >] => object_arg!(args, 3usize,
+        BlockState)
+    );
+    event_api!(
+        ClientBlockEntityEventsBlockEntityLoad, notification, client, [],
+        ClientLifecycleEvents::CLIENT_STOPPING, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::BlockEntity < 'frame, 'local >] => object_arg!(args, 0usize,
+        BlockEntity), arg1 : [& fabric_bindings::ClientLevel < 'frame, 'local >] =>
+        object_arg!(args, 1usize, ClientLevel)
+    );
+    event_api!(
+        ClientChunkEventsChunkLoad, notification, client, [],
+        ClientLifecycleEvents::CLIENT_STOPPING, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::ClientLevel < 'frame, 'local >] => object_arg!(args, 0usize,
+        ClientLevel), arg1 : [& fabric_bindings::LevelChunk < 'frame, 'local >] =>
+        object_arg!(args, 1usize, LevelChunk)
+    );
+    event_api!(
+        ClientEntityEventsEntityLoad, notification, client, [],
+        ClientLifecycleEvents::CLIENT_STOPPING, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::Entity < 'frame, 'local >] => object_arg!(args, 0usize, Entity),
+        arg1 : [& fabric_bindings::ClientLevel < 'frame, 'local >] => object_arg!(args,
+        1usize, ClientLevel)
+    );
+    event_api!(
+        ClientLevelEventsAfterClientLevelChange, notification, client, [],
+        ClientLifecycleEvents::CLIENT_STOPPING, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::Minecraft < 'frame, 'local >] => object_arg!(args, 0usize,
+        Minecraft), arg1 : [& fabric_bindings::ClientLevel < 'frame, 'local >] =>
+        object_arg!(args, 1usize, ClientLevel)
+    );
+    event_api!(
+        ClientEvent, notification, client, [], ClientLifecycleEvents::CLIENT_STOPPING,
+        args, ['frame, 'local], arg0 : [& fabric_bindings::Minecraft < 'frame, 'local >]
+        => object_arg!(args, 0usize, Minecraft)
+    );
+    event_api!(
+        ClientTickEventsStartLevelTick, notification, client, [],
+        ClientLifecycleEvents::CLIENT_STOPPING, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::ClientLevel < 'frame, 'local >] => object_arg!(args, 0usize,
+        ClientLevel)
+    );
+    event_api!(
+        ClientReceiveMessageEventsAllowGame, [bool], client, [],
+        ClientLifecycleEvents::CLIENT_STOPPING, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::Component < 'frame, 'local >] => object_arg!(args, 0usize,
+        Component), arg1 : [bool] => args.scalars[0usize] != 0
+    );
+    event_api!(
+        ClientReceiveMessageEventsGame, notification, client, [],
+        ClientLifecycleEvents::CLIENT_STOPPING, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::Component < 'frame, 'local >] => object_arg!(args, 0usize,
+        Component), arg1 : [bool] => args.scalars[0usize] != 0
+    );
+    event_api!(
+        ClientReceiveMessageEventsAllowTitle, [bool], client, [],
+        ClientLifecycleEvents::CLIENT_STOPPING, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::Component < 'frame, 'local >] => object_arg!(args, 0usize,
+        Component)
+    );
+    event_api!(
+        ClientReceiveMessageEventsTitle, notification, client, [],
+        ClientLifecycleEvents::CLIENT_STOPPING, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::Component < 'frame, 'local >] => object_arg!(args, 0usize,
+        Component)
+    );
+    event_api!(
+        ClientReceiveMessageEventsClearTitles, notification, client, [],
+        ClientLifecycleEvents::CLIENT_STOPPING, args, ['frame, 'local], arg0 : [bool] =>
+        args.scalars[0usize] != 0
+    );
+    event_api!(
+        ClientSendMessageEventsAllowChat, [bool], client, [],
+        ClientLifecycleEvents::CLIENT_STOPPING, args, ['frame, 'local], arg0 : [& str] =>
+        text_arg!(args, 0usize)
+    );
+    event_api!(
+        ClientSendMessageEventsChat, notification, client, [],
+        ClientLifecycleEvents::CLIENT_STOPPING, args, ['frame, 'local], arg0 : [& str] =>
+        text_arg!(args, 0usize)
+    );
+    event_api!(
+        ClientConfigurationConnectionEventsInit, notification, client, [],
+        ClientLifecycleEvents::CLIENT_STOPPING, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::ClientConfigurationPacketListenerImpl < 'frame, 'local >] =>
+        object_arg!(args, 0usize, ClientConfigurationPacketListenerImpl), arg1 : [&
+        fabric_bindings::Minecraft < 'frame, 'local >] => object_arg!(args, 1usize,
+        Minecraft)
+    );
+    event_api!(
+        ClientPlayConnectionEventsInit, notification, client, [],
+        ClientLifecycleEvents::CLIENT_STOPPING, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::ClientPacketListener < 'frame, 'local >] => object_arg!(args,
+        0usize, ClientPacketListener), arg1 : [& fabric_bindings::Minecraft < 'frame,
+        'local >] => object_arg!(args, 1usize, Minecraft)
+    );
+    event_api!(
+        ClientPlayConnectionEventsJoin, notification, client, [],
+        ClientLifecycleEvents::CLIENT_STOPPING, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::ClientPacketListener < 'frame, 'local >] => object_arg!(args,
+        0usize, ClientPacketListener), arg1 : [& fabric_bindings::PacketSender < 'frame,
+        'local >] => object_arg!(args, 1usize, PacketSender), arg2 : [&
+        fabric_bindings::Minecraft < 'frame, 'local >] => object_arg!(args, 2usize,
+        Minecraft)
+    );
+    event_api!(
+        ScreenEventsBeforeInit, notification, client, [],
+        ClientLifecycleEvents::CLIENT_STOPPING, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::Minecraft < 'frame, 'local >] => object_arg!(args, 0usize,
+        Minecraft), arg1 : [& fabric_bindings::Screen < 'frame, 'local >] =>
+        object_arg!(args, 1usize, Screen), arg2 : [i32] => args.scalars[0usize] as i32,
+        arg3 : [i32] => args.scalars[1usize] as i32
+    );
+    event_api!(
+        ClientPreAttackCallbackEvent, [bool], client, [],
+        ClientLifecycleEvents::CLIENT_STOPPING, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::Minecraft < 'frame, 'local >] => object_arg!(args, 0usize,
+        Minecraft), arg1 : [& fabric_bindings::LocalPlayer < 'frame, 'local >] =>
+        object_arg!(args, 1usize, LocalPlayer), arg2 : [i32] => args.scalars[0usize] as
+        i32
+    );
+    pub struct ClientBlockEntityEvents;
+    impl ClientBlockEntityEvents {
+        ///net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientBlockEntityEvents.BLOCK_ENTITY_LOAD from fabric-lifecycle-events-v1. Callback arguments are `blockEntity`, `level`. Policy is `Notify`.
+        pub const BLOCK_ENTITY_LOAD: ClientBlockEntityEventsBlockEntityLoad = ClientBlockEntityEventsBlockEntityLoad(
+            Key::new(
+                28i32,
+                "__rustfabric_use_v2[event.ClientBlockEntityEvents.BLOCK_ENTITY_LOAD]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientBlockEntityEvents.BLOCK_ENTITY_UNLOAD from fabric-lifecycle-events-v1. Callback arguments are `blockEntity`, `level`. Policy is `Notify`.
+        pub const BLOCK_ENTITY_UNLOAD: ClientBlockEntityEventsBlockEntityLoad = ClientBlockEntityEventsBlockEntityLoad(
+            Key::new(
+                29i32,
+                "__rustfabric_use_v2[event.ClientBlockEntityEvents.BLOCK_ENTITY_UNLOAD]__",
+            ),
+        );
+    }
+    pub struct ClientChunkEvents;
+    impl ClientChunkEvents {
+        ///net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents.CHUNK_LOAD from fabric-lifecycle-events-v1. Callback arguments are `level`, `chunk`. Policy is `Notify`.
+        pub const CHUNK_LOAD: ClientChunkEventsChunkLoad = ClientChunkEventsChunkLoad(
+            Key::new(30i32, "__rustfabric_use_v2[event.ClientChunkEvents.CHUNK_LOAD]__"),
+        );
+        ///net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents.CHUNK_UNLOAD from fabric-lifecycle-events-v1. Callback arguments are `level`, `chunk`. Policy is `Notify`.
+        pub const CHUNK_UNLOAD: ClientChunkEventsChunkLoad = ClientChunkEventsChunkLoad(
+            Key::new(
+                31i32,
+                "__rustfabric_use_v2[event.ClientChunkEvents.CHUNK_UNLOAD]__",
+            ),
+        );
+    }
+    pub struct ClientConfigurationConnectionEvents;
+    impl ClientConfigurationConnectionEvents {
+        ///net.fabricmc.fabric.api.client.networking.v1.ClientConfigurationConnectionEvents.INIT from fabric-networking-api-v1. Callback arguments are `listener`, `client`. Policy is `Notify`.
+        pub const INIT: ClientConfigurationConnectionEventsInit = ClientConfigurationConnectionEventsInit(
+            Key::new(
+                88i32,
+                "__rustfabric_use_v2[event.ClientConfigurationConnectionEvents.INIT]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.client.networking.v1.ClientConfigurationConnectionEvents.START from fabric-networking-api-v1. Callback arguments are `listener`, `client`. Policy is `Notify`.
+        pub const START: ClientConfigurationConnectionEventsInit = ClientConfigurationConnectionEventsInit(
+            Key::new(
+                89i32,
+                "__rustfabric_use_v2[event.ClientConfigurationConnectionEvents.START]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.client.networking.v1.ClientConfigurationConnectionEvents.COMPLETE from fabric-networking-api-v1. Callback arguments are `listener`, `client`. Policy is `Notify`.
+        pub const COMPLETE: ClientConfigurationConnectionEventsInit = ClientConfigurationConnectionEventsInit(
+            Key::new(
+                90i32,
+                "__rustfabric_use_v2[event.ClientConfigurationConnectionEvents.COMPLETE]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.client.networking.v1.ClientConfigurationConnectionEvents.DISCONNECT from fabric-networking-api-v1. Callback arguments are `listener`, `client`. Policy is `Notify`.
+        pub const DISCONNECT: ClientConfigurationConnectionEventsInit = ClientConfigurationConnectionEventsInit(
+            Key::new(
+                91i32,
+                "__rustfabric_use_v2[event.ClientConfigurationConnectionEvents.DISCONNECT]__",
+            ),
+        );
+    }
+    pub struct ClientEntityEvents;
+    impl ClientEntityEvents {
+        ///net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientEntityEvents.ENTITY_LOAD from fabric-lifecycle-events-v1. Callback arguments are `entity`, `level`. Policy is `Notify`.
+        pub const ENTITY_LOAD: ClientEntityEventsEntityLoad = ClientEntityEventsEntityLoad(
+            Key::new(
+                32i32,
+                "__rustfabric_use_v2[event.ClientEntityEvents.ENTITY_LOAD]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientEntityEvents.ENTITY_UNLOAD from fabric-lifecycle-events-v1. Callback arguments are `entity`, `level`. Policy is `Notify`.
+        pub const ENTITY_UNLOAD: ClientEntityEventsEntityLoad = ClientEntityEventsEntityLoad(
+            Key::new(
+                33i32,
+                "__rustfabric_use_v2[event.ClientEntityEvents.ENTITY_UNLOAD]__",
+            ),
+        );
+    }
+    pub struct ClientHotbarScrollEvents;
+    impl ClientHotbarScrollEvents {
+        ///net.fabricmc.fabric.api.event.client.player.ClientHotbarScrollEvents.ALLOW from fabric-events-interaction-v0. Callback arguments are `inventory`, `currentSlot`, `newSlot`, `xOffset`, `yOffset`. Policy is `StopOnFalse`.
+        pub const ALLOW: ClientHotbarScrollEventsAllow = ClientHotbarScrollEventsAllow(
+            Key::new(
+                21i32,
+                "__rustfabric_use_v2[event.ClientHotbarScrollEvents.ALLOW]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.event.client.player.ClientHotbarScrollEvents.BEFORE from fabric-events-interaction-v0. Callback arguments are `inventory`, `currentSlot`, `newSlot`, `xOffset`, `yOffset`. Policy is `Notify`.
+        pub const BEFORE: ClientHotbarScrollEventsBefore = ClientHotbarScrollEventsBefore(
+            Key::new(
+                22i32,
+                "__rustfabric_use_v2[event.ClientHotbarScrollEvents.BEFORE]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.event.client.player.ClientHotbarScrollEvents.AFTER from fabric-events-interaction-v0. Callback arguments are `inventory`, `currentSlot`, `newSlot`, `xOffset`, `yOffset`. Policy is `Notify`.
+        pub const AFTER: ClientHotbarScrollEventsBefore = ClientHotbarScrollEventsBefore(
+            Key::new(
+                23i32,
+                "__rustfabric_use_v2[event.ClientHotbarScrollEvents.AFTER]__",
+            ),
+        );
+    }
+    pub struct ClientLevelEvents;
+    impl ClientLevelEvents {
+        ///net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLevelEvents.AFTER_CLIENT_LEVEL_CHANGE from fabric-lifecycle-events-v1. Callback arguments are `client`, `level`. Policy is `Notify`.
+        pub const AFTER_CLIENT_LEVEL_CHANGE: ClientLevelEventsAfterClientLevelChange = ClientLevelEventsAfterClientLevelChange(
+            Key::new(
+                34i32,
+                "__rustfabric_use_v2[event.ClientLevelEvents.AFTER_CLIENT_LEVEL_CHANGE]__",
+            ),
+        );
+    }
+    pub struct ClientLifecycleEvents;
+    impl ClientLifecycleEvents {
+        ///net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents.CLIENT_STARTED from fabric-lifecycle-events-v1. Callback arguments are `client`. Policy is `Notify`.
+        pub const CLIENT_STARTED: ClientEvent = ClientEvent(
+            Key::new(
+                35i32,
+                "__rustfabric_use_v2[event.ClientLifecycleEvents.CLIENT_STARTED]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents.CLIENT_STOPPING from fabric-lifecycle-events-v1. Callback arguments are `client`. Policy is `Notify`.
+        pub const CLIENT_STOPPING: ClientEvent = ClientEvent(
+            Key::new(
+                36i32,
+                "__rustfabric_use_v2[event.ClientLifecycleEvents.CLIENT_STOPPING]__",
+            ),
+        );
+    }
+    pub struct ClientPlayConnectionEvents;
+    impl ClientPlayConnectionEvents {
+        ///net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.INIT from fabric-networking-api-v1. Callback arguments are `listener`, `client`. Policy is `Notify`.
+        pub const INIT: ClientPlayConnectionEventsInit = ClientPlayConnectionEventsInit(
+            Key::new(
+                92i32,
+                "__rustfabric_use_v2[event.ClientPlayConnectionEvents.INIT]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.JOIN from fabric-networking-api-v1. Callback arguments are `listener`, `sender`, `client`. Policy is `Notify`.
+        pub const JOIN: ClientPlayConnectionEventsJoin = ClientPlayConnectionEventsJoin(
+            Key::new(
+                93i32,
+                "__rustfabric_use_v2[event.ClientPlayConnectionEvents.JOIN]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.DISCONNECT from fabric-networking-api-v1. Callback arguments are `listener`, `client`. Policy is `Notify`.
+        pub const DISCONNECT: ClientPlayConnectionEventsInit = ClientPlayConnectionEventsInit(
+            Key::new(
+                94i32,
+                "__rustfabric_use_v2[event.ClientPlayConnectionEvents.DISCONNECT]__",
+            ),
+        );
+    }
+    pub struct ClientPlayerBlockBreakEvents;
+    impl ClientPlayerBlockBreakEvents {
+        ///net.fabricmc.fabric.api.event.client.player.ClientPlayerBlockBreakEvents.AFTER from fabric-events-interaction-v0. Callback arguments are `level`, `player`, `pos`, `state`. Policy is `Notify`.
+        pub const AFTER: ClientPlayerBlockBreakEventsAfter = ClientPlayerBlockBreakEventsAfter(
+            Key::new(
+                24i32,
+                "__rustfabric_use_v2[event.ClientPlayerBlockBreakEvents.AFTER]__",
+            ),
+        );
+    }
+    pub struct ClientPreAttackCallback;
+    impl ClientPreAttackCallback {
+        ///net.fabricmc.fabric.api.event.client.player.ClientPreAttackCallback.EVENT from fabric-events-interaction-v0. Callback arguments are `client`, `player`, `clickCount`. Policy is `StopOnTrue`.
+        pub const EVENT: ClientPreAttackCallbackEvent = ClientPreAttackCallbackEvent(
+            Key::new(
+                114i32,
+                "__rustfabric_use_v2[event.ClientPreAttackCallback.EVENT]__",
+            ),
+        );
+    }
+    pub struct ClientReceiveMessageEvents;
+    impl ClientReceiveMessageEvents {
+        ///net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents.ALLOW_GAME from fabric-message-api-v1. Callback arguments are `message`, `overlay`. Policy is `AllTrue`.
+        pub const ALLOW_GAME: ClientReceiveMessageEventsAllowGame = ClientReceiveMessageEventsAllowGame(
+            Key::new(
+                66i32,
+                "__rustfabric_use_v2[event.ClientReceiveMessageEvents.ALLOW_GAME]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents.GAME from fabric-message-api-v1. Callback arguments are `message`, `overlay`. Policy is `Notify`.
+        pub const GAME: ClientReceiveMessageEventsGame = ClientReceiveMessageEventsGame(
+            Key::new(
+                67i32,
+                "__rustfabric_use_v2[event.ClientReceiveMessageEvents.GAME]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents.GAME_CANCELED from fabric-message-api-v1. Callback arguments are `message`, `overlay`. Policy is `Notify`.
+        pub const GAME_CANCELED: ClientReceiveMessageEventsGame = ClientReceiveMessageEventsGame(
+            Key::new(
+                68i32,
+                "__rustfabric_use_v2[event.ClientReceiveMessageEvents.GAME_CANCELED]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents.ALLOW_TITLE from fabric-message-api-v1. Callback arguments are `title`. Policy is `AllTrue`.
+        pub const ALLOW_TITLE: ClientReceiveMessageEventsAllowTitle = ClientReceiveMessageEventsAllowTitle(
+            Key::new(
+                69i32,
+                "__rustfabric_use_v2[event.ClientReceiveMessageEvents.ALLOW_TITLE]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents.TITLE from fabric-message-api-v1. Callback arguments are `title`. Policy is `Notify`.
+        pub const TITLE: ClientReceiveMessageEventsTitle = ClientReceiveMessageEventsTitle(
+            Key::new(
+                70i32,
+                "__rustfabric_use_v2[event.ClientReceiveMessageEvents.TITLE]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents.TITLE_CANCELED from fabric-message-api-v1. Callback arguments are `title`. Policy is `Notify`.
+        pub const TITLE_CANCELED: ClientReceiveMessageEventsTitle = ClientReceiveMessageEventsTitle(
+            Key::new(
+                71i32,
+                "__rustfabric_use_v2[event.ClientReceiveMessageEvents.TITLE_CANCELED]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents.ALLOW_SUBTITLE from fabric-message-api-v1. Callback arguments are `subtitle`. Policy is `AllTrue`.
+        pub const ALLOW_SUBTITLE: ClientReceiveMessageEventsAllowTitle = ClientReceiveMessageEventsAllowTitle(
+            Key::new(
+                72i32,
+                "__rustfabric_use_v2[event.ClientReceiveMessageEvents.ALLOW_SUBTITLE]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents.SUBTITLE from fabric-message-api-v1. Callback arguments are `subtitle`. Policy is `Notify`.
+        pub const SUBTITLE: ClientReceiveMessageEventsTitle = ClientReceiveMessageEventsTitle(
+            Key::new(
+                73i32,
+                "__rustfabric_use_v2[event.ClientReceiveMessageEvents.SUBTITLE]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents.SUBTITLE_CANCELED from fabric-message-api-v1. Callback arguments are `subtitle`. Policy is `Notify`.
+        pub const SUBTITLE_CANCELED: ClientReceiveMessageEventsTitle = ClientReceiveMessageEventsTitle(
+            Key::new(
+                74i32,
+                "__rustfabric_use_v2[event.ClientReceiveMessageEvents.SUBTITLE_CANCELED]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents.CLEAR_TITLES from fabric-message-api-v1. Callback arguments are `resetTimes`. Policy is `Notify`.
+        pub const CLEAR_TITLES: ClientReceiveMessageEventsClearTitles = ClientReceiveMessageEventsClearTitles(
+            Key::new(
+                75i32,
+                "__rustfabric_use_v2[event.ClientReceiveMessageEvents.CLEAR_TITLES]__",
+            ),
+        );
+    }
+    pub struct ClientSendMessageEvents;
+    impl ClientSendMessageEvents {
+        ///net.fabricmc.fabric.api.client.message.v1.ClientSendMessageEvents.ALLOW_CHAT from fabric-message-api-v1. Callback arguments are `message`. Policy is `StopOnFalse`.
+        pub const ALLOW_CHAT: ClientSendMessageEventsAllowChat = ClientSendMessageEventsAllowChat(
+            Key::new(
+                76i32,
+                "__rustfabric_use_v2[event.ClientSendMessageEvents.ALLOW_CHAT]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.client.message.v1.ClientSendMessageEvents.ALLOW_COMMAND from fabric-message-api-v1. Callback arguments are `command`. Policy is `StopOnFalse`.
+        pub const ALLOW_COMMAND: ClientSendMessageEventsAllowChat = ClientSendMessageEventsAllowChat(
+            Key::new(
+                77i32,
+                "__rustfabric_use_v2[event.ClientSendMessageEvents.ALLOW_COMMAND]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.client.message.v1.ClientSendMessageEvents.CHAT from fabric-message-api-v1. Callback arguments are `message`. Policy is `Notify`.
+        pub const CHAT: ClientSendMessageEventsChat = ClientSendMessageEventsChat(
+            Key::new(78i32, "__rustfabric_use_v2[event.ClientSendMessageEvents.CHAT]__"),
+        );
+        ///net.fabricmc.fabric.api.client.message.v1.ClientSendMessageEvents.COMMAND from fabric-message-api-v1. Callback arguments are `command`. Policy is `Notify`.
+        pub const COMMAND: ClientSendMessageEventsChat = ClientSendMessageEventsChat(
+            Key::new(
+                79i32,
+                "__rustfabric_use_v2[event.ClientSendMessageEvents.COMMAND]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.client.message.v1.ClientSendMessageEvents.CHAT_CANCELED from fabric-message-api-v1. Callback arguments are `message`. Policy is `Notify`.
+        pub const CHAT_CANCELED: ClientSendMessageEventsChat = ClientSendMessageEventsChat(
+            Key::new(
+                80i32,
+                "__rustfabric_use_v2[event.ClientSendMessageEvents.CHAT_CANCELED]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.client.message.v1.ClientSendMessageEvents.COMMAND_CANCELED from fabric-message-api-v1. Callback arguments are `command`. Policy is `Notify`.
+        pub const COMMAND_CANCELED: ClientSendMessageEventsChat = ClientSendMessageEventsChat(
+            Key::new(
+                81i32,
+                "__rustfabric_use_v2[event.ClientSendMessageEvents.COMMAND_CANCELED]__",
+            ),
+        );
+    }
+    pub struct ClientTickEvents;
+    impl ClientTickEvents {
+        ///net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.START_CLIENT_TICK from fabric-lifecycle-events-v1. Callback arguments are `client`. Policy is `Notify`.
+        pub const START_CLIENT_TICK: ClientEvent = ClientEvent(
+            Key::new(
+                37i32,
+                "__rustfabric_use_v2[event.ClientTickEvents.START_CLIENT_TICK]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.END_CLIENT_TICK from fabric-lifecycle-events-v1. Callback arguments are `client`. Policy is `Notify`.
+        pub const END_CLIENT_TICK: ClientEvent = ClientEvent(
+            Key::new(
+                38i32,
+                "__rustfabric_use_v2[event.ClientTickEvents.END_CLIENT_TICK]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.START_LEVEL_TICK from fabric-lifecycle-events-v1. Callback arguments are `level`. Policy is `Notify`.
+        pub const START_LEVEL_TICK: ClientTickEventsStartLevelTick = ClientTickEventsStartLevelTick(
+            Key::new(
+                39i32,
+                "__rustfabric_use_v2[event.ClientTickEvents.START_LEVEL_TICK]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.END_LEVEL_TICK from fabric-lifecycle-events-v1. Callback arguments are `level`. Policy is `Notify`.
+        pub const END_LEVEL_TICK: ClientTickEventsStartLevelTick = ClientTickEventsStartLevelTick(
+            Key::new(
+                40i32,
+                "__rustfabric_use_v2[event.ClientTickEvents.END_LEVEL_TICK]__",
+            ),
+        );
+    }
+    pub struct ScreenEvents;
+    impl ScreenEvents {
+        ///net.fabricmc.fabric.api.client.screen.v1.ScreenEvents.BEFORE_INIT from fabric-screen-api-v1. Callback arguments are `client`, `screen`, `scaledWidth`, `scaledHeight`. Policy is `Notify`.
+        pub const BEFORE_INIT: ScreenEventsBeforeInit = ScreenEventsBeforeInit(
+            Key::new(103i32, "__rustfabric_use_v2[event.ScreenEvents.BEFORE_INIT]__"),
+        );
+        ///net.fabricmc.fabric.api.client.screen.v1.ScreenEvents.AFTER_INIT from fabric-screen-api-v1. Callback arguments are `client`, `screen`, `scaledWidth`, `scaledHeight`. Policy is `Notify`.
+        pub const AFTER_INIT: ScreenEventsBeforeInit = ScreenEventsBeforeInit(
+            Key::new(104i32, "__rustfabric_use_v2[event.ScreenEvents.AFTER_INIT]__"),
+        );
+    }
+}
+pub mod server {
+    use super::*;
+    event_api!(
+        EntitySleepEventsStartSleeping, notification, shared, [Send, Sync],
+        ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::LivingEntity < 'frame, 'local >] => object_arg!(args, 0usize,
+        LivingEntity), arg1 : [& fabric_bindings::BlockPos < 'frame, 'local >] =>
+        object_arg!(args, 1usize, BlockPos)
+    );
+    event_api!(
+        EntitySleepEventsAllowResettingTime, [bool], shared, [Send, Sync],
+        ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::Player < 'frame, 'local >] => object_arg!(args, 0usize, Player)
+    );
+    event_api!(
+        EntitySleepEventsAllowSettingSpawn, [bool], shared, [Send, Sync],
+        ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::Player < 'frame, 'local >] => object_arg!(args, 0usize, Player),
+        arg1 : [& fabric_bindings::BlockPos < 'frame, 'local >] => object_arg!(args,
+        1usize, BlockPos)
+    );
+    event_api!(
+        ServerEntityCombatEventsAfterKilledOtherEntity, notification, shared, [Send,
+        Sync], ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::ServerLevel < 'frame, 'local >] => object_arg!(args, 0usize,
+        ServerLevel), arg1 : [& fabric_bindings::Entity < 'frame, 'local >] =>
+        object_arg!(args, 1usize, Entity), arg2 : [& fabric_bindings::LivingEntity <
+        'frame, 'local >] => object_arg!(args, 2usize, LivingEntity), arg3 : [&
+        fabric_bindings::DamageSource < 'frame, 'local >] => object_arg!(args, 3usize,
+        DamageSource)
+    );
+    event_api!(
+        ServerEntityLevelChangeEventsAfterEntityChangeLevel, notification, shared, [Send,
+        Sync], ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::Entity < 'frame, 'local >] => object_arg!(args, 0usize, Entity),
+        arg1 : [& fabric_bindings::Entity < 'frame, 'local >] => object_arg!(args,
+        1usize, Entity), arg2 : [& fabric_bindings::ServerLevel < 'frame, 'local >] =>
+        object_arg!(args, 2usize, ServerLevel), arg3 : [& fabric_bindings::ServerLevel <
+        'frame, 'local >] => object_arg!(args, 3usize, ServerLevel)
+    );
+    event_api!(
+        ServerEntityLevelChangeEventsAfterPlayerChangeLevel, notification, shared, [Send,
+        Sync], ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::ServerPlayer < 'frame, 'local >] => object_arg!(args, 0usize,
+        ServerPlayer), arg1 : [& fabric_bindings::ServerLevel < 'frame, 'local >] =>
+        object_arg!(args, 1usize, ServerLevel), arg2 : [& fabric_bindings::ServerLevel <
+        'frame, 'local >] => object_arg!(args, 2usize, ServerLevel)
+    );
+    event_api!(
+        ServerLivingEntityEventsAllowDamage, [bool], shared, [Send, Sync],
+        ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::LivingEntity < 'frame, 'local >] => object_arg!(args, 0usize,
+        LivingEntity), arg1 : [& fabric_bindings::DamageSource < 'frame, 'local >] =>
+        object_arg!(args, 1usize, DamageSource), arg2 : [f32] => f32::from_bits(args
+        .scalars[0usize] as u32)
+    );
+    event_api!(
+        ServerLivingEntityEventsAfterDamage, notification, shared, [Send, Sync],
+        ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::LivingEntity < 'frame, 'local >] => object_arg!(args, 0usize,
+        LivingEntity), arg1 : [& fabric_bindings::DamageSource < 'frame, 'local >] =>
+        object_arg!(args, 1usize, DamageSource), arg2 : [f32] => f32::from_bits(args
+        .scalars[0usize] as u32), arg3 : [f32] => f32::from_bits(args.scalars[1usize] as
+        u32), arg4 : [bool] => args.scalars[2usize] != 0
+    );
+    event_api!(
+        ServerLivingEntityEventsAfterDeath, notification, shared, [Send, Sync],
+        ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::LivingEntity < 'frame, 'local >] => object_arg!(args, 0usize,
+        LivingEntity), arg1 : [& fabric_bindings::DamageSource < 'frame, 'local >] =>
+        object_arg!(args, 1usize, DamageSource)
+    );
+    event_api!(
+        ServerPlayerEventsCopyFrom, notification, shared, [Send, Sync],
+        ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::ServerPlayer < 'frame, 'local >] => object_arg!(args, 0usize,
+        ServerPlayer), arg1 : [& fabric_bindings::ServerPlayer < 'frame, 'local >] =>
+        object_arg!(args, 1usize, ServerPlayer), arg2 : [bool] => args.scalars[0usize] !=
+        0
+    );
+    event_api!(
+        ServerPlayerEventsJoin, notification, shared, [Send, Sync],
+        ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::ServerPlayer < 'frame, 'local >] => object_arg!(args, 0usize,
+        ServerPlayer)
+    );
+    event_api!(
+        ServerMobEffectEventsAllowAdd, [bool], shared, [Send, Sync],
+        ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::MobEffectInstance < 'frame, 'local >] => object_arg!(args,
+        0usize, MobEffectInstance), arg1 : [& fabric_bindings::LivingEntity < 'frame,
+        'local >] => object_arg!(args, 1usize, LivingEntity), arg2 : [&
+        fabric_bindings::EffectEventContext < 'frame, 'local >] => object_arg!(args,
+        2usize, EffectEventContext)
+    );
+    event_api!(
+        ServerMobEffectEventsBeforeAdd, notification, shared, [Send, Sync],
+        ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::MobEffectInstance < 'frame, 'local >] => object_arg!(args,
+        0usize, MobEffectInstance), arg1 : [& fabric_bindings::LivingEntity < 'frame,
+        'local >] => object_arg!(args, 1usize, LivingEntity), arg2 : [&
+        fabric_bindings::EffectEventContext < 'frame, 'local >] => object_arg!(args,
+        2usize, EffectEventContext)
+    );
+    event_api!(
+        PlayerBlockBreakEventsBefore, [bool], shared, [Send, Sync],
+        ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::Level < 'frame, 'local >] => object_arg!(args, 0usize, Level),
+        arg1 : [& fabric_bindings::Player < 'frame, 'local >] => object_arg!(args,
+        1usize, Player), arg2 : [& fabric_bindings::BlockPos < 'frame, 'local >] =>
+        object_arg!(args, 2usize, BlockPos), arg3 : [& fabric_bindings::BlockState <
+        'frame, 'local >] => object_arg!(args, 3usize, BlockState), arg4 : [Option < &
+        fabric_bindings::BlockEntity < 'frame, 'local >>] => optional_arg!(args, 4usize,
+        BlockEntity)
+    );
+    event_api!(
+        PlayerBlockBreakEventsAfter, notification, shared, [Send, Sync],
+        ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::Level < 'frame, 'local >] => object_arg!(args, 0usize, Level),
+        arg1 : [& fabric_bindings::Player < 'frame, 'local >] => object_arg!(args,
+        1usize, Player), arg2 : [& fabric_bindings::BlockPos < 'frame, 'local >] =>
+        object_arg!(args, 2usize, BlockPos), arg3 : [& fabric_bindings::BlockState <
+        'frame, 'local >] => object_arg!(args, 3usize, BlockState), arg4 : [Option < &
+        fabric_bindings::BlockEntity < 'frame, 'local >>] => optional_arg!(args, 4usize,
+        BlockEntity)
+    );
+    event_api!(
+        CommonLifecycleEventsTagsLoaded, notification, shared, [Send, Sync],
+        ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::RegistryAccess < 'frame, 'local >] => object_arg!(args, 0usize,
+        RegistryAccess), arg1 : [bool] => args.scalars[0usize] != 0
+    );
+    event_api!(
+        ServerBlockEntityEventsBlockEntityLoad, notification, shared, [Send, Sync],
+        ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::BlockEntity < 'frame, 'local >] => object_arg!(args, 0usize,
+        BlockEntity), arg1 : [& fabric_bindings::ServerLevel < 'frame, 'local >] =>
+        object_arg!(args, 1usize, ServerLevel)
+    );
+    event_api!(
+        ServerChunkEventsChunkLoad, notification, shared, [Send, Sync],
+        ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::ServerLevel < 'frame, 'local >] => object_arg!(args, 0usize,
+        ServerLevel), arg1 : [& fabric_bindings::LevelChunk < 'frame, 'local >] =>
+        object_arg!(args, 1usize, LevelChunk), arg2 : [bool] => args.scalars[0usize] != 0
+    );
+    event_api!(
+        ServerChunkEventsChunkUnload, notification, shared, [Send, Sync],
+        ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::ServerLevel < 'frame, 'local >] => object_arg!(args, 0usize,
+        ServerLevel), arg1 : [& fabric_bindings::LevelChunk < 'frame, 'local >] =>
+        object_arg!(args, 1usize, LevelChunk)
+    );
+    event_api!(
+        ServerChunkEventsFullChunkStatusChange, notification, shared, [Send, Sync],
+        ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::ServerLevel < 'frame, 'local >] => object_arg!(args, 0usize,
+        ServerLevel), arg1 : [& fabric_bindings::LevelChunk < 'frame, 'local >] =>
+        object_arg!(args, 1usize, LevelChunk), arg2 : [fabric_bindings::FullChunkStatus]
+        => fabric_bindings::FullChunkStatus::from_ordinal(args.scalars[0usize] as i32),
+        arg3 : [fabric_bindings::FullChunkStatus] =>
+        fabric_bindings::FullChunkStatus::from_ordinal(args.scalars[1usize] as i32)
+    );
+    event_api!(
+        ServerEntityEventsEntityLoad, notification, shared, [Send, Sync],
+        ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::Entity < 'frame, 'local >] => object_arg!(args, 0usize, Entity),
+        arg1 : [& fabric_bindings::ServerLevel < 'frame, 'local >] => object_arg!(args,
+        1usize, ServerLevel)
+    );
+    event_api!(
+        ServerEntityEventsAllowLoad, [bool], shared, [Send, Sync],
+        ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::Entity < 'frame, 'local >] => object_arg!(args, 0usize, Entity),
+        arg1 : [& fabric_bindings::ServerLevel < 'frame, 'local >] => object_arg!(args,
+        1usize, ServerLevel), arg2 : [Option < fabric_bindings::EntitySpawnReason >] =>
+        (args.scalars[0usize] >= 0).then(||
+        fabric_bindings::EntitySpawnReason::from_ordinal(args.scalars[0usize] as i32)),
+        arg3 : [bool] => args.scalars[1usize] != 0
+    );
+    event_api!(
+        ServerEntityEventsEquipmentChange, notification, shared, [Send, Sync],
+        ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::LivingEntity < 'frame, 'local >] => object_arg!(args, 0usize,
+        LivingEntity), arg1 : [& fabric_bindings::EquipmentSlot < 'frame, 'local >] =>
+        object_arg!(args, 1usize, EquipmentSlot), arg2 : [& fabric_bindings::ItemStack <
+        'frame, 'local >] => object_arg!(args, 2usize, ItemStack), arg3 : [&
+        fabric_bindings::ItemStack < 'frame, 'local >] => object_arg!(args, 3usize,
+        ItemStack)
+    );
+    event_api!(
+        ServerLevelEventsLoad, notification, shared, [Send, Sync],
+        ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::MinecraftServer < 'frame, 'local >] => object_arg!(args, 0usize,
+        MinecraftServer), arg1 : [& fabric_bindings::ServerLevel < 'frame, 'local >] =>
+        object_arg!(args, 1usize, ServerLevel)
+    );
+    event_api!(
+        ServerEvent, notification, shared, [Send, Sync],
+        ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::MinecraftServer < 'frame, 'local >] => object_arg!(args, 0usize,
+        MinecraftServer)
+    );
+    event_api!(
+        ServerLifecycleEventsSyncDataPackContents, notification, shared, [Send, Sync],
+        ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::ServerPlayer < 'frame, 'local >] => object_arg!(args, 0usize,
+        ServerPlayer), arg1 : [bool] => args.scalars[0usize] != 0
+    );
+    event_api!(
+        ServerLifecycleEventsStartDataPackReload, notification, shared, [Send, Sync],
+        ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::MinecraftServer < 'frame, 'local >] => object_arg!(args, 0usize,
+        MinecraftServer), arg1 : [& fabric_bindings::CloseableResourceManager < 'frame,
+        'local >] => object_arg!(args, 1usize, CloseableResourceManager)
+    );
+    event_api!(
+        ServerLifecycleEventsEndDataPackReload, notification, shared, [Send, Sync],
+        ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::MinecraftServer < 'frame, 'local >] => object_arg!(args, 0usize,
+        MinecraftServer), arg1 : [& fabric_bindings::CloseableResourceManager < 'frame,
+        'local >] => object_arg!(args, 1usize, CloseableResourceManager), arg2 : [bool]
+        => args.scalars[0usize] != 0
+    );
+    event_api!(
+        ServerLifecycleEventsBeforeSave, notification, shared, [Send, Sync],
+        ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::MinecraftServer < 'frame, 'local >] => object_arg!(args, 0usize,
+        MinecraftServer), arg1 : [bool] => args.scalars[0usize] != 0, arg2 : [bool] =>
+        args.scalars[1usize] != 0
+    );
+    event_api!(
+        ServerTickEventsStartLevelTick, notification, shared, [Send, Sync],
+        ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::ServerLevel < 'frame, 'local >] => object_arg!(args, 0usize,
+        ServerLevel)
+    );
+    event_api!(
+        ServerMessageEventsAllowChatMessage, [bool], shared, [Send, Sync],
+        ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::PlayerChatMessage < 'frame, 'local >] => object_arg!(args,
+        0usize, PlayerChatMessage), arg1 : [& fabric_bindings::ServerPlayer < 'frame,
+        'local >] => object_arg!(args, 1usize, ServerPlayer), arg2 : [&
+        fabric_bindings::ChatTypeBound < 'frame, 'local >] => object_arg!(args, 2usize,
+        ChatTypeBound)
+    );
+    event_api!(
+        ServerMessageEventsAllowGameMessage, [bool], shared, [Send, Sync],
+        ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::MinecraftServer < 'frame, 'local >] => object_arg!(args, 0usize,
+        MinecraftServer), arg1 : [& fabric_bindings::Component < 'frame, 'local >] =>
+        object_arg!(args, 1usize, Component), arg2 : [bool] => args.scalars[0usize] != 0
+    );
+    event_api!(
+        ServerMessageEventsAllowCommandMessage, [bool], shared, [Send, Sync],
+        ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::PlayerChatMessage < 'frame, 'local >] => object_arg!(args,
+        0usize, PlayerChatMessage), arg1 : [& fabric_bindings::CommandSourceStack <
+        'frame, 'local >] => object_arg!(args, 1usize, CommandSourceStack), arg2 : [&
+        fabric_bindings::ChatTypeBound < 'frame, 'local >] => object_arg!(args, 2usize,
+        ChatTypeBound)
+    );
+    event_api!(
+        ServerMessageEventsChatMessage, notification, shared, [Send, Sync],
+        ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::PlayerChatMessage < 'frame, 'local >] => object_arg!(args,
+        0usize, PlayerChatMessage), arg1 : [& fabric_bindings::ServerPlayer < 'frame,
+        'local >] => object_arg!(args, 1usize, ServerPlayer), arg2 : [&
+        fabric_bindings::ChatTypeBound < 'frame, 'local >] => object_arg!(args, 2usize,
+        ChatTypeBound)
+    );
+    event_api!(
+        ServerMessageEventsGameMessage, notification, shared, [Send, Sync],
+        ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::MinecraftServer < 'frame, 'local >] => object_arg!(args, 0usize,
+        MinecraftServer), arg1 : [& fabric_bindings::Component < 'frame, 'local >] =>
+        object_arg!(args, 1usize, Component), arg2 : [bool] => args.scalars[0usize] != 0
+    );
+    event_api!(
+        ServerMessageEventsCommandMessage, notification, shared, [Send, Sync],
+        ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::PlayerChatMessage < 'frame, 'local >] => object_arg!(args,
+        0usize, PlayerChatMessage), arg1 : [& fabric_bindings::CommandSourceStack <
+        'frame, 'local >] => object_arg!(args, 1usize, CommandSourceStack), arg2 : [&
+        fabric_bindings::ChatTypeBound < 'frame, 'local >] => object_arg!(args, 2usize,
+        ChatTypeBound)
+    );
+    event_api!(
+        EntityTrackingEventsStartTracking, notification, shared, [Send, Sync],
+        ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::Entity < 'frame, 'local >] => object_arg!(args, 0usize, Entity),
+        arg1 : [& fabric_bindings::ServerPlayer < 'frame, 'local >] => object_arg!(args,
+        1usize, ServerPlayer)
+    );
+    event_api!(
+        ServerConfigurationConnectionEventsBeforeConfigure, notification, shared, [Send,
+        Sync], ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::ServerConfigurationPacketListenerImpl < 'frame, 'local >] =>
+        object_arg!(args, 0usize, ServerConfigurationPacketListenerImpl), arg1 : [&
+        fabric_bindings::MinecraftServer < 'frame, 'local >] => object_arg!(args, 1usize,
+        MinecraftServer)
+    );
+    event_api!(
+        ServerPlayConnectionEventsInit, notification, shared, [Send, Sync],
+        ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::ServerGamePacketListenerImpl < 'frame, 'local >] =>
+        object_arg!(args, 0usize, ServerGamePacketListenerImpl), arg1 : [&
+        fabric_bindings::MinecraftServer < 'frame, 'local >] => object_arg!(args, 1usize,
+        MinecraftServer)
+    );
+    event_api!(
+        ServerPlayConnectionEventsJoin, notification, shared, [Send, Sync],
+        ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::ServerGamePacketListenerImpl < 'frame, 'local >] =>
+        object_arg!(args, 0usize, ServerGamePacketListenerImpl), arg1 : [&
+        fabric_bindings::PacketSender < 'frame, 'local >] => object_arg!(args, 1usize,
+        PacketSender), arg2 : [& fabric_bindings::MinecraftServer < 'frame, 'local >] =>
+        object_arg!(args, 2usize, MinecraftServer)
+    );
+    event_api!(
+        AttackBlockCallbackEvent, [InteractionResult], shared, [Send, Sync],
+        ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::Player < 'frame, 'local >] => object_arg!(args, 0usize, Player),
+        arg1 : [& fabric_bindings::Level < 'frame, 'local >] => object_arg!(args, 1usize,
+        Level), arg2 : [fabric_bindings::InteractionHand] =>
+        fabric_bindings::InteractionHand::from_ordinal(args.scalars[0usize] as i32), arg3
+        : [& fabric_bindings::BlockPos < 'frame, 'local >] => object_arg!(args, 2usize,
+        BlockPos), arg4 : [fabric_bindings::Direction] =>
+        fabric_bindings::Direction::from_ordinal(args.scalars[1usize] as i32)
+    );
+    event_api!(
+        AttackEntityCallbackEvent, [InteractionResult], shared, [Send, Sync],
+        ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::Player < 'frame, 'local >] => object_arg!(args, 0usize, Player),
+        arg1 : [& fabric_bindings::Level < 'frame, 'local >] => object_arg!(args, 1usize,
+        Level), arg2 : [fabric_bindings::InteractionHand] =>
+        fabric_bindings::InteractionHand::from_ordinal(args.scalars[0usize] as i32), arg3
+        : [& fabric_bindings::Entity < 'frame, 'local >] => object_arg!(args, 2usize,
+        Entity), arg4 : [Option < & fabric_bindings::EntityHitResult < 'frame, 'local >>]
+        => optional_arg!(args, 3usize, EntityHitResult)
+    );
+    event_api!(
+        UseBlockCallbackEvent, [InteractionResult], shared, [Send, Sync],
+        ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::Player < 'frame, 'local >] => object_arg!(args, 0usize, Player),
+        arg1 : [& fabric_bindings::Level < 'frame, 'local >] => object_arg!(args, 1usize,
+        Level), arg2 : [fabric_bindings::InteractionHand] =>
+        fabric_bindings::InteractionHand::from_ordinal(args.scalars[0usize] as i32), arg3
+        : [& fabric_bindings::BlockHitResult < 'frame, 'local >] => object_arg!(args,
+        2usize, BlockHitResult)
+    );
+    event_api!(
+        UseEntityCallbackEvent, [InteractionResult], shared, [Send, Sync],
+        ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::Player < 'frame, 'local >] => object_arg!(args, 0usize, Player),
+        arg1 : [& fabric_bindings::Level < 'frame, 'local >] => object_arg!(args, 1usize,
+        Level), arg2 : [fabric_bindings::InteractionHand] =>
+        fabric_bindings::InteractionHand::from_ordinal(args.scalars[0usize] as i32), arg3
+        : [& fabric_bindings::Entity < 'frame, 'local >] => object_arg!(args, 2usize,
+        Entity), arg4 : [& fabric_bindings::EntityHitResult < 'frame, 'local >] =>
+        object_arg!(args, 3usize, EntityHitResult)
+    );
+    event_api!(
+        UseItemCallbackEvent, [InteractionResult], shared, [Send, Sync],
+        ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::Player < 'frame, 'local >] => object_arg!(args, 0usize, Player),
+        arg1 : [& fabric_bindings::Level < 'frame, 'local >] => object_arg!(args, 1usize,
+        Level), arg2 : [fabric_bindings::InteractionHand] =>
+        fabric_bindings::InteractionHand::from_ordinal(args.scalars[0usize] as i32)
+    );
+    event_api!(
+        ItemEventsUseOn, [Option < InteractionResult >], shared, [Send, Sync],
+        ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::UseOnContext < 'frame, 'local >] => object_arg!(args, 0usize,
+        UseOnContext)
+    );
+    event_api!(
+        ItemEventsUse, [Option < InteractionResult >], shared, [Send, Sync],
+        ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::Level < 'frame, 'local >] => object_arg!(args, 0usize, Level),
+        arg1 : [& fabric_bindings::Player < 'frame, 'local >] => object_arg!(args,
+        1usize, Player), arg2 : [fabric_bindings::InteractionHand] =>
+        fabric_bindings::InteractionHand::from_ordinal(args.scalars[0usize] as i32)
+    );
+    event_api!(
+        BlockEventsUseItemOn, [Option < InteractionResult >], shared, [Send, Sync],
+        ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::ItemStack < 'frame, 'local >] => object_arg!(args, 0usize,
+        ItemStack), arg1 : [& fabric_bindings::BlockState < 'frame, 'local >] =>
+        object_arg!(args, 1usize, BlockState), arg2 : [& fabric_bindings::Level < 'frame,
+        'local >] => object_arg!(args, 2usize, Level), arg3 : [&
+        fabric_bindings::BlockPos < 'frame, 'local >] => object_arg!(args, 3usize,
+        BlockPos), arg4 : [& fabric_bindings::Player < 'frame, 'local >] =>
+        object_arg!(args, 4usize, Player), arg5 : [fabric_bindings::InteractionHand] =>
+        fabric_bindings::InteractionHand::from_ordinal(args.scalars[0usize] as i32), arg6
+        : [& fabric_bindings::BlockHitResult < 'frame, 'local >] => object_arg!(args,
+        5usize, BlockHitResult)
+    );
+    event_api!(
+        BlockEventsUseWithoutItem, [Option < InteractionResult >], shared, [Send, Sync],
+        ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::BlockState < 'frame, 'local >] => object_arg!(args, 0usize,
+        BlockState), arg1 : [& fabric_bindings::Level < 'frame, 'local >] =>
+        object_arg!(args, 1usize, Level), arg2 : [& fabric_bindings::BlockPos < 'frame,
+        'local >] => object_arg!(args, 2usize, BlockPos), arg3 : [&
+        fabric_bindings::Player < 'frame, 'local >] => object_arg!(args, 3usize, Player),
+        arg4 : [& fabric_bindings::BlockHitResult < 'frame, 'local >] =>
+        object_arg!(args, 4usize, BlockHitResult)
+    );
+    pub struct AttackBlockCallback;
+    impl AttackBlockCallback {
+        ///net.fabricmc.fabric.api.event.player.AttackBlockCallback.EVENT from fabric-events-interaction-v0. Callback arguments are `player`, `level`, `hand`, `pos`, `direction`. Policy is `FirstNonPass`.
+        pub const EVENT: AttackBlockCallbackEvent = AttackBlockCallbackEvent(
+            Key::new(105i32, "__rustfabric_use_v2[event.AttackBlockCallback.EVENT]__"),
+        );
+    }
+    pub struct AttackEntityCallback;
+    impl AttackEntityCallback {
+        ///net.fabricmc.fabric.api.event.player.AttackEntityCallback.EVENT from fabric-events-interaction-v0. Callback arguments are `player`, `level`, `hand`, `entity`, `hitResult`. Policy is `FirstNonPass`.
+        pub const EVENT: AttackEntityCallbackEvent = AttackEntityCallbackEvent(
+            Key::new(106i32, "__rustfabric_use_v2[event.AttackEntityCallback.EVENT]__"),
+        );
+    }
+    pub struct BlockEvents;
+    impl BlockEvents {
+        ///net.fabricmc.fabric.api.event.player.BlockEvents.USE_ITEM_ON from fabric-events-interaction-v0. Callback arguments are `itemStack`, `blockState`, `level`, `blockPos`, `player`, `interactionHand`, `blockHitResult`. Policy is `FirstNonNull`.
+        pub const USE_ITEM_ON: BlockEventsUseItemOn = BlockEventsUseItemOn(
+            Key::new(112i32, "__rustfabric_use_v2[event.BlockEvents.USE_ITEM_ON]__"),
+        );
+        ///net.fabricmc.fabric.api.event.player.BlockEvents.USE_WITHOUT_ITEM from fabric-events-interaction-v0. Callback arguments are `blockState`, `level`, `blockPos`, `player`, `blockHitResult`. Policy is `FirstNonNull`.
+        pub const USE_WITHOUT_ITEM: BlockEventsUseWithoutItem = BlockEventsUseWithoutItem(
+            Key::new(113i32, "__rustfabric_use_v2[event.BlockEvents.USE_WITHOUT_ITEM]__"),
+        );
+    }
+    pub struct CommonLifecycleEvents;
+    impl CommonLifecycleEvents {
+        ///net.fabricmc.fabric.api.event.lifecycle.v1.CommonLifecycleEvents.TAGS_LOADED from fabric-lifecycle-events-v1. Callback arguments are `registries`, `client`. Policy is `Notify`.
+        pub const TAGS_LOADED: CommonLifecycleEventsTagsLoaded = CommonLifecycleEventsTagsLoaded(
+            Key::new(
+                41i32,
+                "__rustfabric_use_v2[event.CommonLifecycleEvents.TAGS_LOADED]__",
+            ),
+        );
+    }
+    pub struct EntitySleepEvents;
+    impl EntitySleepEvents {
+        ///net.fabricmc.fabric.api.entity.event.v1.EntitySleepEvents.START_SLEEPING from fabric-entity-events-v1. Callback arguments are `entity`, `sleepingPos`. Policy is `Notify`.
+        pub const START_SLEEPING: EntitySleepEventsStartSleeping = EntitySleepEventsStartSleeping(
+            Key::new(
+                0i32,
+                "__rustfabric_use_v2[event.EntitySleepEvents.START_SLEEPING]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.entity.event.v1.EntitySleepEvents.STOP_SLEEPING from fabric-entity-events-v1. Callback arguments are `entity`, `sleepingPos`. Policy is `Notify`.
+        pub const STOP_SLEEPING: EntitySleepEventsStartSleeping = EntitySleepEventsStartSleeping(
+            Key::new(
+                1i32,
+                "__rustfabric_use_v2[event.EntitySleepEvents.STOP_SLEEPING]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.entity.event.v1.EntitySleepEvents.ALLOW_RESETTING_TIME from fabric-entity-events-v1. Callback arguments are `player`. Policy is `StopOnFalse`.
+        pub const ALLOW_RESETTING_TIME: EntitySleepEventsAllowResettingTime = EntitySleepEventsAllowResettingTime(
+            Key::new(
+                2i32,
+                "__rustfabric_use_v2[event.EntitySleepEvents.ALLOW_RESETTING_TIME]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.entity.event.v1.EntitySleepEvents.ALLOW_SETTING_SPAWN from fabric-entity-events-v1. Callback arguments are `player`, `sleepingPos`. Policy is `StopOnFalse`.
+        pub const ALLOW_SETTING_SPAWN: EntitySleepEventsAllowSettingSpawn = EntitySleepEventsAllowSettingSpawn(
+            Key::new(
+                3i32,
+                "__rustfabric_use_v2[event.EntitySleepEvents.ALLOW_SETTING_SPAWN]__",
+            ),
+        );
+    }
+    pub struct EntityTrackingEvents;
+    impl EntityTrackingEvents {
+        ///net.fabricmc.fabric.api.networking.v1.EntityTrackingEvents.START_TRACKING from fabric-networking-api-v1. Callback arguments are `trackedEntity`, `player`. Policy is `Notify`.
+        pub const START_TRACKING: EntityTrackingEventsStartTracking = EntityTrackingEventsStartTracking(
+            Key::new(
+                95i32,
+                "__rustfabric_use_v2[event.EntityTrackingEvents.START_TRACKING]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.networking.v1.EntityTrackingEvents.STOP_TRACKING from fabric-networking-api-v1. Callback arguments are `trackedEntity`, `player`. Policy is `Notify`.
+        pub const STOP_TRACKING: EntityTrackingEventsStartTracking = EntityTrackingEventsStartTracking(
+            Key::new(
+                96i32,
+                "__rustfabric_use_v2[event.EntityTrackingEvents.STOP_TRACKING]__",
+            ),
+        );
+    }
+    pub struct ItemEvents;
+    impl ItemEvents {
+        ///net.fabricmc.fabric.api.event.player.ItemEvents.USE_ON from fabric-events-interaction-v0. Callback arguments are `useOnContext`. Policy is `FirstNonNull`.
+        pub const USE_ON: ItemEventsUseOn = ItemEventsUseOn(
+            Key::new(110i32, "__rustfabric_use_v2[event.ItemEvents.USE_ON]__"),
+        );
+        ///net.fabricmc.fabric.api.event.player.ItemEvents.USE from fabric-events-interaction-v0. Callback arguments are `level`, `player`, `interactionHand`. Policy is `FirstNonNull`.
+        pub const USE: ItemEventsUse = ItemEventsUse(
+            Key::new(111i32, "__rustfabric_use_v2[event.ItemEvents.USE]__"),
+        );
+    }
+    pub struct PlayerBlockBreakEvents;
+    impl PlayerBlockBreakEvents {
+        ///net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents.BEFORE from fabric-events-interaction-v0. Callback arguments are `level`, `player`, `pos`, `state`, `blockEntity`. Policy is `StopOnFalse`.
+        pub const BEFORE: PlayerBlockBreakEventsBefore = PlayerBlockBreakEventsBefore(
+            Key::new(25i32, "__rustfabric_use_v2[event.PlayerBlockBreakEvents.BEFORE]__"),
+        );
+        ///net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents.AFTER from fabric-events-interaction-v0. Callback arguments are `level`, `player`, `pos`, `state`, `blockEntity`. Policy is `Notify`.
+        pub const AFTER: PlayerBlockBreakEventsAfter = PlayerBlockBreakEventsAfter(
+            Key::new(26i32, "__rustfabric_use_v2[event.PlayerBlockBreakEvents.AFTER]__"),
+        );
+        ///net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents.CANCELED from fabric-events-interaction-v0. Callback arguments are `level`, `player`, `pos`, `state`, `blockEntity`. Policy is `Notify`.
+        pub const CANCELED: PlayerBlockBreakEventsAfter = PlayerBlockBreakEventsAfter(
+            Key::new(
+                27i32,
+                "__rustfabric_use_v2[event.PlayerBlockBreakEvents.CANCELED]__",
+            ),
+        );
+    }
+    pub struct ServerBlockEntityEvents;
+    impl ServerBlockEntityEvents {
+        ///net.fabricmc.fabric.api.event.lifecycle.v1.ServerBlockEntityEvents.BLOCK_ENTITY_LOAD from fabric-lifecycle-events-v1. Callback arguments are `blockEntity`, `level`. Policy is `Notify`.
+        pub const BLOCK_ENTITY_LOAD: ServerBlockEntityEventsBlockEntityLoad = ServerBlockEntityEventsBlockEntityLoad(
+            Key::new(
+                42i32,
+                "__rustfabric_use_v2[event.ServerBlockEntityEvents.BLOCK_ENTITY_LOAD]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.event.lifecycle.v1.ServerBlockEntityEvents.BLOCK_ENTITY_UNLOAD from fabric-lifecycle-events-v1. Callback arguments are `blockEntity`, `level`. Policy is `Notify`.
+        pub const BLOCK_ENTITY_UNLOAD: ServerBlockEntityEventsBlockEntityLoad = ServerBlockEntityEventsBlockEntityLoad(
+            Key::new(
+                43i32,
+                "__rustfabric_use_v2[event.ServerBlockEntityEvents.BLOCK_ENTITY_UNLOAD]__",
+            ),
+        );
+    }
+    pub struct ServerChunkEvents;
+    impl ServerChunkEvents {
+        ///net.fabricmc.fabric.api.event.lifecycle.v1.ServerChunkEvents.CHUNK_LOAD from fabric-lifecycle-events-v1. Callback arguments are `level`, `chunk`, `generated`. Policy is `Notify`.
+        pub const CHUNK_LOAD: ServerChunkEventsChunkLoad = ServerChunkEventsChunkLoad(
+            Key::new(44i32, "__rustfabric_use_v2[event.ServerChunkEvents.CHUNK_LOAD]__"),
+        );
+        ///net.fabricmc.fabric.api.event.lifecycle.v1.ServerChunkEvents.CHUNK_UNLOAD from fabric-lifecycle-events-v1. Callback arguments are `level`, `chunk`. Policy is `Notify`.
+        pub const CHUNK_UNLOAD: ServerChunkEventsChunkUnload = ServerChunkEventsChunkUnload(
+            Key::new(
+                45i32,
+                "__rustfabric_use_v2[event.ServerChunkEvents.CHUNK_UNLOAD]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.event.lifecycle.v1.ServerChunkEvents.FULL_CHUNK_STATUS_CHANGE from fabric-lifecycle-events-v1. Callback arguments are `level`, `chunk`, `oldChunkStatus`, `newChunkStatus`. Policy is `Notify`.
+        pub const FULL_CHUNK_STATUS_CHANGE: ServerChunkEventsFullChunkStatusChange = ServerChunkEventsFullChunkStatusChange(
+            Key::new(
+                46i32,
+                "__rustfabric_use_v2[event.ServerChunkEvents.FULL_CHUNK_STATUS_CHANGE]__",
+            ),
+        );
+    }
+    pub struct ServerConfigurationConnectionEvents;
+    impl ServerConfigurationConnectionEvents {
+        ///net.fabricmc.fabric.api.networking.v1.ServerConfigurationConnectionEvents.BEFORE_CONFIGURE from fabric-networking-api-v1. Callback arguments are `listener`, `server`. Policy is `Notify`.
+        pub const BEFORE_CONFIGURE: ServerConfigurationConnectionEventsBeforeConfigure = ServerConfigurationConnectionEventsBeforeConfigure(
+            Key::new(
+                97i32,
+                "__rustfabric_use_v2[event.ServerConfigurationConnectionEvents.BEFORE_CONFIGURE]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.networking.v1.ServerConfigurationConnectionEvents.CONFIGURE from fabric-networking-api-v1. Callback arguments are `listener`, `server`. Policy is `Notify`.
+        pub const CONFIGURE: ServerConfigurationConnectionEventsBeforeConfigure = ServerConfigurationConnectionEventsBeforeConfigure(
+            Key::new(
+                98i32,
+                "__rustfabric_use_v2[event.ServerConfigurationConnectionEvents.CONFIGURE]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.networking.v1.ServerConfigurationConnectionEvents.DISCONNECT from fabric-networking-api-v1. Callback arguments are `listener`, `server`. Policy is `Notify`.
+        pub const DISCONNECT: ServerConfigurationConnectionEventsBeforeConfigure = ServerConfigurationConnectionEventsBeforeConfigure(
+            Key::new(
+                99i32,
+                "__rustfabric_use_v2[event.ServerConfigurationConnectionEvents.DISCONNECT]__",
+            ),
+        );
+    }
+    pub struct ServerEntityCombatEvents;
+    impl ServerEntityCombatEvents {
+        ///net.fabricmc.fabric.api.entity.event.v1.ServerEntityCombatEvents.AFTER_KILLED_OTHER_ENTITY from fabric-entity-events-v1. Callback arguments are `level`, `entity`, `killedEntity`, `damageSource`. Policy is `Notify`.
+        pub const AFTER_KILLED_OTHER_ENTITY: ServerEntityCombatEventsAfterKilledOtherEntity = ServerEntityCombatEventsAfterKilledOtherEntity(
+            Key::new(
+                4i32,
+                "__rustfabric_use_v2[event.ServerEntityCombatEvents.AFTER_KILLED_OTHER_ENTITY]__",
+            ),
+        );
+    }
+    pub struct ServerEntityEvents;
+    impl ServerEntityEvents {
+        ///net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents.ENTITY_LOAD from fabric-lifecycle-events-v1. Callback arguments are `entity`, `level`. Policy is `Notify`.
+        pub const ENTITY_LOAD: ServerEntityEventsEntityLoad = ServerEntityEventsEntityLoad(
+            Key::new(
+                47i32,
+                "__rustfabric_use_v2[event.ServerEntityEvents.ENTITY_LOAD]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents.ALLOW_LOAD from fabric-lifecycle-events-v1. Callback arguments are `entity`, `level`, `spawnReason`, `isLoadedFromDisk`. Policy is `StopOnFalse`.
+        pub const ALLOW_LOAD: ServerEntityEventsAllowLoad = ServerEntityEventsAllowLoad(
+            Key::new(48i32, "__rustfabric_use_v2[event.ServerEntityEvents.ALLOW_LOAD]__"),
+        );
+        ///net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents.ENTITY_UNLOAD from fabric-lifecycle-events-v1. Callback arguments are `entity`, `level`. Policy is `Notify`.
+        pub const ENTITY_UNLOAD: ServerEntityEventsEntityLoad = ServerEntityEventsEntityLoad(
+            Key::new(
+                49i32,
+                "__rustfabric_use_v2[event.ServerEntityEvents.ENTITY_UNLOAD]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents.EQUIPMENT_CHANGE from fabric-lifecycle-events-v1. Callback arguments are `livingEntity`, `equipmentSlot`, `previousStack`, `currentStack`. Policy is `Notify`.
+        pub const EQUIPMENT_CHANGE: ServerEntityEventsEquipmentChange = ServerEntityEventsEquipmentChange(
+            Key::new(
+                50i32,
+                "__rustfabric_use_v2[event.ServerEntityEvents.EQUIPMENT_CHANGE]__",
+            ),
+        );
+    }
+    pub struct ServerEntityLevelChangeEvents;
+    impl ServerEntityLevelChangeEvents {
+        ///net.fabricmc.fabric.api.entity.event.v1.ServerEntityLevelChangeEvents.AFTER_ENTITY_CHANGE_LEVEL from fabric-entity-events-v1. Callback arguments are `originalEntity`, `newEntity`, `origin`, `destination`. Policy is `Notify`.
+        pub const AFTER_ENTITY_CHANGE_LEVEL: ServerEntityLevelChangeEventsAfterEntityChangeLevel = ServerEntityLevelChangeEventsAfterEntityChangeLevel(
+            Key::new(
+                5i32,
+                "__rustfabric_use_v2[event.ServerEntityLevelChangeEvents.AFTER_ENTITY_CHANGE_LEVEL]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.entity.event.v1.ServerEntityLevelChangeEvents.AFTER_PLAYER_CHANGE_LEVEL from fabric-entity-events-v1. Callback arguments are `player`, `origin`, `destination`. Policy is `Notify`.
+        pub const AFTER_PLAYER_CHANGE_LEVEL: ServerEntityLevelChangeEventsAfterPlayerChangeLevel = ServerEntityLevelChangeEventsAfterPlayerChangeLevel(
+            Key::new(
+                6i32,
+                "__rustfabric_use_v2[event.ServerEntityLevelChangeEvents.AFTER_PLAYER_CHANGE_LEVEL]__",
+            ),
+        );
+    }
+    pub struct ServerLevelEvents;
+    impl ServerLevelEvents {
+        ///net.fabricmc.fabric.api.event.lifecycle.v1.ServerLevelEvents.LOAD from fabric-lifecycle-events-v1. Callback arguments are `server`, `level`. Policy is `Notify`.
+        pub const LOAD: ServerLevelEventsLoad = ServerLevelEventsLoad(
+            Key::new(51i32, "__rustfabric_use_v2[event.ServerLevelEvents.LOAD]__"),
+        );
+        ///net.fabricmc.fabric.api.event.lifecycle.v1.ServerLevelEvents.UNLOAD from fabric-lifecycle-events-v1. Callback arguments are `server`, `level`. Policy is `Notify`.
+        pub const UNLOAD: ServerLevelEventsLoad = ServerLevelEventsLoad(
+            Key::new(52i32, "__rustfabric_use_v2[event.ServerLevelEvents.UNLOAD]__"),
+        );
+    }
+    pub struct ServerLifecycleEvents;
+    impl ServerLifecycleEvents {
+        ///net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents.SERVER_STARTING from fabric-lifecycle-events-v1. Callback arguments are `server`. Policy is `Notify`.
+        pub const SERVER_STARTING: ServerEvent = ServerEvent(
+            Key::new(
+                53i32,
+                "__rustfabric_use_v2[event.ServerLifecycleEvents.SERVER_STARTING]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents.SERVER_STARTED from fabric-lifecycle-events-v1. Callback arguments are `server`. Policy is `Notify`.
+        pub const SERVER_STARTED: ServerEvent = ServerEvent(
+            Key::new(
+                54i32,
+                "__rustfabric_use_v2[event.ServerLifecycleEvents.SERVER_STARTED]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents.SERVER_STOPPING from fabric-lifecycle-events-v1. Callback arguments are `server`. Policy is `Notify`.
+        pub const SERVER_STOPPING: ServerEvent = ServerEvent(
+            Key::new(
+                55i32,
+                "__rustfabric_use_v2[event.ServerLifecycleEvents.SERVER_STOPPING]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents.SERVER_STOPPED from fabric-lifecycle-events-v1. Callback arguments are `server`. Policy is `Notify`.
+        pub const SERVER_STOPPED: ServerEvent = ServerEvent(
+            Key::new(
+                56i32,
+                "__rustfabric_use_v2[event.ServerLifecycleEvents.SERVER_STOPPED]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents.SYNC_DATA_PACK_CONTENTS from fabric-lifecycle-events-v1. Callback arguments are `player`, `joined`. Policy is `Notify`.
+        pub const SYNC_DATA_PACK_CONTENTS: ServerLifecycleEventsSyncDataPackContents = ServerLifecycleEventsSyncDataPackContents(
+            Key::new(
+                57i32,
+                "__rustfabric_use_v2[event.ServerLifecycleEvents.SYNC_DATA_PACK_CONTENTS]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents.START_DATA_PACK_RELOAD from fabric-lifecycle-events-v1. Callback arguments are `server`, `resourceManager`. Policy is `Notify`.
+        pub const START_DATA_PACK_RELOAD: ServerLifecycleEventsStartDataPackReload = ServerLifecycleEventsStartDataPackReload(
+            Key::new(
+                58i32,
+                "__rustfabric_use_v2[event.ServerLifecycleEvents.START_DATA_PACK_RELOAD]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents.END_DATA_PACK_RELOAD from fabric-lifecycle-events-v1. Callback arguments are `server`, `resourceManager`, `success`. Policy is `Notify`.
+        pub const END_DATA_PACK_RELOAD: ServerLifecycleEventsEndDataPackReload = ServerLifecycleEventsEndDataPackReload(
+            Key::new(
+                59i32,
+                "__rustfabric_use_v2[event.ServerLifecycleEvents.END_DATA_PACK_RELOAD]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents.BEFORE_SAVE from fabric-lifecycle-events-v1. Callback arguments are `server`, `flush`, `force`. Policy is `Notify`.
+        pub const BEFORE_SAVE: ServerLifecycleEventsBeforeSave = ServerLifecycleEventsBeforeSave(
+            Key::new(
+                60i32,
+                "__rustfabric_use_v2[event.ServerLifecycleEvents.BEFORE_SAVE]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents.AFTER_SAVE from fabric-lifecycle-events-v1. Callback arguments are `server`, `flush`, `force`. Policy is `Notify`.
+        pub const AFTER_SAVE: ServerLifecycleEventsBeforeSave = ServerLifecycleEventsBeforeSave(
+            Key::new(
+                61i32,
+                "__rustfabric_use_v2[event.ServerLifecycleEvents.AFTER_SAVE]__",
+            ),
+        );
+    }
+    pub struct ServerLivingEntityEvents;
+    impl ServerLivingEntityEvents {
+        ///net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents.ALLOW_DAMAGE from fabric-entity-events-v1. Callback arguments are `entity`, `source`, `amount`. Policy is `StopOnFalse`.
+        pub const ALLOW_DAMAGE: ServerLivingEntityEventsAllowDamage = ServerLivingEntityEventsAllowDamage(
+            Key::new(
+                7i32,
+                "__rustfabric_use_v2[event.ServerLivingEntityEvents.ALLOW_DAMAGE]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents.AFTER_DAMAGE from fabric-entity-events-v1. Callback arguments are `entity`, `source`, `baseDamageTaken`, `damageTaken`, `blocked`. Policy is `Notify`.
+        pub const AFTER_DAMAGE: ServerLivingEntityEventsAfterDamage = ServerLivingEntityEventsAfterDamage(
+            Key::new(
+                8i32,
+                "__rustfabric_use_v2[event.ServerLivingEntityEvents.AFTER_DAMAGE]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents.ALLOW_DEATH from fabric-entity-events-v1. Callback arguments are `entity`, `damageSource`, `damageAmount`. Policy is `StopOnFalse`.
+        pub const ALLOW_DEATH: ServerLivingEntityEventsAllowDamage = ServerLivingEntityEventsAllowDamage(
+            Key::new(
+                9i32,
+                "__rustfabric_use_v2[event.ServerLivingEntityEvents.ALLOW_DEATH]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents.AFTER_DEATH from fabric-entity-events-v1. Callback arguments are `entity`, `damageSource`. Policy is `Notify`.
+        pub const AFTER_DEATH: ServerLivingEntityEventsAfterDeath = ServerLivingEntityEventsAfterDeath(
+            Key::new(
+                10i32,
+                "__rustfabric_use_v2[event.ServerLivingEntityEvents.AFTER_DEATH]__",
+            ),
+        );
+    }
+    pub struct ServerMessageEvents;
+    impl ServerMessageEvents {
+        ///net.fabricmc.fabric.api.message.v1.ServerMessageEvents.ALLOW_CHAT_MESSAGE from fabric-message-api-v1. Callback arguments are `message`, `sender`, `boundChatType`. Policy is `StopOnFalse`.
+        pub const ALLOW_CHAT_MESSAGE: ServerMessageEventsAllowChatMessage = ServerMessageEventsAllowChatMessage(
+            Key::new(
+                82i32,
+                "__rustfabric_use_v2[event.ServerMessageEvents.ALLOW_CHAT_MESSAGE]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.message.v1.ServerMessageEvents.ALLOW_GAME_MESSAGE from fabric-message-api-v1. Callback arguments are `server`, `message`, `overlay`. Policy is `StopOnFalse`.
+        pub const ALLOW_GAME_MESSAGE: ServerMessageEventsAllowGameMessage = ServerMessageEventsAllowGameMessage(
+            Key::new(
+                83i32,
+                "__rustfabric_use_v2[event.ServerMessageEvents.ALLOW_GAME_MESSAGE]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.message.v1.ServerMessageEvents.ALLOW_COMMAND_MESSAGE from fabric-message-api-v1. Callback arguments are `message`, `source`, `boundChatType`. Policy is `StopOnFalse`.
+        pub const ALLOW_COMMAND_MESSAGE: ServerMessageEventsAllowCommandMessage = ServerMessageEventsAllowCommandMessage(
+            Key::new(
+                84i32,
+                "__rustfabric_use_v2[event.ServerMessageEvents.ALLOW_COMMAND_MESSAGE]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.message.v1.ServerMessageEvents.CHAT_MESSAGE from fabric-message-api-v1. Callback arguments are `message`, `sender`, `boundChatType`. Policy is `Notify`.
+        pub const CHAT_MESSAGE: ServerMessageEventsChatMessage = ServerMessageEventsChatMessage(
+            Key::new(
+                85i32,
+                "__rustfabric_use_v2[event.ServerMessageEvents.CHAT_MESSAGE]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.message.v1.ServerMessageEvents.GAME_MESSAGE from fabric-message-api-v1. Callback arguments are `server`, `message`, `overlay`. Policy is `Notify`.
+        pub const GAME_MESSAGE: ServerMessageEventsGameMessage = ServerMessageEventsGameMessage(
+            Key::new(
+                86i32,
+                "__rustfabric_use_v2[event.ServerMessageEvents.GAME_MESSAGE]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.message.v1.ServerMessageEvents.COMMAND_MESSAGE from fabric-message-api-v1. Callback arguments are `message`, `source`, `boundChatType`. Policy is `Notify`.
+        pub const COMMAND_MESSAGE: ServerMessageEventsCommandMessage = ServerMessageEventsCommandMessage(
+            Key::new(
+                87i32,
+                "__rustfabric_use_v2[event.ServerMessageEvents.COMMAND_MESSAGE]__",
+            ),
+        );
+    }
+    pub struct ServerMobEffectEvents;
+    impl ServerMobEffectEvents {
+        ///net.fabricmc.fabric.api.entity.event.v1.effect.ServerMobEffectEvents.ALLOW_ADD from fabric-entity-events-v1. Callback arguments are `effectInstance`, `entity`, `ctx`. Policy is `StopOnFalse`.
+        pub const ALLOW_ADD: ServerMobEffectEventsAllowAdd = ServerMobEffectEventsAllowAdd(
+            Key::new(
+                15i32,
+                "__rustfabric_use_v2[event.ServerMobEffectEvents.ALLOW_ADD]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.entity.event.v1.effect.ServerMobEffectEvents.BEFORE_ADD from fabric-entity-events-v1. Callback arguments are `effectInstance`, `entity`, `ctx`. Policy is `Notify`.
+        pub const BEFORE_ADD: ServerMobEffectEventsBeforeAdd = ServerMobEffectEventsBeforeAdd(
+            Key::new(
+                16i32,
+                "__rustfabric_use_v2[event.ServerMobEffectEvents.BEFORE_ADD]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.entity.event.v1.effect.ServerMobEffectEvents.AFTER_ADD from fabric-entity-events-v1. Callback arguments are `effectInstance`, `entity`, `ctx`. Policy is `Notify`.
+        pub const AFTER_ADD: ServerMobEffectEventsBeforeAdd = ServerMobEffectEventsBeforeAdd(
+            Key::new(
+                17i32,
+                "__rustfabric_use_v2[event.ServerMobEffectEvents.AFTER_ADD]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.entity.event.v1.effect.ServerMobEffectEvents.ALLOW_EARLY_REMOVE from fabric-entity-events-v1. Callback arguments are `effectInstance`, `entity`, `ctx`. Policy is `StopOnFalse`.
+        pub const ALLOW_EARLY_REMOVE: ServerMobEffectEventsAllowAdd = ServerMobEffectEventsAllowAdd(
+            Key::new(
+                18i32,
+                "__rustfabric_use_v2[event.ServerMobEffectEvents.ALLOW_EARLY_REMOVE]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.entity.event.v1.effect.ServerMobEffectEvents.BEFORE_REMOVE from fabric-entity-events-v1. Callback arguments are `effectInstance`, `entity`, `ctx`. Policy is `Notify`.
+        pub const BEFORE_REMOVE: ServerMobEffectEventsBeforeAdd = ServerMobEffectEventsBeforeAdd(
+            Key::new(
+                19i32,
+                "__rustfabric_use_v2[event.ServerMobEffectEvents.BEFORE_REMOVE]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.entity.event.v1.effect.ServerMobEffectEvents.AFTER_REMOVE from fabric-entity-events-v1. Callback arguments are `effectInstance`, `entity`, `ctx`. Policy is `Notify`.
+        pub const AFTER_REMOVE: ServerMobEffectEventsBeforeAdd = ServerMobEffectEventsBeforeAdd(
+            Key::new(
+                20i32,
+                "__rustfabric_use_v2[event.ServerMobEffectEvents.AFTER_REMOVE]__",
+            ),
+        );
+    }
+    pub struct ServerPlayConnectionEvents;
+    impl ServerPlayConnectionEvents {
+        ///net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents.INIT from fabric-networking-api-v1. Callback arguments are `listener`, `server`. Policy is `Notify`.
+        pub const INIT: ServerPlayConnectionEventsInit = ServerPlayConnectionEventsInit(
+            Key::new(
+                100i32,
+                "__rustfabric_use_v2[event.ServerPlayConnectionEvents.INIT]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents.JOIN from fabric-networking-api-v1. Callback arguments are `listener`, `sender`, `server`. Policy is `Notify`.
+        pub const JOIN: ServerPlayConnectionEventsJoin = ServerPlayConnectionEventsJoin(
+            Key::new(
+                101i32,
+                "__rustfabric_use_v2[event.ServerPlayConnectionEvents.JOIN]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents.DISCONNECT from fabric-networking-api-v1. Callback arguments are `listener`, `server`. Policy is `Notify`.
+        pub const DISCONNECT: ServerPlayConnectionEventsInit = ServerPlayConnectionEventsInit(
+            Key::new(
+                102i32,
+                "__rustfabric_use_v2[event.ServerPlayConnectionEvents.DISCONNECT]__",
+            ),
+        );
+    }
+    pub struct ServerPlayerEvents;
+    impl ServerPlayerEvents {
+        ///net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents.COPY_FROM from fabric-entity-events-v1. Callback arguments are `oldPlayer`, `newPlayer`, `alive`. Policy is `Notify`.
+        pub const COPY_FROM: ServerPlayerEventsCopyFrom = ServerPlayerEventsCopyFrom(
+            Key::new(11i32, "__rustfabric_use_v2[event.ServerPlayerEvents.COPY_FROM]__"),
+        );
+        ///net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents.AFTER_RESPAWN from fabric-entity-events-v1. Callback arguments are `oldPlayer`, `newPlayer`, `alive`. Policy is `Notify`.
+        pub const AFTER_RESPAWN: ServerPlayerEventsCopyFrom = ServerPlayerEventsCopyFrom(
+            Key::new(
+                12i32,
+                "__rustfabric_use_v2[event.ServerPlayerEvents.AFTER_RESPAWN]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents.JOIN from fabric-entity-events-v1. Callback arguments are `player`. Policy is `Notify`.
+        pub const JOIN: ServerPlayerEventsJoin = ServerPlayerEventsJoin(
+            Key::new(13i32, "__rustfabric_use_v2[event.ServerPlayerEvents.JOIN]__"),
+        );
+        ///net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents.LEAVE from fabric-entity-events-v1. Callback arguments are `player`. Policy is `Notify`.
+        pub const LEAVE: ServerPlayerEventsJoin = ServerPlayerEventsJoin(
+            Key::new(14i32, "__rustfabric_use_v2[event.ServerPlayerEvents.LEAVE]__"),
+        );
+    }
+    pub struct ServerTickEvents;
+    impl ServerTickEvents {
+        ///net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents.START_SERVER_TICK from fabric-lifecycle-events-v1. Callback arguments are `server`. Policy is `Notify`.
+        pub const START_SERVER_TICK: ServerEvent = ServerEvent(
+            Key::new(
+                62i32,
+                "__rustfabric_use_v2[event.ServerTickEvents.START_SERVER_TICK]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents.END_SERVER_TICK from fabric-lifecycle-events-v1. Callback arguments are `server`. Policy is `Notify`.
+        pub const END_SERVER_TICK: ServerEvent = ServerEvent(
+            Key::new(
+                63i32,
+                "__rustfabric_use_v2[event.ServerTickEvents.END_SERVER_TICK]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents.START_LEVEL_TICK from fabric-lifecycle-events-v1. Callback arguments are `level`. Policy is `Notify`.
+        pub const START_LEVEL_TICK: ServerTickEventsStartLevelTick = ServerTickEventsStartLevelTick(
+            Key::new(
+                64i32,
+                "__rustfabric_use_v2[event.ServerTickEvents.START_LEVEL_TICK]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents.END_LEVEL_TICK from fabric-lifecycle-events-v1. Callback arguments are `level`. Policy is `Notify`.
+        pub const END_LEVEL_TICK: ServerTickEventsStartLevelTick = ServerTickEventsStartLevelTick(
+            Key::new(
+                65i32,
+                "__rustfabric_use_v2[event.ServerTickEvents.END_LEVEL_TICK]__",
+            ),
+        );
+    }
+    pub struct UseBlockCallback;
+    impl UseBlockCallback {
+        ///net.fabricmc.fabric.api.event.player.UseBlockCallback.EVENT from fabric-events-interaction-v0. Callback arguments are `player`, `level`, `hand`, `hitResult`. Policy is `FirstNonPass`.
+        pub const EVENT: UseBlockCallbackEvent = UseBlockCallbackEvent(
+            Key::new(107i32, "__rustfabric_use_v2[event.UseBlockCallback.EVENT]__"),
+        );
+    }
+    pub struct UseEntityCallback;
+    impl UseEntityCallback {
+        ///net.fabricmc.fabric.api.event.player.UseEntityCallback.EVENT from fabric-events-interaction-v0. Callback arguments are `player`, `level`, `hand`, `entity`, `hitResult`. Policy is `FirstNonPass`.
+        pub const EVENT: UseEntityCallbackEvent = UseEntityCallbackEvent(
+            Key::new(108i32, "__rustfabric_use_v2[event.UseEntityCallback.EVENT]__"),
+        );
+    }
+    pub struct UseItemCallback;
+    impl UseItemCallback {
+        ///net.fabricmc.fabric.api.event.player.UseItemCallback.EVENT from fabric-events-interaction-v0. Callback arguments are `player`, `level`, `hand`. Policy is `FirstNonPass`.
+        pub const EVENT: UseItemCallbackEvent = UseItemCallbackEvent(
+            Key::new(109i32, "__rustfabric_use_v2[event.UseItemCallback.EVENT]__"),
+        );
+    }
+}

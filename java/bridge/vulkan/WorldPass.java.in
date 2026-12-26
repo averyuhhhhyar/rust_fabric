@@ -1,0 +1,43 @@
+import com.mojang.renderpearl.backend.vulkan.VulkanConst;
+import com.mojang.renderpearl.backend.vulkan.VulkanGpuTexture;
+import com.mojang.renderpearl.backend.vulkan.VulkanGpuTextureView;
+import java.lang.foreign.Arena;
+import java.lang.foreign.MemorySegment;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import net.minecraft.client.renderer.GameRenderer;
+import net.minecraft.world.level.dimension.DimensionType;
+import org.joml.Matrix4f;
+
+public final class WorldPass {
+    private WorldPass() {}
+
+    // Single render thread, synchronous FFM call. The Rust side copies this
+    // packet into a scoped World. No per-frame arena or Java array allocation.
+    private static final MemorySegment PACKET = Arena.ofAuto().allocate(136, 8);
+    private static final ByteBuffer DATA = PACKET.asByteBuffer().order(ByteOrder.nativeOrder());
+    private static final Matrix4f INVERSE = new Matrix4f();
+
+    public static void draw(GameRenderer renderer, Matrix4f projection) {
+        var target = renderer.mainRenderTarget();
+        if (!(target.getColorTextureView() instanceof VulkanGpuTextureView color)
+                || !(target.getDepthTexture() instanceof VulkanGpuTexture depth)
+                || !(target.getDepthTextureView() instanceof VulkanGpuTextureView depthView)) return;
+        var level = renderer.gameRenderState().levelRenderState;
+        var camera = level.cameraRenderState;
+        var sky = level.skyRenderState;
+        DATA.putLong(0, color.vkImageView());
+        DATA.putLong(8, depth.vkImage());
+        DATA.putLong(16, depthView.vkImageView());
+        DATA.putDouble(24, camera.pos.x());
+        DATA.putDouble(32, camera.pos.y());
+        DATA.putDouble(40, camera.pos.z());
+        INVERSE.set(projection).mul(camera.viewRotationMatrix).invert().get(48, DATA);
+        DATA.putFloat(112, sky.sunAngle);
+        DATA.putFloat(116, sky.rainBrightness);
+        DATA.putFloat(120, (Math.floorMod(level.gameTime, 81920) + level.worldPartialTicks) / 20.0f);
+        DATA.putInt(124, VulkanConst.toVk(depth.getFormat()));
+        DATA.putInt(128, sky.skybox == DimensionType.Skybox.OVERWORLD ? 1 : 0);
+        VulkanBridge.draw(target, 1, PACKET.address());
+    }
+}

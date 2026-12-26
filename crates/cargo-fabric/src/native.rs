@@ -1,0 +1,549 @@
+//! Native build and metadata extraction. Never dlopen a foreign target.
+use crate::tools::{self, Tools, digest, run};
+use anyhow::{Context, Result, bail, ensure};
+use cargo_metadata::{Message, MetadataCommand, Package};
+use fabric_codegen::usage::{self, Mode, Selection};
+use object::{Architecture, BinaryFormat, Object, ObjectKind, ObjectSection};
+use serde::Deserialize;
+use std::{
+    collections::BTreeSet,
+    fs,
+    io::BufReader,
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+};
+
+pub const PLATFORMS: [&str; 4] = [
+    "linux-x86_64",
+    "windows-x86_64",
+    "macos-x86_64",
+    "macos-aarch64",
+];
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct Mod {
+    pub package: String,
+    pub id: String,
+    pub class: String,
+    pub namespace: String,
+    pub symbol: String,
+    pub artifact: Option<String>,
+    pub name: Option<String>,
+    pub description: Option<String>,
+    pub license: Option<String>,
+    pub version: Option<String>,
+    #[serde(skip)]
+    pub hooks: std::collections::BTreeMap<String, crate::hooks::Hook>,
+    #[serde(skip)]
+    pub flags: u8,
+    #[serde(skip)]
+    pub vulkan: bool,
+    #[serde(skip)]
+    pub ray_query: bool,
+    #[serde(skip)]
+    pub world: bool,
+    #[serde(skip)]
+    pub prepare: bool,
+    #[serde(skip)]
+    pub post: bool,
+    #[serde(skip)]
+    pub selection: Option<Selection>,
+}
+
+impl Mod {
+    pub fn vulkan_symbol(&self) -> String {
+        format!("{}_vulkan_v3", self.symbol.trim_end_matches("_initialize"))
+    }
+    pub fn selection(&self) -> Result<&Selection> {
+        self.selection
+            .as_ref()
+            .context("native library is missing the Cargo Fabric binding selection")
+    }
+    fn read(data: &[u8]) -> Result<Self> {
+        ensure!(
+            data.len() >= 9 && &data[..4] == b"RFM2",
+            "invalid native mod record"
+        );
+        let size = u32::from_le_bytes(data[5..9].try_into()?) as usize;
+        let mut m: Self =
+            serde_json::from_slice(data.get(9..9 + size).context("truncated mod record")?)?;
+        let rest = &data[9 + size..];
+        let (length, rest) = rest
+            .split_first_chunk::<4>()
+            .context("missing binding selection")?;
+        let length = u32::from_le_bytes(*length) as usize;
+        let selected = rest.get(..length).context("truncated binding selection")?;
+        if !selected.is_empty() {
+            m.selection = Some(serde_json::from_slice(selected)?);
+        }
+        ensure!(
+            rest[length..].iter().all(|b| *b == 0),
+            "expected only one #[fabric::init] root"
+        );
+        m.flags = data[4];
+        ensure!((1..=15).contains(&m.flags), "invalid initializer mask");
+        for name in [&m.namespace, &m.id, &m.symbol, &m.class] {
+            ensure!(
+                !name.is_empty()
+                    && name
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b)),
+                "invalid mod metadata"
+            );
+        }
+        ensure!(
+            m.namespace.split('.').all(|part| !part.is_empty()),
+            "invalid package"
+        );
+        Ok(m)
+    }
+}
+
+pub struct Library {
+    pub platform: String,
+    pub metadata: Mod,
+    pub bytes: Vec<u8>,
+}
+
+/// Ignore source paths, debug sections and symbol names. Match only marker
+/// literals retained in a native library or a linked Rust test executable.
+pub(crate) fn binding_keys(bytes: &[u8]) -> Result<BTreeSet<String>> {
+    let obj = object::File::parse(bytes)?;
+    let mut used = BTreeSet::new();
+    for section in obj.sections() {
+        if matches!(
+            section.kind(),
+            object::SectionKind::ReadOnlyData
+                | object::SectionKind::ReadOnlyString
+                | object::SectionKind::Data
+        ) {
+            used.extend(usage::markers(section.data()?)?);
+        }
+    }
+    Ok(used)
+}
+
+impl Library {
+    fn usage(&self) -> Result<BTreeSet<String>> {
+        binding_keys(&self.bytes)
+    }
+
+    pub fn inspect(platform: &str, bytes: Vec<u8>) -> Result<Self> {
+        let obj = object::File::parse(bytes.as_slice())?;
+        let (format, cpu) = match platform {
+            "linux-x86_64" => (BinaryFormat::Elf, Architecture::X86_64),
+            "windows-x86_64" => (BinaryFormat::Pe, Architecture::X86_64),
+            "macos-x86_64" => (BinaryFormat::MachO, Architecture::X86_64),
+            "macos-aarch64" => (BinaryFormat::MachO, Architecture::Aarch64),
+            _ => bail!("unsupported target {platform}"),
+        };
+        ensure!(
+            obj.format() == format
+                && obj.architecture() == cpu
+                && obj.kind() == ObjectKind::Dynamic,
+            "wrong binary format for {platform}"
+        );
+        let section = obj
+            .section_by_name(if format == BinaryFormat::MachO {
+                "__rfmeta"
+            } else {
+                ".rfmeta"
+            })
+            .context("missing Rust Fabric metadata, add #[fabric::init] to the mod root")?;
+        let mut metadata = Mod::read(section.data()?)?;
+        if let Some(section) = obj.section_by_name(if format == BinaryFormat::MachO {
+            "__rfhooks"
+        } else {
+            ".rfhooks"
+        }) {
+            metadata.hooks = crate::hooks::records(section.data()?)?;
+        }
+        let exports = obj.exports()?.collect::<object::Result<Vec<_>>>()?;
+        let dispatch = format!(
+            "Java_{}_NativeBridge_dispatch",
+            metadata.namespace.replace('_', "_1").replace('.', "_")
+        );
+        let selection = metadata.selection()?;
+        let plan = selection.plan()?;
+        let has_dispatch = plan.probing() || !plan.events.is_empty();
+        let mut symbols = vec![(metadata.symbol.clone(), true), (dispatch, has_dispatch)];
+        for (id, hook) in &metadata.hooks {
+            if hook.panama() {
+                symbols.push((format!("rustfabric_panama_{id}"), true));
+            } else if hook.action != "reflect" {
+                symbols.push((format!("Java_org_rustfabric_generated_H{id}_invoke"), true));
+            }
+        }
+        let exported = |symbol: &str| {
+            exports.iter().any(|e| {
+                let object::NameOrOrdinal::Name(name) = e.name() else {
+                    return false;
+                };
+                name == symbol.as_bytes()
+                    || (format == BinaryFormat::MachO
+                        && name.strip_prefix(b"_") == Some(symbol.as_bytes()))
+            })
+        };
+        metadata.vulkan = exported(&metadata.vulkan_symbol());
+        metadata.ray_query = metadata.vulkan && plan.includes("vulkan.ray_query");
+        metadata.world = metadata.vulkan && plan.includes("vulkan.world");
+        metadata.prepare = metadata.vulkan && plan.includes("vulkan.prepare");
+        metadata.post = metadata.vulkan && plan.includes("vulkan.frame");
+        ensure!(
+            plan.full() || metadata.vulkan == plan.includes("vulkan.dispatch"),
+            "incorrect Vulkan hook export for {platform}"
+        );
+        for (symbol, required) in symbols {
+            ensure!(
+                exported(&symbol) == required,
+                "incorrect export set for {symbol} for {platform}"
+            );
+        }
+        Ok(Self {
+            platform: platform.into(),
+            metadata,
+            bytes,
+        })
+    }
+    pub fn filename(&self) -> String {
+        let id = &self.metadata.id;
+        match self.platform.as_str() {
+            "windows-x86_64" => format!("{id}.dll"),
+            "linux-x86_64" => format!("lib{id}.so"),
+            _ => format!("lib{id}.dylib"),
+        }
+    }
+}
+
+pub struct Project {
+    pub package: Package,
+    pub target: PathBuf,
+    pub root: PathBuf,
+    pub features: Vec<String>,
+    pub no_default_features: bool,
+    pub full_api: bool,
+    pub compiler: crate::build::Compiler,
+}
+
+impl Project {
+    pub fn find(package: Option<&str>, manifest: Option<&Path>) -> Result<Self> {
+        let local_manifest = match manifest {
+            Some(path) => Some(path.canonicalize()?),
+            None => std::env::current_dir()?
+                .ancestors()
+                .map(|dir| dir.join("Cargo.toml"))
+                .find(|path| path.is_file()),
+        };
+        let mut cmd = MetadataCommand::new();
+        if let Some(path) = manifest {
+            cmd.manifest_path(path);
+        }
+        let meta = cmd.no_deps().exec()?;
+        // With --no-deps, Cargo omits the resolve graph. Resolve the member
+        // explicitly before applying the workspace-wide default.
+        let local = meta.workspace_packages().into_iter().find(|p| {
+            local_manifest.as_ref().is_some_and(|path| {
+                p.manifest_path
+                    .as_std_path()
+                    .canonicalize()
+                    .is_ok_and(|current| current == *path)
+            })
+        });
+        let package = package.or_else(|| local.map(|p| p.name.as_str()));
+        let candidates: Vec<_> = meta
+            .workspace_packages()
+            .into_iter()
+            .filter(|p| {
+                package.is_none_or(|name| p.name.as_str() == name)
+                    && p.targets.iter().any(|t| t.is_cdylib())
+            })
+            .collect();
+        let selected = match candidates.as_slice() {
+            [p] => *p,
+            [] => bail!("no matching cdylib, run cargo fabric init or select a mod with -p"),
+            _ => meta
+                .root_package()
+                .filter(|p| candidates.contains(p))
+                .or_else(|| {
+                    candidates.iter().copied().find(|p| {
+                        meta.workspace_metadata["fabric"]["default-mod"].as_str()
+                            == Some(p.name.as_str())
+                    })
+                })
+                .context("multiple mods, choose one with -p")?,
+        };
+        Ok(Self {
+            package: selected.clone(),
+            target: meta.target_directory.as_std_path().join("fabric"),
+            compiler: Default::default(),
+            features: Vec::new(),
+            no_default_features: false,
+            full_api: selected.metadata["fabric"]["full-api"]
+                .as_bool()
+                .unwrap_or(false),
+            root: meta.workspace_root.into_std_path_buf(),
+        })
+    }
+
+    pub fn enable_features(&self, cmd: &mut Command) {
+        if self.no_default_features {
+            cmd.arg("--no-default-features");
+        }
+        if !self.features.is_empty() {
+            cmd.arg("--features").arg(self.features.join(","));
+        }
+    }
+
+    pub fn build(
+        &self,
+        tools: &Tools,
+        platform: &str,
+        release: bool,
+        native: bool,
+    ) -> Result<Library> {
+        let mut selection = if self.full_api {
+            Selection::new(Mode::Full, BTreeSet::from(["full-api".to_owned()]))
+        } else {
+            let probe = self.compile(
+                tools,
+                platform,
+                release,
+                native,
+                &Selection::new(Mode::Probe, BTreeSet::new()),
+            )?;
+            let calls = probe.usage()?;
+            let mode = if calls.contains("all") {
+                Mode::Full
+            } else {
+                Mode::Selected
+            };
+            Selection::new(mode, calls)
+        };
+        let mut lib = self.compile(tools, platform, release, native, &selection)?;
+        let mut remaining = lib.usage()?;
+        if !remaining.is_empty() && selection.mode != Mode::Full {
+            // Optimization can differ with a real method body. A reachable
+            // discovery guard must never become a runtime error in a mod.
+            eprintln!("Keeping the full Fabric API for unresolved calls {remaining:?}");
+            selection.mode = Mode::Full;
+            selection.calls.append(&mut remaining);
+            lib = self.compile(tools, platform, release, native, &selection)?;
+            remaining = lib.usage()?;
+        }
+        ensure!(
+            remaining.is_empty(),
+            "unresolved binding guards in final {platform} library: {remaining:?}"
+        );
+        Ok(lib)
+    }
+
+    fn compile(
+        &self,
+        tools: &Tools,
+        platform: &str,
+        release: bool,
+        native: bool,
+        selection: &Selection,
+    ) -> Result<Library> {
+        let is_host = platform == tools::platform();
+        ensure!(is_host || !native, "native CPU builds are host only");
+        let triple = match platform {
+            "linux-x86_64" => "x86_64-unknown-linux-gnu",
+            "windows-x86_64" if is_host => "x86_64-pc-windows-msvc",
+            "windows-x86_64" => "x86_64-pc-windows-gnullvm",
+            "macos-x86_64" => "x86_64-apple-darwin",
+            "macos-aarch64" => "aarch64-apple-darwin",
+            _ => bail!("unsupported platform {platform}, choose one of {PLATFORMS:?}"),
+        };
+        let generated = usage::prepare(&self.target.join("bindings/generated"), selection)?;
+        let mut build = Command::new("cargo");
+        let target = if selection.mode == Mode::Probe {
+            "probe"
+        } else if native {
+            "local"
+        } else {
+            "portable"
+        };
+        build.env("RUST_FABRIC_BINDINGS", &generated);
+        crate::coverage::prepare(tools, &generated, selection, &mut build)?;
+        // A per-mod install name in RUSTFLAGS would rebuild every dependency
+        // each time the user switches between mods in the same workspace.
+        let install_name = !native && platform.starts_with("macos");
+        let mut library_flags = self.compiler.args.clone();
+        build
+            .arg(if install_name || !library_flags.is_empty() {
+                "rustc"
+            } else {
+                "build"
+            })
+            .arg("--manifest-path")
+            .arg(&self.package.manifest_path)
+            .args(["--lib", "--message-format=json-render-diagnostics"])
+            .arg("--target-dir")
+            .arg(self.target.join(target))
+            .stdout(Stdio::piped());
+        self.enable_features(&mut build);
+        if tools.offline {
+            build.arg("--offline");
+        }
+        self.compiler.configure(&mut build, release);
+        let mut flags = vec!["-Dwarnings".to_owned()];
+        if native {
+            flags.push("-Ctarget-cpu=native".into());
+        } else {
+            ensure_target(triple, tools.offline)?;
+            build.args(["--target", triple]);
+            if triple.ends_with("msvc") {
+                flags.push("-Ctarget-feature=+crt-static".into());
+            } else if platform.starts_with("macos") && cfg!(target_os = "macos") {
+                build.env("MACOSX_DEPLOYMENT_TARGET", "11.0");
+                library_flags.push(format!(
+                    "-Clink-arg=-Wl,-install_name,@rpath/lib{}.dylib",
+                    self.package.name
+                ));
+            } else {
+                let libs = tools.link_inputs(platform)?;
+                flags.extend([
+                    "-Clinker=rust-lld".into(),
+                    format!("-Lnative={}", libs.display()),
+                ]);
+                match platform {
+                    "linux-x86_64" => flags.extend(
+                        [
+                            "-Clink-arg=-lc_nonshared",
+                            "-Clink-arg=-lld",
+                            "-Clink-arg=--no-undefined",
+                        ]
+                        .map(str::to_owned),
+                    ),
+                    "windows-x86_64" => flags.push("-Clink-self-contained=yes".into()),
+                    _ => {
+                        build
+                            .env("MACOSX_DEPLOYMENT_TARGET", "11.0")
+                            .env("SDKROOT", libs);
+                        library_flags.push("-Clink-arg=-install_name".into());
+                        library_flags
+                            .push(format!("-Clink-arg=@rpath/lib{}.dylib", self.package.name));
+                    }
+                }
+            }
+        }
+        if !library_flags.is_empty() {
+            build.arg("--").args(library_flags);
+        }
+        build
+            .env("CARGO_ENCODED_RUSTFLAGS", flags.join("\x1f"))
+            .env_remove("RUSTFLAGS");
+        eprintln!(
+            "Building {} for {platform} ({:?})",
+            self.package.name, selection.mode
+        );
+        let mut child = build.spawn()?;
+        let mut path = None;
+        for message in Message::parse_stream(BufReader::new(
+            child.stdout.take().context("missing Cargo output")?,
+        )) {
+            match message? {
+                Message::CompilerArtifact(a)
+                    if a.package_id == self.package.id && a.target.is_cdylib() =>
+                {
+                    path = a
+                        .filenames
+                        .into_iter()
+                        .find(|p| matches!(p.extension(), Some("so" | "dylib" | "dll")));
+                }
+                Message::TextLine(line) => eprintln!("{line}"),
+                _ => {}
+            }
+        }
+        ensure!(
+            child.wait()?.success(),
+            "native build failed for {platform}"
+        );
+        let path = path.context("Cargo produced no shared library")?;
+        let lib = Library::inspect(platform, fs::read(path)?)?;
+        ensure!(
+            lib.metadata.selection()? == selection,
+            "Cargo compiled a stale binding selection for {platform}"
+        );
+        Ok(lib)
+    }
+
+    fn provenance(&self, lib: &Library) -> Result<String> {
+        let revision = Command::new("git")
+            .current_dir(&self.root)
+            .args(["rev-parse", "HEAD"])
+            .output()?;
+        ensure!(
+            revision.status.success(),
+            "native artifact exchange requires a Git revision"
+        );
+        Ok(format!(
+            "rf5 {} {} {} {} {} {} {}",
+            String::from_utf8(revision.stdout)?.trim(),
+            digest(&fs::read(self.root.join("Cargo.lock"))?),
+            self.package.name,
+            self.package.version,
+            lib.platform,
+            digest(&serde_json::to_vec(&(
+                &self.compiler,
+                &self.features,
+                self.no_default_features,
+                self.full_api
+            ))?),
+            digest(&lib.bytes)
+        ))
+    }
+    pub fn export(&self, lib: &Library, dir: &Path) -> Result<()> {
+        ensure!(
+            lib.metadata.selection()?.mode != Mode::Probe,
+            "cannot export a discovery library"
+        );
+        let provenance = self.provenance(lib)?;
+        fs::create_dir_all(dir)?;
+        fs::write(dir.join(format!("{}.bin", lib.platform)), &lib.bytes)?;
+        fs::write(dir.join(format!("{}.txt", lib.platform)), provenance)?;
+        Ok(())
+    }
+    pub fn import(&self, platform: &str, dir: &Path) -> Result<Library> {
+        let lib = Library::inspect(platform, fs::read(dir.join(format!("{platform}.bin")))?)?;
+        ensure!(
+            self.provenance(&lib)? == fs::read_to_string(dir.join(format!("{platform}.txt")))?,
+            "mismatched source revision, lockfile, build options or checksum for {platform}"
+        );
+        Ok(lib)
+    }
+}
+
+fn ensure_target(triple: &str, offline: bool) -> Result<()> {
+    let check = Command::new("rustc")
+        .args(["--print", "target-libdir", "--target", triple])
+        .output()?;
+    if check.status.success() && Path::new(String::from_utf8(check.stdout)?.trim()).is_dir() {
+        return Ok(());
+    }
+    ensure!(!offline, "offline, install the Rust target {triple} first");
+    run(Command::new("rustup").args(["target", "add", triple]))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn member_manifest_takes_precedence_over_the_workspace_default() -> Result<()> {
+        let manifest =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/lifecycle/Cargo.toml");
+        let project = Project::find(None, Some(&manifest))?;
+        assert_eq!(project.package.name.as_str(), "lifecycle-fixture");
+        let override_mod = Project::find(Some("hello-world"), Some(&manifest))?;
+        assert_eq!(override_mod.package.name.as_str(), "hello-world");
+        Ok(())
+    }
+    #[test]
+    fn rejects_truncation_and_bad_masks() {
+        for invalid in [b"" as &[u8], b"RFM2", b"RFM2\x02\x7f\0\0\0{}"] {
+            assert!(Mod::read(invalid).is_err());
+        }
+        assert!(Library::inspect("linux-x86_64", vec![0; 128]).is_err());
+    }
+}

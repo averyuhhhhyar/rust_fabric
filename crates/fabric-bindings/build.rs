@@ -1,0 +1,79 @@
+//! Cargo invokes this selector only for the bindings crate. No downloads or
+//! source scanning. Editors and direct Cargo builds always see the full API.
+use std::{env, fs, path::PathBuf};
+fn main() {
+    println!("cargo::rerun-if-env-changed=RUST_FABRIC_BINDINGS");
+    println!("cargo::rerun-if-env-changed=RUST_FABRIC_STATICS");
+    let statics = env::var_os("RUST_FABRIC_STATICS")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/statics.rs"));
+    println!("cargo::rerun-if-changed={}", statics.display());
+    println!("cargo::rustc-env=RF_STATICS={}", statics.display());
+    let selected = env::var_os("RUST_FABRIC_BINDINGS").map(PathBuf::from);
+    let root = selected
+        .clone()
+        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src"));
+    let options = if selected.is_some() {
+        let path = root.join("options");
+        println!("cargo::rerun-if-changed={}", path.display());
+        fs::read_to_string(path).expect("binding options")
+    } else {
+        "screens items blocks inventory stack".to_owned()
+    };
+    for key in [
+        "vulkan",
+        "ray_query",
+        "world",
+        "prepare",
+        "probe",
+        "facade",
+        "screens",
+        "items",
+        "blocks",
+        "inventory",
+        "stack",
+        "subset",
+    ] {
+        println!("cargo::rustc-check-cfg=cfg(rf_{key})");
+        if options.split_whitespace().any(|opt| opt == key) {
+            println!("cargo::rustc-cfg=rf_{key}");
+        }
+    }
+    println!("cargo::rustc-check-cfg=cfg(rf_live,values(any()))");
+    let facade = options.split_whitespace().any(|opt| opt == "facade");
+    for field in [
+        "item",
+        "count",
+        "damage",
+        "max_damage",
+        "is_stackable",
+        "name",
+    ] {
+        println!("cargo::rustc-check-cfg=cfg(rf_field_{field})");
+        if !facade
+            || options
+                .split_whitespace()
+                .any(|k| k.strip_prefix("field.") == Some(field))
+        {
+            println!("cargo::rustc-cfg=rf_field_{field}");
+        }
+    }
+    for key in options
+        .split_whitespace()
+        .filter(|k| k.starts_with("method.") || k.starts_with("type."))
+    {
+        println!("cargo::rustc-cfg=rf_live={key:?}");
+    }
+    let file = if selected.is_some() {
+        "bindings.rs"
+    } else {
+        "generated.rs"
+    };
+    println!("cargo::rustc-env=RF_BINDINGS={}", root.join(file).display());
+    if selected.is_some() {
+        println!(
+            "cargo::rustc-env=RF_SELECTION={}",
+            root.join("selection.json").display()
+        );
+    }
+}

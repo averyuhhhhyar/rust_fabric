@@ -1,0 +1,7 @@
+**/target/
+/graphify-out
+**/.gradle/
+**/build/
+**/run/
+*.hprof
+hs_err_pid*.log

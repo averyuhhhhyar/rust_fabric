@@ -1,0 +1,290 @@
+//! Search the checked-in catalog without starting a JVM or resolving a Cargo project.
+use crate::{
+    Behavior, Member, Projection, catalog, parse, projection,
+    usage::{class_for, method_name, screen},
+};
+use anyhow::{Context, Result};
+use heck::{ToSnakeCase, ToUpperCamelCase};
+use serde::Serialize;
+
+#[derive(Serialize)]
+pub struct ApiEntry {
+    pub key: String,
+    pub rust: String,
+    pub java: String,
+    pub module: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub behavior: Option<Behavior>,
+}
+
+fn parameter(api: &Projection, name: &str) -> Result<String> {
+    if matches!(name, "String" | "java.lang.String") {
+        return Ok("&str".into());
+    }
+    if let Some(class) = class_for(api, name) {
+        return Ok(if api.classes[class].by_value {
+            class.clone()
+        } else {
+            format!("&{class}")
+        });
+    }
+    Ok(parse::named_primitive(name)
+        .context("unknown Java parameter type")?
+        .2
+        .to_owned())
+}
+
+fn result(api: &Projection, member: &Member) -> Result<String> {
+    let desc = member
+        .descriptor
+        .rsplit(')')
+        .next()
+        .context("missing result type")?;
+    let value = match desc {
+        "V" => "()".into(),
+        "Ljava/lang/String;" => "String".into(),
+        "[Ljava/lang/String;" => "Vec<String>".into(),
+        "Ljava/util/List;" => {
+            let item = member
+                .java_type
+                .strip_prefix("List<")
+                .and_then(|s| s.strip_suffix('>'))
+                .context("untyped list")?;
+            format!("Vec<{}>", class_for(api, item).context("unknown element")?)
+        }
+        d if d.starts_with('[') => format!(
+            "Vec<{}>",
+            parse::primitive(&d[1..]).context("unknown array")?.2
+        ),
+        d if d.starts_with('L') => {
+            let name = d
+                .trim_start_matches('L')
+                .trim_end_matches(';')
+                .replace('/', ".");
+            class_for(api, &name)
+                .context("unknown result object")?
+                .clone()
+        }
+        d => parse::primitive(d)
+            .context("unknown result primitive")?
+            .2
+            .to_owned(),
+    };
+    Ok(if member.nullable {
+        format!("Option<{value}>")
+    } else {
+        value
+    })
+}
+
+/// Return Rust signatures, Fabric behavior and the corresponding Java declarations.
+pub fn lookup(query: &str) -> Result<Vec<ApiEntry>> {
+    let api = projection();
+    let catalog = catalog();
+    let query = query.to_lowercase();
+    let mut entries = Vec::new();
+    let mut add = |entry: ApiEntry| {
+        if [&entry.key, &entry.rust, &entry.java, &entry.module]
+            .iter()
+            .any(|s| s.to_lowercase().contains(&query))
+        {
+            entries.push(entry);
+        }
+    };
+    for event in catalog.events {
+        let root = if event.client {
+            "fabric::client::event"
+        } else {
+            "fabric::event"
+        };
+        let params = event
+            .args
+            .iter()
+            .map(|a| {
+                let ty = if a.scalar() {
+                    a.ty.clone()
+                } else if a.ty == "String" {
+                    "&str".into()
+                } else {
+                    format!("&{}", a.ty)
+                };
+                let ty = if a.nullable {
+                    format!("Option<{ty}>")
+                } else {
+                    ty
+                };
+                format!("{}: {ty}", a.name.to_snake_case())
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        let value = match event.behavior {
+            Behavior::Notify => "()",
+            Behavior::FirstNonPass => "InteractionResult",
+            Behavior::FirstNonNull => "Option<InteractionResult>",
+            _ => "bool",
+        };
+        add(ApiEntry {
+            key: event.key(),
+            rust: format!(
+                "{root}::{}::{}  ({params}) -> Result<{value}>",
+                event.family(),
+                event.name
+            ),
+            java: format!("{}.{}", event.owner, event.name),
+            module: event.module,
+            behavior: Some(event.behavior),
+        });
+    }
+    for (name, members) in &catalog.generated {
+        let class = &api.classes[name];
+        let module = class.module.as_deref().unwrap_or("minecraft");
+        let root = match name.as_str() {
+            "PacketSender" => "fabric::networking",
+            "EffectEventContext" => "fabric::entity",
+            "Gui" | "Screen" => "fabric::minecraft::client::gui",
+            name if screen(name) => "fabric::minecraft::client::gui",
+            _ if class.java.starts_with("net.minecraft.client.") => "fabric::minecraft::client",
+            _ => "fabric::minecraft",
+        };
+        let variants = catalog
+            .values
+            .get(name)
+            .map(|names| {
+                format!(
+                    "  {{ {} }}",
+                    names
+                        .iter()
+                        .map(|n| n.to_upper_camel_case())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )
+            })
+            .unwrap_or_default();
+        add(ApiEntry {
+            key: format!("type.{name}"),
+            rust: format!("{root}::{name}{variants}"),
+            java: class.java.clone(),
+            module: module.into(),
+            behavior: None,
+        });
+        if screen(name) {
+            add(ApiEntry {
+                key: format!("screen.{name}"),
+                rust: format!("Screen::is::<{name}>() -> Result<bool>"),
+                java: format!("instanceof {}", class.java),
+                module: module.into(),
+                behavior: None,
+            });
+        }
+        for member in members {
+            let method = method_name(class, member, members);
+            let args = member
+                .parameters
+                .iter()
+                .map(|name| parameter(&api, name))
+                .collect::<Result<Vec<_>>>()?
+                .join(", ");
+            let result = result(&api, member)?;
+            let mode = if member.write { "  [write]" } else { "" };
+            add(ApiEntry {
+                key: format!("method.{name}.{method}"),
+                rust: format!("{name}::{method}({args}) -> Result<{result}>{mode}"),
+                java: format!(
+                    "{}.{} {}",
+                    member.owner.replace('/', "."),
+                    member.name,
+                    member.descriptor
+                ),
+                module: module.into(),
+                behavior: None,
+            });
+        }
+    }
+    for (key, rust) in [
+        (
+            "type.InteractionResult",
+            "fabric::minecraft::InteractionResult  { Pass, Success, SuccessServer, Consume, Fail, TryWithEmptyHand }",
+        ),
+        (
+            "helper.Minecraft.screen",
+            "Minecraft::screen() -> Result<Option<Screen>>",
+        ),
+        (
+            "helper.Inventory.iter",
+            "Inventory::iter() -> Result<impl Iterator<Item = Result<ItemStack>>>",
+        ),
+        (
+            "helper.cached_items",
+            "fabric::minecraft::cached_items() -> Option<&'static Registry<ItemId>>",
+        ),
+        (
+            "helper.cached_blocks",
+            "fabric::minecraft::cached_blocks() -> Option<&'static Registry<BlockId>>",
+        ),
+        (
+            "table.items",
+            "Minecraft / MinecraftServer::items() -> Result<&'static Registry<ItemId>>",
+        ),
+        (
+            "table.blocks",
+            "Minecraft / MinecraftServer::blocks() -> Result<&'static Registry<BlockId>>",
+        ),
+        (
+            "snapshot.Inventory",
+            "Inventory::snapshot() -> Result<InventorySnapshot>",
+        ),
+        (
+            "snapshot.ItemStack",
+            "ItemStack::snapshot() -> Result<StackSnapshot>",
+        ),
+        ("field.is_empty", "StackSnapshot::is_empty() -> bool"),
+        ("field.item", "StackSnapshot::item() -> Option<ItemId>"),
+        ("field.count", "StackSnapshot::count() -> i32"),
+        ("field.name", "StackSnapshot::name() -> &str"),
+        ("field.damage", "StackSnapshot::damage() -> i32"),
+        ("field.max_damage", "StackSnapshot::max_damage() -> i32"),
+        (
+            "field.is_stackable",
+            "StackSnapshot::is_stackable() -> bool",
+        ),
+    ] {
+        add(ApiEntry {
+            key: key.into(),
+            rust: rust.into(),
+            java: String::new(),
+            module: "fabric".into(),
+            behavior: None,
+        });
+    }
+    Ok(entries)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn lookup_uses_rust_types_and_java_names() -> Result<()> {
+        let entries = lookup("getItemInHand")?;
+        assert!(
+            entries
+                .iter()
+                .any(|e| e.rust == "Player::item_in_hand(InteractionHand) -> Result<ItemStack>")
+        );
+        let entries = lookup("PlayerBlockBreakEvents::BEFORE")?;
+        assert_eq!(entries.len(), 1);
+        assert!(entries[0].rust.contains("Option<&BlockEntity>"));
+        assert_eq!(entries[0].behavior, Some(Behavior::StopOnFalse));
+        let screen = lookup("Screen::is::<InventoryScreen>")?;
+        assert_eq!(screen.len(), 1);
+        assert_eq!(screen[0].key, "screen.InventoryScreen");
+        assert_eq!(lookup("Minecraft::screen()")?.len(), 1);
+        for key in crate::usage::STACK_FIELDS {
+            assert!(
+                lookup("StackSnapshot::")?
+                    .iter()
+                    .any(|entry| entry.key == key)
+            );
+        }
+        Ok(())
+    }
+}

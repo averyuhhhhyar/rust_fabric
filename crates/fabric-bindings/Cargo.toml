@@ -1,0 +1,15 @@
+[package]
+name = "fabric-bindings"
+edition.workspace = true
+version.workspace = true
+
+[features]
+mc-26-4-1 = []
+parallel = ["dep:rayon"]
+
+[dependencies]
+jni.workspace = true
+rayon = { workspace = true, optional = true }
+
+[lints]
+workspace = true

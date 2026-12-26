@@ -1,0 +1,41 @@
+--- !tapi-tbd
+tbd-version: 4
+targets: [ x86_64-macos, arm64-macos ]
+install-name: '/usr/lib/libSystem.B.dylib'
+exports:
+  - targets: [ x86_64-macos, arm64-macos ]
+    symbols: [
+      dyld_stub_binder, __tlv_atexit, __tlv_bootstrap, ___error, ___udivti3,
+      __dyld_get_image_header, __dyld_get_image_name, __dyld_get_image_vmaddr_slide,
+      __dyld_image_count, __Unwind_Backtrace, __Unwind_DeleteException,
+      __Unwind_GetDataRelBase, __Unwind_GetIP, __Unwind_GetIPInfo,
+      __Unwind_GetLanguageSpecificData, __Unwind_GetRegionStart,
+      __Unwind_GetTextRelBase, __Unwind_RaiseException, __Unwind_Resume,
+      __Unwind_SetGR, __Unwind_SetIP, _abort, _bzero, _calloc, _close, _closedir,
+      _dirfd, _dispatch_time, _dispatch_release, _dispatch_semaphore_create,
+      _CCRandomGenerateBytes, _pthread_cond_timedwait_relative_np,
+      _dispatch_semaphore_signal, _dispatch_semaphore_wait, _free, _fstat,
+      _getcwd, _getenv, _malloc, _memcmp, _memcpy, _memmove, _memset, _mmap,
+      _munmap, _open, _opendir, _posix_memalign, _pthread_mutex_destroy,
+      _pthread_mutex_init, _pthread_mutex_lock, _pthread_mutex_trylock,
+      _pthread_mutex_unlock, _pthread_mutexattr_destroy, _pthread_mutexattr_init,
+      _pthread_mutexattr_settype, _pthread_threadid_np, _readdir, _realloc,
+      _strerror_r, _strlen, _write, _writev, _clock_gettime, _gettimeofday,
+      _mach_absolute_time, _mach_timebase_info, _read, _readv, _stat, _lstat,
+      _unlink, _mkdir, _rmdir, _rename, _getpid, _ftruncate, _lseek, _getrandom,
+      _arc4random_buf, _pthread_self, _pthread_key_create, _pthread_key_delete,
+      _pthread_getspecific, _pthread_setspecific, _pthread_create, _pthread_join,
+      _pthread_get_stackaddr_np, _pthread_get_stacksize_np, _mprotect,
+      _pthread_attr_init, _pthread_attr_destroy, _pthread_attr_setstacksize,
+      _pthread_cond_broadcast, _pthread_cond_destroy, _pthread_cond_signal,
+      _pthread_cond_wait, _pthread_setname_np, _pause, _sigaltstack,
+      _pthread_detach, _sched_yield, _nanosleep, _sysconf, _sysctlbyname,
+      _dladdr, _dlopen, _dlsym, _dlclose, _dlerror, _fcntl, _fsync,
+      _sin, _cos, _tan, _sqrt, _pow, _log, _exp, _sinf, _cosf, _tanf, _sqrtf,
+      _powf, _logf, _expf, _fma, _fmaf, _fmodf, _fmod, _floor, _round, _ceil, _floorf,
+      _roundf, _ceilf, _atan2, _atan2f, _memchr, _strchr, _strcmp, _getentropy ]
+  - targets: [ x86_64-macos ]
+    symbols: [ ___bzero, '_close$NOCANCEL', '_fstat$INODE64', '_opendir$INODE64',
+               '_readdir$INODE64', '_stat$INODE64', '_lstat$INODE64', '_read$NOCANCEL',
+               '_write$NOCANCEL', '_open$NOCANCEL' ]
+...

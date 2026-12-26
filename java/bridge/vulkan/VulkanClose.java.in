@@ -1,0 +1,14 @@
+import com.mojang.renderpearl.backend.vulkan.VulkanCommandEncoder;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+@Mixin(VulkanCommandEncoder.class)
+abstract class VulkanClose {
+    // RenderPearl waited for the graphics queue here. The device is still alive.
+    @Inject(method = "destroy()V", at = @At("RETURN"))
+    private void rf$@ID@$close(CallbackInfo ci) {
+        @PACKAGE@.VulkanBridge.close(((VulkanAccess) this).rf$@ID@$device().vkDevice().address());
+    }
+}

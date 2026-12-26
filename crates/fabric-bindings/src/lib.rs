@@ -1,0 +1,292 @@
+//! Typed Minecraft object views, valid only during the receiving event.
+#![deny(unsafe_code)]
+// A package deliberately compiles a subset of the shared object machinery.
+#![cfg_attr(rf_facade, allow(dead_code, unused_imports, unused_macros))]
+use jni::{
+    Env,
+    errors::Result,
+    objects::{Auto, JClass, JObject},
+    refs::{LoaderContext, Reference},
+};
+use std::cell::RefCell;
+
+/// Opt-in, stateless computations for the pinned, unmodified game.
+/// Use the Java API for class initialization or runtime-transformed behavior.
+#[allow(
+    unused_variables,
+    unused_mut,
+    unused_assignments,
+    clippy::too_many_arguments
+)]
+pub mod statics {
+    /// Errors correspond to Java arithmetic and bounds checks. Direct Cargo
+    /// builds only provide signatures. Use cargo fabric test for native bodies.
+    #[derive(Debug, PartialEq, Eq, Clone, Copy)]
+    pub enum StaticError {
+        DivisionByZero,
+        InvalidBounds,
+        Unlinked(&'static str),
+    }
+    impl std::fmt::Display for StaticError {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::DivisionByZero => f.write_str("integer division by zero"),
+                Self::InvalidBounds => f.write_str("invalid clamp bounds"),
+                Self::Unlinked(key) => write!(
+                    f,
+                    "run cargo fabric build or cargo fabric test to link {key}"
+                ),
+            }
+        }
+    }
+    impl std::error::Error for StaticError {}
+    impl From<StaticError> for jni::errors::Error {
+        fn from(value: StaticError) -> Self {
+            Self::ParseFailed(value.to_string())
+        }
+    }
+    #[cold]
+    #[inline(never)]
+    #[allow(dead_code)]
+    fn unlinked<T>(name: &'static str) -> Result<T, StaticError> {
+        std::hint::black_box(Err(StaticError::Unlinked(name)))
+    }
+    include!(env!("RF_STATICS"));
+}
+
+/// Typed Java interop is confined to the native callback that owns the frame.
+pub mod java {
+    pub use jni::objects::JObject;
+    /// Passed to generated method and field bindings. Never send it to a worker.
+    pub struct Java<'a, 'local> {
+        pub env: &'a mut jni::Env<'local>,
+        #[doc(hidden)]
+        pub bridge: &'a jni::objects::JClass<'local>,
+    }
+}
+
+#[doc(hidden)]
+pub const fn retains_reflection(id: &str) -> bool {
+    if FULL {
+        return true;
+    }
+    let bytes = SELECTION;
+    let id = id.as_bytes();
+    let mut i = 0;
+    while i + id.len() <= bytes.len() {
+        let mut n = 0;
+        while n < id.len() && bytes[i + n] == id[n] {
+            n += 1;
+        }
+        if n == id.len() {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+#[doc(hidden)]
+pub const VULKAN: bool = cfg!(rf_vulkan) || FULL;
+#[doc(hidden)]
+pub const RAY_QUERY: bool = cfg!(rf_ray_query) || FULL;
+#[doc(hidden)]
+pub const WORLD: bool = cfg!(rf_world) || FULL;
+#[doc(hidden)]
+pub const PREPARE: bool = cfg!(rf_prepare) || FULL;
+
+#[cfg(any(rf_vulkan, not(rf_facade)))]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! if_vulkan {
+    ($($body:tt)*) => { $($body)* };
+}
+#[cfg(all(not(rf_vulkan), rf_facade))]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! if_vulkan {
+    ($($body:tt)*) => {};
+}
+
+mod registry;
+pub use registry::{
+    BlockId, InventorySnapshot, ItemId, Registry, StackSnapshot, cached_blocks, cached_items,
+};
+
+#[cfg(feature = "parallel")]
+#[doc(hidden)]
+pub mod threaded;
+
+#[cfg(not(feature = "mc-26-4-1"))]
+compile_error!("enable exactly one Minecraft version feature, e.g. mc-26-4-1");
+
+/// A thread-confined, local reference. Children share the callback's
+/// environment and can outlive their parent, but never the callback itself.
+pub struct View<'frame, 'local, T: Into<JObject<'local>>> {
+    inner: Backing<'frame, 'local, T>,
+}
+#[doc(hidden)]
+pub struct Context<'frame, 'local> {
+    env: RefCell<&'frame mut Env<'local>>,
+    bridge: JClass<'local>,
+}
+
+impl<'frame, 'local> Context<'frame, 'local> {
+    pub fn new(env: &'frame mut Env<'local>, bridge: JClass<'local>) -> Self {
+        Self {
+            env: RefCell::new(env),
+            bridge,
+        }
+    }
+}
+
+type Frame<'frame, 'local> = &'frame Context<'frame, 'local>;
+enum Backing<'frame, 'local, T: Into<JObject<'local>>> {
+    Live(Frame<'frame, 'local>, Auto<'local, T>),
+    #[cfg(feature = "parallel")]
+    Shared(threaded::Proxy<'frame>),
+}
+impl<'frame, 'local, T: Into<JObject<'local>>> View<'frame, 'local, T> {
+    #[doc(hidden)]
+    pub fn new(env: Frame<'frame, 'local>, raw: T) -> Self {
+        Self {
+            inner: Backing::Live(env, Auto::new(raw)),
+        }
+    }
+    /// Access Java on the original callback thread. A worker proxy returns
+    /// an error, so use register_local for reflection on live views.
+    pub fn with_java<R>(
+        &self,
+        run: impl FnOnce(&mut java::Java<'_, 'local>, &T) -> Result<R>,
+    ) -> Result<R> {
+        let (frame, object) = self.local()?;
+        let mut env = frame
+            .env
+            .try_borrow_mut()
+            .map_err(|_| jni::errors::Error::TryLock)?;
+        run(
+            &mut java::Java {
+                env: &mut env,
+                bridge: &frame.bridge,
+            },
+            object,
+        )
+    }
+
+    fn local(&self) -> Result<(Frame<'frame, 'local>, &T)> {
+        match &self.inner {
+            Backing::Live(frame, raw) => Ok((*frame, raw)),
+            #[cfg(feature = "parallel")]
+            Backing::Shared(_) => Err(jni::errors::Error::WrongObjectType),
+        }
+    }
+    #[cfg(feature = "parallel")]
+    fn remote(proxy: threaded::Proxy<'frame>) -> Self {
+        Self {
+            inner: Backing::Shared(proxy),
+        }
+    }
+}
+
+#[cfg(feature = "parallel")]
+impl<'local, T: Into<JObject<'local>>> View<'_, 'local, T> {
+    fn slot(&self, reader: threaded::Proxy<'_>) -> Result<usize> {
+        match &self.inner {
+            Backing::Shared(arg) => arg.slot_for(reader),
+            Backing::Live(..) => Err(jni::errors::Error::WrongObjectType),
+        }
+    }
+}
+
+#[doc(hidden)]
+pub struct Arguments<'frame, 'local> {
+    pub slots: [Stored<'frame, 'local>; 6],
+    pub scalars: [i64; 4],
+}
+
+// Signatures in dead Rust code still have to type-check. An inactive type
+// has no Java class name, class loader, method table or JNI implementation.
+#[cfg(rf_facade)]
+macro_rules! opaque {
+    ($ty:ident) => {
+        pub struct $ty<'l>(jni::objects::JObject<'l>);
+        impl<'l> From<$ty<'l>> for jni::objects::JObject<'l> {
+            fn from(value: $ty<'l>) -> Self {
+                value.0
+            }
+        }
+    };
+}
+
+#[cfg(rf_subset)]
+#[doc(hidden)]
+pub const SELECTION: &[u8] = include_bytes!(env!("RF_SELECTION"));
+#[cfg(not(rf_subset))]
+#[doc(hidden)]
+pub const SELECTION: &[u8] = b"";
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[doc(hidden)]
+pub enum Policy {
+    Notify,
+    StopOnFalse,
+    StopOnTrue,
+    AllTrue,
+    FirstNonPass,
+    FirstNonNull,
+}
+
+/// Reachable calls leave their names in the discovery library. The compiler
+/// must treat the return as unknown so a second call after `?` stays live.
+/// The packager rejects any remaining guard in the final library.
+#[inline(never)]
+#[cold]
+#[doc(hidden)]
+pub fn omitted<T>(name: &'static str) -> Result<T> {
+    eprintln!("unresolved Rust Fabric binding {name}");
+    std::hint::black_box(Err(jni::errors::Error::NullPtr(name)))
+}
+
+include!("signatures.rs");
+include!(env!("RF_BINDINGS"));
+
+impl<'frame, 'local> Minecraft<'frame, 'local> {
+    /// Current GUI screen, or None during normal gameplay.
+    pub fn screen(&self) -> Result<Option<Screen<'frame, 'local>>> {
+        self.gui()?.screen()
+    }
+}
+
+pub trait ScreenType {
+    fn matches(screen: &Screen<'_, '_>) -> Result<bool>;
+}
+impl Screen<'_, '_> {
+    /// Equivalent to Java instanceof, with a cached class lookup.
+    pub fn is<T: ScreenType>(&self) -> Result<bool> {
+        T::matches(self)
+    }
+    #[cfg(rf_screens)]
+    fn test<T: Reference + 'static>(&self) -> Result<bool> {
+        #[cfg(feature = "parallel")]
+        if let Backing::Shared(reader) = &self.inner {
+            return reader.read(std::any::type_name::<T>(), vec![], |objects, id| {
+                let Stored::Screen(screen) = &objects[id] else {
+                    return Err(jni::errors::Error::WrongObjectType);
+                };
+                screen.test::<T>()
+            });
+        }
+        let (frame, raw) = self.local()?;
+        let mut env = frame.env.borrow_mut();
+        let class = T::lookup_class(&env, &LoaderContext::None)?;
+        env.is_instance_of(raw, &**class)
+    }
+}
+
+impl<'frame, 'local> Inventory<'frame, 'local> {
+    /// Retains slot numbers, including empty slots. Each local reference
+    /// is released when its item is dropped.
+    pub fn iter(&self) -> Result<impl Iterator<Item = Result<ItemStack<'frame, 'local>>> + '_> {
+        Ok((0..self.size()?).map(|i| self.stack(i)))
+    }
+}

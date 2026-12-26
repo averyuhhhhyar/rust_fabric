@@ -1,0 +1,36 @@
+//! Compile a real, neutral subscriber for every validated Fabric event. Keeping
+//! this in a fixture lets a new catalog entry join the GameTest automatically.
+use fabric_codegen::{Behavior, events};
+use std::{env, fmt::Write, fs, path::PathBuf};
+
+fn main() {
+    println!("cargo::rerun-if-changed=build.rs");
+    let events = events();
+    let mut source = String::new();
+    for (client, function, path) in [
+        (false, "common", "fabric::event"),
+        (true, "client", "fabric::client::event"),
+    ] {
+        writeln!(source, "fn {function}() {{").unwrap();
+        for event in events.iter().filter(|event| event.client == client) {
+            let family = event.family();
+            let name = &event.name;
+            let args = vec!["_"; event.args.len()].join(", ");
+            let reply = match event.behavior {
+                Behavior::Notify => "()",
+                Behavior::StopOnFalse | Behavior::AllTrue => "true",
+                Behavior::StopOnTrue => "false",
+                Behavior::FirstNonPass => "fabric::minecraft::InteractionResult::Pass",
+                Behavior::FirstNonNull => "None",
+            };
+            writeln!(
+                source,
+                r#"observe!({path}::{family}::{name}, |{args}| {reply}, "{family}.{name}");"#
+            )
+            .unwrap();
+        }
+        source.push_str("}\n");
+    }
+    let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
+    fs::write(out.join("subscriptions.rs"), source).unwrap();
+}

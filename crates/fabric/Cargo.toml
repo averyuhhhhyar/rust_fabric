@@ -1,0 +1,24 @@
+[package]
+name = "fabric"
+edition.workspace = true
+version.workspace = true
+
+[features]
+adapters = ["dep:fabric-adapters"]
+vulkan = ["dep:fabric-vulkan"]
+default = ["parallel", "async"]
+mc-26-4-1 = ["fabric-bindings/mc-26-4-1"]
+parallel = ["dep:rayon", "fabric-bindings/parallel"]
+async = ["dep:tokio"]
+
+[dependencies]
+fabric-adapters = { workspace = true, optional = true }
+fabric-vulkan = { workspace = true, optional = true }
+fabric-macros.workspace = true
+fabric-runtime.workspace = true
+fabric-bindings.workspace = true
+rayon = { workspace = true, optional = true }
+tokio = { workspace = true, optional = true }
+
+[lints]
+workspace = true

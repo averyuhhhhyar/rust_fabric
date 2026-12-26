@@ -1,0 +1,15 @@
+{
+  "prefixes": [
+    "RUST_FABRIC_OBSERVED Client",
+    "RUST_FABRIC_OBSERVED ScreenEvents.",
+    "RUST_FABRIC_OBSERVED ServerLifecycleEvents.SERVER_",
+    "RUST_FABRIC_OBSERVED ServerTickEvents.END_SERVER_TICK"
+  ],
+  "lines": [
+    "RUST_FABRIC_OBSERVED ServerLifecycleEvents.SERVER_STARTING",
+    "RUST_FABRIC_OBSERVED ServerLifecycleEvents.SERVER_STARTED",
+    "RUST_FABRIC_OBSERVED ServerTickEvents.END_SERVER_TICK",
+    "RUST_FABRIC_OBSERVED ServerLifecycleEvents.SERVER_STOPPING",
+    "RUST_FABRIC_OBSERVED ServerLifecycleEvents.SERVER_STOPPED"
+  ]
+}

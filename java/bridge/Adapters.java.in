@@ -1,0 +1,8 @@
+    private static final class @SIDE@Adapters {
+        static void install(int id) {
+            switch (id) {
+@CASES@
+                default -> throw new LinkageError("Invalid @SIDE@ event " + id);
+            }
+        }
+    }

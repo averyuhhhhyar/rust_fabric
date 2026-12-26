@@ -1,0 +1,14 @@
+    private static final class Interactions {
+        static net.minecraft.world.InteractionResult result(int result) {
+            return switch (result) {
+                case 0 -> null;
+                case 1 -> net.minecraft.world.InteractionResult.PASS;
+                case 2 -> net.minecraft.world.InteractionResult.SUCCESS;
+                case 3 -> net.minecraft.world.InteractionResult.SUCCESS_SERVER;
+                case 4 -> net.minecraft.world.InteractionResult.CONSUME;
+                case 5 -> net.minecraft.world.InteractionResult.FAIL;
+                case 6 -> net.minecraft.world.InteractionResult.TRY_WITH_EMPTY_HAND;
+                default -> throw new LinkageError("Invalid interaction result " + result);
+            };
+        }
+    }

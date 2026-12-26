@@ -1,0 +1,11 @@
+[package]
+name = "fabric-vulkan"
+edition.workspace = true
+version.workspace = true
+description = "Scoped RenderPearl Vulkan device access for Rust Fabric."
+
+[dependencies]
+ash.workspace = true
+
+[lints]
+workspace = true

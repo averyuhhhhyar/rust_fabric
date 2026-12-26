@@ -1,0 +1,88 @@
+import @PACKAGE@.mixin.VulkanAccess;
+import com.mojang.blaze3d.pipeline.RenderTarget;
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.renderpearl.backend.vulkan.VulkanConst;
+import com.mojang.renderpearl.backend.vulkan.VulkanGpuTexture;
+import com.mojang.renderpearl.frontend.FrontendCommandEncoder;
+import java.lang.foreign.FunctionDescriptor;
+import java.lang.foreign.Linker;
+import java.lang.foreign.SymbolLookup;
+import java.lang.invoke.MethodHandle;
+import org.lwjgl.vulkan.VK;
+import static java.lang.foreign.ValueLayout.JAVA_INT;
+import static java.lang.foreign.ValueLayout.JAVA_LONG;
+
+public final class VulkanBridge {
+    private VulkanBridge() {}
+
+    // No initialization of LWJGL's Vulkan classes on OpenGL.
+    private static final class Renderer {
+        static final long PROC = procAddress();
+        static final MethodHandle RENDER = link();
+
+        // Read the pointer already resolved by the pinned LWJGL loader once.
+        // Resolving a second system Vulkan library could mix dispatch tables.
+        private static long procAddress() {
+            try {
+                var field = VK.class.getDeclaredField("globalCommands");
+                field.setAccessible(true);
+                Object table = field.get(null);
+                var proc = table.getClass().getDeclaredField("vkGetInstanceProcAddr");
+                proc.setAccessible(true);
+                return proc.getLong(table);
+            } catch (ReflectiveOperationException e) {
+                throw new LinkageError("Incompatible LWJGL Vulkan loader", e);
+            }
+        }
+
+        @SuppressWarnings("restricted")
+        private static MethodHandle link() {
+            NativeBridge.ensureLoaded();
+            return Linker.nativeLinker().downcallHandle(
+                SymbolLookup.loaderLookup().findOrThrow("@SYMBOL@"),
+                FunctionDescriptor.of(JAVA_INT, JAVA_LONG, JAVA_LONG, JAVA_LONG, JAVA_LONG,
+                    JAVA_LONG, JAVA_LONG, JAVA_LONG, JAVA_LONG,
+                    JAVA_INT, JAVA_INT, JAVA_INT, JAVA_INT, JAVA_INT, JAVA_INT, JAVA_LONG));
+        }
+    }
+
+    private static boolean prepared;
+
+    public static void prepare(RenderTarget target) {
+        if (!prepared) prepared = draw(target, 2, 0) == 1;
+    }
+
+    public static int draw(RenderTarget target, int stage, long packet) {
+        if (!(target.getColorTexture() instanceof VulkanGpuTexture color)
+                || !(RenderSystem.getDevice().createCommandEncoder() instanceof FrontendCommandEncoder front)
+                || !(front.backend() instanceof VulkanAccess access)) return 0;
+        if ((color.usage() & 1) == 0) throw new IllegalStateException("Missing color transfer usage");
+        var backend = access.rf$@ID@$device();
+        var queue = backend.graphicsQueue();
+        var device = backend.vkDevice();
+        return invoke(Renderer.PROC, backend.instance().vkInstance().address(),
+            device.getPhysicalDevice().address(), device.address(), queue.vkQueue().address(),
+            access.rf$@ID@$commands().address(), color.vkImage(), access.rf$@ID@$submission(),
+            queue.queueFamilyIndex(), color.getWidth(0), color.getHeight(0), VulkanConst.toVk(color.getFormat()),
+            @FEATURES@, stage, packet);
+    }
+
+    public static void close(long device) {
+        prepared = false;
+        invoke(0, 0, 0, device, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+    }
+
+    private static int invoke(long proc, long instance, long physical, long device,
+            long queue, long commands, long image, long submit, int family, int width, int height, int format, int features,
+            int stage, long packet) {
+        int result;
+        try {
+            result = (int) Renderer.RENDER.invokeExact(proc, instance, physical, device,
+                queue, commands, image, submit, family, width, height, format, features, stage, packet);
+        } catch (Throwable e) {
+            throw new IllegalStateException("Vulkan frame downcall failed", e);
+        }
+        if (result < 0) throw new IllegalStateException("Rust Vulkan frame failed (" + result + ")");
+        return result;
+    }
+}

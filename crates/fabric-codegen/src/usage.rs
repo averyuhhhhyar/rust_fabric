@@ -1,0 +1,561 @@
+//! A package carries the same compact binding selection in each native library.
+use super::{
+    Argument, CATALOG, Class, Event, Member, PROJECTION, Projection, Report, catalog, emit,
+    projection,
+};
+use anyhow::{Context, Result, ensure};
+use data_encoding::HEXLOWER;
+use heck::ToSnakeCase;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    io::Write,
+    path::{Path, PathBuf},
+};
+
+pub const PREFIX: &str = "__rustfabric_use_v2[";
+pub const SUFFIX: &str = "]__";
+pub const HELPERS: [&str; 4] = [
+    "table.items",
+    "table.blocks",
+    "snapshot.Inventory",
+    "snapshot.ItemStack",
+];
+/// Slot presence is intrinsic to both snapshot shapes. Other columns are
+/// transferred only when the linked Rust code can observe their values.
+pub const STACK_FIELDS: [&str; 6] = [
+    "field.item",
+    "field.count",
+    "field.damage",
+    "field.max_damage",
+    "field.is_stackable",
+    "field.name",
+];
+
+pub fn marker(name: &str) -> String {
+    format!("{PREFIX}{name}{SUFFIX}")
+}
+
+/// Read only the retained, link-reachable references. Sources, names of
+/// Rust variables, comments and debug information are never used for selection.
+pub fn markers(bytes: &[u8]) -> Result<BTreeSet<String>> {
+    let mut keys = BTreeSet::new();
+    let mut rest = bytes;
+    while let Some(i) = rest.iter().position(|&b| b == b'_') {
+        rest = &rest[i..];
+        if let Some(value) = rest.strip_prefix(PREFIX.as_bytes()) {
+            let n = value
+                .windows(SUFFIX.len())
+                .position(|part| part == SUFFIX.as_bytes())
+                .context("truncated Fabric usage marker")?;
+            ensure!(n > 0 && n < 240, "malformed Fabric usage marker");
+            keys.insert(std::str::from_utf8(&value[..n])?.to_owned());
+            rest = &value[n + SUFFIX.len()..];
+        } else {
+            rest = &rest[1..];
+        }
+    }
+    Ok(keys)
+}
+
+pub(super) fn method_name(class: &Class, m: &Member, members: &[Member]) -> String {
+    let name = &m.name;
+    let mut rust = class
+        .rename
+        .get(name)
+        .cloned()
+        .unwrap_or_else(|| name.strip_prefix("get").unwrap_or(name).to_snake_case());
+    if !m.parameters.is_empty() && members.iter().filter(|other| other.name == *name).count() > 1 {
+        rust.push_str("_with_");
+        rust.push_str(&m.parameters.join("_").to_snake_case());
+    }
+    if syn::parse_str::<syn::Ident>(&rust).is_err() {
+        rust.push('_');
+    }
+    rust
+}
+
+pub(super) fn class_for<'a>(api: &'a Projection, name: &str) -> Option<&'a String> {
+    api.classes
+        .iter()
+        .find(|(ty, c)| {
+            ty.as_str() == name
+                || c.java == name
+                || c.java
+                    .rsplit('.')
+                    .next()
+                    .is_some_and(|n| n.replace('$', ".") == name)
+        })
+        .map(|(ty, _)| ty)
+}
+
+pub(super) fn screen(ty: &str) -> bool {
+    ty.ends_with("Screen") && ty != "Screen"
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Mode {
+    Probe,
+    Selected,
+    Full,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Selection {
+    pub api: String,
+    pub mode: Mode,
+    pub calls: BTreeSet<String>,
+}
+
+/// Only send as many JNI parameters as the selected callbacks require.
+#[derive(Clone, Copy, Serialize, Default, Debug, PartialEq, Eq)]
+pub struct Layout {
+    pub objects: usize,
+    pub scalars: usize,
+}
+impl Layout {
+    fn new(events: &[Event]) -> Self {
+        let mut layout = Self::default();
+        for event in events {
+            let count = event.args.iter().filter(|a| a.scalar()).count();
+            layout.scalars = layout.scalars.max(count);
+            layout.objects = layout.objects.max(event.args.len() - count);
+        }
+        layout
+    }
+}
+
+#[derive(Serialize)]
+pub struct Plan {
+    pub selection: Selection,
+    pub retained: BTreeMap<String, BTreeSet<String>>,
+    pub events: Vec<Event>,
+    pub layout: Layout,
+}
+
+pub fn fingerprint() -> String {
+    schema_fingerprint(CATALOG)
+}
+
+pub(super) fn schema_fingerprint(catalog: &str) -> String {
+    let mut digest = Sha256::new();
+    // The generated method catalog alone cannot distinguish incompatible
+    // wire formats used by the hand-written Java and Rust bulk helpers.
+    digest.update(b"rust-fabric:slots-v2:presence");
+    for key in STACK_FIELDS {
+        digest.update(key);
+    }
+    digest.update(PROJECTION);
+    digest.update(include_bytes!("../../fabric-bindings/src/statics.rs"));
+    digest.update(catalog);
+    HEXLOWER.encode(&digest.finalize())[..16].to_string()
+}
+
+impl Selection {
+    pub fn new(mode: Mode, calls: BTreeSet<String>) -> Self {
+        Self {
+            api: fingerprint(),
+            mode,
+            calls,
+        }
+    }
+    pub fn plan(&self) -> Result<Plan> {
+        ensure!(
+            self.api == fingerprint(),
+            "Fabric API version mismatch. Rebuild the CLI and mod from the same checkout"
+        );
+        plan(&projection(), &catalog(), self.clone())
+    }
+}
+
+impl Plan {
+    pub fn includes(&self, key: &str) -> bool {
+        self.retained.contains_key(key)
+    }
+    pub fn has_type(&self, name: &str) -> bool {
+        self.includes(&format!("type.{name}"))
+    }
+    pub fn full(&self) -> bool {
+        self.selection.mode == Mode::Full
+    }
+    pub fn probing(&self) -> bool {
+        self.selection.mode == Mode::Probe
+    }
+    pub fn snapshots(&self) -> bool {
+        self.includes("snapshot.Inventory") || self.includes("snapshot.ItemStack")
+    }
+    pub fn snapshot_ids(&self) -> bool {
+        self.snapshots() && self.includes("field.item")
+    }
+}
+
+fn dependencies(api: &Projection, owner: &str, m: &Member) -> Vec<String> {
+    let mut deps = vec![format!("type.{owner}")];
+    let ty = m
+        .java_type
+        .strip_prefix("List<")
+        .and_then(|t| t.strip_suffix('>'))
+        .unwrap_or(&m.java_type);
+    for name in &m.parameters {
+        if let Some(target) = class_for(api, name) {
+            deps.push(format!("type.{target}"));
+            if api.classes[target].by_value {
+                deps.push(format!("to_java.{target}"));
+            }
+        }
+    }
+    let desc = m.descriptor.rsplit(')').next().unwrap();
+    let result = api
+        .classes
+        .iter()
+        .find(|(_, spec)| desc == format!("L{};", spec.java.replace('.', "/")))
+        .map(|(name, _)| name)
+        .or_else(|| class_for(api, ty));
+    if let Some(target) = result {
+        deps.push(format!("type.{target}"));
+        if api.classes[target].by_value {
+            deps.push(format!("from_java.{target}"));
+        }
+    }
+    deps
+}
+
+fn type_of(arg: &Argument) -> Option<String> {
+    ((arg.by_value || !arg.scalar()) && arg.ty != "String").then(|| format!("type.{}", arg.ty))
+}
+
+pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> Result<Plan> {
+    let mut graph = BTreeMap::new();
+    for (name, ms) in &report.generated {
+        graph.insert(format!("type.{name}"), vec![]);
+        if api.classes[name].by_value {
+            for direction in ["to_java", "from_java"] {
+                graph.insert(format!("{direction}.{name}"), vec![format!("type.{name}")]);
+            }
+        }
+        if screen(name) {
+            graph.insert(
+                format!("screen.{name}"),
+                vec![format!("type.{name}"), "type.Screen".into()],
+            );
+        }
+        for m in ms {
+            let key = format!("method.{name}.{}", method_name(&api.classes[name], m, ms));
+            ensure!(
+                graph
+                    .insert(key.clone(), dependencies(api, name, m))
+                    .is_none(),
+                "colliding Rust binding {key}"
+            );
+        }
+    }
+    graph.insert("type.InteractionResult".to_owned(), vec![]);
+    for e in &report.events {
+        let key = e.key();
+        ensure!(
+            graph
+                .insert(
+                    key.clone(),
+                    e.args
+                        .iter()
+                        .filter_map(type_of)
+                        .chain(
+                            e.behavior
+                                .interaction()
+                                .then(|| "type.InteractionResult".into())
+                        )
+                        .collect()
+                )
+                .is_none(),
+            "duplicate event {key}"
+        );
+    }
+    // The static translator verifies the keys and resolves the complete
+    // transitive graph against the production class files during generation.
+    for key in selection
+        .calls
+        .iter()
+        .filter(|key| key.starts_with("static.") || key.starts_with("reflect."))
+    {
+        graph.insert(key.clone(), vec![]);
+    }
+    graph.insert("vulkan.dispatch".into(), vec![]);
+    for operation in ["frame", "ray_query", "world", "prepare"] {
+        graph.insert(
+            format!("vulkan.{operation}"),
+            vec!["vulkan.dispatch".into()],
+        );
+    }
+    graph.insert("field.is_empty".into(), vec![]);
+    let snapshots = selection.mode == Mode::Full
+        || selection
+            .calls
+            .iter()
+            .any(|key| key.starts_with("snapshot."));
+    for key in STACK_FIELDS {
+        let dependencies = if snapshots && key == "field.item" {
+            vec!["table.items".to_owned()]
+        } else {
+            vec![]
+        };
+        graph.insert(key.to_owned(), dependencies);
+    }
+    for key in HELPERS {
+        let deps = match key.strip_prefix("snapshot.") {
+            Some(class) => vec!["field.is_empty".into(), format!("type.{class}")],
+            None => vec![],
+        };
+        graph.insert(key.into(), deps);
+    }
+    let mut retained = BTreeMap::<String, BTreeSet<String>>::new();
+    let mut queue: Vec<_> = if selection.mode == Mode::Full {
+        let reason = if selection.calls.contains("full-api") {
+            "full-api requested by CLI or Cargo metadata"
+        } else if selection.calls.contains("all") {
+            "fabric::retain_all() called by Rust code"
+        } else {
+            "fallback for unresolved calls after discovery"
+        };
+        graph
+            .keys()
+            .filter(|key| !key.starts_with("to_java.") && !key.starts_with("from_java."))
+            .map(|key| (key.clone(), reason.to_owned()))
+            .collect()
+    } else {
+        selection
+            .calls
+            .iter()
+            .map(|key| (key.clone(), "reachable Rust code".to_owned()))
+            .collect()
+    };
+    while let Some((key, reason)) = queue.pop() {
+        let deps = graph
+            .get(&key)
+            .with_context(|| format!("unrecognized Fabric binding {key}"))?;
+        let reasons = retained.entry(key.clone()).or_default();
+        if reasons.is_empty() {
+            queue.extend(deps.iter().map(|dep| (dep.clone(), key.clone())));
+        }
+        reasons.insert(reason);
+    }
+    let events: Vec<_> = report
+        .events
+        .iter()
+        .filter(|e| retained.contains_key(&e.key()))
+        .cloned()
+        .collect();
+    Ok(Plan {
+        layout: Layout::new(&events),
+        selection,
+        retained,
+        events,
+    })
+}
+
+/// Write a content-addressed directory to avoid different mods or targets
+/// overwriting each other's inputs during concurrent Cargo invocations.
+pub fn prepare(dir: &Path, selection: &Selection) -> Result<PathBuf> {
+    let api = projection();
+    let report = catalog();
+    let plan = plan(&api, &report, selection.clone())?;
+    let generated = emit::bindings(&api, &report, &plan, false)?;
+    let json = serde_json::to_string(&plan.selection)?;
+    let mut options = [
+        ("subset", true),
+        ("probe", plan.probing()),
+        ("vulkan", plan.includes("vulkan.dispatch")),
+        ("world", plan.includes("vulkan.world")),
+        ("prepare", plan.includes("vulkan.prepare")),
+        ("ray_query", plan.includes("vulkan.ray_query")),
+        ("facade", !plan.full()),
+        (
+            "screens",
+            plan.retained.keys().any(|s| s.starts_with("screen.")),
+        ),
+        ("items", plan.includes("table.items")),
+        ("blocks", plan.includes("table.blocks")),
+        ("inventory", plan.includes("snapshot.Inventory")),
+        ("stack", plan.includes("snapshot.ItemStack")),
+    ]
+    .into_iter()
+    .filter_map(|(key, active)| active.then_some(key))
+    .collect::<Vec<_>>()
+    .join(" ");
+    if !plan.full() {
+        for key in plan.retained.keys().filter(|k| {
+            k.starts_with("method.") || k.starts_with("type.") || k.starts_with("field.")
+        }) {
+            options.push(' ');
+            options.push_str(key);
+        }
+    }
+    let mut hash = Sha256::new();
+    for blob in [&generated, &json, &options] {
+        hash.update(blob.as_bytes());
+    }
+    let path = dir.join(&HEXLOWER.encode(&hash.finalize())[..20]);
+    fs::create_dir_all(&path)?;
+    for (name, text) in [
+        ("bindings.rs", generated),
+        ("selection.json", json),
+        ("options", options),
+        ("report.json", serde_json::to_string_pretty(&plan)?),
+    ] {
+        let file = path.join(name);
+        if fs::read_to_string(&file).is_ok_and(|old| old == text) {
+            continue;
+        }
+        let mut staged = tempfile::NamedTempFile::new_in(&path)?;
+        staged.write_all(text.as_bytes())?;
+        staged.persist(&file)?;
+    }
+    Ok(path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn select(calls: &[&str]) -> Result<Plan> {
+        Selection::new(
+            Mode::Selected,
+            calls.iter().copied().map(str::to_owned).collect(),
+        )
+        .plan()
+    }
+
+    #[test]
+    fn usage_markers_merge_duplicates_and_reject_malformed_inputs() -> Result<()> {
+        let key = "event.ClientTickEvents.END_CLIENT_TICK";
+        let raw = format!(
+            "{}_ignored_{}{}",
+            marker(key),
+            marker("table.items"),
+            marker(key)
+        );
+        assert_eq!(
+            markers(raw.as_bytes())?,
+            BTreeSet::from([key.to_string(), "table.items".to_owned()])
+        );
+        assert!(markers(PREFIX.as_bytes()).is_err());
+        assert!(markers(marker("").as_bytes()).is_err());
+        assert!(select(&["method.Unbound.call"]).is_err());
+        let previous = Selection {
+            api: "previous".into(),
+            mode: Mode::Selected,
+            calls: BTreeSet::new(),
+        };
+        assert!(previous.plan().is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn snapshots_keep_only_observed_columns_and_their_lookups() -> Result<()> {
+        let plan = select(&["snapshot.Inventory", "field.name", "field.count"])?;
+        assert!(plan.has_type("Inventory"));
+        assert!(!plan.has_type("ItemStack"));
+        assert!(!plan.includes("snapshot.ItemStack"));
+        assert!(plan.includes("field.is_empty"));
+        assert!(!plan.includes("field.damage"));
+        assert!(!plan.includes("table.items"));
+        assert!(!plan.snapshot_ids());
+        let keys = select(&["table.items", "snapshot.ItemStack", "field.count"])?;
+        assert!(keys.includes("table.items"));
+        assert!(!keys.snapshot_ids());
+        let plan = select(&["snapshot.ItemStack", "field.item"])?;
+        assert!(plan.snapshot_ids());
+        assert_eq!(
+            plan.retained["table.items"],
+            BTreeSet::from(["field.item".to_owned()])
+        );
+        assert!(!plan.includes("table.blocks"));
+        assert!(!select(&["field.item"])?.includes("table.items"));
+        Ok(())
+    }
+
+    #[test]
+    fn methods_retain_receiver_parameters_and_typed_returns() -> Result<()> {
+        let plan = select(&[
+            "method.Level.block_state",
+            "method.PlayerList.players",
+            "method.Player.item_in_hand",
+        ])?;
+        for ty in [
+            "Level",
+            "BlockState",
+            "BlockPos",
+            "PlayerList",
+            "ServerPlayer",
+            "Player",
+            "InteractionHand",
+            "ItemStack",
+        ] {
+            assert!(plan.has_type(ty), "missing {ty}");
+        }
+        assert!(plan.includes("to_java.InteractionHand"));
+        assert!(!plan.includes("from_java.InteractionHand"));
+        assert!(!plan.includes("table.items"));
+        Ok(())
+    }
+
+    #[test]
+    fn empty_mod_has_no_java_types_or_dispatch_body() -> Result<()> {
+        let plan = select(&[])?;
+        let rust = emit::bindings(&projection(), &catalog(), &plan, false)?;
+        assert!(!rust.contains("net.minecraft"));
+        assert!(!rust.contains("bind_java_type"));
+        assert!(!rust.contains("extern"));
+        assert!(plan.retained.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn event_layout_and_enum_transfer_follow_selected_signatures() -> Result<()> {
+        let tick = select(&["event.ClientTickEvents.END_CLIENT_TICK"])?;
+        assert_eq!(
+            tick.layout,
+            Layout {
+                objects: 1,
+                scalars: 0
+            }
+        );
+        let use_item = select(&["event.BlockEvents.USE_ITEM_ON"])?;
+        assert_eq!(
+            use_item.layout,
+            Layout {
+                objects: 6,
+                scalars: 1
+            }
+        );
+        assert!(use_item.includes("type.InteractionResult"));
+        assert!(use_item.has_type("InteractionHand"));
+        assert!(!use_item.includes("to_java.InteractionHand"));
+        assert!(!use_item.includes("from_java.InteractionHand"));
+        let adapter = crate::adapter(&use_item.events[0], use_item.layout);
+        assert!(adapter.contains("a5.ordinal()"));
+        assert!(adapter.contains("Interactions.result("));
+        Ok(())
+    }
+
+    #[test]
+    fn every_validated_event_can_be_projected_independently() -> Result<()> {
+        let api = projection();
+        let report = catalog();
+        for e in &report.events {
+            let choice = Selection::new(Mode::Selected, BTreeSet::from([e.key()]));
+            let plan = plan(&api, &report, choice)?;
+            assert_eq!(plan.events.len(), 1);
+            let source = emit::bindings(&api, &report, &plan, false)?;
+            assert!(!source.contains(PREFIX));
+            assert!(!source.contains("omitted("));
+            assert_eq!(
+                crate::adapter(e, plan.layout).matches(".register(").count(),
+                1
+            );
+        }
+        Ok(())
+    }
+}

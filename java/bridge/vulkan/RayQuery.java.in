@@ -1,0 +1,35 @@
+import @PACKAGE@.mixin.VulkanFeatures;
+import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
+import com.mojang.renderpearl.backend.vulkan.VulkanFeatureSets;
+import com.mojang.renderpearl.backend.vulkan.init.FeatureSet;
+import com.mojang.renderpearl.backend.vulkan.init.VulkanFeature;
+import com.mojang.renderpearl.backend.vulkan.init.VulkanPNextStruct;
+import java.util.Set;
+import org.lwjgl.vulkan.VkPhysicalDeviceAccelerationStructureFeaturesKHR;
+import org.lwjgl.vulkan.VkPhysicalDeviceRayQueryFeaturesKHR;
+
+public final class RayQuery {
+    private RayQuery() {}
+
+    // RenderPearl already requires Vulkan 1.2. It checks every extension and
+    // feature as a group before adding them to the original device pNext chain.
+    public static final FeatureSet REQUEST = new FeatureSet("Rust Fabric ray queries",
+        Set.of("VK_KHR_deferred_host_operations", "VK_KHR_acceleration_structure", "VK_KHR_ray_query"),
+        Set.of(new VulkanFeature(VulkanFeatureSets.VK12_FEATURES_STRUCT, "bufferDeviceAddress"),
+            new VulkanFeature(new VulkanPNextStruct(VkPhysicalDeviceAccelerationStructureFeaturesKHR.class), "accelerationStructure"),
+            new VulkanFeature(new VulkanPNextStruct(VkPhysicalDeviceRayQueryFeaturesKHR.class), "rayQuery")));
+
+    // Called on the render thread. Only cache the identity of the immutable
+    // feature set, never a Vulkan object or an address that could be reused.
+    private static FeatureSet last;
+    private static int mask;
+
+    static int enabled(VulkanDevice device) {
+        var features = ((VulkanFeatures) (Object) device).rf$@ID@$features();
+        if (last != features) {
+            mask = features.contains(REQUEST) ? 1 : 0;
+            last = features;
+        }
+        return mask;
+    }
+}

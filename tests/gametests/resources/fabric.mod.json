@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "rustfabric-smoke-test",
+  "version": "1.0.0",
+  "environment": "*",
+  "entrypoints": {
+    "fabric-client-gametest": ["dev.rustfabric.tests.ClientSmoke"],
+    "fabric-gametest": ["dev.rustfabric.tests.ServerSmoke"]
+  }
+}

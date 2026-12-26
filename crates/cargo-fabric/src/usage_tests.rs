@@ -1,0 +1,301 @@
+//! Exercise the actual linked libraries and generated bridges, including a full-API
+//! control for each of the five small fixture configurations.
+use crate::{
+    bridge,
+    native::Project,
+    tools::{self, Tools},
+};
+use anyhow::{Context, Result, ensure};
+use fabric_codegen::usage::Mode;
+use serde_json::{Value, json};
+use std::{env, fs, path::Path, time::Instant};
+use zip::ZipArchive;
+
+fn compile_harness(tools: &Tools, project: &Project, jar: &Path, classes: &Path) -> Result<()> {
+    let sources = project.root.join("tests/fixtures/usage/java");
+    let mocks = project.root.join("tests/fixtures/interop/java");
+    let mut cp = tools.classpath()?;
+    cp.insert(0, jar.to_owned());
+    tools::run(
+        tools
+            .java("javac")?
+            .args([
+                "-proc:none",
+                "-encoding",
+                "UTF-8",
+                "-Xlint:all,-classfile",
+                "-Werror",
+                "-classpath",
+            ])
+            .arg(env::join_paths(cp)?)
+            .arg("-sourcepath")
+            .arg(env::join_paths([&sources, &mocks])?)
+            .arg("-d")
+            .arg(classes)
+            .arg(sources.join("dev/rustfabric/usage/Measure.java"))
+            .arg(sources.join("net/minecraft/core/registries/BuiltInRegistries.java"))
+            .arg(mocks.join("net/fabricmc/fabric/api/event/Event.java"))
+            .arg(
+                mocks.join(
+                    "net/fabricmc/fabric/api/client/event/lifecycle/v1/ClientTickEvents.java",
+                ),
+            )
+            .arg(mocks.join("net/minecraft/client/Minecraft.java"))
+            .arg(sources.join("net/minecraft/client/player/LocalPlayer.java"))
+            .arg(sources.join("net/minecraft/world/item/ItemStack.java")),
+    )
+}
+
+#[test]
+#[ignore = "builds fixture variants and runs them under a managed JVM"]
+fn checked_usage() -> Result<()> {
+    let tools = Tools::new(false)?;
+    let mut project = Project::find(Some("usage-fixture"), None)?;
+    fs::create_dir_all(&project.target)?;
+    let classes = tempfile::tempdir_in(&project.target)?;
+    let mut results = Vec::new();
+    let mut sizes = std::collections::BTreeMap::new();
+    for full in [false, true] {
+        for case in [
+            "display",
+            "identity",
+            "details",
+            "whole",
+            "empty",
+            "tick",
+            "items",
+            "blocks",
+            "combined",
+            "indirect",
+            "reflection",
+        ] {
+            let inventory = matches!(case, "display" | "whole");
+            let stack = matches!(case, "identity" | "details" | "whole");
+            let snapshot = inventory || stack;
+            if full && (snapshot || matches!(case, "indirect" | "reflection")) {
+                continue;
+            }
+            let tick = !matches!(case, "empty" | "reflection");
+            let ids = matches!(case, "identity" | "whole");
+            let items = ids || matches!(case, "items" | "combined");
+            let blocks = matches!(case, "blocks" | "combined");
+            let reads = if case == "indirect" { 3 } else { 0 };
+            let all = full || case == "reflection";
+            project.features = if case == "empty" {
+                vec![]
+            } else {
+                vec![case.into()]
+            };
+            project.full_api = full;
+            let start = Instant::now();
+            let lib = project.build(&tools, &tools::platform(), true, false)?;
+            let build = start.elapsed();
+            let plan = lib.metadata.selection()?.plan()?;
+            assert_eq!(
+                plan.selection.mode,
+                if all { Mode::Full } else { Mode::Selected }
+            );
+            if !all {
+                let mut expected = std::collections::BTreeSet::new();
+                if tick {
+                    expected.insert("event.ClientTickEvents.END_CLIENT_TICK");
+                }
+                if items && !ids {
+                    expected.insert("table.items");
+                }
+                if blocks {
+                    expected.insert("table.blocks");
+                }
+                if reads > 0 {
+                    expected.insert("method.Minecraft.has_singleplayer_server");
+                }
+                if snapshot {
+                    expected.extend(["method.Minecraft.player", "method.LocalPlayer.inventory"]);
+                }
+                if inventory {
+                    expected.extend(["snapshot.Inventory", "field.count", "field.name"]);
+                }
+                if stack {
+                    expected.extend(["method.Inventory.stack", "snapshot.ItemStack"]);
+                }
+                if ids {
+                    expected.insert("field.item");
+                }
+                if matches!(case, "details" | "whole") {
+                    expected.extend(["field.damage", "field.max_damage", "field.is_stackable"]);
+                }
+                assert_eq!(
+                    plan.selection.calls,
+                    expected.into_iter().map(str::to_owned).collect(),
+                    "{case}"
+                );
+            }
+            let mode = if full { "full" } else { "selected" };
+            let jar = bridge::package(&tools, &project, &[lib], &format!("-{case}-{mode}"))?;
+            let package = start.elapsed();
+            let report: Value =
+                serde_json::from_slice(&fs::read(jar.with_extension("bindings.json"))?)?;
+            let path = |key: &str| {
+                project
+                    .target
+                    .join(report["sources"][key].as_str().unwrap())
+            };
+            let java = fs::read_to_string(path("bridge"))?;
+            let rust = fs::read_to_string(path("bindings"))?;
+            let mut archive = ZipArchive::new(fs::File::open(&jar)?)?;
+            let mut has = |name: &str| {
+                archive
+                    .by_name(&format!("dev/rustfabric/usage/NativeBridge${name}.class"))
+                    .is_ok()
+            };
+            assert_eq!(has("ServerAdapters"), all);
+            assert_eq!(has("ClientAdapters"), all || tick);
+            assert_eq!(has("ItemTable"), all || items);
+            assert_eq!(has("Snapshots"), all || snapshot);
+            assert_eq!(java.contains("int dispatch("), all || tick);
+            assert_eq!(java.contains("byte[] itemKeys("), all || items);
+            assert_eq!(java.contains("byte[] blockKeys("), all || blocks);
+            assert_eq!(java.contains("byte[] stackData("), all || snapshot);
+            assert_eq!(java.contains("ITEMS.put("), all || ids);
+            assert_eq!(java.contains("stack.getItem()"), all || ids);
+            assert_eq!(java.contains("stack.getHoverName()"), all || inventory);
+            assert_eq!(java.contains("stack.getCount()"), all || inventory);
+            assert_eq!(
+                java.contains("stack.getDamageValue()"),
+                all || matches!(case, "details" | "whole")
+            );
+            assert_eq!(rust.contains("net.minecraft.client.Minecraft"), all || tick);
+            assert_eq!(rust.contains("net.minecraft.server.MinecraftServer"), all);
+            assert_eq!(rust.contains("hasSingleplayerServer"), all || reads > 0);
+            assert_eq!(java.matches(".register(").count(), plan.events.len());
+            if results.is_empty() {
+                compile_harness(&tools, &project, &jar, classes.path())?;
+            }
+            let mut cp = tools.classpath()?;
+            cp.insert(0, jar.clone());
+            cp.insert(0, classes.path().to_owned());
+            let mut startup = vec![];
+            let mut memory = vec![];
+            let mut stack_reads = [0_u64; 7];
+            for _ in 0..3 {
+                let output = tools
+                    .java("java")?
+                    .args([
+                        "--enable-native-access=ALL-UNNAMED",
+                        "-Xcheck:jni",
+                        "-Xms32m",
+                        "-Xmx128m",
+                    ])
+                    .arg(format!("-Drustfabric.cache={}", classes.path().display()))
+                    .arg("-cp")
+                    .arg(env::join_paths(&cp)?)
+                    .arg("dev.rustfabric.usage.Measure")
+                    .args([
+                        tick.to_string(),
+                        u8::from(items).to_string(),
+                        u8::from(blocks).to_string(),
+                        reads.to_string(),
+                        case.to_owned(),
+                    ])
+                    .output()?;
+                let stdout = String::from_utf8(output.stdout)?;
+                let stderr = String::from_utf8(output.stderr)?;
+                ensure!(
+                    output.status.success()
+                        && ![&stdout, &stderr]
+                            .iter()
+                            .any(|s| s.contains("WARNING in native method")
+                                || s.contains("WARNING: JNI")),
+                    "{case} failed under the JVM\n{stdout}\n{stderr}"
+                );
+                let ticks = stdout
+                    .lines()
+                    .filter(|s| s.starts_with("usage:"))
+                    .collect::<Vec<_>>();
+                if tick {
+                    assert_eq!(ticks, ["usage:tick 1", "usage:tick 2", "usage:tick 3"]);
+                } else {
+                    assert!(ticks.is_empty());
+                }
+                let values = stdout
+                    .lines()
+                    .find_map(|s| s.strip_prefix("measure "))
+                    .context("missing measurement")?
+                    .split_whitespace()
+                    .map(str::parse::<u64>)
+                    .collect::<Result<Vec<_>, _>>()?;
+                ensure!(values.len() == 12, "invalid measurements for {case}");
+                startup.push(values[0]);
+                memory.push(values[1]);
+                assert_eq!(values[2..5], [u64::from(items), u64::from(blocks), reads]);
+                stack_reads.copy_from_slice(&values[5..]);
+            }
+            startup.sort_unstable();
+            memory.sort_unstable();
+            let bytes = jar.metadata()?.len();
+            if full {
+                ensure!(
+                    bytes > sizes[case],
+                    "{case}: selection should reduce the JAR size"
+                );
+            } else {
+                sizes.insert(case, bytes);
+            }
+            let row = json!({
+                "fixture": case,
+                "mode": plan.selection.mode,
+                "native_build_ms": build.as_millis(),
+                "package_ms": package.as_millis(),
+                "startup_ns": startup[1],
+                "jvm_used_bytes": memory[1],
+                "jar_bytes": bytes,
+                "item_initializations": u8::from(items),
+                "block_initializations": u8::from(blocks),
+                "tick_callbacks": if tick { 3 } else { 0 },
+                "jni_getters": reads + 6 * u64::from(snapshot) + 3 * u64::from(stack),
+                "snapshot_transfers": 3 * (u8::from(inventory) + u8::from(stack)),
+                "registry_transfers": u8::from(items) + u8::from(blocks),
+                "java_stack_reads": {
+                    "is_empty": stack_reads[0],
+                    "item": stack_reads[1],
+                    "count": stack_reads[2],
+                    "damage": stack_reads[3],
+                    "max_damage": stack_reads[4],
+                    "is_stackable": stack_reads[5],
+                    "name": stack_reads[6],
+                },
+                "generated_binding_bytes": rust.len(),
+                "java_source_bytes": java.len()
+            });
+            println!("{row}");
+            results.push(row);
+        }
+    }
+    fs::write(
+        project.target.join("usage-matrix.json"),
+        serde_json::to_vec_pretty(&results)?,
+    )?;
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "cross-builds two different target selections"]
+fn checked_target_usage() -> Result<()> {
+    let tools = Tools::new(false)?;
+    let mut project = Project::find(Some("usage-fixture"), None)?;
+    project.features = vec!["target-specific".into()];
+    let libs = ["linux-x86_64", "windows-x86_64"]
+        .map(|target| project.build(&tools, target, true, false))
+        .into_iter()
+        .collect::<Result<Vec<_>>>()?;
+    assert_eq!(libs[0].metadata.selection()?.plan()?.events.len(), 0);
+    assert_eq!(libs[1].metadata.selection()?.plan()?.events.len(), 1);
+    assert!(
+        bridge::package(&tools, &project, &libs, "-mismatch")
+            .unwrap_err()
+            .to_string()
+            .contains("binding usage")
+    );
+    Ok(())
+}

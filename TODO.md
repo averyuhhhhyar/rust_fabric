@@ -1,0 +1,27 @@
+# Binding selection checklist
+
+## Generate and precompute only what the mod uses
+
+- [x] Discover calls in the linked mod under the selected Cargo features and target. The [usage fixture](tests/fixtures/usage/src/lib.rs) covers dependency calls, generic code, a macro, a trait object and conditional compilation.
+- [x] Emit the [selected Rust bindings](crates/fabric-codegen/src/usage.rs), Java adapters and JNI helpers with their required types. Editors retain the full signatures. Event-free builds omit dispatch and adapter classes.
+- [x] Load [item and block keys](crates/fabric-bindings/src/registry.rs) independently at first use. A stack's count or name requires neither table.
+- [x] Gate derived data on actual consumers. Only observed snapshot fields cross JNI. The item identity map is specific to ID-bearing snapshots. [Contributor instructions](AGENTS.md) cover new datasets.
+- [x] Retain reachable dynamic calls, provide explicit full retention for reflection and retry unresolved calls with all bindings. Record reasons and paths in the JAR's `.bindings.json` report. Reject inconsistent native target sets.
+- [x] Exercise the five minimal fixtures, full-API controls and snapshot variants in the [JVM tests](crates/cargo-fabric/src/usage_tests.rs). Check generated code, JAR contents, JNI calls and registry reads. Compare the same inventory output in Fabric and record build, startup, memory and size measurements in [the test matrix](docs/testing.md#binding-selection-and-first-use).
+
+## Framework expansion
+
+Check items only after running their acceptance tests. The first checklist above
+remains the regression suite for selection and lazy data.
+
+- [x] Revalidate selection, Java transfers, the linked feature matrix and GameTests.
+- [x] Audit dependencies, decoding costs, error handling and concurrency.
+- [x] Run upstream Fabric checks, client and server suites with an explicit outcome for each.
+- [x] Share Clap build settings and verify four-target releases and host-only debug builds.
+- [x] Inventory all public static methods. Verify pure translations against the JVM.
+- [x] Exercise generated mixins, early entrypoints and bidirectional Java interop.
+- [x] Verify frame-scoped Vulkan hooks on a real device and the inactive path on OpenGL.
+- [x] Compare the compute raytracer with a deterministic reference and test resource lifetime.
+- [ ] Verify the separate private Sodium migration against its upstream compatibility matrix.
+- [ ] Measure both renderers with repeated controlled runs and publish the local comparison.
+- [ ] Verify standalone setup, generated agent skill and final release checks.

@@ -1,0 +1,138 @@
+name: Fabric compatibility
+
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTUP_TOOLCHAIN: stable
+
+jobs:
+  quality:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt
+      - run: bash scripts/check.sh
+      - run: cargo doc --workspace --no-deps --locked
+        env:
+          RUSTDOCFLAGS: -Dwarnings
+      - run: cargo fabric generate --check
+      - name: Check binding selection and JVM first-use behavior
+        run: |
+          cargo fabric --offline api --json > target/fabric/api-index.json
+          cargo test --locked -p cargo-fabric checked_usage -- --ignored --nocapture
+          cargo test --locked -p cargo-fabric checked_target_usage -- --ignored --nocapture
+          cargo test --locked -p cargo-fabric checked_statics -- --ignored --nocapture
+          cargo test --locked -p cargo-fabric checked_hooks -- --ignored --nocapture
+          cargo test --locked -p cargo-fabric checked_adapters -- --ignored --nocapture
+          cargo fabric coverage --json > target/fabric/static-coverage.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: binding-reports
+          path: |
+            target/fabric/api-index.json
+            target/fabric/static-coverage.json
+            target/fabric/usage-matrix.json
+          if-no-files-found: error
+
+  standalone:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: rustup toolchain install stable --profile minimal
+      - name: Build a new consumer with no Java or Gradle on PATH
+        shell: bash
+        run: bash scripts/test-consumer.sh "$(mktemp -d)"
+
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, windows-2025, macos-15-intel, macos-15]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: rustup toolchain install stable --profile minimal
+      - run: cargo fabric native -p hello-world --out native
+      - run: cargo test -p cargo-fabric --locked checked_jni -- --ignored --nocapture
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-${{ matrix.runner }}
+          path: native/
+          if-no-files-found: error
+
+  package:
+    needs: [quality, standalone, native]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: rustup toolchain install stable --profile minimal
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: native-*
+          merge-multiple: true
+          path: native
+      - name: Assemble both distributions
+        run: |
+          mkdir dist
+          cargo fabric package -p hello-world --from-dir native
+          cp target/fabric/hello-world-*.jar dist/native-hosts.jar
+          cargo fabric package -p hello-world
+          cp target/fabric/hello-world-*.jar dist/cross.jar
+      - run: cargo test -p cargo-fabric --locked checked_distribution -- --ignored --nocapture
+      - name: Prepare a software display
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb xauth libgl1-mesa-dri mesa-vulkan-drivers
+      - name: Exercise the production loader and Fabric GameTests
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          ALSOFT_DRIVERS: 'null'
+        run: |
+          xvfb-run -a cargo fabric test -p hello-world --jar dist/cross.jar --client --server
+          cp target/fabric/loom/hello-world/tests/client/{test,selected}.log
+          cargo fabric package -p hello-world --target linux-x86_64 --full-api
+          xvfb-run -a cargo fabric test -p hello-world --jar target/fabric/hello-world-0.1.0-linux-x86_64.jar --client
+          xvfb-run -a cargo fabric test -p lifecycle-fixture --production --client --server
+          xvfb-run -a cargo fabric test -p all-events-fixture --client --server
+          cargo fabric test -p hooks-fixture --server
+          cargo fabric test -p statics-fixture --server
+          xvfb-run -a cargo fabric test -p raytrace --features validation --client --renderer opengl
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: distributions
+          path: dist/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: gametest-logs
+          path: |
+            target/fabric/loom/*/tests/*/test.log
+            target/fabric/loom/*/tests/*/selected.log
+            target/fabric/loom/*/tests/*/results.xml
+
+  verify:
+    needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, windows-2025, macos-15-intel, macos-15]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: rustup toolchain install stable --profile minimal
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: distributions
+          path: dist
+      - run: cargo fabric test -p hello-world --jar dist/native-hosts.jar
+      - run: cargo fabric test -p hello-world --jar dist/cross.jar

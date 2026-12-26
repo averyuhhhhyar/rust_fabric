@@ -1,0 +1,712 @@
+//! Compile a small mod-specific Java bridge and assemble a deterministic JAR.
+//! Only a JDK and compile-time JARs are needed. Loom stays off the package path.
+use crate::{
+    native::{Library, Mod, Project},
+    tools::{Tools, digest, platform, run, versions},
+};
+use anyhow::{Context, Result, ensure};
+use cafebabe::{
+    ParseOptions,
+    constant_pool::{ConstantPoolItem, LiteralConstant},
+};
+use cargo_metadata::Package;
+use fabric_codegen::usage::{self, Plan};
+use heck::ToTitleCase;
+use serde_json::{Value, json};
+use std::{
+    borrow::Cow,
+    collections::{BTreeMap, BTreeSet},
+    env, fs,
+    io::{Read, Write},
+    path::{Path, PathBuf},
+};
+use tempfile::{NamedTempFile, tempdir_in};
+use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
+
+mod hooks;
+mod nested;
+#[cfg(test)]
+mod tests;
+
+const TEMPLATE: &str = include_str!("../../../java/bridge/NativeBridge.java.in");
+const INITIALIZERS: [(&str, &str, &str, &str); 4] = [
+    ("main", "Main", "ModInitializer", "onInitialize"),
+    (
+        "client",
+        "Client",
+        "ClientModInitializer",
+        "onInitializeClient",
+    ),
+    (
+        "server",
+        "Server",
+        "DedicatedServerModInitializer",
+        "onInitializeServer",
+    ),
+    (
+        "preLaunch",
+        "PreLaunch",
+        "net.fabricmc.loader.api.entrypoint.PreLaunchEntrypoint",
+        "onPreLaunch",
+    ),
+];
+
+fn metadata(m: &Mod, package: &Package) -> Result<Value> {
+    ensure!(
+        m.package == package.name.as_str(),
+        "native library belongs to {}, expected {}",
+        m.package,
+        package.name
+    );
+    let versions = versions();
+    let version = m
+        .version
+        .clone()
+        .unwrap_or_else(|| package.version.to_string());
+    let settings = &package.metadata["fabric"];
+    let mut doc = json!({
+        "schemaVersion":1,
+        "id":m.id,
+        "version":version,
+        "name":m.name.clone().unwrap_or_else(||package.name.to_title_case()),
+        "description":m.description.as_ref().or(package.description.as_ref()).cloned().unwrap_or_default(),
+        "authors":package.authors,
+        "environment":match m.flags & 7 {2=>"client",4=>"server",_=>"*"},
+        "entrypoints":{},
+        "depends":{
+            "minecraft":versions["minecraft"],
+            "fabricloader":format!(">={}",versions["loader"]),
+            "fabric-api":format!(">={}",versions["fabric_api"]),
+            "java":format!(">={}",versions["java"]),
+        },
+    });
+    if let Some(license) = m.license.as_ref().or(package.license.as_ref()) {
+        doc["license"] = json!(license);
+    }
+    let mut configs = Vec::new();
+    if hooks::mixins(m) {
+        configs.push(json!(hooks::config_name(m)));
+    }
+    if let Some(extra) = settings.get("mixins") {
+        configs.extend(
+            extra
+                .as_array()
+                .context("metadata.fabric.mixins must be an array")?
+                .iter()
+                .cloned(),
+        );
+    }
+    if !configs.is_empty() {
+        doc["mixins"] = json!(configs);
+    }
+    for field in [
+        "authors",
+        "contributors",
+        "contact",
+        "icon",
+        "accessWidener",
+        "custom",
+        "breaks",
+        "conflicts",
+        "recommends",
+        "suggests",
+        "provides",
+    ] {
+        if let Some(value) = settings.get(field) {
+            doc[field] = value.clone();
+        }
+    }
+    nested::metadata(settings, &mut doc)?;
+    if let Some(deps) = settings.get("depends") {
+        for (key, value) in deps
+            .as_object()
+            .context("metadata.fabric.depends must be a table")?
+        {
+            ensure!(
+                doc["depends"].get(key).is_none(),
+                "cannot replace pinned dependency {key}"
+            );
+            doc["depends"][key] = value.clone();
+        }
+    }
+    for (index, (key, suffix, _, _)) in INITIALIZERS.iter().enumerate() {
+        if m.flags & (1 << index) != 0 {
+            doc["entrypoints"][key] = json!([format!("{}.{}{}", m.namespace, m.class, suffix)]);
+        }
+    }
+    // Preserve optional JVM-facing entrypoints (including custom mod APIs)
+    // alongside the initializer traits inferred by the Rust compiler.
+    if let Some(extra) = settings.get("java-entrypoints") {
+        for (key, entries) in extra
+            .as_object()
+            .context("java-entrypoints must be a table")?
+        {
+            let mut combined = doc["entrypoints"][key]
+                .as_array()
+                .cloned()
+                .unwrap_or_default();
+            for class in entries
+                .as_array()
+                .context("expected a list of Java entrypoints")?
+            {
+                ensure!(
+                    class.as_str().is_some_and(crate::hooks::class_name)
+                        && !combined.contains(class),
+                    "invalid or duplicate Java entrypoint {class}"
+                );
+                combined.push(class.clone());
+            }
+            doc["entrypoints"][key] = json!(combined);
+        }
+    }
+    Ok(doc)
+}
+
+fn game_data(plan: &Plan) -> String {
+    let inventory = plan.includes("snapshot.Inventory");
+    let stack = plan.includes("snapshot.ItemStack");
+    let mut visible = vec![true];
+    let mut source = String::new();
+    for line in include_str!("../../../java/bridge/GameData.java.in").lines() {
+        if let Some(key) = line.trim().strip_prefix("// @if ") {
+            let on = match key {
+                "items" => plan.includes("table.items"),
+                "blocks" => plan.includes("table.blocks"),
+                "snapshots" => plan.snapshots(),
+                "inventory" => inventory,
+                "stack" => stack,
+                "stack_only" => stack && !inventory,
+                "field.item" => plan.snapshot_ids(),
+                column if usage::STACK_FIELDS.contains(&column) => plan.includes(column),
+                _ => panic!("unknown Java data helper {key}"),
+            };
+            visible.push(on && visible.last() == Some(&true));
+        } else if line.trim() == "// @end" {
+            visible.pop();
+        } else if visible.last() == Some(&true) {
+            source.push_str(line);
+            source.push('\n');
+        }
+    }
+    assert_eq!(visible, [true], "unbalanced Java data helper template");
+    source
+}
+
+fn adapters(plan: &Plan) -> String {
+    if plan.events.is_empty() {
+        return String::new();
+    }
+    let mut routes = Vec::new();
+    let mut classes = Vec::new();
+    for (client, side) in [(true, "Client"), (false, "Server")] {
+        let mut ids = vec![];
+        let mut cases = vec![];
+        for event in plan.events.iter().filter(|e| e.client == client) {
+            ids.push(event.id.to_string());
+            cases.push(format!(
+                "                {}",
+                fabric_codegen::adapter(event, plan.layout)
+            ));
+        }
+        if ids.is_empty() {
+            continue;
+        }
+        routes.push(format!(
+            "                    case {} -> {side}Adapters.install(id);",
+            ids.join(", ")
+        ));
+        classes.push(
+            include_str!("../../../java/bridge/Adapters.java.in")
+                .replace("@SIDE@", side)
+                .replace("@CASES@", &cases.join("\n")),
+        );
+    }
+    let words = plan
+        .events
+        .iter()
+        .map(|e| e.id / 32)
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .map(|id| id.to_string())
+        .collect::<Vec<_>>();
+    let mut params = vec!["int id".to_owned()];
+    let mut args = vec!["id".to_owned()];
+    for (ty, prefix, count) in [
+        ("Object", "obj", plan.layout.objects),
+        ("long", "bits", plan.layout.scalars),
+    ] {
+        for i in 0..count {
+            params.push(format!("{ty} {prefix}{i}"));
+            args.push(format!("{prefix}{i}"));
+        }
+    }
+    let interaction = if plan.includes("type.InteractionResult") {
+        include_str!("../../../java/bridge/Interaction.java.in")
+    } else {
+        ""
+    };
+    include_str!("../../../java/bridge/Events.java.in")
+        .replace("@PARAMETERS@", &params.join(", "))
+        .replace("@ARGUMENTS@", &args.join(", "))
+        .replace("@INTERACTION@", interaction)
+        .replace("@WORDS@", &words.join(", "))
+        .replace("@ROUTES@", &routes.join("\n"))
+        .replace("@ADAPTERS@", &classes.join("\n"))
+}
+
+fn bridge(m: &Mod, libs: &[Library], plan: &Plan) -> Result<String> {
+    let mut source = TEMPLATE
+        .replace("@PACKAGE@", &m.namespace)
+        .replace("@ID@", &m.id)
+        .replace("@SYMBOL@", &m.symbol)
+        .replace("@FLAGS@", &m.flags.to_string());
+    let mut platforms = Vec::new();
+    let mut cases = String::new();
+    for lib in libs {
+        let platform = &lib.platform;
+        platforms.push(platform.as_str());
+        cases.push_str(&format!(
+            "            case \"{platform}\" -> new Library(\"/natives/{platform}/{}\", \"{}\");\n",
+            lib.filename(),
+            digest(&lib.bytes)
+        ));
+    }
+    source = source
+        .replace("@LIBRARIES@", cases.trim_end())
+        .replace("@PLATFORMS@", &platforms.join(", "));
+    let install = if plan.events.is_empty() {
+        "if (requested != 0) throw new LinkageError(\"Unexpected subscription\");"
+    } else {
+        "install(requested);"
+    };
+    Ok(source
+        .replace("@INSTALL@", install)
+        .replace("@EVENTS@", &adapters(plan))
+        .replace("@HELPERS@", &game_data(plan))
+        .replace("@REFLECTION@", &hooks::reflection(m, plan)?))
+}
+
+fn compile(
+    tools: &Tools,
+    package: &Package,
+    m: &Mod,
+    libs: &[Library],
+    tmp: &Path,
+    plan: &Plan,
+    nested: Vec<PathBuf>,
+) -> Result<PathBuf> {
+    let classes = tmp.join("classes");
+    fs::create_dir_all(&classes)?;
+    let native = tmp.join("NativeBridge.java");
+    fs::write(&native, bridge(m, libs, plan)?)?;
+    let mut javac = tools.java("javac")?;
+    let sources = hooks::java_sources(package, &mut javac)?;
+    let mut cp = if hooks::mixins(m) || sources {
+        tools.classpath()?
+    } else {
+        tools.bridge_classpath(plan)?
+    };
+    if hooks::mixins(m) || sources {
+        hooks::add_classpath(tools, &mut cp)?;
+    }
+    if m.vulkan {
+        cp.extend(tools.vulkan_classpath()?);
+    }
+    cp.extend(nested);
+    if let Some(adapters) = hooks::class_directory(package)? {
+        cp.push(adapters);
+    }
+    javac
+        .args([
+            "--release",
+            versions()["java"],
+            "-proc:none",
+            "-encoding",
+            "UTF-8",
+            "-g:none",
+            "-Xlint:all,-classfile",
+            "-Werror",
+            "-d",
+        ])
+        .arg(&classes)
+        .arg("-classpath")
+        .arg(env::join_paths(&cp)?)
+        .arg(native);
+    for (index, (_, suffix, interface, method)) in INITIALIZERS.iter().enumerate() {
+        let kind = 1 << index;
+        if m.flags & kind == 0 {
+            continue;
+        }
+        let interface = if interface.contains('.') {
+            interface.to_string()
+        } else {
+            format!("net.fabricmc.api.{interface}")
+        };
+        let class = format!("{}{suffix}", m.class);
+        let path = tmp.join(format!("{class}.java"));
+        fs::write(
+            &path,
+            format!(
+                "package {};\npublic final class {class} implements {interface} {{\n    @Override public void {method}() {{ NativeBridge.initialize({kind}); }}\n}}\n",
+                m.namespace
+            ),
+        )?;
+        javac.arg(path);
+    }
+    hooks::compile(m, tmp, &mut javac, &cp)?;
+    run(&mut javac)?;
+    Ok(classes)
+}
+
+fn resources(root: &Path, dir: &Path, files: &mut BTreeMap<String, Cow<'_, [u8]>>) -> Result<()> {
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        let path = entry.path();
+        let kind = entry.file_type()?;
+        if kind.is_dir() {
+            resources(root, &path, files)?;
+        } else {
+            ensure!(
+                kind.is_file(),
+                "unexpected non-file resource {}",
+                path.display()
+            );
+            let key = path
+                .strip_prefix(root)?
+                .to_str()
+                .context("non-UTF8 resource")?
+                .replace('\\', "/");
+            ensure!(
+                !key.starts_with("natives/")
+                    && !key.starts_with("META-INF/")
+                    && key != "fabric.mod.json"
+                    && !key.ends_with(".class"),
+                "reserved resource {key}"
+            );
+            ensure!(
+                !key.split('/').any(|part| matches!(part, "" | "." | "..")),
+                "invalid resource path {key}"
+            );
+            ensure!(!files.contains_key(&key), "duplicate resource {key}");
+            files.insert(key, Cow::Owned(fs::read(path)?));
+        }
+    }
+    Ok(())
+}
+
+pub fn package(
+    tools: &Tools,
+    project: &Project,
+    libs: &[Library],
+    suffix: &str,
+) -> Result<PathBuf> {
+    let m = &libs.first().context("no native libraries")?.metadata;
+    ensure!(
+        libs.iter().all(|l| &l.metadata == m),
+        "platforms disagree on metadata, initializer traits or binding usage. Align target-specific code or use --full-api on all targets"
+    );
+    let info = metadata(m, &project.package)?;
+    let artifact = m
+        .artifact
+        .as_deref()
+        .unwrap_or(project.package.name.as_str());
+    let version = info["version"].as_str().context("missing version")?;
+    for component in [artifact, version] {
+        ensure!(
+            !component.is_empty()
+                && component
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b".+_-".contains(&b)),
+            "invalid JAR filename component {component}"
+        );
+    }
+    fs::create_dir_all(&project.target)?;
+    let tmp = tempdir_in(&project.target)?;
+    let selection = m.selection()?;
+    let plan = selection.plan()?;
+    ensure!(!plan.probing(), "cannot package a discovery library");
+    let mut files = BTreeMap::new();
+    let modules = nested::package(&project.package, &m.id, tmp.path(), &mut files)?;
+    let classes = compile(tools, &project.package, m, libs, tmp.path(), &plan, modules)?;
+    let prefix = m.namespace.replace('.', "/");
+    hooks::classes(&classes, &classes, &mut files)?;
+    if let Some(dir) = hooks::class_directory(&project.package)? {
+        hooks::classes(&dir, &dir, &mut files)?;
+    }
+    if hooks::mixins(m) {
+        files.insert(
+            hooks::config_name(m),
+            Cow::Owned(serde_json::to_vec_pretty(&hooks::config(m))?),
+        );
+    }
+    for lib in libs {
+        files.insert(
+            format!("natives/{}/{}", lib.platform, lib.filename()),
+            Cow::Borrowed(lib.bytes.as_slice()),
+        );
+    }
+    let crate_dir = project
+        .package
+        .manifest_path
+        .parent()
+        .context("missing crate directory")?
+        .as_std_path();
+    let assets = crate_dir.join("resources");
+    if assets.is_dir() {
+        ensure!(!assets.is_symlink(), "resources must be a local directory");
+        resources(&assets, &assets, &mut files)?;
+    }
+    hooks::resources(&project.package, &info, &mut files)?;
+    if let Some(icon) = info["icon"].as_str() {
+        ensure!(files.contains_key(icon), "missing resources/{icon}");
+    }
+    files.insert(
+        "fabric.mod.json".into(),
+        Cow::Owned(serde_json::to_vec_pretty(&info)?),
+    );
+    let natives = libs
+        .iter()
+        .map(|lib| {
+            (
+                format!("/natives/{}/{}", lib.platform, lib.filename()),
+                digest(&lib.bytes),
+            )
+        })
+        .collect();
+    let class = files
+        .get(&format!("{prefix}/NativeBridge.class"))
+        .context("missing compiled Java bridge")?;
+    check_native_resources(class, &prefix, &natives, &plan)?;
+    let mut jar = NamedTempFile::new_in(&project.target)?;
+    let mut zip = ZipWriter::new(jar.as_file_mut());
+    let options = SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated)
+        .last_modified_time(zip::DateTime::default());
+    zip.start_file("META-INF/MANIFEST.MF", options)?;
+    zip.write_all(b"Manifest-Version: 1.0\r\n\r\n")?;
+    for (name, data) in &files {
+        let method = if name.starts_with("META-INF/jars/") {
+            options.compression_method(zip::CompressionMethod::Stored)
+        } else {
+            options
+        };
+        zip.start_file(name, method)?;
+        zip.write_all(data)?;
+    }
+    zip.finish()?;
+    {
+        let mut check = ZipArchive::new(jar.reopen()?)?;
+        for (name, data) in files {
+            let mut extracted = Vec::new();
+            check.by_name(&name)?.read_to_end(&mut extracted)?;
+            ensure!(data == extracted, "corrupt JAR entry {name}");
+        }
+    }
+    let output = project
+        .target
+        .join(format!("{artifact}-{version}{suffix}.jar"));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        jar.as_file()
+            .set_permissions(fs::Permissions::from_mode(0o644))?;
+    }
+    let dir = usage::prepare(&project.target.join("bindings/generated"), selection)?;
+    let report = output.with_extension("bindings.json");
+    let mut result = serde_json::to_value(&plan)?;
+    result["sources"] = json!({
+        "bindings":dir.join("bindings.rs").strip_prefix(&project.target)?,
+        "bridge":output.with_extension("java").strip_prefix(&project.target)?,
+    });
+    result["build"] = serde_json::to_value(&project.compiler)?;
+    result["hooks"]=json!(m.hooks.iter().filter(|(id,h)| h.action!="reflect" || plan.full() || plan.includes(&format!("reflect.{id}")))
+        .map(|(id,h)|json!({"id":id,"function":h.function,"action":h.action,"signature":h.signature})).collect::<Vec<_>>());
+    result["platforms"] = json!(libs.iter().map(|lib| &lib.platform).collect::<Vec<_>>());
+    result["jar_sha256"] = json!(digest(&fs::read(jar.path())?));
+    fs::write(&report, serde_json::to_vec_pretty(&result)?)?;
+    fs::copy(
+        tmp.path().join("NativeBridge.java"),
+        output.with_extension("java"),
+    )?;
+    jar.persist(&output)?;
+    println!(
+        "Retained {} events, {} JNI members. See {}",
+        plan.events.len(),
+        plan.retained
+            .keys()
+            .filter(|key| key.starts_with("method."))
+            .count(),
+        report.display()
+    );
+    println!("Packaged {}", output.display());
+    Ok(output)
+}
+
+/// Read the same resource names and SHA-256 values that javac embedded in
+/// NativeBridge. The JVM may use a warm cache or only load one platform.
+fn check_native_resources(
+    class: &[u8],
+    prefix: &str,
+    natives: &BTreeMap<String, String>,
+    plan: &Plan,
+) -> Result<()> {
+    let bridge =
+        cafebabe::parse_class_with_options(class, ParseOptions::default().parse_bytecode(false))?;
+    ensure!(
+        *bridge.this_class == format!("{prefix}/NativeBridge"),
+        "wrong Java bridge class"
+    );
+    let dispatch = format!(
+        "(I{}{})I",
+        "Ljava/lang/Object;".repeat(plan.layout.objects),
+        "J".repeat(plan.layout.scalars)
+    );
+    for (name, required, descriptor) in [
+        ("dispatch", !plan.events.is_empty(), dispatch.as_str()),
+        ("itemKeys", plan.includes("table.items"), "()[B"),
+        ("blockKeys", plan.includes("table.blocks"), "()[B"),
+        ("stackData", plan.snapshots(), "(Ljava/lang/Object;)[B"),
+    ] {
+        use cafebabe::MethodAccessFlags as Method;
+        let mut methods = bridge.methods.iter().filter(|m| *m.name == *name);
+        let present = methods.next();
+        ensure!(
+            present.is_some() == required && methods.next().is_none(),
+            "unexpected or missing Java method {name}"
+        );
+        if let Some(method) = present {
+            ensure!(
+                method.access_flags.contains(Method::STATIC)
+                    && method.access_flags.contains(Method::NATIVE) == (name == "dispatch")
+                    && method.descriptor.to_string() == descriptor,
+                "wrong Java signature for {name}"
+            );
+        }
+    }
+    let mut paths = BTreeSet::new();
+    let mut hashes = BTreeSet::new();
+    for item in bridge.constantpool_iter() {
+        if let ConstantPoolItem::LiteralConstant(LiteralConstant::String(value)) = item {
+            if value.starts_with("/natives/") {
+                paths.insert(value);
+            } else if value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit()) {
+                hashes.insert(value);
+            }
+        }
+    }
+    ensure!(
+        paths.len() == natives.len(),
+        "native resource list disagrees with the Java bridge"
+    );
+    for path in paths {
+        let digest = natives
+            .get(path.as_ref())
+            .with_context(|| format!("missing native resource {path}"))?;
+        ensure!(
+            hashes.remove(digest.as_str()),
+            "native digest mismatch for {path}"
+        );
+    }
+    ensure!(
+        hashes.is_empty(),
+        "unmatched native digests in the Java bridge"
+    );
+    Ok(())
+}
+
+/// Verify the selected mod, native targets and declared Java adapters before launch.
+fn inspect(project: &Project, jar: &Path) -> Result<String> {
+    let mut archive = ZipArchive::new(fs::File::open(jar)?)?;
+    let info: Value = serde_json::from_reader(archive.by_name("fabric.mod.json")?)?;
+    let mut platforms = BTreeSet::new();
+    let mut natives = BTreeMap::new();
+    let mut root = None;
+    for index in 0..archive.len() {
+        let mut entry = archive.by_index(index)?;
+        let entry_name = entry.name()?;
+        let Some(name) = entry_name.strip_prefix("natives/") else {
+            continue;
+        };
+        let (target, file) = name.split_once('/').context("invalid native path")?;
+        ensure!(
+            platforms.insert(target.to_owned()),
+            "duplicate native for {target}"
+        );
+        let target = target.to_owned();
+        let file = file.to_owned();
+        let mut bytes = Vec::new();
+        entry.read_to_end(&mut bytes)?;
+        let lib = Library::inspect(&target, bytes)?;
+        ensure!(lib.filename() == file, "unexpected native filename {file}");
+        natives.insert(format!("/natives/{target}/{file}"), digest(&lib.bytes));
+        if let Some(previous) = &root {
+            ensure!(
+                *previous == lib.metadata,
+                "platforms disagree on mod metadata"
+            );
+        } else {
+            root = Some(lib.metadata);
+        }
+    }
+    let m = root.context("no Rust Fabric native libraries")?;
+    let plan = m.selection()?.plan()?;
+    ensure!(!plan.probing(), "cannot load a discovery library");
+    ensure!(
+        info == metadata(&m, &project.package)?,
+        "fabric.mod.json disagrees with the selected crate or native entrypoints"
+    );
+    ensure!(
+        platforms.contains(&platform()),
+        "missing host binary for {}",
+        platform()
+    );
+    let prefix = m.namespace.replace('.', "/");
+    let mut class = Vec::new();
+    archive
+        .by_name(&format!("{prefix}/NativeBridge.class"))?
+        .read_to_end(&mut class)?;
+    check_native_resources(&class, &prefix, &natives, &plan)?;
+    nested::inspect(&project.package, &m.id, &mut archive)?;
+    hooks::inspect(&mut archive, &m, &plan, &class)?;
+    for (side, expected) in [
+        ("ClientAdapters", plan.events.iter().any(|e| e.client)),
+        ("ServerAdapters", plan.events.iter().any(|e| !e.client)),
+        ("ItemTable", plan.includes("table.items")),
+        ("Snapshots", plan.snapshots()),
+        ("Interactions", plan.includes("type.InteractionResult")),
+    ] {
+        let name = format!("{prefix}/NativeBridge${side}.class");
+        ensure!(
+            archive.by_name(&name).is_ok() == expected,
+            "unexpected or missing helper {name}"
+        );
+    }
+    for (i, (_, suffix, _, _)) in INITIALIZERS.iter().enumerate() {
+        let class = format!("{prefix}/{}{suffix}.class", m.class);
+        ensure!(
+            archive.by_name(&class).is_ok() == (m.flags & (1 << i) != 0),
+            "unexpected or missing Fabric initializer {class}"
+        );
+    }
+    Ok(m.namespace)
+}
+
+/// In a separate JVM, prove that the host's native binary and the Java ABI agree.
+pub fn verify(tools: &Tools, project: &Project, jar: &Path) -> Result<()> {
+    let namespace = inspect(project, jar)?;
+    fs::create_dir_all(&project.target)?;
+    let temp = tempdir_in(&project.target)?;
+    let verify = temp.path().join("Verify.java");
+    fs::write(&verify, include_str!("../templates/Verify.java"))?;
+    run(tools
+        .java("java")?
+        .arg("--enable-native-access=ALL-UNNAMED")
+        .arg(format!(
+            "-Drustfabric.cache={}",
+            project.target.join("natives").display()
+        ))
+        .arg("-cp")
+        .arg(jar)
+        .arg(verify)
+        .arg(format!("{namespace}.NativeBridge")))
+}

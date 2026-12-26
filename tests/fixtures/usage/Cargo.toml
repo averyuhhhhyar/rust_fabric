@@ -1,0 +1,29 @@
+[package]
+name = "usage-fixture"
+edition.workspace = true
+version.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[features]
+default = []
+tick = []
+items = ["tick", "dep:usage-helper"]
+blocks = ["tick", "dep:usage-helper"]
+combined = ["items", "blocks"]
+indirect = ["tick", "dep:usage-helper"]
+display = ["tick"]
+identity = ["tick"]
+details = ["tick"]
+whole = ["tick"]
+target-specific = []
+reflection = []
+
+[dependencies]
+fabric = { path = "../../../crates/fabric", default-features = false, features = ["mc-26-4-1"] }
+usage-helper = { optional = true, path = "../usage-helper" }
+
+[lints]
+workspace = true

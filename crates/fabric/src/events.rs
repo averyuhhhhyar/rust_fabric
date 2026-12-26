@@ -1,0 +1,466 @@
+//! Take a cheap snapshot before dispatch. Only registration while a snapshot
+//! is live copies the listener list. Registry locks are released before running user code.
+use fabric_bindings::{Arguments, Policy, Stored};
+use fabric_runtime::{
+    EnvUnowned, JClass, JObject,
+    jni::errors::{Error, Result, ThrowRuntimeExAndDefault},
+    subscribe, subscriptions,
+};
+use std::{
+    cell::{Cell, RefCell},
+    collections::BTreeMap,
+    rc::Rc,
+    sync::{Arc, Mutex, PoisonError, RwLock, TryLockError},
+};
+
+type Ordinary = dyn FnMut(&Arguments<'_, '_>) -> Result<u8> + Send;
+type ClientLocal = dyn Fn(&Arguments<'_, '_>) -> Result<()>;
+type ServerLocal = dyn Fn(&Arguments<'_, '_>) -> Result<()> + Send + Sync;
+type Registry<T> = RwLock<BTreeMap<i32, List<T>>>;
+
+/// The common single-listener case has neither a vector nor a worker pool.
+/// Snapshotting only bumps one reference count, even with many listeners.
+#[derive(Clone, Default)]
+pub(crate) enum List<T> {
+    #[default]
+    Empty,
+    One(T),
+    Many(Arc<Vec<T>>),
+}
+
+impl<T: Clone> List<T> {
+    pub(crate) fn push(&mut self, value: T) {
+        match self {
+            Self::Empty => *self = Self::One(value),
+            Self::One(first) => *self = Self::Many(Arc::new(vec![first.clone(), value])),
+            Self::Many(items) => Arc::make_mut(items).push(value),
+        }
+    }
+
+    #[inline]
+    pub(crate) fn call(&self, mut invoke: impl FnMut(&T) -> Result<()>) -> Result<()> {
+        match self {
+            Self::Empty => Ok(()),
+            Self::One(handler) => invoke(handler),
+            Self::Many(handlers) => handlers.iter().try_for_each(invoke),
+        }
+    }
+}
+
+thread_local! {
+    static CLIENT_LOCAL: RefCell<BTreeMap<i32, List<Rc<ClientLocal>>>> = const { RefCell::new(BTreeMap::new()) };
+    static DISPATCHING: Cell<bool> = const { Cell::new(false) };
+}
+static SERVER_LOCAL: Registry<Arc<ServerLocal>> = RwLock::new(BTreeMap::new());
+static ORDINARY: Registry<Arc<Mutex<Ordinary>>> = RwLock::new(BTreeMap::new());
+
+fn add<T: Clone>(registry: &Registry<T>, event: i32, listener: T) {
+    registry
+        .write()
+        .unwrap_or_else(PoisonError::into_inner)
+        .entry(event)
+        .or_default()
+        .push(listener);
+    subscribe(event);
+}
+
+fn listeners<T: Clone>(registry: &Registry<T>, event: i32) -> List<T> {
+    registry
+        .read()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get(&event)
+        .cloned()
+        .unwrap_or_default()
+}
+
+struct DispatchGuard {
+    nested: bool,
+}
+
+impl Drop for DispatchGuard {
+    fn drop(&mut self) {
+        DISPATCHING.set(self.nested);
+    }
+}
+
+/// A shared event can arrive on both the client and integrated server at once.
+/// Serialize access to each FnMut. A synchronous reentry from Java must never
+/// wait on a callback already serving the outer event.
+fn invoke(listener: &Mutex<Ordinary>, args: &Arguments<'_, '_>, nested: bool) -> Result<u8> {
+    let mut listener = if nested {
+        match listener.try_lock() {
+            Ok(guard) => guard,
+            Err(TryLockError::Poisoned(error)) => error.into_inner(),
+            Err(TryLockError::WouldBlock) => return Err(Error::TryLock),
+        }
+    } else {
+        listener.lock().unwrap_or_else(PoisonError::into_inner)
+    };
+    listener(args)
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Key {
+    id: i32,
+    label: &'static str,
+}
+impl Key {
+    const fn new(id: i32, label: &'static str) -> Self {
+        let ids = fabric_bindings::ENABLED;
+        let mut index = 0;
+        while index < ids.len() {
+            if ids[index] == id {
+                return Self { id, label: "" };
+            }
+            index += 1;
+        }
+        Self { id, label }
+    }
+
+    #[inline]
+    fn track(self) {
+        if !self.label.is_empty() {
+            let _: Result<()> = fabric_bindings::omitted(self.label);
+        }
+    }
+    fn register(self, handler: impl FnMut(&Arguments<'_, '_>) -> Result<u8> + Send + 'static) {
+        self.track();
+        add(&ORDINARY, self.id, Arc::new(Mutex::new(handler)));
+    }
+}
+
+fn client_local(key: Key, handler: impl Fn(&Arguments<'_, '_>) -> Result<()> + 'static) {
+    key.track();
+    CLIENT_LOCAL.with_borrow_mut(|map| map.entry(key.id).or_default().push(Rc::new(handler)));
+    subscribe(key.id);
+}
+
+fn shared_local(
+    key: Key,
+    handler: impl Fn(&Arguments<'_, '_>) -> Result<()> + Send + Sync + 'static,
+) {
+    key.track();
+    add(&SERVER_LOCAL, key.id, Arc::new(handler));
+}
+
+/// The standard interaction outcomes for Fabric item, block and entity callbacks.
+/// Pass continues to the next listener. ItemEvents and BlockEvents use None to continue.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[repr(u8)]
+pub enum InteractionResult {
+    Pass = 1,
+    Success,
+    SuccessServer,
+    Consume,
+    Fail,
+    TryWithEmptyHand,
+}
+
+trait Reply {
+    fn code(self) -> u8;
+}
+impl Reply for bool {
+    fn code(self) -> u8 {
+        u8::from(self)
+    }
+}
+impl Reply for InteractionResult {
+    fn code(self) -> u8 {
+        self as u8
+    }
+}
+impl Reply for Option<InteractionResult> {
+    fn code(self) -> u8 {
+        self.map_or(0, Reply::code)
+    }
+}
+
+fn decide<T: Clone>(
+    callbacks: &List<T>,
+    policy: Policy,
+    mut vote: impl FnMut(&T) -> Result<u8>,
+) -> Result<u8> {
+    let initial = match policy {
+        Policy::StopOnFalse | Policy::AllTrue => 1,
+        Policy::FirstNonPass => InteractionResult::Pass.code(),
+        Policy::StopOnTrue | Policy::FirstNonNull => 0,
+        Policy::Notify => unreachable!("notifications have no result"),
+    };
+    let items = match callbacks {
+        List::Empty => return Ok(initial),
+        List::One(f) => return vote(f),
+        List::Many(group) => group,
+    };
+    let mut result = initial;
+    for f in items.iter() {
+        if policy == Policy::AllTrue {
+            result &= vote(f)?;
+        } else {
+            result = vote(f)?;
+            if result != initial {
+                break;
+            }
+        }
+    }
+    Ok(result)
+}
+
+fn run(event: i32, args: Arguments<'_, '_>, client: bool, policy: Policy) -> Result<u8> {
+    let guard = DispatchGuard {
+        nested: DISPATCHING.replace(true),
+    };
+    let callbacks = listeners(&ORDINARY, event);
+    if policy != Policy::Notify {
+        return decide(&callbacks, policy, |f| invoke(f, &args, guard.nested));
+    }
+    if client {
+        let local = CLIENT_LOCAL.with_borrow(|map| map.get(&event).cloned().unwrap_or_default());
+        local.call(|f| f(&args))?;
+    } else {
+        listeners(&SERVER_LOCAL, event).call(|f| f(&args))?;
+    }
+    #[cfg(feature = "parallel")]
+    if !guard.nested
+        && let List::Many(group) = &callbacks
+        && let Some(pool) = crate::parallel::workers()
+    {
+        use rayon::prelude::*;
+        fabric_bindings::threaded::drive(args, pool, |reader| {
+            group
+                .par_iter()
+                .try_for_each(|f| invoke(f, &reader.arguments(), false).map(|_| ()))
+        })?;
+        return Ok(0);
+    }
+    callbacks.call(|f| invoke(f, &args, guard.nested).map(|_| ()))?;
+    Ok(0)
+}
+
+/// One native transition per Fabric event, including the return decision.
+/// Primitive values cross as bits. No Java object array is needed.
+pub fn dispatch<'local>(
+    mut unowned: EnvUnowned<'local>,
+    class: JClass<'local>,
+    event: i32,
+    inputs: [JObject<'local>; 6],
+    scalars: [i64; 4],
+) -> i32 {
+    unowned
+        .with_env(|env| -> Result<i32> {
+            let frame = fabric_bindings::Context::new(env, class);
+            let (args, client, policy) = Arguments::decode(&frame, event, inputs, scalars)?;
+            let result = run(event, args, client, policy)?;
+            Ok((subscriptions() << 8) | i32::from(result))
+        })
+        .resolve::<ThrowRuntimeExAndDefault>()
+}
+
+macro_rules! object_arg {
+    ($args:ident,$index:expr,$ty:ident) => {
+        match &$args.slots[$index] {
+            Stored::$ty(value) => value,
+            _ => return Err(Error::WrongObjectType),
+        }
+    };
+}
+macro_rules! optional_arg {
+    ($args:ident,$index:expr,$ty:ident) => {
+        match &$args.slots[$index] {
+            Stored::$ty(value) => Some(value),
+            Stored::Empty => None,
+            _ => return Err(Error::WrongObjectType),
+        }
+    };
+}
+macro_rules! text_arg {
+    ($args:ident,$index:expr) => {
+        match &$args.slots[$index] {
+            Stored::Text(value) => value.as_ref(),
+            _ => return Err(Error::WrongObjectType),
+        }
+    };
+}
+macro_rules! local {
+    (client,$key:expr,$handler:expr) => {
+        client_local($key, $handler)
+    };
+    (shared,$key:expr,$handler:expr) => {
+        shared_local($key, $handler)
+    };
+}
+
+macro_rules! event_api {
+    (
+        $name:ident, [$reply:ty], $kind:ident, [$($bound:ident),*], $stop:expr,
+        $args:ident, [$frame:lifetime, $local:lifetime],
+        $($arg:ident: [$ty:ty] => $value:expr),* $(,)?
+    ) => {
+        /// A synchronous decision. The event determines the continuation rule.
+        #[derive(Clone, Copy)]
+        pub struct $name(pub(crate) Key);
+
+        impl $name {
+            /// Preserve Fabric registration order and the event's short-circuit policy.
+            pub fn register(
+                self,
+                mut listener: impl for<$frame, $local> FnMut($($ty),*) -> Result<$reply> + Send + 'static,
+            ) {
+                self.0.register(move |$args| listener($($value),*).map(Reply::code));
+            }
+
+            /// Decision listeners always run on the invoking Java thread.
+            pub fn register_local(
+                self,
+                listener: impl for<$frame, $local> FnMut($($ty),*) -> Result<$reply> + Send + 'static,
+            ) {
+                self.register(listener);
+            }
+        }
+    };
+    (
+        $name:ident, notification, $kind:ident, [$($bound:ident),*], $stop:expr,
+        $args:ident, [$frame:lifetime, $local:lifetime],
+        $($arg:ident: [$ty:ty] => $value:expr),* $(,)?
+    ) => {
+        #[derive(Clone, Copy)]
+        pub struct $name(pub(crate) Key);
+
+        impl $name {
+            /// Run a lone listener directly. Multiple listeners can run on Rayon
+            /// with live reads and mutations serviced by the owning game thread.
+            pub fn register(
+                self,
+                mut listener: impl for<$frame, $local> FnMut($($ty),*) -> Result<()> + Send + 'static,
+            ) {
+                self.0.register(move |$args| listener($($value),*).map(|()| 0));
+            }
+
+            /// Execute in order on the invoking thread before ordinary callbacks.
+            pub fn register_local(
+                self,
+                listener: impl for<$frame, $local> Fn($($ty),*) -> Result<()> + 'static $(+ $bound)*,
+            ) {
+                local!($kind, self.0, move |$args| listener($($value),*));
+            }
+
+            #[cfg(feature = "parallel")]
+            /// Capture one snapshot on the owning thread and share it among workers.
+            pub fn parallel<S: Send + Sync + 'static>(
+                self,
+                snapshot: impl for<$frame, $local> Fn($($ty),*) -> Result<Option<S>> + 'static $(+ $bound)*,
+            ) -> Arc<crate::parallel::ParallelListeners<S>> {
+                self.parallel_collect(snapshot, |$($arg,)* _| {
+                    let _ = ($($arg,)*);
+                    Ok(())
+                })
+            }
+
+            #[cfg(feature = "parallel")]
+            /// Apply the ordered worker results on the owning thread.
+            pub fn parallel_collect<S: Send + Sync + 'static, O: Send + 'static>(
+                self,
+                snapshot: impl for<$frame, $local> Fn($($ty),*) -> Result<Option<S>> + 'static $(+ $bound)*,
+                apply: impl for<$frame, $local> Fn($($ty,)* &[O]) -> Result<()> + 'static $(+ $bound)*,
+            ) -> Arc<crate::parallel::ParallelListeners<S, O>> {
+                let listeners = Arc::new(crate::parallel::ParallelListeners::new());
+                let group = Arc::clone(&listeners);
+                self.register_local(move |$($arg),*| {
+                    group.dispatch(|| snapshot($($arg),*), |out| apply($($arg,)* out))
+                });
+                listeners
+            }
+
+            #[cfg(feature = "async")]
+            /// Start an owned Tokio future. Pending work skips additional invocations.
+            pub fn register_async<Fut: Future<Output = ()> + Send + 'static>(
+                self,
+                work: impl Fn() -> Fut + Send + Sync + 'static,
+            ) -> std::io::Result<()> {
+                self.register_async_with(
+                    |$($arg),*| {
+                        let _ = ($($arg,)*);
+                        Ok(Some(()))
+                    },
+                    move |()| work(),
+                )
+            }
+
+            #[cfg(feature = "async")]
+            /// Capture owned input on the event thread before spawning the future.
+            pub fn register_async_with<I: Send + 'static, Fut: Future<Output = ()> + Send + 'static>(
+                self,
+                snapshot: impl for<$frame, $local> Fn($($ty),*) -> Result<Option<I>> + 'static $(+ $bound)*,
+                work: impl Fn(I) -> Fut + Send + Sync + 'static,
+            ) -> std::io::Result<()> {
+                let task = crate::asynchronous::Task::new(work)?;
+                if self.0.id != $stop.0.id {
+                    let cancel = Arc::clone(&task);
+                    $stop.register_local(move |_| {
+                        cancel.cancel();
+                        Ok(())
+                    });
+                }
+                self.register_local(move |$($arg),*| task.run(|| snapshot($($arg),*)));
+                Ok(())
+            }
+        }
+    };
+}
+
+include!("../../fabric-bindings/src/event_api.rs");
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn empty_args() -> Arguments<'static, 'static> {
+        Arguments {
+            slots: std::array::from_fn(|_| Stored::Empty),
+            scalars: [0; 4],
+        }
+    }
+
+    #[test]
+    fn shared_callbacks_serialize_cross_thread_calls_and_reject_recursive_borrows() {
+        let mut calls = 0;
+        let handler: Arc<Mutex<Ordinary>> = Arc::new(Mutex::new(move |_: &Arguments<'_, '_>| {
+            calls += 1;
+            std::thread::yield_now();
+            Ok(calls)
+        }));
+        let lock = handler.lock().unwrap();
+        assert!(matches!(
+            invoke(&handler, &empty_args(), true),
+            Err(Error::TryLock)
+        ));
+        drop(lock);
+        let results = std::thread::scope(|scope| {
+            let fire = || (0..100).map(|_| invoke(&handler, &empty_args(), false).unwrap());
+            let other = scope.spawn(move || fire().collect::<Vec<_>>());
+            let mut values: Vec<_> = fire().collect();
+            values.extend(other.join().unwrap());
+            values.sort_unstable();
+            values
+        });
+        assert_eq!(results, (1..=200).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn fabric_decisions_preserve_order_and_termination() -> Result<()> {
+        for (policy, values, expected, count) in [
+            (Policy::AllTrue, [1, 0, 1], 0, 3),
+            (Policy::StopOnFalse, [1, 0, 1], 0, 2),
+            (Policy::StopOnTrue, [0, 1, 0], 1, 2),
+            (Policy::FirstNonNull, [0, 1, 4], 1, 2),
+            (Policy::FirstNonPass, [1, 1, 4], 4, 3),
+        ] {
+            let callbacks = List::Many(Arc::new(values.to_vec()));
+            let mut calls = 0;
+            let result = decide(&callbacks, policy, |value| {
+                calls += 1;
+                Ok(*value)
+            })?;
+            assert_eq!((result, calls), (expected, count), "{policy:?}");
+        }
+        Ok(())
+    }
+}

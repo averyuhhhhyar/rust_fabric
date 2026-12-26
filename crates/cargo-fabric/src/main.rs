@@ -1,0 +1,292 @@
+//! Cargo subcommand for building Fabric mods.
+#![forbid(unsafe_code)]
+mod bridge;
+mod build;
+mod coverage;
+mod hooks;
+#[cfg(test)]
+mod jvm_tests;
+mod loom;
+mod native;
+mod scaffold;
+#[cfg(test)]
+mod static_tests;
+mod tools;
+#[cfg(test)]
+mod usage_tests;
+
+use anyhow::Result;
+use clap::{Args, Parser, Subcommand, ValueEnum};
+use std::{env, path::PathBuf};
+use tools::Tools;
+
+#[derive(Clone, Copy, ValueEnum)]
+enum ToolPath {
+    JavaHome,
+    GradleHome,
+}
+
+#[derive(Parser)]
+#[command(
+    name = "cargo fabric",
+    version,
+    about = "Build Rust mods for Minecraft Fabric"
+)]
+struct Cli {
+    /// Use previously cached toolchains and dependencies.
+    #[arg(long, global = true)]
+    offline: bool,
+    #[command(subcommand)]
+    action: Action,
+}
+
+#[derive(Args)]
+struct Setup {
+    /// Override Cargo's package name inferred from the directory.
+    #[arg(long)]
+    name: Option<String>,
+    /// Path to the Rust Fabric library crate.
+    #[arg(long)]
+    fabric_path: Option<PathBuf>,
+}
+
+#[derive(Args)]
+struct Selection {
+    #[arg(short = 'p', long)]
+    package: Option<String>,
+    #[arg(long)]
+    manifest_path: Option<PathBuf>,
+    /// Forward comma-separated Cargo features to discovery, build and tests.
+    #[arg(long, short = 'F', value_delimiter = ',')]
+    features: Vec<String>,
+    #[arg(long)]
+    no_default_features: bool,
+    /// Retain the entire validated Fabric API for dynamic usage.
+    #[arg(long)]
+    full_api: bool,
+}
+
+impl Selection {
+    fn project(&self) -> Result<native::Project> {
+        let mut project =
+            native::Project::find(self.package.as_deref(), self.manifest_path.as_deref())?;
+        project.features.clone_from(&self.features);
+        project.no_default_features = self.no_default_features;
+        project.full_api |= self.full_api;
+        Ok(project)
+    }
+}
+
+#[derive(Subcommand)]
+enum Action {
+    /// Initialize a Rust Fabric mod here, including the agent skill.
+    Init {
+        #[arg(default_value = ".")]
+        path: PathBuf,
+        #[command(flatten)]
+        setup: Setup,
+    },
+    /// Create a new mod directory with the same setup as init.
+    New {
+        path: PathBuf,
+        #[command(flatten)]
+        setup: Setup,
+    },
+    /// Install the cargo-fabric agent skill without changing the crate.
+    Skill {
+        #[arg(default_value = ".")]
+        path: PathBuf,
+        /// Replace an edited skill with the built-in version.
+        #[arg(long)]
+        force: bool,
+    },
+    /// Provision and check the managed Java and cross-build tools.
+    Doctor {
+        /// Provision one tool and print its directory for a build script.
+        #[arg(long, value_enum)]
+        print: Option<ToolPath>,
+    },
+    /// Search validated event signatures, game types and helpers, even offline.
+    Api {
+        /// Scan public static methods instead of the event projection.
+        #[arg(long)]
+        statics: bool,
+        /// Filter by Rust name, Java name, module or callback argument.
+        #[arg(default_value = "")]
+        query: String,
+        /// Include Java descriptors and binding keys in machine-readable output.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Report native translation coverage across the pinned game, API and Loader.
+    Coverage {
+        /// Include every descriptor and JVM fallback reason.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Generate or verify the Rust API against Loom's sources and bytecode.
+    Generate {
+        #[arg(long)]
+        check: bool,
+        #[arg(long)]
+        output: Option<PathBuf>,
+    },
+    /// Launch the mod in an isolated Minecraft instance.
+    Run {
+        #[arg(value_parser = ["client","server"])]
+        side: String,
+        #[command(flatten)]
+        selection: Selection,
+    },
+    /// Test Rust, native loading and optional Fabric GameTests.
+    Test {
+        #[command(flatten)]
+        selection: Selection,
+        /// Exercise the universal release JAR.
+        #[arg(long, conflicts_with = "jar")]
+        production: bool,
+        /// Exercise an existing JAR from the selected mod.
+        #[arg(long)]
+        jar: Option<PathBuf>,
+        #[arg(long)]
+        client: bool,
+        /// Require this renderer and keep its test settings isolated.
+        #[arg(long, requires = "client", value_parser = ["vulkan", "opengl"])]
+        renderer: Option<String>,
+        #[arg(long)]
+        server: bool,
+    },
+    /// Build a universal optimized JAR, or use --debug for host-only development.
+    #[command(visible_alias = "package")]
+    Build(build::Build),
+    /// Export one portable release library for later assembly.
+    Native {
+        #[command(flatten)]
+        selection: Selection,
+        #[command(flatten)]
+        compiler: build::Compiler,
+        /// Choose a platform, defaulting to the current host.
+        #[arg(long, value_parser = build::platform)]
+        target: Option<String>,
+        #[arg(long)]
+        out: PathBuf,
+    },
+}
+
+fn main() -> Result<()> {
+    let mut argv: Vec<_> = env::args_os().collect();
+    if argv.get(1).is_some_and(|arg| arg == "fabric") {
+        argv.remove(1);
+    }
+    let cli = Cli::parse_from(argv);
+    match cli.action {
+        Action::Skill { path, force } => scaffold::skill(&path, force),
+        Action::Init { path, setup } => scaffold::init(
+            &path,
+            setup.name.as_deref(),
+            setup.fabric_path.as_deref(),
+            false,
+        ),
+        Action::New { path, setup } => scaffold::init(
+            &path,
+            setup.name.as_deref(),
+            setup.fabric_path.as_deref(),
+            true,
+        ),
+        Action::Coverage { json } => coverage::report(&Tools::new(cli.offline)?, None, json),
+        Action::Api {
+            query,
+            json,
+            statics,
+        } => {
+            if statics {
+                return coverage::report(&Tools::new(cli.offline)?, Some(&query), json);
+            }
+            let entries = fabric_codegen::lookup(&query)?;
+            let mut out = std::io::stdout().lock();
+            use std::io::Write;
+            if json {
+                serde_json::to_writer_pretty(&mut out, &entries)?;
+                writeln!(out)?;
+            } else if entries.is_empty() {
+                writeln!(out, "No Fabric bindings match {query:?}")?;
+            } else {
+                for entry in entries {
+                    if let Some(policy) = entry.behavior {
+                        writeln!(out, "{}  [{policy:?}]", entry.rust)?;
+                    } else {
+                        writeln!(out, "{}", entry.rust)?;
+                    }
+                }
+            }
+            Ok(())
+        }
+        Action::Generate { check, output } => {
+            loom::generate(&Tools::new(cli.offline)?, check, output)
+        }
+        Action::Run { selection, side } => {
+            let tools = Tools::new(cli.offline)?;
+            let project = selection.project()?;
+            let lib = project.build(&tools, &tools::platform(), false, true)?;
+            let jar = bridge::package(&tools, &project, &[lib], "-dev")?;
+            loom::launch(&tools, &project, &jar, &side, false, None)
+        }
+        Action::Test {
+            selection,
+            production,
+            jar,
+            client,
+            renderer,
+            server,
+        } => {
+            let tools = Tools::new(cli.offline)?;
+            let project = selection.project()?;
+            coverage::run_tests(&tools, &project)?;
+            let jar = match jar {
+                Some(jar) => jar.canonicalize()?,
+                None if production => {
+                    let libs = native::PLATFORMS
+                        .into_iter()
+                        .map(|p| project.build(&tools, p, true, false))
+                        .collect::<Result<Vec<_>>>()?;
+                    bridge::package(&tools, &project, &libs, "")?
+                }
+                None => {
+                    let lib = project.build(&tools, &tools::platform(), false, true)?;
+                    bridge::package(&tools, &project, &[lib], "-dev")?
+                }
+            };
+            bridge::verify(&tools, &project, &jar)?;
+            if client {
+                loom::launch(&tools, &project, &jar, "client", true, renderer.as_deref())?;
+            }
+            if server {
+                loom::launch(&tools, &project, &jar, "server", true, None)?;
+            }
+            Ok(())
+        }
+        Action::Build(args) => args.execute(&Tools::new(cli.offline)?),
+        Action::Native {
+            selection,
+            compiler,
+            target,
+            out,
+        } => {
+            let mut project = selection.project()?;
+            project.compiler = compiler;
+            let target = target.unwrap_or_else(tools::platform);
+            let lib = project.build(&Tools::new(cli.offline)?, &target, true, false)?;
+            project.export(&lib, &out)
+        }
+        Action::Doctor { print } => {
+            let tools = Tools::new(cli.offline)?;
+            let path = match print {
+                None => return tools.doctor(),
+                Some(ToolPath::JavaHome) => tools.jdk()?,
+                Some(ToolPath::GradleHome) => tools.gradle_home()?,
+            };
+            println!("{}", path.display());
+            Ok(())
+        }
+    }
+}

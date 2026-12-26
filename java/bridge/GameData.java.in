@@ -1,0 +1,95 @@
+    // @if blocks
+    private static byte[] blockKeys() {
+        var data = new StringBuilder();
+        var blocks = net.minecraft.core.registries.BuiltInRegistries.BLOCK;
+        for (var block : blocks) data.append(blocks.getKey(block)).append('\n');
+        return data.toString().getBytes(StandardCharsets.UTF_8);
+    }
+    // @end
+    // @if items
+    private static byte[] itemKeys() {
+        return ItemTable.catalog();
+    }
+
+    // Rust requests this table only on the first read after registry bootstrap.
+    private static final class ItemTable {
+        // @if field.item
+        private static final java.util.IdentityHashMap<net.minecraft.world.item.Item, Integer> ITEMS =
+            new java.util.IdentityHashMap<>();
+        // @end
+
+        private static byte[] catalog() {
+            var data = new StringBuilder();
+            var items = net.minecraft.core.registries.BuiltInRegistries.ITEM;
+            for (var item : items) {
+                // @if field.item
+                ITEMS.put(item, ITEMS.size());
+                // @end
+                data.append(items.getKey(item)).append('\n');
+            }
+            return data.toString().getBytes(StandardCharsets.UTF_8);
+        }
+    }
+    // @end
+
+    // @if snapshots
+    private static byte[] stackData(Object source) throws IOException {
+        return Snapshots.stacks(source);
+    }
+
+    private static final class Snapshots {
+        private static byte[] stacks(Object source) throws IOException {
+            var bytes = new ByteArrayOutputStream(512);
+            try (var out = new DataOutputStream(bytes)) {
+                // @if stack
+                if (source instanceof net.minecraft.world.item.ItemStack stack) {
+                    out.writeInt(1);
+                    writeStack(out, stack);
+                    return bytes.toByteArray();
+                }
+                // @end
+                // @if inventory
+                var inventory = (net.minecraft.world.entity.player.Inventory) source;
+                int slots = inventory.getContainerSize();
+                out.writeInt(slots);
+                for (int i = 0; i < slots; i++) writeStack(out, inventory.getItem(i));
+                // @end
+                // @if stack_only
+                throw new IllegalArgumentException("Expected an ItemStack");
+                // @end
+            }
+            // @if inventory
+            return bytes.toByteArray();
+            // @end
+        }
+
+        private static void writeStack(DataOutputStream out, net.minecraft.world.item.ItemStack stack)
+                throws IOException {
+            boolean present = !stack.isEmpty();
+            out.writeBoolean(present);
+            if (!present) return;
+            // @if field.item
+            Integer index = ItemTable.ITEMS.get(stack.getItem());
+            if (index == null) throw new IllegalStateException("Item registered after first registry read");
+            out.writeInt(index);
+            // @end
+            // @if field.count
+            out.writeInt(stack.getCount());
+            // @end
+            // @if field.damage
+            out.writeInt(stack.getDamageValue());
+            // @end
+            // @if field.max_damage
+            out.writeInt(stack.getMaxDamage());
+            // @end
+            // @if field.is_stackable
+            out.writeBoolean(stack.isStackable());
+            // @end
+            // @if field.name
+            byte[] name = stack.getHoverName().getString().getBytes(StandardCharsets.UTF_8);
+            out.writeInt(name.length);
+            out.write(name);
+            // @end
+        }
+    }
+    // @end

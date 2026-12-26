@@ -1,0 +1,11 @@
+[package]
+name = "usage-helper"
+edition.workspace = true
+version.workspace = true
+publish = false
+
+[dependencies]
+fabric = { path = "../../../crates/fabric", default-features = false, features = ["mc-26-4-1"] }
+
+[lints]
+workspace = true

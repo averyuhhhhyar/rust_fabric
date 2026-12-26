@@ -1,0 +1,173 @@
+//! Probe real Fabric callbacks beyond the Minecraft and MinecraftServer roots.
+use fabric::client::event::{
+    ClientChunkEvents, ClientHotbarScrollEvents, ClientLevelEvents, ClientPlayConnectionEvents,
+    ClientReceiveMessageEvents, ClientSendMessageEvents, ClientTickEvents, ScreenEvents,
+};
+use fabric::event::{
+    PlayerBlockBreakEvents, ServerChunkEvents, ServerEntityEvents, ServerLevelEvents,
+    ServerPlayConnectionEvents, ServerPlayerEvents, ServerTickEvents,
+};
+use std::sync::atomic::{AtomicU32, Ordering};
+
+const LEVEL: u32 = 1;
+const CHUNK: u32 = 2;
+const LEVEL_TICK: u32 = 4;
+const ENTITY: u32 = 8;
+const PLAYER: u32 = 16;
+const SERVER_JOIN: u32 = 32;
+const SCREEN: u32 = 64;
+const CLIENT_JOIN: u32 = 128;
+const CLIENT_LEVEL: u32 = 256;
+const CLIENT_TICK: u32 = 512;
+const CLIENT_CHUNK: u32 = 1024;
+const ALLOW: u32 = 2048;
+const ALL_VOTES: u32 = 4096;
+const SCROLL: u32 = 8192;
+const BLOCK: u32 = 16384;
+static SEEN: AtomicU32 = AtomicU32::new(0);
+fn mark(flag: u32) {
+    SEEN.fetch_or(flag, Ordering::Release);
+}
+fn first(flag: u32) -> bool {
+    SEEN.fetch_or(flag, Ordering::AcqRel) & flag == 0
+}
+fn require(flags: u32) {
+    let seen = SEEN.load(Ordering::Acquire);
+    assert_eq!(flags & !seen, 0, "missing Fabric callbacks, saw {seen:#x}");
+}
+pub fn check_server() {
+    require(LEVEL | CHUNK | LEVEL_TICK);
+}
+pub fn check_client() {
+    require(
+        ENTITY
+            | PLAYER
+            | SERVER_JOIN
+            | SCREEN
+            | CLIENT_JOIN
+            | CLIENT_LEVEL
+            | CLIENT_TICK
+            | CLIENT_CHUNK
+            | ALLOW
+            | ALL_VOTES
+            | SCROLL
+            | BLOCK,
+    );
+}
+
+pub fn common() {
+    ServerLevelEvents::LOAD.register(|server, level| {
+        assert!(!level.is_client_side()?);
+        assert_eq!(server.server_version()?, level.server()?.server_version()?);
+        mark(LEVEL);
+        Ok(())
+    });
+    ServerChunkEvents::CHUNK_LOAD.register(|level, chunk, _generated| {
+        if first(CHUNK) {
+            assert!(!level.is_client_side()?);
+            let pos = chunk.pos()?;
+            assert_eq!(pos.max_block_x()? - pos.min_block_x()?, 15);
+        }
+        Ok(())
+    });
+    ServerTickEvents::END_LEVEL_TICK.register(|level| {
+        if first(LEVEL_TICK) {
+            assert!(!level.is_client_side()?);
+        }
+        Ok(())
+    });
+    ServerEntityEvents::ENTITY_LOAD.register(|entity, level| {
+        if first(ENTITY) {
+            assert!(!level.is_client_side()?);
+            assert!(entity.position()?.is_finite()?);
+        }
+        Ok(())
+    });
+    ServerPlayerEvents::JOIN.register(|player| {
+        assert!(!player.name()?.string()?.is_empty());
+        assert!(player.food_data()?.food_level()? >= 0);
+        mark(PLAYER);
+        Ok(())
+    });
+    ServerPlayConnectionEvents::JOIN.register(|listener, _sender, server| {
+        assert!(!listener.player()?.name()?.string()?.is_empty());
+        assert_eq!(server.server_version()?, "26.4.1");
+        mark(SERVER_JOIN);
+        Ok(())
+    });
+    PlayerBlockBreakEvents::BEFORE.register(|level, player, pos, state, block_entity| {
+        if level.is_client_side()? {
+            assert!(block_entity.is_none());
+            assert!(player.is_alive()?);
+            assert_eq!(level.block_state(pos)?.is_air()?, state.is_air()?);
+            mark(BLOCK);
+        }
+        Ok(true)
+    });
+}
+
+pub fn client() {
+    ClientLevelEvents::AFTER_CLIENT_LEVEL_CHANGE.register(|_client, level| {
+        assert!(level.is_client_side()?);
+        mark(CLIENT_LEVEL);
+        Ok(())
+    });
+    ClientChunkEvents::CHUNK_LOAD.register(|level, chunk| {
+        if first(CLIENT_CHUNK) {
+            assert!(level.is_client_side()?);
+            let pos = chunk.pos()?;
+            assert_eq!(pos.max_block_z()? - pos.min_block_z()?, 15);
+        }
+        Ok(())
+    });
+    ClientTickEvents::END_LEVEL_TICK.register(|level| {
+        if first(CLIENT_TICK) {
+            assert!(level.is_client_side()?);
+            assert!(level.entity_count()? >= 0);
+        }
+        Ok(())
+    });
+    ClientPlayConnectionEvents::JOIN.register(|_handler, _sender, client| {
+        assert!(client.has_singleplayer_server()?);
+        mark(CLIENT_JOIN);
+        Ok(())
+    });
+    ScreenEvents::AFTER_INIT.register(|_client, screen, width, height| {
+        assert_eq!((screen.width()?, screen.height()?), (width, height));
+        mark(SCREEN);
+        Ok(())
+    });
+    // STOP_ON_FALSE suppresses the second listener for the denied message.
+    ClientSendMessageEvents::ALLOW_CHAT.register(|message| Ok(message != "deny ✓🦀"));
+    ClientSendMessageEvents::ALLOW_CHAT.register(|message| {
+        assert_ne!(message, "deny ✓🦀");
+        if message == "allow ✓🦀" {
+            mark(ALLOW);
+        }
+        Ok(true)
+    });
+    // ALL_TRUE calls both listeners, even if the first one returns false.
+    ClientReceiveMessageEvents::ALLOW_GAME
+        .register(|text, overlay| Ok(!overlay || text.string()? != "vote"));
+    ClientReceiveMessageEvents::ALLOW_GAME.register(|text, overlay| {
+        if overlay && text.string()? == "vote" {
+            mark(ALL_VOTES);
+        }
+        Ok(true)
+    });
+    // Exercise two separate projected object slots on Rayon and a nullable
+    // argument through a real Fabric callback.
+    for _ in 0..2 {
+        PlayerBlockBreakEvents::AFTER.register(|level, _, pos, state, block| {
+            assert!(block.is_none());
+            assert_eq!(level.block_state(pos)?.is_air()?, state.is_air()?);
+            Ok(())
+        });
+    }
+    ClientHotbarScrollEvents::AFTER.register(|inventory, before, after, dx, dy| {
+        assert_eq!((before, after, dx, dy), (3, 5, -0.5, 1.25));
+        assert!(inventory.size()? > 5);
+        mark(SCROLL);
+        Ok(())
+    });
+}

@@ -1,0 +1,192 @@
+//! Write Fabric mods in Rust. Select the Minecraft version in Cargo.toml
+//! and implement at least one initializer on the type marked with `#[fabric::init]`.
+//!
+//! ```rust
+//! use fabric::prelude::*;
+//! #[fabric::init(id = "two-sides", group = "org.example")]
+//! pub struct Mod;
+//! impl ModInitializer for Mod {
+//!     fn on_initialize() {}
+//! }
+//! impl ClientModInitializer for Mod {
+//!     fn on_initialize_client() {}
+//! }
+//! ```
+//!
+//! The compiler rejects roots that implement no initializer.
+//!
+//! ```compile_fail
+//! #[fabric::init]
+//! pub struct Empty;
+//! ```
+//!
+//! The compiler infers entrypoints from traits.
+//!
+//! ```compile_fail
+//! #[fabric::init(entrypoints(client))]
+//! pub struct Example;
+//! impl fabric::ClientModInitializer for Example {
+//!     fn on_initialize_client() {}
+//! }
+//! ```
+//!
+//! Java views cannot escape their callback.
+//!
+//! ```compile_fail
+//! use fabric::client::event::ClientTickEvents;
+//! ClientTickEvents::END_CLIENT_TICK.register(|client| {
+//!     let player = client.player()?;
+//!     ClientTickEvents::END_CLIENT_TICK.register(move |_| {
+//!         println!("{}", player.is_some());
+//!         Ok(())
+//!     });
+//!     Ok(())
+//! });
+//! ```
+#![forbid(unsafe_code)]
+
+#[cfg(feature = "async")]
+mod asynchronous;
+mod events;
+#[cfg(feature = "parallel")]
+pub mod parallel;
+#[cfg(feature = "adapters")]
+pub use fabric_adapters as adapters;
+pub use fabric_bindings::java;
+pub use fabric_bindings::statics;
+pub use fabric_macros::{init, java_export, java_method, mixin};
+pub use fabric_runtime::jni::errors::{Error as FabricError, Result};
+pub use fabric_runtime::{
+    ClientModInitializer, DedicatedServerModInitializer, ModInitializer, PreLaunchEntrypoint,
+};
+
+pub mod prelude {
+    pub use crate::{
+        ClientModInitializer, DedicatedServerModInitializer, FabricError, ModInitializer,
+        PreLaunchEntrypoint,
+    };
+}
+/// Keep the complete validated API when usage is determined outside Rust,
+/// for example by an embedded language or reflective registration.
+pub fn retain_all() {
+    if !fabric_bindings::FULL {
+        let _: Result<()> = fabric_bindings::omitted("__rustfabric_use_v2[all]__");
+    }
+}
+
+pub mod minecraft {
+    pub use crate::events::InteractionResult;
+    pub use fabric_bindings::{
+        Block, BlockEntity, BlockId, BlockPos, BlockState, ChatTypeBound, ChunkPos,
+        CloseableResourceManager, CommandSourceStack, Component, DamageSource, Entity,
+        EntitySpawnReason, EquipmentSlot, FoodData, FullChunkStatus, Inventory, InventorySnapshot,
+        Item, ItemId, ItemStack, Level, LevelChunk, LevelData, LivingEntity, MinecraftServer,
+        MobEffectInstance, MutableComponent, Player, PlayerChatMessage, PlayerList, Pose, Registry,
+        RegistryAccess, ServerConfigurationPacketListenerImpl, ServerGamePacketListenerImpl,
+        ServerLevel, ServerPlayer, StackSnapshot, Vec3, cached_blocks, cached_items,
+    };
+    pub use fabric_bindings::{
+        BlockHitResult, Direction, EntityHitResult, HitResultType, InteractionHand, UseOnContext,
+    };
+    pub mod client {
+        pub use fabric_bindings::{
+            ClientConfigurationPacketListenerImpl, ClientLevel, ClientLevelData,
+            ClientPacketListener, IntegratedServer, LocalPlayer, Minecraft,
+        };
+        pub mod gui {
+            pub use fabric_bindings::{
+                AnvilScreen, BookViewScreen, ChatScreen, ContainerScreen, CraftingScreen,
+                CreativeModeInventoryScreen, DeathScreen, FurnaceScreen, Gui, InventoryScreen,
+                OptionsScreen, PauseScreen, Screen, ScreenType, TitleScreen,
+            };
+        }
+    }
+}
+pub mod client {
+    /// Access the borrowed Vulkan renderer during an in-world frame.
+    #[cfg(feature = "vulkan")]
+    pub mod vulkan {
+        pub use fabric_vulkan::{Frame, World, ash, with_frame};
+
+        /// Run after world post-processing, before the HUD. The callback runs
+        /// on the render thread and is never invoked on other graphics backends.
+        pub fn register(callback: impl Fn(&Frame) + Send + Sync + 'static) {
+            if !fabric_bindings::VULKAN {
+                let _: crate::Result<()> =
+                    fabric_bindings::omitted("__rustfabric_use_v2[vulkan.frame]__");
+            }
+            fabric_vulkan::register(callback);
+        }
+
+        /// Ask RenderPearl to enable KHR acceleration structures, ray queries
+        /// and device addresses at device creation. The callback runs even
+        /// when Vulkan lacks these features. Check [Frame::ray_query] first.
+        pub fn register_ray_query(callback: impl Fn(&Frame) + Send + Sync + 'static) {
+            request_ray_query();
+            register(callback);
+        }
+
+        /// Request optional ray queries for a world pass or precompiled pipeline.
+        pub fn request_ray_query() {
+            if !fabric_bindings::RAY_QUERY {
+                let _: crate::Result<()> =
+                    fabric_bindings::omitted("__rustfabric_use_v2[vulkan.ray_query]__");
+            }
+        }
+
+        /// Run immediately after terrain and entities, before the hand,
+        /// post-processing and HUD. The original depth image is still available.
+        pub fn register_world(callback: impl Fn(&Frame, &World) + Send + Sync + 'static) {
+            if !fabric_bindings::WORLD {
+                let _: crate::Result<()> =
+                    fabric_bindings::omitted("__rustfabric_use_v2[vulkan.world]__");
+            }
+            fabric_vulkan::register_world(callback);
+        }
+
+        /// Prepare device resources at the beginning of rendering, including
+        /// title screens. Called until all such callbacks return true. Store
+        /// state in [Frame::with_resource] and avoid blocking the render thread.
+        pub fn register_prepare(callback: impl Fn(&Frame) -> bool + Send + Sync + 'static) {
+            if !fabric_bindings::PREPARE {
+                let _: crate::Result<()> =
+                    fabric_bindings::omitted("__rustfabric_use_v2[vulkan.prepare]__");
+            }
+            fabric_vulkan::register_prepare(callback);
+        }
+    }
+    pub mod event {
+        pub use crate::events::client::*;
+    }
+}
+pub mod event {
+    pub use crate::events::server::*;
+}
+pub mod networking {
+    pub use fabric_bindings::PacketSender;
+}
+pub mod entity {
+    pub use fabric_bindings::EffectEventContext;
+}
+
+#[cfg(not(feature = "vulkan"))]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! export_vulkan {
+    ($name:literal) => {};
+}
+
+#[doc(hidden)]
+pub mod __private {
+    pub use crate::events::dispatch;
+    #[cfg(not(feature = "vulkan"))]
+    pub use crate::export_vulkan;
+    pub use fabric_bindings::if_vulkan;
+    pub use fabric_bindings::{SELECTION, export_dispatch, omitted, retains_reflection};
+    pub use fabric_runtime::jni;
+    pub use fabric_runtime::{
+        Entries, EnvUnowned, JClass, JObject, Missing, Probe, flags, initialize,
+    };
+    #[cfg(feature = "vulkan")]
+    pub use fabric_vulkan::export_vulkan;
+}

@@ -1,0 +1,71 @@
+[workspace]
+members = ["crates/*", "examples/*", "tests/fixtures/*"]
+default-members = ["crates/cargo-fabric"]
+resolver = "3"
+
+[workspace.metadata.fabric]
+default-mod = "hello-world"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+
+[workspace.dependencies]
+fabric-vulkan = { path = "crates/fabric-vulkan" }
+fabric-adapters = { path = "crates/fabric-adapters" }
+ash = { version = "0.38.0", default-features = false, features = ["std", "debug"] }
+glam = "0.34.4"
+naga = { version = "31.0.1", default-features = false, features = ["wgsl-in", "spv-out"] }
+spirv = "0.4.0"
+fabric-runtime = { path = "crates/fabric-runtime" }
+fabric-macros = { path = "crates/fabric-macros" }
+fabric-codegen = { path = "crates/fabric-codegen" }
+fabric-bindings = { path = "crates/fabric-bindings" }
+anyhow = "1.0.105"
+cargo_metadata = "0.23.1"
+cafebabe = "0.9.0"
+clap = { version = "4.6.10", features = ["derive"] }
+data-encoding = "2.11.1"
+directories = "6.0.0"
+flate2 = "1.1.11"
+tar = "0.4.47"
+ureq = "3.6.0"
+heck = "0.5.0"
+loom = "0.7.3"
+jni = "0.22.5"
+jni-sys = "0.4.1"
+lzma-rust2 = { version = "0.27.0", default-features = false, features = ["std", "xz"] }
+object = { version = "0.41.1", default-features = false, features = ["read", "std"] }
+prettyplease = "0.3.1"
+proc-macro2 = "1.0.109"
+quote = "1.0.47"
+rayon = "1.12.0"
+tokio = { version = "1.55.0", features = ["rt-multi-thread", "time"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sha2 = "0.11.3"
+syn = { version = "3.0.10", features = ["full"] }
+tempfile = "3.27.0"
+toml_edit = "0.25.22"
+pathdiff = "0.2.3"
+tree-sitter = "0.27.3"
+tree-sitter-java = "0.23.5"
+zip = { version = "9.10.1", default-features = false, features = ["deflate"] }
+
+[workspace.lints.rust]
+warnings = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+all = { level = "deny", priority = -1 }
+undocumented_unsafe_blocks = "deny"
+dbg_macro = "deny"
+todo = "deny"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "unwind"
+strip = "debuginfo"

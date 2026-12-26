@@ -1,0 +1,22 @@
+[package]
+name = "raytrace"
+version.workspace = true
+edition.workspace = true
+description = "Vulkan KHR hardware ray queries in Minecraft's world view."
+
+[lib]
+crate-type = ["cdylib"]
+
+[features]
+validation = ["dep:glam"]
+
+[dependencies]
+glam = { workspace = true, optional = true }
+fabric = { path = "../../crates/fabric", features = ["mc-26-4-1", "vulkan"], default-features = false }
+
+[build-dependencies]
+naga.workspace = true
+spirv.workspace = true
+
+[lints]
+workspace = true

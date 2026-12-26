@@ -1,0 +1,14 @@
+[package]
+name = "hello-world"
+version.workspace = true
+edition.workspace = true
+description = "Print the contents of a player's inventory once per opening."
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+fabric = { path = "../../crates/fabric", features = ["mc-26-4-1"] }
+
+[lints]
+workspace = true

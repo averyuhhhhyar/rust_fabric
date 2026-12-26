@@ -1,0 +1,15 @@
+[package]
+name = "interop-fixture"
+edition.workspace = true
+version.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+fabric = { path = "../../../crates/fabric", features = ["mc-26-4-1", "parallel"] }
+jni.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,77 @@
+plugins {
+    id 'net.fabricmc.fabric-loom'
+}
+
+def versions = gradle.versions
+java {
+    toolchain.languageVersion = JavaLanguageVersion.of(versions.java.toInteger())
+}
+tasks.withType(JavaCompile).configureEach {
+    options.release = versions.java.toInteger()
+    options.compilerArgs.addAll(['-Xlint:all', '-Werror'])
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:${versions.minecraft}"
+    implementation "net.fabricmc:fabric-loader:${versions.loader}"
+    implementation "net.fabricmc.fabric-api:fabric-api:${versions.fabric_api}"
+    productionRuntimeMods "net.fabricmc.fabric-api:fabric-api:${versions.fabric_api}"
+}
+
+
+// The source and bytecode always come from the same resolved dependency.
+tasks.register('bindingInputs') {
+    dependsOn 'genSources'
+    doLast {
+        def apis = configurations.compileClasspath.resolvedConfiguration.resolvedArtifacts
+        def modules = providers.gradleProperty('bindingModules').get().split(',').collectEntries { name ->
+            def api = apis.find { it.name == name }
+            if (api == null) throw new GradleException("Missing Fabric module $name")
+            def source = configurations.detachedConfiguration(dependencies.create(
+                "${api.moduleVersion.id}:sources@jar")).singleFile
+            [(name): [classes: api.file.absolutePath, sources: source.absolutePath]]
+        }
+        def game = sourceSets.main.compileClasspath.files.find { it.name.startsWith('minecraft-merged-') }
+        def inputs = [
+            game: game.absolutePath,
+            game_sources: game.absolutePath.replaceFirst(/\.jar$/, '-sources.jar'),
+            modules: modules
+        ]
+        def out = file(providers.gradleProperty('bindingInputsFile').get())
+        out.parentFile.mkdirs()
+        out.text = groovy.json.JsonOutput.toJson(inputs)
+    }
+}
+
+// Run the exact packaged JAR in an isolated production loader. The optional
+// GameTest mod is compiled separately so it never enters a distribution.
+if (providers.gradleProperty('modJar').isPresent()) {
+    def gameTest = providers.gradleProperty('gameTest').isPresent()
+    def modJar = file(providers.gradleProperty('modJar').get())
+    def runRoot = file(providers.gradleProperty('gameDir').get())
+    def harness = providers.gradleProperty('testSources')
+    if (harness.isPresent()) {
+        sourceSets.main.java.setSrcDirs([file(harness.get() + '/java')])
+        sourceSets.main.resources.setSrcDirs([file(harness.get() + '/resources')])
+    }
+    def launch = { task, boolean client ->
+        task.runDir = runRoot
+        task.mods.setFrom(configurations.productionRuntimeMods, files(modJar))
+        task.jvmArgs.addAll(['--enable-native-access=ALL-UNNAMED', '-Xmx2G',
+            "-Drustfabric.cache=${runRoot.absolutePath}/natives".toString()])
+        if (gameTest) {
+            task.mods.from(tasks.named('jar'))
+            task.jvmArgs.add(client ? '-Dfabric.client.gametest' : '-Dfabric-api.gametest')
+            if (!client) {
+                task.jvmArgs.add("-Dfabric-api.gametest.report-file=${runRoot.absolutePath}/results.xml".toString())
+            }
+        }
+    }
+    tasks.register('fabricClient', net.fabricmc.loom.task.prod.ClientProductionRunTask) {
+        launch(it, true)
+        useXVFB = false
+    }
+    tasks.register('fabricServer', net.fabricmc.loom.task.prod.ServerProductionRunTask) {
+        launch(it, false)
+    }
+}
