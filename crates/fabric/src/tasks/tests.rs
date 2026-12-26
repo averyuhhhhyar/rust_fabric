@@ -224,3 +224,84 @@ fn racing_ready_signals_recover_after_concurrent_drains_and_cancellation() {
     assert!(!ACTIVE.is_ready());
     assert_eq!(ready_count(252), 0);
 }
+
+#[test]
+fn failed_reply_does_not_discard_other_players_or_newer_completions() {
+    static READY: Ready = Ready::new();
+    let queue = BoundedTasks::new(2).notify(&READY);
+    queue.reserve().unwrap().finish("Alice");
+    queue.reserve().unwrap().finish("Bob");
+    let result = queue.try_for_each_ready(|name| {
+        assert_eq!(name, "Alice");
+        assert_eq!(queue.pending(), 1);
+        queue.reserve().unwrap().finish("Carol");
+        assert!(matches!(queue.reserve(), Err(Full)));
+        Err("reply failed")
+    });
+    assert_eq!(result, Err("reply failed"));
+    assert!(READY.is_ready());
+    let mut recipients = Vec::new();
+    queue
+        .try_for_each_ready(|name| {
+            recipients.push(name);
+            Ok::<_, ()>(())
+        })
+        .unwrap();
+    assert_eq!(recipients, ["Bob", "Carol"]);
+    assert_eq!(queue.pending(), 0);
+    assert!(!READY.is_ready());
+}
+
+#[test]
+fn delivery_panic_releases_the_batch_guard_and_leaves_the_rest_ready() {
+    static READY: Ready = Ready::new();
+    let queue = BoundedTasks::new(2).notify(&READY);
+    queue.reserve().unwrap().finish(1);
+    queue.reserve().unwrap().finish(2);
+    let panic = std::panic::catch_unwind(|| {
+        queue.try_for_each_ready::<()>(|value| panic!("failed to send {value}"))
+    });
+    assert!(panic.is_err());
+    assert!(READY.is_ready());
+    assert_eq!(queue.pending(), 1);
+    queue
+        .try_for_each_ready(|value| {
+            assert_eq!(value, 2);
+            assert!(!READY.is_ready());
+            queue.reserve().unwrap().finish(3);
+            Ok::<_, ()>(())
+        })
+        .unwrap();
+    assert_eq!(queue.drain_ready().collect::<Vec<_>>(), [3]);
+    assert!(!READY.is_ready());
+}
+
+#[test]
+fn cancellation_or_reentrant_draining_ends_only_the_current_batch() {
+    for cancel in [false, true] {
+        let queue = BoundedTasks::new(3);
+        queue.reserve().unwrap().finish(1);
+        queue.reserve().unwrap().finish(2);
+        queue
+            .try_for_each_ready(|value| {
+                assert_eq!(value, 1);
+                queue.try_for_each_ready::<()>(|_| panic!("nested consumer"))?;
+                thread::scope(|scope| {
+                    scope.spawn(|| {
+                        queue
+                            .try_for_each_ready::<()>(|_| panic!("competing consumer"))
+                            .unwrap();
+                        if cancel {
+                            queue.cancel_all();
+                        } else {
+                            assert_eq!(queue.drain_ready().collect::<Vec<_>>(), [2]);
+                        }
+                        queue.reserve().unwrap().finish(3);
+                    });
+                });
+                Ok::<_, ()>(())
+            })
+            .unwrap();
+        assert_eq!(queue.drain_ready().collect::<Vec<_>>(), [3]);
+    }
+}
