@@ -30,7 +30,7 @@ fn find_free_position(call: &mut Call) -> Result<()> {
     super::navigation::find_free_position(call, start)
 }
 
-fn check_size(half: Point, height: i32) -> Result<()> {
+pub(super) fn check_size(half: Point, height: i32) -> Result<()> {
     let min = Point::new(-half.x, 0, -half.z);
     let max = Point::new(half.x, height.saturating_sub(1).max(0), half.z);
     CuboidRegion::new(min, max).checked_len()?;
@@ -58,7 +58,7 @@ pub(super) fn sphere(call: &mut Call, args: &mut Arguments) -> Result<()> {
     call.info(format!("{affected} blocks have been created."))
 }
 
-fn make_sphere(
+pub(super) fn make_sphere(
     radius: [f64; 3],
     hollow: bool,
     mut place: impl FnMut(Point) -> Result<()>,
@@ -134,7 +134,7 @@ pub(super) fn cylinder(call: &mut Call, args: &mut Arguments) -> Result<()> {
     call.info(format!("{affected} blocks have been created."))
 }
 
-fn make_cylinder(
+pub(super) fn make_cylinder(
     radius: [f64; 2],
     height: i32,
     hollow: bool,

@@ -1,0 +1,315 @@
+// SPDX-FileCopyrightText: sk89q, WorldEdit team and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! BrushCommands and ToolUtilCommands. A brush belongs to the held item,
+//! and changing its shape preserves the range, destination and trace masks.
+use super::{block_item_error, player};
+use crate::{
+    Error, Result,
+    command::{
+        Arguments, Call,
+        arguments::{double, integer},
+        feedback::{AQUA, GRAY, PURPLE, rich, span},
+        generation, target_block,
+    },
+    edit_session::EditSession,
+    function::{Mask, Pattern},
+    history::BATCH,
+    math::BlockVector3 as Point,
+};
+use fabric::server::{blocks::StateId, chat::Click, player::Hand};
+use std::{cell::RefCell, rc::Rc};
+
+#[derive(Clone, Copy, Debug)]
+enum Shape {
+    Sphere,
+    Cylinder(i32),
+}
+
+impl Shape {
+    fn permission(self) -> &'static str {
+        match self {
+            Self::Sphere => "worldedit:brush.sphere",
+            Self::Cylinder(_) => "worldedit:brush.cylinder",
+        }
+    }
+}
+
+#[derive(Debug)]
+pub(crate) struct Brush {
+    shape: Shape,
+    pattern: Pattern,
+    radius: f64,
+    hollow: bool,
+    range: u32,
+    mask: Option<Mask>,
+    trace: Option<Mask>,
+}
+
+impl Brush {
+    fn new(shape: Shape, pattern: Pattern, radius: f64, hollow: bool) -> Self {
+        Self {
+            shape,
+            pattern,
+            radius,
+            hollow,
+            range: 500,
+            mask: None,
+            trace: None,
+        }
+    }
+
+    fn replace(&mut self, mut next: Self) {
+        next.range = self.range;
+        next.mask = self.mask.take();
+        next.trace = self.trace.take();
+        *self = next;
+    }
+
+    pub(super) fn act(&mut self, call: &mut Call) -> Result<bool> {
+        if !call.source.has_permission(self.shape.permission())? {
+            return Ok(false);
+        }
+        let mut origin = target_block::brush_target(call, self.range, self.trace.as_mut())?
+            .ok_or_else(|| Error::message("No block in sight!"))?;
+        let radius = self.radius;
+        let extent = (radius + 0.5).ceil().max(0.) as i32;
+        let height = match self.shape {
+            Shape::Sphere => extent.saturating_mul(2).saturating_add(1),
+            Shape::Cylinder(mut height) => {
+                if height < 0 {
+                    height = height.saturating_abs();
+                    origin = origin - Point::UP * height;
+                }
+                origin.y = origin.y.max(call.pos.min_y);
+                height.min(call.pos.max_y.saturating_sub(origin.y).saturating_add(1))
+            }
+        };
+        generation::check_size(Point::new(extent, 0, extent), height)?;
+        let shape = self.shape;
+        let hollow = self.hollow;
+        let read = self.mask.is_some() || call.state.mask.is_some();
+        call.edit(|session| {
+            let mut positions = Vec::new();
+            let mut place = |offset| {
+                let p = origin + offset;
+                if !read {
+                    return session.set(p, self.pattern.next());
+                }
+                positions.push([p.x, p.y, p.z]);
+                if positions.len() == BATCH {
+                    self.paint(session, &positions)?;
+                    positions.clear();
+                }
+                Ok(())
+            };
+            match shape {
+                Shape::Sphere => generation::make_sphere([radius; 3], hollow, &mut place)?,
+                Shape::Cylinder(_) => {
+                    generation::make_cylinder([radius; 2], height, hollow, &mut place)?
+                }
+            }
+            self.paint(session, &positions)
+        })?;
+        Ok(true)
+    }
+
+    fn paint(&mut self, session: &mut EditSession, positions: &[[i32; 3]]) -> Result<()> {
+        if positions.is_empty() {
+            return Ok(());
+        }
+        let mut states = vec![-1; positions.len()];
+        session
+            .registry()
+            .0
+            .snapshot_points_into(positions, &mut states)?;
+        for (&[x, y, z], raw) in positions.iter().zip(states) {
+            let replacement = self.pattern.next();
+            let Some(before) = StateId::from_raw(raw) else {
+                continue;
+            };
+            if let Some(mask) = &mut self.mask {
+                let (source, blocks) = session.registry();
+                if !mask.test(blocks, source, before)? {
+                    continue;
+                }
+            }
+            session.set_known(Point::new(x, y, z), replacement, Some(before))?;
+        }
+        Ok(())
+    }
+}
+
+fn held(call: &mut Call) -> Result<String> {
+    player(call)?;
+    call.state.wands.prepare(call.source)?;
+    Ok(call
+        .source
+        .held_item(Hand::Main)?
+        .unwrap_or_else(|| "minecraft:air".to_owned()))
+}
+
+pub(in crate::command) fn unbind(call: &mut Call, args: &mut Arguments) -> Result<()> {
+    args.finish()?;
+    let key = held(call)?;
+    let message = if call.state.wands.unbind(&key) {
+        "Brush unbound from your current item."
+    } else {
+        "Your current item is not bound."
+    };
+    call.info(message)
+}
+
+fn limit(call: &mut Call, radius: f64) -> Result<()> {
+    let maximum = call.state.wands.config().max_brush_radius;
+    if maximum > 0 && radius > f64::from(maximum) {
+        return Err(Error::message(format!(
+            "Maximum brush radius (in configuration): {maximum}"
+        )));
+    }
+    Ok(())
+}
+
+pub(in crate::command) fn equip(call: &mut Call, args: &mut Arguments) -> Result<()> {
+    let key = held(call)?;
+    let pattern = call.pattern(args)?;
+    let radius = double(args.next().unwrap_or("2"), "[radius]", "any double")?;
+    let shape = if call.literal == "cylinder" {
+        Shape::Cylinder(args.integer("[height]", 1)?)
+    } else {
+        Shape::Sphere
+    };
+    args.finish()?;
+    limit(call, radius)?;
+    if let Shape::Cylinder(height) = shape {
+        limit(call, height.into())?;
+    }
+    if call.source.blocks()?.id(&key).is_some() {
+        let name = call
+            .source
+            .held_name(Hand::Main)?
+            .unwrap_or_else(|| "Air".into());
+        return Err(block_item_error(&name));
+    }
+    let brush = Brush::new(shape, pattern, radius, args.flag('h'));
+    let tools = &mut call.state.wands;
+    tools.active.remove(&key);
+    if let Some(current) = tools.brushes.get(&key) {
+        current
+            .try_borrow_mut()
+            .map_err(|_| Error::message("An operation is already in progress."))?
+            .replace(brush);
+    } else {
+        tools.brushes.insert(key, Rc::new(RefCell::new(brush)));
+    }
+    match shape {
+        Shape::Sphere => call.source.reply_styled(&[
+            span("Sphere brush shape equipped (", PURPLE),
+            span(&radius.round().to_string(), PURPLE),
+            span(").", PURPLE),
+        ])?,
+        Shape::Cylinder(height) => call.source.reply_styled(&[
+            span("Cylinder brush shape equipped (", PURPLE),
+            span(&(radius as i32).to_string(), PURPLE),
+            span(" by ", PURPLE),
+            span(&height.to_string(), PURPLE),
+            span(").", PURPLE),
+        ])?,
+    }
+    call.source.reply_rich(&[
+        rich("Run ", GRAY),
+        rich("/brush unbind", AQUA).click(Click::Suggest("/brush unbind")),
+        rich(" while holding the item to unbind it.", GRAY),
+    ])?;
+    Ok(())
+}
+
+enum Change {
+    Material(Pattern),
+    Range(i32),
+    Size(i32),
+    Mask(Option<Mask>, bool),
+}
+
+fn range(value: i32) -> u32 {
+    u32::try_from(value).unwrap_or(500).min(500)
+}
+
+pub(in crate::command) fn option(call: &mut Call, args: &mut Arguments) -> Result<()> {
+    let key = held(call)?;
+    let change = match call.literal {
+        "material" => Change::Material(call.pattern(args)?),
+        "range" => Change::Range(integer(args.required("<range>")?, "<range>")?),
+        "size" => Change::Size(integer(args.required("<size>")?, "<size>")?),
+        _ => Change::Mask(
+            args.next()
+                .map(|name| call.mask(name, "[mask]"))
+                .transpose()?,
+            call.literal == "tracemask",
+        ),
+    };
+    args.finish()?;
+    if let Change::Size(value) = change {
+        limit(call, value.into())?;
+    }
+    let brush = call.state.wands.brushes.get(&key).ok_or_else(|| {
+        Error::message(
+            "You have no brush bound to your current item. Try /brush sphere for a basic brush.",
+        )
+    })?;
+    let mut brush = brush
+        .try_borrow_mut()
+        .map_err(|_| Error::message("An operation is already in progress."))?;
+    let result = match change {
+        Change::Material(pattern) => {
+            brush.pattern = pattern;
+            "Brush material set."
+        }
+        Change::Range(value) => {
+            brush.range = range(value);
+            "Brush range set."
+        }
+        Change::Size(value) => {
+            brush.radius = value.into();
+            "Brush size set."
+        }
+        Change::Mask(mask, true) => {
+            brush.trace = mask;
+            if brush.trace.is_some() {
+                "Trace mask set."
+            } else {
+                "Trace mask disabled."
+            }
+        }
+        Change::Mask(mask, false) => {
+            brush.mask = mask;
+            if brush.mask.is_some() {
+                "Brush mask set."
+            } else {
+                "Brush mask disabled."
+            }
+        }
+    };
+    drop(brush);
+    call.info(result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn reequipping_changes_material_and_shape_but_keeps_custom_range() {
+        let material = |id| Pattern::Block(StateId::from_raw(id).unwrap());
+        let mut brush = Brush::new(Shape::Sphere, material(3), 1., true);
+        brush.range = 35;
+        brush.replace(Brush::new(Shape::Cylinder(2), material(5), 2., false));
+        assert_eq!(brush.range, 35);
+        assert_eq!(brush.pattern.next().raw(), 5);
+        assert!(!brush.hollow);
+        assert_eq!(brush.shape.permission(), "worldedit:brush.cylinder");
+    }
+
+    #[test]
+    fn trace_range_caps_and_negative_values_reset_to_default() {
+        assert_eq!([-1, 0, 2, 500, 501].map(range), [500, 0, 2, 500, 500]);
+    }
+}

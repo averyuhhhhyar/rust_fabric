@@ -35,6 +35,21 @@ macro_rules! group {
     }
 }
 
+const BRUSHES: &[Spec] = &[
+    command!(
+        ["cylinder", "cyl", "c"],
+        "brush.cylinder",
+        "[-h] <pattern> [radius] [height]",
+        tool::brush::equip
+    ),
+    command!(["none", "unbind"], "", "", tool::brush::unbind),
+    command!(
+        ["sphere", "s"],
+        "brush.sphere",
+        "[-h] <pattern> [radius]",
+        tool::brush::equip
+    ),
+];
 const TOOLS: &[Spec] = &[
     command!(["none", "unbind"], "", "", tool::bind),
     command!(["selwand"], "setwand", "", tool::bind),
@@ -120,6 +135,42 @@ const WORLD_EDIT: &[Spec] = &[command!(
     super::snapshot::timezone
 )];
 pub(super) const COMMANDS: &[Spec] = &[
+    group!(
+        ["brush", "br", "/brush", "/br"],
+        "",
+        "<cylinder|none|sphere>",
+        BRUSHES
+    ),
+    command!(
+        ["mask"],
+        "brush.options.mask",
+        "[mask]",
+        tool::brush::option
+    ),
+    command!(
+        ["tracemask"],
+        "brush.options.tracemask",
+        "[mask]",
+        tool::brush::option
+    ),
+    command!(
+        ["material", "/material"],
+        "brush.options.material",
+        "<pattern>",
+        tool::brush::option
+    ),
+    command!(
+        ["size"],
+        "brush.options.size",
+        "<size>",
+        tool::brush::option
+    ),
+    command!(
+        ["range"],
+        "brush.options.range",
+        "<range>",
+        tool::brush::option
+    ),
     command!(
         ["searchitem", "/searchitem", "/l", "/search"],
         "searchitem",

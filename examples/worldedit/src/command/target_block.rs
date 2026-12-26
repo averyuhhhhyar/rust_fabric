@@ -102,6 +102,25 @@ fn sight_cells(position: Position, target: Target, range: u32) -> impl Iterator<
 }
 
 pub(super) fn trace(call: &mut Call, target: Target, range: u32) -> Result<Option<Point>> {
+    trace_to(call, target, range, None, false)
+}
+
+pub(super) fn brush_target(
+    call: &mut Call,
+    range: u32,
+    mask: Option<&mut crate::function::Mask>,
+) -> Result<Option<Point>> {
+    trace_to(call, Target::Existing, range, mask, true)
+}
+
+fn trace_to(
+    call: &mut Call,
+    target: Target,
+    range: u32,
+    mut mask: Option<&mut crate::function::Mask>,
+    return_last: bool,
+) -> Result<Option<Point>> {
+    let mut last = None;
     let mut points = sight_cells(call.pos, target, range).peekable();
     let mut wall = false;
     let mut coords = Vec::with_capacity(32);
@@ -116,6 +135,21 @@ pub(super) fn trace(call: &mut Call, target: Target, range: u32) -> Result<Optio
         states.resize(coords.len(), -1);
         call.source.snapshot_points_into(&coords, &mut states)?;
         for (&[x, y, z], &raw) in coords.iter().zip(&states) {
+            let point = Point::new(x, y, z);
+            if return_last {
+                if y < call.pos.min_y || y > call.pos.max_y {
+                    return Ok(None);
+                }
+                last = Some(point);
+                if let Some(stop) = mask.as_deref_mut() {
+                    if let Some(id) = StateId::from_raw(raw)
+                        && stop.test(&mut call.state.blocks, call.source, id)?
+                    {
+                        return Ok(Some(point));
+                    }
+                    continue;
+                }
+            }
             let (solid, air) = if let Some(id) = StateId::from_raw(raw) {
                 let traits = call.state.blocks.info(call.source, id)?.traits;
                 (traits.legacy_solid, traits.air)
@@ -127,7 +161,7 @@ pub(super) fn trace(call: &mut Call, target: Target, range: u32) -> Result<Optio
             }
         }
     }
-    Ok(None)
+    Ok(last)
 }
 
 #[cfg(test)]

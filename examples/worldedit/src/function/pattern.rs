@@ -4,6 +4,7 @@ use super::{BlockCatalog, parts};
 use crate::{Error, Result};
 use fabric::server::{blocks::StateId, commands::Context};
 
+#[derive(Debug)]
 pub(crate) enum Pattern {
     Block(StateId),
     Random {

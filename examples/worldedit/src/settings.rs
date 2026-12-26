@@ -17,6 +17,7 @@ pub(crate) struct Settings {
     pub navigation_distance: u32,
     pub vertical_height: i32,
     pub max_radius: i32,
+    pub max_brush_radius: i32,
     pub snapshot_dir: String,
     pub experimental_snapshots: bool,
     pub navigation_glass: bool,
@@ -27,6 +28,7 @@ pub(crate) struct Settings {
 const NAVIGATION_DISTANCE: u32 = 50;
 const VERTICAL_HEIGHT: i32 = 256;
 const MAX_RADIUS: i32 = -1;
+const MAX_BRUSH_RADIUS: i32 = 10;
 const CALCULATION_TIMEOUT: i32 = 100;
 const MAX_CALCULATION_TIMEOUT: i32 = 300;
 
@@ -38,6 +40,7 @@ impl Default for Settings {
             navigation_distance: NAVIGATION_DISTANCE,
             vertical_height: VERTICAL_HEIGHT,
             max_radius: MAX_RADIUS,
+            max_brush_radius: MAX_BRUSH_RADIUS,
             snapshot_dir: String::new(),
             experimental_snapshots: true,
             navigation_glass: true,
@@ -167,6 +170,10 @@ impl Settings {
             }
             // PropertiesConfiguration.getInt reads only the last entry.
             // An invalid duplicate falls back to the original setting.
+            "max-brush-radius" => {
+                self.max_brush_radius =
+                    crate::util::numbers::integer(&value).unwrap_or(MAX_BRUSH_RADIUS)
+            }
             "max-radius" => {
                 self.max_radius = crate::util::numbers::integer(&value).unwrap_or(MAX_RADIUS);
             }
