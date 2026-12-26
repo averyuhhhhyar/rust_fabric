@@ -55,7 +55,7 @@ pub(super) fn suggest_format(prefix: &str) -> Vec<String> {
 }
 
 pub(super) fn present(source: &mut Context, name: &str) -> bool {
-    Folder::open(source).is_ok_and(|folder| folder.present(name))
+    Folder::open(source).is_ok_and(|folder| folder.validate_name(name).is_ok())
 }
 
 pub(super) fn suggest(source: &mut Context, prefix: &str) -> Vec<String> {
@@ -73,9 +73,14 @@ pub(super) fn load(call: &mut Call, args: &mut Arguments) -> Result<()> {
     if name.is_empty() {
         return Err(Error::usage("Not enough arguments."));
     }
-    format_name(args.next())?;
-    args.finish()?;
-    let clip = Folder::open(call.source)?.load(name, call.source, &mut call.state.blocks)?;
+    let folder = Folder::open(call.source)?;
+    if let Err(error) = format_name(args.next()).and_then(|_| args.finish()) {
+        // Piston converts the required filename before an optional format.
+        // Valid requests are checked once by Folder::load.
+        folder.validate_name(name)?;
+        return Err(error);
+    }
+    let clip = folder.load(name, call.source, &mut call.state.blocks)?;
     call.state.clipboard = Some(clip);
     call.source.reply_rich(&[
         rich(name, feedback::GOLD),

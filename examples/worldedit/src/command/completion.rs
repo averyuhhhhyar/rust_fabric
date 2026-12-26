@@ -47,6 +47,14 @@ pub(super) fn complete(
     if preceding.iter().any(|word| word.text.is_empty()) {
         return Ok(empty());
     }
+    if spec.literals[0] == "load" && !preceding.is_empty() {
+        let [name] = preceding else {
+            return Ok(empty());
+        };
+        if !schematic::present(source, &name.text) {
+            return Ok(empty());
+        }
+    }
     if spec.literals[0] == "load"
         && preceding.is_empty()
         && !last.unclosed_quote
