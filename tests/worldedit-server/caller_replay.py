@@ -138,7 +138,7 @@ def check_declarations(name, original, candidate):
             raise ValueError(f"Public declarations differ for {cls}")
 
 
-def run(java, output, classes, dependencies, artifact, name, windows):
+def run(java, output, classes, dependencies, artifact, name, windows, *, cache):
     jar, checksum, _ = artifact
     output.mkdir(parents=True)
     log = output / "launch.log"
@@ -150,7 +150,7 @@ def run(java, output, classes, dependencies, artifact, name, windows):
                 "-Xcheck:jni",
                 "--enable-native-access=ALL-UNNAMED",
                 "-Xlog:class+load=info:file=classes-%p.log:level,tags",
-                f"-Drustfabric.cache={output}/natives",
+                f"-Drustfabric.cache={cache}",
                 "-cp",
                 classpath([classes, jar, *dependencies]),
                 "dev.rustfabric.worldedit.replay." + name,
@@ -222,6 +222,8 @@ def execute(args):
                 artifact,
                 name,
                 windows,
+                # NativeBridge verifies the extracted library digest on every load.
+                cache=output / "natives" / label,
             )
             if compiled != directory_manifest(classes):
                 raise ValueError("Caller bytecode changed")
