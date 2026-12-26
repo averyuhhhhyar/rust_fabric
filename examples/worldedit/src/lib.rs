@@ -19,6 +19,11 @@ mod settings;
 pub mod util;
 pub mod world {
     pub mod registry;
+    pub mod snapshot {
+        pub mod experimental {
+            pub mod fs;
+        }
+    }
 }
 
 use fabric::{ModInitializer, event::ServerLifecycleEvents};

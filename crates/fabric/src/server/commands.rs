@@ -319,6 +319,34 @@ pub struct Position {
 }
 
 impl<'local> Context<'_, 'local> {
+    /// Call typed `#[fabric::java_method]` bindings on the command thread.
+    /// The callback borrows this context exclusively. Propagate JNI errors
+    /// with `?`, since Java may have an exception pending. Return owned
+    /// data and keep all local references inside the callback.
+    ///
+    /// ```compile_fail
+    /// use fabric::{Result,java::JObject,server::commands::Context};
+    /// fn escape(source:&mut Context)->Result<JObject<'static>>{
+    ///     source.with_java(|java| Ok(java.env.new_string("local")?.into()))
+    /// }
+    /// ```
+    ///
+    /// ```compile_fail
+    /// use fabric::{Result,server::commands::Context};
+    /// fn reenter(source:&mut Context)->Result<String>{
+    ///     source.with_java(|_| source.dimension())
+    /// }
+    /// ```
+    pub fn with_java<R>(
+        &mut self,
+        run: impl FnOnce(&mut fabric_bindings::java::Java<'_, '_>) -> Result<R>,
+    ) -> Result<R> {
+        run(&mut fabric_bindings::java::Java {
+            env: self.env,
+            bridge: self.bridge,
+        })
+    }
+
     /// True for an execution nested under a redirect such as /execute run.
     pub fn redirected(&self) -> bool {
         self.redirected

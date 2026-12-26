@@ -18,6 +18,7 @@ fabric = { path = "../../crates/fabric", default-features = false, features = ["
 fastnbt = "2.6.3"
 flate2.workspace = true
 serde.workspace = true
+zip.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

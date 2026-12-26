@@ -61,8 +61,8 @@ impl Folder {
         base.open_dir(relative).map(Self).map_err(problem)
     }
 
-    pub fn present(&self, name: &str) -> bool {
-        self.existing(name).is_ok()
+    pub fn validate_name(&self, name: &str) -> Result<()> {
+        self.existing(name).map(|_| ())
     }
 
     fn existing(&self, name: &str) -> Result<PathBuf> {
@@ -231,7 +231,7 @@ mod tests {
         let folder = Folder::within(&root, "schematics").unwrap();
         let name = "🪓 wool.schem";
         folder.0.write(name, b"not a schematic").unwrap();
-        assert!(folder.present(name));
+        assert!(folder.validate_name(name).is_ok());
         assert!(folder.list().unwrap().is_empty());
         assert!(matches!(
             folder.target(name, true),
@@ -241,7 +241,7 @@ mod tests {
             folder.delete(name),
             Err(Error::InvalidFilename(_))
         ));
-        assert!(folder.present(name));
+        assert!(folder.validate_name(name).is_ok());
         assert!(allowed_characters("folder/Player's house [1]+{roof}.schem"));
         for rejected in ["é.schem", "world&edit.schem", "x#2.schem"] {
             assert!(!allowed_characters(rejected));

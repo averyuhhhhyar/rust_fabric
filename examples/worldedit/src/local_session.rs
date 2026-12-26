@@ -21,6 +21,7 @@ pub struct LocalSession {
     pub(crate) clipboard: Option<ClipboardHolder>,
     pub(crate) history: History,
     pub(crate) blocks: BlockCatalog,
+    pub(crate) distribution: Option<std::sync::Arc<[crate::command::distribution::Count]>>,
     pub(crate) mask: Option<Mask>,
     placement: Placement,
 }

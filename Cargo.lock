@@ -2016,6 +2016,7 @@ dependencies = [
  "flate2",
  "serde",
  "tempfile",
+ "zip",
 ]
 
 [[package]]

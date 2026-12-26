@@ -3,8 +3,8 @@
 //! Brigadier strips the first slash. The strings below are Piston literals,
 //! which may themselves start with another slash.
 use super::{
-    Handler, Spec, clipboard, generation, history, liquid, navigation, nearby, region, schematic,
-    selection, tool, utility,
+    Handler, Spec, clipboard, distribution, generation, history, liquid, navigation, nearby,
+    region, schematic, selection, tool, utility,
 };
 
 macro_rules! command {
@@ -281,7 +281,7 @@ pub(super) const COMMANDS: &[Spec] = &[
         ["/distr"],
         "analysis.distr",
         "[-cd] [-p <page>] [-m <sourceMask>]",
-        selection::distribution
+        distribution::run
     ),
     command!(
         ["gmask", "/gmask"],
@@ -320,6 +320,25 @@ pub(super) const COMMANDS: &[Spec] = &[
         history::clear
     ),
     command!(["/set"], "region.set", "<pattern>", region::set),
+    command!(
+        ["/smooth"],
+        "region.smooth",
+        "[iterations] [mask]",
+        super::smooth::run
+    ),
+    command!(
+        ["/snowsmooth"],
+        "region.snowsmooth",
+        "[iterations] [-l <snowBlockCount>] [-m <mask>]",
+        super::smooth::run
+    ),
+    command!(
+        ["/overlay"],
+        "region.overlay",
+        "<pattern>",
+        super::layers::run
+    ),
+    command!(["/naturalize"], "region.naturalize", "", super::layers::run),
     command!(
         ["/replace", "/re", "/rep"],
         "region.replace",
@@ -362,6 +381,12 @@ pub(super) const COMMANDS: &[Spec] = &[
         "generation.sphere",
         "[-r] <pattern> <radii>",
         generation::sphere
+    ),
+    command!(
+        ["/cone"],
+        "generation.cone",
+        "[-h] <pattern> <radii> [height] [thickness]",
+        generation::cone
     ),
     command!(
         ["/cyl"],

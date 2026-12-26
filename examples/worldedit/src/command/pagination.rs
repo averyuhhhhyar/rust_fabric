@@ -11,7 +11,44 @@ use fabric::server::chat::{Click, RichSpan};
 
 const BORDER: &str = "-----------------------";
 const WIDTH: usize = 47;
-const PER_PAGE: usize = 8;
+// PaginationBox uses the same layout for every actor unless the command
+// explicitly calls formatForConsole. BiomeCommands and SnapshotCommands
+// keep navigation, whereas SelectionCommands.distr opts into console output.
+#[derive(Clone, Copy)]
+struct Layout {
+    per_page: usize,
+    links: bool,
+}
+
+impl Layout {
+    const STANDARD: Self = Self {
+        per_page: 8,
+        links: true,
+    };
+
+    fn distribution(is_player: bool) -> Self {
+        Self {
+            per_page: if is_player { 7 } else { 20 },
+            links: is_player,
+        }
+    }
+
+    fn window(self, page: i32, rows: usize) -> Option<Page> {
+        let pages = rows.div_ceil(self.per_page);
+        let index = usize::try_from(page).ok()?.checked_sub(1)?;
+        if index >= pages {
+            return None;
+        }
+        let start = index * self.per_page;
+        Some(Page {
+            index,
+            pages,
+            start,
+            end: rows.min(start.saturating_add(self.per_page)),
+            links: self.links,
+        })
+    }
+}
 
 fn border(len: usize) -> Option<&'static str> {
     let side = WIDTH.saturating_sub(len) / 2;
@@ -42,51 +79,60 @@ fn link<'a>(caption: &'static str, command: &'a str) -> RichSpan<'a> {
 pub(super) struct Page {
     index: usize,
     pages: usize,
+    start: usize,
     end: usize,
+    links: bool,
 }
 
 impl Page {
     /// Choose a window before building any hover text or other per-row data.
     pub fn select(call: &mut Call, page: i32, rows: usize) -> Result<Option<Self>> {
+        Self::with_layout(call, page, rows, Layout::STANDARD)
+    }
+
+    pub fn distribution(call: &mut Call, page: i32, rows: usize) -> Result<Option<Self>> {
+        Self::with_layout(call, page, rows, Layout::distribution(call.is_player))
+    }
+
+    fn with_layout(
+        call: &mut Call,
+        page: i32,
+        rows: usize,
+        layout: Layout,
+    ) -> Result<Option<Self>> {
         if page == 1 && rows == 0 {
             call.info("No results found.")?;
             return Ok(None);
         }
-        let pages = rows.div_ceil(PER_PAGE);
-        if page < 1 || page as usize > pages {
+        let window = layout.window(page, rows);
+        if window.is_none() {
             call.source.reply_styled(&[
                 span("An error occurred", RED),
                 span(": ", RED),
                 span("Invalid page number", RED),
             ])?;
-            return Ok(None);
         }
-        let index = page as usize - 1;
-        Ok(Some(Self {
-            index,
-            pages,
-            end: rows.min((index + 1) * PER_PAGE),
-        }))
+        Ok(window)
     }
 
     pub fn range(&self) -> std::ops::Range<usize> {
-        self.index * PER_PAGE..self.end
+        self.start..self.end
     }
 
-    pub fn reply<'a, const N: usize>(
+    pub fn reply<'a, Row: IntoIterator<Item = RichSpan<'a>>>(
         &self,
         call: &mut Call,
         title: &str,
         command: &str,
-        rows: impl Iterator<Item = [RichSpan<'a>; N]>,
+        rows: impl Iterator<Item = Row>,
     ) -> Result<()> {
         let index = self.index;
         let pages = self.pages;
         let title_border = border(title.encode_utf16().count());
         let number = (index + 1).to_string();
         let count = pages.to_string();
-        let previous = format!("{command} -p {index}");
-        let next = format!("{command} -p {}", index + 2);
+        let previous = command.replace("%page%", &index.to_string());
+        let next = command.replace("%page%", &(index + 2).to_string());
         let mut out = Vec::new();
         side(&mut out, title_border, true);
         out.push(rich(title, PURPLE));
@@ -98,8 +144,8 @@ impl Page {
             }
         }
         if pages > 1 {
-            let has_prev = index != 0;
-            let has_next = index + 1 < pages;
+            let has_prev = self.links && index != 0;
+            let has_next = self.links && index + 1 < pages;
             let length = "Page  of ".len()
                 + number.len()
                 + count.len()
@@ -143,5 +189,27 @@ mod tests {
         assert_eq!(border(45), Some(""));
         assert_eq!(border(46), None);
         assert_eq!(border(50), None);
+    }
+
+    #[test]
+    fn registry_lists_keep_eight_rows_and_navigation_for_console() {
+        let page = Layout::STANDARD.window(2, 65).unwrap();
+        assert_eq!(page.range(), 8..16);
+        assert_eq!(page.pages, 9);
+        assert!(page.links);
+        assert_eq!(Layout::STANDARD.window(9, 65).unwrap().range(), 64..65);
+        for invalid in [i32::MIN, 0, 10] {
+            assert!(Layout::STANDARD.window(invalid, 65).is_none());
+        }
+    }
+
+    #[test]
+    fn distribution_console_drops_navigation_and_expands_rows() {
+        let console = Layout::distribution(false).window(2, 41).unwrap();
+        assert_eq!(console.range(), 20..40);
+        assert!(!console.links);
+        let player = Layout::distribution(true).window(2, 41).unwrap();
+        assert_eq!(player.range(), 7..14);
+        assert!(player.links);
     }
 }

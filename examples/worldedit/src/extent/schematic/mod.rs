@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Clipboard serialization is independent of the live block registry. Resolve
 //! each palette entry once on the server thread before or after file I/O.
-mod nbt;
+pub(crate) mod nbt;
 mod sponge;
 pub(crate) mod storage;
 

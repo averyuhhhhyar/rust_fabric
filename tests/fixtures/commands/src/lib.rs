@@ -1,5 +1,6 @@
 use fabric::{
     ModInitializer, Result,
+    java::Java,
     server::commands::{self, Command, Context, Permission, Span},
 };
 
@@ -64,9 +65,25 @@ impl ModInitializer for CommandFixture {
     }
 }
 
+#[fabric::java_method(class = "java.lang.Math", name = "abs")]
+fn absolute(java: &mut Java, value: i32) -> Result<i32> {}
+
+#[fabric::java_method(class = "java.lang.Integer", name = "parseInt")]
+fn parse_int(java: &mut Java, value: &str) -> Result<i32> {}
+
 fn bulk(source: &mut Context<'_, '_>, name: &str, args: &str) -> Result<i32> {
     assert_eq!(name, "/rf_bulk");
     assert_eq!(source.redirected(), matches!(args, "" | "  space  β"));
+    if let Some(value) = args.strip_prefix("generated ") {
+        let current = source.dimension()?;
+        let result = source.with_level(&current, |nested| {
+            nested.with_java(|java| {
+                let parsed = parse_int(java, value)?;
+                absolute(java, parsed)
+            })
+        })?;
+        return Ok(result.expect("the source level stays loaded"));
+    }
     if args == "styled" {
         exercise_chat(source)?;
         return Ok(1);
