@@ -241,8 +241,8 @@ pub fn api(events: &[Event]) -> Result<String> {
                 quote!(pub const #name: tick::Tick<#id, #ty> = tick::Tick::new();)
             } else if crate::filters::supports_interaction(event) {
                 defs.push(quote! {
-                    impl<const SIDE: u8, const HAND: u8> action::Source<#id, SIDE, HAND> for #ty {
-                        const EVENT: &'static Self = &#ty(action::key::<#id, SIDE, HAND>(#label));
+                    impl<const SIDE: u8, const HAND: u8, const HELD:bool,const SLOT:u16> action::Source<#id, SIDE, HAND, HELD,SLOT> for #ty {
+                        const EVENT: &'static Self = &#ty(action::key::<#id, SIDE, HAND,HELD,SLOT>(#label));
                     }
                 });
                 quote!(pub const #name: action::Action<#id, #ty> = action::Action::new();)
@@ -333,6 +333,7 @@ pub fn interaction_adapter(
         }
     }
     let mut outcomes = vec![((1u8 << routes.len()) - 1).to_string()]; // group 0 admits all routes
+    let held = filters.iter().any(|filter| filter.held.is_some());
     for filter in filters {
         let mut mask = 0u8;
         for (bit, &(s, h)) in routes.iter().enumerate() {
@@ -340,7 +341,8 @@ pub fn interaction_adapter(
                 mask |= 1 << bit;
             }
         }
-        outcomes.push(mask.to_string());
+        let slot = filter.held.map_or(0, |slot| u32::from(slot) + 1);
+        outcomes.push((u32::from(mask) | (slot << 4)).to_string());
     }
     let mut index = Vec::new();
     if side {
@@ -351,12 +353,56 @@ pub fn interaction_adapter(
         index.push("(a2 == net.minecraft.world.InteractionHand.MAIN_HAND ? 0 : 1)".to_owned());
     }
     let params = format!("{}, {}, {}", event.id, routes.len(), outcomes.join(", "));
-    render_adapter(event, layout, Route::Interaction(params, index.join(" | ")))
+    render_adapter(
+        event,
+        layout,
+        Route::Interaction(params, index.join(" | "), held),
+    )
+}
+
+impl Event {
+    fn held_cleanup(&self) -> Option<(u32, &'static str)> {
+        Some(match (self.family(), self.name.as_str()) {
+            ("ServerPlayConnectionEvents", "DISCONNECT") => (1, "retire(a1, a0);"),
+            ("ServerEntityLevelChangeEvents", "AFTER_PLAYER_CHANGE_LEVEL") => {
+                (2, "forget(null, a0, -1);")
+            }
+            ("ServerLifecycleEvents", "END_DATA_PACK_RELOAD") => (4, "forget(a0, null, -1);"),
+            ("ServerLifecycleEvents", "SERVER_STOPPED") => (8, "forget(a0, null, -1);"),
+            _ => return None,
+        })
+    }
+
+    /// A single adapter both invalidates the cache and delivers any
+    /// subscribed Rust callback. The flag supports late subscriptions.
+    pub fn held_observer_flag(&self) -> Option<u32> {
+        self.held_cleanup().map(|(flag, _)| flag)
+    }
+}
+
+/// Without a subscribed Rust observer this adapter performs only cleanup.
+/// Keep its classes on the Java classpath, outside the native argument layout.
+pub fn held_lifecycle(event: &Event, layout: Option<Layout>) -> Option<String> {
+    let (flag, cleanup) = event.held_cleanup()?;
+    let hook = if let Some(layout) = layout {
+        render_adapter(event, layout, Route::Cleanup(flag, cleanup))
+    } else {
+        let params = (0..event.args.len())
+            .map(|i| format!("a{i}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        format!(
+            "{}.{}.register(({params}) -> {{ {cleanup} }});",
+            event.owner, event.name
+        )
+    };
+    Some(hook)
 }
 
 enum Route {
     Plain,
-    Interaction(String, String),
+    Interaction(String, String, bool),
+    Cleanup(u32, &'static str),
     Retire(usize),
     Join { token_only: bool },
 }
@@ -434,13 +480,27 @@ fn render_adapter(event: &Event, layout: Layout, route: Route) -> String {
         Behavior::FirstNonPass | Behavior::FirstNonNull => format!("Interactions.result({fire})"),
         _ => format!("{fire} != 0"),
     };
-    if let Route::Interaction(groups, index) = route {
+    if let Route::Cleanup(flag, cleanup) = route {
+        assert_eq!(event.behavior, Behavior::Notify);
+        return format!(
+            "{}.{}.register(({}) -> {{ {cleanup} if ((observers & {flag}) != 0) {body}; }});",
+            event.owner,
+            event.name,
+            params.join(", ")
+        );
+    }
+    if let Route::Interaction(groups, index, held) = route {
+        let choose = if held {
+            "if (selected != null) selected = selected.choose(a0, a1, a2);\n                        "
+        } else {
+            ""
+        };
         return format!(
             "case {} -> {{
                     var routes = new Interactions.Routes({groups});
                     {}.{}.register(({}) -> {{
                         var selected = routes.current()[{index}];
-                        if (selected == null) return net.minecraft.world.InteractionResult.PASS;
+                        {choose}if (selected == null) return net.minecraft.world.InteractionResult.PASS;
                         return {body};
                     }});
                 }}",

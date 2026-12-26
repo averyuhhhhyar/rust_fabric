@@ -531,7 +531,7 @@ macro_rules! event_api {
 }
 
 mod action;
-pub use action::Action;
+pub use action::{Action, HeldItems};
 mod snapshot;
 pub use snapshot::{Snapshot, SnapshotTick};
 mod tick;

@@ -179,6 +179,37 @@ The generated adapter precomputes one eligibility mask per selected combination 
 
 The adapter captures the current registration list before reading the logical side. A new callback registered by a nested invocation becomes visible on a subsequent event. Integrated servers and clients can fire the same adapter on different threads. They share immutable masks and keep player and level references scoped to each invocation.
 
+### Skip unrelated held items
+
+A server tool can publish the item keys it accepts when its settings change. Reuse a numeric slot in your command and your callback. Each player's slots are independent.
+
+```rust
+use fabric::{
+    event::{AttackBlockCallback, HeldItems},
+    minecraft::InteractionResult,
+    server::commands::{self, Command},
+};
+
+static TOOLS: HeldItems<1> = HeldItems::new();
+commands::register(Command::new("enabletool", |actor, _, _| {
+    let accepted = actor.publish_items(&TOOLS, ["minecraft:wooden_axe"])?;
+    Ok(i32::from(accepted))
+})).unwrap();
+
+AttackBlockCallback::EVENT.server_side().main_hand().held_in(&TOOLS)
+    .register_local(|player, _, _, _, _| {
+        // Repeat any required live checks before changing the world.
+        let _ = player;
+        Ok(InteractionResult::Pass)
+    });
+```
+
+Call `publish_items` on the server thread. It returns `false` for missing players, unused slots, invalid keys or lists longer than 1,024 entries. Each key can have at most 512 bytes. Invalid lists discard the previous rule for that slot.
+
+Java resolves keys against the running registry during publication. It compares item identity once for listeners sharing a slot. A published empty list rejects every stack. Calling `forget_items(&TOOLS)` restores ordinary delivery for that player. `clear_published_items(&TOOLS)` clears the slot for every player on the same server.
+
+The filter admits callbacks if the list is missing or invalid. Publish again after a level change, reconnect or data pack reload. A new player object needs its own publication. The filter uses the stack at event entry. Use it only when a later change by another callback should leave eligibility unchanged. Always check permissions and live state before applying edits.
+
 ## Bring worker results back to a game thread
 
 With the `parallel` feature, `fabric::tasks::BoundedTasks<T>` runs an owned CPU calculation on the same bounded Rayon pool used by ordinary notifications. Use a thread-local queue for a server thread and a static readiness signal for its tick registration.

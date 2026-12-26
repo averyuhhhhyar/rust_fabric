@@ -46,7 +46,7 @@ impl Code {
         self
     }
 
-    const fn decimal(self, value: u32) -> Self {
+    pub(super) const fn decimal(self, value: u32) -> Self {
         let prefix = if value >= 10 {
             self.decimal(value / 10)
         } else {

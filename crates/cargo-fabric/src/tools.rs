@@ -331,8 +331,7 @@ impl Tools {
                             || commands && url.contains("/fabric-command-api-v2/")
                             || permissions && url.contains("/fabric-permission-api-v1/")
                             || plan
-                                .events
-                                .iter()
+                                .adapter_events()
                                 .any(|e| url.contains(&format!("/{}/", e.module))))
             })
             .map(|d| self.download(d))

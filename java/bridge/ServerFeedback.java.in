@@ -79,6 +79,29 @@
     }
     // @end
 
+    // @if server.held_filters
+    // @if server.held_gate
+    private boolean publishItems(int slot, String keys) {
+        var server = source.getServer();
+        if (!server.isSameThread()) throw new IllegalStateException("Publish items on the server thread");
+        var player = source.getPlayer();
+        if (player == null) return false;
+        return NativeBridge.Held.publish(server, player, player.level(), slot, keys);
+    }
+
+    private void forgetItems(int slot, boolean all) {
+        var server = source.getServer();
+        if (!server.isSameThread()) throw new IllegalStateException("Forget items on the server thread");
+        var player = source.getPlayer();
+        if (all || player != null) NativeBridge.Held.forget(server, all ? null : player, slot);
+    }
+    // @end
+    // @if no_held_gate
+    private boolean publishItems(int slot, String keys) { return false; }
+    private void forgetItems(int slot, boolean all) {}
+    // @end
+    // @end
+
     // @if server.held_item
     private String heldItem(boolean offHand) {
         var player = source.getPlayer();

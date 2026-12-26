@@ -118,6 +118,8 @@ pub enum Hand {
 pub struct Interaction {
     pub side: Option<Side>,
     pub hand: Option<Hand>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub held: Option<u16>,
 }
 
 pub fn supports_interaction(event: &Event) -> bool {
@@ -139,8 +141,15 @@ impl Interaction {
     fn parse(ops: &str) -> Result<Self> {
         let mut side = None;
         let mut hand = None;
+        let mut held = None;
         for token in ops.split('.') {
+            ensure!(held.is_none(), "held item selector must be last");
             match token {
+                _ if token.starts_with("held_") && side == Some(Side::Server) => {
+                    let slot: u16 = token[5..].parse().context("invalid held item slot")?;
+                    ensure!(token == format!("held_{slot}"), "invalid held item slot");
+                    held = Some(slot);
+                }
                 "client" if hand.is_none() => assign(&mut side, Side::Client, "side")?,
                 "server" if hand.is_none() => assign(&mut side, Side::Server, "side")?,
                 "main" => assign(&mut hand, Hand::Main, "hand")?,
@@ -148,7 +157,7 @@ impl Interaction {
                 _ => bail!("invalid interaction filter {token:?}"),
             }
         }
-        Ok(Self { side, hand })
+        Ok(Self { side, hand, held })
     }
 
     pub fn accepts(self, side: Side, hand: Hand) -> bool {
@@ -379,6 +388,13 @@ pub(super) fn collect<'a>(
             .context("unknown event filter id")?;
         let filter = parse(api, event, key, ops).with_context(|| format!("invalid {key:?}"))?;
         let mut deps = vec![event.key()];
+        if filter
+            .interaction
+            .is_some_and(|action| action.held.is_some())
+        {
+            graph.entry("server.held_gate".into()).or_default();
+            deps.push("server.held_gate".into());
+        }
         if filter.scoped {
             // Internal JOIN needs the connection identity, never the sender.
             // A real JOIN listener retains all three arguments separately.
@@ -428,6 +444,12 @@ mod tests {
             "filter.107.sneaking.when",
             "filter.109.main.exit",
             "filter.109.ready",
+            "filter.109.client.held_1",
+            "filter.109.held_1",
+            "filter.109.server.held_65536",
+            "filter.109.server.held_01",
+            "filter.109.server.held_1.main",
+            "filter.109.server.held_1.held_2",
         ] {
             assert!(
                 Selection::new(Mode::Selected, [key.to_owned()].into())

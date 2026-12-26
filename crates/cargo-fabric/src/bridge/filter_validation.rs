@@ -21,6 +21,11 @@ pub(super) fn inspect(archive: &mut ZipArchive<File>, prefix: &str, plan: &Plan)
             required.insert(helper.to_owned(), None);
         }
     }
+    if plan.held_interactions() {
+        for helper in ["Held", "Held$Rule", "Interactions$Mask$Gate"] {
+            required.insert(helper.to_owned(), None);
+        }
+    }
     if plan.scoped_ticks() {
         required.insert("Session".to_owned(), None);
         required.insert("Session$Slot".to_owned(), None);
@@ -54,6 +59,8 @@ pub(super) fn inspect(archive: &mut ZipArchive<File>, prefix: &str, plan: &Plan)
                     | "TickContexts$Entry"
                     | "Session"
                     | "Session$Slot"
+                    | "Held"
+                    | "Held$Rule"
             ) || helper.starts_with("Interactions$")
                 || helper.starts_with("ClientAdapters$Tick")
                 || helper.starts_with("ServerAdapters$Tick"))

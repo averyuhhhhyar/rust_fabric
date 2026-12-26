@@ -16,5 +16,6 @@ pub mod blocks;
 pub mod brigadier;
 pub mod chat;
 pub mod commands;
+mod held;
 pub mod player;
 mod transfers;

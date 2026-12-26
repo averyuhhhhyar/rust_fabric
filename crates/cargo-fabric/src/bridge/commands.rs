@@ -8,7 +8,10 @@ pub(super) fn compile(m: &Mod, plan: &Plan, tmp: &Path, javac: &mut Command) -> 
     if plan.includes("server.context") {
         let feedback = selected(
             include_str!("../../../../java/bridge/ServerFeedback.java.in"),
-            |key| plan.includes(key),
+            |key| match key {
+                "no_held_gate" => !plan.held_interactions(),
+                _ => plan.includes(key),
+            },
         );
         let blocks = block_methods(plan);
         let entities = if plan.includes("server.block_entities") {
@@ -148,6 +151,12 @@ pub(super) fn check(class: Option<&[u8]>, prefix: &str, plan: &Plan) -> Result<(
             "(Ljava/lang/String;)Ljava/lang/String;",
             plan.includes("server.online_player"),
         ),
+        (
+            "publishItems",
+            "(ILjava/lang/String;)Z",
+            plan.includes("server.held_filters"),
+        ),
+        ("forgetItems", "(IZ)V", plan.includes("server.held_filters")),
         (
             "heldItem",
             "(Z)Ljava/lang/String;",

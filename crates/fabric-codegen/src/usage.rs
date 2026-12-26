@@ -162,6 +162,9 @@ pub struct Plan {
     /// without widening the native arguments on every client tick.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub session_join: Option<Box<Event>>,
+    /// Invalidation endpoints with no user callback and no native entry.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub held_cleanup: Vec<Event>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub filters: crate::filters::Groups,
     pub layout: Layout,
@@ -191,6 +194,7 @@ pub(super) fn schema_fingerprint(catalog: &str) -> String {
     digest.update(b":biomes-v1:key-lines:batch-local-i32:xyz-slot");
     digest.update(b":tick-admission-v1:two-words-per-selected-event");
     digest.update(b":tick-session-v3:optional-i64:client-slot32:play-generation31:join");
+    digest.update(b":interaction-held-v1:actor-identity:slot-u16");
     digest.update(b":network-delivery-v2:shared-local:off-owner-sign-bit");
     for key in STACK_FIELDS {
         digest.update(key);
@@ -218,6 +222,12 @@ pub fn client_registration(key: &str) -> bool {
     )
 }
 
+/// A full build skips the discovery pass. Keep optional registrations
+/// off until an actual linked call requests them in the first library.
+pub fn linked_registration(key: &str) -> bool {
+    key == "server.held_filters" || client_registration(key)
+}
+
 impl Selection {
     pub fn new(mode: Mode, calls: BTreeSet<String>) -> Self {
         Self {
@@ -236,6 +246,18 @@ impl Selection {
 }
 
 impl Plan {
+    /// Every generated Java event, including lifecycle-only subscriptions.
+    pub fn adapter_events(&self) -> impl Iterator<Item = &Event> {
+        self.events
+            .iter()
+            .chain(self.session_join.as_deref())
+            .chain(&self.held_cleanup)
+    }
+
+    pub fn held_interactions(&self) -> bool {
+        self.includes("server.held_gate")
+    }
+
     pub fn filtered_interactions(&self) -> bool {
         self.filters
             .values()
@@ -394,6 +416,7 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
         vec!["client.sections".into(), "section.light".into()],
     );
     graph.insert("server.context".into(), vec![]);
+    graph.insert("server.held_filters".into(), vec!["server.context".into()]);
     graph.insert("server.commands".into(), vec!["server.permissions".into()]);
     for method in [
         "chat",
@@ -487,7 +510,7 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
             .keys()
             .filter(|key| !key.starts_with("to_java.") && !key.starts_with("from_java."))
             .filter(|key| !matches!(key.as_str(), "section.stream" | "vulkan.dispatch"))
-            .filter(|key| !client_registration(key) || selection.calls.contains(*key))
+            .filter(|key| !linked_registration(key) || selection.calls.contains(*key))
             .map(|key| (key.clone(), reason.to_owned()))
             .collect()
     } else {
@@ -529,8 +552,21 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
     } else {
         None
     };
+    let held_cleanup = if retained.contains_key("server.held_gate") {
+        report
+            .events
+            .iter()
+            .filter(|event| {
+                event.held_observer_flag().is_some() && !retained.contains_key(&event.key())
+            })
+            .cloned()
+            .collect()
+    } else {
+        Vec::new()
+    };
     Ok(Plan {
         session_join,
+        held_cleanup,
         layout: Layout::new(&events, &filters)?,
         filters,
         selection,
@@ -569,6 +605,7 @@ pub fn prepare(dir: &Path, selection: &Selection) -> Result<PathBuf> {
             plan.includes("server.online_player"),
         ),
         ("server_held_item", plan.includes("server.held_item")),
+        ("server_held_filters", plan.includes("server.held_filters")),
         ("server_held_name", plan.includes("server.held_name")),
         ("server_flight", plan.includes("server.flight")),
         ("server_game_time", plan.includes("server.game_time")),
@@ -689,6 +726,67 @@ mod tests {
             assert!(!local.events[0].network_delivery());
             assert!(!crate::adapter(&local.events[0], local.layout).contains("isSameThread"));
         }
+        Ok(())
+    }
+
+    #[test]
+    fn published_items_are_lazy_and_do_not_retain_an_item_table() -> Result<()> {
+        assert!(select(&["server.held_gate"]).is_err());
+        let plain = select(&["filter.109.server.main", "server.held_item"])?;
+        assert!(!plain.includes("server.held_gate") && !plain.includes("server.held_filters"));
+        let full = Selection::new(Mode::Full, Default::default()).plan()?;
+        assert!(!full.includes("server.held_gate") && !full.includes("server.held_filters"));
+        let reader = select(&["filter.109.server.main.held_65535"])?;
+        assert!(reader.includes("server.held_gate") && !reader.includes("server.context"));
+        assert_eq!(reader.events.len(), 1);
+        assert_eq!(reader.held_cleanup.len(), 4);
+        assert_eq!(reader.adapter_events().count(), 5);
+        assert!(plain.held_cleanup.is_empty());
+        let observed = select(&[
+            "filter.109.server.held_0",
+            "event.ServerPlayConnectionEvents.DISCONNECT",
+        ])?;
+        assert_eq!(observed.held_cleanup.len(), 3);
+        let disconnect = observed
+            .events
+            .iter()
+            .find(|event| event.name == "DISCONNECT")
+            .unwrap();
+        let cleanup = crate::held_lifecycle(disconnect, None).unwrap();
+        assert!(cleanup.contains("retire(a1, a0)") && !cleanup.contains("fire("));
+        let notify = crate::held_lifecycle(disconnect, Some(observed.layout)).unwrap();
+        assert!(notify.find("retire(a1, a0)").unwrap() < notify.find("fire(").unwrap());
+        assert!(notify.contains("a1.isSameThread()") && notify.contains("Integer.MIN_VALUE"));
+        let forced = Selection::new(
+            Mode::Full,
+            [
+                "filter.109.server.held_0".to_owned(),
+                "server.held_filters".to_owned(),
+            ]
+            .into(),
+        )
+        .plan()?;
+        assert!(forced.held_interactions() && forced.includes("server.held_filters"));
+        assert!(forced.held_cleanup.is_empty());
+        assert_eq!(forced.adapter_events().count(), forced.events.len());
+        assert_eq!(observed.adapter_events().count(), 5);
+        assert_eq!(
+            observed
+                .adapter_events()
+                .filter(|e| e.name == "DISCONNECT")
+                .count(),
+            1
+        );
+        assert_eq!(
+            reader.filters[&109][0].interaction.unwrap().held,
+            Some(u16::MAX)
+        );
+        let publisher = select(&["server.held_filters"])?;
+        assert!(!publisher.includes("server.held_gate") && publisher.includes("server.context"));
+        assert!(!publisher.includes("table.items") && !publisher.includes("server.commands"));
+        let actual = select(&["filter.109.server.held_0", "server.held_filters"])?;
+        assert!(actual.includes("server.held_gate") && actual.includes("server.context"));
+        assert!(!actual.includes("table.items") && !actual.includes("field.item"));
         Ok(())
     }
 
@@ -949,7 +1047,7 @@ mod tests {
             let mut selection = Selection::new(Mode::Full, BTreeSet::from([marker.into()]));
             let plain = selection.plan()?;
             assert!(plain.full() && plain.includes("snapshot.Inventory"));
-            assert!(!plain.retained.keys().any(|key| client_registration(key)));
+            assert!(!plain.retained.keys().any(|key| linked_registration(key)));
             assert!(!plain.includes("section.stream") && !plain.includes("vulkan.dispatch"));
             selection
                 .calls
