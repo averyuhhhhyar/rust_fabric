@@ -104,6 +104,7 @@ public final class EditingTest {
         deformation(test, run, center);
         treePlacement(test, run, center.above(20));
         sideEffects(test, run, center.above(20));
+        weather(test, run, center.above(20));
         changeLimit(test, run, center.above(20));
         buriedTreasure(test, run, center);
         run.accept("//world");
@@ -175,6 +176,50 @@ public final class EditingTest {
         } finally {
             level.setBlockAndUpdate(first, oldFirst);
             level.setBlockAndUpdate(second, oldSecond);
+        }
+    }
+
+    private static void weather(GameTestHelper test, Consumer<String> run, BlockPos origin) {
+        var level = test.getLevel();
+        var before = new java.util.HashMap<BlockPos, net.minecraft.world.level.block.state.BlockState>();
+        for (var p : BlockPos.betweenClosed(origin.offset(-1, 0, -1), origin.offset(1, 2, 1))) {
+            before.put(p.immutable(), level.getBlockState(p));
+        }
+        try {
+            before.keySet().forEach(p -> level.setBlockAndUpdate(p, Blocks.AIR.defaultBlockState()));
+            level.setBlockAndUpdate(origin, Blocks.DIRT.defaultBlockState());
+            level.setBlockAndUpdate(origin.east(), Blocks.COARSE_DIRT.defaultBlockState());
+            level.setBlockAndUpdate(origin.west(), Blocks.WATER.defaultBlockState());
+            run.accept("//pos1 " + origin.getX() + "," + origin.getY() + "," + origin.getZ());
+            run.accept("//green 1 1");
+            check(test, origin, Blocks.GRASS_BLOCK);
+            check(test, origin.east(), Blocks.COARSE_DIRT);
+            run.accept("/green -f 1 1");
+            check(test, origin.east(), Blocks.GRASS_BLOCK);
+            run.accept("//undo 2");
+            check(test, origin, Blocks.DIRT);
+            check(test, origin.east(), Blocks.COARSE_DIRT);
+
+            run.accept("//snow 1 1");
+            check(test, origin.above(), Blocks.SNOW);
+            check(test, origin.east().above(), Blocks.SNOW);
+            check(test, origin.west(), Blocks.ICE);
+            run.accept("/snow -s 1 1");
+            var layers = net.minecraft.world.level.block.SnowLayerBlock.LAYERS;
+            test.assertTrue(level.getBlockState(origin.above()).getValue(layers) == 2,
+                "snow did not accumulate");
+            run.accept("/thaw 1 1");
+            check(test, origin.above(), Blocks.AIR);
+            check(test, origin.west(), Blocks.WATER);
+            run.accept("//undo");
+            check(test, origin.west(), Blocks.ICE);
+            test.assertTrue(level.getBlockState(origin.above()).getValue(layers) == 2,
+                "undo did not restore the snow layer count");
+            run.accept("//undo 2");
+            check(test, origin.above(), Blocks.AIR);
+            check(test, origin.west(), Blocks.WATER);
+        } finally {
+            before.forEach((p, state) -> level.setBlockAndUpdate(p, state));
         }
     }
 
