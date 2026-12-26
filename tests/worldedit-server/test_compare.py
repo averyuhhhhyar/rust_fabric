@@ -53,6 +53,44 @@ class Comparison(unittest.TestCase):
                 ],
             )
 
+    def test_invalid_fixture_prefixes_fail_before_running_minecraft(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            script = Path(tmp) / "commands.txt"
+            for bad in [
+                "complete console //set oak_log[axis=",
+                "console click left 31 160 34 north",
+                "complete guest click left 31 160 34",
+                "nobody //set stone",
+                "missing action",
+            ]:
+                script.write_text(f"[probe]\n{bad}\n")
+                with (
+                    self.subTest(bad),
+                    self.assertRaisesRegex(ValueError, "commands.txt:2"),
+                ):
+                    script_inputs(script)
+            script.write_text("[probe]\nconsole //pos\n")
+            self.assertEqual(script_inputs(script), ["//pos"])
+
+    def test_connected_script_supports_exactly_one_player(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            script = Path(tmp) / "commands.txt"
+            for body in [
+                "[other]\n//set stone",
+                "[connected]\nguest //wand",
+                "[connected]\n//wand\n[next]\n//sel",
+                "[connected]\ncomplete //set",
+                "[connected]",
+            ]:
+                script.write_text(body)
+                with self.subTest(body), self.assertRaises(ValueError):
+                    script_inputs(script, connected=True)
+            script.write_text("[connected]\n//set stone\nclick left 1 2 3\n")
+            self.assertEqual(
+                script_inputs(script, connected=True),
+                ["//set stone", "click left 1 2 3"],
+            )
+
     def test_console_rows_cannot_match_player_rows(self):
         console = dict(observation(), actor="console", position=[])
         with self.assertRaisesRegex(ValueError, "Unexpected script order"):

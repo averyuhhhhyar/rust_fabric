@@ -123,6 +123,7 @@ def launch(args, folder, java, gradle):
     game.mkdir()
     script = game / "commands.txt"
     shutil.copyfile(args.commands, script)
+    commands = script_inputs(script, connected=args.host in CLIENTS)
     shutil.copyfile(script, args.out / "commands.txt")
     imported = None
     if args.schematic:
@@ -215,7 +216,6 @@ def launch(args, folder, java, gradle):
     expired = [row.get("input") for row in rows if row.get("outcome") == "timeout"]
     if expired or rows[-1].get("timeouts"):
         raise SystemExit(f"Timed out waiting for replies in {out}: {expired}")
-    commands = script_inputs(script)
     if (
         rows[0]["versions"]["worldedit"] != version
         or rows[-1].get("record") != "complete"
@@ -239,13 +239,40 @@ def launch(args, folder, java, gradle):
     print(f"{args.host} {version} produced {len(rows) - 2} observations under {out}")
 
 
-def script_inputs(script):
-    """Remove actor and completion prefixes while preserving exact command text."""
-    return [
-        line[line.index("/" if "/" in line else "click ") :]
-        for line in script.read_text().splitlines()
-        if line.strip() and not line.startswith(("#", "["))
-    ]
+def script_inputs(script, *, connected=False):
+    """Check the fixture syntax without interpreting WorldEdit's command text."""
+    commands = []
+    grouped = False
+    for number, line in enumerate(script.read_text(encoding="utf-8").splitlines(), 1):
+        at = f"{script}:{number}"
+        if connected and number == 1 and line != "[connected]":
+            raise ValueError(f"{at} expected [connected] as the first line")
+        if not line.strip() or line.startswith("#"):
+            continue
+        if line.startswith("[") and line.endswith("]"):
+            if connected and grouped:
+                raise ValueError(f"{at} connected scripts allow only one group")
+            grouped = True
+            continue
+        if not grouped:
+            raise ValueError(f"{at} expected a [group] before the first command")
+        click = "/" not in line
+        start = line.find("click " if click else "/")
+        if start < 0 or (connected and start != 0):
+            raise ValueError(f"{at} expected a command or click")
+        prefix = line[:start].strip()
+        complete = prefix == "complete" or prefix.startswith("complete ")
+        actor = prefix[8:].strip() if complete else prefix
+        if actor not in ("", "operator", "other", "guest", "console"):
+            raise ValueError(f"{at} unknown actor {actor!r}")
+        if actor == "console" and (complete or click):
+            raise ValueError(f"{at} console supports commands only")
+        if complete and click:
+            raise ValueError(f"{at} clicks do not provide suggestions")
+        commands.append(line[start:])
+    if not commands:
+        raise ValueError(f"{script} has no commands or clicks")
+    return commands
 
 
 def verify_reference(plan, rows, out):
@@ -444,6 +471,10 @@ def main():
         parser.error(
             "Read https://aka.ms/MinecraftEULA and pass --eula-accepted only if you accept it"
         )
+    try:
+        script_inputs(args.commands, connected=args.host in CLIENTS)
+    except (OSError, ValueError) as error:
+        parser.error(str(error))
     java, gradle = tools(args.offline)
     CACHE.mkdir(parents=True, exist_ok=True)
     args.out.mkdir(parents=True, exist_ok=False)
