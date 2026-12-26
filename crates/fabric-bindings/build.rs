@@ -45,6 +45,7 @@ fn main() {
         "server_apply_into",
         "server_snapshot_points_into",
         "vulkan",
+        "frame",
         "ray_query",
         "world",
         "prepare",

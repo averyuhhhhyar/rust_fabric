@@ -117,7 +117,7 @@ pub mod client {
         /// Run after world post-processing, before the HUD. The callback runs
         /// on the render thread and is never invoked on other graphics backends.
         pub fn register(callback: impl Fn(&Frame) + Send + Sync + 'static) {
-            if !fabric_bindings::VULKAN {
+            if !fabric_bindings::VULKAN_FRAME {
                 let _: crate::Result<()> =
                     fabric_bindings::omitted("__rustfabric_use_v2[vulkan.frame]__");
             }

@@ -143,7 +143,7 @@ macro_rules! if_commands {
 }
 
 #[doc(hidden)]
-pub const CLIENT_OPTIONS: bool = cfg!(rf_client_options) || FULL;
+pub const CLIENT_OPTIONS: bool = cfg!(rf_client_options) || !cfg!(rf_subset);
 
 #[cfg(rf_client_options)]
 #[doc(hidden)]
@@ -159,7 +159,7 @@ macro_rules! if_client_options {
 }
 
 #[doc(hidden)]
-pub const CLIENT_STARTUP: bool = cfg!(rf_client_startup) || FULL;
+pub const CLIENT_STARTUP: bool = cfg!(rf_client_startup) || !cfg!(rf_subset);
 
 #[cfg(rf_client_startup)]
 #[doc(hidden)]
@@ -175,7 +175,7 @@ macro_rules! if_client_startup {
 }
 
 #[doc(hidden)]
-pub const CLIENT_SECTIONS: bool = cfg!(rf_client_sections) || FULL;
+pub const CLIENT_SECTIONS: bool = cfg!(rf_client_sections) || !cfg!(rf_subset);
 
 #[cfg(rf_client_sections)]
 #[doc(hidden)]
@@ -191,21 +191,21 @@ macro_rules! if_client_sections {
 }
 
 #[doc(hidden)]
-pub const VULKAN: bool = cfg!(rf_vulkan) || FULL;
+pub const VULKAN_FRAME: bool = cfg!(rf_frame) || !cfg!(rf_subset);
 #[doc(hidden)]
-pub const RAY_QUERY: bool = cfg!(rf_ray_query) || FULL;
+pub const RAY_QUERY: bool = cfg!(rf_ray_query) || !cfg!(rf_subset);
 #[doc(hidden)]
-pub const WORLD: bool = cfg!(rf_world) || FULL;
+pub const WORLD: bool = cfg!(rf_world) || !cfg!(rf_subset);
 #[doc(hidden)]
-pub const PREPARE: bool = cfg!(rf_prepare) || FULL;
+pub const PREPARE: bool = cfg!(rf_prepare) || !cfg!(rf_subset);
 
-#[cfg(any(rf_vulkan, not(rf_facade)))]
+#[cfg(any(rf_vulkan, not(rf_subset)))]
 #[doc(hidden)]
 #[macro_export]
 macro_rules! if_vulkan {
     ($($body:tt)*) => { $($body)* };
 }
-#[cfg(all(not(rf_vulkan), rf_facade))]
+#[cfg(all(not(rf_vulkan), rf_subset))]
 #[doc(hidden)]
 #[macro_export]
 macro_rules! if_vulkan {

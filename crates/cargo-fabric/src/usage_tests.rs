@@ -144,6 +144,21 @@ fn checked_usage() -> Result<()> {
             let java = fs::read_to_string(path("bridge"))?;
             let rust = fs::read_to_string(path("bindings"))?;
             let mut archive = ZipArchive::new(fs::File::open(&jar)?)?;
+            // A reflection escape or explicit full API must not create
+            // client services with side effects, even with all methods present.
+            for name in [
+                "ClientHooks",
+                "SectionStream",
+                "VulkanBridge",
+                "Startup",
+                "OptionsPage",
+            ] {
+                let path = format!("dev/rustfabric/usage/{name}.class");
+                assert!(
+                    archive.index_for_name(&path).is_none(),
+                    "{case} retained {path}"
+                );
+            }
             let mut has = |name: &str| {
                 archive
                     .by_name(&format!("dev/rustfabric/usage/NativeBridge${name}.class"))

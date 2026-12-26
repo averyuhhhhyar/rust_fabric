@@ -171,7 +171,7 @@ pub(super) fn schema_fingerprint(catalog: &str) -> String {
     digest.update(b"rust-fabric:slots-v2:presence:commands-v3:scoped-spans-v1:server-feedback-v1");
     digest.update(b":player-context-v1:sparse-snapshot-v1:flight-time-v1");
     digest.update(b":tick-filters-v1:mask64:captures");
-    digest.update(b":vulkan-v4:client-ui-v1:sections-v1");
+    digest.update(b":vulkan-v4:client-ui-v1:sections-v1:explicit-services");
     digest.update(b":tick-ready-v1:512-publication-words");
     digest.update(b":interactions-v1:side-hand-mask64");
     for key in STACK_FIELDS {
@@ -181,6 +181,22 @@ pub(super) fn schema_fingerprint(catalog: &str) -> String {
     digest.update(include_bytes!("../../fabric-bindings/src/statics.rs"));
     digest.update(catalog);
     HEXLOWER.encode(&digest.finalize())[..16].to_string()
+}
+
+/// Retaining ordinary bindings must never install a UI, request optional
+/// GPU features or start a world stream. These roots need linked callers
+/// even for the full API. Their dependencies are reached through the graph.
+pub fn client_registration(key: &str) -> bool {
+    matches!(
+        key,
+        "client.options"
+            | "client.startup"
+            | "client.sections"
+            | "vulkan.frame"
+            | "vulkan.world"
+            | "vulkan.prepare"
+            | "vulkan.ray_query"
+    )
 }
 
 impl Selection {
@@ -409,6 +425,8 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
         graph
             .keys()
             .filter(|key| !key.starts_with("to_java.") && !key.starts_with("from_java."))
+            .filter(|key| !matches!(key.as_str(), "section.stream" | "vulkan.dispatch"))
+            .filter(|key| !client_registration(key) || selection.calls.contains(*key))
             .map(|key| (key.clone(), reason.to_owned()))
             .collect()
     } else {
@@ -490,6 +508,7 @@ pub fn prepare(dir: &Path, selection: &Selection) -> Result<PathBuf> {
         ),
         ("probe", plan.probing()),
         ("vulkan", plan.includes("vulkan.dispatch")),
+        ("frame", plan.includes("vulkan.frame")),
         ("world", plan.includes("vulkan.world")),
         ("prepare", plan.includes("vulkan.prepare")),
         ("ray_query", plan.includes("vulkan.ray_query")),
@@ -674,6 +693,39 @@ mod tests {
         assert_eq!(plan.retained.len(), 1);
         assert!(plan.events.is_empty());
         assert!(!select(&[])?.includes("client.nearby_blocks"));
+        Ok(())
+    }
+
+    #[test]
+    fn full_bindings_do_not_activate_unrequested_services() -> Result<()> {
+        for marker in ["all", "full-api"] {
+            let mut selection = Selection::new(Mode::Full, BTreeSet::from([marker.into()]));
+            let plain = selection.plan()?;
+            assert!(plain.full() && plain.includes("snapshot.Inventory"));
+            assert!(!plain.retained.keys().any(|key| client_registration(key)));
+            assert!(!plain.includes("section.stream") && !plain.includes("vulkan.dispatch"));
+            selection
+                .calls
+                .extend(["client.sections", "vulkan.world", "client.options"].map(String::from));
+            let renderer = selection.plan()?;
+            for key in [
+                "section.stream",
+                "client.sections",
+                "vulkan.world",
+                "vulkan.dispatch",
+                "client.options",
+            ] {
+                assert!(renderer.includes(key), "{key}");
+            }
+            for key in [
+                "vulkan.ray_query",
+                "vulkan.prepare",
+                "vulkan.frame",
+                "client.startup",
+            ] {
+                assert!(!renderer.includes(key), "{key}");
+            }
+        }
         Ok(())
     }
 

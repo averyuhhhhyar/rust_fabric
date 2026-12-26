@@ -222,7 +222,7 @@ impl Library {
             metadata.client = client;
         } else {
             ensure!(
-                !client.any() || plan.full(),
+                !client.any(),
                 "client screens and section streams require a ClientModInitializer"
             );
         }
@@ -236,7 +236,7 @@ impl Library {
         metadata.prepare = metadata.vulkan && plan.includes("vulkan.prepare");
         metadata.post = metadata.vulkan && plan.includes("vulkan.frame");
         ensure!(
-            plan.full() || metadata.vulkan == plan.includes("vulkan.dispatch"),
+            metadata.vulkan == plan.includes("vulkan.dispatch"),
             "incorrect Vulkan hook export for {platform}"
         );
         for (symbol, required) in symbols {
@@ -368,9 +368,13 @@ impl Project {
         };
         let mut lib = self.compile(tools, platform, release, native, &selection)?;
         let mut remaining = lib.usage()?;
-        if !remaining.is_empty() && remaining.iter().all(|key| key.starts_with("filter.")) {
-            // Full API builds skip the initial probe. A filter is a particular
-            // generic instantiation and therefore cannot be enumerated a priori.
+        if !remaining.is_empty()
+            && remaining
+                .iter()
+                .all(|key| key.starts_with("filter.") || usage::client_registration(key))
+        {
+            // Full builds skip discovery. Filters and opt-in client services
+            // are discovered in that build and enabled only for linked uses.
             selection.calls.append(&mut remaining);
             lib = self.compile(tools, platform, release, native, &selection)?;
             remaining = lib.usage()?;
