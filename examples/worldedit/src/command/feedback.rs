@@ -92,6 +92,12 @@ pub(super) fn send_error(
                 span("\" given.", RED),
             ]);
         }
+        Error::BrushRadius(maximum) => {
+            return source.reply_styled(&[
+                span("Maximum brush radius (in configuration): ", RED),
+                span(&maximum.to_string(), RED),
+            ]);
+        }
         Error::ChangeLimit(limit) => {
             if literal == "brush" {
                 return source.reply("Max blocks change limit reached.", RED);

@@ -30,7 +30,9 @@ pub(crate) struct Settings {
 const NAVIGATION_DISTANCE: u32 = 50;
 const VERTICAL_HEIGHT: i32 = 256;
 const MAX_RADIUS: i32 = -1;
-const MAX_BRUSH_RADIUS: i32 = 10;
+// PropertiesConfiguration defaults to LocalConfiguration's value when
+// worldedit.properties has no entry, including a fresh Fabric installation.
+const MAX_BRUSH_RADIUS: i32 = 6;
 const CALCULATION_TIMEOUT: i32 = 100;
 const MAX_CALCULATION_TIMEOUT: i32 = 300;
 
@@ -272,6 +274,15 @@ mod tests {
                 .unwrap();
         assert_eq!(options.snapshot_dir, "game backups");
         assert!(!options.experimental_snapshots);
+    }
+
+    #[test]
+    fn brush_radius_uses_local_configuration_unless_explicitly_overridden() {
+        let radius = |input: &str| Settings::read(input.as_bytes()).unwrap().max_brush_radius;
+        assert_eq!(radius(""), 6);
+        assert_eq!(radius("max-brush-radius=10"), 10);
+        assert_eq!(radius("max-brush-radius=-1"), -1);
+        assert_eq!(radius("max-brush-radius=10\nmax-brush-radius=abc"), 6);
     }
 
     #[test]

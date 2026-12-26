@@ -136,7 +136,7 @@ pub(super) fn run(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let kind = Kind::command(call.literal).expect("registered generation command");
     let (argument, description, success_message) = match kind {
         Kind::Feature => ("<feature>", "configured feature type", "Feature created."),
-        Kind::Structure => ("<structure>", "structure type", "Structure created."),
+        Kind::Structure => ("<feature>", "structure type", "Structure created."),
         Kind::Tree => unreachable!("tree placement is handled by forest"),
     };
     let raw = args.required(argument)?;

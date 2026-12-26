@@ -500,7 +500,7 @@ pub(super) const COMMANDS: &[Spec] = &[
     command!(
         ["/structure"],
         "generation.structure",
-        "<structure>",
+        "<feature>",
         super::feature::run
     ),
     command!(

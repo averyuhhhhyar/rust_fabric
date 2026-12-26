@@ -217,7 +217,8 @@ fn execute_in(
             return Ok(0);
         }
         command.to_mut().push(' ');
-        command.to_mut().push_str(child);
+        // Piston keeps the invoked root but prints canonical child names.
+        command.to_mut().push_str(next.literals[0]);
         spec = next;
     };
     let session = local_session::for_actor(player.clone().unwrap_or_default(), source.dimension()?);

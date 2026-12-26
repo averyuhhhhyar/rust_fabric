@@ -191,9 +191,7 @@ pub(in crate::command) fn unbind(call: &mut Call, args: &mut Arguments) -> Resul
 fn limit(call: &mut Call, radius: f64) -> Result<()> {
     let maximum = call.state.wands.config().max_brush_radius;
     if maximum > 0 && radius > f64::from(maximum) {
-        return Err(Error::message(format!(
-            "Maximum brush radius (in configuration): {maximum}"
-        )));
+        return Err(Error::BrushRadius(maximum));
     }
     Ok(())
 }
