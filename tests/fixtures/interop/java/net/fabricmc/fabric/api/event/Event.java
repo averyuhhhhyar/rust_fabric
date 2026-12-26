@@ -7,6 +7,13 @@ public final class Event<T> {
         if (handler != null) throw new AssertionError("Duplicate Java registration");
         handler = listener;
     }
+    // Only for comparing two adapters loaded by independent class loaders.
+    // A duplicate registration within either initializer still fails.
+    public T detachForComparison() {
+        T value = handler();
+        handler = null;
+        return value;
+    }
     public boolean registered() { return handler != null; }
     public T handler() {
         if (handler == null) throw new AssertionError("Missing Java registration");

@@ -27,3 +27,39 @@ Linux x86-64 with Minecraft 26.4.1 and the managed JDK 25 produced the following
 | Builder | 190 | 3 | 2 | 3 |
 
 The four-platform builder JAR passed distribution validation and both dedicated-server tests. Only its Linux library ran here.
+
+## Isolate idle and held-screen dispatch
+
+The microbenchmark loads the packaged JARs in independent class loaders. Both register their actual generated Fabric adapter and release Rust callback. A direct Java listener uses the same test doubles. The deterministic idle trace contains seven parts empty screen to one part unrelated screen on average. The held trace alternates between two inventory screen instances. The test opens a real fixture inventory between the timed cases and again afterwards. It verifies the exact Unicode output, one screen read per tick and zero timed inventory reads.
+
+Use the same version, host target and release options for both inputs. Keep the machine free of other games, benchmarks and builds. Choose a fresh output directory. Pass `--smoke` for a single short fork with `-Xcheck:jni`. Exclude that diagnostic run from timing comparisons.
+
+```sh
+cargo fabric build -p hello-world --target x86_64-unknown-linux-gnu
+python3 benchmarks/events/inventory/build.py
+python3 benchmarks/events/inventory/measure.py \
+  target/fabric/hello-world-baseline-0.1.0-linux-x86_64.jar \
+  target/fabric/hello-world-0.1.0-linux-x86_64.jar \
+  --out target/inventory-trials
+```
+
+The [Java benchmark harness](../../java/README.md) rotates all six orders of the three listeners across six JVM forks. Each case receives 1.5 seconds of warmup and 2 seconds of measurement per fork. Each sample covers 1,024 ticks. Fork medians and paired percentage changes use the independent JVMs as their units. A 95% bootstrap interval across only six forks has limited precision. `jars.json` records input digests, sizes, selected bindings and build flags. `run.json` records the CPU, JDK, source hashes and complete commands. Keep the raw JSONL batches and generated report under `target`.
+
+These timings include screen assignment, the listener call and a per-batch read-count assertion. They exclude game simulation, actual rendering, world I/O and printing the inventory on an opening. The direct Java listener gives a reference cost for this synthetic call site. The Java allocation meter observes allocations on the measuring thread only. It cannot determine Rust allocations or changes in overall game memory.
+
+### Measured release adapters
+
+On a Ryzen 5 9600X under Linux x86-64 with Temurin 25.0.5.1, the comparison at `8f0ea1a` gave the following medians. Brackets show 95% intervals across forks. The last two columns describe the entire batch of 1,024 events. The unfiltered runs had too few batches for a p99.9 estimate.
+
+| Trace | Listener | ns per event | Process CPU ns per event | p99 batch µs | p99.9 batch µs |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Idle | Unfiltered | 234.47 [233.04, 235.22] | 233.34 | 258.07 | — |
+| Idle | Builder | 4.94 [4.22, 5.99] | 4.95 | 7.24 | 16.01 |
+| Idle | Direct Java | 1.32 [0.89, 2.00] | 1.35 | 1.85 | 5.88 |
+| Held | Unfiltered | 268.93 [268.46, 270.00] | 267.15 | 296.01 | — |
+| Held | Builder | 6.44 [6.25, 6.71] | 6.46 | 8.92 | 18.60 |
+| Held | Direct Java | 2.08 [1.40, 2.35] | 2.10 | 3.33 | 5.57 |
+
+The paired reduction relative to the unfiltered Rust listener was 97.89% [97.45, 98.19] on idle ticks and 97.60% [97.51, 97.68] while held. Direct Java remained faster than the builder. The absolute difference between Rust approaches was under 0.3 µs per rejected event. At 20 ticks per second that amounts to about 5 µs per second for this one listener. No frame-rate effect was measured. All timed batches reported zero bytes of Java caller-thread allocations and zero collections.
+
+The filtered adapter added Java class bytes, from 13,517 to 24,436. The Linux library shrank from 1,032,392 to 986,656 bytes and the compressed single-platform JAR from 429,924 to 421,230 bytes. The game counters above were collected separately from the timed runs, before an additional reentrancy check in the filtered adapter.
