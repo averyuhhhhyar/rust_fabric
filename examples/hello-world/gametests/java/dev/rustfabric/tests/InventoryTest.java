@@ -15,13 +15,34 @@ public final class InventoryTest implements FabricClientGameTest {
     private static final AtomicLong SNAPSHOTS = new AtomicLong();
     private static final AtomicLong REGISTRATIONS = new AtomicLong();
 
-    // This test-only mixin counts event dispatches at the generated bridge.
-    // Startup subscription calls and Rust's inventory read are separate.
+    private static final AtomicLong SCREENS = new AtomicLong();
+    private static final AtomicLong INVENTORIES = new AtomicLong();
+    private static volatile Thread dispatchThread;
+
+    // This listener runs inline on the client. Count only getters entered
+    // while its Rust dispatch is active. Ignore unrelated game and server reads.
     public static void observeDispatch() {
+        if (dispatchThread != null) throw new AssertionError("Unexpected nested HelloWorld dispatch");
+        dispatchThread = Thread.currentThread();
         DISPATCHES.incrementAndGet();
     }
 
+    public static void finishDispatch() {
+        dispatchThread = null;
+    }
+
+    public static void observeScreenRead() {
+        if (Thread.currentThread() == dispatchThread) SCREENS.incrementAndGet();
+    }
+
+    public static void observePlayerRead() {
+        if (Thread.currentThread() == dispatchThread) INVENTORIES.incrementAndGet();
+    }
+
     public static void observeSnapshot() {
+        if ((Thread.currentThread() == dispatchThread) != BASELINE) {
+            throw new AssertionError("Inventory encoder called at the wrong stage");
+        }
         SNAPSHOTS.incrementAndGet();
     }
 
@@ -78,6 +99,8 @@ public final class InventoryTest implements FabricClientGameTest {
     public void runTest(ClientGameTestContext context) {
         var ticks = new AtomicLong();
         long initial = context.computeOnClient(client -> {
+            SCREENS.set(0);
+            INVENTORIES.set(0);
             ClientTickEvents.END_CLIENT_TICK.register(c -> ticks.incrementAndGet());
             return DISPATCHES.get();
         });
@@ -105,8 +128,13 @@ public final class InventoryTest implements FabricClientGameTest {
             if (REGISTRATIONS.get() != (BASELINE ? 0L : 2L)) {
                 throw new AssertionError("Unexpected registration transitions " + REGISTRATIONS);
             }
+            if (SCREENS.get() != (BASELINE ? ticks.get() : 0L)
+                    || INVENTORIES.get() != (BASELINE ? 3L : 0L)) {
+                throw new AssertionError("Wrong getter counts " + SCREENS + ", " + INVENTORIES);
+            }
             System.out.println("Observed Fabric ticks=" + ticks + ", native event dispatches=" + nativeCalls
-                    + ", registration calls=" + REGISTRATIONS + ", inventory transfers=" + SNAPSHOTS);
+                    + ", registration calls=" + REGISTRATIONS + ", inventory transfers=" + SNAPSHOTS
+                    + ", in-dispatch screen reads=" + SCREENS + ", in-dispatch inventory reads=" + INVENTORIES);
         });
         System.out.println("RUST_FABRIC_INVENTORY_TEST_COMPLETE");
     }

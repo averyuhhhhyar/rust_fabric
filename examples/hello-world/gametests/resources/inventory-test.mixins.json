@@ -2,6 +2,6 @@
   "required": true,
   "package": "dev.rustfabric.tests.mixin",
   "compatibilityLevel": "JAVA_25",
-  "client": ["CountDispatch", "CountRegistrations"],
+  "client": ["CountDispatch", "CountRegistrations", "CountPlayer", "CountScreen"],
   "injectors": { "defaultRequire": 1 }
 }

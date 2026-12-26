@@ -2,7 +2,7 @@
 #![deny(unsafe_code)]
 
 use fabric::client::event::ClientTickEvents;
-use fabric::event::filter::Screen;
+use fabric::event::filter::{Player, Screen};
 use fabric::minecraft::client::gui::InventoryScreen;
 use fabric::prelude::*;
 
@@ -15,8 +15,8 @@ impl ClientModInitializer for HelloWorld {
             .require_player()
             .when(Screen::is::<InventoryScreen>())
             .on_enter()
-            .register(|client| {
-                let inventory = client.player().inventory()?.snapshot()?;
+            .snapshot(Player::inventory())
+            .register(|inventory| {
                 println!("Player inventory:");
                 for (index, stack) in inventory.iter().enumerate() {
                     if !stack.is_empty() {

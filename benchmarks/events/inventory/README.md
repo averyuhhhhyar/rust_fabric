@@ -1,30 +1,32 @@
 # HelloWorld event transitions
 
-The comparison runs the current [example](../../../examples/hello-world/src/lib.rs) and [its earlier listener](legacy.rs) with the same framework revision. The earlier callback reads the screen on each tick and holds a Rust flag. The builder tests the screen and detects opening in Java. Both print the same slots and counts in Rust.
+The comparison runs the current [example](../../../examples/hello-world/src/lib.rs) and [its earlier listener](legacy.rs) with the same framework revision. The earlier callback reads the screen on each tick and holds a Rust flag. The builder tests the screen in Java. On entry, Java captures the selected slot data once before entering Rust. Both print the same slots and counts in Rust.
 
 ## Reproduce in Minecraft
 
-Run the managed setup and release build from the repository root. The baseline builder needs Python 3.11 or newer. It places a temporary crate under `target`, copies the workspace release profile and lockfile, and uses the host platform for the baseline JAR. Both JARs load the host library. The example commands assume Linux x86-64.
+Run the managed setup and release build from the repository root. The baseline builder needs Python 3.11 or newer. It places a temporary crate under `target`, copies the workspace release profile and lockfile, and uses the host platform for the baseline JAR. It reserves `target/inventory-control` for baseline artifacts and rejects workspace target or build directories that overlap this path. Both JARs load the host library. The example commands assume Linux x86-64.
 
 ```sh
 cargo fabric build -p hello-world
 python3 benchmarks/events/inventory/build.py
 cargo fabric --offline test -p hello-world --jar target/fabric/hello-world-0.1.0.jar --client --server
-RUST_FABRIC_INVENTORY_BASELINE=1 cargo fabric --offline test -p hello-world --jar target/fabric/hello-world-baseline-0.1.0-linux-x86_64.jar --client
+RUST_FABRIC_INVENTORY_BASELINE=1 cargo fabric --offline test -p hello-world --jar target/inventory-control/fabric/hello-world-baseline-0.1.0-linux-x86_64.jar --client
 ```
 
 Use a separate run directory or save `target/fabric/loom/hello-world/tests/client/test.log` after each run. Compare the `Observed Fabric ticks` line. The single-player test opens the inventory twice, resizes the GUI while open, leaves the world, reconnects and opens it a third time. Each opening prints only the two nonempty slots. The CLI verifies exact output and the separate test mod checks each transition count.
 
-Only the test mod instruments the generated Java methods. One event dispatch calls Rust once. A registration call initializes the publication view or reads a registration list. Reading that memory via Java's native-order VarHandle does not invoke Rust. A bulk inventory transfer means one call to the Java stack encoder. These counters exclude the initial native library load, initializer, ordinary JNI game getters and JVM internal calls. They do not measure frame time.
+Only the test mod instruments the generated Java methods. One event dispatch calls Rust once. A registration call initializes the publication view or reads a registration list. Reading that memory via Java's native-order VarHandle does not invoke Rust. A bulk inventory transfer means one call to the Java stack encoder. The last two counters measure calls to `Gui.screen()` and `Player.getInventory()` made while the Rust event dispatch is active. They exclude the Java predicate and the capture before dispatch. The test also checks whether the stack encoder ran inside the dispatch or before it. These counters omit library loading, initialization and JVM-internal operations. They measure call frequency only.
 
 ## Observed runs
 
 Linux x86-64 with Minecraft 26.4.1 and the managed JDK 25 produced the following counts. Loading and reconnect ticks can vary between runs.
 
-| Listener | Fabric end ticks | Native event dispatches | Cold registration calls | Bulk inventory transfers |
-| --- | ---: | ---: | ---: | ---: |
-| Unfiltered | 215 | 215 | 0 | 3 |
-| Builder | 190 | 3 | 2 | 3 |
+| Listener | Fabric end ticks | Native event dispatches | Cold registration calls | Inventory transfers | Screen reads during dispatch | Inventory reads during dispatch |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Unfiltered | 209 | 209 | 0 | 3 | 209 | 3 |
+| Builder with snapshot | 208 | 3 | 2 | 3 | 0 | 0 |
+
+The builder delivered three openings and no idle, held-screen or resize callbacks. Its receipt retained only the inventory filter, display name and count. The baseline fetched the inventory during dispatch on each opening. The builder read it on the game thread before dispatch, so neither getter ran from Rust. Both transferred the selected slots three times.
 
 The four-platform builder JAR passed distribution validation and both dedicated-server tests. Only its Linux library ran here.
 
@@ -32,22 +34,24 @@ The four-platform builder JAR passed distribution validation and both dedicated-
 
 The microbenchmark loads the packaged JARs in independent class loaders. Both register their actual generated Fabric adapter and release Rust callback. A direct Java listener uses the same test doubles. The deterministic idle trace contains seven parts empty screen to one part unrelated screen on average. The held trace alternates between two inventory screen instances. The test opens a real fixture inventory between the timed cases and again afterwards. It verifies the exact Unicode output, one screen read per tick and zero timed inventory reads.
 
-Use the same version, host target and release options for both inputs. Keep the machine free of other games, benchmarks and builds. Choose a fresh output directory. Pass `--smoke` for a single short fork with `-Xcheck:jni`. Exclude that diagnostic run from timing comparisons.
+Use the same version, host target and release options for both inputs. The control uses its own Cargo target under `target/inventory-control` to prevent stale artifacts from crossing between builds. The harness checks the JAR digest, the selected API, the actual compilation profile, CPU mode and the single matching host library. Rebuild JARs that predate the compilation receipt. Keep the machine free of other games, benchmarks and builds. Choose a fresh output directory. Pass `--smoke` for a single short fork with `-Xcheck:jni`. Exclude that diagnostic run from timing comparisons.
 
 ```sh
 cargo fabric build -p hello-world --target x86_64-unknown-linux-gnu
 python3 benchmarks/events/inventory/build.py
 python3 benchmarks/events/inventory/measure.py \
-  target/fabric/hello-world-baseline-0.1.0-linux-x86_64.jar \
+  target/inventory-control/fabric/hello-world-baseline-0.1.0-linux-x86_64.jar \
   target/fabric/hello-world-0.1.0-linux-x86_64.jar \
   --out target/inventory-trials
 ```
+
+To compare host-tuned builds, use `cargo fabric build -p hello-world --native`, pass `--native` to both Python commands and replace each `-linux-x86_64.jar` suffix with `-native.jar`. The harness rejects a pair with different CPU modes or build options.
 
 The [Java benchmark harness](../../java/README.md) rotates all six orders of the three listeners across six JVM forks. Each case receives 1.5 seconds of warmup and 2 seconds of measurement per fork. Each sample covers 1,024 ticks. Fork medians and paired percentage changes use the independent JVMs as their units. A 95% bootstrap interval across only six forks has limited precision. `jars.json` records input digests, sizes, selected bindings and build flags. `run.json` records the CPU, JDK, source hashes and complete commands. Keep the raw JSONL batches and generated report under `target`.
 
 These timings include screen assignment, the listener call and a per-batch read-count assertion. They exclude game simulation, actual rendering, world I/O and printing the inventory on an opening. The direct Java listener gives a reference cost for this synthetic call site. The Java allocation meter observes allocations on the measuring thread only. It cannot determine Rust allocations or changes in overall game memory.
 
-### Measured release adapters
+### Earlier release adapters before entry snapshots
 
 On a Ryzen 5 9600X under Linux x86-64 with Temurin 25.0.5.1, the comparison at `8f0ea1a` gave the following medians. Brackets show 95% intervals across forks. The last two columns describe the entire batch of 1,024 events. The unfiltered runs had too few batches for a p99.9 estimate.
 
