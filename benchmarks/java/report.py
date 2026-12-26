@@ -72,13 +72,15 @@ def per_fork(row):
     return result
 
 
-def process(rows, forks):
+def process(rows, forks, balanced=False):
     groups = defaultdict(lambda: defaultdict(dict))
+    order = defaultdict(list)
     probes = {}
     for row in rows:
         case, name, fork = row["case"], row["variant"], row["fork"]
         if row["schema"] != 1 or fork in groups[case][name]:
             raise ValueError(f"{case}/{name} duplicate or unknown schema in fork {fork}")
+        order[case, fork].append(name)
         key = (row["batch"], row["verify"])
         if probes.setdefault((case, fork), key) != key:
             raise ValueError(f"{case}/{name} first batch differs from its control in fork {fork}")
@@ -87,10 +89,17 @@ def process(rows, forks):
         raise ValueError("No benchmark results")
     output = []
     for case, variants in groups.items():
-        baseline = next(iter(variants))  # First variant emitted by fork zero.
         for name, data in variants.items():
             if set(data) != set(range(forks)):
                 raise ValueError(f"{case}/{name} missing or unexpected fork")
+        baseline = order[case, 0][0]
+        if balanced:
+            positions = zip(*(order[case, i] for i in range(forks)), strict=True)
+            for column in positions:
+                counts = Counter(column)
+                if any(counts[name] * len(variants) != forks for name in variants):
+                    raise ValueError(f"{case} does not balance order across {forks} forks")
+        for name, data in variants.items():
             measures = {}
             for metric in data[0]:
                 values = [data[i][metric] for i in range(forks)]
@@ -120,7 +129,7 @@ def display(stat, interval=False):
     return text
 
 
-def write(out, forks, mode):
+def write(out, forks, mode, balanced=False):
     def read():
         for i in range(forks):
             with (out / f"fork-{i}.jsonl").open() as log:
@@ -130,7 +139,7 @@ def write(out, forks, mode):
                         raise ValueError("Mismatched JVM fork index")
                     yield row
 
-    summary = process(read(), forks)
+    summary = process(read(), forks, balanced)
     (out / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
     with (out / "summary.md").open("w") as md:
         print(f"# Java bridge measurements\n\n{forks} JVM forks in {mode} mode.", file=md)

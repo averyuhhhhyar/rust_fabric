@@ -52,10 +52,16 @@ public final class Meter {
 
     /** Rotate the first variant across independent forks and reverse alternate rounds. */
     public static void compare(String name, int batch, Variant... variants) throws Throwable {
+        compareReset(name, batch, () -> {}, variants);
+    }
+
+    /** Restores mutable input once per variant, outside its first-batch timer. */
+    public static void compareReset(String name, int batch, Runnable reset, Variant... variants) throws Throwable {
         if (variants.length < 2) throw new IllegalArgumentException("Expected at least two variants");
         int direction = (FORK / variants.length) % 2 == 0 ? 1 : -1;
         for (int i = 0; i < variants.length; ++i) {
             var variant = variants[Math.floorMod(FORK + i * direction, variants.length)];
+            reset.run();
             run(name, variant.name, batch, variant.work);
         }
     }
@@ -149,16 +155,22 @@ public final class Meter {
         long first = System.nanoTime() - begin;
         trial.execute(work, batch, WARM);
         long warmup = trial.count;
+        // Align external pressure and profiler traces without putting any
+        // wall-clock reads in a timed batch. Durations use nanoTime only.
+        long beginMillis = System.currentTimeMillis();
         trial.execute(work, batch, MEASURE);
+        long endMillis = System.currentTimeMillis();
         long heap = ManagementFactory.getMemoryMXBean().getHeapMemoryUsage().getUsed();
         var samples = Arrays.copyOf(trial.samples, (int) Math.min(trial.count, CAPACITY));
         String row = String.format(Locale.ROOT, "{\"schema\":1,\"case\":\"%s\",\"variant\":\"%s\","
             + "\"fork\":%d,\"batch\":%d,\"verify\":%d,\"first_ns\":%d,"
             + "\"warmup_batches\":%d,\"batches\":%d,\"checksum\":%d,\"timed_ns\":%d,"
-            + "\"wall_ns\":%d,\"caller_bytes\":%d,\"process_cpu_ns\":%d,\"gc_count\":%d,"
+            + "\"begin_ms\":%d,\"end_ms\":%d,\"wall_ns\":%d,"
+            + "\"caller_bytes\":%d,\"process_cpu_ns\":%d,\"gc_count\":%d,"
             + "\"gc_ms\":%d,\"heap_bytes\":%d,\"direct_bytes\":%d,\"samples_ns\":%s}%n",
             name, variant, FORK, batch, verify, first, warmup, trial.count, trial.checksum,
-            trial.nanos, trial.elapsed, trial.bytes, trial.cpu, trial.collections, trial.gcMillis,
+            trial.nanos, beginMillis, endMillis, trial.elapsed, trial.bytes,
+            trial.cpu, trial.collections, trial.gcMillis,
             heap, direct(), Arrays.toString(samples));
         // JVM diagnostics can interleave with application output mid-record.
         String results = System.getProperty("bench.results");

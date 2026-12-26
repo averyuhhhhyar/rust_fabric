@@ -1,9 +1,14 @@
 import math
+import os
+from pathlib import Path
 import random
 from statistics import median
+from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 from report import estimate, interval, per_fork, process
+from run import IMPLICIT_OPTIONS, clean_env, input_digest
 
 
 def row(i=0, name="a", **change):
@@ -45,6 +50,34 @@ class Reports(unittest.TestCase):
         self.assertTrue(math.isclose(measure["change_pct"]["median"], 10))
         self.assertEqual(measure["delta"]["n"], 2)
         self.assertNotIn("bootstrap95", measure["value"])
+
+    def test_balance_requires_all_variant_positions(self):
+        regular = [row(0), row(0, "b"), row(1, "b"), row(1)]
+        process(regular, 2, balanced=True)
+        for bad in (regular[:2], [*regular[:2], row(1), row(1, "b")]):
+            with self.assertRaisesRegex(ValueError, "balance"):
+                process(bad, len(bad) // 2, balanced=True)
+
+    def test_baseline_is_the_first_trial_of_fork_zero(self):
+        result = process([row(1, "b"), row(1), row(0), row(0, "b")], 2)
+        self.assertEqual({case["baseline"] for case in result}, {"a"})
+
+    def test_inputs_hash_both_directory_structure_and_content(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            file = root / "Bridge.class"
+            file.write_bytes(b"one")
+            a = input_digest(root)
+            file.write_bytes(b"two")
+            b = input_digest(root)
+            file.rename(root / "Other.class")
+            self.assertEqual(len({a, b, input_digest(root)}), 3)
+
+    def test_implicit_options_do_not_reach_benchmark_jvms(self):
+        env = {key: "invalid" for key in IMPLICIT_OPTIONS}
+        with patch.dict(os.environ, env, clear=True):
+            os.environ["KEEP_ME"] = "ok"
+            self.assertEqual(clean_env(), {"KEEP_ME": "ok"})
 
     def test_bootstrap_matches_naive_resampling(self):
         for n in (5, 6, 9, 12):
