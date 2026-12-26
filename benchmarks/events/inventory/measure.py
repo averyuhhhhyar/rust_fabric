@@ -1,6 +1,5 @@
 """Measure the actual packaged inventory adapters without launching Minecraft."""
 import argparse
-from hashlib import sha256
 import json
 from pathlib import Path
 import subprocess
@@ -11,6 +10,8 @@ from zipfile import ZipFile
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 FIXTURES = ROOT / "tests" / "fixtures"
+sys.path.insert(0, str(ROOT / "benchmarks" / "java"))
+import release
 
 
 def sources():
@@ -29,17 +30,17 @@ def sources():
             yield path
 
 
-def inspect(path):
-    digest = sha256(path.read_bytes()).hexdigest()
-    report = json.loads(path.with_suffix(".bindings.json").read_text())
-    if report["jar_sha256"] != digest:
-        raise ValueError(f"Mismatched binding report for {path}")
-    if report["selection"]["mode"] != "selected" or report["build"]["debuginfo"]:
-        raise ValueError(f"Expected a selected release build for {path}")
+def inspect(path, native_cpu):
+    report = release.check(path, native_cpu=native_cpu)
+    if report["selection"]["mode"] != "selected" or len(report["natives"]) != 1:
+        raise ValueError(f"Expected one selected host library for {path}")
     with ZipFile(path) as jar:
         sizes = {entry.filename: entry.file_size for entry in jar.infolist()}
     return {
-        "sha256": digest,
+        "sha256": report["jar_sha256"],
+        "receipt_sha256": report["receipt_sha256"],
+        "compilation": report["compilation"],
+        "native_sha256": report["natives"],
         "jar_bytes": path.stat().st_size,
         "class_bytes": sum(size for name, size in sizes.items() if name.endswith(".class")),
         "native_bytes": {name: size for name, size in sizes.items() if name.startswith("natives/")},
@@ -55,10 +56,17 @@ def main():
     parser.add_argument("filtered", type=Path)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--smoke", action="store_true", help="Single correctness fork with JNI checks")
+    parser.add_argument("--native", action="store_true", help="Require two host-specific CPU builds")
     args = parser.parse_args()
-    metadata = {"unfiltered": inspect(args.unfiltered), "filtered": inspect(args.filtered)}
+    metadata = {
+        "unfiltered": inspect(args.unfiltered, args.native),
+        "filtered": inspect(args.filtered, args.native),
+    }
     old, new = metadata.values()
-    if old["filters"] or set(new["filters"]) != {"38"}:
+    expected = "filter.38.player.screen_InventoryScreen.when.enter.snapshot_1"
+    filters = new["filters"]
+    if (old["filters"] or set(filters) != {"38"}
+            or [guard["key"] for guard in filters["38"]] != [expected]):
         parser.error("Expected an unfiltered JAR followed by the inventory event builder JAR")
     if old["build"] != new["build"] or old["selected"]["api"] != new["selected"]["api"]:
         parser.error("Build flags or framework API differ")
@@ -71,7 +79,7 @@ def main():
         options.extend(["--forks", "1", "--warmup", "0.02", "--seconds", "0.02",
                         "--jvm-arg=-Xcheck:jni"])
     else:
-        options.extend(["--forks", "6", "--warmup", "1.5", "--seconds", "2"])
+        options.extend(["--balanced", "--forks", "6", "--warmup", "1.5", "--seconds", "2"])
     jars = [args.unfiltered.resolve(), args.filtered.resolve()]
     subprocess.run([*options, "--", *map(str, jars)], cwd=ROOT, check=True)
     for index in range(1 if args.smoke else 6):
@@ -81,7 +89,7 @@ def main():
         if observed != expected or "WARNING" in log or "Exception in thread" in log:
             raise RuntimeError(f"Unexpected output in fork {index}")
     for name, path in zip(metadata, jars, strict=True):
-        if metadata[name] != inspect(path):
+        if metadata[name] != inspect(path, args.native):
             raise RuntimeError(f"Input changed during the run: {path}")
     (args.out / "jars.json").write_text(json.dumps(metadata, indent=2) + "\n")
 

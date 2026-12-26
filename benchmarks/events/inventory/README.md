@@ -10,7 +10,7 @@ Run the managed setup and release build from the repository root. The baseline b
 cargo fabric build -p hello-world
 python3 benchmarks/events/inventory/build.py
 cargo fabric --offline test -p hello-world --jar target/fabric/hello-world-0.1.0.jar --client --server
-RUST_FABRIC_INVENTORY_BASELINE=1 cargo fabric --offline test -p hello-world --jar target/fabric/hello-world-baseline-0.1.0-linux-x86_64.jar --client
+RUST_FABRIC_INVENTORY_BASELINE=1 cargo fabric --offline test -p hello-world --jar target/inventory-control/fabric/hello-world-baseline-0.1.0-linux-x86_64.jar --client
 ```
 
 Use a separate run directory or save `target/fabric/loom/hello-world/tests/client/test.log` after each run. Compare the `Observed Fabric ticks` line. The single-player test opens the inventory twice, resizes the GUI while open, leaves the world, reconnects and opens it a third time. Each opening prints only the two nonempty slots. The CLI verifies exact output and the separate test mod checks each transition count.
@@ -34,16 +34,18 @@ The four-platform builder JAR passed distribution validation and both dedicated-
 
 The microbenchmark loads the packaged JARs in independent class loaders. Both register their actual generated Fabric adapter and release Rust callback. A direct Java listener uses the same test doubles. The deterministic idle trace contains seven parts empty screen to one part unrelated screen on average. The held trace alternates between two inventory screen instances. The test opens a real fixture inventory between the timed cases and again afterwards. It verifies the exact Unicode output, one screen read per tick and zero timed inventory reads.
 
-Use the same version, host target and release options for both inputs. Keep the machine free of other games, benchmarks and builds. Choose a fresh output directory. Pass `--smoke` for a single short fork with `-Xcheck:jni`. Exclude that diagnostic run from timing comparisons.
+Use the same version, host target and release options for both inputs. The control uses its own Cargo target under `target/inventory-control` to prevent stale artifacts from crossing between builds. The harness checks the JAR digest, the selected API, the actual compilation profile, CPU mode and the single matching host library. Rebuild JARs that predate the compilation receipt. Keep the machine free of other games, benchmarks and builds. Choose a fresh output directory. Pass `--smoke` for a single short fork with `-Xcheck:jni`. Exclude that diagnostic run from timing comparisons.
 
 ```sh
 cargo fabric build -p hello-world --target x86_64-unknown-linux-gnu
 python3 benchmarks/events/inventory/build.py
 python3 benchmarks/events/inventory/measure.py \
-  target/fabric/hello-world-baseline-0.1.0-linux-x86_64.jar \
+  target/inventory-control/fabric/hello-world-baseline-0.1.0-linux-x86_64.jar \
   target/fabric/hello-world-0.1.0-linux-x86_64.jar \
   --out target/inventory-trials
 ```
+
+To compare host-tuned builds, use `cargo fabric build -p hello-world --native`, pass `--native` to both Python commands and replace each `-linux-x86_64.jar` suffix with `-native.jar`. The harness rejects a pair with different CPU modes or build options.
 
 The [Java benchmark harness](../../java/README.md) rotates all six orders of the three listeners across six JVM forks. Each case receives 1.5 seconds of warmup and 2 seconds of measurement per fork. Each sample covers 1,024 ticks. Fork medians and paired percentage changes use the independent JVMs as their units. A 95% bootstrap interval across only six forks has limited precision. `jars.json` records input digests, sizes, selected bindings and build flags. `run.json` records the CPU, JDK, source hashes and complete commands. Keep the raw JSONL batches and generated report under `target`.
 
