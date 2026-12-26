@@ -120,6 +120,12 @@ const WORLD_EDIT: &[Spec] = &[command!(
     super::snapshot::timezone
 )];
 pub(super) const COMMANDS: &[Spec] = &[
+    command!(
+        ["restore", "/restore"],
+        "snapshots.restore",
+        "[snapshot]",
+        super::snapshot::restore
+    ),
     group!(["worldedit", "we"], "", "<tz>", WORLD_EDIT),
     group!(
         ["snapshot", "snap"],

@@ -201,6 +201,49 @@ pub(super) fn by_date(call: &mut Call, args: &mut Arguments) -> Result<()> {
     choose(call, name)
 }
 
+pub(super) fn restore(call: &mut Call, args: &mut Arguments) -> Result<()> {
+    use crate::world::snapshot::experimental::restore::Restore;
+    let request = args.next();
+    args.finish()?;
+    let repo = Repository::open(call)?;
+    let region = call.region()?;
+    let mut snapshot = if let Some(name) = request {
+        repo.read(database_id(name)?)?
+    } else if let Some(current) = &call.state.snapshot {
+        repo.read(current)?
+    } else {
+        let newest = repo
+            .all(call)?
+            .into_iter()
+            .next()
+            .ok_or_else(|| repo.none())?;
+        repo.read(&newest.1)?
+    };
+    call.info(format!(
+        "Snapshot '{}' loaded; now restoring...",
+        snapshot.info().id
+    ))?;
+    let mut summary = Restore::default();
+    call.edit(|session| summary.apply(session, region, &mut snapshot))?;
+    if summary.loaded != 0 {
+        return call.info(format!(
+            "Restored; {} missing chunks and {} other errors.",
+            summary.missing, summary.errors
+        ));
+    }
+    if summary.missing != 0 {
+        return Err(Error::message("Chunks were not present in snapshot."));
+    }
+    if let Some(message) = summary.last_error {
+        call.source.reply(
+            "Errors prevented any blocks from being restored.",
+            super::feedback::RED,
+        )?;
+        return Err(Error::message(format!("Last error: {message}")));
+    }
+    Err(Error::message("No chunks could be loaded. (Bad archive?)"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

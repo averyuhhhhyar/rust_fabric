@@ -19,6 +19,14 @@ use fabric::server::{
 
 use std::sync::Arc;
 
+/// A masked operation may skip its entire source tile when every
+/// destination is excluded. Otherwise keep the live states for set_full.
+pub(crate) enum Destination {
+    Excluded,
+    Any,
+    Check(Vec<StateId>),
+}
+
 pub(crate) struct EditSession<'a, 'env, 'local> {
     source: &'a mut Context<'env, 'local>,
     state: &'a mut LocalSession,
@@ -77,6 +85,19 @@ impl<'a, 'env, 'local> EditSession<'a, 'env, 'local> {
         self.entities.clear();
         self.pending.clear();
         Ok(())
+    }
+
+    pub fn destination(&mut self, region: CuboidRegion) -> Result<Destination> {
+        let Some(mask) = &mut self.state.mask else {
+            return Ok(Destination::Any);
+        };
+        let states = read(self.source, region)?;
+        for &state in &states {
+            if mask.test(&mut self.state.blocks, self.source, state)? {
+                return Ok(Destination::Check(states));
+            }
+        }
+        Ok(Destination::Excluded)
     }
 
     pub fn set(&mut self, p: Point, state: StateId) -> Result<()> {
