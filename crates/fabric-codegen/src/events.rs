@@ -9,7 +9,17 @@ use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub fn roots(events: &[Event]) -> Result<TokenStream> {
+mod snapshot;
+
+pub fn roots(events: &[Event], filters: &crate::filters::Groups) -> Result<TokenStream> {
+    use crate::filters::Snapshot;
+    let available = Snapshot::union(filters.values().flatten());
+    let samples = snapshot::types(available);
+    let (return_sample, store_sample) = if available.is_empty() {
+        (quote!(), quote!(samples: EventSamples::default()))
+    } else {
+        (quote!(,samples), quote!(samples))
+    };
     let mut cases = vec![];
     let mut roots = BTreeSet::new();
     for e in events {
@@ -43,7 +53,12 @@ pub fn roots(events: &[Event]) -> Result<TokenStream> {
         let id = e.id;
         let client = e.client;
         let policy = format_ident!("{}", format!("{:?}", e.behavior));
-        cases.push(quote!(#id=>{#(#decode)* (#client,Policy::#policy)}));
+        let read = (!available.is_empty()).then(|| {
+            let fields = filters.get(&id).map(Snapshot::union).unwrap_or_default();
+            let values = snapshot::decode(fields, available);
+            quote!(,#values)
+        });
+        cases.push(quote!(#id=>{#(#decode)* (#client,Policy::#policy #read)}));
     }
     let decode = if cases.is_empty() {
         quote! {let _=(frame,id,inputs,scalars);std::hint::black_box(Err(jni::errors::Error::WrongObjectType))}
@@ -55,8 +70,8 @@ pub fn roots(events: &[Event]) -> Result<TokenStream> {
         };
         quote! {
             #setup
-            let (client,policy)=match id {#(#cases,)* _=>return Err(jni::errors::Error::WrongObjectType)};
-            Ok((Self{slots,scalars},client,policy))
+            let (client,policy #return_sample)=match id {#(#cases,)* _=>return Err(jni::errors::Error::WrongObjectType)};
+            Ok((Self{slots,scalars,#store_sample},client,policy))
         }
     };
     let projected = roots.iter().map(|ty| {
@@ -65,6 +80,7 @@ pub fn roots(events: &[Event]) -> Result<TokenStream> {
         )
     });
     Ok(quote! {
+        #samples
         impl<'frame,'local> Arguments<'frame,'local> {
             pub fn decode(frame:Frame<'frame,'local>,id:i32,inputs:[JObject<'local>;6],scalars:[i64;4])->Result<(Self,bool,Policy)>{
                 #decode

@@ -7,6 +7,8 @@ use fabric_codegen::{
 };
 use std::{collections::BTreeMap, fmt::Write};
 
+mod snapshot;
+
 const CLIENT: &str = "net.minecraft.client.Minecraft";
 const PLAYER: &str = "net.minecraft.client.player.LocalPlayer";
 const WORLD: &str = "net.minecraft.client.multiplayer.ClientLevel";
@@ -174,6 +176,9 @@ impl State {
         }
         if t.take.is_some() {
             body.push_str("++delivered[slot];\n");
+        }
+        if !filter.snapshot.is_empty() {
+            writeln!(body, "frame.requested |= {};", filter.snapshot.bits()).unwrap();
         }
         body.push_str("return true;\n");
         writeln!(
@@ -402,19 +407,23 @@ impl Invocation {
     }
 }
 
-fn fire(event: &Event, groups: &[Filter], layout: Layout) -> String {
+fn fire(event: &Event, groups: &[Filter], layout: Layout, invocation: &mut Invocation) -> String {
+    let payload =
+        snapshot::Payload::emit(invocation, fabric_codegen::filters::Snapshot::union(groups));
     let mut args = vec!["source"];
-    if groups.iter().any(|g| g.player) {
+    if groups.iter().any(Filter::captures_player) {
         args.push("player");
     }
-    if groups.iter().any(|g| g.world) {
+    if groups.iter().any(Filter::captures_world) {
         args.push("world");
     }
     args.push("tail");
+    args.extend(payload.objects);
     args.resize(layout.objects, "null");
     args.push("first");
+    args.extend(payload.scalars);
     args.resize(layout.objects + layout.scalars, "0L");
-    format!("fire({}, {})", event.id, args.join(", "))
+    format!("{}fire({}, {})", payload.code, event.id, args.join(", "))
 }
 
 pub(super) fn tick_source(event: &Event) -> &'static str {
@@ -445,6 +454,7 @@ pub(super) fn tick(event: &Event, groups: &[Filter], layout: Layout) -> String {
     invocation.timers(&state, epoch);
     invocation.tests(&mut state, groups, screen);
     let select = switches(groups.len(), &mut state.methods);
+    let fire = fire(event, groups, layout, &mut invocation);
     let args = invocation.args.join(", ");
     let params = invocation.params.join(", ");
     let comma = if args.is_empty() { "" } else { ", " };
@@ -468,7 +478,7 @@ pub(super) fn tick(event: &Event, groups: &[Filter], layout: Layout) -> String {
         .replace("@SCRATCH@", invocation.scratch.trim_end())
         .replace("@GROW@", invocation.grow.trim_end())
         .replace("@PREPARE@", invocation.prepare.trim_end())
-        .replace("@FIRE@", &fire(event, groups, layout))
+        .replace("@FIRE@", &fire)
         .replace("@SELECT@", &select)
         .replace("@METHODS@", &state.methods)
         .replace("@ARGS@", &format!("{comma}{args}"))
@@ -486,6 +496,45 @@ mod tests {
     fn selected(keys: &[&str]) -> Result<String> {
         let calls = keys.iter().copied().map(str::to_owned).collect();
         Ok(adapters(&Selection::new(Mode::Selected, calls).plan()?))
+    }
+
+    #[test]
+    fn payload_readers_follow_retained_selectors_and_eligibility() -> Result<()> {
+        let ordinary = selected(&["filter.38.player"])?;
+        assert!(!ordinary.contains("requested"));
+        let vector = selected(&["filter.38.player.snapshot_2"])?;
+        assert!(vector.contains("fire(38, source, tail, first, px, py, pz)"));
+        for unavailable in [
+            "player.getDeltaMovement()",
+            "player.getHealth()",
+            "player.getInventory()",
+            "frame.values",
+        ] {
+            assert!(!vector.contains(unavailable), "{unavailable}");
+        }
+        let source = selected(&[
+            "filter.38.player.world",
+            "filter.38.player.snapshot_1",
+            "filter.38.player.sprinting.when.snapshot_14",
+            "filter.38.player.sneaking.when.snapshot_15",
+        ])?;
+        for read in [
+            "player.position()",
+            "player.getDeltaMovement()",
+            "player.getHealth()",
+            "stackData(player.getInventory())",
+        ] {
+            assert_eq!(source.matches(read).count(), 1, "{read}");
+            assert!(source.find("if (any == 0L) return;").unwrap() < source.find(read).unwrap());
+        }
+        assert!(source.contains("frame.requested |= 14;"));
+        assert!(source.contains("if ((frame.requested & 1) != 0)"));
+        assert!(source.contains("if ((frame.requested & 12) != 0)"));
+        assert!(source.contains("frame.values = new long[4]"));
+        assert!(source.contains(
+            "fire(38, source, player, world, tail, inventory, overflow, first, px, py, pz)"
+        ));
+        Ok(())
     }
 
     #[test]

@@ -6,6 +6,9 @@ use anyhow::{Context, Result, bail, ensure};
 use serde::Serialize;
 use std::collections::BTreeMap;
 
+mod snapshot;
+pub use snapshot::Snapshot;
+
 /// The group number is its one-based position in the sorted marker list for
 /// this event. Group zero is always the unfiltered registration. Registrations
 /// of one group share predicates, never listener counters or transition state.
@@ -163,6 +166,8 @@ pub struct Filter {
     pub world: bool,
     pub predicate: Predicate,
     pub timing: Timing,
+    #[serde(skip_serializing_if = "Snapshot::is_empty")]
+    pub snapshot: Snapshot,
 }
 
 fn assign<T>(field: &mut Option<T>, value: T, name: &str) -> Result<()> {
@@ -227,6 +232,7 @@ fn parse(api: &Projection, event: &Event, key: &str, ops: &str) -> Result<Filter
         world: false,
         predicate: Predicate::Constant(true),
         timing: Timing::default(),
+        snapshot: Snapshot::default(),
     };
     if supports_interaction(event) {
         filter.interaction = Some(Interaction::parse(ops)?);
@@ -250,6 +256,15 @@ fn parse(api: &Projection, event: &Event, key: &str, ops: &str) -> Result<Filter
     let t = &mut filter.timing;
     let mut stack = Vec::new();
     for token in ops.split('.') {
+        ensure!(
+            filter.snapshot.is_empty(),
+            "snapshot must end a tick filter"
+        );
+        if let Some(mask) = token.strip_prefix("snapshot_") {
+            ensure!(client && filter.player, "snapshot requires a player");
+            filter.snapshot = Snapshot::parse(mask)?;
+            continue;
+        }
         match token {
             "enter" => assign(&mut t.edge, Edge::Enter, "transition")?,
             "exit" => assign(&mut t.edge, Edge::Exit, "transition")?,
@@ -293,12 +308,32 @@ fn parse(api: &Projection, event: &Event, key: &str, ops: &str) -> Result<Filter
     Ok(filter)
 }
 
+impl Filter {
+    /// A pure snapshot listener only needs the guard in Java. Pass borrowed
+    /// player and world references to Rust for live callbacks only.
+    pub fn captures_player(&self) -> bool {
+        self.player && self.snapshot.is_empty()
+    }
+
+    pub fn captures_world(&self) -> bool {
+        self.world && self.snapshot.is_empty()
+    }
+}
+
 /// References captured by the Java guard. Every registration of this
 /// event shares one nullable slot per requested reference at event entry.
 pub(super) fn captures(groups: &[Filter]) -> impl Iterator<Item = crate::Argument> {
     [
-        (groups.iter().any(|g| g.player), "LocalPlayer", "player"),
-        (groups.iter().any(|g| g.world), "ClientLevel", "world"),
+        (
+            groups.iter().any(Filter::captures_player),
+            "LocalPlayer",
+            "player",
+        ),
+        (
+            groups.iter().any(Filter::captures_world),
+            "ClientLevel",
+            "world",
+        ),
     ]
     .into_iter()
     .filter(|(needed, _, _)| *needed)
@@ -331,6 +366,9 @@ pub(super) fn collect<'a>(
             .context("unknown event filter id")?;
         let filter = parse(api, event, key, ops).with_context(|| format!("invalid {key:?}"))?;
         let mut deps = vec![event.key()];
+        if filter.snapshot.inventory {
+            deps.push("snapshot.Inventory".into());
+        }
         deps.extend(captures(std::slice::from_ref(&filter)).map(|arg| format!("type.{}", arg.ty)));
         graph.insert(key.clone(), deps);
         groups.entry(id).or_default().push(filter);

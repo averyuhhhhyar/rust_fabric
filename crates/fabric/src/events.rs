@@ -486,6 +486,7 @@ mod tests {
         Arguments {
             slots: std::array::from_fn(|_| Stored::Empty),
             scalars: [0; 4],
+            samples: Default::default(),
         }
     }
 

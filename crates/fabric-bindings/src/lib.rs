@@ -307,6 +307,7 @@ impl<'local, T: Into<JObject<'local>>> View<'_, 'local, T> {
 pub struct Arguments<'frame, 'local> {
     pub slots: [Stored<'frame, 'local>; 6],
     pub scalars: [i64; 4],
+    pub samples: EventSamples,
 }
 
 // Signatures in dead Rust code still have to type-check. An inactive type

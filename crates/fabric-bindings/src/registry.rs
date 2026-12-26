@@ -372,6 +372,26 @@ fn decode(
 
 #[cfg(any(rf_inventory, rf_stack))]
 fn stacks(frame: Frame<'_, '_>, source: &JObject<'_>) -> Result<InventorySnapshot> {
+    let data = frame
+        .env
+        .borrow_mut()
+        .call_static_method(
+            &frame.bridge,
+            jni_str!("stackData"),
+            jni_sig!("(Ljava/lang/Object;)[B"),
+            &[JValue::Object(source)],
+        )?
+        .l()?;
+    inventory_payload(frame, data)
+}
+
+// Both a live inventory query and an event-entry capture use slots-v2.
+// Item identifiers are resolved lazily only when the mod examines them.
+#[cfg(any(rf_inventory, rf_stack))]
+pub(super) fn inventory_payload(
+    frame: Frame<'_, '_>,
+    data: JObject<'_>,
+) -> Result<InventorySnapshot> {
     #[cfg(rf_field_item)]
     let items = table(
         &mut frame.env.borrow_mut(),
@@ -380,15 +400,7 @@ fn stacks(frame: Frame<'_, '_>, source: &JObject<'_>) -> Result<InventorySnapsho
         jni_str!("itemKeys"),
         ItemId,
     )?;
-    let mut env = frame.env.borrow_mut();
-    let data = env
-        .call_static_method(
-            &frame.bridge,
-            jni_str!("stackData"),
-            jni_sig!("(Ljava/lang/Object;)[B"),
-            &[JValue::Object(source)],
-        )?
-        .l()?;
+    let env = frame.env.borrow();
     let array = Auto::new(env.cast_local::<JByteArray>(data)?);
     decode(
         &env.convert_byte_array(&*array)?,
