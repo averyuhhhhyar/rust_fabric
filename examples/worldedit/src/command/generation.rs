@@ -102,20 +102,30 @@ pub(super) fn make_sphere(
     Ok(())
 }
 
+/// EditSession.makeCylinder moves the base first, then clamps the base
+/// to the floor. A downward brush therefore keeps its full height there.
+pub(super) fn cylinder_height(origin: &mut Point, height: i32, floor: i32, ceiling: i32) -> i32 {
+    let Some(size) = height.checked_abs() else {
+        // Java's negation of Integer.MIN_VALUE stays negative, so no rows run.
+        return 0;
+    };
+    if height < 0 {
+        origin.y = origin.y.saturating_sub(size);
+    }
+    origin.y = origin.y.max(floor);
+    size.min(ceiling.saturating_sub(origin.y).saturating_add(1))
+        .max(0)
+}
+
 pub(super) fn cylinder(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let mut pattern = call.pattern(args)?;
     let radius = radii::<2>(args, 1.)?;
-    let mut height = args.integer("[height]", 1)?;
+    let height = args.integer("[height]", 1)?;
     args.finish()?;
     call.check_radius(radius[0].max(radius[1]).max(f64::from(height)))?;
     let hollow = call.literal == "/hcyl" || args.flag('h');
     let mut origin = call.origin()?;
-    if height < 0 {
-        height = height.saturating_abs();
-        origin = origin - Point::UP * height;
-    }
-    origin.y = origin.y.max(call.pos.min_y);
-    height = height.min(call.pos.max_y.saturating_sub(origin.y).saturating_add(1));
+    let height = cylinder_height(&mut origin, height, call.pos.min_y, call.pos.max_y);
     check_size(
         Point::new(radius[0].ceil() as i32, 0, radius[1].ceil() as i32),
         height,

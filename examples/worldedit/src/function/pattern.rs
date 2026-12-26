@@ -17,6 +17,11 @@ impl Noise {
         Self(seed | 1)
     }
 
+    #[cfg(test)]
+    pub fn seeded(seed: u64) -> Self {
+        Self(seed | 1)
+    }
+
     pub fn sample(&mut self, scale: f64) -> f64 {
         self.0 ^= self.0 >> 12;
         self.0 ^= self.0 << 25;

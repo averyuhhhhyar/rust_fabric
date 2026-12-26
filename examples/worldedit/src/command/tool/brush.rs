@@ -75,13 +75,8 @@ impl Brush {
         let extent = (radius + 0.5).ceil().max(0.) as i32;
         let height = match self.shape {
             Shape::Sphere => extent.saturating_mul(2).saturating_add(1),
-            Shape::Cylinder(mut height) => {
-                if height < 0 {
-                    height = height.saturating_abs();
-                    origin = origin - Point::UP * height;
-                }
-                origin.y = origin.y.max(call.pos.min_y);
-                height.min(call.pos.max_y.saturating_sub(origin.y).saturating_add(1))
+            Shape::Cylinder(height) => {
+                generation::cylinder_height(&mut origin, height, call.pos.min_y, call.pos.max_y)
             }
         };
         generation::check_size(Point::new(extent, 0, extent), height)?;
@@ -123,20 +118,35 @@ impl Brush {
             .0
             .snapshot_points_into(positions, &mut states)?;
         for (&[x, y, z], raw) in positions.iter().zip(states) {
-            let replacement = self.pattern.next();
-            let Some(before) = StateId::from_raw(raw) else {
+            let Some((before, replacement)) = paint_state(&mut self.pattern, raw, |before| {
+                if let Some(mask) = &mut self.mask {
+                    let (source, blocks) = session.registry();
+                    mask.test(blocks, source, before)
+                } else {
+                    Ok(true)
+                }
+            })?
+            else {
                 continue;
             };
-            if let Some(mask) = &mut self.mask {
-                let (source, blocks) = session.registry();
-                if !mask.test(blocks, source, before)? {
-                    continue;
-                }
-            }
             session.set_known(Point::new(x, y, z), replacement, Some(before))?;
         }
         Ok(())
     }
+}
+
+/// EditSession evaluates the pattern before a destination mask rejects
+/// the write. A skipped destination must still advance a random pattern.
+fn paint_state(
+    pattern: &mut Pattern,
+    raw: i32,
+    allowed: impl FnOnce(StateId) -> Result<bool>,
+) -> Result<Option<(StateId, StateId)>> {
+    let replacement = pattern.next();
+    let Some(before) = StateId::from_raw(raw) else {
+        return Ok(None);
+    };
+    Ok(allowed(before)?.then_some((before, replacement)))
 }
 
 fn held(call: &mut Call) -> Result<String> {
@@ -169,6 +179,19 @@ fn limit(call: &mut Call, radius: f64) -> Result<()> {
     Ok(())
 }
 
+fn install(tools: &mut super::Wands, key: String, brush: Brush) -> Result<()> {
+    tools.active.remove(&key);
+    if let Some(current) = tools.brushes.get(&key) {
+        current
+            .try_borrow_mut()
+            .map_err(|_| Error::message("An operation is already in progress."))?
+            .replace(brush);
+    } else {
+        tools.brushes.insert(key, Rc::new(RefCell::new(brush)));
+    }
+    Ok(())
+}
+
 pub(in crate::command) fn equip(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let key = held(call)?;
     let pattern = call.pattern(args)?;
@@ -191,16 +214,7 @@ pub(in crate::command) fn equip(call: &mut Call, args: &mut Arguments) -> Result
         return Err(block_item_error(&name));
     }
     let brush = Brush::new(shape, pattern, radius, args.flag('h'));
-    let tools = &mut call.state.wands;
-    tools.active.remove(&key);
-    if let Some(current) = tools.brushes.get(&key) {
-        current
-            .try_borrow_mut()
-            .map_err(|_| Error::message("An operation is already in progress."))?
-            .replace(brush);
-    } else {
-        tools.brushes.insert(key, Rc::new(RefCell::new(brush)));
-    }
+    install(&mut call.state.wands, key, brush)?;
     match shape {
         Shape::Sphere => call.source.reply_styled(&[
             span("Sphere brush shape equipped (", PURPLE),
@@ -311,5 +325,71 @@ mod tests {
     #[test]
     fn trace_range_caps_and_negative_values_reset_to_default() {
         assert_eq!([-1, 0, 2, 500, 501].map(range), [500, 0, 2, 500, 500]);
+    }
+
+    #[test]
+    fn replacing_a_wand_and_removing_an_active_brush_preserve_outstanding_borrows() {
+        use super::super::{Wand, Wands};
+        let mut tools = Wands::default();
+        let item = "minecraft:stick";
+        let brush = || {
+            Brush::new(
+                Shape::Sphere,
+                Pattern::Block(StateId::from_raw(1).unwrap()),
+                1.,
+                false,
+            )
+        };
+        tools.bind(item.to_owned(), Wand::Selection);
+        install(&mut tools, item.to_owned(), brush()).unwrap();
+        assert!(!tools.active.contains_key(item));
+        let shared = Rc::clone(&tools.brushes[item]);
+        let active = shared.borrow_mut();
+        assert!(install(&mut tools, item.to_owned(), brush()).is_err());
+        assert!(tools.unbind(item));
+        assert!(!tools.brushes.contains_key(item));
+        assert!(!tools.unbind(item));
+        assert_eq!(active.radius, 1.);
+        drop(active);
+        install(&mut tools, item.to_owned(), brush()).unwrap();
+        tools.bind(item.to_owned(), Wand::Navigation);
+        assert_eq!(tools.active[item], Wand::Navigation);
+        assert!(!tools.brushes.contains_key(item));
+    }
+
+    #[test]
+    fn downward_brush_keeps_its_height_at_the_world_floor() {
+        let mut origin = Point::new(42, -63, 17);
+        assert_eq!(generation::cylinder_height(&mut origin, -6, -64, 319), 6);
+        assert_eq!(origin, Point::new(42, -64, 17));
+        assert_eq!(
+            generation::cylinder_height(&mut origin, i32::MIN, -64, 319),
+            0
+        );
+        origin.y = 318;
+        assert_eq!(generation::cylinder_height(&mut origin, 6, -64, 319), 2);
+    }
+
+    #[test]
+    fn rejected_destinations_still_consume_pattern_samples() {
+        let pattern = || Pattern::Random {
+            choices: (1..=32)
+                .map(|id| (f64::from(id), StateId::from_raw(id).unwrap()))
+                .collect(),
+            total: 32.,
+            noise: crate::function::Noise::seeded(37),
+        };
+        let (mut actual, mut reference) = (pattern(), pattern());
+        for i in 0..128 {
+            let expected = reference.next();
+            let raw = if i % 7 == 0 { -1 } else { 1 };
+            let matches = i % 3 == 0;
+            let observed = paint_state(&mut actual, raw, |_| Ok(matches)).unwrap();
+            assert_eq!(
+                observed.map(|(_, next)| next),
+                (matches && raw >= 0).then_some(expected)
+            );
+        }
+        assert_eq!(actual.next(), reference.next());
     }
 }
