@@ -523,6 +523,29 @@ mod tests {
     }
 
     #[test]
+    fn interactions_keep_only_the_required_routes_and_can_coexist_with_ticks() -> Result<()> {
+        let hand = selected(&["filter.107.off"])?;
+        assert!(!hand.contains("TickContexts"));
+        assert!(!hand.contains("isClientSide()"));
+        assert!(hand.contains("new Interactions.Routes(107, 2, 3, 2)"));
+        assert!(
+            hand.contains(
+                "if (selected == null) return net.minecraft.world.InteractionResult.PASS;"
+            )
+        );
+        let both = selected(&["filter.105.server.main", "filter.38.sneaking.when"])?;
+        assert!(both.contains("new Interactions.Routes(105, 4, 15, 4)"));
+        assert!(both.contains("class Tick38"));
+        assert!(!both.contains("class Tick105"));
+        assert_eq!(both.matches("class Registrations").count(), 1);
+        assert_eq!(both.matches(".register(").count(), 2);
+        let unfiltered = selected(&["event.UseBlockCallback.EVENT"])?;
+        assert!(!unfiltered.contains("class Routes"));
+        assert!(!unfiltered.contains("dispatchCounts"));
+        Ok(())
+    }
+
+    #[test]
     fn nested_selections_keep_distinct_test_words_and_listener_prefixes() -> Result<()> {
         let source = selected(&["filter.38.sneaking.when"])?;
         assert!(source.contains("caller == null ? firstFrame : caller.nested()"));

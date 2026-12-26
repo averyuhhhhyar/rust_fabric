@@ -129,16 +129,16 @@ fn checked_distribution() -> Result<()> {
         .read_to_end(&mut bytes)?;
     let altered = corrupt(&bytes, b"\0\x06accept", b'X')?;
     rejected(&adapter, Some(&altered), "incorrect tick adapter")?;
-    rejected(&adapter, Some(&class), "wrong tick helper class")?;
+    rejected(&adapter, Some(&class), "wrong event helper class")?;
     rejected(
         &format!("{tick}$Scratch.class"),
         None,
-        "missing tick helper",
+        "missing event helper",
     )?;
     rejected(
         &format!("{prefix}/NativeBridge$Registrations.class"),
         None,
-        "missing tick helper",
+        "missing event helper",
     )?;
     rejected(
         &format!("{prefix}/NativeBridge$ClientAdapters.class"),

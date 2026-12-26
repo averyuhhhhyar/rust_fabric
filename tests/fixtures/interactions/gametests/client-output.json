@@ -1,0 +1,4 @@
+{
+  "prefixes": ["RUST_FABRIC_ACTIONS_"],
+  "lines": ["RUST_FABRIC_ACTIONS_CLIENT_OK"]
+}

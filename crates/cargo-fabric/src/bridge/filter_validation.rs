@@ -1,4 +1,4 @@
-//! Validate only classes implied by selected tick registrations. A ZIP with
+//! Validate only classes implied by selected event registrations. A ZIP with
 //! valid checksums can still contain a stale adapter from an earlier build.
 use super::{Plan, filters};
 use anyhow::{Context, Result, ensure};
@@ -10,11 +10,25 @@ pub(super) fn inspect(archive: &mut ZipArchive<File>, prefix: &str, plan: &Plan)
     let root = format!("{prefix}/NativeBridge$");
     let mut required = BTreeMap::new();
     if !plan.filters.is_empty() {
-        for helper in ["Registrations", "TickContexts", "TickContexts$Entry"] {
+        required.insert("Registrations".to_owned(), None);
+    }
+    if plan.filtered_interactions() {
+        for helper in [
+            "Interactions$Mask",
+            "Interactions$Routes",
+            "Interactions$Routes$Plan",
+        ] {
+            required.insert(helper.to_owned(), None);
+        }
+    }
+    if plan.filtered_ticks() {
+        for helper in ["TickContexts", "TickContexts$Entry"] {
             required.insert(helper.to_owned(), None);
         }
         for event in &plan.events {
-            if !plan.filters.contains_key(&event.id) {
+            if !plan.filters.contains_key(&event.id)
+                || fabric_codegen::filters::supports_interaction(event)
+            {
                 continue;
             }
             let side = if event.client { "Client" } else { "Server" };
@@ -32,12 +46,13 @@ pub(super) fn inspect(archive: &mut ZipArchive<File>, prefix: &str, plan: &Plan)
             && (matches!(
                 helper,
                 "Registrations" | "TickContexts" | "TickContexts$Entry"
-            ) || helper.starts_with("ClientAdapters$Tick")
+            ) || helper.starts_with("Interactions$")
+                || helper.starts_with("ClientAdapters$Tick")
                 || helper.starts_with("ServerAdapters$Tick"))
         {
             ensure!(
                 required.contains_key(helper),
-                "unexpected tick helper {name}"
+                "unexpected event helper {name}"
             );
         }
     }
@@ -48,14 +63,14 @@ pub(super) fn inspect(archive: &mut ZipArchive<File>, prefix: &str, plan: &Plan)
         let name = format!("{root}{helper}");
         archive
             .by_name(&format!("{name}.class"))
-            .with_context(|| format!("missing tick helper {name}"))?
+            .with_context(|| format!("missing event helper {name}"))?
             .read_to_end(&mut bytes)?;
         let class = cafebabe::parse_class_with_options(
             &bytes,
             ParseOptions::default().parse_bytecode(false),
         )
-        .with_context(|| format!("invalid tick helper {name}"))?;
-        ensure!(*class.this_class == name, "wrong tick helper class {name}");
+        .with_context(|| format!("invalid event helper {name}"))?;
+        ensure!(*class.this_class == name, "wrong event helper class {name}");
         if let Some(descriptor) = descriptor {
             for (method, signature) in [("install", "()V"), ("accept", descriptor.as_str())] {
                 ensure!(

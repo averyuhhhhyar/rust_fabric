@@ -24,12 +24,14 @@ pub struct ExampleMod;
 
 impl ClientModInitializer for ExampleMod {
     fn on_initialize_client() {
-        ClientTickEvents::END_CLIENT_TICK.register(|client| {
-            if let Some(player) = client.player()? {
-                let _size = player.inventory()?.size()?;
-            }
-            Ok(())
-        });
+        ClientTickEvents::END_CLIENT_TICK
+            .require_player()
+            .once()
+            .register(|client| {
+                let size = client.player().inventory()?.size()?;
+                println!("Inventory slots at login: {size}");
+                Ok(())
+            });
     }
 }
 ```
@@ -52,6 +54,33 @@ Register during initialization and propagate binding errors with `?`. Return `Ok
 - Call `client.items()?` or `client.blocks()?` to load namespaced registry keys on first use. Persist keys such as `minecraft:diamond`. The dense Rust indices are process-local. Use `player.inventory()?.snapshot()?` to inspect many slots in one Java call. Snapshots stay unchanged after game mutations. Only the observed fields are transferred. Reading a snapshot's `item()` loads the item table on first use. Equality and debug formatting retain all fields.
 
 The default Cargo features include `parallel` and `async`. For a small inline-only mod disable default features and keep `mc-26-4-1`. Measure the actual workload before attributing a speedup to parallelism.
+
+## Filter event subscriptions
+
+Use a static predicate when most ticks do nothing. Import `Screen` and `Player` from `fabric::event::filter` and game types from the selected Minecraft projection.
+
+```rust
+use fabric::client::event::ClientTickEvents;
+use fabric::event::filter::Screen;
+use fabric::minecraft::client::gui::InventoryScreen;
+
+ClientTickEvents::END_CLIENT_TICK
+    .require_player()
+    .when(Screen::is::<InventoryScreen>())
+    .on_enter()
+    .register(|client| {
+        let slots = client.player().inventory()?.snapshot()?;
+        println!("{} inventory slots", slots.len());
+        Ok(())
+    });
+```
+
+- The generated Java adapter decides eligibility on the game thread. Prefer this pattern over checking the GUI and reading inventory data on every tick. `require_player()` captures an infallible `player()` and `require_world()` captures `world()`. These references expire with the event.
+- Combine typed tests with `&`, `|`, `!`, `.when(...)` and `.unless(...)`. Add `.when_rust(move |_| Ok(enabled()))` after a static filter for a runtime condition. It runs inside Rust.
+- Use `.every::<20>().offset::<3>()`, `.cooldown::<5>()`, `.skip::<2>()`, `.take::<4>()` or `.once()` on client, server and level ticks. Client screen and player tests support `.on_enter()`, `.on_exit()`, `.on_change()` and `.debounce::<N>()`. Edge state starts false. `.require_player().changed(Player::selected_slot())` observes a baseline first. Movement selectors include `block_position()` and `chunk_position()`. World and player replacement reset this history.
+- A missing or replaced player resets `require_player().on_exit()` without firing. Use the disconnect event to clean up. Tick eligibility uses entry values even if a callback subsequently changes the GUI.
+- Use `AttackBlockCallback::EVENT.server_side().main_hand().register_local(...)` for a server tool. Both hand and logical side are immutable for each invocation. The two attack and three use callbacks support either side and either hand. Check a held stack, targeted block and permissions inside the listener, since an earlier listener may have changed them.
+- For an expensive CPU job, submit owned data through `fabric::tasks::BoundedTasks::try_submit_cpu`. Handle a full queue. Pair `queue.notify(&READY)` with `ServerTickEvents::END_SERVER_TICK.when_ready(&READY).register_local(...)`, using one static `fabric::tasks::Ready` signal. Drain the owner queue, recheck identity and permissions, then apply the results. Cancel outstanding work on shutdown.
 
 ## Check the selected bindings
 

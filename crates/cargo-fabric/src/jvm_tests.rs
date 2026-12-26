@@ -7,7 +7,7 @@ use crate::{
 use anyhow::{Result, ensure};
 use std::{env, path::Path};
 
-mod ticks;
+mod event_filters;
 
 fn include_sources(dir: &Path, cmd: &mut std::process::Command) -> Result<()> {
     for entry in dir.read_dir()? {

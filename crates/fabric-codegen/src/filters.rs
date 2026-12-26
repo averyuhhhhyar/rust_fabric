@@ -1,4 +1,4 @@
-//! Decode retained tick registrations at build time. Only a closed set of
+//! Decode retained event registrations at build time. Only a closed set of
 //! typed operations can reach Java emission. No source snippets or class
 //! names from a mod's binary are used as Java expressions.
 use crate::{Behavior, Event, Projection, usage::screen};
@@ -95,8 +95,69 @@ pub struct Timing {
     pub changed: Option<Change>,
 }
 
+/// These event arguments are stable for the lifetime of an invocation. Live
+/// held stacks and blocks remain subject to changes by an earlier listener.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Side {
+    Client,
+    Server,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Hand {
+    Main,
+    Off,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+pub struct Interaction {
+    pub side: Option<Side>,
+    pub hand: Option<Hand>,
+}
+
+pub fn supports_interaction(event: &Event) -> bool {
+    let [player, level, hand, ..] = event.args.as_slice() else {
+        return false;
+    };
+    event.behavior == Behavior::FirstNonPass
+        && !event.client
+        && event.module == "fabric-events-interaction-v0"
+        && player.ty == "Player"
+        && level.ty == "Level"
+        && hand.ty == "InteractionHand"
+        && hand.by_value
+        && !level.nullable
+        && !hand.nullable
+}
+
+impl Interaction {
+    fn parse(ops: &str) -> Result<Self> {
+        let mut side = None;
+        let mut hand = None;
+        for token in ops.split('.') {
+            match token {
+                "client" if hand.is_none() => assign(&mut side, Side::Client, "side")?,
+                "server" if hand.is_none() => assign(&mut side, Side::Server, "side")?,
+                "main" => assign(&mut hand, Hand::Main, "hand")?,
+                "off" => assign(&mut hand, Hand::Off, "hand")?,
+                _ => bail!("invalid interaction filter {token:?}"),
+            }
+        }
+        Ok(Self { side, hand })
+    }
+
+    pub fn accepts(self, side: Side, hand: Hand) -> bool {
+        self.side.is_none_or(|wanted| wanted == side)
+            && self.hand.is_none_or(|wanted| wanted == hand)
+    }
+}
+
 #[derive(Debug, Serialize)]
 pub struct Filter {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub interaction: Option<Interaction>,
     pub key: String,
     pub player: bool,
     pub world: bool,
@@ -159,6 +220,18 @@ fn atom(api: &Projection, token: &str) -> Result<Atom> {
 }
 
 fn parse(api: &Projection, event: &Event, key: &str, ops: &str) -> Result<Filter> {
+    let mut filter = Filter {
+        interaction: None,
+        key: key.to_owned(),
+        player: false,
+        world: false,
+        predicate: Predicate::Constant(true),
+        timing: Timing::default(),
+    };
+    if supports_interaction(event) {
+        filter.interaction = Some(Interaction::parse(ops)?);
+        return Ok(filter);
+    }
     let [owner] = event.args.as_slice() else {
         bail!("tick filters need a single argument")
     };
@@ -168,13 +241,6 @@ fn parse(api: &Projection, event: &Event, key: &str, ops: &str) -> Result<Filter
         "event does not support tick filters"
     );
     let client = owner.ty == "Minecraft";
-    let mut filter = Filter {
-        key: key.to_owned(),
-        player: false,
-        world: false,
-        predicate: Predicate::Constant(true),
-        timing: Timing::default(),
-    };
     // Delivery hints cannot be combined with temporal limits. Signals
     // shared by several queues may wake a listener with an empty queue.
     if ops == "ready" {
@@ -276,6 +342,43 @@ pub(super) fn collect<'a>(
 mod tests {
     use super::*;
     use crate::usage::{Mode, Selection};
+
+    #[test]
+    fn interaction_filters_preserve_roots_and_reject_wrong_shapes() -> Result<()> {
+        for id in 105..=109 {
+            let key = format!("filter.{id}.server.main");
+            let plan = Selection::new(Mode::Selected, [key].into()).plan()?;
+            assert_eq!(plan.events.len(), 1);
+            let action = plan.filters[&id][0].interaction.unwrap();
+            assert!(action.accepts(Side::Server, Hand::Main));
+            assert!(!action.accepts(Side::Client, Hand::Main));
+            assert!(!action.accepts(Side::Server, Hand::Off));
+            let shape = crate::usage::Layout::arguments(&plan.events[0]);
+            assert_eq!(plan.layout.objects, shape.objects + 1);
+            assert_eq!(plan.layout.scalars, shape.scalars + 1);
+            assert!(plan.has_type("Level"));
+            assert!(!plan.has_type("LocalPlayer"));
+            assert!(!plan.includes("table.items"));
+        }
+        for key in [
+            "filter.38.server",
+            "filter.63.main",
+            "filter.105.main.off",
+            "filter.105.server.client",
+            "filter.105.main.client",
+            "filter.107.sneaking.when",
+            "filter.109.main.exit",
+            "filter.109.ready",
+        ] {
+            assert!(
+                Selection::new(Mode::Selected, [key.to_owned()].into())
+                    .plan()
+                    .is_err(),
+                "{key}"
+            );
+        }
+        Ok(())
+    }
 
     #[test]
     fn selected_registration_retains_only_its_captured_views() -> Result<()> {

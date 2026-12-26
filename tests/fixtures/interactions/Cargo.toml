@@ -1,0 +1,14 @@
+[package]
+name = "interactions-fixture"
+edition.workspace = true
+version.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+fabric = { path = "../../../crates/fabric", default-features = false, features = ["mc-26-4-1"] }
+
+[lints]
+workspace = true

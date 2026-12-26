@@ -821,6 +821,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "interactions-fixture"
+version = "0.1.0"
+dependencies = [
+ "fabric",
+]
+
+[[package]]
 name = "interop-fixture"
 version = "0.1.0"
 dependencies = [

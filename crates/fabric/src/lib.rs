@@ -169,7 +169,7 @@ pub mod event {
     #[cfg(feature = "parallel")]
     pub use crate::events::ReadyTick;
     pub use crate::events::server::*;
-    pub use crate::events::{Captured, Guarded, Tick, filter};
+    pub use crate::events::{Action, Captured, Guarded, Tick, filter};
 }
 pub mod networking {
     pub use fabric_bindings::PacketSender;
