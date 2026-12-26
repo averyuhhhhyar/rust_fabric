@@ -1,6 +1,7 @@
 //! Compile a small mod-specific Java bridge and assemble a deterministic JAR.
 //! Only a JDK and compile-time JARs are needed. Loom stays off the package path.
 use crate::{
+    file_lock::FileLock,
     native::{Library, Mod, Project},
     tools::{Provided, Tools, digest, platform, run, versions},
 };
@@ -467,7 +468,7 @@ fn resources(root: &Path, dir: &Path, files: &mut BTreeMap<String, Cow<'_, [u8]>
     Ok(())
 }
 
-fn publication_lock(output: &Path) -> Result<fs::File> {
+fn publication_lock(output: &Path) -> Result<FileLock> {
     let locks = output
         .parent()
         .context("missing artifact directory")?
@@ -478,13 +479,7 @@ fn publication_lock(output: &Path) -> Result<fs::File> {
         .context("missing artifact name")?
         .to_owned();
     name.push(".lock");
-    let lock = fs::File::options()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(locks.join(name))?;
-    lock.lock()?;
-    Ok(lock)
+    Ok(FileLock::acquire(&locks.join(name))?)
 }
 
 pub fn package(

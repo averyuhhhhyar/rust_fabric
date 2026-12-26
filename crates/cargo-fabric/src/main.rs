@@ -3,6 +3,7 @@
 mod bridge;
 mod build;
 mod coverage;
+mod file_lock;
 mod hooks;
 #[cfg(test)]
 mod jvm_tests;

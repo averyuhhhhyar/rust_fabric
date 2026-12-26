@@ -7,6 +7,7 @@ pub(crate) mod staging;
 pub use cache::CacheAction;
 pub(crate) use provided::Provided;
 
+use crate::file_lock::FileLock;
 use anyhow::{Context, Result, bail, ensure};
 use data_encoding::HEXLOWER;
 use directories::ProjectDirs;
@@ -102,12 +103,7 @@ impl Tools {
         let dir = downloads.join(sha);
         staging::directory(&dir)?;
         let dest = dir.join(url.rsplit('/').next().unwrap());
-        let lock = File::options()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .open(dir.join("download.lock"))?;
-        lock.lock()?;
+        let _download = FileLock::acquire(&dir.join("download.lock"))?;
         if dest.symlink_metadata().is_ok_and(|m| m.is_file()) && file_hash(&dest)? == *sha {
             return Ok(dest);
         }

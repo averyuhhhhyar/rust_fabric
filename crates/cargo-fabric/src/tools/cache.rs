@@ -2,10 +2,11 @@
 //! Completed downloads may belong to another workspace, feature or target.
 //! Only interrupted transactions can be removed without knowing those users.
 use super::{Tools, file_hash, staging};
+use crate::file_lock::FileLock;
 use anyhow::{Context, Result, ensure};
 use clap::Subcommand;
 use std::{
-    fs::{self, File, TryLockError},
+    fs::{self, TryLockError},
     io,
     path::{Path, PathBuf},
 };
@@ -119,15 +120,14 @@ fn cleanup(root: &Path, remove: bool) -> Result<Cleanup> {
         if !meta.is_file() {
             continue;
         }
-        let lock = File::options().write(true).open(token)?;
-        match lock.try_lock() {
-            Ok(()) => (),
+        let _slot = match FileLock::try_existing(&token) {
+            Ok(lock) => lock,
             Err(TryLockError::WouldBlock) => {
                 summary.busy += 1;
                 continue;
             }
             Err(TryLockError::Error(e)) => return Err(e.into()),
-        }
+        };
         for child in fs::read_dir(&path)? {
             let child = child?;
             if staging::owned(&child)? {

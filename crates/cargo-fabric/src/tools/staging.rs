@@ -4,10 +4,10 @@
 mod tests;
 
 use super::digest;
+use crate::file_lock::FileLock;
 use anyhow::{Context, Result, ensure};
 use std::{
-    fs::{self, File},
-    io,
+    fs, io,
     path::{Path, PathBuf},
 };
 use tempfile::{Builder, TempDir};
@@ -27,7 +27,7 @@ pub(super) fn directory(path: &Path) -> Result<()> {
 
 pub(super) struct Entry {
     dir: PathBuf,
-    _lock: File,
+    _lock: FileLock,
 }
 
 impl Entry {
@@ -36,12 +36,7 @@ impl Entry {
         directory(&parent)?;
         let dir = parent.join(digest(key.as_bytes()));
         directory(&dir)?;
-        let lock = File::options()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .open(dir.join("lock"))?;
-        lock.lock()?;
+        let lock = FileLock::acquire(&dir.join("lock"))?;
         let entry = Self { dir, _lock: lock };
         entry.recover()?;
         Ok(entry)
