@@ -30,6 +30,7 @@ enum Shape {
     Biome(Geometry, bool, fabric::server::biomes::Biome),
     Region(Geometry, Mode),
     Sphere,
+    Splatter(i32),
     Extinguish,
     Gravity(i32),
     Cylinder(i32),
@@ -41,6 +42,7 @@ impl Shape {
             Self::Clipboard(_) => "worldedit:brush.clipboard",
             Self::Biome(..) => "worldedit:brush.biome",
             Self::Region(_, mode) => mode.permission(),
+            Self::Splatter(_) => "worldedit:brush.splatter",
             Self::Sphere => "worldedit:brush.sphere",
             Self::Extinguish => "worldedit:brush.ex",
             Self::Gravity(_) => "worldedit:brush.gravity",
@@ -110,6 +112,16 @@ impl Brush {
                 )?;
                 return Ok(true);
             }
+            Shape::Splatter(_) => {
+                region = Some(Region::prepare(
+                    call,
+                    Geometry::Sphere,
+                    Mode::Set,
+                    origin,
+                    radius,
+                )?);
+                1
+            }
             Shape::Region(geometry, mode) => {
                 region = Some(Region::prepare(call, geometry, mode, origin, radius)?);
                 1
@@ -124,6 +136,11 @@ impl Brush {
             }
         };
         generation::check_size(Point::new(extent, 0, extent), height)?;
+        let mut splatter = if let Shape::Splatter(decay) = self.shape {
+            Some((crate::function::Noise::new(), decay))
+        } else {
+            None
+        };
         let cylinder = matches!(self.shape, Shape::Cylinder(_));
         let hollow = self.hollow;
         let read = self.mask.is_some() || call.state.mask.is_some();
@@ -142,7 +159,14 @@ impl Brush {
                 Ok(())
             };
             if let Some(region) = region {
-                region.visit(&mut place)?;
+                region.visit(|offset| {
+                    if let Some((noise, decay)) = &mut splatter
+                        && !splatter_accepts(offset, radius, *decay, noise.sample(1.))
+                    {
+                        return Ok(());
+                    }
+                    place(offset)
+                })?;
             } else if cylinder {
                 generation::make_cylinder([radius; 2], height, hollow, &mut place)?;
             } else {
@@ -177,6 +201,14 @@ impl Brush {
         }
         Ok(())
     }
+}
+
+// SplatterMask compares one draw per region point before applying a
+// pattern. At radius zero the ratio is NaN, so no voxel passes.
+fn splatter_accepts(delta: Point, radius: f64, decay: i32, sample: f64) -> bool {
+    let square = |n: i32| f64::from(n).powi(2);
+    let distance = square(delta.x) + square(delta.y) + square(delta.z);
+    sample > distance / (radius * radius) * (f64::from(decay) / 10.) * 2.
 }
 
 /// EditSession evaluates the pattern before a destination mask rejects
@@ -290,7 +322,9 @@ pub(in crate::command) fn equip(call: &mut Call, args: &mut Arguments) -> Result
     } else {
         let pattern = call.pattern(args)?;
         let radius = double(args.next().unwrap_or("2"), "[radius]", "any double")?;
-        let shape = if call.literal == "cylinder" {
+        let shape = if call.literal == "splatter" {
+            Shape::Splatter(args.integer("[decay]", 1)?)
+        } else if call.literal == "cylinder" {
             Shape::Cylinder(args.integer("[height]", 1)?)
         } else {
             Shape::Sphere
@@ -299,6 +333,17 @@ pub(in crate::command) fn equip(call: &mut Call, args: &mut Arguments) -> Result
     };
     args.finish()?;
     limit(call, radius)?;
+    if let Shape::Splatter(decay) = shape
+        && !(0..=10).contains(&decay)
+    {
+        use crate::command::feedback::RED;
+        call.source.reply_styled(&[
+            span("Splatter brush decay value: ", RED),
+            span(&decay.to_string(), RED),
+            span(" is out of range 0 - 10.", RED),
+        ])?;
+        return Ok(());
+    }
     if let Shape::Cylinder(height) = shape {
         limit(call, height.into())?;
     }
@@ -339,6 +384,13 @@ pub(in crate::command) fn equip(call: &mut Call, args: &mut Arguments) -> Result
             span("Extinguisher equipped (", PURPLE),
             span(&(radius as i32).to_string(), PURPLE),
             span(").", PURPLE),
+        ])?,
+        Shape::Splatter(decay) => call.source.reply_styled(&[
+            span("Splatter brush shape equipped (", PURPLE),
+            span(&(radius as i32).to_string(), PURPLE),
+            span(" with ", PURPLE),
+            span(&decay.to_string(), PURPLE),
+            span(" decay).", PURPLE),
         ])?,
         Shape::Sphere => call.source.reply_styled(&[
             span("Sphere brush shape equipped (", PURPLE),
@@ -498,6 +550,15 @@ mod tests {
         assert_eq!(generation::cylinder_height(&mut origin, 6, -64, 319), 2);
     }
 
+    #[test]
+    fn splatter_uses_strict_squared_distance_threshold() {
+        assert!(!splatter_accepts(Point::ZERO, 0., 1, 0.9));
+        assert!(splatter_accepts(Point::ZERO, 2., 10, 0.1));
+        assert!(!splatter_accepts(Point::EAST, 2., 10, 0.5));
+        assert!(splatter_accepts(Point::EAST, 2., 10, 0.5001));
+        assert!(splatter_accepts(Point::EAST * 2, 2., 0, 0.01));
+        assert!(!splatter_accepts(Point::EAST * 2, 2., 5, 0.99));
+    }
     #[test]
     fn rejected_destinations_still_consume_pattern_samples() {
         let pattern = || Pattern::Random {
