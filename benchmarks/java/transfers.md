@@ -57,3 +57,17 @@ The portable benchmark library was 996,408 bytes with SHA-256 `522592c48c602d4f6
 ### Interference controls
 
 Builds and game launches paused during the comparison. One earlier attempt failed a dirty-page preflight. A subsequent attempt saw an impossible disk counter increase of 1,479 ms over 250 ms. We changed the monitor to mark impossible counters inconclusive, cross-check weighted I/O, read and write bytes and cgroup pressure, and keep both raw counters. The next attempt still failed the unchanged 15% one-second limit during an 11.25 MiB write burst. None of those attempts contributed timing results. The reported run staged measurement logs on a RAM filesystem and passed both the 5% mean and 15% one-second disk busy limits over 33.46 seconds. Mean disk busy was 1.61%, cgroup full I/O pressure was 0.14%, and no invalid samples occurred.
+
+## Faults during ordered writes
+
+```sh
+jdk=$(cargo fabric --offline doctor --print java-home)
+cargo fabric --offline native -p interop-fixture -F bench --out target/ordered-native
+"$jdk/bin/javac" -Xlint:all -Werror -proc:none -d target/ordered-classes \
+  benchmarks/java/src/rustfabric/bench/OrderedWrites.java
+"$jdk/bin/java" --enable-native-access=ALL-UNNAMED \
+  -Dbench.library=target/ordered-native/linux-x86_64.bin -cp target/ordered-classes \
+  rustfabric.bench.OrderedWrites
+```
+
+Substitute the host native image for the Linux example. The check compares Java unaligned int and long stores with an ordinary Rust downcall writing a borrowed byte slice. The record has a gap, overlapping fields and a final backpatch. For all 16 starting offsets and all lengths from 0 to 32, the completed write count and every byte of the backing allocation must match Java. In particular a failed store leaves the successful prefix intact and prevents later stores. This primitive storage test cannot justify reordering callbacks, changing custom writers or skipping observable conversions.
