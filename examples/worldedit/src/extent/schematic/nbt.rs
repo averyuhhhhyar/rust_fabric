@@ -13,7 +13,7 @@ pub(super) fn invalid() -> Error {
     Error::message("Malformed schematic data.")
 }
 
-pub(super) fn read<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Result<T> {
+pub(crate) fn validate(bytes: &[u8]) -> Result<()> {
     let mut input = Scan {
         data: bytes,
         remaining: TAGS,
@@ -26,6 +26,11 @@ pub(super) fn read<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Result<T> {
     if !input.data.is_empty() {
         return Err(invalid());
     }
+    Ok(())
+}
+
+pub(super) fn read<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Result<T> {
+    validate(bytes)?;
     let limits = fastnbt::DeOpts::new().max_seq_len(BYTES);
     fastnbt::from_bytes_with_opts(bytes, limits).map_err(|_| invalid())
 }

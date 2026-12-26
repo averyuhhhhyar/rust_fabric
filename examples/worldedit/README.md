@@ -39,6 +39,8 @@ Only the entries in the command catalog are wired. This version covers cuboid se
 
 Schematic I/O runs synchronously. MCEdit conversion, Mojang data upgrades, online sharing and non-block data are unfinished. Keep originals if a file contains entities or biomes. The format names follow the reference command vocabulary. Local files use a confined directory, regular file checks and a staged write with no overwrite by default. The default config path assumes the process starts in its game directory. Schematic imports are limited to 128 MiB of decompressed NBT, 64 levels of nesting, 65,536 block states and 32 MiB of block-entity tags.
 
+The [snapshot reader](src/world/snapshot/experimental/fs/mod.rs) reads directories and ZIP archives within a configured root. It accepts one nested world ZIP up to 256 MiB and up to 64 MiB of decompressed NBT per chunk. The outer archive stays on disk. Reading several chunks from a compressed region file may inflate the same prefix repeatedly.
+
 ## Historical item numbers
 
 The WorldEdit compatibility table resolves historical item numbers such as `271:0` to resource keys. Resolve those names in the running server registry. Registry assignments can vary between servers.
