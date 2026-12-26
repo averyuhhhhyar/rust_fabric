@@ -345,6 +345,7 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
         graph.insert(format!("client.{helper}"), vec![]);
     }
     graph.insert("section.read".into(), vec![]);
+    graph.insert("section.light".into(), vec!["section.read".into()]);
     graph.insert("section.stream".into(), vec!["section.read".into()]);
     graph.insert("section.clip".into(), vec!["section.read".into()]);
     graph.insert("client.sections".into(), vec!["section.stream".into()]);
