@@ -284,6 +284,7 @@ pub fn expand(action: &str, args: TokenStream, mut item: ItemFn) -> syn::Result<
     let mut args = Vec::new();
     let mut call = Vec::new();
     let mut slices = Vec::new();
+    let mut string_inputs = Vec::new();
     if context.is_some() {
         call.push(quote!(&mut ::fabric::java::Java {
             env: __env,
@@ -313,10 +314,10 @@ pub fn expand(action: &str, args: TokenStream, mut item: ItemFn) -> syn::Result<
         }
         args.push(quote!(#arg:#abi));
         if ty.desc == "Ljava/lang/String;" {
-            call.push(quote!(#arg.try_to_string(__env)?));
-        } else {
-            call.push(quote!(#arg));
+            // Convert before the optional Java context exclusively borrows the environment.
+            string_inputs.push(quote!(let #arg = #arg.try_to_string(__env)?;));
         }
+        call.push(quote!(#arg));
     }
     let ret = result.abi();
     if panama {
@@ -379,6 +380,7 @@ pub fn expand(action: &str, args: TokenStream, mut item: ItemFn) -> syn::Result<
                 #(#args),*
             )->#ret{
                 __raw.with_env(|__env| -> jni::errors::Result<#ret>{
+                    #(#string_inputs)*
                     let __value=#name(#(#call),*)#propagate;
                     #finish
                 }).resolve::<jni::errors::ThrowRuntimeExAndDefault>()

@@ -20,6 +20,7 @@ final class Checked {
             workers[i] = CompletableFuture.runAsync(() -> {
                 for (int n = 0; n < 512; ++n) {
                     if (Calculator.roundTrip(-n) != n || Calculator.sum(1L, n) != n + 1L
+                        || !Calculator.label("値", n, "🙂").equals("値" + n + "🙂")
                         || Calculator.product(n, -123456789) != -123456789L * n
                         || Calculator.batch(new int[]{n, Integer.MAX_VALUE}, 2, new byte[]{-8}) != 2147483641L + n
                         || Calculator.batch(new int[0], n, new byte[0]) != n
