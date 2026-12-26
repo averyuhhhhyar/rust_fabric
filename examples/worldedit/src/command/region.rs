@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Selection edits from RegionCommands, including boundary traversal and
 //! EditSession's flood-based hollowing algorithm.
+mod order;
 mod spline;
 use super::{
     Arguments, Call,
@@ -258,7 +259,7 @@ pub(super) fn line(call: &mut Call, args: &mut Arguments) -> Result<()> {
     // A collinear vertex can be present in the selector backlog without
     // expanding the hull bounds. Check the path itself before rasterizing.
     check_path(&vertices, r, delta)?;
-    let path = if curve {
+    let mut path = if curve {
         spline::sample(&vertices)?
     } else {
         draw_line(&vertices)
@@ -267,12 +268,15 @@ pub(super) fn line(call: &mut Call, args: &mut Arguments) -> Result<()> {
         // Cubic interpolation can overshoot the control polygon.
         check_path(&path, r, delta)?;
     }
-    let points = balloon(path, thickness);
+    order::visit(call.source, &mut path)?;
+    let mut points = balloon(path, thickness);
+    order::visit(call.source, &mut points)?;
+    if args.flag('h') {
+        hollow_path(&mut points);
+        order::visit(call.source, &mut points)?;
+    }
     let count = call.edit(|edit| {
-        for &point in &points {
-            if args.flag('h') && point.neighbors().iter().all(|p| points.contains(p)) {
-                continue;
-            }
+        for point in points {
             edit.set_pattern(point, &mut pattern, None)?;
         }
         Ok(())
@@ -298,25 +302,40 @@ fn check_path<'a>(
     Ok(())
 }
 
-fn balloon(path: HashSet<Point>, radius: f64) -> HashSet<Point> {
+fn hollow_path(points: &mut Vec<Point>) {
+    let filled: HashSet<_> = points.iter().copied().collect();
+    points.retain(|p| p.neighbors().iter().any(|q| !filled.contains(q)));
+}
+
+fn balloon(path: Vec<Point>, radius: f64) -> Vec<Point> {
     if radius < 1. {
         return path;
     }
+    // getBallooned visits X outermost and Z innermost. Preserve this
+    // encounter order for coordinates that share a bucket.
     let width = radius.ceil() as i32;
-    let bound = Point::new(width, width, width);
-    let offsets: Vec<_> = CuboidRegion::new(-bound, bound)
-        .points()
-        .filter(|p| p.squared_length() <= radius * radius)
-        .collect();
-    let mut points = HashSet::new();
-    for p in path {
-        points.extend(offsets.iter().map(|delta| p + *delta));
+    let mut offsets = Vec::new();
+    for x in -width..=width {
+        for y in -width..=width {
+            for z in -width..=width {
+                let delta = Point::new(x, y, z);
+                if delta.squared_length() <= radius * radius {
+                    offsets.push(delta);
+                }
+            }
+        }
     }
-    points
+    let mut points = order::Path::default();
+    for p in path {
+        for &delta in &offsets {
+            points.insert(p + delta);
+        }
+    }
+    points.points
 }
 
-fn draw_line(vertices: &[Point]) -> HashSet<Point> {
-    let mut points = HashSet::new();
+fn draw_line(vertices: &[Point]) -> Vec<Point> {
+    let mut points = order::Path::default();
     for &[start, end] in vertices.array_windows() {
         let d = end - start;
         let steps = d.x.abs().max(d.y.abs()).max(d.z.abs());
@@ -331,7 +350,7 @@ fn draw_line(vertices: &[Point]) -> HashSet<Point> {
             points.insert(p);
         }
     }
-    points
+    points.points
 }
 
 #[cfg(test)]
@@ -451,14 +470,10 @@ mod tests {
             for (path, expected) in [(draw_line(v), line), (spline::sample(v).unwrap(), curve)] {
                 let mut sizes = vec![path.len()];
                 for radius in [1., 1.5] {
-                    let filled = balloon(path.clone(), radius);
+                    let mut filled = balloon(path.clone(), radius);
                     sizes.push(filled.len());
-                    sizes.push(
-                        filled
-                            .iter()
-                            .filter(|p| p.neighbors().iter().any(|q| !filled.contains(q)))
-                            .count(),
-                    );
+                    hollow_path(&mut filled);
+                    sizes.push(filled.len());
                 }
                 assert_eq!(sizes, expected);
             }
@@ -469,8 +484,31 @@ mod tests {
     fn polyline_keeps_vertex_order_and_unions_its_segment_endpoints() {
         let vertices = [Point::ZERO, Point::EAST, Point::EAST + Point::UP, Point::UP];
         let path = draw_line(&vertices);
-        assert_eq!(path, HashSet::from(vertices));
+        assert_eq!(path, vertices);
         assert_eq!(balloon(path, 1.).len(), 20);
+    }
+
+    #[test]
+    fn old_and_new_buckets_both_affect_the_first_two_writes() {
+        let path = draw_line(&[Point::new(31, 159, 30), Point::new(34, 162, 33)]);
+        for (radius, shell, first, second) in [
+            (0., false, (33, 161, 32), (34, 162, 33)),
+            (1., false, (33, 161, 32), (34, 163, 33)),
+            (1., true, (34, 163, 33), (32, 159, 31)),
+        ] {
+            let mut ordered = path.clone();
+            assert!(order::order(&mut ordered));
+            let mut filled = balloon(ordered, radius);
+            assert!(order::order(&mut filled));
+            if shell {
+                hollow_path(&mut filled);
+                assert!(order::order(&mut filled));
+            }
+            assert_eq!(
+                filled[..2],
+                [first, second].map(|(x, y, z)| Point::new(x, y, z))
+            );
+        }
     }
 
     #[test]

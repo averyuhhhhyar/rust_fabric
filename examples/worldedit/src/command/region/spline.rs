@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! EditSession.drawSpline uses Kochanek–Bartels interpolation with zero
 //! tension, continuity and bias. The ends repeat the outermost control point.
-use super::{HashSet, Point};
+use super::{Point, order::Path};
 use crate::{Error, Result};
 
 #[derive(Clone, Copy)]
@@ -72,9 +72,9 @@ impl Segment {
     }
 }
 
-pub(super) fn sample(vertices: &[Point]) -> Result<HashSet<Point>> {
+pub(super) fn sample(vertices: &[Point]) -> Result<Vec<Point>> {
     if vertices.is_empty() {
-        return Ok(HashSet::new());
+        return Ok(Vec::new());
     }
     let segments: Vec<_> = (0..vertices.len())
         .map(|i| Segment::new(vertices, i))
@@ -86,7 +86,7 @@ pub(super) fn sample(vertices: &[Point]) -> Result<HashSet<Point>> {
     if length > (16 * 1024 * 1024) as f64 {
         return Err(Error::message("Too many blocks in the operation."));
     }
-    let mut path = HashSet::new();
+    let mut path = Path::default();
     let step = 1. / length / 10.;
     let mut t = 0.;
     while t <= 1. {
@@ -95,7 +95,7 @@ pub(super) fn sample(vertices: &[Point]) -> Result<HashSet<Point>> {
         path.insert(segments[index].block(pos - index as f64));
         t += step;
     }
-    Ok(path)
+    Ok(path.points)
 }
 
 #[cfg(test)]
@@ -130,16 +130,13 @@ mod tests {
                 (1, 3, 1),
             ]
             .map(|(x, y, z)| base + Point::new(x, y, z));
-            assert_eq!(sample(&vertices).unwrap(), HashSet::from(expected));
+            assert_eq!(sample(&vertices).unwrap(), expected);
         }
     }
 
     #[test]
     fn constant_path_has_one_sample() {
-        assert_eq!(
-            sample(&[Point::EAST; 3]).unwrap(),
-            HashSet::from([Point::EAST])
-        );
+        assert_eq!(sample(&[Point::EAST; 3]).unwrap(), [Point::EAST]);
         assert!(sample(&[]).unwrap().is_empty());
     }
 }
