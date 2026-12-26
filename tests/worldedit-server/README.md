@@ -4,6 +4,8 @@ Run the same player commands on two fresh Minecraft 26.4.1 installations. The re
 
 ## Run a comparison
 
+For movement regression tests, add `--commands "$suite/navigation.txt"` to each dedicated run. The embedded peer acknowledges only the latest teleport in each outbound batch and aborts on repeated corrections. This covers navigation through walls, aiming, blocked ceilings and `/ascend 0` followed by `/descend -1` across several levels.
+
 From the repository root, use Python 3.11 or newer. The first run can fetch the pinned reference. Use `--stock path/to/reference.jar` to supply it yourself and `--offline` once dependencies are cached. Each output path must be new. Only run one Minecraft process at a time. In a shared checkout, the runner uses the trusted queue script configured by `RF_MC_QUEUE`, or the local `.rf-dev/mc_queue.py` when present. It reserves the game lane through process exit, including failed launches. Without a configured queue, standalone CI must serialize launches itself.
 
 ```bash
@@ -12,8 +14,11 @@ out=target/worldedit-check
 python3 "$suite/run.py" --stock --out "$out/java"
 python3 "$suite/run.py" --jar "$candidate" --out "$out/rust"
 python3 "$suite/compare.py" "$out/java" "$out/rust" --json "$out/diff.json"
+python3 "$suite/watch.py" --offline
 python3 -m unittest discover -s "$suite"
 ```
+
+The QA launcher caps combined game output at 8 MiB. On overflow or timeout it signals only this run's test JVM through its private watch directory. The game gets five seconds for ordinary shutdown before forced exit. Any aborted run is excluded from comparison. The separate `watch.py` checks use disposable JVMs and the managed JDK, including cancellation before startup and a stalled shutdown hook.
 
 By default the runner uses Fabric GameTest. For a dedicated server, first read the [Minecraft EULA](https://aka.ms/MinecraftEULA). If you accept, add `--host dedicated --eula-accepted` to **both** launches and use new output directories. The dedicated server binds to the IPv4 loopback address on an ephemeral port, keeps authentication and the whitelist enabled, and disables RCON, query, status and external player slots. The runner creates the EULA file only in the disposable dedicated installation. Pass `--keep-game` to retain the installation under the output directory for investigation.
 

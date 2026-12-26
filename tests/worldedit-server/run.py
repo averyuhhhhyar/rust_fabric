@@ -12,6 +12,7 @@ import zipfile
 from pathlib import Path
 
 from game_queue import reservation
+from launch_log import run_game
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -177,28 +178,24 @@ def launch(args, folder, java, gradle):
     (out / "plan.json").write_text(json.dumps(plan, indent=2) + "\n")
     env = {**os.environ, "JAVA_HOME": str(java)}
     log = out / "launch.log"
-    with reservation(f"worldedit-{args.host}") as lease, log.open("w") as stream:
-        process = subprocess.run(
-            command,
-            check=False,
-            cwd=ROOT,
-            env=env,
-            stdin=subprocess.DEVNULL,
-            stdout=stream,
-            stderr=subprocess.STDOUT,
-            timeout=600,
-            pass_fds=lease or (),
-        )
-    for file in [
-        game / "trace.jsonl",
-        game / "results.xml",
-        game / "catalog.json",
-        *sorted((game / "config/worldedit/schematics").glob("*.schem")),
-    ]:
-        if file.is_file() and not file.is_symlink():
-            shutil.copyfile(file, out / file.name)
+    try:
+        with reservation(f"worldedit-{args.host}") as lease:
+            status = run_game(
+                command, game=game, cwd=ROOT, env=env, log=log, timeout=600, lease=lease
+            )
+    except (ValueError, subprocess.TimeoutExpired) as error:
+        raise SystemExit(f"Aborted game fixture. See {log}. {error}") from error
+    finally:
+        for file in [
+            game / "trace.jsonl",
+            game / "results.xml",
+            game / "catalog.json",
+            *sorted((game / "config/worldedit/schematics").glob("*.schem")),
+        ]:
+            if file.is_file() and not file.is_symlink():
+                shutil.copyfile(file, out / file.name)
     text = log.read_text(encoding="utf-8", errors="replace")
-    if process.returncode or text.count("RUST_FABRIC_WORLDEDIT_DONE") != 1:
+    if status or text.count("RUST_FABRIC_WORLDEDIT_DONE") != 1:
         raise SystemExit(f"Fabric run failed. See {log}")
     if args.catalog and not (out / "catalog.json").is_file():
         raise SystemExit("Missing stock WorldEdit command catalog")
@@ -399,6 +396,23 @@ def verify_reference(plan, rows, out):
             "//placement world 2 2147483647,0,0",
             0,
             "Now placing at (-2, 0, 0).",
+        )
+    elif plan["script"] == digest(HERE / "navigation.txt"):
+        check("up blocked", "/up 1", 0, "You would hit something above you.")
+        for command, message, y in (
+            ("/ascend", "Ascended 1 levels.", 164),
+            ("/desc 2", "Descended 2 levels.", 160),
+            ("/ascend 0", "Ascended 3 levels.", 172),
+            ("/descend -1", "Descended 4 levels.", -60),
+        ):
+            result = check("ascending levels", command, 0, message)
+            if result["position"] != [32.5, y, 32.5]:
+                raise ValueError(f"Wrong destination after {command}")
+        check(
+            "aim and selection",
+            "//hpos2",
+            0,
+            "Second position set to (32, 161, 37) (2).",
         )
     elif plan["script"] == digest(HERE / "interop.txt"):
         check("import", "//paste", 75, "75 blocks affected")

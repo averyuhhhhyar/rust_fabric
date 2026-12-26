@@ -16,7 +16,9 @@ allprojects {
             }
         }
         def client = mode in ['singleplayer', 'multiplayer']
+        def testWatch = providers.gradleProperty('testWatch').get()
         tasks.named(client ? 'fabricClient' : 'fabricServer').configure {
+            jvmArgs.add("-Drustfabric.tests.watch=$testWatch".toString())
             if (client) programArgs.addAll(['--username', 'RFOperator'])
             if (catalog) jvmArgs.add('-Drustfabric.tests.catalog=true')
             if (mode == 'dedicated') {

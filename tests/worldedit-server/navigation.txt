@@ -1,0 +1,151 @@
+[navigation without targets]
+/setblock 32 159 32 stone
+/ascend
+/ceil
+/ceil 3
+/jumpto
+/j
+/thru
+//hpos1
+//hpos2
+//size
+/unstuck
+/!
+
+[up movement]
+/setblock 32 159 32 stone
+/up
+/up abc
+/up -1
+/up 0
+/up 2
+/up 2 -g
+/up -f 1
+/up -fg 2
+/up 1 extra
+complete /up -
+complete /up 2 -
+guest /up 2
+console /up 2
+
+[up blocked]
+/setblock 32 159 32 stone
+/setblock 32 162 32 obsidian
+/up 1
+/up 2
+/up 5 -g
+/ceil
+/ceil 2
+
+[up clipped]
+/setblock 32 159 32 stone
+/setblock 32 165 32 stone
+/up 12
+/up 2
+/unstuck
+
+[ceiling success]
+/setblock 32 159 32 stone
+/setblock 32 169 32 stone
+/ceil 2 -g
+/ceil -g
+/ceil
+/ceil 1
+complete /ceil -
+
+[ceiling flight]
+/gamemode creative
+/setblock 32 159 32 stone
+/setblock 32 168 32 stone
+/ceil -f 1
+/ceil -fg 0
+/ceil -1
+
+[unstuck inside]
+/fill 31 159 31 33 163 33 stone
+/unstuck
+/!
+/setblock 32 165 32 stone
+/unstuck
+
+[ascending levels]
+/setblock 32 159 32 stone
+/setblock 32 163 32 stone
+/setblock 32 168 32 dirt
+/setblock 32 171 32 glass
+/ascend
+/asc 2
+/ascend 3
+/descend
+/desc 2
+/ascend 0
+/descend -1
+/ascend 1 2
+guest /descend 1
+console /descend
+
+[obstructed levels]
+/setblock 32 159 32 stone
+/setblock 32 163 32 stone
+/setblock 32 165 32 stone
+/setblock 32 166 32 stone
+/setblock 32 168 32 stone
+/ascend
+/descend
+/asc 2
+/desc 1
+
+[aim and selection]
+/fill 30 159 31 34 159 45 stone
+/setblock 32 161 36 gold_block
+//hpos1
+//hpos1
+//hpos2
+//size
+/setblock 32 161 37 dirt
+/setblock 32 161 36 air
+//hpos2
+//size
+//distr
+//hpos1 extra
+//hpos2 1
+/jumpto
+guest //hpos1
+console //hpos1
+
+[jump on wall]
+/fill 30 159 31 34 159 45 stone
+/fill 30 160 36 34 164 37 stone
+//hpos1
+/j
+//hpos2
+//size
+
+[pass through wall]
+/fill 30 159 31 34 159 45 stone
+/fill 30 160 35 34 164 36 stone
+/thru
+/thru
+
+[blocked wall]
+/fill 30 159 31 34 159 45 stone
+/fill 30 160 34 34 164 44 obsidian
+/thru
+/jumpto
+/unstuck
+
+[pass at range]
+/fill 30 159 31 34 159 45 stone
+/fill 30 160 40 34 164 40 glass
+/thru
+//hpos1
+/jumpto
+
+[aim at liquid]
+/fill 31 159 31 33 159 40 stone
+/fill 31 160 34 33 161 36 glass
+/setblock 32 161 34 water
+/setblock 32 161 38 gold_block
+//hpos1
+//hpos2
+/jumpto
