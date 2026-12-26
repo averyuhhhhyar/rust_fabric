@@ -41,6 +41,7 @@ pub(super) fn sphere(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let mut pattern = call.pattern(args)?;
     let radius = radii::<3>(args, 0.)?;
     args.finish()?;
+    call.check_radius(radius.into_iter().fold(0., f64::max))?;
     let hollow = call.literal == "/hsphere" || args.flag('h');
     let mut origin = call.origin()?;
     if args.flag('r') {
@@ -112,6 +113,7 @@ pub(super) fn cylinder(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let radius = radii::<2>(args, 1.)?;
     let mut height = args.integer("[height]", 1)?;
     args.finish()?;
+    call.check_radius(radius[0].max(radius[1]).max(f64::from(height)))?;
     let hollow = call.literal == "/hcyl" || args.flag('h');
     let mut origin = call.origin()?;
     if height < 0 {
@@ -176,6 +178,7 @@ pub(super) fn pyramid(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let mut pattern = call.pattern(args)?;
     let height = integer(args.required("<size>")?, "<size>")?.max(0);
     args.finish()?;
+    call.check_radius(height)?;
     check_size(Point::new(height, 0, height), height)?;
     let hollow = args.flag('h') || call.literal == "/hpyramid";
     let origin = call.origin()?;

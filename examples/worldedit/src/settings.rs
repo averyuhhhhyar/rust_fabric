@@ -16,6 +16,7 @@ pub(crate) struct Settings {
     pub navigation: String,
     pub navigation_distance: u32,
     pub vertical_height: i32,
+    pub max_radius: i32,
     pub navigation_glass: bool,
     pub calculation_timeout: i32,
     pub max_calculation_timeout: i32,
@@ -23,6 +24,7 @@ pub(crate) struct Settings {
 
 const NAVIGATION_DISTANCE: u32 = 50;
 const VERTICAL_HEIGHT: i32 = 256;
+const MAX_RADIUS: i32 = -1;
 const CALCULATION_TIMEOUT: i32 = 100;
 const MAX_CALCULATION_TIMEOUT: i32 = 300;
 
@@ -33,6 +35,7 @@ impl Default for Settings {
             navigation: "minecraft:compass".to_owned(),
             navigation_distance: NAVIGATION_DISTANCE,
             vertical_height: VERTICAL_HEIGHT,
+            max_radius: MAX_RADIUS,
             navigation_glass: true,
             calculation_timeout: CALCULATION_TIMEOUT,
             max_calculation_timeout: MAX_CALCULATION_TIMEOUT,
@@ -68,6 +71,25 @@ pub(crate) fn load(source: &mut Context) -> fabric::Result<Rc<Settings>> {
 }
 
 impl Settings {
+    /// WorldEdit.checkMaxRadius treats non-positive values as unlimited.
+    pub fn check_radius(&self, radius: f64) -> crate::Result<()> {
+        if self.max_radius > 0 && radius > f64::from(self.max_radius) {
+            return Err(crate::Error::message(format!(
+                "Maximum radius (in configuration): {}",
+                self.max_radius
+            )));
+        }
+        Ok(())
+    }
+
+    pub fn extinguish_radius(&self) -> i32 {
+        if self.max_radius == -1 {
+            40
+        } else {
+            self.max_radius.min(40)
+        }
+    }
+
     fn read(file: impl Read) -> io::Result<Self> {
         const MAX: u64 = 1024 * 1024;
         let mut bytes = Vec::new();
@@ -137,6 +159,9 @@ impl Settings {
             }
             // PropertiesConfiguration.getInt reads only the last entry.
             // An invalid duplicate falls back to the original setting.
+            "max-radius" => {
+                self.max_radius = crate::util::numbers::integer(&value).unwrap_or(MAX_RADIUS);
+            }
             "default-vertical-height" => {
                 self.vertical_height =
                     crate::util::numbers::integer(&value).unwrap_or(VERTICAL_HEIGHT)
@@ -201,6 +226,18 @@ fn unescape(input: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn radius_is_inclusive_and_extinguish_uses_bounded_default() {
+        let mut config = super::Settings::default();
+        assert_eq!(config.extinguish_radius(), 40);
+        assert!(config.check_radius(10_000.).is_ok());
+        config.max_radius = 7;
+        assert_eq!(config.extinguish_radius(), 7);
+        assert!(config.check_radius(7.).is_ok());
+        assert!(config.check_radius(7.001).is_err());
+        config.max_radius = 127;
+        assert_eq!(config.extinguish_radius(), 40);
+    }
     use super::*;
 
     #[test]

@@ -13,6 +13,7 @@ pub(super) fn fill(call: &mut Call, args: &mut Arguments) -> Result<()> {
         .integer("[depth]", if recursive { i32::MAX } else { 1 })?
         .max(1);
     args.finish()?;
+    call.check_radius(radius)?;
     let origin = call.origin()?;
     if !origin.in_world(call.pos) {
         return Err(Error::message("Outside the world."));

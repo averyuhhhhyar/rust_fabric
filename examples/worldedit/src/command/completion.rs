@@ -8,7 +8,7 @@ use crate::{
     internal::command::{ExtractedArg, escape, parse, quote},
     util::string::byte_index,
 };
-use fabric::server::brigadier::Suggestions;
+use fabric::server::{biomes::Biome, brigadier::Suggestions};
 
 pub(super) fn complete(
     source: &mut Context,
@@ -106,6 +106,9 @@ fn choices(
             .flags
             .suggest(preceding.iter().map(|word| word.text.as_ref()), last));
     }
+    if matches!(spec.literals[0], "/setbiome" | "/replacebiome") {
+        return biome_choices(source, spec.literals[0] == "/replacebiome", preceding, last);
+    }
     Ok(match spec.literals[0] {
         "save" | "load"
             if spec.usage.contains("[format]")
@@ -146,9 +149,61 @@ fn choices(
     })
 }
 
+fn biome_choices(
+    source: &mut Context,
+    replace: bool,
+    preceding: &[ExtractedArg],
+    last: &str,
+) -> fabric::Result<Vec<String>> {
+    let position = preceding.iter().filter(|word| word.text != "-p").count();
+    if replace && position == 0 {
+        if last.starts_with('$') {
+            let keys = source.biomes()?;
+            return Ok(biome_mask(&keys, last));
+        }
+        if last.contains('$') {
+            return Ok(Vec::new());
+        }
+        return blocks::suggest(source, last);
+    }
+    if position != usize::from(replace) {
+        return Ok(Vec::new());
+    }
+    let keys = source.biomes()?;
+    let lower = last.to_lowercase();
+    if super::biomes::lookup(&keys, &lower).is_some() {
+        return Ok(Vec::new());
+    }
+    Ok(blocks::namespaced(keys.iter().map(Biome::key), &lower))
+}
+
+fn biome_mask(keys: &[Biome], input: &str) -> Vec<String> {
+    let terms = &input[1..];
+    let split = terms.rfind(',').filter(|&i| i > 0).map_or(0, |i| i + 1);
+    let (prior, current) = terms.split_at(split);
+    blocks::namespaced(keys.iter().map(Biome::key), &current.to_lowercase())
+        .into_iter()
+        .filter(|name| !prior.split(',').any(|used| used == name))
+        .map(|name| format!("${prior}{name}"))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn biome_masks_retain_the_named_prefix_and_exclude_previous_entries() {
+        let keys = ["minecraft:desert", "minecraft:deep_dark", "custom:desert"]
+            .map(|key| Biome::from_key(key).unwrap());
+        assert_eq!(biome_mask(&keys, "$desert,de"), ["$desert,deep_dark"]);
+        assert_eq!(biome_mask(&keys, "$minecraft:des"), ["$minecraft:desert"]);
+        assert_eq!(biome_mask(&keys, "$custom:d"), ["$custom:desert"]);
+        assert_eq!(
+            biome_mask(&keys, "$:des"),
+            ["$minecraft:desert", "$custom:desert"]
+        );
+    }
 
     #[test]
     fn completion_replaces_one_whole_argument_and_restores_the_original_quote() {
