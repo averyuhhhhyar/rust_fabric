@@ -180,6 +180,7 @@ macro_rules! export_vulkan {
 #[doc(hidden)]
 pub mod __private {
     pub use crate::events::dispatch;
+    pub use crate::events::eligibility::{counts, groups};
     #[cfg(not(feature = "vulkan"))]
     pub use crate::export_vulkan;
     pub use crate::server::commands::dispatch as dispatch_command;
