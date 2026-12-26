@@ -364,6 +364,12 @@ pub(super) const COMMANDS: &[Spec] = &[
         generation::sphere
     ),
     command!(
+        ["/cone"],
+        "generation.cone",
+        "[-h] <pattern> <radii> [height] [thickness]",
+        generation::cone
+    ),
+    command!(
         ["/cyl"],
         "generation.cylinder",
         "[-h] <pattern> <radii> [height]",

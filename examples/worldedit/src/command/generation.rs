@@ -174,6 +174,73 @@ fn quadrants(x: i32, y: i32, z: i32, place: &mut impl FnMut(Point) -> Result<()>
     Ok(())
 }
 
+pub(super) fn cone(call: &mut Call, args: &mut Arguments) -> Result<()> {
+    let mut pattern = call.pattern(args)?;
+    let radius = radii::<2>(args, 1.)?;
+    let height = args.integer("[height]", 1)?;
+    let thickness = double(args.next().unwrap_or("1"), "[thickness]", "any double")?;
+    args.finish()?;
+    call.check_radius(radius[0].max(radius[1]).max(f64::from(height)))?;
+    let origin = call.origin()?;
+    let layers = height.wrapping_abs();
+    // Math.abs(Integer.MIN_VALUE) stays negative, so Java visits no layers.
+    if layers > 0 {
+        check_size(
+            Point::new(radius[0].ceil() as i32, 0, radius[1].ceil() as i32),
+            layers,
+        )?;
+    }
+    let count = call.edit(|edit| {
+        make_cone(
+            radius,
+            height,
+            args.flag('h').then_some(thickness),
+            |offset| edit.set(origin + offset, pattern.next()),
+        )
+    })?;
+    call.info(format!("{count} blocks have been created."))
+}
+
+fn make_cone(
+    [rx, rz]: [f64; 2],
+    height: i32,
+    thickness: Option<f64>,
+    mut place: impl FnMut(Point) -> Result<()>,
+) -> Result<()> {
+    let layers = height.wrapping_abs();
+    let height2 = f64::from(height).powi(2);
+    let x2 = rx * rx;
+    let z2 = rz * rz;
+    for y in 0..layers {
+        let taper = f64::from(y - layers).powi(2) / height2;
+        for x in 0..=rx.ceil() as i32 {
+            let xx = f64::from(x).powi(2) / x2;
+            // Once a nonnegative coordinate passes the surface, no larger
+            // coordinate on the same axis can be inside it.
+            if xx > taper {
+                break;
+            }
+            for z in 0..=rz.ceil() as i32 {
+                let zz = f64::from(z).powi(2) / z2;
+                if xx + zz > taper {
+                    break;
+                }
+                if let Some(t) = thickness {
+                    let next_layer = f64::from(y) + t;
+                    let x_inside = (f64::from(x) + t).powi(2) / x2 + zz <= taper;
+                    let z_inside = xx + (f64::from(z) + t).powi(2) / z2 <= taper;
+                    let y_inside = xx + zz <= (next_layer - f64::from(layers)).powi(2) / height2;
+                    if x_inside && z_inside && y_inside && next_layer != f64::from(layers) {
+                        continue;
+                    }
+                }
+                quadrants(x, if height < 0 { -y } else { y }, z, &mut place)?;
+            }
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn pyramid(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let mut pattern = call.pattern(args)?;
     let height = integer(args.required("<size>")?, "<size>")?.max(0);
@@ -231,6 +298,39 @@ mod tests {
             .unwrap();
             assert_eq!(out.len(), attempts);
             assert_eq!(out.into_iter().collect::<HashSet<_>>().len(), unique);
+        }
+    }
+
+    #[test]
+    fn cones_preserve_peak_axis_duplicates_and_signed_layer_order() {
+        let visits = |radius, height, thickness| {
+            let mut points = Vec::new();
+            make_cone(radius, height, thickness, |point| {
+                points.push(point);
+                Ok(())
+            })
+            .unwrap();
+            points
+        };
+        let unit = visits([1., 1.], 1, None);
+        assert_eq!(unit.len(), 12);
+        assert_eq!(unit, visits([1., 1.], 1, Some(1.)));
+        assert_eq!(unit.into_iter().collect::<HashSet<_>>().len(), 5);
+        let hollow = visits([3., 2.], 4, Some(0.6));
+        let inverse = visits([3., 2.], -4, Some(0.6));
+        assert_eq!(visits([3., 3.], 4, None).len(), 96);
+        assert_eq!(visits([2., 2.], 4, None).len(), 56);
+        assert_eq!(visits([2., 2.], 2, Some(5.)).len(), 36);
+        assert_eq!(visits([3., 2.], 4, Some(0.5)).len(), 24);
+        assert_eq!(visits([3., 2.], -4, Some(1.)).len(), 40);
+        assert_eq!(hollow.len(), 36);
+        assert!(
+            inverse
+                .into_iter()
+                .eq(hollow.iter().map(|p| Point::new(p.x, -p.y, p.z)))
+        );
+        for height in [0, i32::MIN] {
+            assert!(visits([1., 1.], height, None).is_empty());
         }
     }
 
