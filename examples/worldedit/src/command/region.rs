@@ -14,8 +14,8 @@ use std::collections::{HashSet, VecDeque};
 pub(super) fn set(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let mut pattern = call.pattern(args)?;
     args.finish()?;
-    let region = call.region()?;
-    let count = call.edit(|edit| edit.set_blocks(region, &mut pattern, None))?;
+    let selection = call.selection()?;
+    let count = call.edit(|edit| edit.set_blocks(selection, &mut pattern, None))?;
     call.info(format!("Operation completed ({count} blocks affected)."))
 }
 
@@ -40,8 +40,8 @@ pub(super) fn replacement(call: &mut Call, args: &mut Arguments) -> Result<(Mask
 
 pub(super) fn replace(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let (mut mask, mut pattern) = replacement(call, args)?;
-    let region = call.region()?;
-    let count = call.edit(|edit| edit.set_blocks(region, &mut pattern, Some(&mut mask)))?;
+    let selection = call.selection()?;
+    let count = call.edit(|edit| edit.set_blocks(selection, &mut pattern, Some(&mut mask)))?;
     call.info(format!("{count} blocks have been replaced."))
 }
 

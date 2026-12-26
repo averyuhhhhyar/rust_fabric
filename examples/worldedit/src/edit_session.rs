@@ -152,13 +152,18 @@ impl<'a, 'env, 'local> EditSession<'a, 'env, 'local> {
 
     pub fn set_blocks(
         &mut self,
-        region: CuboidRegion,
+        selection: impl Into<crate::regions::Selection>,
         pattern: &mut Pattern,
         mut filter: Option<&mut Mask>,
     ) -> Result<()> {
+        let selection = selection.into();
+        let region = selection.bounds;
         region.checked_len()?;
         if self.state.mask.is_none() && filter.is_none() {
             for p in region.points() {
+                if selection.round.is_some_and(|shape| !shape.contains(p)) {
+                    continue;
+                }
                 self.set(p, pattern.next())?;
             }
             return Ok(());
@@ -167,6 +172,9 @@ impl<'a, 'env, 'local> EditSession<'a, 'env, 'local> {
             let points = CuboidRegion::new(tile.min.into(), tile.max.into()).points();
             let snapshot = self.source.snapshot(tile)?;
             for (p, raw) in points.zip(snapshot) {
+                if selection.round.is_some_and(|shape| !shape.contains(p)) {
+                    continue;
+                }
                 let Some(current) = StateId::from_raw(raw) else {
                     continue;
                 };

@@ -64,6 +64,7 @@ pub(in crate::command) fn run(call: &mut Call, args: &mut Arguments) -> Result<(
     call.require_world()?;
     let positions = Positions::parse(args, call.is_player.then(|| Point::floor(call.pos)))?;
     if let Some(mode) = positions.switch {
+        call.state.selector.clear();
         call.state.selector.switch(mode);
         call.info(mode.message())?;
     }
@@ -72,9 +73,8 @@ pub(in crate::command) fn run(call: &mut Call, args: &mut Arguments) -> Result<(
     for point in positions.secondary {
         selector.update(true, point);
     }
-    let region = selector.region()?;
-    describe_position(call, "Position 1: ", region.pos1)?;
-    describe_position(call, "Position 2: ", region.pos2)?;
+    let selection = selector.selection()?;
+    describe_position(call, selection)?;
     call.info("Positions updated.")
 }
 

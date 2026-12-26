@@ -8,6 +8,7 @@ use super::{
     feedback::{GOLD, GRAY, PURPLE, YELLOW, rich},
 };
 use crate::local_session::{Placement, PlacementType};
+use crate::regions::{Selection, SelectionMode, round::Kind};
 use crate::{Error, Result, edit_session, math::BlockVector3 as Point, regions::CuboidRegion};
 use fabric::server::chat::{Click, RichSpan};
 
@@ -45,6 +46,9 @@ pub(super) fn select(call: &mut Call, args: &mut Arguments) -> Result<()> {
                 let code = match mode {
                     crate::regions::SelectionMode::Cuboid => "CUBOID",
                     crate::regions::SelectionMode::Extend => "EXTENDING_CUBOID",
+                    SelectionMode::Round(Kind::Sphere) => "SPHERE",
+                    SelectionMode::Round(Kind::Ellipsoid) => "ELLIPSOID",
+                    SelectionMode::Round(Kind::Cylinder) => "CYLINDER",
                 };
                 call.info(format!("Default selector set to {code}."))?;
             }
@@ -89,11 +93,40 @@ fn modes(call: &mut Call) -> Result<()> {
     Ok(())
 }
 
-fn describe_position(call: &mut Call, label: &str, point: Point) -> Result<()> {
-    let copied = format!("{},{},{}", point.x, point.y, point.z);
+fn describe_position(call: &mut Call, selection: Selection) -> Result<()> {
+    if let Some(shape) = selection.round {
+        let [x, y, z] = shape.center();
+        copy_point(
+            call,
+            "Center: ",
+            shape.describe_center(),
+            format!("{x:?},{y:?},{z:?}"),
+        )?;
+        let label = if shape.kind == Kind::Cylinder {
+            "Radius: "
+        } else {
+            "X/Y/Z Radius: "
+        };
+        call.source
+            .reply_rich(&[rich(label, PURPLE), rich(&shape.describe_radius(), PURPLE)])?;
+    } else {
+        let region = selection.bounds;
+        for (label, point) in [("Position 1: ", region.pos1), ("Position 2: ", region.pos2)] {
+            copy_point(
+                call,
+                label,
+                point.to_string(),
+                format!("{},{},{}", point.x, point.y, point.z),
+            )?;
+        }
+    }
+    Ok(())
+}
+
+fn copy_point(call: &mut Call, label: &str, point: String, copied: String) -> Result<()> {
     call.source.reply_rich(&[
         rich(label, PURPLE),
-        rich(&point.to_string(), PURPLE)
+        rich(&point, PURPLE)
             .hover("Click to copy", None)
             .click(Click::Copy(&copied)),
     ])?;
@@ -102,21 +135,22 @@ fn describe_position(call: &mut Call, label: &str, point: Point) -> Result<()> {
 
 pub(super) fn size(call: &mut Call, args: &mut Arguments) -> Result<()> {
     args.finish()?;
-    let r = if args.flag('c') {
+    let selection = if args.flag('c') {
         let clip = super::clipboard::holder(call)?;
         call.info(format!("Offset: {}", clip.data.origin))?;
-        clip.data.region
+        Selection::from(clip.data.region)
     } else {
-        let region = call.region()?;
-        call.info("Type: cuboid")?;
-        describe_position(call, "Position 1: ", region.pos1)?;
-        describe_position(call, "Position 2: ", region.pos2)?;
-        region
+        let selection = call.selection()?;
+        let name = selection.round.map_or("cuboid", |shape| shape.kind.name());
+        call.info(format!("Type: {name}"))?;
+        describe_position(call, selection)?;
+        selection
     };
+    let r = selection.bounds;
     call.info(format!("Size: {}", r.size()))?;
     let distance = r.pos2.distance(r.pos1);
     call.info(format!("Cuboid distance: {distance:?}"))?;
-    call.info(format!("# of blocks: {}", r.volume()))
+    call.info(format!("# of blocks: {}", selection.volume()))
 }
 
 fn chunk_pos(p: Point) -> Point {
@@ -213,9 +247,16 @@ pub(super) fn adjust(call: &mut Call, args: &mut Arguments) -> Result<()> {
 pub(super) fn count(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let mut mask = call.mask(args.required("<mask>")?, "<mask>")?;
     args.finish()?;
-    let region = call.region()?;
+    let selection = call.selection()?;
+    let region = selection.bounds;
     let mut count = 0usize;
-    for state in edit_session::read(call.source, region)? {
+    for (point, state) in region
+        .points()
+        .zip(edit_session::read(call.source, region)?)
+    {
+        if !selection.contains(point) {
+            continue;
+        }
         count += usize::from(mask.test(&mut call.state.blocks, call.source, state)?);
     }
     call.info(format!("Counted: {count}"))

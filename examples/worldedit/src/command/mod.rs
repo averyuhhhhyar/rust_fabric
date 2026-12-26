@@ -248,6 +248,10 @@ impl Call<'_, '_, '_> {
             .then_some(())
             .ok_or_else(|| Error::message(NEED_WORLD))
     }
+    fn selection(&self) -> Result<crate::regions::Selection> {
+        self.require_world()?;
+        self.state.selector.selection()
+    }
     fn region(&self) -> Result<CuboidRegion> {
         self.require_world()?;
         self.state.selector.region()
