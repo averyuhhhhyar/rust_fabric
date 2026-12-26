@@ -4,15 +4,15 @@ Use a builder when a callback only matters at certain times. The existing `regis
 
 ```rust
 use fabric::client::event::ClientTickEvents;
-use fabric::event::filter::Screen;
+use fabric::event::filter::{Player, Screen};
 use fabric::minecraft::client::gui::InventoryScreen;
 
 ClientTickEvents::END_CLIENT_TICK
     .require_player()
     .when(Screen::is::<InventoryScreen>())
     .on_enter()
-    .register(|client| {
-        let items = client.player().inventory()?.snapshot()?;
+    .snapshot(Player::inventory())
+    .register(|items| {
         for (slot, stack) in items.iter().enumerate() {
             if !stack.is_empty() {
                 println!("Slot {slot}: {} x{}", stack.name(), stack.count());
@@ -82,6 +82,45 @@ A screen resize or resource reload that keeps the same matching screen type does
 Each invocation captures its player, level and current registration count before selecting listeners. A predicate getter supplied by another mod can fire a nested tick. That tick completes synchronously with a fresh predicate cache and eligibility mask. Within one session a slot reserves its phase when visited. It commits the observed transition and remaining delivery budget after its getters return. Thus a nested tick can see an earlier slot's committed transition while the current slot still waits for a getter. A nested match may consume the last delivery of `once()` or start a cooldown before the outer getter returns. The outer selection checks those limits again.
 
 A new player or world observed by a nested tick starts its own session. Completing the interrupted selection with its captured values cannot modify the replacement session's timers. An exception from a Java getter interrupts selection and propagates to its caller. Prior observations and reservations are never rolled back.
+
+## Capture owned fields before dispatch
+
+Place `snapshot(...)` after `require_player()` and all generated tests. Choose a field or a tuple. Inventory slots use the same order and empty-slot markers as `inventory.snapshot()?`. Position and velocity become `[f64; 3]`, health becomes `f32`, and a tuple arrives in the order you wrote.
+
+```rust
+use fabric::{client::event::ClientTickEvents, event::filter::Player};
+
+ClientTickEvents::END_CLIENT_TICK
+    .require_player()
+    .every::<20>()
+    .snapshot((Player::position(), Player::velocity(), Player::health()))
+    .register_local(|([x, y, z], motion, health)| {
+        println!("Player at {x}, {y}, {z} with health {health} and velocity {motion:?}");
+        Ok(())
+    });
+```
+
+Java reads the fields requested by eligible listeners once per event, on the game thread. It gathers them after filtering and before the first Rust callback. Several inventory listeners share the resulting immutable Rust allocation. The compiler selects the stack fields the whole mod observes. For example, asking only for slot counts avoids converting display names and enumerating item keys. An empty eligibility mask skips capture and dispatch. An earlier callback can change the player or a stack without changing these snapshots. Use a live view when you need the new values.
+
+Reads occur in inventory, position, velocity and health order. A modded getter can run more game logic between reads. The tuple records the values returned by those reads. No lock freezes the game during capture. If a getter invokes the same event again, each invocation has separate scratch data. If a getter throws, Java propagates the exception and skips that dispatch.
+
+The bridge places up to three raw numeric words beside the eligibility mask. A larger tuple uses a reusable Java array for the remaining words. Rust copies the words before calling listeners. Inventory data uses one selected byte payload per eligible tick. No listener borrows a JVM array. Live player and world handles are omitted when only snapshot listeners need the guards.
+
+```rust
+use fabric::{client::event::ClientTickEvents, event::filter::Player};
+
+ClientTickEvents::END_CLIENT_TICK
+    .require_player()
+    .changed(Player::selected_slot())
+    .snapshot(Player::inventory())
+    .register_async(|slots| async move {
+        let occupied = slots.iter().filter(|stack| !stack.is_empty()).count();
+        println!("{occupied} occupied slots");
+    })
+    .expect("start Tokio");
+```
+
+`register_async` requires the default `async` feature. It admits one pending future per listener and skips later submissions while busy. Java still captures matching snapshots before this Rust check. Stopping the client requests cancellation. A future already polling can finish that poll, so validate identity before applying results to a new session. Use `register_local` for immediate ordered changes on the game thread.
 
 ## Where the work runs
 

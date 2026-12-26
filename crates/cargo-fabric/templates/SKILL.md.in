@@ -61,21 +61,23 @@ Use a static predicate when most ticks do nothing. Import `Screen` and `Player` 
 
 ```rust
 use fabric::client::event::ClientTickEvents;
-use fabric::event::filter::Screen;
+use fabric::event::filter::{Player, Screen};
 use fabric::minecraft::client::gui::InventoryScreen;
 
 ClientTickEvents::END_CLIENT_TICK
     .require_player()
     .when(Screen::is::<InventoryScreen>())
     .on_enter()
-    .register(|client| {
-        let slots = client.player().inventory()?.snapshot()?;
+    .snapshot(Player::inventory())
+    .register(|slots| {
         println!("{} inventory slots", slots.len());
         Ok(())
     });
 ```
 
 - The generated Java adapter decides eligibility on the game thread. Prefer this pattern over checking the GUI and reading inventory data on every tick. `require_player()` captures an infallible `player()` and `require_world()` captures `world()`. These references expire with the event.
+- Use `.snapshot(Player::inventory())` when every eligible listener needs the inventory as it was before callbacks ran. Java captures it once and Rust shares immutable slots. A live `client.player().inventory()?.snapshot()?` makes sense if a preceding callback changed the inventory and you need those changes.
+- `.snapshot((Player::position(), Player::velocity(), Player::health()))` delivers a tuple of two `[f64; 3]` values and an `f32`. Order the fields as you want to receive them. Choose `.register_local(...)` for ordered application or `.register_async(|values| async move { ... })` for one pending Tokio future per listener. The owned data can outlive the tick.
 - Combine typed tests with `&`, `|`, `!`, `.when(...)` and `.unless(...)`. Add `.when_rust(move |_| Ok(enabled()))` after a static filter for a runtime condition. It runs inside Rust.
 - Use `.every::<20>().offset::<3>()`, `.cooldown::<5>()`, `.skip::<2>()`, `.take::<4>()` or `.once()` on client, server and level ticks. Client screen and player tests support `.on_enter()`, `.on_exit()`, `.on_change()` and `.debounce::<N>()`. Edge state starts false. `.require_player().changed(Player::selected_slot())` observes a baseline first. Movement selectors include `block_position()` and `chunk_position()`. World and player replacement reset this history.
 - A missing or replaced player resets `require_player().on_exit()` without firing. Use the disconnect event to clean up. Tick eligibility uses entry values even if a callback subsequently changes the GUI.

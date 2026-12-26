@@ -15,6 +15,11 @@ abstract class CountDispatch {
         InventoryTest.observeDispatch();
     }
 
+    @Inject(method = "fire", at = @At("RETURN"), require = 1)
+    private static void finish(CallbackInfoReturnable<Integer> result) {
+        InventoryTest.finishDispatch();
+    }
+
     @Inject(method = "stackData", at = @At("HEAD"), require = 1)
     private static void snapshot(CallbackInfoReturnable<byte[]> result) {
         InventoryTest.observeSnapshot();
