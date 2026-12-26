@@ -36,6 +36,10 @@ impl Selection {
         }
     }
 
+    pub fn hull_vertices(&self) -> Option<Vec<Point>> {
+        self.hull.as_deref().map(Hull::vertices)
+    }
+
     pub fn hull_counts(&self) -> Option<(usize, usize)> {
         self.hull.as_deref().map(Hull::counts)
     }

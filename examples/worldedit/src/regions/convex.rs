@@ -77,6 +77,10 @@ impl Hull {
         self.bounds = self.bounds.map(|region| region.translate(delta));
     }
 
+    pub fn vertices(&self) -> Vec<Point> {
+        self.vertices.iter().chain(&self.backlog).copied().collect()
+    }
+
     pub fn counts(&self) -> (usize, usize) {
         (self.vertices.len() + self.backlog.len(), self.faces.len())
     }

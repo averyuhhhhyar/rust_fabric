@@ -542,6 +542,12 @@ pub(super) const COMMANDS: &[Spec] = &[
         region::hollow
     ),
     command!(
+        ["/curve"],
+        "region.curve",
+        "[-h] <pattern> [thickness]",
+        region::line
+    ),
+    command!(
         ["/line"],
         "region.line",
         "[-h] <pattern> [thickness]",

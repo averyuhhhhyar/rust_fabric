@@ -2,7 +2,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Selection edits from RegionCommands, including boundary traversal and
 //! EditSession's flood-based hollowing algorithm.
-use super::{Arguments, Call, arguments::double};
+mod spline;
+use super::{
+    Arguments, Call,
+    arguments::double,
+    feedback::{PURPLE, span},
+};
 use crate::{
     Result, edit_session,
     function::{Mask, Pattern},
@@ -226,14 +231,43 @@ pub(super) fn line(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let mut pattern = call.pattern(args)?;
     let thickness = args
         .next()
-        .map_or(Ok(0.), |s| double(s, "[thickness]", "any double"))?
-        .max(0.);
+        .map_or(Ok(0.), |s| double(s, "[thickness]", "any double"))?;
     args.finish()?;
-    let r = call.region()?;
+    let selection = call.selection()?;
+    let curve = call.literal == "/curve";
+    let r = selection.bounds;
+    let vertices = if let Some(vertices) = selection.hull_vertices() {
+        vertices
+    } else if curve {
+        return Err(crate::Error::message(
+            "//curve only works with convex polyhedral selections",
+        ));
+    } else if selection.is_cuboid() {
+        vec![r.pos1, r.pos2]
+    } else {
+        return Err(crate::Error::message(
+            "//line only works with cuboid selections or convex polyhedral selections",
+        ));
+    };
+    if thickness < 0. {
+        return Err(crate::Error::message("Thickness must be >= 0"));
+    }
+    call.check_radius(thickness)?;
     let reach = thickness.ceil() as i32;
     let delta = Point::new(reach, reach, reach);
-    CuboidRegion::new(r.min() - delta, r.max() + delta).checked_len()?;
-    let points = draw_line(r.pos1, r.pos2, thickness);
+    // A collinear vertex can be present in the selector backlog without
+    // expanding the hull bounds. Check the path itself before rasterizing.
+    check_path(&vertices, r, delta)?;
+    let path = if curve {
+        spline::sample(&vertices)?
+    } else {
+        draw_line(&vertices)
+    };
+    if curve {
+        // Cubic interpolation can overshoot the control polygon.
+        check_path(&path, r, delta)?;
+    }
+    let points = balloon(path, thickness);
     let count = call.edit(|edit| {
         for &point in &points {
             if args.flag('h') && point.neighbors().iter().all(|p| points.contains(p)) {
@@ -243,12 +277,31 @@ pub(super) fn line(call: &mut Call, args: &mut Arguments) -> Result<()> {
         }
         Ok(())
     })?;
-    call.info(format!("{count} blocks have been changed."))
+    call.source.reply_styled(&[
+        span(&count.to_string(), PURPLE),
+        span(" blocks have been changed.", PURPLE),
+    ])?;
+    Ok(())
 }
 
-fn draw_line(start: Point, end: Point, radius: f64) -> HashSet<Point> {
-    let d = end - start;
-    let steps = d.x.abs().max(d.y.abs()).max(d.z.abs());
+fn check_path<'a>(
+    points: impl IntoIterator<Item = &'a Point>,
+    bounds: CuboidRegion,
+    delta: Point,
+) -> Result<()> {
+    let (min, max) = points
+        .into_iter()
+        .fold((bounds.min(), bounds.max()), |(lo, hi), &p| {
+            (lo.min(p), hi.max(p))
+        });
+    CuboidRegion::new(min - delta, max + delta).checked_len()?;
+    Ok(())
+}
+
+fn balloon(path: HashSet<Point>, radius: f64) -> HashSet<Point> {
+    if radius < 1. {
+        return path;
+    }
     let width = radius.ceil() as i32;
     let bound = Point::new(width, width, width);
     let offsets: Vec<_> = CuboidRegion::new(-bound, bound)
@@ -256,15 +309,27 @@ fn draw_line(start: Point, end: Point, radius: f64) -> HashSet<Point> {
         .filter(|p| p.squared_length() <= radius * radius)
         .collect();
     let mut points = HashSet::new();
-    for i in 0..=steps {
-        // Java Math.round rounds negative half-integers toward +infinity.
-        let axis = |origin, delta| {
-            let value =
-                f64::from(origin) + f64::from(i) * f64::from(delta) / f64::from(steps.max(1));
-            (value + 0.5).floor() as i32
-        };
-        let p = Point::new(axis(start.x, d.x), axis(start.y, d.y), axis(start.z, d.z));
+    for p in path {
         points.extend(offsets.iter().map(|delta| p + *delta));
+    }
+    points
+}
+
+fn draw_line(vertices: &[Point]) -> HashSet<Point> {
+    let mut points = HashSet::new();
+    for &[start, end] in vertices.array_windows() {
+        let d = end - start;
+        let steps = d.x.abs().max(d.y.abs()).max(d.z.abs());
+        for i in 0..=steps {
+            // Java Math.round rounds negative half-integers toward +infinity.
+            let axis = |origin, delta| {
+                let value =
+                    f64::from(origin) + f64::from(i) * f64::from(delta) / f64::from(steps.max(1));
+                (value + 0.5).floor() as i32
+            };
+            let p = Point::new(axis(start.x, d.x), axis(start.y, d.y), axis(start.z, d.z));
+            points.insert(p);
+        }
     }
     points
 }
@@ -371,8 +436,16 @@ mod tests {
     }
 
     #[test]
+    fn polyline_keeps_vertex_order_and_unions_its_segment_endpoints() {
+        let vertices = [Point::ZERO, Point::EAST, Point::EAST + Point::UP, Point::UP];
+        let path = draw_line(&vertices);
+        assert_eq!(path, HashSet::from(vertices));
+        assert_eq!(balloon(path, 1.).len(), 20);
+    }
+
+    #[test]
     fn negative_midpoints_round_like_java() {
-        let p = draw_line(Point::new(-2, 0, 0), Point::new(-1, 0, 2), 0.);
+        let p = draw_line(&[Point::new(-2, 0, 0), Point::new(-1, 0, 2)]);
         assert!(p.contains(&Point::new(-1, 0, 1)));
         assert_eq!(p.len(), 3);
     }
