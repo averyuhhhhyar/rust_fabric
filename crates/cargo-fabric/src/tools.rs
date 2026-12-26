@@ -1,4 +1,6 @@
 //! Private, content-pinned tool cache. No process-global JAVA_HOME or PATH edits.
+mod dependencies;
+
 use anyhow::{Context, Result, bail, ensure};
 use data_encoding::HEXLOWER;
 use directories::ProjectDirs;
@@ -18,7 +20,7 @@ use std::{
 use tempfile::{NamedTempFile, tempdir_in};
 use zip::ZipArchive;
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 struct Download(String, String);
 #[derive(Deserialize)]
 struct Manifest {

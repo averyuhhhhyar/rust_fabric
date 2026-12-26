@@ -24,6 +24,21 @@ The remaining columns flag code for closer inspection.
 
 These counts do not give invocation frequency, JIT allocation, thread contention or transition counts. Code may be cold, optimized away, or exercised indirectly through a library. Use profiles and forked timings to assess actual costs. The inspector expects trusted, locally generated JARs. It inspects top-level classes only.
 
+## Provision a development classpath
+
+```sh
+cp=$(cargo fabric doctor --classpath benchmarks/java/dependencies.json --group jmh)
+jdk=$(cargo fabric doctor --print java-home)
+"$jdk/bin/java" -cp "$cp" org.openjdk.jmh.Main -h
+cargo fabric --offline doctor --classpath benchmarks/java/dependencies.json --group jmh
+```
+
+Run the selected group online once before using `--offline`. The CLI prints the platform-separated classpath to standard output. Use each group in a separate benchmark JVM. Ordinary mod builds never request this lock and do not package these dependencies. No system JDK, Gradle or Maven is needed.
+
+The version 1 [lock](dependencies.json) lists ordered group roots and exact `group:artifact:version[:classifier]` dependencies. Use `managed` for game or Fabric coordinates already pinned by the framework. For a `central` or `fabric` JAR record a SHA-256 in lowercase hexadecimal. Resolve version constraints, parent dependency management and exclusions against the publisher's POM during lock review. Record the selected runtime closure as `requires`, including the processor's own dependencies for tools such as JMH. Check each license and run each affected group in a clean JVM before accepting an update. Test-only, optional and provided dependencies stay out unless explicitly required. The resolver rejects cycles, absent pins, conflicting versions, class collisions between JARs and implicit manifest classpaths. No online metadata resolution runs during a build.
+
+License identifiers describe the development artifacts. Do not copy a benchmark dependency into a release JAR. Shipping one would require a separate review of existing game versions, class loading, redistribution terms and notices.
+
 ## Run a generated adapter or a game fixture
 
 `Meter` is for integration workloads with an existing Java entrypoint. The default control publishes a primitive and a deliberately escaping array. Run it before interpreting small timings.

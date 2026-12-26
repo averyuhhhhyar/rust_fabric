@@ -105,6 +105,17 @@ enum Action {
         /// Provision one tool and print its directory for a build script.
         #[arg(long, value_enum)]
         print: Option<ToolPath>,
+        /// Print a verified, platform-separated development classpath from a lock file.
+        #[arg(
+            long,
+            value_name = "LOCK.json",
+            requires = "group",
+            conflicts_with = "print"
+        )]
+        classpath: Option<PathBuf>,
+        /// Select one dependency group, resolving only its pinned closure.
+        #[arg(long, requires = "classpath")]
+        group: Option<String>,
     },
     /// Search validated event signatures, game types and helpers, even offline.
     Api {
@@ -278,8 +289,22 @@ fn main() -> Result<()> {
             let lib = project.build(&Tools::new(cli.offline)?, &target, true, false)?;
             project.export(&lib, &out)
         }
-        Action::Doctor { print } => {
+        Action::Doctor {
+            print,
+            classpath,
+            group,
+        } => {
             let tools = Tools::new(cli.offline)?;
+            if let (Some(lock), Some(group)) = (classpath, group) {
+                let paths = tools.locked_classpath(&lock, &group)?;
+                let cp = env::join_paths(paths)?;
+                println!(
+                    "{}",
+                    cp.into_string()
+                        .map_err(|_| anyhow::anyhow!("non-UTF-8 classpath"))?
+                );
+                return Ok(());
+            }
             let path = match print {
                 None => return tools.doctor(),
                 Some(ToolPath::JavaHome) => tools.jdk()?,

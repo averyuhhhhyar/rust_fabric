@@ -1,0 +1,300 @@
+//! Classpaths for isolated development tools. POM mediation happens when the
+//! lock is authored. A build walks only exact edges under the requested root.
+use super::{Download, Manifest, Tools, versions};
+use anyhow::{Context, Result, bail, ensure};
+use serde::Deserialize;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs::File,
+    io::Read,
+    path::{Path, PathBuf},
+};
+use zip::ZipArchive;
+
+#[cfg(test)]
+mod tests;
+
+const CENTRAL: &str = "https://repo.maven.apache.org/maven2";
+const FABRIC: &str = "https://maven.fabricmc.net";
+const MINECRAFT: &str = "https://libraries.minecraft.net";
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Lock {
+    schema: u32,
+    minecraft: String,
+    groups: BTreeMap<String, Vec<String>>,
+    artifacts: Vec<Artifact>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Artifact {
+    coordinate: String,
+    license: String,
+    repository: Repository,
+    sha256: Option<String>,
+    #[serde(default)]
+    requires: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Repository {
+    Managed,
+    Central,
+    Fabric,
+}
+
+struct Coordinate<'a> {
+    group: &'a str,
+    artifact: &'a str,
+    version: &'a str,
+    classifier: Option<&'a str>,
+}
+
+impl<'a> Coordinate<'a> {
+    fn parse(value: &'a str) -> Result<Self> {
+        let mut fields = value.split(':');
+        let group = fields.next().unwrap_or_default();
+        let artifact = fields.next().unwrap_or_default();
+        let version = fields.next().unwrap_or_default();
+        let classifier = fields.next();
+        let valid = |field: &str| {
+            !field.is_empty()
+                && field.split('.').all(|part| !part.is_empty())
+                && field
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || b"._+-".contains(&c))
+        };
+        ensure!(
+            fields.next().is_none()
+                && valid(group)
+                && valid(artifact)
+                && valid(version)
+                && classifier.is_none_or(valid)
+                && version.starts_with(|c: char| c.is_ascii_digit())
+                && !version.ends_with('+')
+                && !version.to_ascii_uppercase().contains("SNAPSHOT"),
+            "expected a pinned group:artifact:version[:classifier], got {value}"
+        );
+        Ok(Self {
+            group,
+            artifact,
+            version,
+            classifier,
+        })
+    }
+
+    fn prefix(&self) -> String {
+        format!("/{}/{}/", self.group.replace('.', "/"), self.artifact)
+    }
+
+    fn path(&self) -> String {
+        let classifier = self
+            .classifier
+            .map_or_else(String::new, |s| format!("-{s}"));
+        format!(
+            "{}{}/{}-{}{}.jar",
+            self.prefix(),
+            self.version,
+            self.artifact,
+            self.version,
+            classifier
+        )
+    }
+
+    fn key(&self) -> (&'a str, &'a str, Option<&'a str>) {
+        (self.group, self.artifact, self.classifier)
+    }
+}
+
+impl Artifact {
+    fn download(&self, manifest: &Manifest, id: &Coordinate<'_>) -> Result<Download> {
+        ensure!(
+            !self.license.trim().is_empty(),
+            "missing license for {}",
+            self.coordinate
+        );
+        let path = id.path();
+        let prefix = id.prefix();
+        let managed = manifest
+            .classpath
+            .iter()
+            .chain(&manifest.mixin)
+            .chain(&manifest.vulkan);
+        for dep in managed {
+            let Some(pin) = [CENTRAL, FABRIC, MINECRAFT]
+                .into_iter()
+                .find_map(|origin| dep.0.strip_prefix(origin))
+            else {
+                continue;
+            };
+            if pin == path {
+                ensure!(
+                    matches!(self.repository, Repository::Managed) && self.sha256.is_none(),
+                    "use the managed pin for {}",
+                    self.coordinate
+                );
+                return Ok(dep.clone());
+            }
+            ensure!(
+                !pin.starts_with(&prefix) || pin.starts_with(&format!("{prefix}{}/", id.version)),
+                "{} conflicts with a game or Fabric dependency",
+                self.coordinate
+            );
+        }
+        let base = match self.repository {
+            Repository::Central => CENTRAL,
+            Repository::Fabric => FABRIC,
+            Repository::Managed => bail!("unrecognized managed artifact {}", self.coordinate),
+        };
+        let hash = self.sha256.as_ref().context("missing SHA-256")?;
+        ensure!(
+            hash.len() == 64
+                && hash
+                    .bytes()
+                    .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c)),
+            "invalid SHA-256 for {}",
+            self.coordinate
+        );
+        Ok(Download(format!("{base}{path}"), hash.clone()))
+    }
+}
+
+impl Lock {
+    fn resolve<'a>(&'a self, manifest: &Manifest, group: &str) -> Result<Vec<(&'a str, Download)>> {
+        ensure!(
+            self.schema == 1 && self.minecraft == versions()["minecraft"],
+            "unsupported classpath lock schema or game version"
+        );
+        let mut catalog = BTreeMap::new();
+        for dep in &self.artifacts {
+            ensure!(
+                catalog.insert(dep.coordinate.as_str(), dep).is_none(),
+                "duplicate artifact {}",
+                dep.coordinate
+            );
+        }
+        let roots = self
+            .groups
+            .get(group)
+            .with_context(|| format!("unknown classpath group {group}"))?;
+        ensure!(!roots.is_empty(), "empty classpath group {group}");
+
+        // Detect cycles without using the call stack, retain declared edge
+        // order and emit shared dependencies exactly once.
+        let mut todo = roots
+            .iter()
+            .rev()
+            .map(|name| (name, false))
+            .collect::<Vec<_>>();
+        let mut complete = BTreeSet::new();
+        let mut active = BTreeSet::new();
+        let mut selected = BTreeMap::new();
+        let mut result = Vec::new();
+        while let Some((name, exiting)) = todo.pop() {
+            if complete.contains(name) {
+                continue;
+            }
+            if exiting {
+                active.remove(name);
+                complete.insert(name);
+                continue;
+            }
+            ensure!(active.insert(name), "dependency cycle at {name}");
+            let dep = catalog
+                .get(name.as_str())
+                .with_context(|| format!("missing locked artifact {name}"))?;
+            let id = Coordinate::parse(name)?;
+            if let Some(previous) = selected.insert(id.key(), name) {
+                bail!("unresolved classpath conflict between {previous} and {name}");
+            }
+            let download = dep.download(manifest, &id)?;
+            result.push((name.as_str(), download));
+            todo.push((name, true));
+            todo.extend(dep.requires.iter().rev().map(|name| (name, false)));
+        }
+        Ok(result)
+    }
+}
+
+// A multi-release replacement inside one JAR is legal. The same binary name
+// in two different dependencies makes class loading depend on path order.
+fn check_classes<'a>(
+    path: &Path,
+    coordinate: &'a str,
+    owners: &mut BTreeMap<String, &'a str>,
+    java: u32,
+) -> Result<()> {
+    let mut archive = ZipArchive::new(File::open(path)?)?;
+    ensure!(
+        !archive.has_duplicate_names(),
+        "duplicate JAR entries in {coordinate}"
+    );
+    // JAR Class-Path can extend a JVM's search path behind the lock's back.
+    let manifest_index = archive
+        .file_names_raw()
+        .position(|n| n.eq_ignore_ascii_case(b"META-INF/MANIFEST.MF"));
+    if let Some(index) = manifest_index {
+        let mut text = String::new();
+        let manifest = archive.by_index(index)?;
+        ensure!(
+            manifest.size() <= 1024 * 1024,
+            "oversized manifest in {coordinate}"
+        );
+        manifest.take(1024 * 1024 + 1).read_to_string(&mut text)?;
+        ensure!(
+            text.len() <= 1024 * 1024
+                && !text.split(['\n', '\r']).any(|line| {
+                    line.get(..11)
+                        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("Class-Path:"))
+                }),
+            "unexpected manifest classpath in {coordinate}"
+        );
+    }
+    for file in archive.file_names() {
+        let file = file?;
+        let Some(mut name) = file.strip_suffix(".class") else {
+            continue;
+        };
+        if let Some(versioned) = name.strip_prefix("META-INF/versions/") {
+            let Some((version, class)) = versioned.split_once('/') else {
+                continue;
+            };
+            if !version
+                .parse::<u32>()
+                .is_ok_and(|n| (9..=java).contains(&n))
+            {
+                continue;
+            }
+            name = class;
+        }
+        if name == "module-info" || name.starts_with("META-INF/") {
+            continue;
+        }
+        if let Some(other) = owners.insert(name.to_owned(), coordinate) {
+            ensure!(
+                other == coordinate,
+                "duplicate class {name} in {coordinate} and {other}"
+            );
+        }
+    }
+    Ok(())
+}
+
+impl Tools {
+    pub fn locked_classpath(&self, path: &Path, group: &str) -> Result<Vec<PathBuf>> {
+        let lock: Lock = serde_json::from_reader(File::open(path)?)
+            .with_context(|| format!("reading classpath lock {}", path.display()))?;
+        let java = versions()["java"].parse()?;
+        let mut owners = BTreeMap::new();
+        let mut paths = Vec::new();
+        for (name, dependency) in lock.resolve(&self.manifest, group)? {
+            let jar = self.download(&dependency)?;
+            check_classes(&jar, name, &mut owners, java)?;
+            paths.push(jar);
+        }
+        Ok(paths)
+    }
+}
