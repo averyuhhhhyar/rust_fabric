@@ -33,6 +33,21 @@ The default policy requires game-master permission. A Fabric permission node als
 
 For multi-colored output, pass literal `Span` values to `context.reply_styled`. The bridge sends one chat message, counts Unicode UTF-16 offsets for Java, and never parses the text as JSON or a command. Use `context.teleport_player(x, y, z)` to move the executing player in the current dimension while preserving orientation. It returns false for console sources or coordinates outside Minecraft's supported range. Choose a safe destination before teleporting.
 
+## Parsing a custom argument tail
+
+Use `fabric::server::brigadier::Input::new(raw)` on the original tail passed to a command handler. `read()` borrows a word and retains its UTF-8 byte range. Whitespace inside quotes and balanced parentheses, square brackets and braces stays within the word. Groups can nest up to 64 levels. Use `token.raw()` for block expressions and `token.value()` to decode a quoted file name. `parse::<T>()` uses Rust's `FromStr` and `optional::<T>()` leaves the cursor unchanged when the next word has a different type.
+
+```rust
+let mut input = Input::new(r#"-agm "stone, dirt" -12.5 -- -h"#);
+let args = input.flags("ag", "m")?;
+assert!(args.has('a') && args.has('g'));
+assert_eq!(args.value('m').unwrap().value(), "stone, dirt");
+assert_eq!(args.positionals()[0].parse::<f64>()?, -12.5);
+assert_eq!(args.positionals()[1].raw(), "-h");
+```
+
+The last letter in a group may consume the next word. Repeated flags keep their order. Use `flags_permissive` to preserve a whole group containing an unknown flag as a positional token. This lets a mod supply its own mask or pattern parser. Minecraft still handles routing, permissions, the client command tree and redirects.
+
 ## Reading and writing blocks
 
 Use `context.block_state("oak_log[axis=x]")` to resolve a state and `context.block_name(id)` to recover its canonical form. Raw state IDs belong to the active Minecraft registry.

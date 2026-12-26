@@ -1,0 +1,136 @@
+use super::*;
+use std::borrow::Cow;
+
+#[test]
+fn unchanged_raw_tail_and_absolute_utf8_offsets_survive_backtracking() {
+    let source = "   β  -12.5  42";
+    let mut input = Input::new(source);
+    assert_eq!(input.optional::<i32>().unwrap(), None);
+    assert_eq!(input.offset(), 0);
+    let word = input.required().unwrap();
+    assert_eq!(&source[word.span()], "β");
+    assert_eq!(input.remaining(), "  -12.5  42");
+    assert_eq!(input.raw(), source);
+    assert_eq!(input.optional::<f64>().unwrap(), Some(-12.5));
+    assert_eq!(input.parse::<usize>().unwrap(), 42);
+    assert!(input.finish().is_ok());
+}
+
+#[test]
+fn grouping_preserves_nested_nbt_patterns_and_escaped_paths() {
+    let mut input = Input::new(
+        r#"stone[foo=1,bar=2]{id:"a b",v:[1, 2, {"z":"a\"b"}]} "x y.schem" 'C:\tmp\world' a\ b "#,
+    );
+    let nbt = input.required().unwrap();
+    assert!(matches!(nbt.value(), Cow::Borrowed(_)));
+    assert_eq!(
+        nbt.value(),
+        r#"stone[foo=1,bar=2]{id:"a b",v:[1, 2, {"z":"a\"b"}]}"#
+    );
+    assert_eq!(input.required().unwrap().value(), "x y.schem");
+    assert_eq!(input.required().unwrap().value(), r"C:\tmp\world");
+    assert_eq!(input.required().unwrap().value(), "a b");
+    assert!(input.finish().is_ok());
+    let mut input = Input::new(r#""\\\"ok\"" "" @e[nbt={x:"a b"}]"#);
+    assert_eq!(input.required().unwrap().value(), r#"\"ok""#);
+    assert_eq!(input.required().unwrap().value(), "");
+    assert_eq!(input.required().unwrap().raw(), r#"@e[nbt={x:"a b"}]"#);
+}
+
+#[test]
+fn flags_preserve_group_order_duplicates_values_and_double_dash() {
+    let raw = "x -agm (stone, dirt) -m -1 -.5 -72 -r -- -bad";
+    let args = Input::new(raw).flags("agr", "m").unwrap();
+    assert_eq!(
+        args.flags().iter().map(|f| f.name).collect::<String>(),
+        "agmmr"
+    );
+    assert_eq!(args.flags()[2].value.unwrap().raw(), "(stone, dirt)");
+    assert_eq!(args.value('m').unwrap().raw(), "-1");
+    assert_eq!(
+        args.positionals()
+            .iter()
+            .map(|v| v.raw())
+            .collect::<Vec<_>>(),
+        ["x", "-.5", "-72", "-bad"]
+    );
+    assert!(args.has('a'));
+    let args = Input::new("-az -a -foo -")
+        .flags_permissive("a", "m")
+        .unwrap();
+    assert_eq!(args.flags().len(), 1);
+    assert_eq!(args.positionals()[0].raw(), "-az");
+    assert_eq!(args.positionals()[1].raw(), "-foo");
+    assert_eq!(args.positionals()[2].raw(), "-");
+}
+
+#[test]
+fn errors_report_locations_without_advancing_an_incomplete_word() {
+    for (raw, kind) in [
+        ("-q", ErrorKind::UnknownFlag('q')),
+        ("-m", ErrorKind::MissingFlagValue('m')),
+        ("-amr", ErrorKind::MissingFlagValue('m')),
+    ] {
+        assert_eq!(Input::new(raw).flags("ar", "m").unwrap_err().kind, kind);
+    }
+    for raw in ["'abc", "(a]", "{[a}", "a\\", "β)"] {
+        let mut input = Input::new(raw);
+        assert!(input.optional::<String>().is_err());
+        assert_eq!(input.offset(), 0);
+    }
+    let deep = format!("{}x{}", "[".repeat(65), "]".repeat(65));
+    let error = Input::new(&deep).read().unwrap_err();
+    assert_eq!(
+        error,
+        ParseError {
+            at: 64,
+            kind: ErrorKind::TooDeep
+        }
+    );
+}
+
+#[test]
+fn completion_tolerates_unfinished_input() {
+    for suffix in ["", "😀", "\"open file", "[a b", "a\\ b", "a\\"] {
+        let input = format!("  β 🟨  {suffix}");
+        let offset = Input::new(&input).completion_start();
+        assert_eq!(&input[offset..], suffix);
+    }
+}
+
+#[test]
+fn arbitrary_unicode_input_either_makes_progress_or_returns_a_bounded_error() {
+    let alphabet = [
+        ' ', '\t', '🍎', '[', '}', '(', 'x', '\\', '\'', '"', ')', '☃', 'a', ']',
+    ];
+    let mut rng = 4539u32;
+    for length in 0..64 {
+        for _ in 0..128 {
+            let text = (0..length)
+                .map(|_| {
+                    rng = rng.wrapping_mul(1664525).wrapping_add(1013904223);
+                    alphabet[(rng >> 16) as usize % alphabet.len()]
+                })
+                .collect::<String>();
+            let mut input = Input::new(&text);
+            assert!(text.is_char_boundary(input.completion_start()));
+            loop {
+                let start = input.offset();
+                match input.read() {
+                    Ok(None) => break,
+                    Ok(Some(word)) => {
+                        assert!(start < input.offset());
+                        assert_eq!(&text[word.span()], word.raw());
+                        assert!(!word.raw().is_empty());
+                        let _ = word.value();
+                    }
+                    Err(error) => {
+                        assert!(text.is_char_boundary(error.at));
+                        assert_eq!(input.offset(), start);
+                        break;
+                    }
+                }
+            }
+        }
+    }
+}
