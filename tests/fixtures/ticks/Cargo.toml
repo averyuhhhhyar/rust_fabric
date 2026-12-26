@@ -8,7 +8,7 @@ publish = false
 crate-type = ["cdylib"]
 
 [dependencies]
-fabric = { path = "../../../crates/fabric", default-features = false, features = ["mc-26-4-1", "parallel"] }
+fabric = { path = "../../../crates/fabric", default-features = false, features = ["mc-26-4-1", "parallel", "async"] }
 
 [lints]
 workspace = true

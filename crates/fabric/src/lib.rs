@@ -51,7 +51,7 @@ mod events;
 #[cfg(feature = "parallel")]
 pub mod parallel;
 pub mod server;
-#[cfg(feature = "parallel")]
+#[cfg(any(feature = "parallel", feature = "async"))]
 pub mod tasks;
 #[cfg(feature = "adapters")]
 pub use fabric_adapters as adapters;
@@ -166,7 +166,7 @@ pub mod client {
     }
 }
 pub mod event {
-    #[cfg(feature = "parallel")]
+    #[cfg(any(feature = "parallel", feature = "async"))]
     pub use crate::events::ReadyTick;
     pub use crate::events::server::*;
     pub use crate::events::{Action, Captured, Guarded, Tick, filter};

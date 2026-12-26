@@ -115,9 +115,9 @@ impl<P: Program, E: Program> Program for Step<P, When<E>> {
     const CODE: Code = P::CODE.concat(E::CODE).token("when");
 }
 
-#[cfg(feature = "parallel")]
+#[cfg(any(feature = "parallel", feature = "async"))]
 pub struct IsReady;
-#[cfg(feature = "parallel")]
+#[cfg(any(feature = "parallel", feature = "async"))]
 impl Program for Step<(), IsReady> {
     const CODE: Code = Code::word("ready");
 }

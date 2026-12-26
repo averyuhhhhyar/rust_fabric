@@ -12,8 +12,15 @@ use tokio::{
     task::JoinHandle,
 };
 
-fn runtime() -> io::Result<&'static Runtime> {
+pub(crate) fn runtime() -> io::Result<&'static Runtime> {
     static RUNTIME: OnceLock<Runtime> = OnceLock::new();
+    if let Some(runtime) = RUNTIME.get() {
+        return Ok(runtime);
+    }
+    // Concurrent registration and first queue submission must not race
+    // to create, then drop, a redundant runtime inside another executor.
+    static START: Mutex<()> = Mutex::new(());
+    let _startup = START.lock().unwrap_or_else(PoisonError::into_inner);
     if let Some(runtime) = RUNTIME.get() {
         return Ok(runtime);
     }

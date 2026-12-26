@@ -329,6 +329,15 @@ fn submit(command: i32) -> i32 {
             queues[index].try_submit_cpu(move || index + 2).unwrap();
         }
         2 => queues[0].cancel_all(),
+        3 => {
+            let originating = std::thread::current().id();
+            queues[0]
+                .try_submit_async(async move {
+                    assert_ne!(originating, std::thread::current().id());
+                    4
+                })
+                .unwrap();
+        }
         _ => {}
     });
     i32::from(LEFT.is_ready()) + 2 * i32::from(RIGHT.is_ready())

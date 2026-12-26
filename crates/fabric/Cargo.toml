@@ -9,7 +9,7 @@ vulkan = ["dep:fabric-vulkan"]
 default = ["parallel", "async"]
 mc-26-4-1 = ["fabric-bindings/mc-26-4-1"]
 parallel = ["dep:rayon", "fabric-bindings/parallel"]
-async = ["dep:tokio"]
+async = ["dep:tokio", "tokio/sync"]
 
 [dependencies]
 jni.workspace = true

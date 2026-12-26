@@ -277,14 +277,14 @@ listeners!(server::ServerTickEventsStartLevelTick, false, false, shared [Send, S
 
 /// A local delivery handler owns its work on the game thread. A readiness
 /// hint never authorizes use of another queue's results or game references.
-#[cfg(feature = "parallel")]
+#[cfg(any(feature = "parallel", feature = "async"))]
 #[must_use]
 pub struct ReadyTick<const ID: i32, E> {
     signal: &'static crate::tasks::Ready,
     _source: PhantomData<fn() -> E>,
 }
 
-#[cfg(feature = "parallel")]
+#[cfg(any(feature = "parallel", feature = "async"))]
 impl<const ID: i32, E> Tick<ID, E> {
     /// Skip native event dispatch while no registered completion queue is ready.
     pub fn when_ready(self, signal: &'static crate::tasks::Ready) -> ReadyTick<ID, E> {
@@ -295,7 +295,7 @@ impl<const ID: i32, E> Tick<ID, E> {
     }
 }
 
-#[cfg(feature = "parallel")]
+#[cfg(any(feature = "parallel", feature = "async"))]
 macro_rules! ready_listener {
     ($source:ty, $view:ident $(, $bound:ident)*) => {
         impl<const ID: i32> ReadyTick<ID, $source> {
@@ -316,13 +316,13 @@ macro_rules! ready_listener {
     };
 }
 
-#[cfg(feature = "parallel")]
+#[cfg(any(feature = "parallel", feature = "async"))]
 ready_listener!(client::ClientEvent, Minecraft);
-#[cfg(feature = "parallel")]
+#[cfg(any(feature = "parallel", feature = "async"))]
 ready_listener!(client::ClientTickEventsStartLevelTick, ClientLevel);
-#[cfg(feature = "parallel")]
+#[cfg(any(feature = "parallel", feature = "async"))]
 ready_listener!(server::ServerEvent, MinecraftServer, Send, Sync);
-#[cfg(feature = "parallel")]
+#[cfg(any(feature = "parallel", feature = "async"))]
 ready_listener!(
     server::ServerTickEventsStartLevelTick,
     ServerLevel,

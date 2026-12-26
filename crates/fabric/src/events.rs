@@ -473,7 +473,7 @@ macro_rules! event_api {
 mod action;
 pub use action::Action;
 mod tick;
-#[cfg(feature = "parallel")]
+#[cfg(any(feature = "parallel", feature = "async"))]
 pub use tick::ReadyTick;
 pub use tick::{Captured, Guarded, Tick};
 
