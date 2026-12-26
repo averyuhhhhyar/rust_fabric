@@ -1,0 +1,174 @@
+// SPDX-FileCopyrightText: sk89q, WorldEdit team and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Placement and PlacementType from WorldEdit's session package.
+use super::LocalSession;
+use crate::math::BlockVector3 as Point;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PlacementType {
+    World,
+    #[default]
+    Player,
+    /// Resolve once when the command runs, then store World plus the fixed offset.
+    Here,
+    Pos1,
+    Min,
+    Max,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Placement {
+    pub kind: PlacementType,
+    pub offset: Point,
+}
+
+impl Placement {
+    pub fn position(
+        self,
+        primary: Option<Point>,
+        secondary: Option<Point>,
+        player: Option<Point>,
+    ) -> Option<Point> {
+        let base = match self.kind {
+            PlacementType::World => Point::ZERO,
+            PlacementType::Player => player?,
+            PlacementType::Pos1 => primary?,
+            PlacementType::Min => primary?.min(secondary?),
+            PlacementType::Max => primary?.max(secondary?),
+            PlacementType::Here => return None,
+        };
+        Some(base + self.offset)
+    }
+
+    pub(crate) fn resolve(self, player: Option<Point>) -> Option<Self> {
+        match self.kind {
+            PlacementType::Here => Some(Self {
+                kind: PlacementType::World,
+                offset: player? + self.offset,
+            }),
+            PlacementType::Player if player.is_none() => None,
+            _ => Some(self),
+        }
+    }
+
+    pub(crate) fn info(self) -> String {
+        let location = match self.kind {
+            PlacementType::Player => "the block you stand in",
+            PlacementType::Pos1 => "pos #1",
+            PlacementType::Min => "the minimum of the current selection",
+            PlacementType::Max => "the maximum of the current selection",
+            PlacementType::World if self.offset != Point::ZERO => {
+                return format!("Now placing at {}.", self.offset);
+            }
+            PlacementType::World => "world origin",
+            PlacementType::Here => "the current position",
+        };
+        if self.offset == Point::ZERO {
+            format!("Now placing at {location}.")
+        } else {
+            format!(
+                "Now placing at an offset of {} from {location}.",
+                self.offset
+            )
+        }
+    }
+}
+
+impl LocalSession {
+    pub const fn placement(&self) -> Placement {
+        self.placement
+    }
+
+    pub fn set_placement(&mut self, placement: Placement) {
+        self.placement = placement;
+    }
+
+    pub fn set_place_at_pos1(&mut self, enabled: bool) {
+        self.placement = Placement {
+            kind: if enabled {
+                PlacementType::Pos1
+            } else {
+                PlacementType::Player
+            },
+            offset: Point::ZERO,
+        };
+    }
+
+    pub fn is_place_at_pos1(&self) -> bool {
+        self.placement.kind == PlacementType::Pos1
+    }
+
+    pub fn toggle_placement_position(&mut self) -> bool {
+        self.set_place_at_pos1(!self.is_place_at_pos1());
+        self.is_place_at_pos1()
+    }
+
+    pub fn select_primary(&mut self, point: Point) -> bool {
+        self.selector.primary.replace(point) != Some(point)
+    }
+
+    pub fn select_secondary(&mut self, point: Point) -> bool {
+        self.selector.secondary.replace(point) != Some(point)
+    }
+
+    pub fn placement_position(&self, player: Option<Point>) -> Option<Point> {
+        self.placement
+            .position(self.selector.primary, self.selector.secondary, player)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pos1_does_not_need_the_second_corner_but_min_and_max_do() {
+        let mut session = LocalSession::default();
+        assert_eq!(session.placement_position(Some(Point::UP)), Some(Point::UP));
+        assert!(session.toggle_placement_position());
+        assert_eq!(session.placement_position(Some(Point::UP)), None);
+        let primary = Point::new(17, -4, 29);
+        let secondary = Point::new(-14, 8, 32);
+        assert!(session.select_primary(primary));
+        assert!(!session.select_primary(primary));
+        assert_eq!(session.placement_position(None), Some(primary));
+        session.set_placement(Placement {
+            kind: PlacementType::Min,
+            offset: Point::UP,
+        });
+        assert_eq!(session.placement_position(None), None);
+        assert!(session.select_secondary(secondary));
+        assert_eq!(
+            session.placement_position(None),
+            Some(Point::new(-14, -3, 29))
+        );
+        session.set_placement(Placement {
+            kind: PlacementType::Max,
+            offset: Point::EAST,
+        });
+        assert_eq!(
+            session.placement_position(None),
+            Some(Point::new(18, 8, 32))
+        );
+        assert!(session.toggle_placement_position());
+        assert_eq!(session.placement_position(None), Some(primary));
+        assert!(!session.toggle_placement_position());
+        assert_eq!(session.placement(), Placement::default());
+    }
+
+    #[test]
+    fn here_is_fixed_once_and_needs_a_player() {
+        let request = Placement {
+            kind: PlacementType::Here,
+            offset: Point::UP,
+        };
+        assert!(request.resolve(None).is_none());
+        let placement = request.resolve(Some(Point::EAST)).unwrap();
+        assert_eq!(placement.kind, PlacementType::World);
+        assert_eq!(
+            placement.position(None, None, Some(Point::ZERO)),
+            Some(Point::EAST + Point::UP)
+        );
+        assert_eq!(placement.info(), "Now placing at (1, 1, 0).");
+    }
+}

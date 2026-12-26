@@ -9,8 +9,8 @@ mod extent;
 pub mod function;
 mod history;
 pub mod internal;
-mod local_session;
-mod math;
+pub mod local_session;
+pub mod math;
 mod platform {
     pub(crate) mod permissions;
 }

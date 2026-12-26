@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: sk89q, WorldEdit team and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! WorldEdit LocalSession and history, owned by the server thread.
+mod placement;
+pub use placement::{Placement, PlacementType};
+
 use crate::{
     command::tool::Wands,
     extent::clipboard::ClipboardHolder,
@@ -11,14 +14,14 @@ use crate::{
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
 #[derive(Default)]
-pub(crate) struct LocalSession {
-    pub selector: Selector,
-    pub wands: Wands,
-    pub clipboard: Option<ClipboardHolder>,
-    pub history: History,
-    pub blocks: BlockCatalog,
-    pub mask: Option<Mask>,
-    pub use_primary: bool,
+pub struct LocalSession {
+    pub(crate) selector: Selector,
+    pub(crate) wands: Wands,
+    pub(crate) clipboard: Option<ClipboardHolder>,
+    pub(crate) history: History,
+    pub(crate) blocks: BlockCatalog,
+    pub(crate) mask: Option<Mask>,
+    placement: Placement,
 }
 
 type Sessions = HashMap<(String, String), Rc<RefCell<LocalSession>>>;
@@ -48,23 +51,27 @@ mod tests {
         let actor = || for_actor("a".into(), "world".into());
         let a = actor();
         let mut live = a.borrow_mut();
-        live.use_primary = true;
+        live.set_place_at_pos1(true);
         assert!(actor().try_borrow_mut().is_err());
         let guest = for_actor("guest".into(), "world".into());
-        assert!(!guest.borrow().use_primary);
+        assert!(!guest.borrow().is_place_at_pos1());
         clear();
-        assert!(!actor().borrow().use_primary);
+        assert!(!actor().borrow().is_place_at_pos1());
     }
 
     #[test]
     fn sessions_are_local_to_server_threads() {
         let actor = for_actor("a".into(), "world".into());
-        actor.borrow_mut().use_primary = true;
+        actor.borrow_mut().set_place_at_pos1(true);
         std::thread::spawn(|| {
-            assert!(!for_actor("a".into(), "world".into()).borrow().use_primary);
+            assert!(
+                !for_actor("a".into(), "world".into())
+                    .borrow()
+                    .is_place_at_pos1()
+            );
         })
         .join()
         .unwrap();
-        assert!(actor.borrow().use_primary);
+        assert!(actor.borrow().is_place_at_pos1());
     }
 }

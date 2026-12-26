@@ -6,6 +6,7 @@ use super::{
     arguments::{coordinates, direction, integer},
     feedback::{GOLD, GRAY, PURPLE, YELLOW, rich},
 };
+use crate::local_session::{Placement, PlacementType};
 use crate::{
     Error, Result, edit_session, function::split_state, math::BlockVector3 as Point,
     regions::CuboidRegion,
@@ -285,17 +286,62 @@ pub(super) fn global_mask(call: &mut Call, args: &mut Arguments) -> Result<()> {
     })
 }
 
+fn place(call: &mut Call, requested: Placement) -> Result<()> {
+    let actor = call.is_player.then(|| Point::floor(call.pos));
+    let resolved = requested
+        .resolve(actor)
+        .ok_or_else(|| Error::message("Cannot toggle placing in this context."))?;
+    call.state.set_placement(resolved);
+    call.info(resolved.info())
+}
+
 pub(super) fn toggle_place(call: &mut Call, args: &mut Arguments) -> Result<()> {
     args.finish()?;
-    if !call.is_player {
-        return Err(Error::message("Cannot toggle placing in this context."));
-    }
-    call.state.use_primary = !call.state.use_primary;
-    call.info(if call.state.use_primary {
-        "Now placing at pos #1."
+    let kind = if call.state.is_place_at_pos1() {
+        PlacementType::Player
     } else {
-        "Now placing at the block you stand in."
-    })
+        PlacementType::Pos1
+    };
+    place(
+        call,
+        Placement {
+            kind,
+            offset: Point::ZERO,
+        },
+    )
+}
+
+pub(super) fn placement(call: &mut Call, args: &mut Arguments) -> Result<()> {
+    let input = args.required("<placementType>")?;
+    let kind = match input.to_ascii_lowercase().as_str() {
+        "world" => PlacementType::World,
+        "player" => PlacementType::Player,
+        "here" => PlacementType::Here,
+        "pos1" => PlacementType::Pos1,
+        "min" => PlacementType::Min,
+        "max" => PlacementType::Max,
+        _ => {
+            return Err(Error::bad_value(
+                "<placementType>",
+                "",
+                "world, player, here, pos1, min, max",
+            ));
+        }
+    };
+    let multiplier = match args.peek().and_then(|raw| raw.parse::<i32>().ok()) {
+        Some(multiplier) => {
+            args.next();
+            multiplier
+        }
+        None => 1,
+    };
+    let offset = match args.next() {
+        None => Point::ZERO,
+        Some(value) if value.contains(',') => coordinates(value, "[offset]")?,
+        value => direction(value, call.pos)?,
+    } * multiplier;
+    args.finish()?;
+    place(call, Placement { kind, offset })
 }
 
 #[cfg(test)]

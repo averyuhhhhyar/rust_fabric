@@ -98,6 +98,7 @@ fn choices(
         "load" | "delete" if spec.usage.contains("<schematic>") => {
             schematic::suggest(source, &prefix)
         }
+        "placement" => starting_with(&["world", "player", "here", "pos1", "min", "max"], &prefix),
         "/sel" => starting_with(
             &[
                 "cuboid",

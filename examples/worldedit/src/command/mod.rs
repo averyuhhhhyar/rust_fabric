@@ -176,14 +176,9 @@ impl Call<'_, '_, '_> {
         Ok(())
     }
     fn origin(&self) -> Result<Point> {
-        if self.state.use_primary {
-            self.state
-                .selector
-                .primary
-                .ok_or_else(|| Error::message("Make a region selection first."))
-        } else {
-            Ok(Point::floor(self.pos))
-        }
+        self.state
+            .placement_position(Some(Point::floor(self.pos)))
+            .ok_or_else(|| Error::message("Make a region selection first."))
     }
     fn region(&self) -> Result<CuboidRegion> {
         self.state.selector.region()

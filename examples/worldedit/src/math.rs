@@ -9,7 +9,7 @@ use std::{
 };
 
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub(crate) struct BlockVector3 {
+pub struct BlockVector3 {
     pub x: i32,
     pub y: i32,
     pub z: i32,
@@ -23,6 +23,33 @@ impl BlockVector3 {
 
     pub const fn new(x: i32, y: i32, z: i32) -> Self {
         Self { x, y, z }
+    }
+
+    /// Encode a WorldEdit coordinate as signed X:26, Z:26, Y:12 starting
+    /// with the least-significant bits. This differs from Minecraft BlockPos.
+    pub fn packed(self) -> Option<i64> {
+        const HORIZONTAL: std::ops::RangeInclusive<i32> = -30_000_000..=30_000_000;
+        if !HORIZONTAL.contains(&self.x)
+            || !HORIZONTAL.contains(&self.z)
+            || !(-2048..=2047).contains(&self.y)
+        {
+            return None;
+        }
+        const MASK: i64 = (1 << 26) - 1;
+        Some(
+            (i64::from(self.x) & MASK)
+                | ((i64::from(self.z) & MASK) << 26)
+                | (i64::from(self.y) << 52),
+        )
+    }
+
+    pub const fn from_packed(value: i64) -> Self {
+        // Arithmetic shifts sign-extend each coordinate independently.
+        Self::new(
+            ((value << 38) >> 38) as i32,
+            (value >> 52) as i32,
+            ((value << 12) >> 38) as i32,
+        )
     }
 
     pub fn floor(pos: Position) -> Self {
@@ -144,5 +171,34 @@ mod tests {
         assert_eq!(p + BlockVector3::EAST, p);
         assert_eq!(p * 2, p);
         assert_eq!((-p).z, i32::MAX);
+    }
+}
+
+#[cfg(test)]
+mod packing_tests {
+    use super::BlockVector3 as Point;
+
+    #[test]
+    fn packed_axes_use_worldedit_order_and_bounds() {
+        assert_eq!(Point::EAST.packed(), Some(1));
+        assert_eq!(Point::SOUTH.packed(), Some(1 << 26));
+        assert_eq!(Point::UP.packed(), Some(1 << 52));
+        assert_eq!(Point::new(-1, -1, -1).packed(), Some(-1));
+        for x in [-30_000_000, -1, 0, 1, 30_000_000] {
+            for y in [-2048, -1, 0, 1, 2047] {
+                for z in [-30_000_000, -1, 0, 1, 30_000_000] {
+                    let p = Point::new(x, y, z);
+                    assert_eq!(Point::from_packed(p.packed().unwrap()), p);
+                }
+            }
+        }
+        for p in [
+            Point::new(30_000_001, 0, 0),
+            Point::new(0, 0, -30_000_001),
+            Point::new(0, 2048, 0),
+            Point::new(0, -2049, 0),
+        ] {
+            assert!(p.packed().is_none());
+        }
     }
 }

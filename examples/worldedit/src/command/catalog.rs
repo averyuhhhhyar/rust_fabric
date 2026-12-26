@@ -206,6 +206,12 @@ pub(super) const COMMANDS: &[Spec] = &[
         selection::global_mask
     ),
     command!(
+        ["placement", "/placement"],
+        "placement",
+        "<placementType> [multiplier] [offset]",
+        selection::placement
+    ),
+    command!(
         ["toggleplace", "/toggleplace"],
         "",
         "",
