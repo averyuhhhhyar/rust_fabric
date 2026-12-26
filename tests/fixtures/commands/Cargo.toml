@@ -11,6 +11,7 @@ crate-type = ["cdylib"]
 default = ["entities"]
 blocks = []
 entities = ["blocks"]
+transfers = ["blocks"]
 
 [dependencies]
 fabric = { path = "../../../crates/fabric", default-features = false, features = ["mc-26-4-1"] }

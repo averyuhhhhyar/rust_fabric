@@ -43,6 +43,20 @@ Use `context.block_state("oak_log[axis=x]")` to resolve a state and `context.blo
 
 Each call supports up to `MAX_BATCH` positions. For larger jobs, divide the region into tiles. Keep the live context on its originating server thread. Workers can process owned arrays and build edits, then return those edits for application on the server thread. With the standard Fabric API dependency, `cargo fabric build` resolves the pinned command and permission modules for compilation. The JAR's bindings report lists the generated command source when it is used.
 
+### Reusing native state buffers
+
+Use `snapshot_into` and `apply_into` to reuse a Rust buffer between tiles. Each slice must have exactly one element per position or edit. Both calls preserve the order and return values of the array API.
+
+```rust
+let mut states = vec![0; region.size().expect("validated region")];
+context.snapshot_into(region, &mut states)?;
+// Build edits on the server or from an owned snapshot on a worker.
+let mut previous = vec![0; edits.len()];
+context.apply_into(&edits, &mut previous)?;
+```
+
+Each operation makes one synchronous JNI call. A generated Java adapter borrows the Rust memory through a confined Panama arena. It reads edits through a read-only segment and fills the result using native-endian 32-bit integers. The arena closes before Rust regains access, including on exceptions. An exception can leave a partially written result, so discard the output on error. The packager omits the native transfer adapter for mods using only ordinary arrays. Measure the workload before choosing between the two paths.
+
 ### Preserving block entities
 
 For a clipboard or undo log, call `context.snapshot_with_entities(volume)`. Its `BlockBatch` contains the same X/Z/Y-ordered IDs and a sparse `BlockEntities` table. Each table entry pairs a row index with a shared, uncompressed big-endian NBT compound. The compound includes the Minecraft entity type ID and components. Coordinates come from the destination row so a copied chest retains its inventory at a new location.
@@ -54,5 +68,7 @@ Check `batch.next_row` after each write. The adapter sizes each old tag immediat
 Plain blocks cause no extra NBT transfer. The packager includes the NBT adapter only for mods using the extended methods. The existing state-only methods remain available for callers that intentionally omit entity data.
 
 ## Verification
+
+`cargo fabric test -p commands-fixture --server -F transfers` also exercises both transfer paths on the same section, including repeated edits, invalid positions, unmodified guard words and mismatched lengths.
 
 `cargo fabric test -p commands-fixture --server` dispatches the same command on a real Fabric server with and without permission. It checks a Unicode argument tail, nested redirects with empty and space-prefixed arguments, block-state resolution, writes, snapshots and unchanged-block results. Even direct invocation of a parsed node rejects an unauthorized actor or an off-thread caller. Build the fixture with `--no-default-features` to check that command-only code omits all block helpers. The selection tests also cover the dependency from block edits to the command adapter.
