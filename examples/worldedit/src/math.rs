@@ -1,8 +1,12 @@
 // SPDX-FileCopyrightText: sk89q, WorldEdit team and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Integer block coordinates, with a checked boundary at the game API.
+mod block_map;
+mod position_list;
 pub(crate) mod transform;
+pub use block_map::BlockMap;
 use fabric::server::{blocks::BlockPos, commands::Position};
+pub use position_list::PositionList;
 use std::{
     fmt,
     ops::{Add, Mul, Neg, Sub},
