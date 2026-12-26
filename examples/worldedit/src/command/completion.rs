@@ -181,6 +181,28 @@ fn clipboard_mask(source: &mut Context, mask: &str) -> fabric::Result<bool> {
     }
 }
 
+// An unknown switch is consumed as a positional argument by Piston.
+// It invalidates suggestions even after a valid shape and brush radius.
+fn shape_position<'a>(spec: &Spec, prior: impl Iterator<Item = &'a str>) -> Option<usize> {
+    let mut n = 0;
+    for word in prior {
+        if word
+            .strip_prefix('-')
+            .is_some_and(|s| s.starts_with(|c: char| c.is_ascii_alphabetic()))
+        {
+            if !matches!(
+                FlagWord::parse(word, |c| spec.flags.kind(c)),
+                Ok(FlagWord::Group { option: None, .. })
+            ) {
+                return None;
+            }
+        } else {
+            n += 1;
+        }
+    }
+    Some(n)
+}
+
 fn choices(
     source: &mut Context,
     spec: &Spec,
@@ -188,15 +210,16 @@ fn choices(
     last: &str,
 ) -> fabric::Result<Vec<String>> {
     if spec.usage.contains("<shape>") {
+        let Some(position) = shape_position(spec, preceding.iter().map(|word| word.text.as_ref()))
+        else {
+            return Ok(Vec::new());
+        };
         if last.starts_with('-') {
             return Ok(spec
                 .flags
                 .suggest(preceding.iter().map(|word| word.text.as_ref()), last));
         }
-        if preceding
-            .iter()
-            .all(|arg| matches!(arg.text.as_ref(), "-c" | "-s" | "-o" | "-r" | "-ro" | "-or"))
-        {
+        if position == 0 {
             return Ok(starting_with(
                 super::tool::brush::SHAPES,
                 &last.to_ascii_lowercase(),
@@ -371,6 +394,32 @@ fn biome_mask(keys: &[Biome], input: &str) -> Vec<String> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn supported_switches_depend_on_the_selected_brush() {
+        let Handler::Group(children) = lookup("brush").unwrap().handler else {
+            panic!()
+        };
+        for (name, valid, invalid) in [
+            ("snow", "-s", "-c"),
+            ("biome", "-c", "-s"),
+            ("deform", "-ro", "-s"),
+        ] {
+            let spec = children
+                .iter()
+                .find(|s| s.literals.contains(&name))
+                .unwrap();
+            assert_eq!(shape_position(spec, [valid].into_iter()), Some(0));
+            assert_eq!(
+                shape_position(spec, ["sphere", "2", valid].into_iter()),
+                Some(2)
+            );
+            assert_eq!(shape_position(spec, [invalid].into_iter()), None);
+            assert_eq!(
+                shape_position(spec, ["sphere", "2", invalid].into_iter()),
+                None
+            );
+        }
+    }
     #[test]
     fn mask_completion_requires_a_final_valued_flag() {
         let copy = lookup("/copy").unwrap();
