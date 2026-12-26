@@ -174,6 +174,19 @@ fn checked_usage() -> Result<()> {
             let mut cp = tools.classpath()?;
             cp.insert(0, jar.clone());
             cp.insert(0, classes.path().to_owned());
+            if case == "identity" {
+                // Use a fresh class loader so first-use ordering here cannot
+                // influence the measured startup or tick probes below.
+                tools::run(
+                    tools
+                        .java("java")?
+                        .args(["--enable-native-access=ALL-UNNAMED", "-Xcheck:jni"])
+                        .arg(format!("-Drustfabric.cache={}", classes.path().display()))
+                        .arg("-cp")
+                        .arg(env::join_paths(&cp)?)
+                        .args(["dev.rustfabric.usage.Measure", "early"]),
+                )?;
+            }
             let mut startup = vec![];
             let mut memory = vec![];
             let mut stack_reads = [0_u64; 7];

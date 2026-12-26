@@ -78,6 +78,8 @@ public final class CommandTest {
         server.getCommands().performPrefixedCommand(source, command);
         server.getCommands().performPrefixedCommand(source, "execute positioned ~ ~ ~ run /rf_bulk");
         server.getCommands().performPrefixedCommand(source, "execute positioned ~ ~ ~ run /rf_bulk   space  β");
+        compareSections(test, pos.offset(-9, -8, -11));
+        compareSections(test, pos.atY(level.getMinY() - 1));
         level.setBlockAndUpdate(pos, Blocks.CHEST.defaultBlockState());
         ((Container) level.getBlockEntity(pos)).setItem(0, new ItemStack(Items.DIAMOND, 7));
         server.getCommands().performPrefixedCommand(source, "//rf_bulk entities");
@@ -88,5 +90,28 @@ public final class CommandTest {
             }
         }
         test.succeed();
+    }
+
+    // All three extents cross section boundaries. Run the parsed command
+    // directly to compare every state without the chat packet size limit.
+    private static void compareSections(GameTestHelper test, BlockPos start) throws Exception {
+        var level = test.getLevel();
+        var server = level.getServer();
+        var source = server.createCommandSourceStack(level).withPosition(Vec3.atCenterOf(start));
+        var input = new StringBuilder("/rf_bulk sections");
+        var at = new BlockPos.MutableBlockPos();
+        for (int y = 0; y < 17; ++y) {
+            for (int z = 0; z < 23; ++z) {
+                for (int x = 0; x < 19; ++x) {
+                    at.set(start.getX() + x, start.getY() + y, start.getZ() + z);
+                    int id = level.isInWorldBounds(at)
+                        ? net.minecraft.world.level.block.Block.getId(level.getBlockState(at)) : -1;
+                    input.append(' ').append(id);
+                }
+            }
+        }
+        var command = server.getCommands().parseBox().parse(input.toString(), ParseContext.of(source))
+            .unpack().getTopContext().copyFor(source);
+        if (command.getCommand().run(command) != 1) throw new AssertionError("state mismatch at " + start);
     }
 }
