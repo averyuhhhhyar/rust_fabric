@@ -137,8 +137,14 @@ impl<'a, 'env, 'local> EditSession<'a, 'env, 'local> {
         Ok(Destination::Excluded)
     }
 
-    pub fn set(&mut self, p: Point, state: StateId) -> Result<()> {
-        self.set_known(p, state, None)
+    pub fn set_pattern(
+        &mut self,
+        p: Point,
+        pattern: &mut Pattern,
+        before: Option<StateId>,
+    ) -> Result<()> {
+        let sample = pattern.sample(p);
+        self.set_full(p, sample.state, before, sample.tag)
     }
 
     pub fn set_known(&mut self, p: Point, state: StateId, before: Option<StateId>) -> Result<()> {
@@ -224,7 +230,7 @@ impl<'a, 'env, 'local> EditSession<'a, 'env, 'local> {
                 if !selection.contains(p) {
                     continue;
                 }
-                self.set(p, pattern.next())?;
+                self.set_pattern(p, pattern, None)?;
             }
             return Ok(());
         }
@@ -243,7 +249,7 @@ impl<'a, 'env, 'local> EditSession<'a, 'env, 'local> {
                 {
                     continue;
                 }
-                self.set_known(p, pattern.next(), Some(current))?;
+                self.set_pattern(p, pattern, Some(current))?;
             }
         }
         Ok(())

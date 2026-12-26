@@ -56,6 +56,7 @@ enum Error {
     User(String),
     Usage(String),
     ChangeLimit(i32),
+    NumberExpected(String),
     DuplicateFlag(char),
     InvalidSubcommand(String),
     InvalidFilename(String),

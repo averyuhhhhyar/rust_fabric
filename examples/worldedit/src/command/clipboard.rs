@@ -45,7 +45,7 @@ fn filter(call: &mut Call, args: &Arguments, paste: bool) -> Result<Filter> {
 
 fn replacement(call: &mut Call, args: &mut Arguments, name: &str) -> Result<Pattern> {
     let input = args.next().unwrap_or("air");
-    Pattern::parse(&mut call.state.blocks, call.source, input, name)
+    call.parse_pattern(input, name)
 }
 
 fn overlaps(size: Point, offset: Point) -> bool {
@@ -84,7 +84,7 @@ pub(super) fn copy_cut(call: &mut Call, args: &mut Arguments) -> Result<()> {
     if let Some(pattern) = &mut leave {
         call.edit(|edit| {
             for (_, p, state) in data.selected(&palette) {
-                edit.set_known(p, pattern.next(), Some(state))?;
+                edit.set_pattern(p, pattern, Some(state))?;
             }
             Ok(())
         })?;
@@ -229,7 +229,7 @@ pub(super) fn move_stack(call: &mut Call, args: &mut Arguments) -> Result<()> {
     call.edit(|edit| {
         if let Some(pattern) = &mut replace {
             for (_, p, state) in data.selected(&palette) {
-                edit.set_known(p, pattern.next(), Some(state))?;
+                edit.set_pattern(p, pattern, Some(state))?;
             }
         }
         for n in 1..=copies {

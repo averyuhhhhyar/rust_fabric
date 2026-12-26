@@ -278,13 +278,24 @@ pub(super) fn generate(call: &mut Call, args: &mut Arguments) -> Result<()> {
         }
         Target::Blocks(mut pattern) => {
             let mut shell = hollow.then(|| Shell::new(bounds)).transpose()?;
+            // Hollow expressions can evaluate a neighbor before visiting it.
+            // Cache only attached block entities, leaving the dense shell compact.
+            let mut tags = HashMap::new();
             let position = navigation::free_position(call, Point::floor(call.pos))?;
             let changed = call.edit(|session| {
                 for point in points {
                     if let Some(state) = material(&mut shell, point, |p| {
-                        formula.block(session, p, pattern.next())
+                        let sample = pattern.sample(p);
+                        let state = formula.block(session, p, sample.state)?;
+                        if let Some(tag) = sample.tag
+                            && state == Some(sample.state)
+                            && bounds.index(p).is_some()
+                        {
+                            tags.insert(p, std::sync::Arc::clone(tag));
+                        }
+                        Ok(state)
                     })? {
-                        session.set(point, state)?;
+                        session.set_full(point, state, None, tags.remove(&point).as_ref())?;
                     }
                 }
                 Ok(())

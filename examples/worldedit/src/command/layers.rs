@@ -68,7 +68,7 @@ pub(super) fn run(call: &mut Call, args: &mut Arguments) -> Result<()> {
                 Layers::Overlay(pattern) => {
                     let above = at + Point::UP;
                     let previous = scan.index(above).map(|i| states[i]);
-                    edit.set_known(above, pattern.next(), previous)?;
+                    edit.set_pattern(above, pattern, previous)?;
                     Ok(false)
                 }
                 Layers::Naturalize(soil) => {
@@ -139,12 +139,14 @@ pub(super) fn flora(call: &mut Call, args: &mut Arguments) -> Result<()> {
         let mut temperate = Pattern::parse(
             &mut call.state.blocks,
             call.source,
+            None,
             "300%short_grass,5%poppy,5%dandelion",
             "[density]",
         )?;
         let mut desert = Pattern::parse(
             &mut call.state.blocks,
             call.source,
+            None,
             "30%dead_bush,20%cactus,300%air",
             "[density]",
         )?;
@@ -155,8 +157,8 @@ pub(super) fn flora(call: &mut Call, args: &mut Arguments) -> Result<()> {
                     return Ok(false);
                 }
                 let plant = match terrain[&states[index]] {
-                    Terrain::Grass => temperate.next(),
-                    Terrain::Sand => desert.next(),
+                    Terrain::Grass => temperate.sample(at).state,
+                    Terrain::Sand => desert.sample(at).state,
                     _ => return Ok(false),
                 };
                 let above = at + Point::UP;

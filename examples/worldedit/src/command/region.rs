@@ -33,12 +33,12 @@ pub(super) fn replacement(call: &mut Call, args: &mut Arguments) -> Result<(Mask
     let mask = match call.mask(from, "[from]") {
         Ok(mask) => mask,
         Err(crate::Error::Invalid { .. }) => {
-            Pattern::parse(&mut call.state.blocks, call.source, first, "<to>")?;
+            call.parse_pattern(first, "<to>")?;
             return Err(crate::Error::usage("Too many arguments."));
         }
         Err(error) => return Err(error),
     };
-    let pattern = Pattern::parse(&mut call.state.blocks, call.source, to, "<to>")?;
+    let pattern = call.parse_pattern(to, "<to>")?;
     args.finish()?;
     Ok((mask, pattern))
 }
@@ -84,7 +84,7 @@ pub(super) fn center(call: &mut Call, args: &mut Arguments) -> Result<()> {
 pub(super) fn hollow(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let thickness = args.integer("[thickness]", 0)?.max(1);
     let mut pattern = if let Some(raw) = args.next() {
-        Pattern::parse(&mut call.state.blocks, call.source, raw, "[pattern]")?
+        call.parse_pattern(raw, "[pattern]")?
     } else {
         Pattern::Block(call.block("air")?)
     };
@@ -124,7 +124,7 @@ pub(super) fn hollow(call: &mut Call, args: &mut Arguments) -> Result<()> {
             if protected[i] {
                 continue;
             }
-            edit.set_known(p, pattern.next(), Some(states[i]))?;
+            edit.set_pattern(p, &mut pattern, Some(states[i]))?;
         }
         Ok(())
     })?;
@@ -273,7 +273,7 @@ pub(super) fn line(call: &mut Call, args: &mut Arguments) -> Result<()> {
             if args.flag('h') && point.neighbors().iter().all(|p| points.contains(p)) {
                 continue;
             }
-            edit.set(point, pattern.next())?;
+            edit.set_pattern(point, &mut pattern, None)?;
         }
         Ok(())
     })?;

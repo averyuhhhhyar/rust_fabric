@@ -27,7 +27,11 @@ fn weighted_tail(input: &str) -> &str {
 
 pub(super) fn pattern(source: &mut Context, input: &str) -> fabric::Result<Vec<String>> {
     let token = weighted_tail(input);
-    let mut choices = suggest(source, token)?;
+    let mut choices = if token.starts_with('#') {
+        clipboard(token)
+    } else {
+        suggest(source, token)?
+    };
     if token.len() != input.len() {
         let prefix = &input[..input.len() - token.len()];
         for choice in &mut choices {
@@ -35,6 +39,24 @@ pub(super) fn pattern(source: &mut Context, input: &str) -> fabric::Result<Vec<S
         }
     }
     Ok(choices)
+}
+
+fn clipboard(input: &str) -> Vec<String> {
+    let (token, offset) = input
+        .split_once('@')
+        .map_or((input, None), |(token, value)| (token, Some(value)));
+    let lower = token.to_ascii_lowercase();
+    let Some(name) = ["#clipboard", "#copy"]
+        .into_iter()
+        .find(|name| name.starts_with(&lower))
+    else {
+        return Vec::new();
+    };
+    match offset {
+        None => vec![name.to_owned(), format!("{name}@[x,y,z]")],
+        Some("") => vec![format!("{input}[x,y,z]")],
+        Some(_) => Vec::new(),
+    }
 }
 
 pub(super) fn suggest(source: &mut Context, input: &str) -> fabric::Result<Vec<String>> {

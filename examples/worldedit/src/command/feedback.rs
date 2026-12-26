@@ -85,6 +85,13 @@ pub(super) fn send_error(
 ) -> fabric::Result<()> {
     match error {
         Error::Game(error) => return Err(error),
+        Error::NumberExpected(input) => {
+            return source.reply_styled(&[
+                span("Number expected; string \"", RED),
+                span(&input, RED),
+                span("\" given.", RED),
+            ]);
+        }
         Error::ChangeLimit(limit) => {
             if literal == "brush" {
                 return source.reply("Max blocks change limit reached.", RED);

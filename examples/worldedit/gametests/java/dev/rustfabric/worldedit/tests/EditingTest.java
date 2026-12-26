@@ -272,6 +272,14 @@ public final class EditingTest {
             run.accept("//pos1 " + first.getX() + "," + first.getY() + "," + first.getZ());
             run.accept("//pos2 " + second.getX() + "," + second.getY() + "," + second.getZ());
             run.accept("//copy");
+            // Phase is absolute. Select the opposite column regardless of spawn.
+            int offset = Math.floorMod(first.getX() + 1, 2);
+            run.accept("//set #copy@[" + offset + ",0,0]");
+            check(test, first, Blocks.STONE);
+            checkChest(test, second);
+            run.accept("//undo");
+            checkChest(test, first);
+            check(test, second, Blocks.STONE);
             run.accept("//deform x=-x");
             check(test, first, Blocks.STONE);
             checkChest(test, second);

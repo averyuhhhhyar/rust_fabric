@@ -288,11 +288,16 @@ impl Call<'_, '_, '_> {
         self.state.selector.region()
     }
     fn pattern(&mut self, args: &mut Arguments) -> Result<Pattern> {
+        self.parse_pattern(args.required("<pattern>")?, "<pattern>")
+    }
+
+    fn parse_pattern(&mut self, input: &str, arg: &str) -> Result<Pattern> {
         Pattern::parse(
             &mut self.state.blocks,
             self.source,
-            args.required("<pattern>")?,
-            "<pattern>",
+            self.state.clipboard.as_ref(),
+            input,
+            arg,
         )
     }
     fn block(&mut self, input: &str) -> Result<StateId> {

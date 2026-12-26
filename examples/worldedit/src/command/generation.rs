@@ -45,7 +45,7 @@ pub(super) fn sphere(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let position = super::navigation::free_position(call, Point::floor(call.pos))?;
     let affected = call.edit(|edit| {
         make_sphere(radius, hollow, |offset| {
-            edit.set(origin + offset, pattern.next())
+            edit.set_pattern(origin + offset, &mut pattern, None)
         })
     })?;
     position.apply(call)?;
@@ -132,7 +132,7 @@ pub(super) fn cylinder(call: &mut Call, args: &mut Arguments) -> Result<()> {
     )?;
     let affected = call.edit(|edit| {
         make_cylinder(radius, height, hollow, |offset| {
-            edit.set(origin + offset, pattern.next())
+            edit.set_pattern(origin + offset, &mut pattern, None)
         })
     })?;
     call.info(format!("{affected} blocks have been created."))
@@ -199,7 +199,7 @@ pub(super) fn cone(call: &mut Call, args: &mut Arguments) -> Result<()> {
             radius,
             height,
             args.flag('h').then_some(thickness),
-            |offset| edit.set(origin + offset, pattern.next()),
+            |offset| edit.set_pattern(origin + offset, &mut pattern, None),
         )
     })?;
     call.info(format!("{count} blocks have been created."))
@@ -256,7 +256,7 @@ pub(super) fn pyramid(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let position = super::navigation::free_position(call, Point::floor(call.pos))?;
     let affected = call.edit(|edit| {
         make_pyramid(height, hollow, |offset| {
-            edit.set(origin + offset, pattern.next())
+            edit.set_pattern(origin + offset, &mut pattern, None)
         })
     })?;
     position.apply(call)?;

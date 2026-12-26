@@ -13,7 +13,7 @@ use crate::{
         generation, target_block,
     },
     edit_session::EditSession,
-    function::{Mask, Pattern},
+    function::{Mask, Pattern, Sample},
     history::BATCH,
     math::BlockVector3 as Point,
 };
@@ -101,7 +101,7 @@ impl Brush {
             let mut place = |offset| {
                 let p = origin + offset;
                 if !read {
-                    return session.set(p, self.pattern.next());
+                    return session.set_pattern(p, &mut self.pattern, None);
                 }
                 positions.push([p.x, p.y, p.z]);
                 if positions.len() == BATCH {
@@ -130,18 +130,24 @@ impl Brush {
             .0
             .snapshot_points_into(positions, &mut states)?;
         for (&[x, y, z], raw) in positions.iter().zip(states) {
-            let Some((before, replacement)) = paint_state(&mut self.pattern, raw, |before| {
-                if let Some(mask) = &mut self.mask {
-                    let (source, blocks) = session.registry();
-                    mask.test(blocks, source, before)
-                } else {
-                    Ok(true)
-                }
-            })?
+            let Some((before, replacement)) =
+                paint_state(&mut self.pattern, Point::new(x, y, z), raw, |before| {
+                    if let Some(mask) = &mut self.mask {
+                        let (source, blocks) = session.registry();
+                        mask.test(blocks, source, before)
+                    } else {
+                        Ok(true)
+                    }
+                })?
             else {
                 continue;
             };
-            session.set_known(Point::new(x, y, z), replacement, Some(before))?;
+            session.set_full(
+                Point::new(x, y, z),
+                replacement.state,
+                Some(before),
+                replacement.tag,
+            )?;
         }
         Ok(())
     }
@@ -151,10 +157,11 @@ impl Brush {
 /// the write. A skipped destination must still advance a random pattern.
 fn paint_state(
     pattern: &mut Pattern,
+    at: Point,
     raw: i32,
     allowed: impl FnOnce(StateId) -> Result<bool>,
-) -> Result<Option<(StateId, StateId)>> {
-    let replacement = pattern.next();
+) -> Result<Option<(StateId, Sample<'_>)>> {
+    let replacement = pattern.sample(at);
     let Some(before) = StateId::from_raw(raw) else {
         return Ok(None);
     };
@@ -363,7 +370,7 @@ mod tests {
         brush.range = 35;
         brush.replace(Brush::new(Shape::Cylinder(2), material(5), 2., false));
         assert_eq!(brush.range, 35);
-        assert_eq!(brush.pattern.next().raw(), 5);
+        assert_eq!(brush.pattern.sample(Point::ZERO).state.raw(), 5);
         assert!(!brush.hollow);
         assert_eq!(brush.shape.permission(), "worldedit:brush.cylinder");
     }
@@ -420,22 +427,27 @@ mod tests {
     fn rejected_destinations_still_consume_pattern_samples() {
         let pattern = || Pattern::Random {
             choices: (1..=32)
-                .map(|id| (f64::from(id), StateId::from_raw(id).unwrap()))
+                .map(|id| {
+                    (
+                        f64::from(id),
+                        Pattern::Block(StateId::from_raw(id).unwrap()),
+                    )
+                })
                 .collect(),
             total: 32.,
             noise: crate::function::Noise::seeded(37),
         };
         let (mut actual, mut reference) = (pattern(), pattern());
         for i in 0..128 {
-            let expected = reference.next();
+            let expected = reference.sample(Point::ZERO);
             let raw = if i % 7 == 0 { -1 } else { 1 };
             let matches = i % 3 == 0;
-            let observed = paint_state(&mut actual, raw, |_| Ok(matches)).unwrap();
+            let observed = paint_state(&mut actual, Point::ZERO, raw, |_| Ok(matches)).unwrap();
             assert_eq!(
                 observed.map(|(_, next)| next),
                 (matches && raw >= 0).then_some(expected)
             );
         }
-        assert_eq!(actual.next(), reference.next());
+        assert_eq!(actual.sample(Point::ZERO), reference.sample(Point::ZERO));
     }
 }

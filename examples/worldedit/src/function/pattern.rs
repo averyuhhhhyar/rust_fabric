@@ -1,6 +1,11 @@
 // SPDX-FileCopyrightText: sk89q, WorldEdit team and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
+mod repeating;
 use super::{BlockCatalog, parts};
+use crate::{extent::clipboard::ClipboardHolder, math::BlockVector3 as Point};
+use repeating::Repeating;
+use std::sync::Arc;
+
 use crate::{Error, Result};
 use fabric::server::{blocks::StateId, commands::Context};
 
@@ -33,18 +38,55 @@ impl Noise {
 
 #[derive(Debug)]
 pub(crate) enum Pattern {
+    Clipboard(Repeating),
     Block(StateId),
     Random {
-        choices: Vec<(f64, StateId)>,
+        choices: Vec<(f64, Pattern)>,
         total: f64,
         noise: Noise,
     },
 }
 
+#[derive(Debug, PartialEq)]
+pub(crate) struct Sample<'a> {
+    pub state: StateId,
+    pub tag: Option<&'a Arc<[u8]>>,
+}
+impl Sample<'_> {
+    fn block(state: StateId) -> Self {
+        Self { state, tag: None }
+    }
+}
+
 impl Pattern {
+    fn single(
+        blocks: &mut BlockCatalog,
+        source: &mut Context,
+        clipboard: Option<&ClipboardHolder>,
+        input: &str,
+        arg: &str,
+    ) -> Result<Self> {
+        if let Some(offset) = repeating::offset(input, arg)? {
+            let holder = clipboard.ok_or_else(|| {
+                Error::bad_value(
+                    arg,
+                    "Your clipboard is empty. Use //copy first.",
+                    "any pattern",
+                )
+            })?;
+            return Ok(Self::Clipboard(Repeating {
+                data: Arc::clone(&holder.data),
+                offset,
+                air: blocks.state(source, "minecraft:air", arg)?,
+            }));
+        }
+        Ok(Self::Block(blocks.state(source, input, arg)?))
+    }
+
     pub fn parse(
         blocks: &mut BlockCatalog,
         source: &mut Context,
+        clipboard: Option<&ClipboardHolder>,
         input: &str,
         arg: &str,
     ) -> Result<Self> {
@@ -53,7 +95,7 @@ impl Pattern {
         }
         // RandomPatternParser declines a lone component, even "1%stone".
         if parts(input).nth(1).is_none() {
-            return Ok(Self::Block(blocks.state(source, input, arg)?));
+            return Self::single(blocks, source, clipboard, input, arg);
         }
         let mut choices = Vec::new();
         let mut total = 0.;
@@ -71,9 +113,9 @@ impl Pattern {
                 }
                 None => (1., component),
             };
-            let id = blocks.state(source, block, arg)?;
+            let parsed = Self::single(blocks, source, clipboard, block, arg)?;
             total += weight;
-            choices.push((total, id));
+            choices.push((total, parsed));
         }
         Ok(Self::Random {
             choices,
@@ -82,9 +124,10 @@ impl Pattern {
         })
     }
 
-    pub fn next(&mut self) -> StateId {
+    pub fn sample(&mut self, at: Point) -> Sample<'_> {
         match self {
-            Self::Block(block) => *block,
+            Self::Block(block) => Sample::block(*block),
+            Self::Clipboard(pattern) => pattern.sample(at),
             Self::Random {
                 choices,
                 total,
@@ -92,7 +135,8 @@ impl Pattern {
             } => {
                 let pick = noise.sample(*total);
                 let i = choices.partition_point(|(cumulative, _)| *cumulative <= pick);
-                choices[i.min(choices.len() - 1)].1
+                let index = i.min(choices.len() - 1);
+                choices[index].1.sample(at)
             }
         }
     }
