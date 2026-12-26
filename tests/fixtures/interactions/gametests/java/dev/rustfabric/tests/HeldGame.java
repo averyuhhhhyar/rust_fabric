@@ -22,6 +22,11 @@ final class HeldGame {
         var level = player.level();
         var server = level.getServer();
         var source = server.createCommandSourceStack(level).withEntity(player);
+        if (mode.equals("foreign")) {
+            var other = server.getLevel(net.minecraft.world.level.Level.NETHER);
+            if (other == null || other == level) throw new AssertionError("missing second dimension");
+            source = source.withLevel(other);
+        }
         var parsed = server.getCommands().parseBox().parse("/rf_items " + mode, ParseContext.of(source))
             .unpack().getTopContext().copyFor(source);
         if (parsed.getCommand().run(parsed) != 1) throw new AssertionError("publication " + mode);
@@ -59,6 +64,13 @@ final class HeldGame {
             use(player, Items.STICK, false, true);
             command(player, "no-tools");
             use(player, Items.WOODEN_AXE, false, false);
+            command(player, "foreign");
+            use(player, Items.DIRT, true, false);
+            command(player, "publish");
+            use(player, Items.DIRT, false, false);
+            command(player, "override");
+            use(player, Items.DIRT, true, false);
+            command(player, "publish");
             command(player, "missing");
             use(player, Items.DIRT, true, false);
             command(player, "publish");

@@ -204,7 +204,7 @@ AttackBlockCallback::EVENT.server_side().main_hand().held_in(&TOOLS)
     });
 ```
 
-Call `publish_items` on the server thread. It returns `false` for missing players, unused slots, invalid keys or lists longer than 1,024 entries. Each key can have at most 512 bytes. Invalid lists discard the previous rule for that slot.
+Call `publish_items` on the server thread. It returns `false` for missing players, unused slots, invalid keys or lists longer than 1,024 entries. Each key can have at most 512 bytes. Invalid lists discard the previous rule for that slot. If the command runs in another level, for example through `with_level`, publication also returns `false` and clears the player's old rule. Publish again from the player's current level.
 
 Java resolves keys against the running registry during publication. It compares item identity once for listeners sharing a slot. A published empty list rejects every stack. Calling `forget_items(&TOOLS)` restores ordinary delivery for that player. `clear_published_items(&TOOLS)` clears the slot for every player on the same server.
 

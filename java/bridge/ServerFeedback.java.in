@@ -86,7 +86,7 @@
         if (!server.isSameThread()) throw new IllegalStateException("Publish items on the server thread");
         var player = source.getPlayer();
         if (player == null) return false;
-        return NativeBridge.Held.publish(server, player, player.level(), slot, keys);
+        return NativeBridge.Held.publish(server, player, source.getLevel(), slot, keys);
     }
 
     private void forgetItems(int slot, boolean all) {

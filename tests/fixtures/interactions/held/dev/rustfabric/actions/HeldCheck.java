@@ -54,6 +54,8 @@ public final class HeldCheck {
         var other = new Level(false);
         var player = new ServerPlayer();
         var peer = new ServerPlayer();
+        player.world = level;
+        peer.world = other;
         use(player, level, true, true);
         check(player.reads == 0, "unpublished access");
         check(!NativeBridge.Held.publish(server, player, level, 3, "demo:stick"), "unselected slot");
@@ -100,7 +102,16 @@ public final class HeldCheck {
         deny(server, player, level);
         DISCONNECT.handler().disconnect(previous, server);
         use(player, level, false, false);
+        // A redirected command invalidates only its player's requested slot.
+        check(!NativeBridge.Held.publish(server, player, other, 1, ""), "foreign command");
+        use(player, level, true, false);
+        use(peer, other, false, false);
+        player.world = other;
         AFTER_PLAYER_CHANGE_LEVEL.handler().change(player, level, other);
+        use(player, other, true, true);
+        deny(server, player, other);
+        player.world = level;
+        AFTER_PLAYER_CHANGE_LEVEL.handler().change(player, other, level);
         use(player, level, true, true);
         deny(server, player, level);
         check(NativeBridge.Held.publish(server, player, level, 1, "demo:axe"), "reload probe");

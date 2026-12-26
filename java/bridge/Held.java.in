@@ -77,7 +77,9 @@
             }
             var handler = player.connection;
             forget(server, player, slot);
-            if (handler == null) return false;
+            // Commands can run in a different level from their actor. A
+            // foreign list must neither replace nor preserve the old gate.
+            if (handler == null || player.level() != level) return false;
             Object single = null;
             java.util.IdentityHashMap<Object, Boolean> many = null;
             if (!payload.isEmpty()) {
