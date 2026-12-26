@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
+    io::{Read, Write},
     path::{Path, PathBuf},
 };
 
@@ -205,16 +206,49 @@ fn event_family(
     Ok(())
 }
 
-fn write_checked(path: &Path, generated: &str, check: bool) -> Result<()> {
-    if fs::read_to_string(path).is_ok_and(|prev| prev == generated) {
+/// Publish a generated artifact atomically without advancing an unchanged
+/// file's modification time. Callers create the containing directory.
+pub fn write_if_changed(path: &Path, bytes: &[u8]) -> Result<()> {
+    // An exported native library can be much larger than a source report.
+    // Bound comparison memory independently of the artifact size.
+    let unchanged = || -> std::io::Result<bool> {
+        let info = path.symlink_metadata()?;
+        if !info.is_file() || info.len() != bytes.len() as u64 {
+            return Ok(false);
+        }
+        let mut file = fs::File::open(path)?;
+        let mut buf = [0_u8; 8192];
+        for chunk in bytes.chunks(buf.len()) {
+            let part = &mut buf[..chunk.len()];
+            file.read_exact(part)?;
+            if part != chunk {
+                return Ok(false);
+            }
+        }
+        Ok(file.read(&mut buf[..1])? == 0)
+    };
+    if unchanged().unwrap_or(false) {
         return Ok(());
     }
+    let dir = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let mut staged = tempfile::NamedTempFile::new_in(dir)?;
+    staged.write_all(bytes)?;
+    staged.persist(path)?;
+    Ok(())
+}
+
+fn write_checked(path: &Path, generated: &str, check: bool) -> Result<()> {
+    if !check {
+        return write_if_changed(path, generated.as_bytes());
+    }
     ensure!(
-        !check,
+        fs::read_to_string(path).is_ok_and(|prev| prev == generated),
         "stale {}, run cargo fabric generate",
         path.display()
     );
-    fs::write(path, generated)?;
     Ok(())
 }
 
@@ -267,7 +301,7 @@ pub fn generate(inputs_file: &Path, output: &Path, check: bool) -> Result<()> {
         }
     }
     let report_file = inputs_file.with_extension("report.json");
-    fs::write(&report_file, serde_json::to_vec_pretty(&report)?)?;
+    write_if_changed(&report_file, &serde_json::to_vec_pretty(&report)?)?;
     ensure!(
         report.unsupported.is_empty(),
         "binding validation failed:\n{}",

@@ -11,16 +11,17 @@ use cafebabe::{
 };
 use cargo_metadata::Package;
 use fabric_codegen::usage::{self, Plan};
+use fabric_codegen::write_if_changed as publish;
 use heck::ToTitleCase;
 use serde_json::{Value, json};
 use std::{
     borrow::Cow,
     collections::{BTreeMap, BTreeSet},
     env, fs,
-    io::{Read, Write},
+    io::Read,
     path::{Path, PathBuf},
 };
-use tempfile::{NamedTempFile, tempdir_in};
+use tempfile::tempdir_in;
 use zip::ZipArchive;
 
 mod client;
@@ -440,16 +441,6 @@ fn publication_lock(output: &Path) -> Result<fs::File> {
         .open(locks.join(name))?;
     lock.lock()?;
     Ok(lock)
-}
-
-fn publish(path: &Path, bytes: &[u8]) -> Result<()> {
-    if !path.is_symlink() && path.is_file() && fs::read(path).is_ok_and(|old| old == bytes) {
-        return Ok(());
-    }
-    let mut staged = NamedTempFile::new_in(path.parent().context("missing artifact directory")?)?;
-    staged.write_all(bytes)?;
-    staged.persist(path)?;
-    Ok(())
 }
 
 pub fn package(

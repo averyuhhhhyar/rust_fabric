@@ -13,12 +13,8 @@ use std::{
 };
 
 fn put(path: &Path, contents: &[u8]) -> Result<()> {
-    if fs::read(path).is_ok_and(|old| old == contents) {
-        return Ok(());
-    }
     fs::create_dir_all(path.parent().context("missing parent directory")?)?;
-    fs::write(path, contents)?;
-    Ok(())
+    fabric_codegen::write_if_changed(path, contents)
 }
 
 fn gradle(tools: &Tools, root: &Path) -> Result<Command> {

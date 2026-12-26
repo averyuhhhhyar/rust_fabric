@@ -128,8 +128,7 @@ pub(crate) fn signatures(tools: &Tools, path: &std::path::Path, check: bool) -> 
         !check,
         "static signatures are outdated, run cargo fabric generate"
     );
-    fs::write(path, source)?;
-    Ok(())
+    fabric_codegen::write_if_changed(path, source.as_bytes())
 }
 
 pub(crate) fn prepare(
@@ -145,11 +144,7 @@ pub(crate) fn prepare(
     }
     let source = catalog(tools)?.generate(selection)?;
     let path = dir.join(format!("statics-{}.rs", digest(source.as_bytes())));
-    if !fs::read_to_string(&path).is_ok_and(|v| v == source) {
-        let mut temp = tempfile::NamedTempFile::new_in(dir)?;
-        temp.write_all(source.as_bytes())?;
-        temp.persist(&path)?;
-    }
+    fabric_codegen::write_if_changed(&path, source.as_bytes())?;
     build.env("RUST_FABRIC_STATICS", path);
     Ok(())
 }
