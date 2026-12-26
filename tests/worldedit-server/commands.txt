@@ -1,0 +1,246 @@
+# Commands include their literal slash prefix. Each [group] starts a clean area
+# around (32,160,32) and joins a fresh operator. "other" is a second operator.
+[permissions]
+guest //pos1
+guest //pos2 31,160,31
+guest //set stone
+guest //sphere gold_block 1
+guest //undo
+guest //paste
+complete guest //se
+//pos1
+//pos2 33,161,33
+//set stone
+other //size
+other //undo
+guest //undo
+//undo
+
+[selection]
+//size
+//set dirt
+//undo
+//redo
+//paste
+//pos1
+//pos1
+//pos2 33,161,33
+//size
+//pos2 31,159,31
+//size
+//pos1 30,158,30
+//size
+//sel
+//size
+//sel cuboid
+//pos1 30,158,30
+//pos2 34,162,34
+//size
+//expand 2 east
+//size
+//contract 1 west
+//size
+//shift 1 north
+//size
+//outset 1
+//size
+//inset 1
+//size
+
+[patterns]
+//pos1 30,158,30
+//pos2 34,162,34
+//set minecraft:stone
+//set stone
+//replace stone dirt
+//replace stone glass
+//replace dirt minecraft:oak_log[axis=x]
+//count oak_log
+//replace oak_log oak_log[axis=z]
+//count minecraft:oak_log[axis=x]
+//replace air
+//set stone_bricks
+//walls glass
+//faces dirt
+//hollow 1
+//undo
+//redo
+//distr
+
+[history]
+//pos1 31,159,31
+//pos2 33,161,33
+//set stone
+//replace stone dirt
+//set glass
+//undo 2
+//redo
+//set obsidian
+//redo
+//undo 9
+//redo 9
+//undo 0
+//redo 0
+//clearhistory
+/clearhistory
+//undo
+
+[clipboard]
+//copy
+//cut
+//paste
+//pos1 30,160,30
+//pos2 32,161,32
+//set minecraft:oak_log[axis=z]
+//copy
+//cut
+//paste
+//rotate 90
+//paste -a
+//flip east
+//paste -s
+//size
+//paste -o
+//undo 2
+//redo 2
+//clearclipboard
+/clearclipboard
+//paste
+
+[geometry]
+//sphere gold_block 3
+//hsphere iron_block 3
+//sphere blue_ice 1.5
+//sphere stone 2,3,4
+//sphere -h glass 4
+//sphere -r grass_block 3
+//cyl minecraft:bricks 3 4
+//hcyl red_concrete 2 3
+//cyl quartz_block 2,4 -2
+//cyl -h lime_wool 4 3
+//pyramid stone 3
+//hpyramid diamond_block 4
+//undo 3
+//redo 3
+
+[fill]
+//fill stone 3
+//fill dirt 3
+//undo
+//fill dirt 2 3
+//fill obsidian 2 2 north
+//fillr emerald_block 3
+//undo
+//redo
+//fillr obsidian 2 2
+
+[schematic]
+//pos1 30,160,30
+//pos2 34,162,34
+//set minecraft:oak_log[axis=x]
+//walls glass
+//copy
+//schem save rf_fixture
+//set air
+/clearclipboard
+//paste
+//schem load rf_fixture.schem
+//paste
+//size
+//undo
+//redo
+//schem load rf_fixture
+//schem load not_a_fixture
+
+[entities]
+//pos1 30,160,30
+//pos2 31,160,30
+//set minecraft:chest[facing=east]
+//copy
+//set air
+//paste
+//undo
+//redo
+
+[tools]
+//wand
+//wand
+//toggleeditwand
+//toggleeditwand
+//chunk
+//size
+//sel
+//desel
+//deselect
+
+[masks]
+//pos1 30,160,30
+//pos2 34,162,34
+//set stone
+//walls glass
+//gmask glass
+//set dirt
+//count dirt
+//gmask
+//replace !dirt quartz_block
+//replace dirt,quartz_block blue_concrete
+//set #existing
+
+[transforms]
+//pos1 30,160,30
+//pos2 31,161,31
+//set bricks
+//stack 3 east
+//move 3 north
+//undo
+//redo
+//line orange_wool
+//undo
+//redo
+
+[parsing]
+//pos1 a,b,c
+//pos1 1 2 3
+//pos1 1,2
+//pos1 1,2,3,4
+//pos1 ~,~,~
+//pos1 1.5,2,3
+//set
+//set notarealblock
+//set minecraft:oak_log[axis=q]
+//set stone extra
+//replace
+//replace stone dirt extra
+//sphere
+//sphere stone
+//sphere stone abc
+//sphere stone -1
+//sphere -q stone 3
+//sphere stone 0
+//cyl
+//cyl stone 1 bad
+//fill
+//fill stone
+//fill stone 2 3 sideways
+//fillr stone abc
+//undo bad
+//redo bad
+//sel unknown
+//copy -z
+//paste -z
+//unknown
+/set stone
+
+[completions]
+complete //sph
+complete //hsp
+complete //f
+complete //pos
+complete //rep
+complete //sel c
+complete //set sto
+complete //sphere sto
+complete //schem sa
+complete //undo
+complete //red
+complete //copy -

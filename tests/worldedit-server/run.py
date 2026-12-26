@@ -1,0 +1,304 @@
+"""Launch one isolated production Fabric server with the requested WorldEdit JAR."""
+
+import argparse
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+import urllib.request
+import zipfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+CACHE = ROOT / "target" / "worldedit-server"
+RELEASE = "worldedit-mod-7.4.7-beta-01.jar"
+URL = f"https://cdn.modrinth.com/data/1u6JkXh5/versions/Fgorsc3u/{RELEASE}"
+REFERENCE = (
+    "f7c8faf714137169540b0df4e81c8fa4b2220e8836de57649e4b50e6d308534b"
+    "809f79225bacbf98685d1ca15997d0309d2a82c8c11cc064a7e0e2968a61bd3e"
+)
+PROPERTIES = """server-ip=127.0.0.1
+server-port=0
+enable-status=false
+enable-query=false
+enable-rcon=false
+online-mode=true
+white-list=true
+max-players=0
+level-seed=1
+level-type=minecraft:flat
+generator-settings={"layers":[{"block":"minecraft:bedrock","height":1},{"block":"minecraft:dirt","height":2},{"block":"minecraft:grass_block","height":1}],"biome":"minecraft:plains","structures":{}}
+pause-when-empty-seconds=-1
+view-distance=16
+simulation-distance=12
+gamemode=survival
+sync-chunk-writes=false
+"""
+
+
+def digest(path, algorithm="sha256"):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, algorithm).hexdigest()
+
+
+def harness_id():
+    paths = [HERE / "fixture.gradle", ROOT / "java/build.gradle"]
+    for folder in ["java", "resources"]:
+        paths.extend(sorted(p for p in (HERE / folder).rglob("*") if p.is_file()))
+    hashes = [digest(path) for path in paths]
+    return hashlib.sha256("".join(hashes).encode()).hexdigest()
+
+
+def download_reference(offline):
+    jar = CACHE / RELEASE
+    if not jar.is_file():
+        if offline:
+            raise SystemExit(
+                "Supply a verified JAR with --stock PATH or run online once"
+            )
+        request = urllib.request.Request(
+            URL, headers={"User-Agent": "rust-fabric-worldedit-tests/1.0"}
+        )
+        with tempfile.TemporaryDirectory(dir=CACHE) as temporary:
+            staged = Path(temporary) / RELEASE
+            with (
+                urllib.request.urlopen(request, timeout=60) as source,
+                staged.open("xb") as target,
+            ):
+                shutil.copyfileobj(source, target)
+            if digest(staged, "sha512") != REFERENCE:
+                raise SystemExit("Wrong SHA-512 for the downloaded WorldEdit release")
+            staged.replace(jar)
+    return jar
+
+
+def tools(offline):
+    command = ["cargo", "fabric"]
+    if offline:
+        command.append("--offline")
+
+    def home(tool):
+        value = subprocess.check_output(
+            [*command, "doctor", "--print", tool + "-home"], cwd=ROOT, text=True
+        )
+        return Path(value.strip()).resolve(strict=True)
+
+    return home("java"), home("gradle")
+
+
+def stage(args, folder):
+    source = args.jar if args.jar else args.stock
+    if source == "download":
+        source = download_reference(args.offline)
+    jar = folder / "worldedit.jar"
+    shutil.copyfile(source, jar)
+    sha = digest(jar, "sha512")
+    if args.stock and sha != REFERENCE:
+        raise SystemExit("Wrong SHA-512 for WorldEdit 7.4.7-beta-01")
+    with zipfile.ZipFile(jar) as archive:
+        metadata = json.loads(archive.read("fabric.mod.json"))
+        if metadata["id"] != "worldedit":
+            raise SystemExit("Expected the Fabric mod ID worldedit")
+    return jar, sha, metadata["version"]
+
+
+def launch(args, folder, java, gradle):
+    stage_jar, sha, version = stage(args, folder)
+    game = folder / "game"
+    game.mkdir()
+    script = game / "commands.txt"
+    shutil.copyfile(args.commands, script)
+    shutil.copyfile(script, args.out / "commands.txt")
+    imported = None
+    if args.schematic:
+        target = game / "config/worldedit/schematics/rf_external.schem"
+        target.parent.mkdir(parents=True)
+        shutil.copyfile(args.schematic, target)
+        imported = digest(target)
+    (game / "server.properties").write_text(PROPERTIES, encoding="ascii")
+    command = [
+        gradle / "bin/gradle",
+        "-I",
+        HERE / "fixture.gradle",
+        "-p",
+        ROOT / "java",
+        "fabricServer",
+        "--console=plain",
+        f"-PmodJar={stage_jar}",
+        f"-PgameDir={game}",
+        f"-PtestHost={args.host}",
+        f"-PtestSources={HERE}",
+    ]
+    if args.host == "dedicated":
+        if not args.eula_accepted:
+            raise SystemExit(
+                "Dedicated runs require your explicit Minecraft EULA acceptance"
+            )
+        (game / "eula.txt").write_text("eula=true\n", encoding="ascii")
+    else:
+        command.append("-PgameTest")
+    if args.offline:
+        command.append("--offline")
+    plan = {
+        "schema": 1,
+        "host": args.host,
+        "version": version,
+        "jar": sha,
+        "script": digest(script),
+        "harness": harness_id(),
+        "properties": digest(game / "server.properties"),
+        "schematic": imported,
+    }
+    out = args.out
+    (out / "plan.json").write_text(json.dumps(plan, indent=2) + "\n")
+    env = {**os.environ, "JAVA_HOME": str(java)}
+    log = out / "launch.log"
+    with log.open("w") as stream:
+        process = subprocess.run(
+            command,
+            check=False,
+            cwd=ROOT,
+            env=env,
+            stdin=subprocess.DEVNULL,
+            stdout=stream,
+            stderr=subprocess.STDOUT,
+            timeout=600,
+        )
+    for file in [
+        game / "trace.jsonl",
+        game / "results.xml",
+        *sorted((game / "config/worldedit/schematics").glob("*.schem")),
+    ]:
+        if file.is_file() and not file.is_symlink():
+            shutil.copyfile(file, out / file.name)
+    text = log.read_text(encoding="utf-8", errors="replace")
+    if process.returncode or text.count("RUST_FABRIC_WORLDEDIT_DONE") != 1:
+        raise SystemExit(f"Fabric run failed. See {log}")
+    if (
+        args.host == "dedicated"
+        and "Starting Minecraft server on 127.0.0.1:" not in text
+    ):
+        raise SystemExit("Missing loopback binding confirmation")
+    rows = list(map(json.loads, (out / "trace.jsonl").read_text().splitlines()))
+    commands = [
+        line[line.index("/") :]
+        for line in script.read_text().splitlines()
+        if line.strip() and not line.startswith(("#", "["))
+    ]
+    if (
+        rows[0]["versions"]["worldedit"] != version
+        or rows[-1].get("record") != "complete"
+        or rows[-1].get("steps") != len(rows) - 2
+        or len(rows) <= 2
+        or [row["input"] for row in rows[1:-1]] != commands
+    ):
+        raise SystemExit("Incomplete run or wrong WorldEdit release")
+    if args.stock:
+        verify_reference(plan, rows[1:-1], out)
+    (out / "complete.json").write_text(
+        json.dumps(
+            {
+                "trace": digest(out / "trace.jsonl"),
+                "plan": digest(out / "plan.json"),
+                "files": {file.name: digest(file) for file in out.glob("*.schem")},
+            }
+        )
+        + "\n"
+    )
+    print(f"{args.host} {version} produced {len(rows) - 2} observations under {out}")
+
+
+def verify_reference(plan, rows, out):
+    """Fail closed if the pinned reference never actually performed these edits."""
+
+    def check(group, command, changed, text):
+        for row in rows:
+            if (row["group"], row["input"]) != (group, command):
+                continue
+            if row["volume"]["changed"] == changed and any(
+                m["text"] == text for m in row["messages"]
+            ):
+                return row
+        raise ValueError(f"Unexpected stock behavior for {group} {command}")
+
+    if plan["script"] == digest(HERE / "commands.txt"):
+        denied = check(
+            "permissions",
+            "//pos1",
+            0,
+            "Unknown or incomplete command. See below for error",
+        )
+        if denied["actor"] != "guest":
+            raise ValueError("Expected guest permission denial")
+        check(
+            "permissions", "//set stone", 8, "Operation completed (8 blocks affected)."
+        )
+        check("geometry", "//sphere gold_block 3", 179, "312 blocks have been created.")
+        check("fill", "//fill stone 3", 37, "37 blocks have been filled.")
+        saved = check("schematic", "//schem save rf_fixture", 0, "rf_fixture saved.")
+        redo = check("schematic", "//redo", 75, "Redid 1 available edits.")
+        if (
+            saved["volume"]["hash"] != redo["volume"]["hash"]
+            or not (out / "rf_fixture.schem").is_file()
+        ):
+            raise ValueError("Schematic round trip changed the selected volume")
+    elif plan["script"] == digest(HERE / "interop.txt"):
+        check("import", "//paste", 75, "75 blocks affected")
+        check("import", "//schem save rf_roundtrip", 0, "rf_roundtrip saved.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    choice = parser.add_mutually_exclusive_group(required=True)
+    choice.add_argument(
+        "--stock",
+        nargs="?",
+        const="download",
+        metavar="REFERENCE_JAR",
+        help="Use the pinned release, downloading it when no path is supplied",
+    )
+    choice.add_argument("--jar", type=Path, help="Use this candidate Fabric JAR")
+    parser.add_argument(
+        "--out",
+        type=Path,
+        required=True,
+        help="New directory for logs and observations",
+    )
+    parser.add_argument("--host", choices=["gametest", "dedicated"], default="gametest")
+    parser.add_argument("--commands", type=Path, default=HERE / "commands.txt")
+    parser.add_argument(
+        "--schematic", type=Path, help="Import a fixture as rf_external.schem"
+    )
+    parser.add_argument(
+        "--eula-accepted",
+        action="store_true",
+        help="I accept https://aka.ms/MinecraftEULA for this local dedicated test",
+    )
+    parser.add_argument("--offline", action="store_true")
+    parser.add_argument(
+        "--keep-game",
+        action="store_true",
+        help="Retain the disposable test installation",
+    )
+    args = parser.parse_args()
+    if args.host == "dedicated" and not args.eula_accepted:
+        parser.error(
+            "Read https://aka.ms/MinecraftEULA and pass --eula-accepted only if you accept it"
+        )
+    java, gradle = tools(args.offline)
+    CACHE.mkdir(parents=True, exist_ok=True)
+    args.out.mkdir(parents=True, exist_ok=False)
+    if args.keep_game:
+        folder = args.out.resolve() / "installation"
+        folder.mkdir()
+        launch(args, folder, java, gradle)
+    else:
+        with tempfile.TemporaryDirectory(dir=CACHE) as temp:
+            launch(args, Path(temp), java, gradle)
+
+
+if __name__ == "__main__":
+    main()

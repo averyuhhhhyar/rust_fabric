@@ -1,0 +1,156 @@
+# Independent edge cases. Same sky volume and player roles as commands.txt.
+[reverse]
+//pos1 34,163,33
+//pos2 30,160,31
+//size
+//set stone
+//expand 1 east
+//size
+//contract 1 south
+//size
+//shift 2 north
+//size
+//outset 1
+//size
+//inset 1
+//size
+//copy
+//rotate -90
+//paste -s
+//size
+//undo
+//undo
+//redo 2
+
+[redirect]
+/execute positioned 28 158 28 run /pos1
+/execute positioned 31 159 30 run /pos2
+/execute positioned 35 163 38 run /size
+/execute positioned 35 163 38 run /set glass
+/execute positioned 35 163 38 run setblock 35 163 38 glass
+/execute positioned 35 163 38 run /set stone
+//size
+//pos1 30,160,30
+//pos2 31,161,31
+/execute positioned 35 163 38 run /set gold_block
+//size
+/execute positioned 35 163 38 run /sphere gold_block 2
+/execute as @s positioned 30 162 35 run /cyl stone 2 2
+/execute positioned 27 160 30 run /fill obsidian 2
+/execute if block 32 160 32 minecraft:gold_block run /undo
+/execute as @s run /undo 4
+guest /execute as @s run /set stone
+
+[radii]
+//sphere stone 2,3,4
+//undo
+//sphere stone 2,3
+//sphere stone 2,,3
+//sphere stone 2,3,4,5
+//sphere stone 2,
+//sphere stone 0,1,2
+//sphere stone 1,-2,3
+//sphere stone -2
+//sphere stone 1.25,2.25,3.5
+//hsphere -r glass 3
+//sphere -hr diamond_block 2
+//sphere stone 1 extra
+//cyl stone 1,2,3 1
+//cyl stone 0 1
+//cyl stone 1 0
+//cyl stone 1 -2
+//cyl stone -2 2
+//fill stone -1
+//fill stone 1 -1
+//fill stone 1 0
+//fillr stone 1 0
+
+[mask_states]
+//pos1 30,160,30
+//pos2 34,162,34
+//set minecraft:oak_log[axis=z]
+//walls oak_log[axis=x]
+//replace oak_log[axis=z] spruce_log[axis=x]
+//replace oak_log[axis=y] birch_log
+//replace minecraft:oak_log[axis=x] minecraft:oak_log[axis=y]
+//replace !spruce_log[axis=x] white_wool
+//count spruce_log
+//count oak_log
+//count stone,white_wool
+//replace spruce_log[axis=x],white_wool stripped_oak_log[axis=z]
+//replace oak_log[axis=no] dirt
+//replace oak_log[invalid=x] dirt
+//replace minecraft:not_a_block minecraft:stone
+//replace #existing green_wool
+//replace air
+//undo 2
+//redo 2
+
+[blockdata]
+/setblock 29 160 29 minecraft:chest[facing=east]
+/item replace block 29 160 29 container.0 with minecraft:diamond 4
+/item replace block 29 160 29 container.11 with minecraft:stick 17
+//pos1 29,160,29
+//pos2 29,160,29
+//copy
+//cut
+//paste
+//undo
+//redo
+//stack 1 south
+//undo
+//redo
+//move 1 up
+//undo
+//redo
+
+[holes]
+//pos1 30,160,30
+//pos2 34,164,34
+//set stone
+//hollow
+//undo
+//hollow 1 glass
+//undo
+//hollow 2
+//undo
+/setblock 32 164 32 air
+//hollow
+//count air
+//undo
+//redo
+//copy
+//set blue_wool
+//paste -a
+//paste
+//undo 2
+
+[overlap]
+//pos1 30,160,30
+//pos2 34,161,31
+//set white_wool
+/setblock 31 160 30 minecraft:lime_wool
+/setblock 32 161 31 minecraft:blue_wool
+/setblock 33 160 30 minecraft:air
+//move 1 east
+//undo
+//redo
+//move -s 2 west
+//size
+//move -a 1 north
+//undo 2
+//redo 2
+//stack -s 1 up
+//size
+//undo 2
+//redo 2
+
+[wand]
+//wand
+/toggleeditwand
+/toggleeditwand
+//wand -n
+//wand -n
+//wand -v
+//wand -z
+//wand

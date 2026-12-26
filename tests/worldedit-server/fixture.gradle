@@ -1,0 +1,19 @@
+// Applied only to this test launch. Leave the workspace's normal builds intact.
+allprojects {
+    plugins.withId('java') {
+        dependencies {
+            // Guava uses DoNotCall and InlineMe. Keep javac -Xlint:all -Werror.
+            compileOnly 'com.google.errorprone:error_prone_annotations:2.54.0'
+        }
+    }
+    afterEvaluate {
+        def mode = providers.gradleProperty('testHost').get()
+        tasks.named('fabricServer').configure {
+            if (mode == 'dedicated') {
+                mods.from(tasks.named('jar'))
+                programArgs.add('nogui')
+            }
+            jvmArgs.add("-Drustfabric.tests.host=$mode".toString())
+        }
+    }
+}
