@@ -25,6 +25,17 @@ impl Selection {
         self.round.is_none() && self.polygon.is_none() && self.hull.is_none()
     }
 
+    /// Regions.asFlatRegion preserves polygons and cylinders. Regions
+    /// without their own column iterator use the whole bounding cuboid.
+    pub fn covers_column(&self, point: Point) -> bool {
+        let column = Point::new(point.x, self.bounds.min().y, point.z);
+        if self.polygon.is_some() || self.round.is_some_and(|shape| shape.kind == Kind::Cylinder) {
+            self.contains(column)
+        } else {
+            self.bounds.contains(column)
+        }
+    }
+
     pub fn hull_counts(&self) -> Option<(usize, usize)> {
         self.hull.as_deref().map(Hull::counts)
     }
@@ -387,6 +398,23 @@ impl Selector {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn flat_layers_keep_cylinder_footprints_and_box_spheres() {
+        for mode in ["sphere", "cyl"] {
+            let mut selector = Selector::default();
+            selector.switch(SelectionMode::parse(mode).unwrap());
+            selector.set(false, Point::ZERO).unwrap();
+            selector.set(true, Point::new(5, 0, 5)).unwrap();
+            let selection = selector.selection().unwrap();
+            assert!(selection.covers_column(Point::UP * 100));
+            assert_eq!(
+                selection.covers_column(selection.bounds.max()),
+                mode == "sphere"
+            );
+            assert!(!selection.covers_column(selection.bounds.max() + Point::EAST));
+        }
+    }
+
     #[test]
     fn shifting_keeps_shape_membership_without_moving_the_clipboard() {
         let delta = Point::new(-7, 3, 11);

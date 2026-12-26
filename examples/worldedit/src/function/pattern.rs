@@ -4,13 +4,35 @@ use super::{BlockCatalog, parts};
 use crate::{Error, Result};
 use fabric::server::{blocks::StateId, commands::Context};
 
+/// Xorshift64*, local to this edit. No shared RNG lock per voxel.
+#[derive(Debug)]
+pub(crate) struct Noise(u64);
+
+impl Noise {
+    pub fn new() -> Self {
+        let seed = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos() as u64;
+        Self(seed | 1)
+    }
+
+    pub fn sample(&mut self, scale: f64) -> f64 {
+        self.0 ^= self.0 >> 12;
+        self.0 ^= self.0 << 25;
+        self.0 ^= self.0 >> 27;
+        let n = self.0.wrapping_mul(2_685_821_657_736_338_717) >> 11;
+        n as f64 * (scale / ((1u64 << 53) as f64))
+    }
+}
+
 #[derive(Debug)]
 pub(crate) enum Pattern {
     Block(StateId),
     Random {
         choices: Vec<(f64, StateId)>,
         total: f64,
-        seed: u64,
+        noise: Noise,
     },
 }
 
@@ -48,15 +70,10 @@ impl Pattern {
             total += weight;
             choices.push((total, id));
         }
-        let seed = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_nanos() as u64
-            | 1;
         Ok(Self::Random {
             choices,
             total,
-            seed,
+            noise: Noise::new(),
         })
     }
 
@@ -66,14 +83,9 @@ impl Pattern {
             Self::Random {
                 choices,
                 total,
-                seed,
+                noise,
             } => {
-                // Xorshift64*, local to this edit. No shared RNG lock per voxel.
-                *seed ^= *seed >> 12;
-                *seed ^= *seed << 25;
-                *seed ^= *seed >> 27;
-                let n = seed.wrapping_mul(2_685_821_657_736_338_717) >> 11;
-                let pick = n as f64 * (*total / ((1u64 << 53) as f64));
+                let pick = noise.sample(*total);
                 let i = choices.partition_point(|(cumulative, _)| *cumulative <= pick);
                 choices[i.min(choices.len() - 1)].1
             }

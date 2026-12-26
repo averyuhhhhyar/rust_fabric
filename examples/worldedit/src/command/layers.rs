@@ -6,7 +6,7 @@
 use super::{Arguments, Call};
 use crate::{
     Result, edit_session,
-    function::{Pattern, split_state},
+    function::{Noise, Pattern, split_state},
     math::BlockVector3 as Point,
     regions::CuboidRegion,
 };
@@ -41,7 +41,8 @@ pub(super) fn run(call: &mut Call, args: &mut Arguments) -> Result<()> {
         ])
     };
     args.finish()?;
-    let region = call.region()?.bounded(call.pos);
+    let selection = call.selection()?;
+    let region = selection.bounds.bounded(call.pos);
     let scan = CuboidRegion::new(region.min(), region.max() + Point::UP).bounded(call.pos);
     let states = edit_session::read(call.source, scan)?;
     let mut types = HashMap::new();
@@ -57,19 +58,24 @@ pub(super) fn run(call: &mut Call, args: &mut Arguments) -> Result<()> {
     }
 
     let affected = call.edit(|edit| {
-        visit(region, &ground, |at, index, depth| match &mut action {
-            Layers::Overlay(pattern) => {
-                let above = at + Point::UP;
-                let previous = scan.index(above).map(|i| states[i]);
-                edit.set_known(above, pattern.next(), previous)?;
-                Ok(false)
+        visit(region, &ground, |at, index, depth| {
+            if !selection.covers_column(at) {
+                return Ok(false);
             }
-            Layers::Naturalize(soil) => {
-                let target = soil[soil_layer(depth)];
-                if states[index] != target {
-                    edit.set_known(at, target, Some(states[index]))?;
+            match &mut action {
+                Layers::Overlay(pattern) => {
+                    let above = at + Point::UP;
+                    let previous = scan.index(above).map(|i| states[i]);
+                    edit.set_known(above, pattern.next(), previous)?;
+                    Ok(false)
                 }
-                Ok(true)
+                Layers::Naturalize(soil) => {
+                    let target = soil[soil_layer(depth)];
+                    if states[index] != target {
+                        edit.set_known(at, target, Some(states[index]))?;
+                    }
+                    Ok(true)
+                }
             }
         })
     })?;
@@ -79,6 +85,92 @@ pub(super) fn run(call: &mut Call, args: &mut Arguments) -> Result<()> {
             "{affected} block(s) have been made to look more natural."
         )),
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Terrain {
+    Air,
+    Grass,
+    Sand,
+    Other,
+}
+
+fn terrain(name: &str, air: bool) -> Terrain {
+    if air {
+        return Terrain::Air;
+    }
+    match split_state(name).0 {
+        "minecraft:grass_block" => Terrain::Grass,
+        "minecraft:sand" => Terrain::Sand,
+        _ => Terrain::Other,
+    }
+}
+
+fn classify(call: &mut Call, states: &[StateId]) -> Result<HashMap<StateId, Terrain>> {
+    let mut types = HashMap::new();
+    for &state in states {
+        if let std::collections::hash_map::Entry::Vacant(entry) = types.entry(state) {
+            let info = call.state.blocks.info(call.source, state)?;
+            entry.insert(terrain(&info.name, info.traits.air));
+        }
+    }
+    Ok(types)
+}
+
+pub(super) fn flora(call: &mut Call, args: &mut Arguments) -> Result<()> {
+    let density = super::arguments::double(args.next().unwrap_or("5"), "[density]", "any double")?;
+    args.finish()?;
+    let selection = call.selection()?;
+    if !(0.0..=100.0).contains(&density) {
+        return Err(crate::Error::message("Density must be in [0, 100]"));
+    }
+    let mut affected = 0usize;
+    if density > 0.0 {
+        let region = selection.bounds.bounded(call.pos);
+        let scan = CuboidRegion::new(region.min(), region.max() + Point::UP).bounded(call.pos);
+        let states = edit_session::read(call.source, scan)?;
+        let terrain = classify(call, &states)?;
+        let ground = states
+            .iter()
+            .map(|id| terrain[id] != Terrain::Air)
+            .collect::<Vec<_>>();
+        let mut temperate = Pattern::parse(
+            &mut call.state.blocks,
+            call.source,
+            "300%short_grass,5%poppy,5%dandelion",
+            "[density]",
+        )?;
+        let mut desert = Pattern::parse(
+            &mut call.state.blocks,
+            call.source,
+            "30%dead_bush,20%cactus,300%air",
+            "[density]",
+        )?;
+        let mut noise = Noise::new();
+        call.edit(|edit| {
+            visit(region, &ground, |at, index, _| {
+                if !selection.covers_column(at) || noise.sample(100.) > density {
+                    return Ok(false);
+                }
+                let plant = match terrain[&states[index]] {
+                    Terrain::Grass => temperate.next(),
+                    Terrain::Sand => desert.next(),
+                    _ => return Ok(false),
+                };
+                let above = at + Point::UP;
+                edit.set_known(above, plant, scan.index(above).map(|i| states[i]))?;
+                // GroundFunction counts successful applications, including air
+                // chosen by the desert pattern and writes skipped by a mask.
+                affected += 1;
+                Ok(false)
+            })
+        })?;
+    }
+    call.source.reply_styled(&[
+        super::feedback::span(&affected.to_string(), super::feedback::PURPLE),
+        super::feedback::span(" flora created.", super::feedback::PURPLE),
+    ])?;
+    Ok(())
 }
 
 const fn soil_layer(depth: i32) -> usize {
@@ -123,6 +215,19 @@ fn visit(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn flora_does_not_plant_on_other_non_air_materials() {
+        assert_eq!(
+            terrain("minecraft:grass_block[snowy=true]", false),
+            Terrain::Grass
+        );
+        assert_eq!(terrain("minecraft:sand", false), Terrain::Sand);
+        for name in ["minecraft:dirt", "minecraft:red_sand", "minecraft:water"] {
+            assert_eq!(terrain(name, false), Terrain::Other);
+        }
+        assert_eq!(terrain("minecraft:cave_air", true), Terrain::Air);
+    }
 
     #[test]
     fn above_ground_blocks_hide_columns_and_gaps_still_count_toward_depth() {
