@@ -49,6 +49,12 @@ fn get_x_double(java: &mut Java, point: &JObject) -> Result<f64> {}
 fn int_max(java: &mut Java) -> Result<i32> {}
 #[fabric::java_method(class = "java.lang.String", name = "valueOf")]
 fn as_string(java: &mut Java, x: i32) -> Result<String> {}
+
+#[fabric::java_export(class = "dev.example.Calculator", name = "label")]
+fn label(java: &mut Java, prefix: String, value: i32, suffix: String) -> Result<String> {
+    Ok(format!("{prefix}{}{suffix}", as_string(java, value)?))
+}
+
 #[fabric::java_method(class = "java.lang.String", name = "concat", kind = "virtual")]
 fn concat(java: &mut Java, s: &JObject, tail: &str) -> Result<String> {}
 #[fabric::java_method(class = "dev.missing.NotLinked", name = "unused")]
