@@ -73,6 +73,21 @@ public final class SectionProbe {
         rejects(IllegalStateException.class, () -> SectionRead.pack(section, out, 4, -2, 3, -4, known,
             (s, id, x, y, z) -> { throw new IllegalStateException("abort metadata"); }));
         check(known.isEmpty());
+        if (count > 1) {
+            int initial = section.getBlockState(0, 0, 0).id();
+            rejects(IllegalStateException.class, () -> SectionRead.pack(section, out, 4, -2, 3, -4, known,
+                (s, id, x, y, z) -> {
+                    if (id != initial) throw new IllegalStateException("abort partial metadata");
+                }));
+            check(known.cardinality() == 1 && known.get(initial));
+            // No part of this frame reached the consumer. Reset its metadata
+            // before retrying so the first successful ID is re-emitted too.
+            known.clear();
+            var expected = (BitSet) seen.clone();
+            seen.clear();
+            SectionRead.pack(section, out, 4, -2, 3, -4, known, observer);
+            check(known.equals(expected) && seen.equals(expected));
+        }
     }
 
     public static void main(String[] args) {

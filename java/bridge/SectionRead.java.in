@@ -16,7 +16,14 @@ public final class SectionRead {
         void first(BlockState state, int id, int x, int y, int z);
     }
 
-    /** Return the word count. A missing section writes nothing. */
+    /**
+     * Return the word count. A missing section writes nothing. A non-null
+     * observer receives the first absolute position for each unknown ID.
+     * Its bit is marked after the callback succeeds. On failure, earlier
+     * callbacks and output writes remain visible. The game-thread producer
+     * must discard that unpublished frame and reset the corresponding bits
+     * before retrying. No game object, buffer or observer is retained here.
+     */
     public static int pack(LevelChunkSection section, MemorySegment out, int offset,
             int sectionX, int sectionY, int sectionZ, BitSet known, Observer observer) {
         if (section == null) return 0;

@@ -1,0 +1,59 @@
+# JNI and foreign memory transfers
+
+These fixtures use an isolated release library and Java 25. The benchmark exports exist only with the `bench` feature of `interop-fixture`. They never enter user mods. The project's usual Rust toolchain and managed JDK suffice.
+
+## Reproduce a comparison
+
+Use the actual host platform in the exported binary name. Run each measurement on an otherwise idle machine.
+
+```sh
+cargo test -p interop-fixture -F bench
+cargo fabric native -p interop-fixture -F bench --out target/bench-interop
+
+measure_transfer() {
+    python3 benchmarks/java/run.py \
+        --source benchmarks/java/src/rustfabric/bench/Transfer.java \
+        --main rustfabric.bench.Transfer \
+        --library target/bench-interop/linux-x86_64.bin \
+        --balanced "$@"
+}
+
+measure_transfer --out target/bench-calls --forks 10 \
+    --warmup .15 --seconds .17 --capacity 16384 -- calls
+for operation in read write round; do
+    measure_transfer --out "target/bench-heap-$operation" --forks 8 -- heap "$operation" all
+    measure_transfer --out "target/bench-native-$operation" --forks 10 -- native "$operation" all
+done
+```
+
+Pass `--offline` to use the verified tool cache. A diagnostic invocation may include `--jvm-arg=-Xcheck:jni` or `--profile gc`. Keep diagnostics and timing in separate runs. For selected sizes, replace `all` with a space-separated list of byte counts. The full list spans 0 to 64 MiB. Large sizes need enough physical memory for several simultaneous buffers plus JVM and input validation.
+
+## Interpret the comparisons
+
+- `calls` measures scalar arithmetic and dependent unaligned 8-byte reads. A scalar batch processes 256 dependent operations. Each per-operation variant calls once per operation, while `ffm-batch` calls once for the entire arithmetic chain. The Java control stays inside the VM. Only the wrapping scalar function and the fixed-width read use critical options. Each has bounded execution, no blocking, allocation, retained pointer or Java callback. Critical downcalls must never wrap arbitrary listeners, GPU work or bulk loops.
+- `heap` starts and finishes on a Java byte array. JNI array-element access lets the VM choose a copy, while region calls use explicit copies to a reusable Rust buffer. FFM copies through a reusable confined native segment. The Java control operates directly on the heap. Copy directions match each operation.
+- `native` starts and finishes in native memory. JNI uses a cached direct buffer view. FFM uses a confined arena, a shared arena accessed by one thread, or Rust-allocated storage borrowed for a confined lifetime. All views close before the Rust allocation is released. The Java control reads and writes a confined segment. This case excludes extraction from a Java array.
+
+`read` mutates one input byte before summing unsigned bytes. `write` fills the output with a changing byte. `round` applies an in-place XOR with a changing operand. The two writing operations sample a changing result byte. Each implementation also passes three complete operations and a byte-for-byte comparison against an independent model before timing. Java heap and native variants have different starting conditions. Compare within a family.
+
+The [measurement guide](README.md#run-a-generated-adapter-or-a-game-fixture) describes warmup, timing batches, allocation scope, tails and uncertainty. Divide the payload bytes by the time per operation to estimate useful bandwidth. Count both directions separately for physical traffic. JNI element pinning and VM-chosen copying cannot be inferred from elapsed time alone.
+
+## Scalar results
+
+On a Ryzen 5 9600X running Temurin 25.0.5.1 on Linux x86-64, the command above ran ten independent JVMs with rotated order. Each trial warmed up for 150 ms and measured for 170 ms per variant. Values are median nanoseconds per operation across forks, with 95% bootstrap intervals over those forks. All variants recorded 0.00 B/op on the calling platform thread at report precision.
+
+| Arithmetic chain | ns/op | Dependent 8-byte read | ns/op |
+| --- | ---: | --- | ---: |
+| Java | 0.419 [0.417, 0.421] | Java heap view | 3.308 [3.291, 3.316] |
+| JNI | 5.110 [5.091, 5.540] | Java native view | 2.972 [2.946, 2.982] |
+| Ordinary FFM | 5.095 [5.091, 5.238] | Ordinary FFM | 6.196 [6.178, 6.218] |
+| Critical FFM | 1.865 [1.741, 1.888] | Critical FFM, native | 3.353 [3.340, 3.375] |
+| One ordinary FFM call per 256 steps | 0.286 [0.284, 0.288] | Critical FFM, heap | 3.604 [3.582, 3.611] |
+
+Ordinary FFM arithmetic changed latency by −0.34% [−5.60%, +0.40%] relative to JNI in paired forks. The interval includes zero. A critical native read still cost 13.04% [12.73%, 14.01%] more than a Java read of the same native view. Keep isolated scalar work on its current side of the boundary. When a whole chain can move, benchmark that operation. Disassembly of this release showed four algebraically combined steps per loop iteration in Rust. These timings include that code generation, dependent work, and loop overhead. They do not predict frame time or the cost of a user callback.
+
+The portable benchmark library was 996,408 bytes with SHA-256 `522592c48c602d4f6ee35434566bde00dda9c67209d7cde509b7b40e85105051`. Checked-JNI runs covered 199 variant rows across 44 cases, including empty buffers, odd sizes and 1 MiB payloads. Larger and long-running transfer comparisons need separate trials.
+
+### Interference controls
+
+Builds and game launches paused during the comparison. One earlier attempt failed a dirty-page preflight. A subsequent attempt saw an impossible disk counter increase of 1,479 ms over 250 ms. We changed the monitor to mark impossible counters inconclusive, cross-check weighted I/O, read and write bytes and cgroup pressure, and keep both raw counters. The next attempt still failed the unchanged 15% one-second limit during an 11.25 MiB write burst. None of those attempts contributed timing results. The reported run staged measurement logs on a RAM filesystem and passed both the 5% mean and 15% one-second disk busy limits over 33.46 seconds. Mean disk busy was 1.61%, cgroup full I/O pressure was 0.14%, and no invalid samples occurred.

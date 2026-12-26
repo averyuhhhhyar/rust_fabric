@@ -15,17 +15,25 @@ import report
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 SOURCE = HERE / "src" / "rustfabric" / "bench"
+LOCK = HERE / "dependencies.json"
+# The child JVMs must see only explicit options, including for diagnostics.
+IMPLICIT_OPTIONS = {"JDK_JAVA_OPTIONS", "JDK_JAVAC_OPTIONS", "JAVA_TOOL_OPTIONS",
+                    "_JAVA_OPTIONS", "CLASSPATH"}
 
 
 def parse():
     options = argparse.ArgumentParser(description=__doc__)
     options.add_argument("--out", type=Path, required=True, help="A fresh results directory")
     options.add_argument("--main", default="rustfabric.bench.Control")
+    options.add_argument("--group", help="Provision a group from dependencies.json")
+    options.add_argument("--library", type=Path, help="Set bench.library to a prebuilt host library")
+    options.add_argument("--balanced", action="store_true",
+                         help="Require balanced variant positions across forks")
     options.add_argument("--classpath", action="append", default=[], type=Path,
                          help="Add one directory or JAR, may be repeated")
     options.add_argument("--source", action="append", default=[], type=Path,
                          help="Compile an additional Java source file, may be repeated")
-    options.add_argument("--forks", type=int, default=5)
+    options.add_argument("--forks", type=int, default=6)
     options.add_argument("--warmup", type=float, default=2.0, help="Seconds per variant")
     options.add_argument("--seconds", type=float, default=2.0, help="Seconds per variant")
     options.add_argument("--capacity", type=int, default=65536, help="Reservoir size per variant")
@@ -45,8 +53,12 @@ def parse():
     return args
 
 
+def clean_env():
+    return {k: v for k, v in os.environ.items() if k.upper() not in IMPLICIT_OPTIONS}
+
+
 def output(command):
-    return subprocess.check_output(command, cwd=ROOT, text=True).strip()
+    return subprocess.check_output(command, cwd=ROOT, text=True, env=clean_env()).strip()
 
 
 def managed_bin(offline):
@@ -54,6 +66,13 @@ def managed_bin(offline):
     if offline:
         cmd.append("--offline")
     return Path(output(cmd)) / "bin"
+
+
+def locked_paths(group, offline):
+    cmd = ["cargo", "fabric", "doctor", "--classpath", str(LOCK), "--group", group]
+    if offline:
+        cmd.append("--offline")
+    return [Path(p) for p in output(cmd).split(os.pathsep)]
 
 
 def profile(mode, out, index):
@@ -72,7 +91,8 @@ def profile(mode, out, index):
 def timed(command, log):
     start = time.monotonic_ns()
     with log.open("w") as stream:
-        result = subprocess.run(command, stdout=stream, stderr=subprocess.STDOUT, check=False)
+        result = subprocess.run(command, stdout=stream, stderr=subprocess.STDOUT, check=False,
+                                env=clean_env())
     if result.returncode:
         raise SystemExit(f"Process failed ({result.returncode}), see {log}")
     return (time.monotonic_ns() - start) / 1e9
@@ -81,6 +101,27 @@ def timed(command, log):
 def sha256(path):
     with path.open("rb") as file:
         return hashlib.file_digest(file, "sha256").hexdigest()
+
+
+def input_digest(path):
+    """Include paths as well as content so relocating a class changes its identity."""
+    if path.is_file():
+        return sha256(path)
+    if not path.is_dir():
+        raise ValueError(f"Missing classpath input {path}")
+    digest = hashlib.sha256()
+    for item in sorted(path.rglob("*")):
+        if item.is_symlink() and item.is_dir():
+            raise ValueError(f"Symlinked classpath directory {item}")
+        if item.is_dir():
+            continue
+        if not item.is_file():
+            raise ValueError(f"Unsupported classpath input {item}")
+        name = item.relative_to(path).as_posix().encode("utf-8")
+        digest.update(len(name).to_bytes(8, "big"))
+        digest.update(name)
+        digest.update(bytes.fromhex(sha256(item)))
+    return digest.hexdigest()
 
 
 def cpu_name():
@@ -101,20 +142,40 @@ def main():
     classes = out / "classes"
     classes.mkdir()
     sources = [SOURCE / "Meter.java", SOURCE / "Control.java", *args.source]
-    cp = os.pathsep.join(str(p.resolve(strict=True)) for p in [classes, *args.classpath])
-    compile_cmd = [str(bin_dir / "javac"), "-Xlint:all", "-Werror", "-proc:none",
+    pinned = locked_paths(args.group, args.offline) if args.group else []
+    classpath = [p.resolve(strict=True) for p in [*pinned, *args.classpath]]
+    if any(os.pathsep in str(p) for p in [classes, *classpath]):
+        raise SystemExit("A classpath entry contains the platform path separator")
+    cp = os.pathsep.join(map(str, [classes, *classpath]))
+    inputs = [*sources, *classpath]
+    if args.group:
+        inputs.append(LOCK)
+    # Game JOML contains type annotations on Java 1.2 class files. Ignore
+    # that input diagnostic only for this lock group. Keep source lint fatal.
+    lint = "-Xlint:all,-classfile" if args.group == "math" else "-Xlint:all"
+    compile_cmd = [str(bin_dir / "javac"), lint, "-Werror", "-proc:none",
                    "-d", str(classes), "-cp", cp, *(str(s) for s in sources)]
+    if args.library:
+        library = args.library.resolve(strict=True)
+        if not library.is_file():
+            raise SystemExit("--library must point to a native library file")
+        inputs.append(library)
+        args.jvm_arg.append(f"-Dbench.library={library}")
     meta = {
         "schema": 1, "mode": args.profile, "args": sys.argv[1:],
         "commit": output(["git", "rev-parse", "HEAD"]),
         "dirty": bool(output(["git", "status", "--porcelain"])),
         "cpu": cpu_name(), "arch": platform.machine(), "os": platform.platform(),
         "java": output([java, "--version"]), "python": platform.python_version(),
-        "sources_and_jars": {str(p): sha256(p) for p in [*sources, *args.classpath] if p.is_file()},
+        "sources_and_jars": {str(p): input_digest(p) for p in inputs},
+        "sanitized": sorted(k for k in os.environ if k.upper() in IMPLICIT_OPTIONS),
         "compile": compile_cmd, "forks": [],
     }
+    if args.library:
+        meta["native_bytes"] = library.stat().st_size
     meta["compile_s"] = timed(compile_cmd, out / "compile.log")
     meta["class_bytes"] = sum(p.stat().st_size for p in classes.rglob("*.class"))
+    meta["classes_sha256"] = input_digest(classes)
     for index in range(args.forks):
         cmd = [java, "--enable-native-access=ALL-UNNAMED", *args.jvm_arg,
                *profile(args.profile, out, index), f"-Dbench.fork={index}",
@@ -125,7 +186,7 @@ def main():
         elapsed = timed(cmd, out / f"fork-{index}.log")
         meta["forks"].append({"command": cmd, "elapsed_s": elapsed})
         (out / "run.json").write_text(json.dumps(meta, indent=2) + "\n")
-    report.write(out, args.forks, args.profile)
+    report.write(out, args.forks, args.profile, args.balanced)
     print(out / "summary.md")
 
 

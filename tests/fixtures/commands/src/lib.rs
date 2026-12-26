@@ -50,6 +50,10 @@ fn bulk(source: &mut Context<'_, '_>, name: &str, args: &str) -> Result<i32> {
         exercise_player(source)?;
         return Ok(1);
     }
+    #[cfg(feature = "blocks")]
+    if let Some(expected) = args.strip_prefix("sections ") {
+        return compare_sections(source, expected);
+    }
     assert!(source.player_name()?.is_none());
     assert!(
         source
@@ -285,4 +289,34 @@ fn exercise_transfers(
     source.snapshot_into(section, &mut section_words)?;
     assert_eq!(section_words, source.snapshot(section)?);
     Ok(())
+}
+
+#[cfg(feature = "blocks")]
+fn compare_sections(source: &mut Context<'_, '_>, expected: &str) -> Result<i32> {
+    use fabric::server::blocks::{BlockPos, Volume};
+    let pos = source.position()?;
+    let min = BlockPos::new(
+        pos.x.floor() as i32,
+        pos.y.floor() as i32,
+        pos.z.floor() as i32,
+    );
+    let volume = Volume {
+        min,
+        max: BlockPos::new(min.x + 18, min.y + 16, min.z + 22),
+    };
+    let states = source.snapshot(volume)?;
+    let oracle = expected
+        .split_ascii_whitespace()
+        .map(|value| value.parse::<i32>().unwrap());
+    assert!(
+        states.iter().copied().eq(oracle),
+        "snapshot disagrees with ServerLevel"
+    );
+    #[cfg(feature = "transfers")]
+    {
+        let mut native = vec![i32::MIN; states.len()];
+        source.snapshot_into(volume, &mut native)?;
+        assert_eq!(native, states);
+    }
+    Ok(1)
 }
