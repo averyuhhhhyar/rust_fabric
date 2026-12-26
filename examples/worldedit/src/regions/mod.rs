@@ -9,8 +9,33 @@ pub(crate) use cuboid_region::CuboidRegion;
 
 use crate::{Error, Result, math::BlockVector3 as Point};
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) enum SelectionMode {
+    #[default]
+    Cuboid,
+    Extend,
+}
+
+impl SelectionMode {
+    pub fn parse(key: &str) -> Option<Self> {
+        match key.to_ascii_lowercase().as_str() {
+            "cuboid" => Some(Self::Cuboid),
+            "extend" => Some(Self::Extend),
+            _ => None,
+        }
+    }
+
+    pub const fn message(self) -> &'static str {
+        match self {
+            Self::Cuboid => "Cuboid: left click for point 1, right click for point 2",
+            Self::Extend => "Cuboid: left click for a starting point, right click to extend",
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Selector {
+    mode: SelectionMode,
     pub primary: Option<Point>,
     pub secondary: Option<Point>,
 }
@@ -29,21 +54,54 @@ impl Selector {
         self.secondary = Some(region.pos2);
     }
 
-    pub fn set(&mut self, secondary: bool, point: Point) -> Result<String> {
-        let (kind, target) = if secondary {
-            ("Second", &mut self.secondary)
+    pub fn clear(&mut self) {
+        self.primary = None;
+        self.secondary = None;
+    }
+
+    pub fn switch(&mut self, mode: SelectionMode) {
+        self.mode = mode;
+        if mode == SelectionMode::Extend
+            && let Ok(region) = self.region()
+        {
+            self.select(CuboidRegion::new(region.min(), region.max()));
+        }
+    }
+
+    pub fn update(&mut self, secondary: bool, point: Point) -> bool {
+        if self.mode == SelectionMode::Extend {
+            let next = if secondary && let Some((first, last)) = self.primary.zip(self.secondary) {
+                (first.min(point), last.max(point))
+            } else {
+                (point, point)
+            };
+            if self.primary.zip(self.secondary) == Some(next) {
+                return false;
+            }
+            self.select(CuboidRegion::new(next.0, next.1));
+            true
+        } else if secondary {
+            self.secondary.replace(point) != Some(point)
         } else {
-            ("First", &mut self.primary)
-        };
-        if *target == Some(point) {
+            self.primary.replace(point) != Some(point)
+        }
+    }
+
+    pub fn set(&mut self, secondary: bool, point: Point) -> Result<String> {
+        if !self.update(secondary, point) {
             return Err(Error::message("Position already set."));
         }
-        *target = Some(point);
+        let kind = match (self.mode, secondary) {
+            (SelectionMode::Cuboid, false) => "First position set to",
+            (SelectionMode::Cuboid, true) => "Second position set to",
+            (SelectionMode::Extend, false) => "Started selection at",
+            (SelectionMode::Extend, true) => "Extended selection to encompass",
+        };
         let volume = self
             .region()
             .map(|r| format!(" ({})", r.volume()))
             .unwrap_or_default();
-        Ok(format!("{kind} position set to {point}{volume}."))
+        Ok(format!("{kind} {point}{volume}."))
     }
 }
 

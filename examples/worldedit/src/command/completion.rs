@@ -59,6 +59,13 @@ pub(super) fn complete(
             .collect();
         return Ok(Suggestions::replace(input.len(), formats));
     }
+    if spec.literals[0] == "/pos" && last.text == "-s" {
+        let names = super::selection::positions::CHOICES
+            .iter()
+            .map(|name| format!(" {name}"))
+            .collect();
+        return Ok(Suggestions::replace(input.len(), names));
+    }
     let choices = choices(source, spec, preceding, last.text.as_ref())?;
     Ok(ranged(input, last, choices))
 }
@@ -112,18 +119,16 @@ fn choices(
         "placement" if preceding.is_empty() => {
             starting_with(super::selection::PLACEMENT_TYPES, &prefix)
         }
-        "/sel" => starting_with(
-            &[
-                "cuboid",
-                "extend",
-                "poly",
-                "ellipsoid",
-                "sphere",
-                "cyl",
-                "convex",
-            ],
-            &prefix,
-        ),
+        "/pos" if preceding.last().is_some_and(|arg| arg.text == "-s") => {
+            starting_with(super::selection::positions::CHOICES, &prefix)
+        }
+        "/sel" => {
+            let mut choices = starting_with(super::selection::positions::CHOICES, &prefix);
+            if "list".starts_with(&prefix) {
+                choices.push("list".to_owned());
+            }
+            choices
+        }
         "/expand" | "/contract" | "/shift" if !preceding.is_empty() => starting_with(
             &[
                 "north", "east", "south", "west", "up", "down", "me", "left", "right", "back",

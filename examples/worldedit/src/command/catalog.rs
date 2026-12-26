@@ -195,6 +195,12 @@ pub(super) const COMMANDS: &[Spec] = &[
         clipboard::revolve
     ),
     command!(
+        ["/pos"],
+        "selection.pos",
+        "[pos1] [pos2...] [-s <selectorChoice>]",
+        selection::positions::run
+    ),
+    command!(
         ["/pos1"],
         "selection.pos",
         "[coordinates]",
