@@ -436,6 +436,36 @@ mod tests {
     }
 
     #[test]
+    fn filled_and_hollow_paths_match_three_and_four_point_selections() {
+        let vertices = [
+            Point::new(31, 159, 30),
+            Point::new(34, 159, 30),
+            Point::new(31, 159, 33),
+            Point::new(32, 162, 31),
+        ];
+        for (count, line, curve) in [
+            (3, [7, 35, 28, 72, 59], [9, 42, 33, 80, 66]),
+            (4, [10, 49, 39, 100, 75], [16, 68, 49, 119, 86]),
+        ] {
+            let v = &vertices[..count];
+            for (path, expected) in [(draw_line(v), line), (spline::sample(v).unwrap(), curve)] {
+                let mut sizes = vec![path.len()];
+                for radius in [1., 1.5] {
+                    let filled = balloon(path.clone(), radius);
+                    sizes.push(filled.len());
+                    sizes.push(
+                        filled
+                            .iter()
+                            .filter(|p| p.neighbors().iter().any(|q| !filled.contains(q)))
+                            .count(),
+                    );
+                }
+                assert_eq!(sizes, expected);
+            }
+        }
+    }
+
+    #[test]
     fn polyline_keeps_vertex_order_and_unions_its_segment_endpoints() {
         let vertices = [Point::ZERO, Point::EAST, Point::EAST + Point::UP, Point::UP];
         let path = draw_line(&vertices);

@@ -49,10 +49,26 @@ impl Operation {
     }
 }
 
+fn dimensions(
+    first: Option<&str>,
+    second: Option<&str>,
+    default_height: i32,
+) -> Result<(f64, i32)> {
+    let (size, vertical) = match double(first.unwrap_or("10"), "[size]", "any double") {
+        Ok(size) => (size, second),
+        // Piston retries an unmatched optional size against the next
+        // parameter. A lone malformed value is a height conversion error.
+        Err(_) if second.is_none() => (10., first),
+        Err(error) => return Err(error),
+    };
+    Ok((size.max(1.), height(vertical, default_height)?.max(1)))
+}
+
 fn area(call: &mut Call, args: &mut Arguments) -> Result<(Point, f64, i32)> {
-    let size = double(args.next().unwrap_or("10"), "[size]", "any double")?.max(1.);
+    let first = args.next();
+    let second = args.next();
     let config = settings::load(call.source)?;
-    let height = height(args.next(), config.vertical_height)?.max(1);
+    let (size, height) = dimensions(first, second, config.vertical_height)?;
     args.finish()?;
     config.check_radius(size)?;
     Ok((call.origin()?, size, height))
@@ -139,6 +155,19 @@ pub(super) fn run(call: &mut Call, args: &mut Arguments) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn optional_size_falls_back_to_the_height_converter() {
+        assert_eq!(dimensions(None, None, 256).unwrap(), (10., 256));
+        assert_eq!(
+            dimensions(Some("default-vertical-height"), None, 8).unwrap(),
+            (10., 8)
+        );
+        assert_eq!(dimensions(Some("-2"), Some("0"), 4).unwrap(), (1., 1));
+        assert!(
+            matches!(dimensions(Some("1.2.3"),None,4),Err(crate::Error::Invalid{arg, ..}) if arg=="[height]")
+        );
+    }
+
     #[test]
     fn green_skips_plants_but_thaw_stops_at_the_first_non_air_block() {
         let grass = StateId::from_raw(1).unwrap();
