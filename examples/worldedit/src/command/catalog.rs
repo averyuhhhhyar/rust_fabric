@@ -465,6 +465,12 @@ pub(super) const COMMANDS: &[Spec] = &[
         "[density]",
         super::layers::flora
     ),
+    command!(
+        ["pumpkins"],
+        "generation.pumpkins",
+        "[size]",
+        super::layers::pumpkins::run
+    ),
     command!(["/naturalize"], "region.naturalize", "", super::layers::run),
     command!(
         ["/replace", "/re", "/rep"],

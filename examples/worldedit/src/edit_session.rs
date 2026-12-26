@@ -115,8 +115,20 @@ impl<'a, 'env, 'local> EditSession<'a, 'env, 'local> {
         before: Option<StateId>,
         tag: Option<&Arc<[u8]>>,
     ) -> Result<()> {
+        self.queue(p, state, before, tag).map(|_| ())
+    }
+
+    /// Return whether the edit passed both the world and mask checks.
+    /// Multi-step generators must only expose accepted writes to later steps.
+    pub fn queue(
+        &mut self,
+        p: Point,
+        state: StateId,
+        before: Option<StateId>,
+        tag: Option<&Arc<[u8]>>,
+    ) -> Result<bool> {
         if !p.in_world(self.pos) {
-            return Ok(());
+            return Ok(false);
         }
         if let Some(mask) = &mut self.state.mask {
             let previous = match before {
@@ -128,13 +140,13 @@ impl<'a, 'env, 'local> EditSession<'a, 'env, 'local> {
                     };
                     let raw = self.source.snapshot(volume)?;
                     let Some(value) = StateId::from_raw(raw[0]) else {
-                        return Ok(());
+                        return Ok(false);
                     };
                     value
                 }
             };
             if !mask.test(&mut self.state.blocks, self.source, previous)? {
-                return Ok(());
+                return Ok(false);
             }
         }
         if let Some(tag) = tag {
@@ -147,7 +159,7 @@ impl<'a, 'env, 'local> EditSession<'a, 'env, 'local> {
         if self.pending.len() == BATCH {
             self.flush()?;
         }
-        Ok(())
+        Ok(true)
     }
 
     pub fn set_blocks(

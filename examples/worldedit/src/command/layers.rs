@@ -3,6 +3,7 @@
 //! LayerVisitor, GroundFunction and Naturalizer. Inspect each column from
 //! top to bottom, including the cell immediately above the selection.
 
+pub(super) mod pumpkins;
 use super::{Arguments, Call};
 use crate::{
     Result, edit_session,
