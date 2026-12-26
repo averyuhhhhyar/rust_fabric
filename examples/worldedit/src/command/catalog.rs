@@ -81,6 +81,19 @@ const SCHEMATIC: &[Spec] = &[
 ];
 
 pub(super) const COMMANDS: &[Spec] = &[
+    command!(
+        ["/setbiome"],
+        "biome.set",
+        "[-p] <target>",
+        super::biomes::edit
+    ),
+    command!(
+        ["/replacebiome"],
+        "biome.set",
+        "[-p] <from> <target>",
+        super::biomes::edit
+    ),
+    command!(["/world"], "world", "[world]", super::world::select),
     group!(["tool"], "", "<selwand|navwand|none>", TOOLS),
     command!(["none"], "", "", tool::bind),
     command!(["selwand", "/selwand"], "setwand", "", tool::bind),
@@ -192,6 +205,12 @@ pub(super) const COMMANDS: &[Spec] = &[
         "revolve",
         "[-ber] [-m <mask>] <pasteCount>",
         clipboard::revolve
+    ),
+    command!(
+        ["/pos"],
+        "selection.pos",
+        "[pos1] [pos2...] [-s <selectorChoice>]",
+        selection::positions::run
     ),
     command!(
         ["/pos1"],

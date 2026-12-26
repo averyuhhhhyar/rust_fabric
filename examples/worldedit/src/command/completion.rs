@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! WorldEdit suggestions replace complete parsed arguments. Quotes, UTF-16
 //! offsets and nested block properties must survive the Brigadier round trip.
+mod blocks;
 use super::{Context, Handler, Spec, lookup, schematic};
 use crate::{
-    function::mask,
     internal::command::{ExtractedArg, escape, parse, quote},
     util::string::byte_index,
 };
@@ -59,6 +59,13 @@ pub(super) fn complete(
             .collect();
         return Ok(Suggestions::replace(input.len(), formats));
     }
+    if spec.literals[0] == "/pos" && last.text == "-s" {
+        let names = super::selection::positions::CHOICES
+            .iter()
+            .map(|name| format!(" {name}"))
+            .collect();
+        return Ok(Suggestions::replace(input.len(), names));
+    }
     let choices = choices(source, spec, preceding, last.text.as_ref())?;
     Ok(ranged(input, last, choices))
 }
@@ -90,6 +97,9 @@ fn choices(
     preceding: &[ExtractedArg],
     last: &str,
 ) -> fabric::Result<Vec<String>> {
+    if spec.literals[0] == "/world" && preceding.is_empty() {
+        return super::world::suggestions(source, last);
+    }
     let prefix = last.to_lowercase();
     if last.starts_with('-') {
         return Ok(spec
@@ -109,18 +119,16 @@ fn choices(
         "placement" if preceding.is_empty() => {
             starting_with(super::selection::PLACEMENT_TYPES, &prefix)
         }
-        "/sel" => starting_with(
-            &[
-                "cuboid",
-                "extend",
-                "poly",
-                "ellipsoid",
-                "sphere",
-                "cyl",
-                "convex",
-            ],
-            &prefix,
-        ),
+        "/pos" if preceding.last().is_some_and(|arg| arg.text == "-s") => {
+            starting_with(super::selection::positions::CHOICES, &prefix)
+        }
+        "/sel" => {
+            let mut choices = starting_with(super::selection::positions::CHOICES, &prefix);
+            if "list".starts_with(&prefix) {
+                choices.push("list".to_owned());
+            }
+            choices
+        }
         "/expand" | "/contract" | "/shift" if !preceding.is_empty() => starting_with(
             &[
                 "north", "east", "south", "west", "up", "down", "me", "left", "right", "back",
@@ -132,25 +140,7 @@ fn choices(
             || spec.usage.contains("mask")
             || spec.usage.contains("<to>") =>
         {
-            let blocks = source.blocks()?;
-            mask::suggestions(last, |part| {
-                let block = part.trim_start_matches('!');
-                let negation = &part[..part.len() - block.len()];
-                let block = block.to_lowercase();
-                let qualified = block.contains(':');
-                let mut names = Vec::new();
-                for key in blocks.keys() {
-                    let name = if qualified {
-                        key
-                    } else {
-                        key.strip_prefix("minecraft:").unwrap_or(key)
-                    };
-                    if name.starts_with(&block) {
-                        names.push(format!("{negation}{name}"));
-                    }
-                }
-                names
-            })
+            blocks::suggest(source, last)?
         }
         _ => Vec::new(),
     })

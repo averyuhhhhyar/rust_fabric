@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: sk89q, WorldEdit team and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! SelectionCommands, ExpandCommands and the actor's placement settings.
+pub(super) mod positions;
 use super::{
     Arguments, Call,
     arguments::{coordinates, direction, integer},
@@ -15,9 +16,11 @@ use fabric::server::chat::{Click, RichSpan};
 use std::collections::BTreeMap;
 
 pub(super) fn position(call: &mut Call, args: &mut Arguments) -> Result<()> {
+    call.require_world()?;
     let point = match args.next() {
         Some(raw) => coordinates(raw, "[coordinates]")?,
-        None => Point::floor(call.pos),
+        None if call.is_player => Point::floor(call.pos),
+        None => return Err(Error::message("You must provide coordinates as console.")),
     };
     args.finish()?;
     let message = call.state.selector.set(call.literal == "/pos2", point)?;
@@ -25,6 +28,7 @@ pub(super) fn position(call: &mut Call, args: &mut Arguments) -> Result<()> {
 }
 
 pub(super) fn select(call: &mut Call, args: &mut Arguments) -> Result<()> {
+    call.require_world()?;
     let mode = args.next();
     if mode == Some("") {
         return Err(Error::usage("Not enough arguments."));
@@ -32,17 +36,24 @@ pub(super) fn select(call: &mut Call, args: &mut Arguments) -> Result<()> {
     args.finish()?;
     match mode {
         None => {
-            call.state.selector = Default::default();
+            call.state.selector.clear();
             call.info("Selection cleared.")
         }
-        Some("cuboid") => {
-            call.info("Cuboid: left click for point 1, right click for point 2")?;
+        Some(choice) => {
+            let Some(mode) = crate::regions::SelectionMode::parse(choice) else {
+                return modes(call);
+            };
+            call.state.selector.switch(mode);
+            call.info(mode.message())?;
             if args.flag('d') {
-                call.info("Default selector set to CUBOID.")?;
+                let code = match mode {
+                    crate::regions::SelectionMode::Cuboid => "CUBOID",
+                    crate::regions::SelectionMode::Extend => "EXTENDING_CUBOID",
+                };
+                call.info(format!("Default selector set to {code}."))?;
             }
             Ok(())
         }
-        Some(_) => modes(call),
     }
 }
 

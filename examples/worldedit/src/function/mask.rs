@@ -4,12 +4,17 @@ use super::{BlockCatalog, BlockInfo, parts, split_state};
 use crate::{Error, Result};
 use fabric::server::{blocks::StateId, commands::Context};
 
-/// Complete only the final block token. Commas inside block properties or
-/// quoted NBT belong to the block, including an unfinished final construct.
-pub fn suggestions(input: &str, complete: impl Fn(&str) -> Vec<String>) -> Vec<String> {
+pub(crate) fn tail(input: &str) -> (&str, &str) {
     let blocks = crate::util::string::split_outside_brackets(input, |c| c == ',');
     let token = blocks.last().copied().unwrap_or_default();
     let prefix = &input[..input.len() - token.len()];
+    (prefix, token)
+}
+
+/// Complete only the final block token. Commas inside block properties or
+/// quoted NBT belong to the block, including an unfinished final construct.
+pub fn suggestions(input: &str, complete: impl Fn(&str) -> Vec<String>) -> Vec<String> {
+    let (prefix, token) = tail(input);
     let mut suggestions = complete(token);
     if !prefix.is_empty() {
         for text in &mut suggestions {

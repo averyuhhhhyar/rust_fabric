@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! BlockArrayClipboard and ClipboardHolder. State IDs stay in the same order
 //! as a bulk server read. Transforms remain lazy until paste or serialization.
-use super::block_transform;
+use super::{biomes::BiomeVolume, block_transform};
 use crate::{
     Error, Result,
     edit_session::EditSession,
@@ -35,6 +35,7 @@ pub(crate) struct BlockArrayClipboard {
     pub region: CuboidRegion,
     pub origin: Point,
     pub states: Vec<StateId>,
+    pub biomes: Option<Arc<BiomeVolume>>,
     pub entities: BTreeMap<usize, Arc<[u8]>>,
 }
 
@@ -68,8 +69,46 @@ impl BlockArrayClipboard {
             region,
             origin,
             states,
+            biomes: None,
             entities,
         })
+    }
+
+    pub fn capture_biomes(&mut self, source: &mut Context, cut: Option<&Palette>) -> Result<usize> {
+        let mut biomes = BiomeVolume::capture(source, self.region)?;
+        let mut count = biomes.cells.len();
+        // ForwardExtentCopy consults the source mask for biomes only
+        // when it also runs a source function, as in //cut.
+        if let Some(mask) = cut {
+            let skipped = self.states.iter().enumerate().filter_map(|(i, state)| {
+                if mask.0[state].is_none() {
+                    count -= 1;
+                    Some(i)
+                } else {
+                    None
+                }
+            });
+            biomes.clear(skipped);
+        }
+        self.biomes = (count != 0).then(|| Arc::new(biomes));
+        Ok(count)
+    }
+
+    pub fn paste_biomes(
+        &self,
+        edit: &mut EditSession,
+        to: Point,
+        transform: Transform,
+    ) -> Result<usize> {
+        let Some(data) = &self.biomes else {
+            return Ok(0);
+        };
+        let rows = self
+            .region
+            .points()
+            .zip(data.iter())
+            .map(|(p, key)| (to + transform.point(p - self.origin, 0.), key));
+        edit.paste_biomes(rows)
     }
 
     pub fn palette(
@@ -175,6 +214,7 @@ mod tests {
             region,
             origin,
             states: vec![state(1); 9],
+            biomes: None,
             entities: BTreeMap::from([(4, Arc::<[u8]>::from([10, 0, 0, 0]))]),
         };
         clip.states[4] = state(2);

@@ -211,12 +211,22 @@ pub fn double(input: &str, arg: &'static str, expected: &str) -> Result<f64> {
 
 pub fn coordinates(raw: &str, arg: &'static str) -> Result<Point> {
     let bad = |reason: String| Error::bad_value(arg, reason, "any block vector in the form x,y,z");
-    let parts: Vec<_> = raw.split(',').collect();
-    let [x, y, z] = parts.as_slice() else {
+    // VectorConverter converts every component before validating arity.
+    let mut parts = [0; 3];
+    let mut count = 0;
+    for component in raw.split(',') {
+        let value =
+            crate::util::numbers::integer(component).ok_or_else(|| bad(number_error(component)))?;
+        if let Some(slot) = parts.get_mut(count) {
+            *slot = value;
+        }
+        count += 1;
+    }
+    if count != 3 {
         return Err(bad("Must have exactly 3 vector components".to_owned()));
-    };
-    let parse = |s: &str| crate::util::numbers::integer(s).ok_or_else(|| bad(number_error(s)));
-    Ok(Point::new(parse(x)?, parse(y)?, parse(z)?))
+    }
+    let [x, y, z] = parts;
+    Ok(Point::new(x, y, z))
 }
 
 pub fn direction(input: Option<&str>, pos: Position) -> Result<Point> {

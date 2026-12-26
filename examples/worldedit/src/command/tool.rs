@@ -312,6 +312,7 @@ fn click(player: &Player, point: Option<Point>, right: bool) -> fabric::Result<I
                     state: &mut state,
                     pos,
                     is_player: true,
+                    has_world: true,
                     literal: "navwand",
                     child_command: false,
                 };

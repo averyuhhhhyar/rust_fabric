@@ -3,6 +3,7 @@
 //! Piston-style command dispatch. Parameter parsing and user-visible failures
 //! remain separate from the server-thread mutation and session code.
 mod arguments;
+mod biomes;
 mod calculate;
 mod catalog;
 mod clipboard;
@@ -18,6 +19,7 @@ mod selection;
 mod target_block;
 pub(crate) mod tool;
 mod utility;
+mod world;
 
 use crate::{
     Error, Result,
@@ -92,9 +94,40 @@ fn execute(source: &mut Context, literal: &str, input: &str) -> fabric::Result<i
     if source.redirected() {
         return Ok(0);
     }
+    let player = source.player_id()?;
+    if literal != "/world"
+        && let Some(key) = local_session::world(player.as_deref().unwrap_or_default())
+    {
+        if let Some(result) = source.with_level(&key, |scope| {
+            execute_in(scope, literal, input, player, true)
+        })? {
+            return Ok(result);
+        }
+        source.reply(NEED_WORLD, feedback::RED)?;
+        return Ok(0);
+    }
+    execute_in(source, literal, input, player, false)
+}
+
+const NEED_WORLD: &str = "You need to provide a world (Try //world)";
+
+fn execute_in(
+    source: &mut Context,
+    literal: &str,
+    input: &str,
+    player: Option<String>,
+    overridden: bool,
+) -> fabric::Result<i32> {
     let Some(mut spec) = lookup(literal) else {
         return Ok(0);
     };
+    if overridden && !spec.permitted(source)? {
+        source.reply(
+            "You are not permitted to do that. Are you in the right mode?",
+            feedback::RED,
+        )?;
+        return Ok(0);
+    }
     let mut command = std::borrow::Cow::Borrowed(literal);
     // Piston token boundaries differ from Brigadier for leading escapes,
     // repeated whitespace, and quotes inside a block pattern.
@@ -148,7 +181,6 @@ fn execute(source: &mut Context, literal: &str, input: &str) -> fabric::Result<i
         command.to_mut().push_str(child);
         spec = next;
     };
-    let player = source.player_id()?;
     let session = local_session::for_actor(player.clone().unwrap_or_default(), source.dimension()?);
     let Ok(mut state) = session.try_borrow_mut() else {
         source.reply("An operation is already in progress.", feedback::RED)?;
@@ -165,6 +197,7 @@ fn execute(source: &mut Context, literal: &str, input: &str) -> fabric::Result<i
         state: &mut state,
         pos,
         is_player: player.is_some(),
+        has_world: player.is_some() || overridden,
         literal: spec.literals[0],
         child_command: command.contains(' '),
     };
@@ -183,6 +216,7 @@ struct Call<'a, 'env, 'local> {
     state: &'a mut LocalSession,
     pos: Position,
     is_player: bool,
+    has_world: bool,
     literal: &'static str,
     child_command: bool,
 }
@@ -197,7 +231,13 @@ impl Call<'_, '_, '_> {
             .placement_position(self.is_player.then(|| Point::floor(self.pos)))
             .ok_or_else(|| Error::message("Make a region selection first."))
     }
+    fn require_world(&self) -> Result<()> {
+        self.has_world
+            .then_some(())
+            .ok_or_else(|| Error::message(NEED_WORLD))
+    }
     fn region(&self) -> Result<CuboidRegion> {
+        self.require_world()?;
         self.state.selector.region()
     }
     fn pattern(&mut self, args: &mut Arguments) -> Result<Pattern> {
@@ -215,6 +255,7 @@ impl Call<'_, '_, '_> {
         Mask::parse(&mut self.state.blocks, self.source, input, arg)
     }
     fn edit(&mut self, action: impl FnOnce(&mut EditSession) -> Result<()>) -> Result<usize> {
+        self.require_world()?;
         EditSession::run(self.source, self.state, self.pos, action)
     }
 }

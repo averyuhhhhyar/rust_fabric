@@ -23,8 +23,22 @@ public final class EditingTest {
         var center = test.absolutePos(new BlockPos(2, 2, 2));
         var source = server.createCommandSourceStack(level).withPosition(Vec3.atCenterOf(center));
         Consumer<String> run = text -> server.getCommands().performPrefixedCommand(source, text);
-        run.accept("//pos1");
         var other = center.offset(1, 1, 1);
+        String first = center.getX() + "," + center.getY() + "," + center.getZ();
+        // Console has no implicit world or player position. A selection made
+        // before an explicit override must not permit a write.
+        var original = level.getBlockState(center);
+        run.accept("//pos1 " + first);
+        run.accept("//pos2 " + first);
+        run.accept("//set obsidian");
+        if (!level.getBlockState(center).equals(original)) {
+            throw new AssertionError("console selected a world implicitly");
+        }
+        var save = (net.minecraft.world.level.storage.ServerLevelData) level.getLevelData();
+        var types = server.registryAccess().lookupOrThrow(
+            net.minecraft.core.registries.Registries.DIMENSION_TYPE);
+        run.accept("//world \"" + save.getLevelName() + "_" + types.getKey(level.dimensionType()) + "\"");
+        run.accept("//pos1 " + first);
         run.accept("//pos2 " + other.getX() + "," + other.getY() + "," + other.getZ());
         run.accept("//set stone");
         check(test, center, Blocks.STONE);
@@ -58,7 +72,7 @@ public final class EditingTest {
         run.accept("//fill glass 1");
         check(test, center, Blocks.GLASS);
         check(test, center.east(), Blocks.OAK_LOG);
-        run.accept("//pos2");
+        run.accept("//pos2 " + first);
         level.setBlockAndUpdate(center, Blocks.CHEST.defaultBlockState());
         var chest = (Container) level.getBlockEntity(center);
         chest.setItem(0, new ItemStack(Items.DIAMOND, 7));
@@ -87,6 +101,7 @@ public final class EditingTest {
         checkChest(test, center);
         run.accept("//schem delete " + schematic + ".schem");
         run.accept("/clearclipboard");
+        run.accept("//world");
         System.out.println("worldedit:command-history-ok");
         test.succeed();
     }

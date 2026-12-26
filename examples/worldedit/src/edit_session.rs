@@ -3,6 +3,7 @@
 //! A WorldEdit operation records one history entry, even across many JNI
 //! batches. Java counts write attempts (including repeated symmetry points)
 //! separately from actual world changes.
+pub(crate) mod biomes;
 use crate::{
     Error, Result,
     function::{BlockCatalog, Mask, Pattern},

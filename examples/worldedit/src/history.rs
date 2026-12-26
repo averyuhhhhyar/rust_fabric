@@ -3,8 +3,11 @@
 //! Edit history from LocalSession and ChangeSetExtent. Retain block states
 //! densely and block-entity payloads sparsely. Both undo and redo replay the
 //! original write order, reversing it for undo to handle overlapping moves.
+mod biomes;
 use crate::Result;
+use biomes::BiomeChanges;
 use fabric::server::{
+    biomes::BiomeEdits,
     blocks::{BlockEntities, BlockPos, Edits, MAX_ENTITY_BYTES, StateId},
     commands::Context,
 };
@@ -27,6 +30,7 @@ type Tags = BTreeMap<usize, Arc<[u8]>>;
 #[derive(Default, Debug)]
 pub(crate) struct ChangeSet {
     blocks: Vec<BlockChange>,
+    biomes: Vec<BiomeChanges>,
     before: Tags,
     after: Tags,
     tag_bytes: usize,
@@ -54,15 +58,29 @@ impl ChangeSet {
         }
     }
 
+    pub fn write_biomes(&mut self, source: &mut Context, edits: BiomeEdits) -> Result<()> {
+        if !edits.is_empty() {
+            self.biomes.push(BiomeChanges::write(source, edits)?);
+        }
+        Ok(())
+    }
+
     fn bytes(&self) -> usize {
         // Include allocation capacity plus a conservative per-entry allowance
         // for the two maps. Shared payloads are counted for each edit.
         self.blocks.capacity() * size_of::<BlockChange>()
             + self.tag_bytes
+            + self.biomes.capacity() * size_of::<BiomeChanges>()
+            + self.biomes.iter().map(BiomeChanges::bytes).sum::<usize>()
             + (self.before.len() + self.after.len()) * 64
     }
 
     fn replay(&self, source: &mut Context, redo: bool) -> Result<()> {
+        if !redo {
+            for changes in self.biomes.iter().rev() {
+                changes.undo(source)?;
+            }
+        }
         let tags = if redo { &self.after } else { &self.before };
         let mut edits = Edits::with_capacity(BATCH.min(self.blocks.len()));
         let mut entities = BlockEntities::default();
@@ -91,6 +109,11 @@ impl ChangeSet {
                 .try_for_each(&mut add)?;
         }
         write_batches(source, &edits, &entities, |_, _| {})?;
+        if redo {
+            for changes in &self.biomes {
+                changes.redo(source)?;
+            }
+        }
         Ok(())
     }
 }
@@ -112,7 +135,7 @@ impl History {
     }
 
     fn remember_with_budget(&mut self, change: ChangeSet, budget: usize) {
-        if change.affected == 0 {
+        if change.affected == 0 && change.biomes.is_empty() {
             return;
         }
         self.future.clear();

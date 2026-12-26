@@ -21,9 +21,9 @@ pub(super) fn holder(call: &Call) -> Result<ClipboardHolder> {
         .ok_or_else(|| Error::message(EMPTY))
 }
 
-fn status(call: &mut Call, blocks: usize) -> Result<()> {
+fn status(call: &mut Call, blocks: usize, biomes: usize) -> Result<()> {
     call.info(format!("{blocks} blocks affected"))?;
-    call.info("0 biomes affected")?;
+    call.info(format!("{biomes} biomes affected"))?;
     call.info("0 entities affected")
 }
 
@@ -70,6 +70,11 @@ pub(super) fn copy_cut(call: &mut Call, args: &mut Arguments) -> Result<()> {
         Transform::default(),
         filter,
     )?;
+    let biomes = if args.flag('b') {
+        data.capture_biomes(call.source, leave.is_some().then_some(&palette))?
+    } else {
+        0
+    };
     if let Some(pattern) = &mut leave {
         call.edit(|edit| {
             for (_, p, state) in data.selected(&palette) {
@@ -80,7 +85,7 @@ pub(super) fn copy_cut(call: &mut Call, args: &mut Arguments) -> Result<()> {
     }
     let count = data.clear_unselected(&palette, call.block("air")?);
     call.state.clipboard = Some(data.into());
-    status(call, count)
+    status(call, count, biomes)
 }
 
 pub(super) fn paste(call: &mut Call, args: &mut Arguments) -> Result<()> {
@@ -94,10 +99,14 @@ pub(super) fn paste(call: &mut Call, args: &mut Arguments) -> Result<()> {
     };
     let only_select = args.flag('n');
     let mut count = 0;
+    let mut biomes = 0;
     if !only_select {
         let palette = data.palette(call.source, &mut call.state.blocks, transform, filter)?;
         call.edit(|edit| {
             count = data.paste(edit, &palette, to, transform, 0.)?;
+            if args.flag('b') {
+                biomes = data.paste_biomes(edit, to, transform)?;
+            }
             Ok(())
         })?;
     }
@@ -110,7 +119,7 @@ pub(super) fn paste(call: &mut Call, args: &mut Arguments) -> Result<()> {
         call.info("Selected clipboard paste region.")
     } else {
         call.info(format!("The clipboard has been pasted at {to}"))?;
-        status(call, count)
+        status(call, count, biomes)
     }
 }
 
@@ -196,7 +205,10 @@ pub(super) fn move_stack(call: &mut Call, args: &mut Arguments) -> Result<()> {
     }
     // Capture first, preserving the source when it overlaps a destination.
     let origin = region.min();
-    let data = BlockArrayClipboard::capture(call.source, region, origin)?;
+    let mut data = BlockArrayClipboard::capture(call.source, region, origin)?;
+    if args.flag('b') {
+        data.capture_biomes(call.source, None)?;
+    }
     let transform = Transform::default();
     let palette = data.palette(call.source, &mut call.state.blocks, transform, filter)?;
     let mut changed = 0;
@@ -207,7 +219,9 @@ pub(super) fn move_stack(call: &mut Call, args: &mut Arguments) -> Result<()> {
             }
         }
         for n in 1..=copies {
-            changed += data.paste(edit, &palette, origin + stride * n, transform, 0.)?;
+            let to = origin + stride * n;
+            changed += data.paste(edit, &palette, to, transform, 0.)?;
+            changed += data.paste_biomes(edit, to, transform)?;
         }
         Ok(())
     })?;
@@ -236,6 +250,9 @@ pub(super) fn revolve(call: &mut Call, args: &mut Arguments) -> Result<()> {
     }
     let origin = call.origin()?;
     let mut data = BlockArrayClipboard::capture(call.source, region, origin)?;
+    if args.flag('b') {
+        data.capture_biomes(call.source, None)?;
+    }
     filter.ignore_air = true;
     let selected = data.palette(
         call.source,
@@ -260,6 +277,7 @@ pub(super) fn revolve(call: &mut Call, args: &mut Arguments) -> Result<()> {
                 },
             )?;
             data.paste(edit, &palette, origin, transform, 0.5)?;
+            data.paste_biomes(edit, origin, transform)?;
         }
         Ok(())
     })?;
