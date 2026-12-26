@@ -31,10 +31,28 @@ thread_local! {
     // A new integrated server can reuse a Java thread. SERVER_STOPPED
     // clears actor state before another world becomes visible.
     static SESSIONS: RefCell<Sessions> = RefCell::default();
+    static OVERRIDES: RefCell<HashMap<String, Rc<str>>> = RefCell::default();
 }
 
 pub(crate) fn clear() {
     SESSIONS.with_borrow_mut(HashMap::clear);
+    OVERRIDES.with_borrow_mut(HashMap::clear);
+}
+
+/// Dimension keys are resolved against the live server for each command.
+/// Never retain a level object, even for a long-lived console override.
+pub(crate) fn set_world(identity: String, key: Option<String>) {
+    OVERRIDES.with_borrow_mut(|overrides| {
+        if let Some(key) = key {
+            overrides.insert(identity, Rc::from(key));
+        } else {
+            overrides.remove(&identity);
+        }
+    });
+}
+
+pub(crate) fn world(identity: &str) -> Option<Rc<str>> {
+    OVERRIDES.with_borrow(|overrides| overrides.get(identity).cloned())
 }
 
 /// Release the map borrow before touching Java. A same-player recursive
@@ -58,6 +76,20 @@ mod tests {
         assert!(!guest.borrow().is_place_at_pos1());
         clear();
         assert!(!actor().borrow().is_place_at_pos1());
+    }
+
+    #[test]
+    fn world_override_is_scoped_to_the_actor_and_cleared_on_stop() {
+        clear();
+        set_world(String::new(), Some("minecraft:overworld".into()));
+        assert_eq!(world("").as_deref(), Some("minecraft:overworld"));
+        assert!(world("player").is_none());
+        set_world("player".into(), Some("example:test".into()));
+        set_world(String::new(), None);
+        assert!(world("").is_none());
+        assert_eq!(world("player").as_deref(), Some("example:test"));
+        clear();
+        assert!(world("player").is_none());
     }
 
     #[test]

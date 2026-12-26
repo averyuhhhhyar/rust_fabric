@@ -90,6 +90,9 @@ fn choices(
     preceding: &[ExtractedArg],
     last: &str,
 ) -> fabric::Result<Vec<String>> {
+    if spec.literals[0] == "/world" && preceding.is_empty() {
+        return super::world::suggestions(source, last);
+    }
     let prefix = last.to_lowercase();
     if last.starts_with('-') {
         return Ok(spec

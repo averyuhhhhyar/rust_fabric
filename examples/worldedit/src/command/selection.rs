@@ -15,9 +15,11 @@ use fabric::server::chat::{Click, RichSpan};
 use std::collections::BTreeMap;
 
 pub(super) fn position(call: &mut Call, args: &mut Arguments) -> Result<()> {
+    call.require_world()?;
     let point = match args.next() {
         Some(raw) => coordinates(raw, "[coordinates]")?,
-        None => Point::floor(call.pos),
+        None if call.is_player => Point::floor(call.pos),
+        None => return Err(Error::message("You must provide coordinates as console.")),
     };
     args.finish()?;
     let message = call.state.selector.set(call.literal == "/pos2", point)?;

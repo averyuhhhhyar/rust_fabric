@@ -81,6 +81,7 @@ const SCHEMATIC: &[Spec] = &[
 ];
 
 pub(super) const COMMANDS: &[Spec] = &[
+    command!(["/world"], "world", "[world]", super::world::select),
     group!(["tool"], "", "<selwand|navwand|none>", TOOLS),
     command!(["none"], "", "", tool::bind),
     command!(["selwand", "/selwand"], "setwand", "", tool::bind),
