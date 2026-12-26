@@ -115,6 +115,33 @@ class Matrix(unittest.TestCase):
             ):
                 probe_coverage(report, file, script)
 
+    def test_setup_difference_only_excludes_its_own_handler(self):
+        self.generate(command("/set", "/s"), command("/count"))
+        report = {"steps": 9, "mismatches": [{"step": 1}]}
+        probes = probe_coverage(
+            report, self.folder / "coverage.json", self.folder / "alias.txt"
+        )
+        self.assertEqual(probes["matching"], 3)
+        self.assertEqual(probes["matching_with_setup"], 1)
+        self.assertEqual((probes["matching_handlers"], probes["handlers"]), (1, 2))
+        self.assertEqual(
+            [case["setup_matches"] for case in probes["cases"]], [False, False, True]
+        )
+
+    def test_guest_and_switches_do_not_count_absent_setups(self):
+        self.generate(command("/set", "/s", parts=[flag("a")]), command("/count"))
+        for suite, steps, total in [("guest", 3, 2), ("flag", 4, 1)]:
+            with self.subTest(suite):
+                probes = probe_coverage(
+                    {"steps": steps, "mismatches": [{"step": steps}]},
+                    self.folder / "coverage.json",
+                    self.folder / f"{suite}.txt",
+                )
+                self.assertEqual(probes["handlers"], total)
+                self.assertEqual(probes["matching_handlers"], total - 1)
+                self.assertEqual(probes["matching_with_setup"], probes["count"] - 1)
+                self.assertTrue(all(case["setup_matches"] for case in probes["cases"]))
+
     def test_setup_steps_are_not_probes(self):
         matrix = self.generate(command("/set", "/s"))
         report = {"steps": 5, "mismatches": [{"step": 1}, {"step": 5}]}

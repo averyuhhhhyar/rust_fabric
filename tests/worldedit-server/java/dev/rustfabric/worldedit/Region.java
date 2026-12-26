@@ -11,6 +11,9 @@ import java.util.Map;
 import java.util.TreeMap;
 import net.minecraft.commands.arguments.blocks.BlockStateParser;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Holder;
+import net.minecraft.world.level.biome.Biome;
+import net.minecraft.world.level.chunk.PalettedContainer;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -26,6 +29,7 @@ final class Region {
     private final int height;
     private final int length;
     private final BlockState[] previous;
+    private final List<Holder<Biome>> initialBiomes = new ArrayList<>();
     private final IdentityHashMap<BlockState, String> names = new IdentityHashMap<>();
     private static final int RESET = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE | Block.UPDATE_SUPPRESS_DROPS;
 
@@ -41,6 +45,29 @@ final class Region {
         this.height = height;
         this.length = length;
         previous = new BlockState[width * height * length];
+    }
+
+    /** Restore the original resolved biome of every sampled block between command groups. */
+    void resetGroup() {
+        reset();
+        boolean first = initialBiomes.isEmpty();
+        int index = 0;
+        for (int y = minY; y < minY + height; y++) {
+            for (int z = minZ; z < minZ + length; z++) {
+                for (int x = minX; x < minX + width; x++, index++) {
+                    var current = level.getBiome(x, y, z);
+                    if (first) {
+                        initialBiomes.add(current);
+                    } else if (current != initialBiomes.get(index)) {
+                        var chunk = level.getChunk(x >> 4, z >> 4);
+                        var section = chunk.getSection(chunk.getSectionIndex(y));
+                        var biomes = (PalettedContainer<Holder<Biome>>) section.getBiomes();
+                        biomes.getAndSet(x & 15, y & 15, z & 15, initialBiomes.get(index));
+                        chunk.markUnsaved();
+                    }
+                }
+            }
+        }
     }
 
     void reset() {
