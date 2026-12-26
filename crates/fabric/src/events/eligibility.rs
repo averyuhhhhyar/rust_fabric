@@ -39,7 +39,7 @@ impl Registrations {
         }
     }
 
-    fn insert(&self, event: i32, group: i32, add: impl FnOnce(usize)) {
+    fn insert<R>(&self, event: i32, group: i32, add: impl FnOnce(usize) -> R) -> R {
         let count = &self.counts[event as usize];
         let mut groups = self.groups.write().unwrap_or_else(PoisonError::into_inner);
         let event_groups = groups.entry(event).or_default();
@@ -47,9 +47,10 @@ impl Registrations {
         // Reserve before changing the callback registry. The slot is visible
         // to Rust first and cannot match an already computed Java mask.
         event_groups.reserve(1);
-        add(event_groups.len());
+        let result = add(event_groups.len());
         event_groups.push(group);
         count.store(next, Ordering::Release);
+        result
     }
 
     fn snapshot(&self, event: i32) -> Result<Vec<i32>> {
@@ -100,15 +101,94 @@ pub(super) struct Registered<T> {
     pub callback: T,
 }
 
-pub(super) fn publish<T>(key: Key, callback: T, insert: impl FnOnce(Registered<T>)) {
+pub(super) fn publish<T, R>(key: Key, callback: T, insert: impl FnOnce(Registered<T>) -> R) -> R {
     key.track();
     let add = |slot| insert(Registered { slot, callback });
-    if fabric_bindings::event_mask(key.id).is_some() {
-        PUBLISHED.insert(key.id, key.group, add);
+    let result = if fabric_bindings::event_mask(key.id).is_some() {
+        PUBLISHED.insert(key.id, key.group, add)
     } else {
-        add(0);
-    }
+        add(0)
+    };
     fabric_runtime::subscribe(key.id);
+    result
+}
+
+/// One saturated bit per installed listener. Use the same aligned release
+/// publication and class lifetime as counts. Java may omit work when it sees a
+/// busy bit, but Rust always checks capacity again before accepting the input.
+#[cfg(feature = "async")]
+#[derive(Clone, Copy)]
+pub(crate) struct Busy(Option<(&'static AtomicI32, i32)>);
+
+#[cfg(feature = "async")]
+impl Busy {
+    pub(super) fn for_slot(event: i32, slot: usize, enabled: bool) -> Self {
+        Self::at(
+            &PUBLISHED.counts,
+            fabric_bindings::admission_words(event).filter(|_| enabled),
+            slot,
+        )
+    }
+
+    fn at(words: &'static [AtomicI32], base: Option<usize>, slot: usize) -> Self {
+        let Some(base) = base.filter(|_| slot < 64) else {
+            // An unfiltered build or late registration uses Rust alone.
+            return Self(None);
+        };
+        Self(Some((&words[base + slot / 32], 1_i32 << (slot % 32))))
+    }
+
+    pub(crate) fn set(self, full: bool) {
+        if let Some((word, bit)) = self.0 {
+            if full {
+                word.fetch_or(bit, Ordering::Release);
+            } else {
+                word.fetch_and(!bit, Ordering::Release);
+            }
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn test_lane(word: &'static AtomicI32) -> Self {
+        Self(Some((word, 1)))
+    }
+}
+
+#[cfg(all(test, feature = "async"))]
+#[test]
+fn slot_ownership_stops_after_two_words_and_masks_are_independent() {
+    static WORDS: [AtomicI32; 4] = [const { AtomicI32::new(0) }; 4];
+    let busy = |event: usize, slot: usize| Busy::at(&WORDS, Some(event * 2), slot);
+    let load = || {
+        WORDS
+            .each_ref()
+            .map(|word| word.load(Ordering::Acquire) as u32)
+    };
+    for slot in [0, 31, 32, 63, 64, 65, usize::MAX] {
+        busy(0, slot).set(true);
+    }
+    busy(1, 31).set(true);
+    busy(1, 32).set(true);
+    assert_eq!(load(), [0x8000_0001, 0x8000_0001, 0x8000_0000, 1]);
+    busy(0, 31).set(false);
+    busy(0, 32).set(false);
+    busy(0, 64).set(false);
+    assert_eq!(load(), [1, 0x8000_0000, 0x8000_0000, 1]);
+    std::thread::scope(|scope| {
+        for lane in 0..8 {
+            scope.spawn(move || {
+                for slot in (lane..64).step_by(8) {
+                    let bit = busy(0, slot);
+                    for _ in 0..256 {
+                        bit.set(true);
+                        bit.set(false);
+                    }
+                    bit.set(slot % 2 == 0);
+                }
+            });
+        }
+    });
+    assert_eq!(load(), [0x5555_5555, 0x5555_5555, 0x8000_0000, 1]);
 }
 
 thread_local! {

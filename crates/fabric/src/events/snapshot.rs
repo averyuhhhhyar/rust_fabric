@@ -11,6 +11,9 @@ use fabric_bindings::{EventSamples, InventorySnapshot};
 use fabric_runtime::jni::errors::Result;
 use std::marker::PhantomData;
 
+#[cfg(feature = "async")]
+mod asynchronous;
+
 mod sealed {
     pub trait Select {}
 }
@@ -99,6 +102,8 @@ tuple!(A, B);
 tuple!(A, B, C);
 tuple!(A, B, C, D);
 
+type SnapshotState<P, S, Q> = PhantomData<fn() -> (P, S, Q)>;
+
 /// Select only the owned fields a callback needs. The selected data is read
 /// once before any Rust callback, even if several callbacks request it.
 ///
@@ -129,10 +134,23 @@ tuple!(A, B, C, D);
 /// const _: u8 = mask((Player::health(), (Player::velocity(), Player::health())));
 /// ```
 #[must_use]
-pub struct SnapshotTick<const ID: i32, P, S>(PhantomData<fn() -> (P, S)>);
+pub struct SnapshotTick<
+    const ID: i32,
+    P,
+    S,
+    Q = (),
+    const N: usize = 0,
+    const D: bool = false,
+    T = (),
+>(SnapshotState<P, S, Q>, T);
 
-impl<const ID: i32, P, S> Copy for SnapshotTick<ID, P, S> {}
-impl<const ID: i32, P, S> Clone for SnapshotTick<ID, P, S> {
+impl<const ID: i32, P, S, Q, const N: usize, const D: bool, T: Copy> Copy
+    for SnapshotTick<ID, P, S, Q, N, D, T>
+{
+}
+impl<const ID: i32, P, S, Q, const N: usize, const D: bool, T: Copy> Clone
+    for SnapshotTick<ID, P, S, Q, N, D, T>
+{
     fn clone(&self) -> Self {
         *self
     }
@@ -141,47 +159,34 @@ impl<const ID: i32, P, S> Clone for SnapshotTick<ID, P, S> {
 impl<const ID: i32, P, const WORLD: bool> Tick<ID, ClientEvent, P, true, WORLD> {
     /// Replace the live callback argument with an owned value or tuple.
     pub const fn snapshot<S: Snapshot>(self, _: S) -> SnapshotTick<ID, P, S> {
-        SnapshotTick(PhantomData)
+        SnapshotTick(PhantomData, ())
+    }
+}
+
+impl<const ID: i32, P: Program, S: Snapshot, Q, const N: usize, const D: bool, T>
+    SnapshotTick<ID, P, S, Q, N, D, T>
+{
+    fn key<const ADMISSION: bool>() -> Key {
+        Key {
+            id: ID,
+            label: Registration::<ID, Step<P, Capture<S, ADMISSION, D>>>::LABEL,
+            group: Registration::<ID, Step<P, Capture<S, ADMISSION, D>>>::GROUP,
+        }
     }
 }
 
 impl<const ID: i32, P: Program, S: Snapshot> SnapshotTick<ID, P, S> {
-    fn key(self) -> Key {
-        Key {
-            id: ID,
-            label: Registration::<ID, Step<P, Capture<S>>>::LABEL,
-            group: Registration::<ID, Step<P, Capture<S>>>::GROUP,
-        }
-    }
-
     /// Execute inline for a single ordinary listener. Multiple compatible
     /// listeners can consume the owned data on the Rayon pool.
     pub fn register(self, mut listener: impl FnMut(S::Output) -> Result<()> + Send + 'static) {
-        self.key()
-            .register(move |args| listener(S::read(&args.samples)?).map(|()| 0));
+        Self::key::<false>().register(move |args| listener(S::read(&args.samples)?).map(|()| 0));
     }
 
     /// Consume this entry snapshot in order on the Minecraft thread.
     pub fn register_local(self, listener: impl Fn(S::Output) -> Result<()> + 'static) {
-        client_local(self.key(), move |args| listener(S::read(&args.samples)?));
-    }
-
-    #[cfg(feature = "async")]
-    /// Start one Tokio future and skip new work until it finishes.
-    pub fn register_async<Fut: Future<Output = ()> + Send + 'static>(
-        self,
-        work: impl Fn(S::Output) -> Fut + Send + Sync + 'static,
-    ) -> std::io::Result<()> {
-        let task = crate::asynchronous::Task::new(work)?;
-        let cancel = std::sync::Arc::clone(&task);
-        super::client::ClientLifecycleEvents::CLIENT_STOPPING.register_local(move |_| {
-            cancel.cancel();
-            Ok(())
+        client_local(Self::key::<false>(), move |args| {
+            listener(S::read(&args.samples)?)
         });
-        client_local(self.key(), move |args| {
-            task.run(|| S::read(&args.samples).map(Some))
-        });
-        Ok(())
     }
 }
 
@@ -190,14 +195,18 @@ mod tests {
     use super::super::client::ClientTickEvents;
     use super::*;
 
+    fn key<const ID: i32, P: Program, S: Snapshot>(_: SnapshotTick<ID, P, S>) -> Key {
+        SnapshotTick::<ID, P, S>::key::<false>()
+    }
+
     #[test]
     fn tuple_order_changes_output_but_reuses_registration_group() {
         let event = ClientTickEvents::END_CLIENT_TICK.require_player();
         let first = event.snapshot((Player::health(), Player::velocity()));
         let second = event.snapshot((Player::velocity(), Player::health()));
         assert_eq!(std::mem::size_of_val(&first), 0);
-        let first = first.key();
-        let second = second.key();
+        let first = key(first);
+        let second = key(second);
         assert_eq!(first.label, second.label);
         assert_eq!(first.group, second.group);
     }
