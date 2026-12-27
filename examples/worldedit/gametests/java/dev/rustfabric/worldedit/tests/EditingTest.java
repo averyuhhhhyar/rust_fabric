@@ -127,6 +127,12 @@ public final class EditingTest {
         return result;
     }
 
+    private static String standPosition(BlockPos base) {
+        // Far from the origin, Double.toString switches to exponents that vanilla rejects.
+        return String.format(java.util.Locale.ROOT, "%.1f %d %.1f",
+            base.getX() + 0.5, base.getY() + 1, base.getZ() + 0.5);
+    }
+
     private static void mountedClipboard(GameTestHelper test, Consumer<String> run, BlockPos base) {
         var level = test.getLevel();
         var before = level.getBlockState(base);
@@ -137,8 +143,8 @@ public final class EditingTest {
             run.accept("//pos2 " + base.getX() + "," + (base.getY() + 1) + "," + base.getZ());
             run.accept("//copy");
             level.setBlockAndUpdate(base, Blocks.STONE.defaultBlockState());
-            run.accept("/summon minecraft:armor_stand " + (base.getX() + 0.5) + " " + (base.getY() + 1)
-                + " " + (base.getZ() + 0.5) + " {Tags:['" + tag + "'],NoGravity:1b,Passengers:["
+            run.accept("/summon minecraft:armor_stand " + standPosition(base)
+                + " {Tags:['" + tag + "'],NoGravity:1b,Passengers:["
                 + "{id:'minecraft:armor_stand',Tags:['" + tag + "'],NoGravity:1b}]}");
             var pair = stands(test, tag);
             if (pair.size() != 2) throw new AssertionError("Expected two test stands");
@@ -178,8 +184,8 @@ public final class EditingTest {
             // A tracked rider can acquire a foreign passenger between paste
             // and undo. The whole group must remain intact until detached.
             var parent = again.stream().filter(ArmorStand::isPassenger).findFirst().orElseThrow();
-            run.accept("/summon minecraft:armor_stand " + (base.getX() + 0.5) + " " + (base.getY() + 1)
-                + " " + (base.getZ() + 0.5) + " {Tags:['" + tag + "'],NoGravity:1b}");
+            run.accept("/summon minecraft:armor_stand " + standPosition(base)
+                + " {Tags:['" + tag + "'],NoGravity:1b}");
             var extra = stands(test, tag).stream().filter(e -> !pair.contains(e) && !again.contains(e))
                 .findFirst().orElseThrow();
             if (!extra.startRiding(parent, true, true)) throw new AssertionError("Could not attach test passenger");
