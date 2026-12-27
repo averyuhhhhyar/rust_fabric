@@ -1,6 +1,15 @@
-//! Convert each encountered state to the GPU material word once per level.
+//! Convert each encountered state to a terrain word once per level.
 //! High byte carries type and shape. Low 24 bits carry sRGB.
 use fabric::client::sections::BlockInfo;
+
+// Dropping LIGHT gives the packed lamp used by local_lighting. The shape bit
+// and four-bit intensity are separate from the normal stored on a mesh face.
+pub(super) const LIGHT: u32 = 1 << 30;
+pub(super) const CUBE: u32 = 1 << 28;
+
+pub(super) fn cube_light(value: u32) -> bool {
+    value & (LIGHT | CUBE) == (LIGHT | CUBE)
+}
 
 pub(super) fn classify(block: BlockInfo<'_>) -> u32 {
     if block.air {
@@ -28,10 +37,8 @@ pub(super) fn classify(block: BlockInfo<'_>) -> u32 {
             _ => 0xffad57,
         };
         // Point emitters must not cast the shadow of an opaque unit cube.
-        if !block.solid_render {
-            return (0x30 | u32::from(block.emission)) << 24 | light;
-        }
-        return 0x03000000 | light;
+        let shape = if block.solid_render { CUBE } else { 0 };
+        return LIGHT | shape | u32::from(block.emission) << 24 | light;
     }
     if !block.solid_render {
         return 0;

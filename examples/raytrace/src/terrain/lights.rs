@@ -1,6 +1,6 @@
 //! World-space light bins built on the meshing thread. Shaders visit at most
 //! four nearby sources even in caves containing thousands of luminous blocks.
-use super::{Cells, Pos, Region};
+use super::{Cells, Pos, Region, material};
 use std::collections::BTreeMap;
 
 const CELLS: usize = 10; // Five sections, two bins per section on each axis.
@@ -8,8 +8,6 @@ const EDGE: f32 = 8.;
 const SLOTS: usize = 4;
 const REACH: f32 = 12.;
 const RADIUS: f32 = REACH + EDGE * 0.867;
-const POINT: u32 = 0x30;
-const SOLID: u32 = 3;
 
 #[derive(Clone, Copy, Default)]
 struct Source {
@@ -24,27 +22,27 @@ impl Source {
     }
 }
 
+fn priority(value: u32) -> (u32, bool) {
+    (value >> 24 & 15, value & material::CUBE != 0)
+}
+
 // Pick one light per 4 x 4 x 4 volume to limit the cost of building a
-// cluster directly above lava. Prefer full blocks over small lights.
+// cluster directly above lava. Prefer full blocks at equal intensity.
 fn collect(cells: &Cells) -> Vec<Source> {
     let mut brightest = [Source::default(); 64];
     for (index, &value) in cells.iter().enumerate() {
-        let raw = value >> 24;
-        let intensity = match raw {
-            SOLID => 15,
-            POINT..=0x3f => raw & 15,
-            _ => continue,
-        };
+        if value & material::LIGHT == 0 {
+            continue;
+        }
         let x = index & 15;
         let y = index >> 8;
         let z = index >> 4 & 15;
         let slot = x / 4 + z / 4 * 4 + y / 4 * 16;
         let source = &mut brightest[slot];
-        if intensity > (source.color >> 24 & 15) {
-            let shape = if raw == SOLID { 16 } else { 0 };
+        if priority(value) > priority(source.color) {
             *source = Source {
                 center: [x, y, z].map(|v| v as f32 + 0.5),
-                color: (shape | intensity) << 24 | (value & 0xffffff),
+                color: value & !material::LIGHT,
             };
         }
     }
@@ -131,14 +129,58 @@ impl Sources {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use fabric::client::sections::BlockInfo;
     use std::sync::Arc;
+
+    fn lamp(emission: u8, solid_render: bool) -> u32 {
+        material::classify(BlockInfo {
+            state_id: 0,
+            key: "test:lamp",
+            air: false,
+            solid_render,
+            has_block_entity: false,
+            map_color: 0,
+            glass_color: None,
+            connections: 0,
+            emission,
+            water_height: 0,
+        })
+    }
+
+    #[test]
+    fn lamps_keep_the_block_emission_and_shadow_shape() {
+        let mut cells = [0; 4096];
+        for solid in [false, true] {
+            cells[0] = lamp(0, solid);
+            assert!(collect(&cells).is_empty());
+            for level in 1..=15 {
+                cells[0] = lamp(level, solid);
+                let sources = collect(&cells);
+                assert_eq!(sources.len(), 1);
+                let packed = u32::from(solid) << 28 | u32::from(level) << 24 | 0xffad57;
+                assert_eq!(sources[0].color, packed);
+            }
+        }
+    }
+
+    #[test]
+    fn cluster_prefers_the_brightest_lamp_then_the_solid_block() {
+        let mut cells = [0; 4096];
+        for (cube, point) in [(0, 1), (1, 0)] {
+            cells[cube] = lamp(3, true);
+            cells[point] = lamp(14, false);
+            assert_eq!(collect(&cells)[0].color, 0x0effad57);
+            cells[cube] = lamp(14, true);
+            assert_eq!(collect(&cells)[0].color, 0x1effad57);
+        }
+    }
 
     #[test]
     fn neighboring_sections_see_the_same_light_until_unload() {
         let mut sources = Sources::default();
         let mut area = Region::new();
         let mut cells = [0u32; 4096];
-        cells[15] = 0x3e44ddaa;
+        cells[15] = 0x4e44ddaa;
         area.update([-1_874_999, -4, 0], Some(Arc::new(cells)));
         area.update([-1_874_998, -4, 0], Some(Arc::new([0x01405060; 4096])));
         let grid = sources.rebuild(&area.changes());
@@ -156,7 +198,7 @@ mod tests {
     fn interior_light_clusters_are_bounded_and_cleared_on_dimension_change() {
         let mut sources = Sources::default();
         let mut area = Region::new();
-        area.update([0, 0, 0], Some(Arc::new([0x03ff8844; 4096])));
+        area.update([0, 0, 0], Some(Arc::new([0x5fff8844; 4096])));
         let grid = sources.rebuild(&area.changes());
         assert_eq!(grid.entries.len(), 4 * 1000);
         assert!(grid.entries[..4].iter().all(|p| p[3] == 0x1fff8844));

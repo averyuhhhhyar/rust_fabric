@@ -1,6 +1,6 @@
 //! Greedy section-local quads. Transparent media keep their own entry/exit
 //! faces so the integrator can follow rays through several blocks of glass.
-use super::{AXES, Mesh, Pos, Region, Surface, offset};
+use super::{AXES, Mesh, Pos, Region, Surface, material::cube_light, offset};
 
 const SOLID: u32 = 1;
 const GLASS: u32 = 2;
@@ -32,9 +32,10 @@ fn water(raw: u32) -> u32 {
 
 fn medium(value: u32) -> u32 {
     match value >> 24 {
-        SOLID | EMITTER => SOLID,
+        SOLID => SOLID,
         GLASS => GLASS,
         FLUID..=0x29 => WATER,
+        _ if cube_light(value) => SOLID,
         _ => 0,
     }
 }
@@ -130,6 +131,8 @@ impl Surface {
                                 surface.strip(cell, face, raw, depth, 9)
                             }
                         };
+                    } else if cube_light(raw) {
+                        *entry = EMITTER << 24 | (raw & 0xffffff);
                     } else {
                         *entry = raw;
                     }
@@ -312,6 +315,22 @@ mod tests {
             .filter(|quad| quad.iter().all(|p| p[axis] == plane))
             .map(|quad| ((quad[2][u] - quad[0][u]) * (quad[2][v] - quad[0][v])).abs())
             .sum()
+    }
+
+    #[test]
+    fn solid_lamp_levels_merge_without_leaking_into_face_normals() {
+        let mut region = Region::new();
+        let mut cells = [0; 4096];
+        cells[0] = 0x53ff8844;
+        cells[1] = 0x5fff8844;
+        cells[2] = 0x4eff8844; // A point source has no surface.
+        region.update([0; 3], Some(Arc::new(cells)));
+        let surface = Surface::extract(&region, [0; 3]).unwrap();
+        assert_eq!(area_on(&surface, 0, 2.), 1.);
+        assert_eq!(surface.faces.len(), 6);
+        for face in 0..6 {
+            assert!(surface.faces.contains(&(face << 28 | 0x03ff8844)));
+        }
     }
 
     #[test]
