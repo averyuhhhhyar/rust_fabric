@@ -63,6 +63,8 @@ The [snapshot reader](src/world/snapshot/experimental/fs/mod.rs) reads directori
 
 The JVM `FileSystemSnapshotDatabase` accepts local directories and ZIPs. Open a trusted root and keep it, its ancestors and its backups unchanged for the lifetime of the reader. Each query reopens the selected backup. Symlinks and custom archive providers are unsupported. The combined archive adapter currently selects ZIP. One metadata query can return up to 65,536 records or 16 MiB, whichever comes first. The adapter retries once if the initial buffer is too small.
 
+For Java callers with a world directory, `FileMcRegionChunkStore` reads `region/*.mca` and `region/*.mcr`. Use `FileLegacyChunkStore` for pre-region worlds. Their ZIP counterparts read entries in place. Pass a folder name to select one folder explicitly, or an empty string for the ZIP root. Close each store after use. These adapters also require trusted, immutable local backups without symlinks. Optional TrueZIP and TrueVFS providers are unavailable.
+
 Use `Snapshot.getChunkTag` to inspect raw data or `Snapshot.getChunk` to resolve block states through the active platform's registries. For old worlds, conversion calls the platform's data fixer when available. Without one, the JVM adapter supports pre-region chunks, legacy Anvil and the 1.13, 1.16 and 1.18 section layouts. Rust decodes the packed indices and legacy nibbles in bulk. The compatibility stream API preserves the root name and lets Minecraft decode one compound at a time under a separate 64 MiB allocation budget.
 
 ## Undo across worlds

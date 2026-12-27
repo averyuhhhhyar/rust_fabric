@@ -125,6 +125,13 @@ CHECKS = {
         "com.sk89q.worldedit.util.io.ForwardSeekableInputStream",
         "com.sk89q.worldedit.world.storage.LegacyChunkStore",
         "com.sk89q.worldedit.world.storage.McRegionReader",
+        "com.sk89q.worldedit.world.storage.McRegionChunkStore",
+        "com.sk89q.worldedit.world.storage.FileMcRegionChunkStore",
+        "com.sk89q.worldedit.world.storage.FileLegacyChunkStore",
+        "com.sk89q.worldedit.world.storage.ZippedMcRegionChunkStore",
+        "com.sk89q.worldedit.world.storage.ZippedLegacyChunkStore",
+        "com.sk89q.worldedit.world.storage.MissingWorldException",
+        "com.sk89q.worldedit.world.storage.NBTConversions",
     ],
     "SideEffectsChecks": [
         "com.sk89q.worldedit.util." + name

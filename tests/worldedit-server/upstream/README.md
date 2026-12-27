@@ -75,7 +75,7 @@ Use `--check LegacyBlockChecks` for legacy spawner, sign and skull payloads, inc
 
 Use `--check ItemNbtChecks` for detached item serialization, entity identifiers, tag identity across copies and compatibility with legacy JNBT overrides. Item display names require a live platform. `--check JnbtTagChecks` covers all thirteen tag kinds, builders, immutable views, invalid types, nested lists and named binary streams. The candidate uses Minecraft's NBT implementation behind WorldEdit's JVM signatures.
 
-Use `--check SnapshotStreamChecks` for legacy chunk paths, compressed streams and forward-only region reads. `--check PackedChunkChecks` exercises all supported storage widths, out-of-range indices and mutation of the backing words.
+Use `--check SnapshotStreamChecks` for legacy chunk paths, compressed streams, forward-only reads, directory and ZIP region stores, missing worlds and location conversion. `--check PackedChunkChecks` exercises all supported storage widths, out-of-range indices and mutation of the backing words.
 
 For transforms, style conversion, block maps, convolution, side effects,
 event dispatch, string operations,

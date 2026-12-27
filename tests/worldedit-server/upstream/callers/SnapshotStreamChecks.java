@@ -2,16 +2,33 @@ package dev.rustfabric.worldedit.replay;
 
 import com.sk89q.worldedit.math.BlockVector2;
 import com.sk89q.worldedit.util.io.ForwardSeekableInputStream;
+import com.sk89q.worldedit.world.NullWorld;
+import com.sk89q.worldedit.world.storage.FileLegacyChunkStore;
+import com.sk89q.worldedit.world.storage.FileMcRegionChunkStore;
 import com.sk89q.worldedit.world.storage.LegacyChunkStore;
+import com.sk89q.worldedit.world.storage.McRegionChunkStore;
 import com.sk89q.worldedit.world.storage.McRegionReader;
+import com.sk89q.worldedit.world.storage.MissingWorldException;
+import com.sk89q.worldedit.world.storage.NBTConversions;
+import com.sk89q.worldedit.world.storage.ZippedLegacyChunkStore;
+import com.sk89q.worldedit.world.storage.ZippedMcRegionChunkStore;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.zip.GZIPOutputStream;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
+import org.enginehub.linbus.tree.LinDoubleTag;
+import org.enginehub.linbus.tree.LinListTag;
+import org.enginehub.linbus.tree.LinTagType;
 
 /** A single negative-coordinate chunk in both legacy and region storage. */
 public final class SnapshotStreamChecks {
@@ -60,6 +77,7 @@ public final class SnapshotStreamChecks {
             System.out.println("RF_RESULT chunk " + HexFormat.of().formatHex(actual));
         }
 
+        storage(pos, payload, region.array());
         try (var input = new ForwardSeekableInputStream(new ByteArrayInputStream(payload))) {
             input.seek(1);
             assert input.read() == 0x8b;
@@ -68,6 +86,51 @@ public final class SnapshotStreamChecks {
                 throw new AssertionError("Backward seek succeeded");
             } catch (IOException expected) {
                 System.out.println("RF_RESULT seek " + expected.getMessage());
+            }
+        }
+    }
+
+    private static void storage(BlockVector2 pos, byte[] payload, byte[] region) throws Exception {
+        var world = NullWorld.getInstance();
+        var location = NBTConversions.toLocation(world,
+            LinListTag.of(LinTagType.doubleTag(), List.of(LinDoubleTag.of(-0.5))),
+            LinListTag.empty(LinTagType.floatTag()));
+        assert location.getX() == -0.5 && location.getZ() == 0 && location.getPitch() == 0;
+        String name = McRegionChunkStore.getFilename(pos);
+        assert name.equals("r.-1.-3.mca");
+        var root = Files.createTempDirectory(Path.of("."), "region-");
+        try {
+            String legacy = LegacyChunkStore.getFilename(pos, "/");
+            Path file = root.resolve(legacy);
+            Files.createDirectories(file.getParent());
+            Files.write(file, payload);
+            Files.write(Files.createDirectory(root.resolve("region")).resolve("r.-1.-3.mcr"), region);
+            var archive = root.resolve("world.zip");
+            try (var zip = new ZipOutputStream(Files.newOutputStream(archive))) {
+                zip.putNextEntry(new ZipEntry("backup/" + legacy));
+                zip.write(payload);
+                zip.putNextEntry(new ZipEntry("backup/region/" + name));
+                zip.write(region);
+            }
+            try (var oldDisk = new FileLegacyChunkStore(root.toFile());
+                 var oldZip = new ZippedLegacyChunkStore(archive.toFile(), "backup");
+                 var disk = new FileMcRegionChunkStore(root.toFile());
+                 var zip = new ZippedMcRegionChunkStore(archive.toFile(), "backup/region");
+                 var missing = new ZippedMcRegionChunkStore(archive.toFile())) {
+                assert oldDisk.getChunkData(pos, world).equals(oldZip.getChunkData(pos, world));
+                assert disk.isValid() && zip.isValid();
+                var chunk = disk.getChunkData(pos, world);
+                assert chunk.value().containsKey("X") && chunk.equals(zip.getChunkData(pos, world));
+                try {
+                    missing.getChunkData(pos, world);
+                    throw new AssertionError("Selected a different world");
+                } catch (MissingWorldException expected) {
+                    assert expected.getWorldName().equals(world.getName());
+                }
+            }
+        } finally {
+            try (var paths = Files.walk(root)) {
+                for (var path : paths.sorted(Comparator.reverseOrder()).toList()) Files.delete(path);
             }
         }
     }
