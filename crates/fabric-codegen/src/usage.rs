@@ -687,20 +687,43 @@ pub fn prepare(dir: &Path, selection: &Selection) -> Result<PathBuf> {
     }
     let path = dir.join(&HEXLOWER.encode(&hash.finalize())[..20]);
     fs::create_dir_all(&path)?;
-    for (name, text) in [
-        ("bindings.rs", generated),
-        ("selection.json", json),
-        ("options", options),
-        ("report.json", serde_json::to_string_pretty(&plan)?),
-    ] {
-        crate::write_if_changed(&path.join(name), text.as_bytes())?;
-    }
+    crate::write_checked(
+        &[
+            (path.join("bindings.rs"), &generated),
+            (path.join("selection.json"), &json),
+            (path.join("options"), &options),
+            (
+                path.join("report.json"),
+                &serde_json::to_string_pretty(&plan)?,
+            ),
+        ],
+        false,
+    )?;
     Ok(path)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn invalid_report_destination_preserves_previous_binding_outputs() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let selection = Selection::new(Mode::Selected, BTreeSet::new());
+        let path = prepare(dir.path(), &selection)?;
+        let rust = path.join("bindings.rs");
+        let original = fs::read(&rust)?;
+        fs::write(&rust, b"existing")?;
+        let report = path.join("report.json");
+        fs::remove_file(&report)?;
+        fs::create_dir(&report)?;
+        assert!(prepare(dir.path(), &selection).is_err());
+        assert_eq!(fs::read(&rust)?, b"existing");
+        fs::remove_dir(&report)?;
+        prepare(dir.path(), &selection)?;
+        assert_eq!(fs::read(&rust)?, original);
+        Ok(())
+    }
 
     fn select(calls: &[&str]) -> Result<Plan> {
         Selection::new(

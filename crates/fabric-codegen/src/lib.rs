@@ -238,26 +238,46 @@ fn event_family(
 /// Publish a generated artifact atomically without advancing an unchanged
 /// file's modification time. Callers create the containing directory.
 pub fn write_if_changed(path: &Path, bytes: &[u8]) -> Result<()> {
-    // An exported native library can be much larger than a source report.
-    // Bound comparison memory independently of the artifact size.
-    let unchanged = || -> std::io::Result<bool> {
-        let info = path.symlink_metadata()?;
-        if !info.is_file() || info.len() != bytes.len() as u64 {
-            return Ok(false);
-        }
-        let mut file = fs::File::open(path)?;
-        let mut buf = [0_u8; 8192];
-        for chunk in bytes.chunks(buf.len()) {
-            let part = &mut buf[..chunk.len()];
-            file.read_exact(part)?;
-            if part != chunk {
+    if let Some(file) = stage_if_changed(path, bytes)? {
+        file.persist(path)?;
+    }
+    Ok(())
+}
+
+fn unchanged(path: &Path, bytes: &[u8]) -> Result<bool> {
+    match path.symlink_metadata() {
+        Ok(info) => {
+            ensure!(
+                info.is_file() || info.is_symlink(),
+                "expected file output at {}",
+                path.display()
+            );
+            if !info.is_file() || info.len() != bytes.len() as u64 {
                 return Ok(false);
             }
         }
-        Ok(file.read(&mut buf[..1])? == 0)
-    };
-    if unchanged().unwrap_or(false) {
-        return Ok(());
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(e.into()),
+    }
+    // Bound comparison memory independently of native artifact size.
+    let mut file = fs::File::open(path)?;
+    let mut buf = [0_u8; 8192];
+    for chunk in bytes.chunks(buf.len()) {
+        let part = &mut buf[..chunk.len()];
+        file.read_exact(part)?;
+        if part != chunk {
+            return Ok(false);
+        }
+    }
+    Ok(file.read(&mut buf[..1])? == 0)
+}
+
+/// Prepare changed bytes beside their destination without replacing it.
+/// Callers can validate a group of outputs before publishing any of them.
+/// Persist the returned file at `path` to publish, or drop it to discard.
+pub fn stage_if_changed(path: &Path, bytes: &[u8]) -> Result<Option<tempfile::NamedTempFile>> {
+    if unchanged(path, bytes)? {
+        return Ok(None);
     }
     let dir = path
         .parent()
@@ -265,19 +285,33 @@ pub fn write_if_changed(path: &Path, bytes: &[u8]) -> Result<()> {
         .unwrap_or(Path::new("."));
     let mut staged = tempfile::NamedTempFile::new_in(dir)?;
     staged.write_all(bytes)?;
-    staged.persist(path)?;
-    Ok(())
+    Ok(Some(staged))
 }
 
-fn write_checked(path: &Path, generated: &str, check: bool) -> Result<()> {
-    if !check {
-        return write_if_changed(path, generated.as_bytes());
+// Stage all changes before the first rename. A staging error leaves every
+// previous output intact. Individual renames are atomic, the group is not.
+fn write_checked(outputs: &[(PathBuf, &str)], check: bool) -> Result<()> {
+    let mut pending = Vec::new();
+    for (i, (path, source)) in outputs.iter().enumerate() {
+        ensure!(
+            !outputs[..i].iter().any(|(other, _)| path == other),
+            "duplicate binding output: {}",
+            path.display()
+        );
+        if check {
+            ensure!(
+                unchanged(path, source.as_bytes())?,
+                "stale {}, run cargo fabric generate",
+                path.display()
+            );
+        } else if let Some(file) = stage_if_changed(path, source.as_bytes())? {
+            pending.push((path, file));
+        }
     }
-    ensure!(
-        fs::read_to_string(path).is_ok_and(|prev| prev == generated),
-        "stale {}, run cargo fabric generate",
-        path.display()
-    );
+    for (path, file) in pending {
+        file.persist(path)
+            .with_context(|| format!("publishing {}", path.display()))?;
+    }
     Ok(())
 }
 
@@ -398,14 +432,51 @@ fn write_bindings(
     let generated = emit::bindings(api, report, &all, false)?;
     let facade = emit::bindings(api, report, &all, true)?;
     let event_api = events::api(&report.events)?;
+    let mut outputs: Vec<(PathBuf, &str)> = vec![
+        (output.with_file_name("catalog.json"), &schema),
+        (output.with_file_name("signatures.rs"), &facade),
+        (output.with_file_name("event_api.rs"), &event_api),
+    ];
     if let Some(source) = statics {
-        write_checked(&output.with_file_name("statics.rs"), source, check)?;
+        outputs.push((output.with_file_name("statics.rs"), source));
     }
-    write_checked(&output.with_file_name("catalog.json"), &schema, check)?;
-    write_checked(&output.with_file_name("signatures.rs"), &facade, check)?;
-    write_checked(&output.with_file_name("event_api.rs"), &event_api, check)?;
-    write_checked(output, &generated, check)?;
+    outputs.push((output.to_owned(), &generated));
+    write_checked(&outputs, check)?;
     Ok(digest)
+}
+
+#[test]
+fn invalid_binding_output_keeps_all_siblings_intact() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let names = [
+        "catalog.json",
+        "signatures.rs",
+        "event_api.rs",
+        "statics.rs",
+    ];
+    for name in names {
+        fs::write(dir.path().join(name), "previous")?;
+    }
+    let output = dir.path().join("generated.rs");
+    fs::create_dir(&output)?;
+    let error = write_bindings(&projection(), &catalog(), &output, Some("new"), false).unwrap_err();
+    assert!(error.to_string().contains("generated.rs"));
+    assert!(output.is_dir());
+    for name in names {
+        assert_eq!(fs::read_to_string(dir.path().join(name))?, "previous");
+    }
+    assert_eq!(fs::read_dir(dir.path())?.count(), names.len() + 1);
+    Ok(())
+}
+
+#[test]
+fn duplicate_binding_outputs_are_not_published() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("statics.rs");
+    let error = write_checked(&[(path.clone(), "a"), (path, "b")], false).unwrap_err();
+    assert!(error.to_string().contains("duplicate binding output"));
+    assert_eq!(fs::read_dir(dir.path())?.count(), 0);
+    Ok(())
 }
 
 #[test]
