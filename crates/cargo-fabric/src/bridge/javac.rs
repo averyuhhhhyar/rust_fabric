@@ -215,16 +215,22 @@ impl Inputs {
         supplied: &jar::Files<'_>,
         variant: Option<Variant<'_>>,
     ) -> Result<Compiled> {
+        let mut repack = None;
         if let Some(key) = &self.fingerprint {
-            if let Ok(classes) = previous(output, key, supplied, None) {
-                eprintln!("Reusing verified Java adapters");
-                return Ok(classes);
+            match previous(output, key, supplied, None) {
+                Ok(Reuse::Adapters(classes)) => {
+                    eprintln!("Reusing verified Java adapters");
+                    return Ok(classes);
+                }
+                Ok(Reuse::Members(hash)) => repack = Some(hash),
+                Err(_) => {}
             }
             // No nested publication lock. A racing sibling is a cache miss
             // unless its receipt verifies the exact JAR snapshot we read.
             if let Some(variant) = variant
                 && let Some((peer, dev)) = variant.sibling(output)
-                && let Ok(classes) = previous(&peer, key, supplied, Some((variant.platform, dev)))
+                && let Ok(Reuse::Adapters(classes)) =
+                    previous(&peer, key, supplied, Some((variant.platform, dev)))
             {
                 eprintln!("Reusing verified Java adapters from {}", peer.display());
                 return Ok(classes);
@@ -233,9 +239,12 @@ impl Inputs {
         run(&mut self.compiler)?;
         let mut files = BTreeMap::new();
         hooks::classes(&self.dir, &self.dir, &mut files)?;
+        // A source change invalidates every old compiler output. Only after
+        // javac succeeds, offer the old archive to jar::stage, which compares
+        // members against the new file set before copying compressed bytes.
         Ok(Compiled {
             classes: files,
-            previous: None,
+            previous: repack.and_then(|hash| bounded_jar(output, &hash).ok()),
             source_hash: None,
         })
     }
@@ -281,7 +290,7 @@ pub(super) fn generated_classes(classes: &jar::Files<'_>) -> BTreeSet<String> {
         .collect()
 }
 
-// Cross-variant reuse is optional. Cap extra work on unusually large mods.
+// Sibling and post-javac reuse are optional. Cap extra reads on large mods.
 fn bounded_read(path: &Path, limit: u64) -> Result<Vec<u8>> {
     let file = fs::File::open(path)?;
     let len = file.metadata()?.len();
@@ -292,15 +301,25 @@ fn bounded_read(path: &Path, limit: u64) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
-/// Read only a fully published pair. A crash between the two renames, a
-/// truncated member or a stale digest is a cache miss. Never extract paths
-/// from an existing archive to the local filesystem.
+fn bounded_jar(path: &Path, expected: &str) -> Result<jar::Verified> {
+    ensure!(path.symlink_metadata()?.is_file(), "external JAR");
+    jar::Verified::from_bytes(bounded_read(path, 64 * 1024 * 1024)?, expected)
+}
+
+enum Reuse {
+    Adapters(Compiled),
+    Members(String),
+}
+
+/// Only a matching compiler fingerprint permits extraction of classes.
+/// Otherwise defer verifying the destination archive until after javac.
+/// Never extract paths from an existing archive to the local filesystem.
 fn previous(
     output: &Path,
     key: &str,
     supplied: &jar::Files<'_>,
     sibling: Option<(&str, bool)>,
-) -> Result<Compiled> {
+) -> Result<Reuse> {
     let report = output.with_extension("bindings.json");
     ensure!(
         output.symlink_metadata()?.is_file() && report.symlink_metadata()?.is_file(),
@@ -311,13 +330,19 @@ fn previous(
     } else {
         serde_json::from_slice(&fs::read(report)?)?
     };
-    ensure!(
-        receipt["javac_sha256"].as_str() == Some(key),
-        "javac inputs changed"
-    );
     let expected = receipt["jar_sha256"]
         .as_str()
         .context("missing JAR checksum")?;
+    let prior_key = receipt["javac_sha256"]
+        .as_str()
+        .context("missing javac key")?;
+    if prior_key != key {
+        ensure!(
+            sibling.is_none() && expected.len() == 64 && prior_key.len() == 64,
+            "not a candidate for member reuse"
+        );
+        return Ok(Reuse::Members(expected.to_owned()));
+    }
     let mut previous = if let Some((platform, dev)) = sibling {
         let profile = if dev { "dev" } else { "release" };
         ensure!(
@@ -326,7 +351,7 @@ fn previous(
                 && receipt["compilation"]["profile"] == profile,
             "unexpected sibling variant"
         );
-        jar::Verified::from_bytes(bounded_read(output, 64 * 1024 * 1024)?, expected)?
+        bounded_jar(output, expected)?
     } else {
         jar::Verified::load(output, expected)?
     };
@@ -358,17 +383,17 @@ fn previous(
             "unexpected sibling classes"
         );
         // Never treat the sibling JAR or source archive as this destination.
-        return Ok(Compiled {
+        return Ok(Reuse::Adapters(Compiled {
             classes,
             previous: None,
             source_hash: None,
-        });
+        }));
     }
-    Ok(Compiled {
+    Ok(Reuse::Adapters(Compiled {
         classes,
         previous: Some(previous),
         source_hash: receipt["sources"]["sha256"].as_str().map(str::to_owned),
-    })
+    }))
 }
 
 #[cfg(test)]

@@ -1,5 +1,5 @@
-//! Whole JAR reuse requires the same output path, a matching
-//! compiler receipt and a byte-for-byte match for each reused member.
+//! A prior JAR must match the destination receipt's checksum. Even after
+//! javac reruns, reuse only members matching the newly assembled bytes.
 //! Nested mods stay stored. Deterministic ordering puts the manifest first.
 use super::manifest;
 use crate::tools::{digest, file_hash};

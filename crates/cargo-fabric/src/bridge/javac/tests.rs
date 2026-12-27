@@ -192,6 +192,47 @@ fn publication_replaces_links_without_writing_the_target() -> Result<()> {
     Ok(())
 }
 
+fn package_classes(
+    path: &Path,
+    mut classes: jar::Files<'static>,
+    previous: Option<jar::Verified>,
+) -> Result<String> {
+    classes.insert("natives/demo/lib.so".into(), Cow::Owned(vec![7; 65537]));
+    let mut pending = Pending::default();
+    let hash = jar::stage(
+        &mut pending,
+        path,
+        b"Manifest-Version: 1.0\r\n\r\n",
+        &classes,
+        previous,
+    )?;
+    pending.commit()?;
+    Ok(hash)
+}
+
+#[test]
+fn changed_inputs_defer_member_validation_and_reject_siblings() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let path = tmp.path().join("mod.jar");
+    let supplied = jar::Files::new();
+    let hash = package_classes(&path, jar::Files::new(), None)?;
+    let old = json!({"javac_sha256":digest(b"before"), "jar_sha256":hash});
+    publish(
+        &path.with_extension("bindings.json"),
+        &serde_json::to_vec(&old)?,
+    )?;
+    let key = digest(b"after");
+    assert!(previous(&path, &key, &supplied, Some(("linux-x86_64", true))).is_err());
+    let Reuse::Members(expected) = previous(&path, &key, &supplied, None)? else {
+        anyhow::bail!("unexpected compiler hit");
+    };
+    assert_eq!(expected, hash);
+    bounded_jar(&path, &expected)?;
+    fs::write(&path, b"incomplete")?;
+    assert!(bounded_jar(&path, &expected).is_err());
+    Ok(())
+}
+
 #[test]
 #[ignore = "uses managed JDK 25 and Fabric Loader"]
 fn checked_java_reuse() -> Result<()> {
@@ -201,23 +242,24 @@ fn checked_java_reuse() -> Result<()> {
     let cp = [tools.static_inputs()?[2].clone()];
     let mut cmd = tools.java("javac")?;
     cmd.args(fixture(dir, &cp)?.get_args());
+    let old_source = "package author; public class Main extends Helper {
+        static class Removed {}
+        Object value = new Object() {};
+    }";
+    fs::write(dir.join("author/Main.java"), old_source)?;
     let mut input = Inputs::collect(&tools, cmd, dir, &cp)?;
     let supplied = jar::Files::new();
     let jar = dir.join("mod.jar");
     let classes = input.compile(&jar, &supplied, None)?.classes;
-    assert_eq!(classes.len(), 2);
+    assert!(classes.contains_key("author/Main$Removed.class"));
+    assert!(classes.contains_key("author/Main$1.class"));
     let Some(key) = input.fingerprint.clone() else {
         ensure!(!clean_environment(), "missing managed JDK fingerprint");
         return Ok(());
     };
-    let mut zip = ZipWriter::new(fs::File::create(&jar)?);
-    for (name, bytes) in &classes {
-        zip.start_file(name.as_str(), SimpleFileOptions::default())?;
-        zip.write_all(bytes)?;
-    }
-    zip.finish()?;
+    let hash = package_classes(&jar, classes.clone(), None)?;
     let report = jar.with_extension("bindings.json");
-    let receipt = json!({"javac_sha256": key, "jar_sha256":digest(&fs::read(&jar)?)});
+    let receipt = json!({"javac_sha256": key, "jar_sha256":hash, "sources":{"sha256":"old"}});
     publish(&report, &serde_json::to_vec(&receipt)?)?;
     // Poison the compiler command and the staging area to prove the hit
     // really came from the receipt and the JAR alone.
@@ -225,7 +267,24 @@ fn checked_java_reuse() -> Result<()> {
     fs::remove_dir_all(&input.dir)?;
     exercise_sibling(&mut input, dir, &classes, &key)?;
     assert_eq!(input.compile(&jar, &supplied, None)?.classes, classes);
-    assert!(previous(&jar, "stale", &supplied, None).is_err());
+    // Compile a changed source in a fresh staging directory. Removed inner
+    // and anonymous classes must not survive either selection or repacking.
+    let next = dir.join("next");
+    let mut cmd = tools.java("javac")?;
+    cmd.args(fixture(&next, &cp)?.get_args());
+    let mut changed = Inputs::collect(&tools, cmd, &next, &cp)?;
+    assert_ne!(changed.fingerprint, input.fingerprint);
+    let rebuilt = changed.compile(&jar, &supplied, None)?;
+    assert!(rebuilt.previous.is_some() && rebuilt.source_hash.is_none());
+    assert_eq!(rebuilt.classes.len(), 2);
+    assert!(rebuilt.classes.contains_key("author/Helper.class"));
+    assert_ne!(
+        rebuilt.classes["author/Main.class"],
+        classes["author/Main.class"]
+    );
+    let clean = package_classes(&next.join("clean.jar"), rebuilt.classes.clone(), None)?;
+    let updated = package_classes(&jar, rebuilt.classes, rebuilt.previous)?;
+    assert_eq!(updated, clean);
     publish(&report, b"{")?;
     assert!(input.compile(&jar, &supplied, None).is_err());
     publish(&report, &serde_json::to_vec(&receipt)?)?;
@@ -233,6 +292,7 @@ fn checked_java_reuse() -> Result<()> {
     assert!(input.compile(&jar, &supplied, None).is_err());
     let mut recovery = tools.java("javac")?;
     recovery.args(fixture(dir, &cp)?.get_args());
+    fs::write(dir.join("author/Main.java"), old_source)?;
     input.compiler = recovery;
     assert_eq!(input.compile(&jar, &supplied, None)?.classes, classes);
     Ok(())
