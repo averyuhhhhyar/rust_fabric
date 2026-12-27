@@ -83,7 +83,7 @@ fn failed_replace_never_advances_the_receipt() -> Result<()> {
     // The final path is absent at preflight, but persist itself will fail.
     let mut pending = Pending::default();
     let missing = root.path().join("missing/demo.jar");
-    pending.push(&missing, NamedTempFile::new_in(root.path())?);
+    pending.push_jar(&missing, NamedTempFile::new_in(root.path())?);
     pending.write(&receipt, b"updated")?;
     let err = pending.commit().unwrap_err();
     assert!(err.to_string().contains("publishing"));

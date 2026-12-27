@@ -60,8 +60,40 @@ pub(crate) fn read<T>(output: &Path, snapshot: impl Fn() -> Result<T>) -> Result
     result
 }
 
+enum Output {
+    Private(NamedTempFile),
+    Jar(NamedTempFile),
+}
+
+#[cfg(unix)]
+fn replacement_mode(mode: u32, old: (u32, u32), new: (u32, u32)) -> u32 {
+    // Renames use the staged inode's owner and group. A different identity
+    // must not inherit permissions meant for another owner or group.
+    if old == new { mode & 0o644 } else { 0o600 }
+}
+
+#[cfg(unix)]
+fn prepare_jar(path: &Path, file: &std::fs::File) -> Result<()> {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+
+    // Sample as late as possible under the publication lock. Never follow a
+    // symlink or chmod the destination, which another writer might replace.
+    let mode = match path.symlink_metadata() {
+        Ok(old) if old.is_symlink() => 0o600,
+        Ok(old) => {
+            ensure!(old.is_file(), "expected file output at {}", path.display());
+            let new = file.metadata()?;
+            replacement_mode(old.mode(), (old.uid(), old.gid()), (new.uid(), new.gid()))
+        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => 0o644,
+        Err(e) => return Err(e.into()),
+    };
+    file.set_permissions(std::fs::Permissions::from_mode(mode))?;
+    Ok(())
+}
+
 #[derive(Default)]
-pub(crate) struct Pending(Vec<(PathBuf, NamedTempFile)>);
+pub(crate) struct Pending(Vec<(PathBuf, Output)>);
 
 impl Pending {
     #[cfg(test)]
@@ -71,13 +103,13 @@ impl Pending {
 
     pub(crate) fn write(&mut self, path: &Path, bytes: &[u8]) -> Result<()> {
         if let Some(file) = fabric_codegen::stage_if_changed(path, bytes)? {
-            self.push(path, file);
+            self.0.push((path.to_owned(), Output::Private(file)));
         }
         Ok(())
     }
 
-    pub(crate) fn push(&mut self, path: &Path, file: NamedTempFile) {
-        self.0.push((path.to_owned(), file));
+    pub(crate) fn push_jar(&mut self, path: &Path, file: NamedTempFile) {
+        self.0.push((path.to_owned(), Output::Jar(file)));
     }
 
     pub(crate) fn commit(self) -> Result<()> {
@@ -92,10 +124,28 @@ impl Pending {
                 Err(e) => return Err(e.into()),
             }
         }
-        for (path, file) in self.0 {
+        for (path, output) in self.0 {
+            let file = match output {
+                Output::Private(file) => file,
+                Output::Jar(file) => {
+                    #[cfg(unix)]
+                    prepare_jar(&path, file.as_file())?;
+                    file
+                }
+            };
             file.persist(&path)
                 .with_context(|| format!("publishing {}", path.display()))?;
         }
         Ok(())
     }
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn jar_modes_never_grant_unrelated_access() {
+    let owner = (10, 20);
+    assert_eq!(replacement_mode(0o7777, owner, owner), 0o644);
+    assert_eq!(replacement_mode(0o7600, owner, owner), 0o600);
+    assert_eq!(replacement_mode(0o644, owner, (11, 20)), 0o600);
+    assert_eq!(replacement_mode(0o644, owner, (10, 21)), 0o600);
 }

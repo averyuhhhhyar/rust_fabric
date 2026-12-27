@@ -142,12 +142,6 @@ pub(super) fn stage(
             files.len() + 1 - reusable.len()
         );
     }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        jar.as_file()
-            .set_permissions(fs::Permissions::from_mode(0o644))?;
-    }
     let hash = file_hash(jar.path())?;
     // A verified prior JAR would already have returned above if unchanged.
     // Only a full compile needs to hash an existing destination again.
@@ -156,7 +150,7 @@ pub(super) fn stage(
         || !output.is_file()
         || !file_hash(output).is_ok_and(|old| old == hash)
     {
-        pending.push(output, jar);
+        pending.push_jar(output, jar);
     }
     Ok(hash)
 }
@@ -176,6 +170,55 @@ mod tests {
         let hash = stage(&mut pending, path, headers, files, previous)?;
         pending.commit()?;
         Ok(hash)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn replacements_respect_private_jar_modes_without_following_links() -> Result<()> {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+        let directory = tempfile::tempdir()?;
+        let output = directory.path().join("mod.jar");
+        let mode =
+            |path: &Path| -> Result<u32> { Ok(path.metadata()?.permissions().mode() & 0o7777) };
+        let headers = b"Manifest-Version: 1.0\r\n\r\n";
+        let mut files = Files::new();
+        let hash = publish(&output, headers, &files, None)?;
+        assert_eq!(mode(&output)?, 0o644);
+
+        // A user can narrow permissions between the initial read and commit.
+        let mut pending = crate::bridge::publication::Pending::default();
+        files.insert("data".into(), Cow::Borrowed(b"first"));
+        stage(
+            &mut pending,
+            &output,
+            headers,
+            &files,
+            Some(Verified::load(&output, &hash)?),
+        )?;
+        fs::set_permissions(&output, fs::Permissions::from_mode(0o600))?;
+        pending.commit()?;
+        assert_eq!(mode(&output)?, 0o600);
+
+        fs::set_permissions(&output, fs::Permissions::from_mode(0o640))?;
+        files.insert("data".into(), Cow::Borrowed(b"second"));
+        publish(&output, headers, &files, None)?;
+        assert_eq!(mode(&output)?, 0o640);
+
+        let target = directory.path().join("other.jar");
+        fs::rename(&output, &target)?;
+        for exists in [true, false] {
+            symlink(&target, &output)?;
+            publish(&output, headers, &files, None)?;
+            assert!(output.symlink_metadata()?.is_file());
+            assert_eq!(mode(&output)?, 0o600);
+            fs::remove_file(&output)?;
+            assert_eq!(target.try_exists()?, exists);
+            if exists {
+                assert_eq!(mode(&target)?, 0o640);
+                fs::remove_file(&target)?;
+            }
+        }
+        Ok(())
     }
 
     #[test]
