@@ -14,6 +14,7 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.Connection;
 import net.minecraft.network.DisconnectionDetails;
@@ -68,6 +69,7 @@ public final class PlayTest implements ModInitializer {
             try (var first = new Peer(level, profile)) {
                 first.exchangeOwned();
                 first.rejectOversize();
+                first.rejectDifferentActor(bystander, open);
                 first.exchange(open, open);
                 if (UseItemCallback.EVENT.invoker().interact(first.player, level, InteractionHand.MAIN_HAND)
                         != InteractionResult.CONSUME) throw new AssertionError("first listener after PLAY");
@@ -90,10 +92,19 @@ public final class PlayTest implements ModInitializer {
     private static final class Peer implements AutoCloseable {
         private final ServerPlayer player;
         private final EmbeddedChannel channel;
+        private ServerPlayer substitute;
 
         Peer(ServerLevel level, GameProfile profile) {
             var cookie = CommonListenerCookie.createInitial(profile, false);
-            player = new ServerPlayer(level.getServer(), level, profile, cookie.clientInformation());
+            player = new ServerPlayer(level.getServer(), level, profile, cookie.clientInformation()) {
+                @Override
+                public CommandSourceStack createCommandSourceStack() {
+                    if (substitute == null) return super.createCommandSourceStack();
+                    var other = substitute;
+                    substitute = null;
+                    return other.createCommandSourceStack();
+                }
+            };
             var wire = new Connection(PacketFlow.SERVERBOUND);
             channel = new EmbeddedChannel(wire);
             try {
@@ -137,6 +148,16 @@ public final class PlayTest implements ModInitializer {
         void exchange(byte[] request, byte[] expected) {
             decode(PEER, request).handle(player.connection);
             checkReplies(PEER, expected);
+        }
+
+        // A mod can change the source after Fabric has accepted the sender.
+        // Never expose another player's command privileges to this packet.
+        void rejectDifferentActor(Peer other, byte[] request) {
+            substitute = other.player;
+            decode(PEER, request).handle(player.connection);
+            if (substitute != null) throw new AssertionError("Source replacement was not exercised");
+            checkReplies(PEER, null);
+            other.checkReplies(PEER, null);
         }
 
         void exchangeOwned() {

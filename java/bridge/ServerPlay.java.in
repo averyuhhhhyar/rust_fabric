@@ -35,18 +35,25 @@
             var server = context.server();
             if (!server.isSameThread() || payload.type() != type || payload.bytes().length > incoming) return;
             var player = context.player();
-            if (!livePlayer(server, player) ||
-                    ServerPlayNetworking.getSender(player) != context.responseSender()) return;
-            var source = new ServerCommands(player.createCommandSourceStack());
-            NativeBridge.playDispatch(source, slot, session(player.connection), payload.bytes());
+            var connection = liveConnection(server, player);
+            if (connection == null || ServerPlayNetworking.getSender(player) != context.responseSender()) return;
+            // A modded getter can reenter the server and replace the player or
+            // handler. Never deliver a packet from the old sender to its successor.
+            var stack = player.createCommandSourceStack();
+            if (stack.getServer() != server || stack.getPlayer() != player
+                    || liveConnection(server, player) != connection) return;
+            NativeBridge.playDispatch(new ServerCommands(stack), slot, session(connection), payload.bytes());
         })) throw new IllegalStateException("Duplicate PLAY receiver " + name);
         playRoutes.add(new PlayRoute(type, outgoing));
     }
 
-    private static boolean livePlayer(MinecraftServer server, ServerPlayer player) {
-        return player != null && !player.isRemoved() && player.connection != null &&
-            player.connection.player == player && player.connection.isAcceptingMessages() &&
-            server.getPlayerList().getPlayer(player.getUUID()) == player;
+    private static ServerGamePacketListenerImpl liveConnection(MinecraftServer server, ServerPlayer player) {
+        if (player == null) return null;
+        var connection = player.connection;
+        if (connection == null || connection.player != player || player.isRemoved()
+                || server.getPlayerList().getPlayer(player.getUUID()) != player
+                || !connection.isAcceptingMessages()) return null;
+        return player.connection == connection && connection.player == player ? connection : null;
     }
 
     // Listener identity survives respawn, but never reconnect. The weak keys
@@ -58,16 +65,21 @@
     private long playConnection() {
         var server = source.getServer();
         if (!server.isSameThread()) return 0;
-        var player = source.getPlayer();
-        return livePlayer(server, player) ? session(player.connection) : 0;
+        var connection = liveConnection(server, source.getPlayer());
+        return connection == null ? 0 : session(connection);
     }
 
     private boolean sendPlay(int slot, long token, byte[] bytes, boolean unannounced) {
-        if (token <= 0 || slot < 0 || slot >= playRoutes.size() || playConnection() != token) return false;
+        if (token <= 0 || slot < 0 || slot >= playRoutes.size()) return false;
         var route = playRoutes.get(slot);
+        if (bytes.length > route.maximum()) return false;
+        var server = source.getServer();
+        if (!server.isSameThread()) return false;
         var player = source.getPlayer();
-        if (bytes.length > route.maximum() ||
-                (!unannounced && !ServerPlayNetworking.canSend(player, route.type()))) return false;
+        var connection = liveConnection(server, player);
+        if (connection == null || session(connection) != token) return false;
+        if (!unannounced && (!ServerPlayNetworking.canSend(player, route.type())
+                || liveConnection(server, player) != connection)) return false;
         ServerPlayNetworking.send(player, new PlayData(route.type(), bytes));
         return true;
     }
