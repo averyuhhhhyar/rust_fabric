@@ -92,31 +92,63 @@ pub fn cached_blocks() -> Option<&'static Registry<BlockId>> {
     cached(&BLOCKS)
 }
 
+#[cfg(any(rf_items, rf_blocks, test))]
+type Loading = &'static std::thread::LocalKey<std::cell::RefCell<()>>;
+
+#[cfg(any(rf_items, rf_blocks, test))]
+trait RegistryId {
+    const LOADING: Loading;
+}
+
+#[cfg(any(rf_items, test))]
+impl RegistryId for ItemId {
+    const LOADING: Loading = {
+        thread_local! { static ACTIVE: std::cell::RefCell<()> = const { std::cell::RefCell::new(()) }; }
+        &ACTIVE
+    };
+}
+
+#[cfg(any(rf_blocks, test))]
+impl RegistryId for BlockId {
+    const LOADING: Loading = {
+        thread_local! { static ACTIVE: std::cell::RefCell<()> = const { std::cell::RefCell::new(()) }; }
+        &ACTIVE
+    };
+}
+
+// A registry callback may synchronously enter another native frame. Reject
+// recurrence on this thread while allowing the other registry to initialize.
+// Concurrent cold readers can both fetch, but publish only one complete table.
+#[cfg(any(rf_items, rf_blocks, test))]
+fn load<I: RegistryId>(
+    cache: &OnceLock<Registry<I>>,
+    fetch: impl FnOnce() -> Result<Registry<I>>,
+) -> Result<&Registry<I>> {
+    if let Some(table) = cache.get() {
+        return Ok(table);
+    }
+    I::LOADING.with(|active| {
+        let _guard = active.try_borrow_mut().map_err(|_| Error::TryLock)?;
+        let registry = fetch()?;
+        Ok(cache.get_or_init(|| registry))
+    })
+}
+
 #[cfg(any(rf_items, rf_blocks))]
-fn table<'local, I: Copy>(
+fn table<'local, I: Copy + RegistryId>(
     env: &mut Env<'local>,
     bridge: &JClass<'local>,
     cache: &'static OnceLock<Registry<I>>,
     method: &'static JNIStr,
     index: impl Fn(u32) -> I,
 ) -> Result<&'static Registry<I>> {
-    if let Some(table) = cache.get() {
-        return Ok(table);
-    }
-    // The game and the integrated server may reach the first lookup together.
-    static LOAD: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    let _guard = LOAD
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if let Some(table) = cache.get() {
-        return Ok(table);
-    }
-    let data = env
-        .call_static_method(bridge, method, jni_sig!("()[B"), &[])?
-        .l()?;
-    let array = Auto::new(env.cast_local::<JByteArray>(data)?);
-    let registry = Registry::parse(&env.convert_byte_array(&*array)?, index)?;
-    Ok(cache.get_or_init(|| registry))
+    load(cache, || {
+        let data = env
+            .call_static_method(bridge, method, jni_sig!("()[B"), &[])?
+            .l()?;
+        let array = Auto::new(env.cast_local::<JByteArray>(data)?);
+        Registry::parse(&env.convert_byte_array(&*array)?, index)
+    })
 }
 
 /// Share the same lazy item registry with command callbacks.
@@ -512,6 +544,61 @@ impl ItemStack<'_, '_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn registry_callbacks_can_read_another_table_and_retry_after_failure() -> Result<()> {
+        let items = OnceLock::new();
+        let blocks = OnceLock::new();
+        let failed = load(&items, || {
+            let nested = load(&blocks, || {
+                assert!(matches!(
+                    load(&items, || panic!("recursive fetch")),
+                    Err(Error::TryLock)
+                ));
+                Registry::parse(b"demo:block\n", BlockId)
+            })?;
+            assert_eq!(nested.id("demo:block"), Some(BlockId(0)));
+            Registry::parse(b"invalid\n", ItemId)
+        });
+        assert!(failed.is_err() && items.get().is_none());
+        assert!(
+            std::panic::catch_unwind(|| { load(&items, || panic!("interrupted registry read")) })
+                .is_err()
+        );
+        assert!(items.get().is_none());
+        let table = load(&items, || Registry::parse(b"demo:item\n", ItemId))?;
+        assert_eq!(table.id("demo:item"), Some(ItemId(0)));
+        ItemId::LOADING.with_borrow_mut(|_| {
+            let warm = load(&items, || panic!("second fetch"))?;
+            assert!(std::ptr::eq(table, warm));
+            Ok(())
+        })
+    }
+
+    #[test]
+    fn racing_registry_readers_observe_one_complete_table() {
+        use std::{sync::mpsc, time::Duration};
+        let cache = &OnceLock::new();
+        let (started, wait) = mpsc::channel();
+        let (publish, resume) = mpsc::channel();
+        let deadline = Duration::from_secs(4);
+        std::thread::scope(|scope| {
+            let other = scope.spawn(move || {
+                load(cache, || {
+                    started.send(()).unwrap();
+                    resume.recv_timeout(deadline).unwrap();
+                    Registry::parse(b"demo:a\n", ItemId)
+                })
+                .unwrap()
+            });
+            wait.recv_timeout(deadline).unwrap();
+            let table = load(cache, || Registry::parse(b"demo:b\n", ItemId)).unwrap();
+            publish.send(()).unwrap();
+            assert!(std::ptr::eq(table, other.join().unwrap()));
+            assert_eq!(table.keys().len(), 1);
+            assert_eq!(table.key(ItemId(0)), "demo:b");
+        });
+    }
 
     #[test]
     fn namespaced_tables_reject_duplicates_and_keep_modded_keys() -> Result<()> {
