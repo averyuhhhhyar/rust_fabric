@@ -3,12 +3,26 @@
 
 package dev.rustfabric.worldedit;
 
+import com.sk89q.worldedit.WorldEdit;
+import com.sk89q.worldedit.blocks.MobSpawnerBlock;
+import com.sk89q.worldedit.blocks.SignBlock;
+import com.sk89q.worldedit.blocks.SkullBlock;
+import com.sk89q.worldedit.extension.input.InputParseException;
+import com.sk89q.worldedit.extension.input.NoMatchException;
+import com.sk89q.worldedit.extension.platform.Capability;
+import com.sk89q.worldedit.internal.util.DeprecationUtil;
+import com.sk89q.worldedit.util.formatting.text.TextComponent;
+import com.sk89q.worldedit.util.formatting.text.TranslatableComponent;
+import com.sk89q.worldedit.world.block.BaseBlock;
+import com.sk89q.worldedit.world.block.BlockType;
+import com.sk89q.worldedit.world.entity.EntityTypes;
 import com.sk89q.worldedit.registry.state.Property;
 import com.sk89q.worldedit.world.block.BlockState;
 import com.sk89q.worldedit.world.block.BlockTypes;
 import java.io.IOException;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import org.enginehub.linbus.tree.LinCompoundTag;
@@ -36,6 +50,36 @@ public final class LegacyLiteral {
         int end = spans[2];
         String tag = text.substring(spans[1], Math.abs(end));
         return end < 0 ? NativeNbt.parse(tag) : NativeNbt.parseValidated(tag);
+    }
+
+    /** Both the command reader and DefaultBlockParser adapt these legacy wrappers. */
+    @SuppressWarnings("deprecation")
+    public static BaseBlock payload(WorldEdit worldEdit, BlockState state, List<String> parts, int count) throws InputParseException {
+        BlockType type = state.getBlockType();
+        if (count > 1 && DeprecationUtil.isSign(type)) {
+            String[] lines = {"", "", "", ""};
+            for (int i = 1; i < count && i <= lines.length; i++) lines[i - 1] = parts.get(i);
+            return new SignBlock(state, lines);
+        }
+        if (type == BlockTypes.SPAWNER) {
+            if (count == 1) return new MobSpawnerBlock(state, EntityTypes.PIG.id());
+            String name = parts.get(1);
+            var entity = EntityTypes.get(name.toLowerCase(Locale.ROOT));
+            if (entity == null) {
+                throw new NoMatchException(TranslatableComponent.of(
+                    "worldedit.error.unknown-entity", TextComponent.of(name)));
+            }
+            var platform = worldEdit.getPlatformManager().queryCapability(Capability.USER_COMMANDS);
+            if (!platform.isValidMobType(entity.id())) {
+                throw new NoMatchException(TranslatableComponent.of(
+                    "worldedit.error.unknown-mob", TextComponent.of(entity.id())));
+            }
+            return new MobSpawnerBlock(state, entity.id());
+        }
+        if (type == BlockTypes.PLAYER_HEAD || type == BlockTypes.PLAYER_WALL_HEAD) {
+            return count == 1 ? new SkullBlock(state) : new SkullBlock(state, parts.get(1).replace(' ', '_'));
+        }
+        return state.toBaseBlock();
     }
 
     // Legacy entries are literals. There is no actor, wildcard, or recursive legacy lookup.

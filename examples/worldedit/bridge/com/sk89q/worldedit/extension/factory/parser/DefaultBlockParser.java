@@ -9,18 +9,13 @@ import com.sk89q.worldedit.IncompleteRegionException;
 import com.sk89q.worldedit.NotABlockException;
 import com.sk89q.worldedit.WorldEdit;
 import com.sk89q.worldedit.WorldEditException;
-import com.sk89q.worldedit.blocks.MobSpawnerBlock;
-import com.sk89q.worldedit.blocks.SignBlock;
-import com.sk89q.worldedit.blocks.SkullBlock;
 import com.sk89q.worldedit.command.util.SuggestionHelper;
 import com.sk89q.worldedit.entity.Player;
 import com.sk89q.worldedit.extension.input.DisallowedUsageException;
 import com.sk89q.worldedit.extension.input.InputParseException;
 import com.sk89q.worldedit.extension.input.NoMatchException;
 import com.sk89q.worldedit.extension.input.ParserContext;
-import com.sk89q.worldedit.extension.platform.Capability;
 import com.sk89q.worldedit.internal.registry.InputParser;
-import com.sk89q.worldedit.internal.util.DeprecationUtil;
 import com.sk89q.worldedit.registry.state.Property;
 import com.sk89q.worldedit.util.HandSide;
 import com.sk89q.worldedit.util.formatting.text.Component;
@@ -31,7 +26,6 @@ import com.sk89q.worldedit.world.block.BlockState;
 import com.sk89q.worldedit.world.block.BlockType;
 import com.sk89q.worldedit.world.block.BlockTypes;
 import com.sk89q.worldedit.world.block.FuzzyBlockState;
-import com.sk89q.worldedit.world.entity.EntityTypes;
 import com.sk89q.worldedit.world.registry.LegacyMapper;
 import dev.rustfabric.worldedit.LegacyLiteral;
 import dev.rustfabric.worldedit.NativeNbt;
@@ -142,37 +136,8 @@ public class DefaultBlockParser extends InputParser<BaseBlock> {
         if (tag != null && count > 1) {
             throw new InputParseException(error("nbt-with-extra-data", parts.get(1)));
         }
-        if (context.isTryingLegacy() && tag == null) return legacyPayload(state, parts, count);
+        if (context.isTryingLegacy() && tag == null) return LegacyLiteral.payload(worldEdit, state, parts, count);
         return state.toBaseBlock(tag);
-    }
-
-    @SuppressWarnings("deprecation")
-    private BaseBlock legacyPayload(BlockState state, List<String> parts, int count) throws InputParseException {
-        BlockType type = state.getBlockType();
-        if (count > 1 && DeprecationUtil.isSign(type)) {
-            String[] lines = {"", "", "", ""};
-            for (int i = 1; i < count && i <= lines.length; i++) lines[i - 1] = parts.get(i);
-            return new SignBlock(state, lines);
-        }
-        if (type == BlockTypes.SPAWNER) {
-            if (count == 1) return new MobSpawnerBlock(state, EntityTypes.PIG.id());
-            String name = parts.get(1);
-            var entity = EntityTypes.get(name.toLowerCase(Locale.ROOT));
-            if (entity == null) {
-                throw new NoMatchException(TranslatableComponent.of(
-                    "worldedit.error.unknown-entity", TextComponent.of(name)));
-            }
-            var platform = worldEdit.getPlatformManager().queryCapability(Capability.USER_COMMANDS);
-            if (!platform.isValidMobType(entity.id())) {
-                throw new NoMatchException(TranslatableComponent.of(
-                    "worldedit.error.unknown-mob", TextComponent.of(entity.id())));
-            }
-            return new MobSpawnerBlock(state, entity.id());
-        }
-        if (type == BlockTypes.PLAYER_HEAD || type == BlockTypes.PLAYER_WALL_HEAD) {
-            return count == 1 ? new SkullBlock(state) : new SkullBlock(state, parts.get(1).replace(' ', '_'));
-        }
-        return state.toBaseBlock();
     }
 
     private static BaseBlock held(ParserContext context, HandSide hand) throws InputParseException {

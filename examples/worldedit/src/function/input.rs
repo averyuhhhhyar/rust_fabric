@@ -120,7 +120,7 @@ impl Reader {
         arg: Argument<'_>,
     ) -> Result<Parsed> {
         let (raw, suffix) = extra(block_spec(input));
-        let block = if let Some(name) = legacy(raw) {
+        let mut block = if let Some(name) = legacy(raw) {
             Parsed {
                 state: blocks.state(source, name, arg.label())?,
                 tag: None,
@@ -140,22 +140,14 @@ impl Reader {
                 Query::Banned => source.with_java(|java| disallowed(java, block.state.raw()))?,
             })
         })?;
-        if let Some(extra) = suffix {
-            if block.tag.is_some() || raw.contains('{') {
+        if block.tag.is_some() || raw.contains('{') {
+            if let Some(extra) = suffix.first() {
                 return Err(arg.invalid(format!(
                     "NBT data cannot be combined with '|' extra data, found '{extra}'"
                 )));
             }
-            // Resolve aliases first, including legacy IDs for signs and heads.
-            // Do not silently discard unsupported legacy block entity data.
-            let (kind, _) = split_state(&blocks.info(source, block.state)?.name);
-            if kind.ends_with("_sign")
-                || kind.ends_with("_head")
-                || kind.ends_with("_skull")
-                || kind.ends_with("spawner")
-            {
-                return Err(arg.invalid("Legacy block entity data is unsupported."));
-            }
+        } else if !suffix.is_empty() || default_payload(raw) {
+            self.budget.legacy(source, &mut block, &suffix, arg)?;
         }
         Ok(block)
     }
@@ -358,14 +350,38 @@ fn sections<'a>(input: &'a str, arg: Argument<'_>) -> Result<Sections<'a>> {
     Ok(Sections { ty, props, tag })
 }
 
-/// Keep the first extra field for diagnostics, ignoring trailing blanks.
-fn extra(input: &str) -> (&str, Option<&str>) {
+/// Keep the four display lines, preserving interior blanks. Trim before
+/// truncating so that a fifth, ignored line still preserves a blank fourth.
+fn extra(input: &str) -> (&str, Vec<&str>) {
     if !input.contains([';', '|']) {
-        return (input, None);
+        return (input, Vec::new());
     }
-    let parts = split_outside_brackets(input, |c| matches!(c, ';' | '|'));
-    let suffix = parts[1..].iter().any(|s| !s.is_empty()).then(|| parts[1]);
-    (parts[0], suffix)
+    let mut parts = split_outside_brackets(input, |c| matches!(c, ';' | '|'));
+    let head = parts.remove(0);
+    while parts.last() == Some(&"") {
+        parts.pop();
+    }
+    parts.truncate(4);
+    (head, parts)
+}
+
+/// Spawners and player heads receive a payload even without any suffix.
+/// Names in the game registry are canonical, but a hand, legacy numeric ID or
+/// position can resolve to either. Skip this call for ordinary block names.
+fn default_payload(raw: &str) -> bool {
+    let name = raw.split_once('[').map_or(raw, |p| p.0);
+    let key = name.split_once(':').map_or(name, |p| p.1);
+    [
+        "spawner",
+        "player_head",
+        "player_wall_head",
+        "hand",
+        "offhand",
+        "pos1",
+    ]
+    .iter()
+    .any(|id| key.eq_ignore_ascii_case(id))
+        || integer(name.split(':').next().unwrap_or_default()).is_some()
 }
 
 fn fields(
@@ -460,10 +476,42 @@ mod tests {
     }
 
     #[test]
+    fn legacy_lines_retain_internal_blanks_and_nested_separators() {
+        for (literal, lines) in [
+            ("oak_sign|", vec![]),
+            ("oak_sign|a;b|c|d|e", vec!["a", "b", "c", "d"]),
+            ("oak_sign|a;b|c||e", vec!["a", "b", "c", ""]),
+            ("oak_sign||b;;", vec!["", "b"]),
+            ("oak_sign|a[b;c]|α🙂", vec!["a[b;c]", "α🙂"]),
+        ] {
+            assert_eq!(extra(literal), ("oak_sign", lines));
+        }
+        for name in [
+            "52",
+            "144:0",
+            "player_head[rotation=8]",
+            "minecraft:spawner",
+            "HAND",
+            "PoS1",
+        ] {
+            assert!(default_payload(name));
+        }
+        for name in [
+            "light_gray",
+            "stone",
+            "oak_sign",
+            "zombie_head",
+            "creeper_head",
+        ] {
+            assert!(!default_payload(name));
+        }
+    }
+
+    #[test]
     fn compound_bounds_keep_quoted_delimiters_and_defer_syntax_errors() {
         let arg = Argument::Pattern("<pattern>");
         let literal = r#"chest[facing=east]{a:"🙂;|}",b:[B;1b,2b]}"#;
-        assert_eq!(extra(literal), (literal, None));
+        assert_eq!(extra(literal), (literal, Vec::new()));
         assert_eq!(
             sections(literal, arg).unwrap(),
             Sections {
@@ -472,8 +520,8 @@ mod tests {
                 tag: Some(r#"{a:"🙂;|}",b:[B;1b,2b]}"#)
             }
         );
-        assert_eq!(extra("barrel{a:1}|;"), ("barrel{a:1}", None));
-        assert_eq!(extra("chest{a:1}|;foo"), ("chest{a:1}", Some("")));
+        assert_eq!(extra("barrel{a:1}|;"), ("barrel{a:1}", Vec::new()));
+        assert_eq!(extra("chest{a:1}|;foo"), ("chest{a:1}", vec!["", "foo"]));
         assert_eq!(sections("bad{}", arg).unwrap().tag, Some("{}"));
         for (value, error) in [
             (

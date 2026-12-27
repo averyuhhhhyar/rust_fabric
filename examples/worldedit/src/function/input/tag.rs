@@ -24,6 +24,22 @@ fn encode<'a>(
 ) -> fabric::Result<JObject<'a>> {
 }
 
+#[fabric::java_method(
+    class = "dev.rustfabric.worldedit.BlockLiteral",
+    name = "legacy",
+    descriptor = "(IILjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)[B"
+)]
+fn legacy<'a>(
+    java: &mut Java<'_, 'a>,
+    sample: i32,
+    count: i32,
+    first: &str,
+    second: &str,
+    third: &str,
+    fourth: &str,
+) -> fabric::Result<JObject<'a>> {
+}
+
 pub(super) struct Budget(usize);
 
 impl Budget {
@@ -66,6 +82,56 @@ impl Budget {
                 java.env.convert_byte_array(&data).map(Some)
             })?
             .ok_or_else(|| invalid("Invalid compound NBT".into()))?;
+        self.accept(block, arg, bytes, limit)
+    }
+
+    pub fn legacy(
+        &mut self,
+        source: &mut Context,
+        block: &mut Parsed,
+        parts: &[&str],
+        arg: Argument<'_>,
+    ) -> Result<()> {
+        let mut lines = [""; 4];
+        lines[..parts.len()].copy_from_slice(parts);
+        let bytes = source
+            .with_java(|java| {
+                let data = legacy(
+                    java,
+                    block.state.raw(),
+                    parts.len() as i32,
+                    lines[0],
+                    lines[1],
+                    lines[2],
+                    lines[3],
+                )?;
+                if data.is_null() {
+                    return Ok(None);
+                }
+                let data = java.env.cast_local::<JByteArray>(data)?;
+                java.env.convert_byte_array(&data).map(Some)
+            })?
+            .ok_or_else(|| arg.invalid("Invalid legacy block entity data."))?;
+        if bytes.is_empty() {
+            return Ok(());
+        }
+        let limit = self
+            .available(0)
+            .ok_or_else(|| arg.invalid("Block entity data exceeds the pattern limit."))?;
+        self.accept(block, arg, bytes, limit)
+    }
+
+    fn accept(
+        &mut self,
+        block: &mut Parsed,
+        arg: Argument<'_>,
+        bytes: Vec<u8>,
+        limit: usize,
+    ) -> Result<()> {
+        let oversized = || arg.invalid("Block entity data exceeds the pattern limit.");
+        if bytes.len() > 1 && bytes[0] == 0 {
+            return Err(arg.unknown(String::from_utf8_lossy(&bytes[1..]).into_owned()));
+        }
         if bytes.len() == 1 {
             return Err(oversized());
         }
