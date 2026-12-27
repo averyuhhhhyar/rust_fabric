@@ -44,3 +44,26 @@ fn ordinary(out: &mut [i32]) {
     out[0] = 7;
     panic!("expected panic after array write");
 }
+
+// Cover mixed writable UTF-16 and integer windows with primitive flags.
+// Negative mod results are distinct from a failing downcall status.
+#[fabric::java_export(class = "dev.example.TextWindows", abi = "panama")]
+fn read(text: &mut [u16], records: &mut [i32], last: bool, completions: bool) -> i32 {
+    if text.is_empty() || records.len() < 2 {
+        return -2;
+    }
+    text.reverse();
+    records[0] = i32::try_from(text.len()).unwrap();
+    records[1] = i32::from(last) + 2 * i32::from(completions);
+    assert!(last || completions, "expected panic after both writes");
+    -3
+}
+
+#[fabric::java_export(class = "dev.example.TextWindows", abi = "panama")]
+fn encode(input: &[u16], output: &mut [u16], delimiter: i32) -> i32 {
+    if output.len() < input.len() {
+        return -1;
+    }
+    output[..input.len()].copy_from_slice(input);
+    delimiter
+}

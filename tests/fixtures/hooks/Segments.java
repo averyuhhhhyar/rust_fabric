@@ -1,4 +1,5 @@
 import dev.example.Mesh;
+import dev.example.TextWindows;
 import java.io.IOException;
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
@@ -44,6 +45,28 @@ final class Segments {
         Mesh.mutate(bytes, shorts, chars, longs, floats, doubles);
         check(bytes[0] == -53 && shorts[0] == -1234 && chars[0] == 0xd83d);
         check(longs[0] == Long.MIN_VALUE && floats[0] == -1.5f && doubles[0] == Double.MAX_VALUE);
+    }
+
+    static void textWindows() {
+        var empty = new char[0];
+        check(TextWindows.encode(empty, empty, 42) == 42);
+        check(TextWindows.read(empty, new int[0], true, false) == -2);
+
+        char[] text = {'x', 0xd83d, 0xde00, 0xdc00};
+        var original = text.clone();
+        reject(IllegalArgumentException.class, () -> TextWindows.encode(text, text, 0));
+        reject(NullPointerException.class, () -> TextWindows.encode(text, null, 0));
+        reject(NullPointerException.class, () -> TextWindows.read(text, null, false, false));
+        int[] records = {17, 23};
+        reject(IllegalStateException.class, () -> TextWindows.read(text, records, false, false));
+        check(Arrays.equals(text, original) && Arrays.equals(records, new int[]{17, 23}));
+
+        var output = new char[text.length];
+        check(TextWindows.encode(text, output, 34) == 34);
+        check(Arrays.equals(output, original) && Arrays.equals(text, original));
+        check(TextWindows.read(text, records, false, true) == -3);
+        check(Arrays.equals(records, new int[]{4, 2}));
+        check(Arrays.equals(text, new char[]{0xdc00, 0xde00, 0xd83d, 'x'}));
     }
 
     // The first direct call initializes the ownership check. It must not
@@ -154,6 +177,7 @@ final class Segments {
 
     public static void main(String[] args) throws IOException {
         arrays();
+        textWindows();
         firstDirectCall();
         confined();
         primitiveSlices();

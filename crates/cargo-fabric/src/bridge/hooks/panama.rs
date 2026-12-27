@@ -24,6 +24,7 @@ fn descriptor(sig: &Signature) -> String {
 fn method(id: &str, ns: &str, hook: &Hook, sig: &Signature, direct: bool) -> String {
     let mut params = Vec::new();
     let mut values = Vec::new();
+    let mut preflight = String::new();
     let mut setup = String::new();
     let mut copy_back = String::new();
     let mut needs_arena = sig.result != "void";
@@ -50,23 +51,26 @@ fn method(id: &str, ns: &str, hook: &Hook, sig: &Signature, direct: bool) -> Str
         }
         needs_arena = true;
         params.push(format!("{name} a{i}"));
+        // Check in argument order before staging any native copies. A
+        // rejected late alias or null must not allocate the earlier arrays.
+        preflight.push_str(&format!("int n{i} = a{i}.length;\n        "));
         for (j, prior) in sig.params[..i].iter().enumerate() {
             if name == prior && (write || hook.writes(j)) {
-                setup.push_str(&format!(
-                    "\n            if (a{j} == a{i} && a{i}.length != 0) throw new IllegalArgumentException(\"Aliased writable arrays\");"
+                preflight.push_str(&format!(
+                    "if (a{j} == a{i} && n{i} != 0) throw new IllegalArgumentException(\"Aliased writable arrays\");\n        "
                 ));
             }
         }
         // A conditional expression passed directly to invokeExact is
         // inferred as Object, even when both arms are MemorySegments.
         setup.push_str(&format!(
-            "\n            MemorySegment segment{i} = a{i}.length == 0 ? MemorySegment.NULL : arena.allocateFrom({ty}, a{i});"
+            "\n            MemorySegment segment{i} = n{i} == 0 ? MemorySegment.NULL : arena.allocateFrom({ty}, a{i});"
         ));
         values.push(format!("segment{i}"));
-        values.push(format!("a{i}.length"));
+        values.push(format!("n{i}"));
         if write {
             copy_back.push_str(&format!(
-                "\n            if (a{i}.length != 0) MemorySegment.copy(segment{i}, {ty}, 0, a{i}, 0, a{i}.length);"
+                "\n            if (n{i} != 0) MemorySegment.copy(segment{i}, {ty}, 0, a{i}, 0, n{i});"
             ));
         }
     }
@@ -86,7 +90,7 @@ fn method(id: &str, ns: &str, hook: &Hook, sig: &Signature, direct: bool) -> Str
     format!(
         r#"
     public static {ret} call({params}) {{
-        try{scope} {{
+        {preflight}try{scope} {{
             {setup}
             int status = (int) HANDLE.invokeExact({args});{aliases}
             if (status != 0) throw new IllegalStateException("Rust downcall {id} failed (" + status + ")");{copy_back}
@@ -124,4 +128,30 @@ public final class H{id} {{
     }}{methods}
 }}"#
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn array_validation_precedes_arena_allocation() -> anyhow::Result<()> {
+        let hook: Hook = serde_json::from_value(serde_json::json!({
+            "action": "export", "package": "test", "function": "encode",
+            "signature": "([C[CI)I",
+            "options": {"class": "dev.example.TextWindows", "abi": "panama", "writes": "1"}
+        }))?;
+        let sig = Signature::parse(&hook.signature)?;
+        let source = method("encode", "dev.example", &hook, &sig, false);
+        let (checks, body) = source
+            .split_once("try (var arena = Arena.ofConfined())")
+            .unwrap();
+        assert!(checks.contains("a0.length"));
+        assert!(checks.contains("a1.length"));
+        assert!(checks.contains("a0 == a1"));
+        assert!(!checks.contains("allocate"));
+        assert_eq!(body.matches("arena.allocateFrom(JAVA_CHAR").count(), 2);
+        assert_eq!(body.matches("MemorySegment.copy(").count(), 1);
+        Ok(())
+    }
 }
