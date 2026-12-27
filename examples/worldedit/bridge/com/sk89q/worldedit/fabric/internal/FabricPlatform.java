@@ -34,7 +34,7 @@ final class FabricPlatform extends CoreMcPlatform {
     }
 
     @Override public FabricAdapter getAdapter() { return FabricAdapter.get(); }
-    @Override public String getPlatformName() { return "Fabric-Official"; }
+    @Override public String getPlatformName() { return "Fabric-Rust"; }
     @Override public String id() { return "enginehub:fabric"; }
 
     void starting(MinecraftServer server, boolean cui) {

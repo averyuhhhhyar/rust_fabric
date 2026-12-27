@@ -135,6 +135,8 @@ public final class RegistryTest {
         var server = test.getLevel().getServer();
         test.assertTrue(manager.isInitialized() && platform.isHookingEvents(), "Platform not ready");
         test.assertTrue(manager.queryCapability(Capability.GAME_HOOKS) == platform, "Selected hooks");
+        test.assertTrue("Fabric-Rust".equals(platform.getPlatformName()), "Incorrect port attribution");
+        test.assertTrue("enginehub:fabric".equals(platform.id()), "Unexpected Fabric platform ID");
         test.assertTrue(manager.getConfiguration() == platform.getConfiguration(), "Selected configuration");
         test.assertTrue(platform.serverRegistryAccess() == server.registryAccess(), "Wrong server registry");
         var adapter = FabricAdapter.get();
