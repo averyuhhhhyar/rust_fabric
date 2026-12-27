@@ -227,11 +227,13 @@ fn execute_in(
         command.to_mut().push_str(next.literals[0]);
         spec = next;
     };
-    let session = local_session::for_actor(player.clone().unwrap_or_default(), source.dimension()?);
-    let Ok(mut state) = session.try_borrow_mut() else {
+    let dimension = source.dimension()?;
+    let session = local_session::for_actor(player.clone().unwrap_or_default());
+    let Ok(mut actor) = session.try_borrow_mut() else {
         source.reply("An operation is already in progress.", feedback::RED)?;
         return Ok(0);
     };
+    let (state, wands) = actor.in_world(dimension);
     // SessionManager forces a non-locatable actor back to position 1
     // on every command, including /toggleplace.
     if player.is_none() {
@@ -240,7 +242,8 @@ fn execute_in(
     let pos = source.position()?;
     let mut call = Call {
         source,
-        state: &mut state,
+        state,
+        wands,
         pos,
         is_player: player.is_some(),
         has_world: player.is_some() || overridden,
@@ -272,6 +275,7 @@ fn execute_in(
 struct Call<'a, 'env, 'local> {
     source: &'a mut Context<'env, 'local>,
     state: &'a mut LocalSession,
+    wands: &'a mut tool::Wands,
     pos: Position,
     is_player: bool,
     has_world: bool,

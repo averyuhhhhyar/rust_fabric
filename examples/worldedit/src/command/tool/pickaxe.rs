@@ -34,7 +34,7 @@ pub(in crate::command) fn toggle(call: &mut Call, args: &mut Arguments) -> Resul
         .transpose()?;
     args.finish()?;
     player(call)?;
-    let pick = &mut call.state.wands.pickaxe;
+    let pick = &mut call.wands.pickaxe;
     if requested == Some(pick.enabled) {
         return Err(Error::message(if pick.enabled {
             "Super pickaxe already enabled."
@@ -62,7 +62,7 @@ pub(in crate::command) fn select(call: &mut Call, args: &mut Arguments) -> Resul
     if !matches!(mode, Mode::Single) && !super::check_range(call, mode.range())? {
         return Ok(());
     }
-    call.state.wands.pickaxe = Pickaxe {
+    call.wands.pickaxe = Pickaxe {
         enabled: true,
         mode,
     };
@@ -153,7 +153,7 @@ impl Mode {
         if id == "minecraft:bedrock" && !call.source.has_permission("worldedit:override.bedrock")? {
             return Ok(false);
         }
-        let config = call.state.wands.config();
+        let config = call.wands.config();
         let drops = if single {
             config.pickaxe_drop
         } else {

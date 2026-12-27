@@ -280,7 +280,7 @@ pub(super) fn wand(call: &mut Call, args: &mut Arguments) -> Result<()> {
             "You are not permitted to do that. Are you in the right mode?",
         ));
     }
-    let wands = &mut call.state.wands;
+    let wands = &mut *call.wands;
     wands.prepare(call.source)?;
     let item = wands
         .binding(wand)
@@ -402,9 +402,9 @@ pub(super) fn bind(call: &mut Call, args: &mut Arguments) -> Result<()> {
         .source
         .held_item(Hand::Main)?
         .unwrap_or_else(|| "minecraft:air".into());
-    call.state.wands.prepare(call.source)?;
+    call.wands.prepare(call.source)?;
     if call.literal == "none" {
-        let removed = call.state.wands.unbind(&item);
+        let removed = call.wands.unbind(&item);
         return call.info(if removed {
             "Tool unbound from your current item."
         } else {
@@ -420,7 +420,7 @@ pub(super) fn bind(call: &mut Call, args: &mut Arguments) -> Result<()> {
     }
     let mut describe = None;
     let caption = if let Some(tool) = tool {
-        let tools = &mut call.state.wands;
+        let tools = &mut *call.wands;
         tools.active.remove(&item);
         tools.brushes.remove(&item);
         let caption = tool.caption();
@@ -434,7 +434,7 @@ pub(super) fn bind(call: &mut Call, args: &mut Arguments) -> Result<()> {
         } else {
             Wand::Selection
         };
-        call.state.wands.bind(item, wand);
+        call.wands.bind(item, wand);
         if wand == Wand::Navigation {
             "Navigation wand"
         } else {
@@ -499,21 +499,24 @@ fn click(
         let Some(player) = source.player_id()? else {
             return Ok(false);
         };
-        let session = crate::local_session::for_actor(player, source.dimension()?);
-        let Ok(mut state) = session.try_borrow_mut() else {
+        let dimension = source.dimension()?;
+        let session = crate::local_session::for_actor(player);
+        let Ok(mut actor) = session.try_borrow_mut() else {
             return Ok(false);
         };
-        state.wands.prepare(source)?;
+        let (state, wands) = actor.in_world(dimension);
+        wands.prepare(source)?;
         if !right
             && let Some(at) = point
-            && let Some(mode) = state.wands.pickaxe.held(&item)
+            && let Some(mode) = wands.pickaxe.held(&item)
             && source.has_permission(mode.permission())?
         {
             let pos = source.position()?;
             let now = source.game_time()?;
             let mut call = Call {
                 source,
-                state: &mut state,
+                state,
+                wands,
                 pos,
                 is_player: true,
                 has_world: true,
@@ -531,9 +534,9 @@ fn click(
             state.last_interaction = Some((now, handled));
             return Ok(handled);
         }
-        let wand = state.wands.active.get(&item).copied();
-        let tool = state.wands.tools.get(&item).cloned();
-        let brush = state.wands.brushes.get(&item).cloned();
+        let wand = wands.active.get(&item).copied();
+        let tool = wands.tools.get(&item).cloned();
+        let brush = wands.brushes.get(&item).cloned();
         if wand.is_none() && tool.is_none() && (!right || brush.is_none()) {
             return Ok(false);
         }
@@ -557,7 +560,8 @@ fn click(
                 let pos = source.position()?;
                 let mut call = Call {
                     source,
-                    state: &mut state,
+                    state,
+                    wands,
                     pos,
                     is_player: true,
                     has_world: true,
@@ -580,7 +584,8 @@ fn click(
                 let pos = source.position()?;
                 let mut call = Call {
                     source,
-                    state: &mut state,
+                    state,
+                    wands,
                     pos,
                     is_player: true,
                     has_world: true,
@@ -613,14 +618,15 @@ fn click(
                 } else {
                     "worldedit:navigation.jumpto.tool"
                 };
-                let distance = state.wands.config().navigation_distance;
+                let distance = wands.config().navigation_distance;
                 if distance == 0 || !source.has_permission(permission)? {
                     return Ok(false);
                 }
                 let pos = source.position()?;
                 let mut call = Call {
                     source,
-                    state: &mut state,
+                    state,
+                    wands,
                     pos,
                     is_player: true,
                     has_world: true,
@@ -674,6 +680,40 @@ mod tests {
         assert_eq!(wands.binding(Wand::Navigation), Some("minecraft:stick"));
         assert!(wands.unbind("minecraft:stick"));
         assert!(!wands.unbind("minecraft:stick"));
+    }
+
+    #[test]
+    fn tools_follow_one_actor_across_worlds_but_not_server_restarts() {
+        use crate::local_session::{clear, for_actor};
+        clear();
+        let actor = for_actor("a".into());
+        let mut current = actor.borrow_mut();
+        let (world, tools) = current.in_world("nether".into());
+        world.last_interaction = Some((24, true));
+        tools.bind("minecraft:feather".into(), Wand::Selection);
+        let (world, tools) = current.in_world("overworld".into());
+        assert_eq!(world.last_interaction, None);
+        assert_eq!(tools.binding(Wand::Selection), Some("minecraft:feather"));
+        assert!(tools.unbind("minecraft:feather"));
+        let (world, tools) = current.in_world("nether".into());
+        assert_eq!(world.last_interaction, Some((24, true)));
+        assert!(tools.binding(Wand::Selection).is_none());
+        tools.bind("minecraft:stick".into(), Wand::Navigation);
+        drop(current);
+        let navigation = |id: &str| {
+            let actor = for_actor(id.into());
+            let mut current = actor.borrow_mut();
+            current
+                .in_world("overworld".into())
+                .1
+                .binding(Wand::Navigation)
+                .map(str::to_owned)
+        };
+        assert_eq!(navigation("a").as_deref(), Some("minecraft:stick"));
+        assert!(navigation("b").is_none());
+        clear();
+        assert!(navigation("a").is_none());
+        clear();
     }
 
     #[test]

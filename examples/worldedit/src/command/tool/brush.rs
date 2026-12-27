@@ -282,7 +282,7 @@ fn paint_state(
 
 fn held(call: &mut Call) -> Result<String> {
     player(call)?;
-    call.state.wands.prepare(call.source)?;
+    call.wands.prepare(call.source)?;
     Ok(call
         .source
         .held_item(Hand::Main)?
@@ -292,7 +292,7 @@ fn held(call: &mut Call) -> Result<String> {
 pub(in crate::command) fn unbind(call: &mut Call, args: &mut Arguments) -> Result<()> {
     args.finish()?;
     let key = held(call)?;
-    let message = if call.state.wands.unbind(&key) {
+    let message = if call.wands.unbind(&key) {
         "Brush unbound from your current item."
     } else {
         "Your current item is not bound."
@@ -301,7 +301,7 @@ pub(in crate::command) fn unbind(call: &mut Call, args: &mut Arguments) -> Resul
 }
 
 fn limit(call: &mut Call, radius: f64) -> Result<()> {
-    let maximum = call.state.wands.config().max_brush_radius;
+    let maximum = call.wands.config().max_brush_radius;
     if maximum > 0 && radius > f64::from(maximum) {
         return Err(Error::BrushRadius(maximum));
     }
@@ -437,7 +437,7 @@ pub(in crate::command) fn equip(call: &mut Call, args: &mut Arguments) -> Result
         let radius = double(args.next().unwrap_or("5"), "[radius]", "any double")?;
         let shape = if call.literal == "gravity" {
             let height = match args.option('h') {
-                None | Some("default-vertical-height") => call.state.wands.config().vertical_height,
+                None | Some("default-vertical-height") => call.wands.config().vertical_height,
                 Some(raw) => crate::util::numbers::integer(raw).ok_or_else(|| {
                     Error::bad_value(
                         "[-h <height>]",
@@ -490,7 +490,7 @@ pub(in crate::command) fn equip(call: &mut Call, args: &mut Arguments) -> Result
     if matches!(brush.shape, Shape::Extinguish) {
         brush.mask = Some(call.mask("minecraft:fire", "[mask]")?);
     }
-    let installed = install(&mut call.state.wands, key, brush)?;
+    let installed = install(call.wands, key, brush)?;
     let brush = installed
         .try_borrow()
         .map_err(|_| Error::message("An operation is already in progress."))?;
@@ -612,7 +612,7 @@ pub(in crate::command) fn option(call: &mut Call, args: &mut Arguments) -> Resul
     if let Change::Size(value) = change {
         limit(call, value.into())?;
     }
-    if let Some(tool) = call.state.wands.tools.get(&key).cloned()
+    if let Some(tool) = call.wands.tools.get(&key).cloned()
         && let Ok(mut tool) = tool.try_borrow_mut()
         && let super::Tool::Distance(trace) | super::Tool::Build(trace, _) = &mut *tool
     {
@@ -636,7 +636,7 @@ pub(in crate::command) fn option(call: &mut Call, args: &mut Arguments) -> Resul
         };
         return call.info(result);
     }
-    let brush = call.state.wands.brushes.get(&key).ok_or_else(|| {
+    let brush = call.wands.brushes.get(&key).ok_or_else(|| {
         Error::message(
             "You have no brush bound to your current item. Try /brush sphere for a basic brush.",
         )
