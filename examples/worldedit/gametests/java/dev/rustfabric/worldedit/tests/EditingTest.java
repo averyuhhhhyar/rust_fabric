@@ -146,6 +146,20 @@ public final class EditingTest {
             for (var pos : BlockPos.betweenClosed(first, last)) check(test, pos, Blocks.GLOWSTONE);
             run.accept("//redo");
             for (var pos : BlockPos.betweenClosed(first, last)) check(test, pos, Blocks.AIR);
+            // With validation enabled the prior state must not replace
+            // either the requested snow layer or the glowstone on undo.
+            run.accept("//perf validation on");
+            try {
+                run.accept("//set glowstone");
+                run.accept("//set snow[layers=3]");
+                for (var pos : BlockPos.betweenClosed(first, last)) check(test, pos, Blocks.AIR);
+                run.accept("//undo");
+                for (var pos : BlockPos.betweenClosed(first, last)) check(test, pos, Blocks.GLOWSTONE);
+                run.accept("//redo");
+                for (var pos : BlockPos.betweenClosed(first, last)) check(test, pos, Blocks.AIR);
+            } finally {
+                run.accept("//perf validation off");
+            }
             for (var pos : BlockPos.betweenClosed(first.below(), last.below())) {
                 level.setBlockAndUpdate(pos, Blocks.STONE.defaultBlockState());
             }

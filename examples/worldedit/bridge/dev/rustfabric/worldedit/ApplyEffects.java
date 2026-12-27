@@ -67,8 +67,11 @@ public final class ApplyEffects {
         var state = chunk.getBlockState(pos);
         var old = previous == null ? state : previous;
         if ((effects & VALIDATION) != 0) {
-            state = Block.updateFromNeighbourShapes(old, world, pos);
-            if (state != old) {
+            // FAST stores the pre-edit state for callbacks, but validation
+            // must inspect the state already placed in the live chunk.
+            var valid = Block.updateFromNeighbourShapes(state, world, pos);
+            if (valid != state) {
+                state = valid;
                 int flags = (effects & UPDATE) != 0 ? 0
                     : Block.UPDATE_SKIP_ON_PLACE | Block.UPDATE_SKIP_SHAPE_UPDATE_ON_WIRE;
                 chunk.setBlockState(pos, state, flags);
