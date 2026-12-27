@@ -7,8 +7,51 @@ use fabric::{
 #[fabric::init(id = "rust-fabric-commands")]
 pub struct CommandFixture;
 
+fn observe_registration() {
+    use fabric::event::CommandRegistrationCallback;
+    use fabric::minecraft::CommandSelection;
+    use std::cell::Cell;
+    use std::sync::Once;
+
+    thread_local! {
+        static PENDING: Cell<Option<CommandSelection>> = const { Cell::new(None) };
+        static SEEN: Cell<i32> = const { Cell::new(0) };
+    }
+    CommandRegistrationCallback::EVENT.register(|dispatcher, _, selection| {
+        dispatcher.with_java(|_, _| Ok(()))?;
+        assert!(PENDING.replace(Some(selection)).is_none());
+        Ok(())
+    });
+    CommandRegistrationCallback::EVENT.register_local(|_, context, selection| {
+        assert_eq!(PENDING.take(), Some(selection));
+        // Adding this literal during the initial callback must make it
+        // immediately visible, including in the first server dispatcher.
+        static ADD: Once = Once::new();
+        ADD.call_once(|| {
+            commands::register(
+                Command::new("/rf_observed", |_, _, _| Ok(SEEN.replace(0))).public(),
+            )
+            .unwrap();
+        });
+        let kind = match selection {
+            CommandSelection::All => 1,
+            CommandSelection::Dedicated => 2,
+            CommandSelection::Integrated => 3,
+            CommandSelection::Unknown(_) => return Err(fabric::FabricError::WrongObjectType),
+        };
+        let features = if context.enabled_features()?.is_empty()? {
+            0
+        } else {
+            4
+        };
+        SEEN.set(SEEN.get().wrapping_shl(3) | kind | features);
+        Ok(())
+    });
+}
+
 impl ModInitializer for CommandFixture {
     fn on_initialize() {
+        observe_registration();
         use fabric::minecraft::{Direction, InteractionResult};
         fabric::event::UseBlockCallback::EVENT.register(|player, _, _, hit| {
             let face = hit.direction()?;

@@ -242,6 +242,10 @@ fn adapters(plan: &Plan) -> String {
                 cases.push(format!(
                     "                case {id} -> Held.observers |= {flag};"
                 ));
+            } else if event.command_registration() && plan.includes("server.commands") {
+                cases.push(format!(
+                    "                case {id} -> ServerCommands.observeRegistration();"
+                ));
             } else if let Some(groups) = plan.filters.get(&id) {
                 if fabric_codegen::filters::supports_interaction(event) {
                     let action = fabric_codegen::interaction_adapter(event, plan.layout, groups);
@@ -284,6 +288,16 @@ fn adapters(plan: &Plan) -> String {
                 .replace("@TICKS@", &ticks.join("\n"))
                 .replace("@CASES@", &cases.join("\n")),
         );
+    }
+    if let Some(event) = plan.command_registration() {
+        // One JNI call serves both the ordered observers and catalog snapshot.
+        // Keep the command-only adapter free of event calls and client classes.
+        let id = event.id;
+        let objects = ", null".repeat(plan.layout.objects - 3);
+        let scalars = ", 0L".repeat(plan.layout.scalars - 1);
+        classes.push(format!(
+            "    static void commandRegistration(Object dispatcher, Object context, int selection, Object catalog) {{\n        fire({id}, dispatcher, context, catalog{objects}, selection{scalars});\n    }}"
+        ));
     }
     let words = plan
         .events
@@ -887,6 +901,11 @@ fn check_native_resources(
             "(Ljava/lang/Object;ILjava/lang/String;Ljava/lang/String;)I",
         ),
         (
+            "commandRegistration",
+            plan.command_registration().is_some(),
+            "(Ljava/lang/Object;Ljava/lang/Object;ILjava/lang/Object;)V",
+        ),
+        (
             "commandDispatchWithEvents",
             revisions && plan.includes("server.commands"),
             "(Ljava/lang/Object;ILjava/lang/String;Ljava/lang/String;)J",
@@ -916,7 +935,7 @@ fn check_native_resources(
                 || (callback && !revisions);
             ensure!(
                 method.access_flags.contains(Method::STATIC)
-                    && (!(callback || name == "initialize")
+                    && (!(callback || matches!(name, "initialize" | "commandRegistration"))
                         || !method.access_flags.contains(Method::PRIVATE))
                     && (!private_reply || method.access_flags.contains(Method::PRIVATE))
                     && method.access_flags.contains(Method::NATIVE) == native

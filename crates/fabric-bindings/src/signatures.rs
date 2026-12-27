@@ -1,5 +1,5 @@
 // Generated Rust signatures for the complete validated API.
-const SIGNATURES_API: u64 = 6328598678864255273u64;
+const SIGNATURES_API: u64 = 5036665491180333337u64;
 #[cfg(rf_facade)]
 mod signatures {
     #[cfg(not(rf_live = "type.Block"))]
@@ -20,6 +20,8 @@ mod signatures {
     opaque!(ChatTypeBound);
     #[cfg(not(rf_live = "type.ChunkPos"))]
     opaque!(ChunkPos);
+    #[cfg(not(rf_live = "type.ClientCommandDispatcher"))]
+    opaque!(ClientCommandDispatcher);
     #[cfg(not(rf_live = "type.ClientConfigurationPacketListenerImpl"))]
     opaque!(ClientConfigurationPacketListenerImpl);
     #[cfg(not(rf_live = "type.ClientHandshakePacketListenerImpl"))]
@@ -32,6 +34,8 @@ mod signatures {
     opaque!(ClientPacketListener);
     #[cfg(not(rf_live = "type.CloseableResourceManager"))]
     opaque!(CloseableResourceManager);
+    #[cfg(not(rf_live = "type.CommandBuildContext"))]
+    opaque!(CommandBuildContext);
     #[cfg(not(rf_live = "type.CommandSourceStack"))]
     opaque!(CommandSourceStack);
     #[cfg(not(rf_live = "type.Component"))]
@@ -58,6 +62,8 @@ mod signatures {
     opaque!(EntityHitResult);
     #[cfg(not(rf_live = "type.EquipmentSlot"))]
     opaque!(EquipmentSlot);
+    #[cfg(not(rf_live = "type.FeatureFlagSet"))]
+    opaque!(FeatureFlagSet);
     #[cfg(not(rf_live = "type.FoodData"))]
     opaque!(FoodData);
     #[cfg(not(rf_live = "type.GameProfile"))]
@@ -118,6 +124,8 @@ mod signatures {
     opaque!(ResourceSource);
     #[cfg(not(rf_live = "type.Screen"))]
     opaque!(Screen);
+    #[cfg(not(rf_live = "type.ServerCommandDispatcher"))]
+    opaque!(ServerCommandDispatcher);
     #[cfg(not(rf_live = "type.ServerConfigurationPacketListenerImpl"))]
     opaque!(ServerConfigurationPacketListenerImpl);
     #[cfg(not(rf_live = "type.ServerGamePacketListenerImpl"))]
@@ -547,6 +555,14 @@ impl ClickAction {
         }
     }
 }
+///com.mojang.brigadier.CommandDispatcher
+pub type ClientCommandDispatcher<'frame, 'local> = View<
+    'frame,
+    'local,
+    raw::ClientCommandDispatcher<'local>,
+>;
+#[cfg(rf_facade)]
+impl<'frame, 'local> ClientCommandDispatcher<'frame, 'local> {}
 ///net.minecraft.client.multiplayer.ClientConfigurationPacketListenerImpl
 pub type ClientConfigurationPacketListenerImpl<'frame, 'local> = View<
     'frame,
@@ -746,6 +762,54 @@ pub type CloseableResourceManager<'frame, 'local> = View<
 >;
 #[cfg(rf_facade)]
 impl<'frame, 'local> CloseableResourceManager<'frame, 'local> {}
+///net.minecraft.commands.CommandBuildContext
+pub type CommandBuildContext<'frame, 'local> = View<
+    'frame,
+    'local,
+    raw::CommandBuildContext<'local>,
+>;
+#[cfg(rf_facade)]
+impl<'frame, 'local> CommandBuildContext<'frame, 'local> {
+    #[cfg(not(rf_live = "method.CommandBuildContext.enabled_features"))]
+    #[inline]
+    pub fn enabled_features(&self) -> Result<FeatureFlagSet<'frame, 'local>> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.CommandBuildContext.enabled_features]__")
+    }
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum CommandSelection {
+    All,
+    Dedicated,
+    Integrated,
+    Unknown(i32),
+}
+impl CommandSelection {
+    pub const fn from_ordinal(index: i32) -> Self {
+        match index {
+            0i32 => Self::All,
+            1i32 => Self::Dedicated,
+            2i32 => Self::Integrated,
+            other => Self::Unknown(other),
+        }
+    }
+    pub const fn ordinal(self) -> i32 {
+        match self {
+            Self::All => 0i32,
+            Self::Dedicated => 1i32,
+            Self::Integrated => 2i32,
+            Self::Unknown(index) => index,
+        }
+    }
+    pub const fn java_name(self) -> Option<&'static str> {
+        match self {
+            Self::All => Some("ALL"),
+            Self::Dedicated => Some("DEDICATED"),
+            Self::Integrated => Some("INTEGRATED"),
+            Self::Unknown(_) => None,
+        }
+    }
+}
 ///net.minecraft.commands.CommandSourceStack
 pub type CommandSourceStack<'frame, 'local> = View<
     'frame,
@@ -883,7 +947,77 @@ pub type CreativeTabOutput<'frame, 'local> = View<
     raw::CreativeTabOutput<'local>,
 >;
 #[cfg(rf_facade)]
-impl<'frame, 'local> CreativeTabOutput<'frame, 'local> {}
+impl<'frame, 'local> CreativeTabOutput<'frame, 'local> {
+    #[cfg(not(rf_live = "method.CreativeTabOutput.enabled_features"))]
+    #[inline]
+    pub fn enabled_features(&self) -> Result<FeatureFlagSet<'frame, 'local>> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.CreativeTabOutput.enabled_features]__")
+    }
+    #[cfg(not(rf_live = "method.CreativeTabOutput.should_show_op_restricted_items"))]
+    #[inline]
+    pub fn should_show_op_restricted_items(&self) -> Result<bool> {
+        let _ = ();
+        omitted(
+            "__rustfabric_use_v2[method.CreativeTabOutput.should_show_op_restricted_items]__",
+        )
+    }
+    #[cfg(not(rf_live = "method.CreativeTabOutput.display_stacks"))]
+    #[inline]
+    pub fn display_stacks(&self) -> Result<Vec<ItemStack<'frame, 'local>>> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.CreativeTabOutput.display_stacks]__")
+    }
+    #[cfg(not(rf_live = "method.CreativeTabOutput.search_tab_stacks"))]
+    #[inline]
+    pub fn search_tab_stacks(&self) -> Result<Vec<ItemStack<'frame, 'local>>> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.CreativeTabOutput.search_tab_stacks]__")
+    }
+    #[cfg(not(rf_live = "method.CreativeTabOutput.accept"))]
+    #[inline]
+    pub fn accept(
+        &self,
+        arg0: &ItemStack<'frame, 'local>,
+        arg1: CreativeTabVisibility,
+    ) -> Result<()> {
+        let _ = (arg0, arg1);
+        omitted("__rustfabric_use_v2[method.CreativeTabOutput.accept]__")
+    }
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum CreativeTabVisibility {
+    ParentAndSearchTabs,
+    ParentTabOnly,
+    SearchTabOnly,
+    Unknown(i32),
+}
+impl CreativeTabVisibility {
+    pub const fn from_ordinal(index: i32) -> Self {
+        match index {
+            0i32 => Self::ParentAndSearchTabs,
+            1i32 => Self::ParentTabOnly,
+            2i32 => Self::SearchTabOnly,
+            other => Self::Unknown(other),
+        }
+    }
+    pub const fn ordinal(self) -> i32 {
+        match self {
+            Self::ParentAndSearchTabs => 0i32,
+            Self::ParentTabOnly => 1i32,
+            Self::SearchTabOnly => 2i32,
+            Self::Unknown(index) => index,
+        }
+    }
+    pub const fn java_name(self) -> Option<&'static str> {
+        match self {
+            Self::ParentAndSearchTabs => Some("PARENT_AND_SEARCH_TABS"),
+            Self::ParentTabOnly => Some("PARENT_TAB_ONLY"),
+            Self::SearchTabOnly => Some("SEARCH_TAB_ONLY"),
+            Self::Unknown(_) => None,
+        }
+    }
+}
 ///net.minecraft.world.damagesource.DamageSource
 pub type DamageSource<'frame, 'local> = View<'frame, 'local, raw::DamageSource<'local>>;
 #[cfg(rf_facade)]
@@ -1467,6 +1601,21 @@ impl<'frame, 'local> EquipmentSlot<'frame, 'local> {
     pub fn serialized_name(&self) -> Result<String> {
         let _ = ();
         omitted("__rustfabric_use_v2[method.EquipmentSlot.serialized_name]__")
+    }
+}
+///net.minecraft.world.flag.FeatureFlagSet
+pub type FeatureFlagSet<'frame, 'local> = View<
+    'frame,
+    'local,
+    raw::FeatureFlagSet<'local>,
+>;
+#[cfg(rf_facade)]
+impl<'frame, 'local> FeatureFlagSet<'frame, 'local> {
+    #[cfg(not(rf_live = "method.FeatureFlagSet.is_empty"))]
+    #[inline]
+    pub fn is_empty(&self) -> Result<bool> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.FeatureFlagSet.is_empty]__")
     }
 }
 ///net.minecraft.world.food.FoodData
@@ -3623,7 +3772,14 @@ pub type ResourceSource<'frame, 'local> = View<
     raw::ResourceSource<'local>,
 >;
 #[cfg(rf_facade)]
-impl<'frame, 'local> ResourceSource<'frame, 'local> {}
+impl<'frame, 'local> ResourceSource<'frame, 'local> {
+    #[cfg(not(rf_live = "method.ResourceSource.is_built_in"))]
+    #[inline]
+    pub fn is_built_in(&self) -> Result<bool> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.ResourceSource.is_built_in]__")
+    }
+}
 ///net.minecraft.client.gui.screens.Screen
 pub type Screen<'frame, 'local> = View<'frame, 'local, raw::Screen<'local>>;
 #[cfg(rf_facade)]
@@ -3647,6 +3803,14 @@ impl<'frame, 'local> Screen<'frame, 'local> {
         omitted("__rustfabric_use_v2[method.Screen.title]__")
     }
 }
+///com.mojang.brigadier.CommandDispatcher
+pub type ServerCommandDispatcher<'frame, 'local> = View<
+    'frame,
+    'local,
+    raw::ServerCommandDispatcher<'local>,
+>;
+#[cfg(rf_facade)]
+impl<'frame, 'local> ServerCommandDispatcher<'frame, 'local> {}
 ///net.minecraft.server.network.ServerConfigurationPacketListenerImpl
 pub type ServerConfigurationPacketListenerImpl<'frame, 'local> = View<
     'frame,
@@ -4463,6 +4627,7 @@ pub enum Stored<'frame, 'local> {
     ChannelList(ChannelList<'frame, 'local>),
     ChatTypeBound(ChatTypeBound<'frame, 'local>),
     ChunkPos(ChunkPos<'frame, 'local>),
+    ClientCommandDispatcher(ClientCommandDispatcher<'frame, 'local>),
     ClientConfigurationPacketListenerImpl(
         ClientConfigurationPacketListenerImpl<'frame, 'local>,
     ),
@@ -4471,6 +4636,7 @@ pub enum Stored<'frame, 'local> {
     ClientLevelData(ClientLevelData<'frame, 'local>),
     ClientPacketListener(ClientPacketListener<'frame, 'local>),
     CloseableResourceManager(CloseableResourceManager<'frame, 'local>),
+    CommandBuildContext(CommandBuildContext<'frame, 'local>),
     CommandSourceStack(CommandSourceStack<'frame, 'local>),
     Component(Component<'frame, 'local>),
     ConversionParams(ConversionParams<'frame, 'local>),
@@ -4484,6 +4650,7 @@ pub enum Stored<'frame, 'local> {
     Entity(Entity<'frame, 'local>),
     EntityHitResult(EntityHitResult<'frame, 'local>),
     EquipmentSlot(EquipmentSlot<'frame, 'local>),
+    FeatureFlagSet(FeatureFlagSet<'frame, 'local>),
     FoodData(FoodData<'frame, 'local>),
     GameProfile(GameProfile<'frame, 'local>),
     Gui(Gui<'frame, 'local>),
@@ -4514,6 +4681,7 @@ pub enum Stored<'frame, 'local> {
     ResourceKey(ResourceKey<'frame, 'local>),
     ResourceSource(ResourceSource<'frame, 'local>),
     Screen(Screen<'frame, 'local>),
+    ServerCommandDispatcher(ServerCommandDispatcher<'frame, 'local>),
     ServerConfigurationPacketListenerImpl(
         ServerConfigurationPacketListenerImpl<'frame, 'local>,
     ),

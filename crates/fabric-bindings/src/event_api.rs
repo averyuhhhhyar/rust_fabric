@@ -252,6 +252,13 @@ pub mod client {
         fabric_bindings::TooltipLines < 'frame, 'local >] => object_arg!(args, 3usize,
         TooltipLines)
     );
+    event_api!(
+        ClientCommandRegistrationCallbackEvent, [()], client, [],
+        ClientLifecycleEvents::CLIENT_STOPPING, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::ClientCommandDispatcher < 'frame, 'local >] => object_arg!(args,
+        0usize, ClientCommandDispatcher), arg1 : [& fabric_bindings::CommandBuildContext
+        < 'frame, 'local >] => object_arg!(args, 1usize, CommandBuildContext)
+    );
     pub struct ClientBlockEntityEvents;
     impl ClientBlockEntityEvents {
         ///net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientBlockEntityEvents.BLOCK_ENTITY_LOAD from fabric-lifecycle-events-v1. Callback arguments are `blockEntity`, `level`. Policy is `Notify`.
@@ -280,6 +287,16 @@ pub mod client {
             Key::new(
                 31i32,
                 "__rustfabric_use_v2[event.ClientChunkEvents.CHUNK_UNLOAD]__",
+            ),
+        );
+    }
+    pub struct ClientCommandRegistrationCallback;
+    impl ClientCommandRegistrationCallback {
+        ///net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback.EVENT from fabric-command-api-v2. Callback arguments are `dispatcher`, `buildContext`. Policy is `Ordered`.
+        pub const EVENT: ClientCommandRegistrationCallbackEvent = ClientCommandRegistrationCallbackEvent(
+            Key::new(
+                155i32,
+                "__rustfabric_use_v2[event.ClientCommandRegistrationCallback.EVENT]__",
             ),
         );
     }
@@ -1375,6 +1392,15 @@ pub mod server {
         fabric_bindings::DefaultAttributeContext < 'frame, 'local >] => object_arg!(args,
         0usize, DefaultAttributeContext)
     );
+    event_api!(
+        CommandRegistrationCallbackEvent, [()], shared, [Send, Sync],
+        ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::ServerCommandDispatcher < 'frame, 'local >] => object_arg!(args,
+        0usize, ServerCommandDispatcher), arg1 : [& fabric_bindings::CommandBuildContext
+        < 'frame, 'local >] => object_arg!(args, 1usize, CommandBuildContext), arg2 :
+        [fabric_bindings::CommandSelection] =>
+        fabric_bindings::CommandSelection::from_ordinal(args.scalars[0usize] as i32)
+    );
     pub struct AttackBlockCallback;
     impl AttackBlockCallback {
         ///net.fabricmc.fabric.api.event.player.AttackBlockCallback.EVENT from fabric-events-interaction-v0. Callback arguments are `player`, `level`, `hand`, `pos`, `direction`. Policy is `FirstNonPass`.
@@ -1437,6 +1463,16 @@ pub mod server {
             Key::new(
                 135i32,
                 "__rustfabric_use_v2[event.ClientboundPlayChannelEvents.UNREGISTER]__",
+            ),
+        );
+    }
+    pub struct CommandRegistrationCallback;
+    impl CommandRegistrationCallback {
+        ///net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback.EVENT from fabric-command-api-v2. Callback arguments are `dispatcher`, `buildContext`, `selection`. Policy is `Ordered`.
+        pub const EVENT: CommandRegistrationCallbackEvent = CommandRegistrationCallbackEvent(
+            Key::new(
+                154i32,
+                "__rustfabric_use_v2[event.CommandRegistrationCallback.EVENT]__",
             ),
         );
     }

@@ -336,7 +336,21 @@ fn checked_usage() -> Result<()> {
             assert_eq!(rust.contains("net.minecraft.client.Minecraft"), all || tick);
             assert_eq!(rust.contains("net.minecraft.server.MinecraftServer"), all);
             assert_eq!(rust.contains("hasSingleplayerServer"), all || reads > 0);
-            assert_eq!(java.matches(".register(").count(), plan.events.len());
+            let mut adapters = java.matches(".register(").count();
+            if plan.command_registration().is_some() {
+                // The command observer and built-in catalog share the one
+                // listener installed by ServerCommands, outside NativeBridge.
+                let commands = fs::read_to_string(path("commands"))?;
+                assert_eq!(
+                    commands
+                        .matches("CommandRegistrationCallback.EVENT.register(")
+                        .count(),
+                    1
+                );
+                assert!(java.contains("ServerCommands.observeRegistration()"));
+                adapters += 1;
+            }
+            assert_eq!(adapters, plan.events.len());
             if results.is_empty() {
                 compile_harness(&tools, &project, &jar, classes.path())?;
             }
@@ -543,6 +557,21 @@ fn checked_actor_discovery() -> Result<()> {
             assert_eq!(bridge.contains("commandDispatchWithEvents("), commands);
             assert_eq!(context.contains("commandDispatch("), commands);
             assert_eq!(context.contains("heldName("), commands);
+            assert_eq!(
+                context
+                    .matches("CommandRegistrationCallback.EVENT.register(")
+                    .count(),
+                usize::from(commands)
+            );
+            assert_eq!(
+                bridge.contains("ServerCommands.observeRegistration()"),
+                commands
+            );
+            assert!(!bridge.contains("v2.CommandRegistrationCallback.EVENT.register("));
+            assert_eq!(
+                bridge.contains("ClientCommandRegistrationCallback.EVENT.register("),
+                !commands
+            );
         }
     }
     Ok(())

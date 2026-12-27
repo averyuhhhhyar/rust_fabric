@@ -125,10 +125,23 @@ pub struct Layout {
     pub scalars: usize,
 }
 impl Layout {
-    fn new(events: &[Event], filters: &crate::filters::Groups) -> Result<Self> {
+    fn new(events: &[Event], filters: &crate::filters::Groups, commands: bool) -> Result<Self> {
         let mut layout = Self::default();
         for event in events {
             let mut width = Self::arguments(event);
+            // Only a combined command adapter returns a catalog via the same call.
+            if commands && event.command_registration() {
+                ensure!(
+                    (width.objects, width.scalars) == (2, 1)
+                        && event.args.iter().map(|arg| arg.ty.as_str()).eq([
+                            "ServerCommandDispatcher",
+                            "CommandBuildContext",
+                            "CommandSelection"
+                        ]),
+                    "invalid server command registration layout"
+                );
+                width.objects += 1;
+            }
             if let Some(groups) = filters.get(&event.id) {
                 // The first 64 eligibility bits cross as a scalar. An optional
                 // long[] carries overflow words only when registrations exceed 64.
@@ -224,6 +237,7 @@ pub(super) fn schema_fingerprint(catalog: &str, statics: &str) -> String {
     digest.update(b":content-mobs-v1:RFM1:be-u16-ascii:category8:persistent8:width32:height32:range32:interval32:factory-ii-j");
     digest.update(b":network-delivery-v2:shared-local:off-owner-sign-bit");
     digest.update(b":server-events-v1:command-i32-revision32:play-revision32");
+    digest.update(b":command-registration-v1:dispatcher-context-catalog:selection-ordinal");
     for key in STACK_FIELDS {
         digest.update(key);
     }
@@ -289,6 +303,14 @@ impl Selection {
 }
 
 impl Plan {
+    /// A combined adapter shares one subscriber with the command catalog.
+    pub fn command_registration(&self) -> Option<&Event> {
+        if !self.includes("server.commands") {
+            return None;
+        }
+        self.events.iter().find(|e| e.command_registration())
+    }
+
     /// Every generated Java event, including lifecycle-only subscriptions.
     pub fn adapter_events(&self) -> impl Iterator<Item = &Event> {
         self.events
@@ -666,7 +688,7 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
     Ok(Plan {
         session_join,
         held_cleanup,
-        layout: Layout::new(&events, &filters)?,
+        layout: Layout::new(&events, &filters, retained.contains_key("server.commands"))?,
         filters,
         selection,
         retained,
@@ -1575,6 +1597,49 @@ mod tests {
         assert!(!rust.contains("bind_java_type"));
         assert!(!rust.contains("extern"));
         assert!(plan.retained.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn tab_output_selects_the_exact_read_and_write_columns() -> Result<()> {
+        let output = "event.CreativeModeTabEvents.MODIFY_OUTPUT_ALL";
+        let read = select(&[output, "method.CreativeTabOutput.display_stacks"])?;
+        assert!(read.has_type("ItemStack") && read.has_type("CreativeTabOutput"));
+        assert!(!read.has_type("CreativeTabVisibility") && !read.includes("table.items"));
+        let write = select(&[output, "method.CreativeTabOutput.accept"])?;
+        assert!(
+            write.has_type("CreativeTabVisibility")
+                && write.includes("to_java.CreativeTabVisibility")
+        );
+        assert!(!write.includes("method.CreativeTabOutput.display_stacks"));
+        assert!(!write.includes("table.items"));
+        Ok(())
+    }
+
+    #[test]
+    fn command_callbacks_keep_each_dispatcher_on_its_own_side() -> Result<()> {
+        let registration = "event.CommandRegistrationCallback.EVENT";
+        let client = "event.ClientCommandRegistrationCallback.EVENT";
+        let server = select(&[registration])?;
+        assert_eq!((server.layout.objects, server.layout.scalars), (2, 1));
+        assert!(server.has_type("ServerCommandDispatcher"));
+        assert!(server.has_type("CommandBuildContext") && server.has_type("CommandSelection"));
+        assert!(!server.has_type("ClientCommandDispatcher") && !server.includes("server.commands"));
+        assert_eq!(server.events[0].behavior, crate::Behavior::Ordered);
+        assert!(!server.events[0].client);
+        let local = select(&[client, "server.commands"])?;
+        assert!(local.events[0].client);
+        assert!(local.has_type("ClientCommandDispatcher"));
+        assert!(!local.has_type("ServerCommandDispatcher") && !local.has_type("CommandSelection"));
+        assert_eq!((local.layout.objects, local.layout.scalars), (2, 0));
+        assert!(local.command_registration().is_none());
+        let both = select(&[registration, "server.commands", client])?;
+        assert_eq!((both.layout.objects, both.layout.scalars), (3, 1));
+        assert_eq!(
+            both.command_registration().unwrap().family(),
+            "CommandRegistrationCallback"
+        );
+        assert!(both.server_revisions());
         Ok(())
     }
 

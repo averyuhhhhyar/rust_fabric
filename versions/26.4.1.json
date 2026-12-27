@@ -901,7 +901,10 @@
     },
     "ResourceSource": {
       "java": "net.fabricmc.fabric.api.item.v1.ResourceSource",
-      "module": "fabric-item-api-v1"
+      "module": "fabric-item-api-v1",
+      "members": [
+        "isBuiltIn"
+      ]
     },
     "ItemComponentContext": {
       "java": "net.fabricmc.fabric.api.item.v1.DefaultItemComponentEvents$ModifyContext",
@@ -909,7 +912,16 @@
     },
     "CreativeTabOutput": {
       "java": "net.fabricmc.fabric.api.creativetab.v1.FabricCreativeModeTabOutput",
-      "module": "fabric-creative-tab-api-v1"
+      "module": "fabric-creative-tab-api-v1",
+      "members": [
+        "getEnabledFeatures",
+        "shouldShowOpRestrictedItems",
+        "getDisplayStacks",
+        "getSearchTabStacks"
+      ],
+      "writes": [
+        "accept"
+      ]
     },
     "DefaultAttributeContext": {
       "java": "net.fabricmc.fabric.api.object.builder.v1.entity.FabricDefaultAttributeRegistry$ModifyContext",
@@ -922,6 +934,34 @@
     "BlockTransforms": {
       "java": "java.util.List",
       "callback_only": true
+    },
+    "CommandSelection": {
+      "java": "net.minecraft.commands.Commands$CommandSelection",
+      "by_value": true
+    },
+    "CommandBuildContext": {
+      "java": "net.minecraft.commands.CommandBuildContext",
+      "members": [
+        "enabledFeatures"
+      ]
+    },
+    "FeatureFlagSet": {
+      "java": "net.minecraft.world.flag.FeatureFlagSet",
+      "members": [
+        "isEmpty"
+      ]
+    },
+    "ServerCommandDispatcher": {
+      "java": "com.mojang.brigadier.CommandDispatcher",
+      "callback_only": true
+    },
+    "ClientCommandDispatcher": {
+      "java": "com.mojang.brigadier.CommandDispatcher",
+      "callback_only": true
+    },
+    "CreativeTabVisibility": {
+      "java": "net.minecraft.world.item.CreativeModeTab$TabVisibility",
+      "by_value": true
     }
   },
   "events": [
@@ -1454,6 +1494,22 @@
       "owner": "net.fabricmc.fabric.api.object.builder.v1.entity.FabricDefaultAttributeRegistry",
       "names": [
         "MODIFY"
+      ],
+      "ordered": true
+    },
+    {
+      "module": "fabric-command-api-v2",
+      "owner": "net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback",
+      "names": [
+        "EVENT"
+      ],
+      "ordered": true
+    },
+    {
+      "module": "fabric-command-api-v2",
+      "owner": "net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback",
+      "names": [
+        "EVENT"
       ],
       "ordered": true
     }

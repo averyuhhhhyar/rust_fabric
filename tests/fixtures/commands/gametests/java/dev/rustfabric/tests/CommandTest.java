@@ -2,7 +2,12 @@ package dev.rustfabric.tests;
 
 import com.mojang.brigadier.StringReader;
 import java.util.concurrent.FutureTask;
+import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
+import net.minecraft.commands.CommandBuildContext;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.Commands;
 import net.minecraft.commands.ServerPlayerSuggestionContext;
+import net.minecraft.world.flag.FeatureFlagSet;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.GameType;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
@@ -26,6 +31,30 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
 
 public final class CommandTest {
+    private static int observed(Commands commands, CommandSourceStack source) throws Exception {
+        var parsed = commands.parseBox().parse("/rf_observed", ParseContext.of(source))
+            .unpack().getTopContext().copyFor(source);
+        return parsed.getCommand().run(parsed);
+    }
+
+    @GameTest
+    public void registration(GameTestHelper test) throws Exception {
+        var level = test.getLevel();
+        var server = level.getServer();
+        var source = server.createCommandSourceStack(level);
+        observed(server.getCommands(), source);
+        var event = CommandRegistrationCallback.EVENT.invoker();
+        var empty = CommandBuildContext.simple(FeatureFlagSet.of());
+        var first = new Commands(dispatcher ->
+            event.register(dispatcher, empty, Commands.CommandSelection.DEDICATED));
+        test.assertTrue(observed(first, source) == 2, "One dedicated registration with empty features");
+        var second = new Commands(dispatcher ->
+            event.register(dispatcher, Commands.createValidationContext(), Commands.CommandSelection.INTEGRATED));
+        test.assertTrue(observed(second, source) == 7, "One integrated registration with full features");
+        test.assertTrue(observed(first, source) == 0, "First dispatcher remains callable after replacement");
+        test.succeed();
+    }
+
     @GameTest
     public void destroyBlocks(GameTestHelper test) throws Exception {
         var level = test.getLevel();

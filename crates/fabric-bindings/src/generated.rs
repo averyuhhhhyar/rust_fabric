@@ -22,7 +22,7 @@ macro_rules! export_dispatch {
     };
 }
 const _: () = assert!(
-    SIGNATURES_API == 6328598678864255273u64,
+    SIGNATURES_API == 5036665491180333337u64,
     "Cargo Fabric and the mod use different binding catalogs"
 );
 pub mod raw {
@@ -128,6 +128,10 @@ pub mod raw {
         sig = () -> BlockPos, non_null = true, }, },
     }
     jni::bind_java_type! {
+        pub ClientCommandDispatcher => "com.mojang.brigadier.CommandDispatcher", type_map
+        = {}, fields {}, methods {},
+    }
+    jni::bind_java_type! {
         pub ClientConfigurationPacketListenerImpl =>
         "net.minecraft.client.multiplayer.ClientConfigurationPacketListenerImpl",
         type_map = {}, fields {}, methods { fn is_accepting_messages { name =
@@ -181,6 +185,12 @@ pub mod raw {
         fields {}, methods {},
     }
     jni::bind_java_type! {
+        pub CommandBuildContext => "net.minecraft.commands.CommandBuildContext", type_map
+        = { FeatureFlagSet => "net.minecraft.world.flag.FeatureFlagSet", }, fields {},
+        methods { fn enabled_features { name = "enabledFeatures", sig = () ->
+        FeatureFlagSet, non_null = true, }, },
+    }
+    jni::bind_java_type! {
         pub CommandSourceStack => "net.minecraft.commands.CommandSourceStack", type_map =
         { Component => "net.minecraft.network.chat.Component", Entity =>
         "net.minecraft.world.entity.Entity", MinecraftServer =>
@@ -230,7 +240,26 @@ pub mod raw {
     jni::bind_java_type! {
         pub CreativeTabOutput =>
         "net.fabricmc.fabric.api.creativetab.v1.FabricCreativeModeTabOutput", type_map =
-        {}, fields {}, methods {},
+        { CreativeTabVisibility =>
+        "net.minecraft.world.item.CreativeModeTab$TabVisibility", FeatureFlagSet =>
+        "net.minecraft.world.flag.FeatureFlagSet", ItemStack =>
+        "net.minecraft.world.item.ItemStack", }, fields {}, methods { fn enabled_features
+        { name = "getEnabledFeatures", sig = () -> FeatureFlagSet, non_null = true, }, fn
+        should_show_op_restricted_items { name = "shouldShowOpRestrictedItems", sig = ()
+        -> jboolean, }, fn display_stacks { name = "getDisplayStacks", sig = () -> JList,
+        non_null = true, }, fn search_tab_stacks { name = "getSearchTabStacks", sig = ()
+        -> JList, non_null = true, }, fn accept { name = "accept", sig = (arg0 :
+        ItemStack, arg1 : CreativeTabVisibility) -> void, }, },
+    }
+    jni::bind_java_type! {
+        pub CreativeTabVisibility =>
+        "net.minecraft.world.item.CreativeModeTab$TabVisibility", type_map = {}, fields {
+        static get_parent_and_search_tabs { name = "PARENT_AND_SEARCH_TABS", sig =
+        CreativeTabVisibility, get = get_parent_and_search_tabs, non_null = true, },
+        static get_parent_tab_only { name = "PARENT_TAB_ONLY", sig =
+        CreativeTabVisibility, get = get_parent_tab_only, non_null = true, }, static
+        get_search_tab_only { name = "SEARCH_TAB_ONLY", sig = CreativeTabVisibility, get
+        = get_search_tab_only, non_null = true, }, }, methods {},
     }
     jni::bind_java_type! {
         pub DamageSource => "net.minecraft.world.damagesource.DamageSource", type_map = {
@@ -327,6 +356,10 @@ pub mod raw {
         non_null = true, }, fn is_armor { name = "isArmor", sig = () -> jboolean, }, fn
         serialized_name { name = "getSerializedName", sig = () -> JString, non_null =
         true, }, },
+    }
+    jni::bind_java_type! {
+        pub FeatureFlagSet => "net.minecraft.world.flag.FeatureFlagSet", type_map = {},
+        fields {}, methods { fn is_empty { name = "isEmpty", sig = () -> jboolean, }, },
     }
     jni::bind_java_type! {
         pub FoodData => "net.minecraft.world.food.FoodData", type_map = {}, fields {},
@@ -788,7 +821,8 @@ pub mod raw {
     }
     jni::bind_java_type! {
         pub ResourceSource => "net.fabricmc.fabric.api.item.v1.ResourceSource", type_map
-        = {}, fields {}, methods {},
+        = {}, fields {}, methods { fn is_built_in { name = "isBuiltIn", sig = () ->
+        jboolean, }, },
     }
     jni::bind_java_type! {
         pub Screen => "net.minecraft.client.gui.screens.Screen", type_map = { Component
@@ -796,6 +830,10 @@ pub mod raw {
         sig = jint, get = width, }, height { name = "height", sig = jint, get = height,
         }, }, methods { fn title { name = "getTitle", sig = () -> Component, non_null =
         true, }, },
+    }
+    jni::bind_java_type! {
+        pub ServerCommandDispatcher => "com.mojang.brigadier.CommandDispatcher", type_map
+        = {}, fields {}, methods {},
     }
     jni::bind_java_type! {
         pub ServerConfigurationPacketListenerImpl =>
@@ -989,7 +1027,7 @@ pub const ENABLED: &[i32] = &[
     118i32, 119i32, 120i32, 121i32, 122i32, 123i32, 124i32, 125i32, 126i32, 127i32,
     128i32, 129i32, 130i32, 131i32, 132i32, 133i32, 134i32, 135i32, 136i32, 137i32,
     138i32, 139i32, 140i32, 141i32, 142i32, 143i32, 144i32, 145i32, 146i32, 147i32,
-    148i32, 149i32, 150i32, 151i32, 152i32, 153i32,
+    148i32, 149i32, 150i32, 151i32, 152i32, 153i32, 154i32, 155i32,
 ];
 pub const FILTERS: &[(i32, &str)] = &[];
 pub const PUBLICATION_WORDS: usize = 512usize;
@@ -2261,6 +2299,7 @@ impl<'frame, 'local> ChunkPos<'frame, 'local> {
         Ok(View::new(frame, value))
     }
 }
+impl<'frame, 'local> ClientCommandDispatcher<'frame, 'local> {}
 impl<'frame, 'local> ClientConfigurationPacketListenerImpl<'frame, 'local> {
     ///Java net.minecraft.client.multiplayer.ClientConfigurationPacketListenerImpl.isAcceptingMessages ()Z
     #[inline]
@@ -2827,6 +2866,36 @@ impl<'frame, 'local> ClientPacketListener<'frame, 'local> {
     }
 }
 impl<'frame, 'local> CloseableResourceManager<'frame, 'local> {}
+impl<'frame, 'local> CommandBuildContext<'frame, 'local> {
+    ///Java net.minecraft.commands.CommandBuildContext.enabledFeatures ()Lnet/minecraft/world/flag/FeatureFlagSet;
+    #[inline]
+    pub fn enabled_features(&self) -> Result<FeatureFlagSet<'frame, 'local>> {
+        #[cfg(feature = "parallel")]
+        if let Backing::Shared(reader) = &self.inner {
+            return reader
+                .read(
+                    "CommandBuildContext.enabled_features",
+                    vec![],
+                    move |objects, id| {
+                        let Stored::CommandBuildContext(source) = &objects[id] else {
+                            return Err(jni::errors::Error::WrongObjectType);
+                        };
+                        let value = source.enabled_features()?;
+                        Ok({
+                            let slot = objects.len();
+                            objects.push(Stored::FeatureFlagSet(value));
+                            slot
+                        })
+                    },
+                )
+                .map(|id| View::remote(reader.child(id)));
+        }
+        let (frame, raw) = self.local()?;
+        let mut env = frame.env_mut()?;
+        let value = raw.enabled_features(&mut env)?;
+        Ok(View::new(frame, value))
+    }
+}
 impl<'frame, 'local> CommandSourceStack<'frame, 'local> {
     ///Java net.minecraft.commands.CommandSourceStack.getDisplayName ()Lnet/minecraft/network/chat/Component;
     #[inline]
@@ -3170,7 +3239,177 @@ impl<'frame, 'local> CreativeModeTab<'frame, 'local> {
         Ok(View::new(frame, value))
     }
 }
-impl<'frame, 'local> CreativeTabOutput<'frame, 'local> {}
+impl<'frame, 'local> CreativeTabOutput<'frame, 'local> {
+    ///Java net.fabricmc.fabric.api.creativetab.v1.FabricCreativeModeTabOutput.getEnabledFeatures ()Lnet/minecraft/world/flag/FeatureFlagSet;
+    #[inline]
+    pub fn enabled_features(&self) -> Result<FeatureFlagSet<'frame, 'local>> {
+        #[cfg(feature = "parallel")]
+        if let Backing::Shared(reader) = &self.inner {
+            return reader
+                .read(
+                    "CreativeTabOutput.enabled_features",
+                    vec![],
+                    move |objects, id| {
+                        let Stored::CreativeTabOutput(source) = &objects[id] else {
+                            return Err(jni::errors::Error::WrongObjectType);
+                        };
+                        let value = source.enabled_features()?;
+                        Ok({
+                            let slot = objects.len();
+                            objects.push(Stored::FeatureFlagSet(value));
+                            slot
+                        })
+                    },
+                )
+                .map(|id| View::remote(reader.child(id)));
+        }
+        let (frame, raw) = self.local()?;
+        let mut env = frame.env_mut()?;
+        let value = raw.enabled_features(&mut env)?;
+        Ok(View::new(frame, value))
+    }
+    ///Java net.fabricmc.fabric.api.creativetab.v1.FabricCreativeModeTabOutput.shouldShowOpRestrictedItems ()Z
+    #[inline]
+    pub fn should_show_op_restricted_items(&self) -> Result<bool> {
+        #[cfg(feature = "parallel")]
+        if let Backing::Shared(reader) = &self.inner {
+            return reader
+                .read(
+                    "CreativeTabOutput.should_show_op_restricted_items",
+                    vec![],
+                    move |objects, id| {
+                        let Stored::CreativeTabOutput(source) = &objects[id] else {
+                            return Err(jni::errors::Error::WrongObjectType);
+                        };
+                        let value = source.should_show_op_restricted_items()?;
+                        Ok(value)
+                    },
+                );
+        }
+        let (frame, raw) = self.local()?;
+        let env = frame.env()?;
+        let value = raw.should_show_op_restricted_items(&env)?;
+        Ok(value)
+    }
+    ///Java net.fabricmc.fabric.api.creativetab.v1.FabricCreativeModeTabOutput.getDisplayStacks ()Ljava/util/List;
+    #[inline]
+    pub fn display_stacks(&self) -> Result<Vec<ItemStack<'frame, 'local>>> {
+        #[cfg(feature = "parallel")]
+        if let Backing::Shared(reader) = &self.inner {
+            return reader
+                .read(
+                    "CreativeTabOutput.display_stacks",
+                    vec![],
+                    move |objects, id| {
+                        let Stored::CreativeTabOutput(source) = &objects[id] else {
+                            return Err(jni::errors::Error::WrongObjectType);
+                        };
+                        let value = source.display_stacks()?;
+                        let first = objects.len();
+                        objects.extend(value.into_iter().map(Stored::ItemStack));
+                        Ok(first..objects.len())
+                    },
+                )
+                .map(|ids| ids.map(|id| View::remote(reader.child(id))).collect());
+        }
+        let (frame, raw) = self.local()?;
+        let mut env = frame.env_mut()?;
+        let value = raw.display_stacks(&mut env)?;
+        Ok({
+            let list = Auto::new(value);
+            let size = list.size(&env)?;
+            let mut values = Vec::with_capacity(size as usize);
+            for i in 0..size {
+                let item = list.get(&mut env, i)?;
+                if item.is_null() {
+                    return Err(jni::errors::Error::NullPtr("List element"));
+                }
+                values.push(View::new(frame, env.cast_local::<raw::ItemStack>(item)?));
+            }
+            values
+        })
+    }
+    ///Java net.fabricmc.fabric.api.creativetab.v1.FabricCreativeModeTabOutput.getSearchTabStacks ()Ljava/util/List;
+    #[inline]
+    pub fn search_tab_stacks(&self) -> Result<Vec<ItemStack<'frame, 'local>>> {
+        #[cfg(feature = "parallel")]
+        if let Backing::Shared(reader) = &self.inner {
+            return reader
+                .read(
+                    "CreativeTabOutput.search_tab_stacks",
+                    vec![],
+                    move |objects, id| {
+                        let Stored::CreativeTabOutput(source) = &objects[id] else {
+                            return Err(jni::errors::Error::WrongObjectType);
+                        };
+                        let value = source.search_tab_stacks()?;
+                        let first = objects.len();
+                        objects.extend(value.into_iter().map(Stored::ItemStack));
+                        Ok(first..objects.len())
+                    },
+                )
+                .map(|ids| ids.map(|id| View::remote(reader.child(id))).collect());
+        }
+        let (frame, raw) = self.local()?;
+        let mut env = frame.env_mut()?;
+        let value = raw.search_tab_stacks(&mut env)?;
+        Ok({
+            let list = Auto::new(value);
+            let size = list.size(&env)?;
+            let mut values = Vec::with_capacity(size as usize);
+            for i in 0..size {
+                let item = list.get(&mut env, i)?;
+                if item.is_null() {
+                    return Err(jni::errors::Error::NullPtr("List element"));
+                }
+                values.push(View::new(frame, env.cast_local::<raw::ItemStack>(item)?));
+            }
+            values
+        })
+    }
+    ///Java net.fabricmc.fabric.api.creativetab.v1.FabricCreativeModeTabOutput.accept (Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/item/CreativeModeTab$TabVisibility;)V
+    #[inline]
+    pub fn accept(
+        &self,
+        arg0: &ItemStack<'frame, 'local>,
+        arg1: CreativeTabVisibility,
+    ) -> Result<()> {
+        #[cfg(feature = "parallel")]
+        if let Backing::Shared(reader) = &self.inner {
+            let arg0 = arg0.slot(*reader)?;
+            return reader
+                .write(move |objects, id| {
+                    let Stored::CreativeTabOutput(source) = &objects[id] else {
+                        return Err(jni::errors::Error::WrongObjectType);
+                    };
+                    let Stored::ItemStack(arg0) = &objects[arg0] else {
+                        return Err(jni::errors::Error::WrongObjectType)
+                    };
+                    source.accept(arg0, arg1)
+                });
+        }
+        let (frame, raw) = self.local()?;
+        let mut env = frame.env_mut()?;
+        let arg0 = arg0.local()?.1;
+        let arg1 = Auto::new(arg1.java(&mut env)?);
+        raw.accept(&env, arg0, &*arg1)
+    }
+}
+impl CreativeTabVisibility {
+    fn java<'local>(
+        self,
+        env: &mut Env<'local>,
+    ) -> Result<raw::CreativeTabVisibility<'local>> {
+        match self {
+            Self::ParentAndSearchTabs => {
+                raw::CreativeTabVisibility::get_parent_and_search_tabs(env)
+            }
+            Self::ParentTabOnly => raw::CreativeTabVisibility::get_parent_tab_only(env),
+            Self::SearchTabOnly => raw::CreativeTabVisibility::get_search_tab_only(env),
+            Self::Unknown(_) => Err(jni::errors::Error::WrongObjectType),
+        }
+    }
+}
 impl<'frame, 'local> DamageSource<'frame, 'local> {
     ///Java net.minecraft.world.damagesource.DamageSource.getFoodExhaustion ()F
     #[inline]
@@ -4599,6 +4838,31 @@ impl<'frame, 'local> EquipmentSlot<'frame, 'local> {
             let string = Auto::new(value);
             string.try_to_string(&env)?
         })
+    }
+}
+impl<'frame, 'local> FeatureFlagSet<'frame, 'local> {
+    ///Java net.minecraft.world.flag.FeatureFlagSet.isEmpty ()Z
+    #[inline]
+    pub fn is_empty(&self) -> Result<bool> {
+        #[cfg(feature = "parallel")]
+        if let Backing::Shared(reader) = &self.inner {
+            return reader
+                .read(
+                    "FeatureFlagSet.is_empty",
+                    vec![],
+                    move |objects, id| {
+                        let Stored::FeatureFlagSet(source) = &objects[id] else {
+                            return Err(jni::errors::Error::WrongObjectType);
+                        };
+                        let value = source.is_empty()?;
+                        Ok(value)
+                    },
+                );
+        }
+        let (frame, raw) = self.local()?;
+        let env = frame.env()?;
+        let value = raw.is_empty(&env)?;
+        Ok(value)
     }
 }
 impl<'frame, 'local> FoodData<'frame, 'local> {
@@ -11712,7 +11976,31 @@ impl Pose {
 }
 impl<'frame, 'local> RegistryAccess<'frame, 'local> {}
 impl<'frame, 'local> ResourceKey<'frame, 'local> {}
-impl<'frame, 'local> ResourceSource<'frame, 'local> {}
+impl<'frame, 'local> ResourceSource<'frame, 'local> {
+    ///Java net.fabricmc.fabric.api.item.v1.ResourceSource.isBuiltIn ()Z
+    #[inline]
+    pub fn is_built_in(&self) -> Result<bool> {
+        #[cfg(feature = "parallel")]
+        if let Backing::Shared(reader) = &self.inner {
+            return reader
+                .read(
+                    "ResourceSource.is_built_in",
+                    vec![],
+                    move |objects, id| {
+                        let Stored::ResourceSource(source) = &objects[id] else {
+                            return Err(jni::errors::Error::WrongObjectType);
+                        };
+                        let value = source.is_built_in()?;
+                        Ok(value)
+                    },
+                );
+        }
+        let (frame, raw) = self.local()?;
+        let env = frame.env()?;
+        let value = raw.is_built_in(&env)?;
+        Ok(value)
+    }
+}
 impl<'frame, 'local> Screen<'frame, 'local> {
     ///Java net.minecraft.client.gui.screens.Screen.width I
     #[inline]
@@ -11789,6 +12077,7 @@ impl<'frame, 'local> Screen<'frame, 'local> {
         Ok(View::new(frame, value))
     }
 }
+impl<'frame, 'local> ServerCommandDispatcher<'frame, 'local> {}
 impl<'frame, 'local> ServerConfigurationPacketListenerImpl<'frame, 'local> {
     ///Java net.minecraft.server.network.ServerConfigurationPacketListenerImpl.isAcceptingMessages ()Z
     #[inline]
@@ -20485,6 +20774,76 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                 };
                 (false, Policy::Ordered)
             }
+            154i32 => {
+                let value = inputs.next().unwrap();
+                slots[0usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "CommandRegistrationCallback.EVENT argument 0",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::ServerCommandDispatcher>(value)?;
+                        Stored::ServerCommandDispatcher(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[1usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "CommandRegistrationCallback.EVENT argument 1",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::CommandBuildContext>(value)?;
+                        Stored::CommandBuildContext(View::new(frame, raw))
+                    }
+                };
+                (false, Policy::Ordered)
+            }
+            155i32 => {
+                let value = inputs.next().unwrap();
+                slots[0usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ClientCommandRegistrationCallback.EVENT argument 0",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::ClientCommandDispatcher>(value)?;
+                        Stored::ClientCommandDispatcher(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[1usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ClientCommandRegistrationCallback.EVENT argument 1",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::CommandBuildContext>(value)?;
+                        Stored::CommandBuildContext(View::new(frame, raw))
+                    }
+                };
+                (true, Policy::Ordered)
+            }
             _ => return Err(jni::errors::Error::WrongObjectType),
         };
         Ok((
@@ -20531,6 +20890,11 @@ impl Stored<'_, '_> {
                     View::remote(proxy),
                 ))
             }
+            Self::ClientCommandDispatcher(_) => {
+                threaded::Root::Object(|proxy| Stored::ClientCommandDispatcher(
+                    View::remote(proxy),
+                ))
+            }
             Self::ClientConfigurationPacketListenerImpl(_) => {
                 threaded::Root::Object(|proxy| Stored::ClientConfigurationPacketListenerImpl(
                     View::remote(proxy),
@@ -20551,6 +20915,11 @@ impl Stored<'_, '_> {
             }
             Self::CloseableResourceManager(_) => {
                 threaded::Root::Object(|proxy| Stored::CloseableResourceManager(
+                    View::remote(proxy),
+                ))
+            }
+            Self::CommandBuildContext(_) => {
+                threaded::Root::Object(|proxy| Stored::CommandBuildContext(
                     View::remote(proxy),
                 ))
             }
@@ -20699,6 +21068,11 @@ impl Stored<'_, '_> {
             }
             Self::Screen(_) => {
                 threaded::Root::Object(|proxy| Stored::Screen(View::remote(proxy)))
+            }
+            Self::ServerCommandDispatcher(_) => {
+                threaded::Root::Object(|proxy| Stored::ServerCommandDispatcher(
+                    View::remote(proxy),
+                ))
             }
             Self::ServerConfigurationPacketListenerImpl(_) => {
                 threaded::Root::Object(|proxy| Stored::ServerConfigurationPacketListenerImpl(

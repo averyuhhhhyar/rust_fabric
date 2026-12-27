@@ -29,7 +29,7 @@ pub struct Parameter {
     pub descriptor: String,
     pub nullable: bool,
     pub name: String,
-    pub list: Option<&'static str>,
+    pub view: Option<&'static str>,
 }
 
 pub struct Callback {
@@ -293,8 +293,15 @@ impl Inspection<'_> {
                 .child_by_field_name("name")
                 .context("missing parameter name")?
                 .byte_range()];
-            let list = if descriptor == "Ljava/util/List;" {
+            // An erased JVM descriptor does not identify the element or the
+            // command source. Keep each verified parameter's public view distinct.
+            let view = if matches!(
+                descriptor.as_str(),
+                "Ljava/util/List;" | "Lcom/mojang/brigadier/CommandDispatcher;"
+            ) {
                 Some(match ty {
+                    "CommandDispatcher<CommandSourceStack>" => "ServerCommandDispatcher",
+                    "CommandDispatcher<FabricClientCommandSource>" => "ClientCommandDispatcher",
                     "List<Identifier>" => "ChannelList",
                     "List<Component>" => "TooltipLines",
                     "List<BlockTransformer.BlockTransformData>" => "BlockTransforms",
@@ -307,7 +314,7 @@ impl Inspection<'_> {
                 descriptor,
                 nullable: src[node.byte_range()].contains("@Nullable"),
                 name: name.to_owned(),
-                list,
+                view,
             });
         }
         let descriptor = method.descriptor.to_string();

@@ -10,6 +10,11 @@
     "files": 7537
   },
   "modules": {
+    "fabric-command-api-v2": {
+      "version": "4.0.6+d014d2f6ed",
+      "classes": "7e5192d88a1a601471e3e4872ae668929daf822e2391a729aacfbd923e476ca5",
+      "sources": "a4054ef0f919e7144af71a2eedf3aa0dbe9c74250fc3f547cbf299e672ba8265"
+    },
     "fabric-creative-tab-api-v1": {
       "version": "5.0.33+d014d2f6ed",
       "classes": "3d581372ea11f3f6cf2679d846b9ba68c3215649be2fb0f69d1885c717445b9f",

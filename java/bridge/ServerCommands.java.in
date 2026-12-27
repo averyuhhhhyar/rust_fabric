@@ -80,17 +80,42 @@ final class ServerCommands {
     // @end
 
     // @if server.commands
-    // NativeBridge.initialize is synchronized. A mod with multiple
-    // initializers must still install exactly one Fabric listener.
+    // @if command_observer
+    // A later subscription may arrive after install(), including on reload.
+    private static volatile boolean observingCommands;
+
+    static void observeRegistration() {
+        observingCommands = true;
+        install();
+    }
+    // @end
+
+    // Both initialization and subscription updates hold NativeBridge's monitor.
+    // Whichever side activates first installs the one Fabric listener.
     static void install() {
         if (installed) return;
-        CommandRegistrationCallback.EVENT.register((dispatcher, _, _) -> register(dispatcher));
+        // @if command_observer
+        CommandRegistrationCallback.EVENT.register((dispatcher, context, selection) -> {
+            var catalog = new ServerCommands(null);
+            if (observingCommands) {
+                NativeBridge.commandRegistration(dispatcher, context, selection.ordinal(), catalog);
+            } else {
+                NativeBridge.commandDispatch(catalog, DESCRIBE, "", "");
+            }
+            register(dispatcher, catalog);
+        });
+        // @end
+        // @if commands_only
+        CommandRegistrationCallback.EVENT.register((dispatcher, _, _) -> {
+            var catalog = new ServerCommands(null);
+            NativeBridge.commandDispatch(catalog, DESCRIBE, "", "");
+            register(dispatcher, catalog);
+        });
+        // @end
         installed = true;
     }
 
-    private static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
-        var catalog = new ServerCommands(null);
-        NativeBridge.commandDispatch(catalog, DESCRIBE, "", "");
+    private static void register(CommandDispatcher<CommandSourceStack> dispatcher, ServerCommands catalog) {
         catalog.output.lines().forEach(row -> {
             int tab = row.indexOf('\t');
             String name = row.substring(0, tab);

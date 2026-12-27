@@ -54,6 +54,9 @@ impl Class {
             (
                 "ChannelList" | "TooltipLines" | "BlockTransforms",
                 "java.util.List"
+            ) | (
+                "ServerCommandDispatcher" | "ClientCommandDispatcher",
+                "com.mojang.brigadier.CommandDispatcher"
             ) | ("Instant", "java.time.Instant")
                 | ("GameProfile", "com.mojang.authlib.GameProfile")
         ) && self.module.is_none()
@@ -138,6 +141,11 @@ impl Event {
     pub fn family(&self) -> &str {
         self.owner.rsplit('.').next().unwrap()
     }
+    pub fn command_registration(&self) -> bool {
+        self.owner == "net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback"
+            && self.name == "EVENT"
+    }
+
     /// Fabric may deliver a disconnect from Netty's channelInactive before
     /// the main thread handles it. Configuration setup on both sides can
     /// also run in packet handling. Environment and delivery are independent.
@@ -206,7 +214,7 @@ fn argument(api: &Projection, param: parse::Parameter) -> Result<Argument> {
         descriptor,
         name,
         nullable,
-        list,
+        view,
     } = param;
     let descriptor = descriptor.as_str();
     let ty = match descriptor {
@@ -218,7 +226,7 @@ fn argument(api: &Projection, param: parse::Parameter) -> Result<Argument> {
                 api.classes
                     .iter()
                     .find(|(name, c)| {
-                        list.is_none_or(|view| *name == view) && c.matches_descriptor(descriptor)
+                        view.is_none_or(|view| *name == view) && c.matches_descriptor(descriptor)
                     })
                     .map(|(name, _)| name.to_owned())
                     .with_context(|| format!("unbound Fabric argument {descriptor}"))?

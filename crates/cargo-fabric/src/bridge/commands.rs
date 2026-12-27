@@ -47,7 +47,11 @@ pub(super) fn compile(m: &Mod, plan: &Plan, tmp: &Path, javac: &mut Command) -> 
 fn context_source(plan: &Plan) -> String {
     let source = selected(
         include_str!("../../../../java/bridge/ServerCommands.java.in"),
-        |key| plan.includes(key),
+        |key| match key {
+            "command_observer" => plan.command_registration().is_some(),
+            "commands_only" => plan.command_registration().is_none(),
+            _ => plan.includes(key),
+        },
     );
     if !plan.includes("server.play") {
         return source;
@@ -154,6 +158,11 @@ pub(super) fn check(
     let entities = plan.includes("server.block_entities");
     for (name, descriptor, enabled) in [
         ("install", "()V", plan.includes("server.commands")),
+        (
+            "observeRegistration",
+            "()V",
+            plan.command_registration().is_some(),
+        ),
         (
             "registerPlay",
             "(ILjava/lang/String;II)V",
@@ -302,7 +311,9 @@ pub(super) fn check(
             ensure!(
                 method.descriptor.to_string() == descriptor
                     && method.access_flags.contains(Method::STATIC)
-                        == matches!(name, "install" | "registerPlay")
+                        == matches!(name, "install" | "registerPlay" | "observeRegistration")
+                    && (name != "observeRegistration"
+                        || !method.access_flags.contains(Method::PRIVATE))
                     && !method.access_flags.contains(Method::NATIVE),
                 "wrong server command signature for {name}"
             );
@@ -315,6 +326,73 @@ pub(super) fn check(
 mod tests {
     use super::*;
     use fabric_codegen::usage::{Mode, Selection};
+
+    #[test]
+    fn dispatchers_have_one_registration_for_each_active_side() -> Result<()> {
+        let event = "event.CommandRegistrationCallback.EVENT";
+        let client_event = "event.ClientCommandRegistrationCallback.EVENT";
+        for (keys, combined) in [
+            (vec![event], false),
+            (vec!["server.commands"], false),
+            (vec!["server.commands", client_event], false),
+            (vec![event, "server.commands"], true),
+            (
+                vec![
+                    event,
+                    "server.commands",
+                    client_event,
+                    "event.ClientReceiveMessageEvents.ALLOW_CHAT",
+                ],
+                true,
+            ),
+        ] {
+            let plan = Selection::new(
+                Mode::Selected,
+                keys.iter().copied().map(str::to_owned).collect(),
+            )
+            .plan()?;
+            let source = context_source(&plan);
+            let adapters = super::super::adapters(&plan);
+            let command = "CommandRegistrationCallback.EVENT.register(";
+            assert_eq!(
+                source.matches(command).count(),
+                usize::from(keys.contains(&"server.commands"))
+            );
+            assert_eq!(
+                adapters
+                    .matches("v2.CommandRegistrationCallback.EVENT.register(")
+                    .count(),
+                usize::from(!combined && keys.contains(&event))
+            );
+            assert_eq!(
+                adapters
+                    .matches("ClientCommandRegistrationCallback.EVENT.register(")
+                    .count(),
+                usize::from(keys.contains(&client_event))
+            );
+            assert_eq!(
+                source.contains("NativeBridge.commandRegistration("),
+                combined
+            );
+            assert_eq!(
+                adapters.contains("ServerCommands.observeRegistration()"),
+                combined
+            );
+            assert_eq!(
+                adapters.contains("static void commandRegistration("),
+                combined
+            );
+            if let Some(registration) = plan.command_registration() {
+                let padding = ", null".repeat(plan.layout.objects - 3);
+                assert!(adapters.contains(&format!(
+                    "fire({}, dispatcher, context, catalog{padding}, selection",
+                    registration.id
+                )));
+                assert!(source.contains("if (observingCommands)"));
+            }
+        }
+        Ok(())
+    }
 
     #[test]
     fn suggestions_check_the_server_before_live_player_access() -> Result<()> {

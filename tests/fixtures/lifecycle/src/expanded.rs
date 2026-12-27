@@ -1,8 +1,8 @@
 //! Probe real Fabric callbacks beyond the Minecraft and MinecraftServer roots.
 use fabric::client::event::{
-    ClientChunkEvents, ClientHotbarScrollEvents, ClientLevelEvents, ClientPlayConnectionEvents,
-    ClientReceiveMessageEvents, ClientSendMessageEvents, ClientTickEvents, ScreenEvents,
-    ServerboundPlayChannelEvents,
+    ClientChunkEvents, ClientCommandRegistrationCallback, ClientHotbarScrollEvents,
+    ClientLevelEvents, ClientPlayConnectionEvents, ClientReceiveMessageEvents,
+    ClientSendMessageEvents, ClientTickEvents, ScreenEvents, ServerboundPlayChannelEvents,
 };
 use fabric::event::{
     EntityElytraEvents, EntitySleepEvents, PlayerBlockBreakEvents, ServerChunkEvents,
@@ -32,6 +32,7 @@ const BED: u32 = 1 << 17;
 const CHANNELS: u32 = 1 << 18;
 const ANONYMOUS: u32 = 1 << 19;
 const PROFILE: u32 = 1 << 20;
+const COMMANDS: u32 = 1 << 21;
 static SEEN: AtomicU32 = AtomicU32::new(0);
 fn mark(flag: u32) {
     SEEN.fetch_or(flag, Ordering::Release);
@@ -65,7 +66,8 @@ pub fn check_client() {
             | BED
             | CHANNELS
             | ANONYMOUS
-            | PROFILE,
+            | PROFILE
+            | COMMANDS,
     );
 }
 
@@ -181,7 +183,39 @@ fn item_decisions() {
     });
 }
 
+fn creative_output() {
+    use fabric::event::CreativeModeTabEvents;
+    use fabric::item::CreativeTabVisibility;
+
+    CreativeModeTabEvents::MODIFY_OUTPUT_ALL.register(|_, output| {
+        if !output.should_show_op_restricted_items()? || output.enabled_features()?.is_empty()? {
+            return Ok(());
+        }
+        let display = output.display_stacks()?;
+        if let [single] = display.as_slice()
+            && single.damage_value()? == 13
+            && output.search_tab_stacks()?.is_empty()
+        {
+            output.accept(single, CreativeTabVisibility::SearchTabOnly)?;
+            assert_eq!(output.search_tab_stacks()?.len(), 1);
+        }
+        Ok(())
+    });
+    CreativeModeTabEvents::MODIFY_OUTPUT_ALL.register_local(|_, output| {
+        if output.should_show_op_restricted_items()? {
+            let entries = output.search_tab_stacks()?;
+            if let [single] = entries.as_slice()
+                && single.damage_value()? == 13
+            {
+                single.set_damage_value(14)?;
+            }
+        }
+        Ok(())
+    });
+}
+
 pub fn common() {
+    creative_output();
     item_decisions();
     pick_items();
     sleep_decisions();
@@ -262,6 +296,12 @@ pub fn common() {
 }
 
 pub fn client() {
+    ClientCommandRegistrationCallback::EVENT.register(|dispatcher, context| {
+        dispatcher.with_java(|_, _| Ok(()))?;
+        assert!(!context.enabled_features()?.is_empty()?);
+        mark(COMMANDS);
+        Ok(())
+    });
     ClientLevelEvents::AFTER_CLIENT_LEVEL_CHANGE.register(|_client, level| {
         assert!(level.is_client_side()?);
         mark(CLIENT_LEVEL);

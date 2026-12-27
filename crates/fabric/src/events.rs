@@ -428,6 +428,12 @@ fn run(
 // Dispatch inspects lifecycle IDs even when no callback was registered.
 // Extract scalars at compile time. Materializing a Key in unoptimized code
 // retains its discovery marker and falsely selects the event.
+const COMMAND_REGISTRATION_ID: i32 = server::CommandRegistrationCallback::EVENT.0.id;
+const COMMAND_CATALOG: bool = fabric_bindings::COMMANDS
+    && server::CommandRegistrationCallback::EVENT
+        .0
+        .label
+        .is_empty();
 const CLIENT_JOIN_ID: i32 = client::ClientPlayConnectionEvents::JOIN.0.id;
 const CLIENT_DISCONNECT_ID: i32 = client::ClientPlayConnectionEvents::DISCONNECT.0.id;
 const CLIENT_STOPPING_ID: i32 = client::ClientLifecycleEvents::CLIENT_STOPPING.0.id;
@@ -487,9 +493,26 @@ pub fn dispatch<'local>(
             #[cfg(feature = "async")]
             session::stop(event);
             let mask = Eligible::capture(env, event, &mut inputs, &scalars)?;
-            let frame = fabric_bindings::Context::new(env, class, off_owner);
-            let (args, client, policy) = Arguments::decode(&frame, event, inputs, scalars)?;
-            let result = run(event, args, client, policy, &mask)?;
+            // A combined observer and catalog have one Java callback. Extract
+            // the private return object before decoding the two user views.
+            let catalog = if COMMAND_CATALOG && event == COMMAND_REGISTRATION_ID {
+                if inputs[2].is_null() {
+                    return Err(Error::WrongObjectType);
+                }
+                Some(std::mem::replace(&mut inputs[2], JObject::null()))
+            } else {
+                None
+            };
+            let result = {
+                let frame = fabric_bindings::Context::new(env, class, off_owner);
+                let (args, client, policy) = Arguments::decode(&frame, event, inputs, scalars)?;
+                run(event, args, client, policy, &mask)?
+            };
+            if let Some(catalog) = catalog {
+                // Include commands registered by these listeners in this
+                // dispatcher. No registry lock is held while listeners run.
+                crate::server::commands::describe(env, &catalog)?;
+            }
             Ok((subscriptions() << 8) | i32::from(result))
         })
         .resolve::<ThrowRuntimeExAndDefault>()

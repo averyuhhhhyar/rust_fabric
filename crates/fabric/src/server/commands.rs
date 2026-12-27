@@ -225,7 +225,9 @@ fn insert(commands: &mut Registry, command: Command) -> std::result::Result<(), 
 }
 
 /// Register one command before Fabric builds the server's dispatcher.
-/// Each dispatcher reload receives a fresh snapshot of the same command set.
+/// Each dispatcher reload receives a fresh snapshot. A mod observing
+/// `CommandRegistrationCallback::EVENT` can add commands before that snapshot.
+/// Registration is mod-wide, so add each literal once, including across reloads.
 pub fn register(command: Command) -> std::result::Result<(), RegistrationError> {
     if !fabric_bindings::COMMANDS {
         let _: Result<()> = fabric_bindings::omitted("__rustfabric_use_v2[server.commands]__");
@@ -502,18 +504,26 @@ impl<'local> Context<'_, 'local> {
             )?
             .v()
     }
+}
 
-    fn publish(&mut self, rows: &str) -> Result<()> {
-        let rows = Auto::new(self.env.new_string(rows)?);
-        self.env
-            .call_method(
-                self.raw,
-                jni_str!("publish"),
-                jni_sig!("(Ljava/lang/String;)V"),
-                &[JValue::Object(&rows)],
-            )?
-            .v()
-    }
+pub(crate) fn describe(env: &mut Env<'_>, raw: &JObject<'_>) -> Result<()> {
+    let rows = list(
+        &COMMANDS
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner),
+    );
+    publish(env, raw, &rows)
+}
+
+fn publish(env: &mut Env<'_>, raw: &JObject<'_>, rows: &str) -> Result<()> {
+    let rows = Auto::new(env.new_string(rows)?);
+    env.call_method(
+        raw,
+        jni_str!("publish"),
+        jni_sig!("(Ljava/lang/String;)V"),
+        &[JValue::Object(&rows)],
+    )?
+    .v()
 }
 
 // Level.isInSpawnableBounds is inclusive at the negative world edge only.
@@ -573,8 +583,7 @@ pub fn dispatch<'local>(
         if source.raw.is_null() {
             return Ok(i32::from(!registry().is_empty()));
         }
-        let rows = list(&registry());
-        source.publish(&rows)?;
+        describe(source.env, source.raw)?;
         return Ok(0);
     }
     let literal = literal.try_to_string(source.env)?;
@@ -594,7 +603,7 @@ pub fn dispatch<'local>(
                 if words.iter().any(|word| word.contains(['\r', '\n'])) {
                     return Err(invalid());
                 }
-                source.publish(&words.join("\n"))?;
+                publish(source.env, source.raw, &words.join("\n"))?;
                 return Ok(start);
             }
             Ok(0)

@@ -1,5 +1,8 @@
 package dev.rustfabric.tests;
 
+import java.util.ArrayList;
+import net.fabricmc.fabric.api.creativetab.v1.CreativeModeTabEvents;
+import net.fabricmc.fabric.api.creativetab.v1.FabricCreativeModeTabOutput;
 import net.fabricmc.fabric.api.event.player.PlayerPickItemEvents;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.fabricmc.fabric.api.item.v1.EnchantingContext;
@@ -8,13 +11,16 @@ import net.fabricmc.fabric.api.item.v1.ItemClickBehaviorCallback;
 import net.fabricmc.fabric.api.util.EventResult;
 import net.fabricmc.fabric.api.util.TriState;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.Identifier;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.SlotAccess;
 import net.minecraft.world.inventory.ClickAction;
 import net.minecraft.world.inventory.Slot;
+import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.enchantment.Enchantments;
@@ -22,6 +28,24 @@ import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
 
 public final class PickItemTest {
+    @GameTest
+    public void orderedTabOutput(GameTestHelper test) {
+        var tab = BuiltInRegistries.CREATIVE_MODE_TAB.getOptional(Identifier.parse("minecraft:tools_and_utilities")).orElseThrow();
+        var level = test.getLevel();
+        var params = new CreativeModeTab.ItemDisplayParameters(level.enabledFeatures(), true, level.registryAccess());
+        var display = new ArrayList<ItemStack>();
+        var search = new ArrayList<ItemStack>();
+        var tool = new ItemStack(Items.WOODEN_AXE);
+        tool.setDamageValue(13);
+        display.add(tool);
+        var output = new FabricCreativeModeTabOutput(params, display, search);
+        CreativeModeTabEvents.MODIFY_OUTPUT_ALL.invoker().modifyOutput(tab, output);
+        test.assertTrue(display.size() == 1 && display.getFirst() == tool, "Display allows no duplicate");
+        test.assertTrue(search.size() == 1 && search.getFirst() == tool, "Search receives the live stack");
+        test.assertTrue(tool.getDamageValue() == 14, "Second listener saw the first listener's write");
+        test.succeed();
+    }
+
     @GameTest
     public void orderedItemDecisions(GameTestHelper test) {
         var player = (ServerPlayer) test.makeMockServerPlayer(GameType.CREATIVE);

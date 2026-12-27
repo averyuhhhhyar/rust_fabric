@@ -97,7 +97,11 @@ pub mod minecraft {
         ClickAction, CreativeModeTab, EnchantmentBuilder, EnchantmentHolder, HolderProvider,
         ResourceKey, Slot, SlotAccess, TooltipContext, TooltipFlag,
     };
+    pub use fabric_bindings::{
+        CommandBuildContext, CommandSelection, FeatureFlagSet, ServerCommandDispatcher,
+    };
     pub mod client {
+        pub use fabric_bindings::ClientCommandDispatcher;
         pub use fabric_bindings::{
             ClientConfigurationPacketListenerImpl, ClientHandshakePacketListenerImpl, ClientLevel,
             ClientLevelData, ClientPacketListener, IntegratedServer, LocalPlayer, Minecraft,
@@ -215,8 +219,8 @@ pub mod networking {
 }
 pub mod item {
     pub use fabric_bindings::{
-        BlockTransforms, CreativeTabOutput, EnchantingContext, ItemComponentContext,
-        ResourceSource, TooltipLines,
+        BlockTransforms, CreativeTabOutput, CreativeTabVisibility, EnchantingContext,
+        ItemComponentContext, ResourceSource, TooltipLines,
     };
 }
 pub mod entity {
