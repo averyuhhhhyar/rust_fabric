@@ -7,21 +7,15 @@
 use crate::math::BlockVector3 as Point;
 use crate::regions::{CuboidRegion, polygonal_2d};
 
-fn vertices(xz: &[i32]) -> Option<Vec<(i32, i32)>> {
+fn vertices(xz: &[i32]) -> Option<&[[i32; 2]]> {
     let (pairs, tail) = xz.as_chunks::<2>();
-    if !tail.is_empty() {
-        return None;
-    }
-    let mut result = Vec::new();
-    result.try_reserve_exact(pairs.len()).ok()?;
-    result.extend(pairs.iter().map(|&[x, z]| (x, z)));
-    Some(result)
+    tail.is_empty().then_some(pairs)
 }
 
 #[fabric::java_export(class = "dev.rustfabric.worldedit.RegionGeometry", abi = "panama")]
 fn volume(xz: &[i32], min_y: i32, max_y: i32) -> i64 {
     vertices(xz)
-        .and_then(|vertices| polygonal_2d::volume(&vertices, min_y, max_y))
+        .and_then(|vertices| polygonal_2d::volume_from_pairs(vertices, min_y, max_y))
         .and_then(|n| i64::try_from(n).ok())
         .unwrap_or(-1)
 }
@@ -29,7 +23,7 @@ fn volume(xz: &[i32], min_y: i32, max_y: i32) -> i64 {
 #[fabric::java_export(class = "dev.rustfabric.worldedit.RegionGeometry", abi = "panama")]
 fn contains(xz: &[i32], x: i32, z: i32) -> i32 {
     match vertices(xz) {
-        Some(vertices) => i32::from(polygonal_2d::contains(&vertices, x, z)),
+        Some(vertices) => i32::from(polygonal_2d::contains_in_pairs(vertices, x, z)),
         None => -1,
     }
 }
@@ -78,7 +72,7 @@ fn page(xz: &[i32], polygon: bool, frame: &mut [i32]) -> i32 {
     let mut candidates = resume(bounds, start);
     let mut count = 0;
     for p in candidates.by_ref().take(slots.len()) {
-        if !polygon || polygonal_2d::contains(&vertices, p.x, p.z) {
+        if !polygon || polygonal_2d::contains_in_pairs(vertices, p.x, p.z) {
             slots[count] = [p.x, p.y, p.z];
             count += 1;
         }
@@ -94,6 +88,40 @@ fn page(xz: &[i32], polygon: bool, frame: &mut [i32]) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn borrowed_coordinates_match_selection_geometry_on_every_page() {
+        // Concave polygon with an indentation on the last two rows.
+        let points = [(-3, -2), (4, -2), (4, 3), (1, 3), (1, 1), (-3, 1)];
+        let flat: Vec<_> = points.iter().flat_map(|&(x, z)| [x, z]).collect();
+        let pairs = vertices(&flat).unwrap();
+        assert_eq!(pairs.as_ptr().cast::<i32>(), flat.as_ptr());
+        let bounds = CuboidRegion::new(Point::new(-3, -1, -2), Point::new(4, 1, 3));
+        let expected: Vec<_> = bounds
+            .points()
+            .filter(|p| polygonal_2d::contains(&points, p.x, p.z))
+            .collect();
+        assert_eq!(expected.len(), (8 * 6 - 4 * 2) * 3);
+        assert_eq!(volume(&flat, -1, 1), expected.len() as i64);
+        for size in [1, 7, 48, 1024] {
+            let mut frame = vec![0; 10 + 3 * size];
+            frame[..10].copy_from_slice(&[-3, -1, -2, 4, 1, 3, -3, -1, -2, 1]);
+            let mut actual = Vec::new();
+            for _ in 0..bounds.volume() {
+                let count = page(&flat, true, &mut frame);
+                assert!((0..=size as i32).contains(&count));
+                let records = frame[10..].as_chunks::<3>().0;
+                for &[x, y, z] in &records[..count as usize] {
+                    actual.push(Point::new(x, y, z));
+                }
+                if frame[9] == 0 {
+                    break;
+                }
+            }
+            assert_eq!(frame[9], 0);
+            assert_eq!(actual, expected);
+        }
+    }
 
     #[test]
     fn resume_reuses_the_complete_axis_order_at_every_offset() {

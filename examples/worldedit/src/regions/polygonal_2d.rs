@@ -137,13 +137,24 @@ fn gcd(mut a: u32, mut b: u32) -> u32 {
 /// Number of lattice points in the horizontal polygon times the inclusive
 /// number of layers. As in WorldEdit, callers pass already-clamped world Y.
 pub fn volume(points: &[(i32, i32)], min_y: i32, max_y: i32) -> Option<u64> {
+    volume_from_pairs(points, min_y, max_y)
+}
+
+// Selection points are tuples. The Panama adapter borrows pairs of ints
+// directly from the call. Convert one vertex at a time without a new list.
+pub(crate) fn volume_from_pairs(
+    points: &[impl Copy + Into<(i32, i32)>],
+    min_y: i32,
+    max_y: i32,
+) -> Option<u64> {
     if points.len() < 3 {
         return Some(0);
     }
-    let mut previous = *points.last()?;
+    let mut previous = (*points.last()?).into();
     let mut boundary = 0_u128;
     let mut twice_area = 0_i128;
-    for &(x, z) in points {
+    for &point in points {
+        let (x, z) = point.into();
         let (px, pz) = previous;
         boundary += u128::from(gcd(x.abs_diff(px), z.abs_diff(pz)));
         twice_area += (i128::from(px) + i128::from(x)) * (i128::from(pz) - i128::from(z));
@@ -157,12 +168,17 @@ pub fn volume(points: &[(i32, i32)], min_y: i32, max_y: i32) -> Option<u64> {
 
 /// Ray crossing with inclusive edges. Shared vertices toggle the result only once.
 pub fn contains(points: &[(i32, i32)], x: i32, z: i32) -> bool {
+    contains_in_pairs(points, x, z)
+}
+
+pub(crate) fn contains_in_pairs(points: &[impl Copy + Into<(i32, i32)>], x: i32, z: i32) -> bool {
     if points.len() < 3 {
         return false;
     }
     let mut inside = false;
-    let mut previous = points[points.len() - 1];
-    for &current in points {
+    let mut previous = points[points.len() - 1].into();
+    for &point in points {
+        let current = point.into();
         let ((left, near), (right, far)) = if previous.0 < current.0 {
             (previous, current)
         } else {
