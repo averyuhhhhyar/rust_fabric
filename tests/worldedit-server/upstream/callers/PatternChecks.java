@@ -217,7 +217,6 @@ public final class PatternChecks {
         record("custom", List.of(factory.getParsers().size(), new PatternFactory(api).getParsers().size()));
     }
 
-    // Keep the reference translation implementation on the stock class path only.
     private static final class Messages {
         private static TranslationManager manager;
         static Object get() throws IOException {

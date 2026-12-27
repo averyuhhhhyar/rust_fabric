@@ -39,6 +39,11 @@ same commit. The copyright and GPL terms above apply to both files.
 blocks.json SHA-256 7705fe4a456a711c775f1b2958e807fb3735f9f4ad0c594a1da5c4c785796acf
 items.json SHA-256 c154d50950f59ca824eba2b0a919aae01b4d4bbeff130ce083b60c0c760f4f04
 
+The English messages in util/formatting/parser.properties are a properties
+projection of worldedit-core/src/main/resources/lang/strings.json from
+the same commit under the same copyright and GPL terms.
+Source SHA-256 5564cb78b06ba9396e25f976cd97669e39ae6ed2dc715635a14d80442ec1d9f4.
+
 The command documentation in src/command/help/entries.rs is derived from
 WorldEdit's descriptions, argument notes and defaults at the same commit
 under the same copyright and GPL terms. Regenerate it with scripts/generate_help.py.

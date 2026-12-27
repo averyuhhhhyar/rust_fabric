@@ -146,7 +146,6 @@ public final class FileSelectionChecks {
         new FileSelectionChecks().run();
     }
 
-    // Load the reference translation implementation in the original product only.
     private static final class Messages {
         static Object get() throws IOException {
             var root = Path.of("translations");

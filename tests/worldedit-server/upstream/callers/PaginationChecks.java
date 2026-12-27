@@ -59,7 +59,6 @@ public final class PaginationChecks {
         }
     }
 
-    // Only the reference platform requests this service. Use its own embedded translations.
     private static final class Messages {
         private static Object load() throws IOException {
             var root = Path.of("translations").toAbsolutePath();

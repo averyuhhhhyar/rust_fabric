@@ -53,7 +53,6 @@ public final class ItemParserChecks implements ResourceLoader {
             """, StandardOpenOption.CREATE_NEW).toUri().toURL();
     }
 
-    // This nested class is only loaded by the reference platform.
     private static final class Messages {
         private static TranslationManager manager;
         static Object get() throws IOException {

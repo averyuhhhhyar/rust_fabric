@@ -47,6 +47,7 @@ OBSERVATIONS = {
     "PaginationChecks": 29,
     "ArgumentChecks": 23,
     "HelpChecks": 24,
+    "TranslationChecks": 12,
     "DateChecks": 10,
     "TraceChecks": 8,
     "BlockMapChecks": 10,
@@ -305,6 +306,11 @@ CHECKS = {
             "gson.GsonComponentSerializer",
         )
     ],
+    "TranslationChecks": [
+        "com.sk89q.worldedit.util.translation.TranslationManager",
+        "com.sk89q.worldedit.util.io.file.ArchiveUnpacker",
+        "com.sk89q.worldedit.util.io.ResourceLoader",
+    ],
     "DateChecks": ["com.sk89q.worldedit.LocalSession"],
     "TraceChecks": [
         "com.sk89q.worldedit.EditSessionBuilder",
@@ -560,6 +566,12 @@ def windows_jvm(java):
 
 # Check origins for partially implemented owners without claiming their entire public surface.
 ORIGINS_ONLY = {
+    "TranslationChecks": [
+        "com.sk89q.worldedit.WorldEdit",
+        "com.sk89q.worldedit.extension.platform.Platform",
+        "com.sk89q.worldedit.extension.platform.PlatformManager",
+        "com.sk89q.worldedit.util.formatting.WorldEditText",
+    ],
     "TaskChecks": ["com.sk89q.worldedit.WorldEdit"],
     "FileSelectionChecks": [
         "com.sk89q.worldedit.WorldEdit",
@@ -647,6 +659,7 @@ EXPORTS = {
     "BuilderChecks": ("StyleFormat", "StyleSerializer"),
     "EditSessionChecks": ("RestoreOrder", "experimental.SnapshotRestore"),
     "FileSelectionChecks": ("FileNames", "WorldEdit"),
+    "TranslationChecks": ("PlatformSelection", "PlatformManager"),
     "TaskChecks": ("TaskProgress", "progress.Progress"),
     "PatternChecks": ("PatternSampling", "RandomPattern"),
     "ItemParserChecks": ("ItemArguments", "DefaultItemParser"),
@@ -727,7 +740,13 @@ def check_blocked(name, status, output, marker):
         output,
         marker,
         # These first call Rust inside a platform event handler.
-        wrapped=name in ("CommonRegistryChecks", "LifecycleChecks", "ToolChecks"),
+        wrapped=name
+        in (
+            "CommonRegistryChecks",
+            "LifecycleChecks",
+            "ToolChecks",
+            "TranslationChecks",
+        ),
     )
 
 

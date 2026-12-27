@@ -14,6 +14,7 @@ import com.sk89q.worldedit.extension.factory.ItemFactory;
 import com.sk89q.worldedit.extension.factory.MaskFactory;
 import com.sk89q.worldedit.extension.factory.PatternFactory;
 import com.sk89q.worldedit.extension.platform.Actor;
+import com.sk89q.worldedit.extension.platform.Capability;
 import com.sk89q.worldedit.extension.platform.Locatable;
 import com.sk89q.worldedit.extension.platform.PlatformManager;
 import com.sk89q.worldedit.internal.util.LogManagerCompat;
@@ -25,6 +26,7 @@ import com.sk89q.worldedit.util.eventbus.EventBus;
 import com.sk89q.worldedit.util.io.file.FilenameException;
 import com.sk89q.worldedit.util.task.SimpleSupervisor;
 import com.sk89q.worldedit.util.task.Supervisor;
+import com.sk89q.worldedit.util.translation.TranslationManager;
 import com.sk89q.worldedit.world.World;
 import dev.rustfabric.worldedit.CommandArguments;
 import java.io.File;
@@ -66,6 +68,14 @@ public final class WorldEdit {
     public SessionManager getSessionManager() { return sessions; }
     public EventBus getEventBus() { return eventBus; }
     public Supervisor getSupervisor() { return supervisor; }
+    public TranslationManager getTranslationManager() {
+        return platformManager.queryCapability(Capability.CONFIGURATION).getTranslationManager();
+    }
+
+    /** @deprecated Mappings initialize lazily. Retained for existing callers. */
+    @Deprecated(forRemoval = true)
+    public void loadMappings() {}
+
     public PlatformManager getPlatformManager() { return platformManager; }
     public LocalConfiguration getConfiguration() { return platformManager.getConfiguration(); }
     public ListeningExecutorService getExecutorService() { return platformManager.getExecutorService(); }

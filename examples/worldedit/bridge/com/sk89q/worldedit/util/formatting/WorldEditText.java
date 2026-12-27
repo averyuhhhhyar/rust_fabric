@@ -3,6 +3,9 @@
 
 package com.sk89q.worldedit.util.formatting;
 
+import com.sk89q.worldedit.WorldEdit;
+import com.sk89q.worldedit.extension.platform.Capability;
+import com.sk89q.worldedit.extension.platform.Platform;
 import com.sk89q.worldedit.util.formatting.text.Component;
 import com.sk89q.worldedit.util.formatting.text.TextComponent;
 import com.sk89q.worldedit.util.formatting.text.TranslatableComponent;
@@ -27,7 +30,10 @@ public final class WorldEditText {
     }
 
     public static Component format(Component component, Locale locale) {
-        return RENDERER.render(component, locale);
+        var platform = WorldEdit.getInstance().getPlatformManager().getPreferred(Capability.CONFIGURATION);
+        var translations = platform.value().map(Platform::getTranslationManager).orElse(null);
+        // Parser consumers can also run detached, before platform registration.
+        return translations == null ? RENDERER.render(component, locale) : translations.convertText(component, locale);
     }
 
     public static String reduceToText(Component component, Locale locale) {
@@ -38,7 +44,24 @@ public final class WorldEditText {
 
     private static void append(StringBuilder result, Component component) {
         if (component instanceof TextComponent literal) result.append(literal.content());
-        if (component instanceof TranslatableComponent missing) result.append(missing.key());
+        if (component instanceof TranslatableComponent missing) {
+            result.append(missing.key());
+            var args = missing.args();
+            if (!args.isEmpty()) {
+                // Unresolved argument lists retain both their reduced text and
+                // their component diagnostics in the pinned command renderer.
+                result.append('[');
+                for (int i = 0; i < args.size(); ++i) {
+                    if (i != 0) result.append(", ");
+                    append(result, args.get(i));
+                }
+                for (int i = 0; i < args.size(); ++i) {
+                    if (i != 0) result.append(", ");
+                    result.append(args.get(i));
+                }
+                result.append(']');
+            }
+        }
         for (var child : component.children()) append(result, child);
     }
 }

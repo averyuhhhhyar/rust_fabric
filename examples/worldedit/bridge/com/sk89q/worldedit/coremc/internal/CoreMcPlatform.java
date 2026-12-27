@@ -13,8 +13,12 @@ import com.sk89q.worldedit.extension.platform.Preference;
 import com.sk89q.worldedit.internal.block.BlockStateIdAccess;
 import com.sk89q.worldedit.util.SideEffect;
 import com.sk89q.worldedit.util.io.ResourceLoader;
+import com.sk89q.worldedit.util.io.file.ArchiveUnpacker;
+import com.sk89q.worldedit.util.translation.TranslationManager;
 import com.sk89q.worldedit.world.DataFixer;
 import com.sk89q.worldedit.world.World;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -40,6 +44,7 @@ public abstract class CoreMcPlatform implements MultiUserPlatform {
     private volatile boolean hooks;
     private boolean cui;
     private CoreMcDataFixer fixer;
+    private TranslationManager translations;
 
     @SuppressWarnings("this-escape")
     protected CoreMcPlatform(Path directory, String version) {
@@ -93,7 +98,32 @@ public abstract class CoreMcPlatform implements MultiUserPlatform {
     @Override public String getVersion() { return version; }
     @Override public String getPlatformVersion() { return version; }
     @Override public long getTickCount() { return server().getTickCount(); }
-    @Override public void reload() { config.load(); }
+
+    @Override public void reload() {
+        config.load();
+        TranslationManager current;
+        synchronized (this) { current = translations; }
+        if (current != null) current.reload();
+    }
+
+    @Override public synchronized TranslationManager getTranslationManager() {
+        if (translations == null) {
+            try {
+                var unpacker = new ArchiveUnpacker(resources.getLocalResource(".archive-unpack"));
+                var initial = new TranslationManager(unpacker, new ResourceLoader() {
+                    // Unqualified language files from other mods must not shadow
+                    // our packaged WorldEdit catalog on a shared classpath.
+                    @Override public java.net.URL getRootResource(String path) { return null; }
+                    @Override public Path getLocalResource(String path) { return resources.getLocalResource(path); }
+                });
+                initial.reload();
+                translations = initial;
+            } catch (IOException failure) {
+                throw new UncheckedIOException(failure);
+            }
+        }
+        return translations;
+    }
 
     @Override
     public synchronized DataFixer getDataFixer() {

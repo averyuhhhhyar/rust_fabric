@@ -13,8 +13,10 @@ import com.sk89q.worldedit.session.PlacementType;
 import com.sk89q.worldedit.session.SessionKey;
 import com.sk89q.worldedit.session.SessionManager;
 import com.sk89q.worldedit.session.SessionOwner;
+import com.sk89q.worldedit.util.io.file.ArchiveUnpacker;
 import com.sk89q.worldedit.util.io.file.FilenameException;
 import com.sk89q.worldedit.util.io.file.FilenameResolutionException;
+import com.sk89q.worldedit.util.translation.TranslationManager;
 import java.io.IOException;
 import java.lang.reflect.Proxy;
 import java.nio.file.Files;
@@ -24,6 +26,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.IntSupplier;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 /** Run with -ea. Every platform callback here is synchronous on the owner thread. */
 public final class SessionChecks {
@@ -285,16 +289,40 @@ public final class SessionChecks {
         }
     }
 
+    private static void archives(ArchiveUnpacker unpacker, Path home) throws IOException {
+        var file = home.resolve("bad.zip");
+        for (String name : List.of("../outside", "/root", "a\\b", ".unpack_finished", "large")) {
+            try (var out = new ZipOutputStream(Files.newOutputStream(file))) {
+                out.putNextEntry(new ZipEntry(name));
+                if (name.equals("large")) out.write(new byte[(2 << 20) + 1]);
+            }
+            try {
+                throw new AssertionError(unpacker.unpackArchive(file.toUri().toURL()));
+            } catch (IOException expected) {
+                assert !Files.exists(home.resolve("outside"));
+            }
+        }
+        Files.delete(file);
+        // Rejections must leave no published directory or staging file.
+        try (var children = Files.list(home.resolve("archives"))) {
+            assert children.findAny().isEmpty();
+        }
+    }
+
     public static void main(String[] args) throws IOException, FilenameException {
         var home = Files.createTempDirectory(Path.of(".").toAbsolutePath().normalize(), "session-check-");
         var config = new LocalConfiguration() {
             @Override public Path getWorkingDirectoryPath() { return home; }
             @Override public void load() { throw new AssertionError("unexpected reload"); }
         };
+        var unpacker = new ArchiveUnpacker(home.resolve("archives"));
+        archives(unpacker, home);
+        var messages = new TranslationManager(unpacker, home::resolve);
         var platform = (Platform) Proxy.newProxyInstance(Platform.class.getClassLoader(),
             new Class<?>[]{Platform.class}, (self, method, params) -> switch (method.getName()) {
                 case "getVersion" -> "1";
                 case "getConfiguration" -> config;
+                case "getTranslationManager" -> messages;
                 case "getCapabilities" -> Map.of(Capability.CONFIGURATION, Preference.NORMAL);
                 case "hashCode" -> System.identityHashCode(self);
                 case "equals" -> self == params[0];
@@ -312,6 +340,7 @@ public final class SessionChecks {
         } finally {
             edit.getSessionManager().unload();
             manager.unregister(platform);
+            Files.delete(home.resolve("archives"));
             Files.delete(home);
         }
     }

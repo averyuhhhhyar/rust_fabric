@@ -9,6 +9,7 @@ import com.sk89q.worldedit.internal.util.NonAbstractForCompatibility;
 import com.sk89q.worldedit.registry.Keyed;
 import com.sk89q.worldedit.util.SideEffect;
 import com.sk89q.worldedit.util.io.ResourceLoader;
+import com.sk89q.worldedit.util.translation.TranslationManager;
 import com.sk89q.worldedit.world.DataFixer;
 import com.sk89q.worldedit.world.World;
 import com.sk89q.worldedit.world.registry.Registries;
@@ -20,6 +21,7 @@ import java.util.Set;
 /** JVM services supplied by a WorldEdit platform. */
 public interface Platform extends Keyed {
     ResourceLoader getResourceLoader();
+    TranslationManager getTranslationManager();
     Registries getRegistries();
     int getDataVersion();
     DataFixer getDataFixer();

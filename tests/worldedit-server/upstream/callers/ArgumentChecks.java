@@ -33,7 +33,6 @@ public final class ArgumentChecks {
         System.out.println("RF_RESULT " + label + " " + value);
     }
 
-    // The stock platform uses its own translations. Never load this class on the candidate.
     private static final class Messages {
         private static TranslationManager manager;
         static Object get() throws IOException {

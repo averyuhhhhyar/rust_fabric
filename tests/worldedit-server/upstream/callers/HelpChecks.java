@@ -60,7 +60,6 @@ public final class HelpChecks {
         record("question", box.getComponent(1));
     }
 
-    // Only the reference platform asks for its own translation service.
     private static final class Messages {
         private static TranslationManager manager;
 
