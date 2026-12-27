@@ -30,13 +30,17 @@ Target Rust-authored ports of any Fabric mod. Track the public surface of
 **every** module in the pinned distribution and the Minecraft and Loader
 contracts needed to use it. The [module inventory](docs/fabric-coverage.md)
 separates generated events, other typed APIs and remaining work. Reconcile
-it on every version bump. Keep [dependency findings](DEFECTS.md) separate.
+it on every version bump with `cargo fabric coverage --events --json`.
+Keep [dependency findings](DEFECTS.md) separate.
 
 ### First end-to-end content mod
 
 - [ ] Register entirely new items through typed Rust APIs. Support registry
   keys, factories, component defaults, behavior, creative tabs, translations,
   item models and generated resources. Verify give, use, save and reload.
+  The [item fixture](tests/fixtures/lifecycle/src/content.rs) exercises the
+  typed registration path. Track asset generation and saved-world behavior
+  separately from catalog selection.
 - [ ] Register new mob types through typed Rust APIs. Supply a Rust-backed
   entity factory, dimensions, category, tracking, persistence and spawn egg.
   Prove spawn, summon, save, load and client tracking.

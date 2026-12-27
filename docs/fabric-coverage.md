@@ -5,30 +5,37 @@ A Rust-only mod should be able to declare content, implement behavior and
 exchange data with existing Java mods. Generated JVM adapters may implement
 the contracts that Minecraft or other mods must call.
 
-## Baseline reach
+## Reach at `544f1f0`
 
 The [pinned Fabric API](../versions/26.4.1.properties) contains 45 nested
 modules. Of these, 42 expose public types under `net.fabricmc.fabric.api`.
 The scan found **391 public top-level types and 322 public nested types**.
 It includes only nested types with public enclosing types.
 
-- **44 top-level types** have at least one generated route. These comprise
-  39 event owners, two typed views and three owners of individual translated
+- **51 top-level types** have at least one generated route. These comprise
+  46 event owners, two typed views and three owners of individual translated
   static methods. A route covers only the listed operations.
-- **Five more** have specialized access through server command registration,
-  permission checks, payload registration, server play networking or the
+- **Six more** have specialized access through server command registration,
+  permission checks, payload registration, server play networking,
+  [creative tab entries](../crates/fabric/src/content/mod.rs) or the
   options screen. See the [commands adapter](../java/bridge/ServerCommands.java.in)
   and [screen integration](../java/bridge/client/OptionsPage.java.in).
-- **342 top-level types** have no identified direct route in this inventory.
-  108 nested types appear as callback contracts. A callback argument does
+- **334 top-level types** have no identified direct route in this inventory.
+  132 nested types appear as callback contracts. A callback argument does
   not by itself provide a standalone constructor or implementation.
 - The [event catalog](../crates/fabric-bindings/src/catalog.json) selects
-  **115 of 200** public static fields with the exact erased type `Event`.
-  Of the 85 outside it, 37 are in modules already selected for events.
+  **139 of 200** public static fields with the exact erased type `Event`.
+  Of the 61 outside it, 13 are in modules already selected for events.
   Some have specialized support, including server command registration.
   There are also **47 methods returning events**, including factories and
   28 screen methods. These require separate coverage for instance lifetimes,
   argument-dependent lookup and safe re-registration.
+
+The [Rust item fixture](../tests/fixtures/lifecycle/src/content.rs) registers
+new items, including a custom interaction and creative tab placement.
+Minecraft owns item creation and registration. Fabric supplies the creative
+tab callback. Adding an item therefore expands typed mod support without
+increasing the static event count.
 
 ## First content slice
 
@@ -71,23 +78,23 @@ public types need compatibility tests. Keep their internals private.
 | `content-registries-v0` | 7 + 4 | 0 | — | Flammability, oxidation, path types, vibrations and other vanilla behavior tables |
 | `convention-tags-v2` | 11 + 0 | 0 | — | Typed conventional tag keys and membership |
 | `crash-report-info-v1` | 0 + 0 | 0 | — | Check crash-report integration and provider visibility on a failing test mod |
-| `creative-tab-api-v1` | 4 + 2 | 0 | 0/1 | Add tabs, populate entries and control order and visibility |
+| `creative-tab-api-v1` | 4 + 2 | 1 | 0/1 | Create tabs, implement global entry modification and test tab rebuilds |
 | `data-attachment-api-v1` | 6 + 2 | 0 | — | Typed attachments, persistence, copy rules and sync predicates |
 | `data-generation-api-v1` | 24 + 14 | 0 | — | Data generator entrypoint, providers, dependency ordering and reproducible packs |
 | `debug-api-v1` | 5 + 0 | 0 | — | Debug renderers, values, subscriptions and lifecycle |
 | `dimensions-v1` | 1 + 1 | 0 | 0/1 | Dimension transitions, arrival state and player placement |
-| `entity-events-v1` | 9 + 32 | 7 | 21/31 | Missing equipment, living entity and player callbacks with ordering and cancellation |
+| `entity-events-v1` | 9 + 32 | 8 | 26/31 | Sleep decisions and nullable direction and wake-up position changes |
 | `events-interaction-v0` | 14 + 13 | 11 | 17/19 | Additional player interactions, fake player use and return semantics |
 | `game-rule-api-v1` | 3 + 6 | 0 | — | Register rules, serialize values, visit types and handle changes |
-| `item-api-v1` | 16 + 8 | 0 | 0/7 | Custom items, use, damage, tooltips, components and transformations |
+| `item-api-v1` | 16 + 8 | 0 | 0/7 | Damage, tooltip and transformation callbacks, item components and use on blocks |
 | `key-mapping-api-v1` | 2 + 0 | 0 | — | Register bindings, input context, conflicts and rebinding |
-| `lifecycle-events-v1` | 14 + 39 | 13 | 38/39 | Chunk generation and remaining lifecycle semantics |
+| `lifecycle-events-v1` | 14 + 39 | 13 | 39/39 | Exercise all fields in-game, including chunk generation and independent world lifetimes |
 | `loot-api-v3` | 4 + 4 | 0 | 0/4 | Loot table builders, pools, replacement and modification order |
 | `menu-api-v1` | 3 + 1 | 0 | — | Server menu opening, typed payloads, slots and client state sync |
-| `message-api-v1` | 4 + 30 | 3 | 22/31 | Remaining client and server filters, decorators, signed messages and ordering |
+| `message-api-v1` | 4 + 30 | 3 | 25/31 | Remaining client and server filters, decorators, signed messages and ordering |
 | `mod-protocol-api-v1` | 4 + 0 | 0 | — | Declare protocols and check optional peer support and versions |
 | `model-loading-api-v1` | 16 + 19 | 0 | — | Model resolvers, extra models, baking, reload and model modifiers |
-| `networking-api-v1` | 25 + 43 | 8 | 15/30 | Login and configuration, client send and receive, typed payload codecs and tracking |
+| `networking-api-v1` | 25 + 43 | 14 | 30/30 | Typed login and configuration protocols, client payload codecs and tracking |
 | `object-builder-api-v1` | 9 + 7 | 0 | 0/1 | Default attributes, custom entity data and type and block entity builders |
 | `particles-v1` | 6 + 2 | 0 | 0/1 | Particle types, payloads, factories, sprites and render phases |
 | `permission-api-v1` | 6 + 4 | 1 | 0/2 | Permission nodes, contexts, providers, defaults and events |
@@ -122,28 +129,17 @@ rule. Choose separate Rust types for events with distinct result semantics.
 | `command-api-v2` | `CommandRegistrationCallback` | `EVENT` |
 | `creative-tab-api-v1` | `CreativeModeTabEvents` | `MODIFY_OUTPUT_ALL` |
 | `dimensions-v1` | `DimensionEvents` | `MODIFY_ATTRIBUTES` |
-| `entity-events-v1` | `EntityElytraEvents` | `ALLOW`, `CUSTOM` |
-| `entity-events-v1` | `EntitySleepEvents` | `ALLOW_BED`, `ALLOW_NEARBY_MONSTERS`, `ALLOW_SLEEPING`, `MODIFY_SLEEPING_DIRECTION`, `MODIFY_WAKE_UP_POSITION`, `SET_BED_OCCUPATION_STATE` |
-| `entity-events-v1` | `ServerLivingEntityEvents` | `MOB_CONVERSION` |
-| `entity-events-v1` | `ServerPlayerEvents` | `ALLOW_DEATH` |
+| `entity-events-v1` | `EntitySleepEvents` | `ALLOW_BED`, `ALLOW_NEARBY_MONSTERS`, `ALLOW_SLEEPING`, `MODIFY_SLEEPING_DIRECTION`, `MODIFY_WAKE_UP_POSITION` |
 | `events-interaction-v0` | `PlayerPickItemEvents` | `BLOCK`, `ENTITY` |
 | `item-api-v1` | `BlockTransformerEvents` | `MODIFY` |
 | `item-api-v1` | `DefaultItemComponentEvents` | `MODIFY` |
 | `item-api-v1` | `EnchantmentEvents` | `ALLOW_ENCHANTING`, `MODIFY`, `MODIFY_WITH_LOOKUP` |
 | `item-api-v1` | `ItemClickBehaviorCallback` | `EVENT` |
 | `item-api-v1` | `ItemTooltipCallback` | `EVENT` |
-| `lifecycle-events-v1` | `ServerChunkEvents` | `CHUNK_GENERATE` |
 | `loot-api-v3` | `LootTableEvents` | `ALL_LOADED`, `MODIFY`, `MODIFY_DROPS`, `REPLACE` |
-| `message-api-v1` | `ClientReceiveMessageEvents` | `ALLOW_CHAT`, `CHAT`, `CHAT_CANCELED`, `MODIFY_GAME`, `MODIFY_SUBTITLE`, `MODIFY_TITLE` |
+| `message-api-v1` | `ClientReceiveMessageEvents` | `MODIFY_GAME`, `MODIFY_SUBTITLE`, `MODIFY_TITLE` |
 | `message-api-v1` | `ClientSendMessageEvents` | `MODIFY_CHAT`, `MODIFY_COMMAND` |
 | `message-api-v1` | `ServerMessageDecoratorEvent` | `EVENT` |
-| `networking-api-v1` | `ClientConfigurationConnectionEvents` | `READY` |
-| `networking-api-v1` | `ClientLoginConnectionEvents` | `DISCONNECT`, `INIT`, `QUERY_START` |
-| `networking-api-v1` | `ClientboundConfigurationChannelEvents` | `REGISTER`, `UNREGISTER` |
-| `networking-api-v1` | `ClientboundPlayChannelEvents` | `REGISTER`, `UNREGISTER` |
-| `networking-api-v1` | `ServerLoginConnectionEvents` | `DISCONNECT`, `INIT`, `QUERY_START` |
-| `networking-api-v1` | `ServerboundConfigurationChannelEvents` | `REGISTER`, `UNREGISTER` |
-| `networking-api-v1` | `ServerboundPlayChannelEvents` | `REGISTER`, `UNREGISTER` |
 | `object-builder-api-v1` | `FabricDefaultAttributeRegistry` | `MODIFY` |
 | `particles-v1` | `ParticleRenderEvents` | `ALLOW_TERRAIN_PARTICLE_TINT` |
 | `permission-api-v1` | `PermissionEvents` | `ON_REQUEST`, `PREPARE_OFFLINE_PLAYER` |
@@ -177,7 +173,7 @@ in-game behavior coverage on their own.
 
 ## How to refresh the inventory
 
-The baseline is `30c6ec6` and Fabric API `0.170.1+26.4.1`. Changes after this
+The baseline is `544f1f0` and Fabric API `0.170.1+26.4.1`. Changes after this
 revision need their own evidence. The [managed manifest](../versions/26.4.1-tools.json)
 pins the [bundle](https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-api/0.170.1+26.4.1/fabric-api-0.170.1+26.4.1.jar)
 with SHA-256 `f12968c58ba86ada3840f3cab59db7e695974498b7aa85f7b8c759201a1f977b`.

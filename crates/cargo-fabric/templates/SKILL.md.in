@@ -42,6 +42,23 @@ Run `cargo fabric --offline api <query>` before writing a binding call. Search b
 
 Import client events from `fabric::client::event` and common or server events from `fabric::event`. Game types live under `fabric::minecraft`. Use `Option` for nullable values. Live objects are borrowed. Strings, collections, primitive values and copied enums such as `InteractionHand` have Rust representations.
 
+Run `cargo fabric coverage --events --json` to distinguish generated public event fields from gaps in the pinned Fabric API. Under a module and class, a numeric field ID (including zero) means the registration exists. A null value means it is missing from the generated catalog. Check for a specialized API before adding glue. Methods returning an event have separate receiver and lifetime requirements.
+
+## Register new items
+
+Use `fabric::content::{ItemKey, Item, CreativeTab}` in the common initializer. Match the namespace to the mod ID and register each key once. For a mod with `#[fabric::init(id = "amber")]`, put this inside `ModInitializer::on_initialize`.
+
+```rust
+use fabric::content::{CreativeTab, Item, ItemKey};
+
+ItemKey::parse("amber:gem")
+    .expect("valid item key")
+    .register(|| Item::new().stacks_to(16).creative_tab(CreativeTab::INGREDIENTS))
+    .expect("register gem");
+```
+
+Add `.on_use(handler)` to override right-click behavior. The handler receives a player, level and hand. It runs synchronously on both sides. Perform authoritative changes only on the server. Keep localization and model assets under `resources/assets/<namespace>/`. Check creative tab placement, interaction, save and reload on a real game installation.
+
 ## Choose an event API
 
 Register during initialization and propagate binding errors with `?`. Return `Ok(())` for a notification. The mod shares one Java listener per event. Java views belong to the current callback.
