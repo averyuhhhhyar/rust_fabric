@@ -9,7 +9,7 @@ from pathlib import Path
 
 from run import CACHE, HERE, ROOT, cargo_environment, digest, stage, tools
 from upstream import distribution
-from upstream.core_inputs import fingerprint, inputs
+from upstream.core_inputs import baseline, fingerprint, input_key, inputs
 from upstream.results import EXPECTED, inspect
 from upstream.source import REVISION, checkout
 from upstream.transform import platform_transform
@@ -103,6 +103,7 @@ warnings = "deny"
 
 
 def execute(args):
+    original = baseline(args.baseline) if args.baseline else None
     source = checkout(args.source, args.offline)
     output = args.out.resolve()
     output.mkdir(parents=True, exist_ok=False)
@@ -175,9 +176,13 @@ def execute(args):
             )
             tests = source / module / "build/classes/java/test"
             summary, signatures[module] = inspect(module, folder, artifact, tests)
+            key = input_key(module)
+            metadata[key] = fingerprint(*inputs(source, folder, module, artifact))
+            if original is not None and metadata[key] != original[key]:
+                summary["issues"].append(
+                    "test bytecode, resources or ordered dependencies differ from source"
+                )
             if module == "worldedit-core":
-                if artifact is None:
-                    metadata["coreInputs"] = fingerprint(*inputs(source, folder))
                 extra = platform_transform(java, folder, artifact, tests)
                 metadata["platform_transform"] = extra
                 print(
@@ -231,8 +236,15 @@ def main():
         type=Path,
         help="Add the separate Rust Bukkit test fixture using a prior source result directory",
     )
+    parser.add_argument(
+        "--baseline",
+        type=Path,
+        help="Verify each replay's test inputs against a complete source run",
+    )
     parser.add_argument("--offline", action="store_true")
     args = parser.parse_args()
+    if args.baseline and not (args.stock or args.jar or args.source_build):
+        parser.error("--baseline requires --stock, --jar or --source-build")
     if args.bukkit_from and not args.jar:
         parser.error("--bukkit-from requires --jar")
     CACHE.mkdir(parents=True, exist_ok=True)

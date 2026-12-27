@@ -10,12 +10,14 @@ From the root, set `candidate` to a trusted Rust Fabric WorldEdit JAR. Use Pytho
 suite=tests/worldedit-server
 out=target/worldedit-replay
 python3 "$suite/upstream.py" --out "$out/source"
-python3 "$suite/upstream.py" --stock --out "$out/release"
-python3 "$suite/upstream.py" --jar "$candidate" --out "$out/rust" \
+python3 "$suite/upstream.py" --stock --baseline "$out/source" --out "$out/release"
+python3 "$suite/upstream.py" --jar "$candidate" --baseline "$out/source" --out "$out/rust" \
     --bukkit-from "$out/source"
 ```
 
 The source run executes all upstream Gradle test tasks. The Fabric JARs are checked with the same test bytecode. Each replay runs without the upstream project implementation classes on the runtime path. The runner places the original test classes first and checks JVM class origins for WorldEdit and Rust Fabric types. An unexpected implementation location fails the run. The official JAR is verified against its pinned SHA-512.
+
+Use the same `--baseline` option with `--source-build` to compare the locally built distribution. The runner checks the recorded test bytecode, test resources and ordered runtime dependency hashes for each replayed module against the complete source run. Fabric keeps the pinned Loom game JAR. Fabric and Bukkit normally have no test resources. A standalone replay without `--baseline` still records its inputs but cannot establish that they match a prior source run. Repeat older source runs that lack the Fabric or Bukkit input records before comparing.
 
 ## Read the evidence
 
@@ -70,3 +72,14 @@ The vector caller checks signed packing, integer overflow, floating-point corner
 The region sorter caller compares stable permutations for array and linked lists, including repeated references, signed coordinates and the radix and parallel thresholds. It also checks immutable lists and null elements. Both JVM overloads send coordinates to the same serial Rust sorter in one call. These checks measure correctness only.
 
 The upstream parallel sort waits on worker futures. An interrupt can race a completed sort or a worker failure, including a null element. The caller checks that the interrupt flag survives and that the list is either fully sorted or unchanged on failure. It accepts either observed stock exception when a null and an interrupt compete. The adapter gives an existing interrupt priority after copying the list. An interrupt during native work is detected when the call returns, before updating the list. An interrupt after this check can arrive too late to stop the update. The serial overload keeps the interrupt flag and performs the sort normally.
+
+## Identify missing core tests
+
+Use the retained source run and both core replays from the same checkout. This offline comparison reads their JARs, test input records, launcher classes, class load logs and suite reports. It launches no JVM. Keep all three directories and their original paths intact. If you supplied a custom checkout, use the same `--source` again.
+
+```bash
+python3 "$suite/core_diff.py" --baseline "$out/source" \
+    --stock "$out/control-core" --candidate "$out/rust-core" --out "$out/core-diff.json"
+```
+
+The JSON pairs each unique test ID with its owning suite and records both display names and statuses. A missing observation has a null status, including when discovery failed. A renamed case keeps its observed status even when that status also differs. The command writes the comparison before failing on differences or incomplete execution. Inspect the candidate's `suites.jsonl` for the original failures. A matching skip is still a skip. This diagnostic covers core only and requires a passing pinned release replay.
