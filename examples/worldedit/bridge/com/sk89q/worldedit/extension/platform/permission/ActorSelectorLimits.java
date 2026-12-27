@@ -4,6 +4,7 @@
 package com.sk89q.worldedit.extension.platform.permission;
 
 import com.sk89q.worldedit.LocalConfiguration;
+import com.sk89q.worldedit.WorldEdit;
 import com.sk89q.worldedit.extension.platform.Actor;
 import com.sk89q.worldedit.regions.selector.limit.SelectorLimits;
 import dev.rustfabric.worldedit.PlacementValues;
@@ -17,6 +18,10 @@ public class ActorSelectorLimits implements SelectorLimits {
     public ActorSelectorLimits(LocalConfiguration limits, Actor actor) {
         this.limits = Objects.requireNonNull(limits);
         this.actor = Objects.requireNonNull(actor);
+    }
+
+    public static ActorSelectorLimits forActor(Actor actor) {
+        return new ActorSelectorLimits(WorldEdit.getInstance().getConfiguration(), actor);
     }
 
     public Optional<Integer> getPolygonVertexLimit() {

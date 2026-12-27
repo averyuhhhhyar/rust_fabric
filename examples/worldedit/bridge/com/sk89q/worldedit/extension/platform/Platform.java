@@ -8,6 +8,7 @@ import com.sk89q.worldedit.internal.util.NonAbstractForCompatibility;
 import com.sk89q.worldedit.registry.Keyed;
 import com.sk89q.worldedit.util.SideEffect;
 import com.sk89q.worldedit.util.io.ResourceLoader;
+import com.sk89q.worldedit.world.DataFixer;
 import com.sk89q.worldedit.world.World;
 import com.sk89q.worldedit.world.registry.Registries;
 import java.util.List;
@@ -20,6 +21,7 @@ public interface Platform extends Keyed {
     ResourceLoader getResourceLoader();
     Registries getRegistries();
     int getDataVersion();
+    DataFixer getDataFixer();
     boolean isValidMobType(String type);
     void reload();
     int schedule(long delay, long period, Runnable task);

@@ -9,4 +9,5 @@ import com.sk89q.worldedit.extent.Extent;
 public interface World extends Extent {
     int getMinY();
     int getMaxY();
+    boolean isValid();
 }
