@@ -192,6 +192,11 @@ pub(super) fn check(
             plan.includes("server.source_java"),
         ),
         (
+            "commandInput",
+            "()Ljava/lang/String;",
+            plan.includes("server.command_java"),
+        ),
+        (
             "withBlockUpdates",
             "(I)Ljava/lang/Object;",
             plan.includes("server.block_updates"),
@@ -331,6 +336,34 @@ pub(super) fn check(
 mod tests {
     use super::*;
     use fabric_codegen::usage::{Mode, Selection};
+
+    #[test]
+    fn original_command_input_requires_an_explicit_observer() -> Result<()> {
+        for (keys, expected) in [
+            (vec!["server.commands", "server.source_java"], false),
+            (vec!["server.command_java"], true),
+        ] {
+            let plan = Selection::new(
+                Mode::Selected,
+                keys.into_iter().map(str::to_owned).collect(),
+            )
+            .plan()?;
+            let source = context_source(&plan);
+            assert!(source.contains("commandSource()"));
+            assert_eq!(source.contains("String commandInput()"), expected);
+            assert_eq!(
+                source.matches("context.originalInput = input;").count(),
+                usize::from(expected)
+            );
+            if expected {
+                let guard = source.find("!permission.test(stack)").unwrap();
+                let capture = source.find("context.originalInput = input;").unwrap();
+                let invoke = source.find("commandDispatch(context, direct").unwrap();
+                assert!(guard < capture && capture < invoke);
+            }
+        }
+        Ok(())
+    }
 
     #[test]
     fn dispatchers_have_one_registration_for_each_active_side() -> Result<()> {

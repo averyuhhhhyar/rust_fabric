@@ -178,11 +178,12 @@ public final class PlayerTest {
         var world = actor.getWorld();
         var source = player.createCommandSourceStack();
         Consumer<String> run = text -> source.getServer().getCommands().performPrefixedCommand(source, text);
-        run.accept("//pos1 32,160,32");
+        CommandEventsLive.observe(test, player, run, "//pos1 32,160,32", true);
         var selector = view.getRegionSelector(world);
         test.assertTrue(!view.isSelectionDefined(world) && selector.getPrimaryPosition().equals(BlockVector3.at(32, 160, 32)),
             "Partial command selection");
-        run.accept("//pos2 30,159,31");
+        CommandEventsLive.observe(test, player, run, "//pos2 30,159,31", false);
+        System.out.println("RF_COMMAND_EVENT authority, route snapshot, actor and cancellation OK");
         test.assertTrue(view.isSelectionDefined(world) && view.getSelectionWorld().equals(world), "Selection ownership");
         test.assertTrue(view.getSelection().getVolume() == 12 && view.getSelection(world) == selector.getRegion(),
             "Retained command selector");

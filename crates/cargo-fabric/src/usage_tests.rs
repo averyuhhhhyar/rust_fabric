@@ -536,6 +536,7 @@ fn checked_actor_discovery() -> Result<()> {
                 "server.permissions",
                 "server.level_java",
                 "server.source_java",
+                "server.command_java",
             ] {
                 assert_eq!(
                     plan.includes(call),
@@ -565,6 +566,7 @@ fn checked_actor_discovery() -> Result<()> {
             assert_eq!(context.contains("heldName("), commands);
             assert_eq!(context.contains("commandLevel("), commands);
             assert_eq!(context.contains("commandSource("), commands);
+            assert_eq!(context.contains("commandInput("), commands);
             assert_eq!(
                 context
                     .matches("CommandRegistrationCallback.EVENT.register(")

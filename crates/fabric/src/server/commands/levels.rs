@@ -9,6 +9,16 @@ use jni::{
     objects::{Auto, JObjectArray, JString},
 };
 
+fn command_source<'a>(env: &mut jni::Env<'a>, context: &JObject<'_>) -> Result<JObject<'a>> {
+    env.call_method(
+        context,
+        jni_str!("commandSource"),
+        jni_sig!("()Lnet/minecraft/commands/CommandSourceStack;"),
+        &[],
+    )?
+    .l()
+}
+
 /// An owned description. Resolve the dimension key again when applying work:
 /// a data pack or another mod can add or unload levels.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -140,14 +150,7 @@ impl Context<'_, '_> {
             fabric_bindings::omitted::<()>("__rustfabric_use_v2[server.source_java]__")?;
         }
         self.env.with_local_frame(16, |env| {
-            let source = env
-                .call_method(
-                    self.raw,
-                    jni_str!("commandSource"),
-                    jni_sig!("()Lnet/minecraft/commands/CommandSourceStack;"),
-                    &[],
-                )?
-                .l()?;
+            let source = command_source(env, self.raw)?;
             let bridge = env.new_local_ref(self.bridge)?;
             run(
                 &mut Java {
@@ -156,6 +159,91 @@ impl Context<'_, '_> {
                 },
                 &source,
             )
+        })
+    }
+
+    /// Run an execution between two synchronous Java observations. `begin`
+    /// borrows the original command source and Brigadier input (including
+    /// skipped characters and redirects). Return a local Java value to pass
+    /// to `finish`, or null to run without a second observation. The second
+    /// argument to `run` reports whether the token is present. Recheck any
+    /// mutable authorization after observers can change it. This requires
+    /// the context directly passed to an execution handler, before switching
+    /// levels or changing block update options. It never grants permissions.
+    ///
+    /// `begin` failure prevents execution. A failed `run` skips `finish`.
+    /// A `finish` failure is propagated without retrying or undoing execution.
+    /// Return JNI errors immediately, including when Java throws. All three
+    /// stages share one local frame, popped on error or unwinding. The frame
+    /// holds no registry lock. Nested calls have separate frames and should
+    /// be bounded by the caller if observers can issue more commands.
+    ///
+    /// ```compile_fail
+    /// use fabric::{Result, java::JObject, server::commands::Context};
+    /// fn escape(source: &mut Context) -> Result<JObject<'static>> {
+    ///     source.with_command_java(
+    ///         |java, actor, _| java.env.new_local_ref(actor),
+    ///         |_, _| Ok(JObject::null()),
+    ///         |java, token, _| {
+    ///             let _: JObject<'static> = java.env.new_local_ref(token)?;
+    ///             Ok(())
+    ///         },
+    ///     )
+    /// }
+    /// ```
+    pub fn with_command_java<R>(
+        &mut self,
+        begin: impl for<'a> FnOnce(&mut Java<'_, 'a>, &JObject<'a>, &JString<'a>) -> Result<JObject<'a>>,
+        run: impl FnOnce(&mut Context<'_, '_>, bool) -> Result<R>,
+        finish: impl for<'a> FnOnce(&mut Java<'_, 'a>, &JObject<'a>, &R) -> Result<()>,
+    ) -> Result<R> {
+        if !fabric_bindings::SERVER_COMMAND_JAVA {
+            fabric_bindings::omitted::<()>("__rustfabric_use_v2[server.command_java]__")?;
+        }
+        self.env.with_local_frame(16, |env| {
+            let source = command_source(env, self.raw)?;
+            let input = env
+                .call_method(
+                    self.raw,
+                    jni_str!("commandInput"),
+                    jni_sig!("()Ljava/lang/String;"),
+                    &[],
+                )?
+                .l()?;
+            if input.is_null() {
+                return Err(invalid());
+            }
+            let input = env.cast_local::<JString>(input)?;
+            let bridge = env.new_local_ref(self.bridge)?;
+            let raw = env.new_local_ref(self.raw)?;
+            let token = begin(
+                &mut Java {
+                    env,
+                    bridge: &bridge,
+                },
+                &source,
+                &input,
+            )?;
+            let result = run(
+                &mut Context {
+                    env,
+                    bridge: &bridge,
+                    raw: &raw,
+                    redirected: self.redirected,
+                },
+                !token.is_null(),
+            )?;
+            if !token.is_null() {
+                finish(
+                    &mut Java {
+                        env,
+                        bridge: &bridge,
+                    },
+                    &token,
+                    &result,
+                )?;
+            }
+            Ok(result)
         })
     }
 

@@ -663,6 +663,10 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
     graph.insert("server.play".into(), vec!["server.context".into()]);
     graph.insert("server.held_filters".into(), vec!["server.context".into()]);
     graph.insert("server.commands".into(), vec!["server.permissions".into()]);
+    graph.insert(
+        "server.command_java".into(),
+        vec!["server.commands".into(), "server.source_java".into()],
+    );
     for method in [
         "chat",
         "player_name",
@@ -918,6 +922,7 @@ pub fn prepare(dir: &Path, selection: &Selection) -> Result<PathBuf> {
         ("server_with_level", plan.includes("server.with_level")),
         ("server_level_java", plan.includes("server.level_java")),
         ("server_source_java", plan.includes("server.source_java")),
+        ("server_command_java", plan.includes("server.command_java")),
         (
             "server_player_context",
             plan.includes("server.player_context"),
@@ -1850,6 +1855,25 @@ mod tests {
             }
             assert!(!plan.includes("vulkan.dispatch"));
         }
+        Ok(())
+    }
+
+    #[test]
+    fn command_observation_requires_execution_and_source_only() -> Result<()> {
+        let observed = select(&["server.command_java"])?;
+        for key in [
+            "server.commands",
+            "server.source_java",
+            "server.context",
+            "server.permissions",
+        ] {
+            assert!(observed.includes(key));
+        }
+        assert!(!observed.includes("server.level"));
+        assert!(!observed.includes("server.level_java"));
+        assert!(
+            !select(&["server.commands", "server.source_java"])?.includes("server.command_java")
+        );
         Ok(())
     }
 

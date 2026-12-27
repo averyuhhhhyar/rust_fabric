@@ -87,6 +87,16 @@ Read `context.player_name()` or `context.held_item(Hand::Main)` for the executin
 
 Use `commands::with_player(player, |source| { ... })` in a synchronous player callback to borrow the same server-thread world and message helpers. It returns `Ok(None)` for client-side players or calls outside the actor's server thread. The helper borrows the callback frame exclusively. Read other live arguments before entering the closure. Use `commands::with_server_player` when an event or player-list lookup provides a `ServerPlayer` directly. Workers cannot construct an actor context. Event-only mods omit the command dispatcher and Fabric command registration. The permission helper is selected when an event checks access or when the mod registers commands. Check permissions explicitly before editing a world or inventory. `items` shares the lazy Minecraft item table used by server event views. `held_item` resolves a registry key, `held_name` returns the stack name without anvil overrides and `item_name` resolves default item text in the server locale.
 
+### Borrowing the original command in Java
+
+Call `context.with_command_java(begin, run, finish)` directly in your execution handler, before changing levels or update options. This opts the mod into `server.command_java`. For a single source or level lookup, `with_source_java` and `with_level_java` work independently.
+
+1. `begin` receives `&mut Java`, a borrowed `CommandSourceStack` object and a borrowed `JString` with the original Brigadier input. This preserves a skipped slash and the outer command on redirects. Return a local `JObject` as an observation token, or null to skip `finish`.
+2. `run` receives the command context and a Boolean indicating whether the token is present. Recheck permissions before editing if an observer may have changed access. A token grants no permissions.
+3. After a successful `run` with a token, `finish` receives `&mut Java`, the token and a shared reference to the result. It cannot roll back a completed edit.
+
+All stages run on the owning server thread. Each nested invocation gets a separate local frame. Avoid unbounded recursion if a listener can issue commands. Propagate JNI errors immediately. An error or panic skips further stages and releases local references. Never rely on `finish` for resource cleanup.
+
 ## Reading and writing blocks
 
 Use `context.block_state("oak_log[axis=x]")` to resolve a state and `context.block_name(id)` to recover its canonical form. Raw state IDs belong to the active Minecraft registry.

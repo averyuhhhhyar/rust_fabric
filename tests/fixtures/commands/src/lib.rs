@@ -141,7 +141,7 @@ impl ModInitializer for CommandFixture {
                 assert_eq!(name, "/rf_short");
                 assert_eq!(args, "β");
                 assert!(!context.redirected());
-                Ok(14)
+                observe_alias(context)
             })
             .aliases(&["/rf_short"])
             .requires(Permission::AnyOf(NODES)),
@@ -182,9 +182,87 @@ fn parse_int(java: &mut Java, value: &str) -> Result<i32> {}
 )]
 fn is_player(java: &mut Java, stack: &JObject<'_>) -> Result<bool> {}
 
+fn observe_alias(context: &mut Context) -> Result<i32> {
+    use fabric::{FabricError::WrongObjectType, java::JString};
+
+    fn input<'a>(
+        java: &mut Java<'_, 'a>,
+        actor: &JObject<'a>,
+        text: &JString<'a>,
+    ) -> Result<JObject<'a>> {
+        assert!(!is_player(java, actor)?);
+        Ok(java.env.new_local_ref(text)?.into())
+    }
+
+    let failed = context.with_command_java(
+        |_, _, _| Err(WrongObjectType),
+        |_, _| -> Result<()> { panic!("ran after begin failed") },
+        |_, _, _| panic!("finished after begin failed"),
+    );
+    assert!(matches!(failed, Err(WrongObjectType)));
+    let failed = context.with_command_java(
+        input,
+        |_, _| Err::<(), _>(WrongObjectType),
+        |_, _, _| panic!("finished after execution failed"),
+    );
+    assert!(matches!(failed, Err(WrongObjectType)));
+    let failed = context.with_command_java(input, |_, _| Ok(()), |_, _, _| Err(WrongObjectType));
+    assert!(matches!(failed, Err(WrongObjectType)));
+
+    let mut seen = None;
+    let output = context.with_command_java(
+        input,
+        |nested, observing| {
+            assert!(observing);
+            nested.with_command_java(
+                |_, _, _| Ok(JObject::null()),
+                |inner, watching| {
+                    assert!(!watching && !inner.redirected());
+                    assert!(!inner.with_source_java(is_player)?);
+                    Ok(14)
+                },
+                |_, _, _| panic!("unexpected null-token callback"),
+            )
+        },
+        |java, token, result| {
+            assert_eq!(*result, 14);
+            let local = java.env.new_local_ref(token)?;
+            let text = java
+                .env
+                .cast_local::<JString>(local)?
+                .try_to_string(java.env)?;
+            seen = Some(text);
+            Ok(())
+        },
+    )?;
+    match seen.as_deref() {
+        Some("/rf_short β") => Ok(output),
+        Some("//rf_short β") => Ok(output + 2),
+        _ => Err(WrongObjectType),
+    }
+}
+
 fn bulk(source: &mut Context<'_, '_>, name: &str, args: &str) -> Result<i32> {
     assert_eq!(name, "/rf_bulk");
     assert_eq!(source.redirected(), matches!(args, "" | "  space  β"));
+    if source.redirected() {
+        source.with_command_java(
+            |java, _, input| {
+                let expected = if args.is_empty() {
+                    "execute positioned ~ ~ ~ run /rf_bulk"
+                } else {
+                    "execute positioned ~ ~ ~ run /rf_bulk   space  β"
+                };
+                assert_eq!(input.try_to_string(java.env)?, expected);
+                Ok(JObject::null())
+            },
+            |nested, watching| {
+                assert!(!watching && nested.redirected());
+                Ok(())
+            },
+            |_, _, _| unreachable!(),
+        )?;
+    }
     if let Some(value) = args.strip_prefix("level ") {
         let original = source.dimension()?;
         let other = source

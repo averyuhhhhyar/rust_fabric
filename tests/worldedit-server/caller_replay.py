@@ -373,6 +373,9 @@ CHECKS = {
     "EventBusChecks": [
         "com.sk89q.worldedit.command.util.SuggestionHelper",
         "com.sk89q.worldedit.event.Event",
+        "com.sk89q.worldedit.event.AbstractCancellable",
+        "com.sk89q.worldedit.event.Cancellable",
+        "com.sk89q.worldedit.event.platform.CommandEvent",
         "com.sk89q.worldedit.event.platform.CommandSuggestionEvent",
         "com.sk89q.worldedit.internal.command.FullStringSuggestion",
         "com.sk89q.worldedit.registry.Registry",

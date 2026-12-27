@@ -341,7 +341,7 @@ public final class CommandTest {
         prefixed.skip();
         var direct = server.getCommands().parseBox().parse(prefixed, ParseContext.of(source))
             .unpack().getTopContext().copyFor(source);
-        if (direct.getCommand().run(direct) != 14) throw new AssertionError("skipped slash");
+        if (direct.getCommand().run(direct) != 16) throw new AssertionError("skipped slash");
         var player = (ServerPlayer) test.makeMockServerPlayer(GameType.CREATIVE);
         var hand = InteractionHand.MAIN_HAND;
         // Exercise each newly registered adapter before another successful

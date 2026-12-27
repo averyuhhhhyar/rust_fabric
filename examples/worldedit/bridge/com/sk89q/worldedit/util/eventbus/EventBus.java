@@ -57,7 +57,7 @@ public final class EventBus {
         }
     }
 
-    private Routes snapshot() {
+    Routes snapshot() {
         Routes current = routes;
         if (current != null) return current;
         synchronized (subscribers) {
@@ -68,13 +68,15 @@ public final class EventBus {
 
     public void post(Object event) {
         Objects.requireNonNull(event);
-        for (var handler : snapshot().matching(event.getClass())) {
-            try {
-                handler.handleEvent(event);
-            } catch (InvocationTargetException failure) {
-                LOG.log(System.Logger.Level.ERROR, "Could not dispatch event: " + event
-                    + " to handler " + handler, failure);
-            }
+        for (var handler : snapshot().matching(event.getClass())) dispatch(handler, event);
+    }
+
+    static void dispatch(EventHandler handler, Object event) {
+        try {
+            handler.handleEvent(event);
+        } catch (InvocationTargetException failure) {
+            LOG.log(System.Logger.Level.ERROR, "Could not dispatch event: " + event
+                + " to handler " + handler, failure);
         }
     }
 }

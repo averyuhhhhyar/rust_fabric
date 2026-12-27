@@ -127,6 +127,9 @@ final class ServerCommands {
                 if (!stack.getServer().isSameThread() || !permission.test(stack)) return 0;
                 var context = new ServerCommands(stack);
                 var input = command.getInput();
+                // @if server.command_java
+                context.originalInput = input;
+                // @end
                 // Redirects retain the full outer command as input. The
                 // parsed range starts at this literal, including its slash.
                 int start = command.getRange().getStart();
@@ -279,6 +282,12 @@ final class ServerCommands {
         }
         return source.getLevel();
     }
+    // @end
+
+    // @if server.command_java
+    // Populated only on direct and redirected execution, never completion.
+    private String originalInput;
+    private String commandInput() { return originalInput; }
     // @end
 
     // @if server.source_java

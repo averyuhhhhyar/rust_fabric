@@ -24,6 +24,7 @@ mod layers;
 mod liquid;
 mod navigation;
 mod nearby;
+mod observe;
 mod pagination;
 mod performance;
 mod platform;
@@ -117,7 +118,7 @@ pub(crate) fn install() {
             [node] => Permission::Node(node),
             nodes => Permission::AnyOf(nodes),
         };
-        let command = Command::new(spec.literals[0], execute)
+        let command = Command::new(spec.literals[0], observe::execute)
             .aliases(&spec.literals[1..])
             .requires(permission)
             .complete(completion::complete);

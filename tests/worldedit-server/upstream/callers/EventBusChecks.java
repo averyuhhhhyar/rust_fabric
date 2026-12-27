@@ -1,7 +1,9 @@
 package dev.rustfabric.worldedit.replay;
 
 import com.sk89q.worldedit.command.util.SuggestionHelper;
+import com.sk89q.worldedit.event.Cancellable;
 import com.sk89q.worldedit.event.Event;
+import com.sk89q.worldedit.event.platform.CommandEvent;
 import com.sk89q.worldedit.event.platform.CommandSuggestionEvent;
 import com.sk89q.worldedit.extension.platform.Actor;
 import com.sk89q.worldedit.internal.command.CommandUtil;
@@ -224,6 +226,40 @@ public final class EventBusChecks {
         }
     }
 
+    private static List<String> commands(Actor actor) {
+        var input = "//set  猫 🥾";
+        var command = new CommandEvent(actor, input);
+        assert command.getActor() == actor && command.getArguments() == input;
+        requiresValue(() -> new CommandEvent(null, input));
+        requiresValue(() -> new CommandEvent(actor, null));
+        var bus = new EventBus();
+        var trace = new ArrayList<String>();
+        var observer = new Object() {
+            @Subscribe(priority = Priority.LATE)
+            public void observe(Cancellable event) {
+                trace.add("late " + event.isCancelled());
+                event.setCancelled(false);
+            }
+        };
+        bus.register(observer);
+        bus.register(new Object() {
+            @Subscribe(priority = Priority.EARLY)
+            public void before(CommandEvent event) {
+                trace.add("early " + event.isCancelled());
+                event.setCancelled(true);
+                if (event == command) {
+                    bus.unregister(observer);
+                    bus.post(new CommandEvent(actor, "/nested"));
+                }
+            }
+
+            @Subscribe public void unrelated(Event event) { trace.add("unexpected"); }
+        });
+        bus.post(command);
+        assert !command.isCancelled() && trace.equals(List.of("early false", "early false", "late true"));
+        return trace;
+    }
+
     private static void suggestions() {
         var plain = new Registry<Entry>("Tests", "tests");
         register(plain, "stone", "stone_bricks", "st", "granite", "ıtem");
@@ -277,7 +313,7 @@ public final class EventBusChecks {
         assert request.getSuggestions() == edits && edits.size() == 5;
         requiresValue(() -> request.setSuggestions(null));
         assert request.getSuggestions() == edits;
-        System.out.println("RF_RESULT dispatched " + edits);
+        System.out.println("RF_RESULT dispatched " + edits + " commands " + commands(actor));
         var fixed = CommandUtil.fixSuggestions(input, request.getSuggestions());
         assert fixed.size() == 4 && fixed.getLast().equals("SLAB");
         System.out.println("RF_RESULT last-word " + fixed);
