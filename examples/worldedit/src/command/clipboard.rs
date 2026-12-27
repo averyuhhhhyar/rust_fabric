@@ -3,7 +3,7 @@
 //! ClipboardCommands and the buffered overlapping copies used by RegionCommands.
 mod movement;
 use super::{
-    Arguments, Call,
+    Arguments, Call, CuboidRegion, Position,
     arguments::{FlagRules, direction, double, integer},
 };
 use crate::{
@@ -219,6 +219,72 @@ fn move_offset(call: &Call, args: &mut Arguments) -> Result<Point> {
     )
 }
 
+struct CopyPlan {
+    copies: i32,
+    stride: Point,
+    shift: Point,
+}
+
+/// Check both multiplications and the final endpoints before capture.
+/// Each axis advances monotonically, so this also covers intermediate copies.
+fn copy_plan(
+    region: CuboidRegion,
+    direction: Point,
+    count: i32,
+    moving: bool,
+    block_units: bool,
+    pos: Position,
+) -> Result<CopyPlan> {
+    let large = || Error::message("Too many blocks in the operation.");
+    let cells = region.checked_len()?;
+    let size = region.size();
+    let stride = if moving || block_units {
+        direction
+    } else {
+        Point::new(
+            direction.x.checked_mul(size.x).ok_or_else(large)?,
+            direction.y.checked_mul(size.y).ok_or_else(large)?,
+            direction.z.checked_mul(size.z).ok_or_else(large)?,
+        )
+    };
+    if !moving && overlaps(size, stride) {
+        return Err(Error::message(
+            "Stack offset must not collide with the region when using block units",
+        ));
+    }
+    let copies = if moving { 1 } else { count };
+    if cells.saturating_mul(copies as usize) > 16 * 1024 * 1024 {
+        return Err(large());
+    }
+    let (a, b) = (region.min(), region.max());
+    let axis = |step: i32, min: i32, max: i32| -> Result<i32> {
+        let delta = step.checked_mul(count).ok_or_else(large)?;
+        min.checked_add(delta).ok_or_else(large)?;
+        max.checked_add(delta).ok_or_else(large)?;
+        Ok(delta)
+    };
+    let shift = Point::new(
+        axis(stride.x, a.x, b.x)?,
+        axis(stride.y, a.y, b.y)?,
+        axis(stride.z, a.z, b.z)?,
+    );
+    if moving {
+        // A move replaces source blocks even when a destination is
+        // skipped. Refuse a box wholly outside the world. The nearest
+        // point to an interior world coordinate tests intersection on
+        // all axes without excluding partially clipped or masked moves.
+        let nearest = Point::new(0, pos.min_y, 0).max(a + shift).min(b + shift);
+        if !nearest.in_world(pos) {
+            return Err(Error::message("Outside the world."));
+        }
+    }
+    Ok(CopyPlan {
+        copies,
+        stride: if moving { shift } else { stride },
+        shift,
+    })
+}
+
 pub(super) fn move_stack(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let moving = call.literal == "/move";
     let count = if args
@@ -246,23 +312,15 @@ pub(super) fn move_stack(call: &mut Call, args: &mut Arguments) -> Result<()> {
     }
     let selection = call.selection()?;
     let region = selection.bounds;
-    let offset = if moving || args.flag('r') {
-        direction
-    } else {
-        direction.scale(region.size())
-    };
-    // EditSession.stackRegionBlockUnits checks the selection bounds,
-    // including for non-cuboid regions. Moves can overlap their source.
-    if !moving && overlaps(region.size(), offset) {
-        return Err(Error::message(
-            "Stack offset must not collide with the region when using block units",
-        ));
-    }
-    let copies = if moving { 1 } else { count };
-    let stride = if moving { offset * count } else { offset };
-    let total = region.checked_len()?.saturating_mul(copies as usize);
-    if total > 16 * 1024 * 1024 {
-        return Err(Error::message("Too many blocks in the operation."));
+    let CopyPlan {
+        copies,
+        stride,
+        shift,
+    } = copy_plan(region, direction, count, moving, args.flag('r'), call.pos)?;
+    if args.flag('s') {
+        // The selector is updated only after the paste succeeds. Reject
+        // a split coordinate range before capturing or moving any blocks.
+        selection.check_shift(shift)?;
     }
     // Capture first, preserving the source when it overlaps a destination.
     let origin = region.min();
@@ -307,7 +365,7 @@ pub(super) fn move_stack(call: &mut Call, args: &mut Arguments) -> Result<()> {
         Ok(())
     })?;
     if args.flag('s') {
-        call.state.selector.shift(offset * count, call.pos)?;
+        call.state.selector.shift(shift, call.pos)?;
     }
     if moving {
         call.info(format!("{changed} blocks moved."))
@@ -391,5 +449,65 @@ mod intersection_tests {
         assert!(!overlaps(size, Point::new(-5, 2, 0)));
         assert!(!overlaps(size, Point::new(1, -3, 1)));
         assert!(!overlaps(size, Point::new(0, 1, 5)));
+    }
+
+    fn world() -> Position {
+        Position {
+            x: 0.,
+            y: 0.,
+            z: 0.,
+            yaw: 0.,
+            pitch: 0.,
+            min_y: -64,
+            max_y: 319,
+        }
+    }
+
+    #[test]
+    fn moving_only_partly_across_build_height_keeps_the_original_destination() {
+        for (start, step) in [(318, Point::UP), (-63, -Point::UP)] {
+            let a = Point::new(25, start, 27);
+            let region = CuboidRegion::new(a + step, a);
+            let plan = copy_plan(region, step, 1, true, false, world()).unwrap();
+            assert_eq!((plan.copies, plan.stride, plan.shift), (1, step, step));
+            assert!((a + plan.shift).in_world(world()));
+            assert!(!(a + step + plan.shift).in_world(world()));
+            let error = copy_plan(region, step, 2, true, false, world());
+            assert!(matches!(error,Err(Error::User(s)) if s=="Outside the world."));
+            let stack = copy_plan(region, step, 3, false, false, world()).unwrap();
+            assert_eq!(
+                (stack.copies, stack.stride, stack.shift),
+                (3, step * 2, step * 6)
+            );
+        }
+    }
+
+    #[test]
+    fn unsafe_move_and_stack_arithmetic_fails_before_copying() {
+        let region = CuboidRegion::new(Point::new(-1, 0, 0), Point::new(1, 0, 0));
+        for step in [Point::new(i32::MIN, 2, 0), Point::new(i32::MAX, 2, 0)] {
+            for (moving, block_units, count) in [
+                (true, false, 1),
+                (true, false, 2),
+                (false, true, 1),
+                (false, true, 2),
+                (false, false, 1),
+            ] {
+                let result = copy_plan(region, step, count, moving, block_units, world());
+                assert!(
+                    matches!(result,Err(Error::User(s)) if s=="Too many blocks in the operation.")
+                );
+            }
+        }
+        // Both negative strides and negative coordinates remain valid.
+        let plan = copy_plan(region, -Point::EAST, 5, false, false, world()).unwrap();
+        assert_eq!(plan.stride, -Point::EAST * 3);
+        assert_eq!(plan.shift, -Point::EAST * 15);
+        let step = Point::EAST * 29_999_999;
+        let left = CuboidRegion::new(-step, -step);
+        let plan = copy_plan(left, step, 2, true, false, world()).unwrap();
+        assert_eq!(plan.shift, step * 2);
+        assert_eq!(plan.stride, plan.shift);
+        assert!(copy_plan(left, -Point::EAST, 2, true, false, world()).is_err());
     }
 }

@@ -45,6 +45,22 @@ impl Selection {
         self.round.is_none() && self.polygon.is_none() && self.hull.is_none()
     }
 
+    /// Allow a signed translation of an entire axis. A split across
+    /// the signed boundary would turn a short span into billions of cells.
+    pub fn check_shift(&self, delta: Point) -> Result<()> {
+        let safe = if let Some(round) = self.round {
+            round.can_shift(delta)
+        } else if self.polygon.is_some() {
+            let a = self.bounds.min().wrapping_add(delta);
+            let b = self.bounds.max().wrapping_add(delta);
+            a.x <= b.x && a.z <= b.z
+        } else {
+            true
+        };
+        safe.then_some(())
+            .ok_or_else(|| Error::message("Too many blocks in the operation."))
+    }
+
     /// WorldEdit's region iterators advance the fastest coordinate first.
     /// Cuboids use X/Z/Y, polygon and cylinder columns use Y/X/Z, and
     /// the remaining regions use X/Y/Z. A limited edit observes this order.
@@ -317,9 +333,7 @@ impl Selector {
         let original = self.selection()?;
         let before = original.volume();
         let after = if let Some(shape) = &mut self.round {
-            for &changes in groups {
-                shape.resize(changes, contract)?;
-            }
+            shape.resize(groups, contract)?;
             self.primary = Some(shape.primary());
             self.round_epoch = self.round_epoch.wrapping_add(1);
             shape.volume() as i64
@@ -355,6 +369,22 @@ impl Selector {
         })
     }
 
+    pub fn shift_groups(
+        &mut self,
+        groups: &[[Point; 2]],
+        pos: fabric::server::commands::Position,
+    ) -> Result<()> {
+        if let [[delta, _]] = groups {
+            return self.shift(*delta, pos);
+        }
+        let mut next = self.clone();
+        for &[delta, _] in groups {
+            next.shift(delta, pos)?;
+        }
+        *self = next;
+        Ok(())
+    }
+
     pub fn shift(&mut self, delta: Point, pos: fabric::server::commands::Position) -> Result<()> {
         let old = self.selection()?;
         if old.is_cuboid() {
@@ -362,6 +392,7 @@ impl Selector {
             self.setup_epoch = self.setup_epoch.wrapping_add(1);
             return Ok(());
         }
+        old.check_shift(delta)?;
         drop(old);
         self.shift_shape(delta);
         if self.round.is_some() {
@@ -386,8 +417,15 @@ impl Selector {
         if let Some(hull) = &mut self.hull {
             Arc::make_mut(hull).shift(delta);
         }
-        self.primary = self.primary.map(|p| p + delta);
-        self.secondary = self.secondary.map(|p| p + delta);
+        let translate = |p: Point| {
+            if self.hull.is_some() {
+                p + delta
+            } else {
+                p.wrapping_add(delta)
+            }
+        };
+        self.primary = self.primary.map(translate);
+        self.secondary = self.secondary.map(translate);
     }
 
     pub fn clear(&mut self) {
@@ -640,6 +678,88 @@ mod tests {
             min_y: -8,
             max_y: 11,
         }
+    }
+
+    #[test]
+    fn signed_shift_keeps_whole_spans_and_rejects_a_split_before_mutation() {
+        let pos = limits();
+        for kind in ["poly", "polyextend", "sphere", "ellipsoid", "cyl"] {
+            let mut s = Selector::default();
+            s.switch(SelectionMode::parse(kind).unwrap());
+            s.update(false, Point::new(31, 2, 32));
+            s.update(true, Point::new(34, 4, 33));
+            s.update(true, Point::new(29, 1, 34));
+            s.update(true, Point::new(28, 2, 30));
+            let before = s.selection().unwrap();
+            let split = Point::new(i32::MAX - 32, 0, 0);
+            assert!(before.check_shift(split).is_err(), "{kind}");
+            let revision = s.revision();
+            let rejected =
+                s.shift_groups(&[[Point::SOUTH, Point::ZERO], [split, Point::ZERO]], pos);
+            assert!(
+                matches!(rejected,Err(Error::User(reason)) if reason=="Too many blocks in the operation.")
+            );
+            assert_eq!(s.revision(), revision);
+            assert_eq!(s.selection().unwrap().bounds, before.bounds);
+
+            let complete = Point::new(i32::MAX, 0, i32::MAX);
+            s.shift(complete, pos).unwrap();
+            let after = s.selection().unwrap();
+            assert_eq!(after.bounds.size(), before.bounds.size());
+            assert_eq!(after.volume(), before.volume());
+            assert_eq!(
+                after.bounds.min(),
+                before.bounds.min().wrapping_add(complete)
+            );
+            assert_eq!(
+                after.bounds.max(),
+                before.bounds.max().wrapping_add(complete)
+            );
+        }
+    }
+
+    #[test]
+    fn oversized_round_attempts_do_not_commit_earlier_groups() {
+        for kind in [Kind::Cylinder, Kind::Sphere, Kind::Ellipsoid] {
+            let mut s = Selector::default();
+            s.switch(SelectionMode::Round(kind));
+            s.update(false, Point::new(31, 2, 32));
+            s.update(true, Point::new(34, 4, 33));
+            let old = s.selection().unwrap().bounds;
+            let revision = s.revision();
+            for invalid in [
+                Point::new(i32::MAX - 1, 0, 0),
+                Point::new(0, i32::MAX - 1, 0),
+                Point::new(0, 0, i32::MIN),
+            ] {
+                assert!(
+                    s.resize(
+                        &[[Point::SOUTH * 2, Point::ZERO], [invalid, Point::ZERO]],
+                        false,
+                        limits()
+                    )
+                    .is_err()
+                );
+                assert_eq!(s.revision(), revision);
+                assert_eq!(s.selection().unwrap().bounds, old);
+            }
+            s.resize(&[[Point::EAST * 16_777_216, Point::ZERO]], false, limits())
+                .unwrap();
+            assert!(s.selection().unwrap().bounds.checked_len().is_err());
+        }
+    }
+
+    #[test]
+    fn signed_polygon_endpoints_are_sorted_before_world_clamping() {
+        let mut s = Selector::default();
+        s.switch(SelectionMode::Polygon { extend: false });
+        s.update(false, Point::ZERO);
+        s.update(true, Point::new(3, 1, 0));
+        s.update(true, Point::new(0, 2, 3));
+        s.resize(&[[Point::UP * i32::MAX, Point::ZERO]], false, limits())
+            .unwrap();
+        let bounds = s.selection().unwrap().bounds;
+        assert_eq!((bounds.min().y, bounds.max().y), (-8, 0));
     }
 
     #[test]

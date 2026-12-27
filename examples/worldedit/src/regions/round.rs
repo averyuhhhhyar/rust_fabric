@@ -76,61 +76,96 @@ impl Round {
         shape
     }
 
-    /// EllipsoidRegion and CylinderRegion keep a hidden half block on each
-    /// radius. Our radii exclude it, so the contraction floor of 1.5 is 1.
-    pub(super) fn resize(&mut self, [a, b]: [Point; 2], contract: bool) -> crate::Result<()> {
-        let cylinder = self.kind == Kind::Cylinder;
-        let axis = |center: i32, radius: i32, first: i32, second: i32| {
-            let sum = i64::from(first) + i64::from(second);
-            if sum % 2 != 0 {
+    /// Preserve earlier groups on the ordinary parity error, including
+    /// vertical cylinder changes before an invalid horizontal direction.
+    /// A coordinate overflow instead rejects the adjustment as a whole.
+    pub(super) fn resize(&mut self, groups: &[[Point; 2]], contract: bool) -> crate::Result<()> {
+        let mut next = *self;
+        for &[a, b] in groups {
+            let cylinder = self.kind == Kind::Cylinder;
+            let odd = |u: i32, v: i32| (u ^ v) & 1 != 0;
+            if odd(a.x, b.x) || odd(a.z, b.z) || !cylinder && odd(a.y, b.y) {
+                *self = next;
                 return Err(crate::Error::message(if cylinder {
                     "Cylinders changes must be even for each horizontal dimension."
                 } else {
                     "Ellipsoid changes must be even for each dimension."
                 }));
             }
-            let width = (i64::from(first).abs() + i64::from(second).abs()) / 2;
-            let center = i64::from(center) + if contract { -sum / 2 } else { sum / 2 };
-            let radius = if contract {
-                (i64::from(radius) - width).max(1)
-            } else {
-                i64::from(radius) + width
-            };
-            // Never turn an oversized positive radius into a negative one.
-            if center - radius < i64::from(i32::MIN) || center + radius > i64::from(i32::MAX) {
-                return Err(crate::Error::message("Too many blocks in the operation."));
-            }
-            Ok((center as i32, radius as i32))
-        };
-        // Stage all axes so an odd adjustment rejects the whole direction.
-        let mut next = *self;
-        (next.center.x, next.radius.x) = axis(self.center.x, self.radius.x, a.x, b.x)?;
-        (next.center.z, next.radius.z) = axis(self.center.z, self.radius.z, a.z, b.z)?;
-        if cylinder {
-            for dy in [a.y, b.y] {
-                if contract {
-                    if dy > 0 {
-                        next.bottom = next.bottom.saturating_add(dy).min(next.top);
-                    } else {
-                        next.top = next.top.saturating_add(dy).max(next.bottom);
-                    }
-                } else if dy > 0 {
-                    next.top = next.top.saturating_add(dy);
-                } else {
-                    next.bottom = next.bottom.saturating_add(dy);
-                }
-            }
-        } else {
-            (next.center.y, next.radius.y) = axis(self.center.y, self.radius.y, a.y, b.y)?;
+            next.resize_even(a, b, contract)?;
         }
         *self = next;
         Ok(())
     }
 
+    // Internal radii include half a block, so 1.5 contracts to 1 here.
+    fn resize_even(&mut self, a: Point, b: Point, contract: bool) -> crate::Result<()> {
+        let cylinder = self.kind == Kind::Cylinder;
+        let unsafe_range = || crate::Error::message("Too many blocks in the operation.");
+        let axis = |center: i32, radius: i32, first: i32, second: i32| {
+            let sum = first.checked_add(second).ok_or_else(unsafe_range)?;
+            let width = i64::from(first.checked_abs().ok_or_else(unsafe_range)?)
+                + i64::from(second.checked_abs().ok_or_else(unsafe_range)?);
+            // CylinderRegion accumulates absolute changes in BlockVector2,
+            // unlike the floating-point accumulator used for ellipsoids.
+            if cylinder && width > i64::from(i32::MAX) {
+                return Err(unsafe_range());
+            }
+            let shift = i64::from(sum) / 2;
+            let center = i64::from(center) + if contract { -shift } else { shift };
+            let radius = if contract {
+                (i64::from(radius) - width / 2).max(1)
+            } else {
+                i64::from(radius) + width / 2
+            };
+            if center - radius < i64::from(i32::MIN) || center + radius > i64::from(i32::MAX) {
+                return Err(unsafe_range());
+            }
+            Ok((center as i32, radius as i32))
+        };
+        (self.center.x, self.radius.x) = axis(self.center.x, self.radius.x, a.x, b.x)?;
+        (self.center.z, self.radius.z) = axis(self.center.z, self.radius.z, a.z, b.z)?;
+        if cylinder {
+            for dy in [a.y, b.y] {
+                if contract {
+                    if dy > 0 {
+                        self.bottom = self.bottom.saturating_add(dy).min(self.top);
+                    } else {
+                        self.top = self.top.saturating_add(dy).max(self.bottom);
+                    }
+                } else if dy > 0 {
+                    self.top = self.top.checked_add(dy).ok_or_else(unsafe_range)?;
+                } else {
+                    self.bottom = self.bottom.checked_add(dy).ok_or_else(unsafe_range)?;
+                }
+            }
+            if self.top.abs_diff(self.bottom) >= i32::MAX as u32 {
+                return Err(unsafe_range());
+            }
+        } else {
+            (self.center.y, self.radius.y) = axis(self.center.y, self.radius.y, a.y, b.y)?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn can_shift(self, delta: Point) -> bool {
+        let c = self.center.wrapping_add(delta);
+        let fits = |center: i32, r: i32| {
+            center.checked_sub(r).is_some() && center.checked_add(r).is_some()
+        };
+        fits(c.x, self.radius.x)
+            && fits(c.z, self.radius.z)
+            && if self.kind == Kind::Cylinder {
+                self.bottom.wrapping_add(delta.y) <= self.top.wrapping_add(delta.y)
+            } else {
+                fits(c.y, self.radius.y)
+            }
+    }
+
     pub fn shift(&mut self, delta: Point) {
-        self.center = self.center + delta;
-        self.bottom = self.bottom.saturating_add(delta.y);
-        self.top = self.top.saturating_add(delta.y);
+        self.center = self.center.wrapping_add(delta);
+        self.bottom = self.bottom.wrapping_add(delta.y);
+        self.top = self.top.wrapping_add(delta.y);
     }
 
     pub fn extend(&mut self, point: Point) {
@@ -167,7 +202,7 @@ impl Round {
 
     pub fn center(self) -> [f64; 3] {
         let y = if self.kind == Kind::Cylinder {
-            (f64::from(self.top) + f64::from(self.bottom)) * 0.5
+            f64::from(self.top.wrapping_add(self.bottom)) * 0.5
         } else {
             f64::from(self.center.y)
         };

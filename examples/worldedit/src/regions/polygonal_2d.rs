@@ -112,7 +112,8 @@ impl Polygon {
             } else {
                 &mut self.bounds.pos2.y
             };
-            *y = y.saturating_add(delta.y);
+            // Recalculate sorts the signed Java endpoints before clipping them.
+            *y = y.wrapping_add(delta.y);
         }
         if changes.iter().any(|p| p.x != 0 || p.z != 0) {
             return Err(crate::Error::message(if contract {
@@ -127,10 +128,13 @@ impl Polygon {
 
     pub fn shift(&mut self, delta: Point) {
         for (x, z) in Arc::make_mut(&mut self.points) {
-            *x = x.saturating_add(delta.x);
-            *z = z.saturating_add(delta.z);
+            *x = x.wrapping_add(delta.x);
+            *z = z.wrapping_add(delta.z);
         }
-        self.bounds = self.bounds.translate(delta);
+        self.bounds = CuboidRegion::new(
+            self.bounds.pos1.wrapping_add(delta),
+            self.bounds.pos2.wrapping_add(delta),
+        );
     }
     pub fn vertices(&self) -> &[(i32, i32)] {
         &self.points

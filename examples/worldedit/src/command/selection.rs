@@ -244,7 +244,7 @@ fn adjustments(
             let xz = if args.flag('v') { 0 } else { amount };
             let y = if args.flag('h') { 0 } else { amount };
             let delta = Point::new(xz, y, xz);
-            vec![[delta, -delta]]
+            vec![[delta, delta.wrapping_mul(-1)]]
         } else {
             let reverse = if literal == "/shift" {
                 0
@@ -268,9 +268,7 @@ pub(super) fn adjust(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let deltas = adjustments(call.literal, args, call.pos, call.is_player)?;
     call.require_world()?;
     if call.literal == "/shift" {
-        for [delta, _] in deltas {
-            call.state.selector.shift(delta, call.pos)?;
-        }
+        call.state.selector.shift_groups(&deltas, call.pos)?;
         return call.info("Region shifted.");
     }
     let contract = matches!(call.literal, "/inset" | "/contract");

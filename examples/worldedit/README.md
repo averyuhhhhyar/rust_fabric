@@ -57,6 +57,16 @@ The [snapshot reader](src/world/snapshot/experimental/fs/mod.rs) reads directori
 
 `//undo` and `//redo` replay each edit in the world where it was made. A missing or replaced level stops replay. The cursor stays at the failed edit. Changes made before an interruption can persist. An explicit player name requires the corresponding additional permission, `worldedit:history.undo.other` or `worldedit:history.redo.other`, even for your own name. Named replay supports active players with unique, exact names. Cached offline names and names that changed during a session may behave differently from upstream.
 
+## Selection size and coordinate limits
+
+You can inspect a selection larger than the edit budget. Dense edits and irregular `//set`, `//replace`, `//walls` and `//faces` check the bounding box before walking it. The box may contain up to 16,777,216 cells. A thin or hollow shape can still exceed that limit. The block count shown for a cylinder or ellipsoid uses the Java decimal formula and signed 64-bit result. That display value can wrap for enormous radii. It never determines the storage allocation.
+
+Shifts of polygons, cylinders, spheres and ellipsoids preserve a signed 32-bit translation when the whole span stays together. A shift that would split an axis between the largest and smallest coordinates fails with `Too many blocks in the operation.` Round adjustments also reject overflows in center and radius arithmetic or cylinder height. These range errors preserve the previous selection. The Java reference can instead wrap a dimension or produce reversed bounds. Polygon height adjustments retain Java's signed arithmetic and clamp the reordered endpoints to the world. A separate invalid horizontal polygon adjustment can still leave an earlier vertical change in place.
+
+`//move` and `//stack` reject overflowing offsets or translated corners before copying, with or without `-s`. This deliberately avoids Java integer wraparound. A move whose entire destination box is outside the world fails before removing source blocks. **A partly clipped move can still clear source blocks whose destinations are outside the world.** Destination masks and edit limits can also leave partial changes. These checks apply to the box, independently of its mask.
+
+Converting a cylinder to a polygon checks the horizontal envelope against the same 16,777,216-cell budget and limits vertex storage to 64 MiB. For conversion to a convex region, three times the square of the prospective vertex count must also fit that budget. The CUI display limit is independent of the stored selection.
+
 ## Tool and command limits
 
 - `/brush apply` and `/brush paint` with the `item` operation simulate Minecraft item use directly. **These effects bypass block-change limits, masks and edit history.** A single use can affect later placements or trigger other mods. Test on disposable worlds.
