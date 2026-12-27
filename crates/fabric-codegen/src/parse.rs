@@ -3,7 +3,7 @@ use super::Behavior;
 use anyhow::{Context, Result, bail, ensure};
 use cafebabe::{FieldAccessFlags as Field, MethodAccessFlags as Method, ParseOptions};
 use std::{fs::File, io::Read, path::Path};
-use tree_sitter::{Node, Parser};
+use tree_sitter::{Node, Parser, Tree};
 use zip::ZipArchive;
 
 pub struct Jars {
@@ -49,6 +49,51 @@ impl Jars {
         Ok(bytes)
     }
 
+    /// One inspection covers a selected class or an event family. Nested
+    /// callbacks share the owner's source, never their class-file checks.
+    pub fn inspect(&mut self) -> Inspection<'_> {
+        Inspection {
+            jars: self,
+            source: None,
+        }
+    }
+}
+
+pub struct Inspection<'a> {
+    jars: &'a mut Jars,
+    source: Option<Source>,
+}
+
+struct Source {
+    owner: String,
+    text: String,
+    tree: Tree,
+}
+
+impl Inspection<'_> {
+    fn source(&mut self, owner: &str) -> Result<&Source> {
+        // Following an inherited member can change the owner. Keep only the
+        // last source and drop it when this inspection ends.
+        if self.source.as_ref().is_none_or(|s| s.owner != owner) {
+            let mut text = String::new();
+            self.jars
+                .sources
+                .by_name(&format!("{owner}.java"))?
+                .read_to_string(&mut text)?;
+            let tree = self
+                .jars
+                .parser
+                .parse(&text, None)
+                .context("Java parser cancelled")?;
+            self.source = Some(Source {
+                owner: owner.to_owned(),
+                text,
+                tree,
+            });
+        }
+        Ok(self.source.as_ref().expect("loaded above"))
+    }
+
     pub fn members(&mut self, java: &str, names: &[String], events: bool) -> Result<Vec<Member>> {
         let mut missing = names.to_vec();
         let mut found = Vec::new();
@@ -57,6 +102,7 @@ impl Jars {
         while let Some(class) = queue.pop_front() {
             if !visited.insert(class.clone())
                 || self
+                    .jars
                     .classes
                     .index_for_name(&format!("{class}.class"))
                     .is_none()
@@ -67,6 +113,7 @@ impl Jars {
                 continue;
             }
             let bytes = self
+                .jars
                 .class(&class)
                 .with_context(|| format!("reading {class}"))?;
             let info = cafebabe::parse_class_with_options(
@@ -77,12 +124,9 @@ impl Jars {
             if missing.is_empty() {
                 break;
             }
-            let mut java_src = String::new();
             let outer = class.split('$').next().unwrap();
-            self.sources
-                .by_name(&format!("{outer}.java"))?
-                .read_to_string(&mut java_src)?;
-            let decls = declarations(&mut self.parser, &java_src, &class, &missing)?;
+            let source = self.source(outer)?;
+            let decls = declarations(&source.tree, &source.text, &class, &missing)?;
             for mut decl in decls {
                 let matches: Vec<String> = if decl.is_method {
                     info.methods
@@ -154,7 +198,7 @@ impl Jars {
     /// Fabric passes enum ordinals as primitives without any Java allocation.
     pub fn constants(&mut self, java: &str) -> Result<Vec<String>> {
         let path = java.replace('.', "/");
-        let bytes = self.class(&path)?;
+        let bytes = self.jars.class(&path)?;
         let info = cafebabe::parse_class(&bytes)?;
         let compiled = info
             .fields
@@ -162,16 +206,10 @@ impl Jars {
             .filter(|f| f.access_flags.contains(Field::ENUM))
             .map(|f| f.name.to_string())
             .collect::<Vec<_>>();
-        let mut src = String::new();
-        let outer = path.split('$').next().unwrap();
-        self.sources
-            .by_name(&format!("{outer}.java"))?
-            .read_to_string(&mut src)?;
-        let tree = self
-            .parser
-            .parse(&src, None)
-            .context("Java parser cancelled")?;
-        let body = class_body(tree.root_node(), &src, &path)?;
+        let Source {
+            text: src, tree, ..
+        } = self.source(path.split('$').next().unwrap())?;
+        let body = class_body(tree.root_node(), src, &path)?;
         let declared = body
             .named_children(&mut body.walk())
             .filter(|node| node.kind() == "enum_constant")
@@ -202,7 +240,7 @@ impl Jars {
         } else {
             format!("{}${inner}", field.owner)
         };
-        let bytes = self.class(&path)?;
+        let bytes = self.jars.class(&path)?;
         let info = cafebabe::parse_class(&bytes)?;
         let methods: Vec<_> = info
             .methods
@@ -212,15 +250,10 @@ impl Jars {
         let [method] = methods.as_slice() else {
             bail!("{} must have exactly one callback method", field.name)
         };
-        let mut src = String::new();
-        self.sources
-            .by_name(&format!("{}.java", field.owner))?
-            .read_to_string(&mut src)?;
-        let tree = self
-            .parser
-            .parse(&src, None)
-            .context("Java parser cancelled")?;
-        let body = class_body(tree.root_node(), &src, &path)?;
+        let Source {
+            text: src, tree, ..
+        } = self.source(&field.owner)?;
+        let body = class_body(tree.root_node(), src, &path)?;
         let params = body
             .named_children(&mut body.walk())
             .find(|n| {
@@ -260,7 +293,7 @@ impl Jars {
             ));
         }
         let descriptor = method.descriptor.to_string();
-        let owner = class_body(tree.root_node(), &src, &field.owner)?;
+        let owner = class_body(tree.root_node(), src, &field.owner)?;
         let value = owner
             .named_children(&mut owner.walk())
             .filter(|n| matches!(n.kind(), "field_declaration" | "constant_declaration"))
@@ -350,13 +383,7 @@ fn class_body<'a>(mut parent: Node<'a>, src: &str, class: &str) -> Result<Node<'
     Ok(parent)
 }
 
-fn declarations(
-    parser: &mut Parser,
-    src: &str,
-    class: &str,
-    names: &[String],
-) -> Result<Vec<Member>> {
-    let tree = parser.parse(src, None).context("Java parser cancelled")?;
+fn declarations(tree: &Tree, src: &str, class: &str, names: &[String]) -> Result<Vec<Member>> {
     let text = |node: Node<'_>| &src[node.byte_range()];
     let body = class_body(tree.root_node(), src, class)?;
     let body = body
@@ -444,6 +471,37 @@ fn declarations(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nested_callbacks_reuse_only_the_matching_owner() -> Result<()> {
+        use std::io::Write;
+        use zip::{ZipWriter, write::SimpleFileOptions};
+
+        let mut archive = tempfile::NamedTempFile::new()?;
+        let mut zip = ZipWriter::new(archive.as_file_mut());
+        zip.start_file("one/Events.java", SimpleFileOptions::default())?;
+        zip.write_all(b"class Events { interface A {} interface B {} }")?;
+        zip.start_file("two/Events.java", SimpleFileOptions::default())?;
+        zip.write_all(b"class Events { interface C {} }")?;
+        zip.finish()?;
+
+        let mut jars = Jars::new(archive.path(), archive.path())?;
+        let mut family = jars.inspect();
+        let first = family.source("one/Events")?;
+        let root = first.tree.root_node();
+        class_body(root, &first.text, "one/Events$A")?;
+        let id = root.id();
+        let second = family.source("one/Events")?;
+        assert_eq!(second.tree.root_node().id(), id);
+        class_body(second.tree.root_node(), &second.text, "one/Events$B")?;
+        assert!(family.source("missing/Events").is_err());
+        let other = family.source("two/Events")?;
+        class_body(other.tree.root_node(), &other.text, "two/Events$C")?;
+        assert!(class_body(other.tree.root_node(), &other.text, "two/Events$A").is_err());
+        assert!(jars.inspect().source.is_none());
+        Ok(())
+    }
+
     #[test]
     fn infers_nullability_only_for_a_direct_getter() -> Result<()> {
         let mut parser = Parser::new();
@@ -454,7 +512,7 @@ mod tests {
             public String title() { return this.motd == null ? "" : this.motd; }
         }"#;
         let fields = declarations(
-            &mut parser,
+            &parser.parse(source, None).unwrap(),
             source,
             "Game",
             &["getMotd".into(), "title".into()],
@@ -468,8 +526,9 @@ mod tests {
         let mut p = Parser::new();
         p.set_language(&tree_sitter_java::LANGUAGE.into()).unwrap();
         let source = "class Mod { @Nullable String value; int get(int i){return get();} int get(){return 1;} }";
+        let tree = p.parse(source, None).unwrap();
         let decls =
-            declarations(&mut p, source, "test/Mod", &["get".into(), "value".into()]).unwrap();
+            declarations(&tree, source, "test/Mod", &["get".into(), "value".into()]).unwrap();
         assert_eq!(decls.len(), 3);
         assert!(decls[0].nullable);
         assert_eq!(decls[1].parameters, ["int"]);
