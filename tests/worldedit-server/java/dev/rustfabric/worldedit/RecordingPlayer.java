@@ -7,6 +7,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.Optional;
 import java.util.UUID;
 import net.minecraft.network.Connection;
+import net.minecraft.network.DisconnectionDetails;
+import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
 import net.minecraft.network.protocol.game.ServerboundAcceptTeleportationPacket;
@@ -77,12 +79,29 @@ final class RecordingPlayer implements AutoCloseable {
         throw new IllegalStateException("Embedded player received repeated teleport corrections");
     }
 
+    void disconnectForReplacement() {
+        var players = player.level().getServer().getPlayerList();
+        if (players.getPlayer(player.getUUID()) != player) throw new AssertionError("Inactive fixture peer");
+        try {
+            player.connection.onDisconnect(new DisconnectionDetails(Component.literal("Fixture reconnect")));
+            if (players.getPlayer(player.getUUID()) != null) throw new AssertionError("Still connected");
+        } finally {
+            release();
+        }
+    }
+
     @Override
     public void close() {
-        var players = player.level().getServer().getPlayerList();
-        players.remove(player);
-        if (operator) players.deop(player.nameAndId());
-        drain();
-        channel.finishAndReleaseAll();
+        player.level().getServer().getPlayerList().remove(player);
+        release();
+    }
+
+    private void release() {
+        try {
+            if (operator) player.level().getServer().getPlayerList().deop(player.nameAndId());
+            drain();
+        } finally {
+            channel.finishAndReleaseAll();
+        }
     }
 }

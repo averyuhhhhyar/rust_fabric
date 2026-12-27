@@ -10,6 +10,7 @@ public final class UpdateChecks {
     public static void main(String[] args) throws InterruptedException {
         var capture = new UpdateCapture<String>();
         capture.record(() -> "clear");
+        capture.record(() -> null); // Unrelated custom payload.
         capture.record(() -> "marker");
         if (!capture.collect().equals(List.of("clear", "marker"))) throw new AssertionError("reordered updates");
         var read = new AtomicBoolean();

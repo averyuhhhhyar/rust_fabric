@@ -9,6 +9,7 @@ import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
 import net.minecraft.network.protocol.game.ClientboundBlockUpdatePacket;
 import net.minecraft.network.protocol.game.ClientboundSystemChatPacket;
@@ -19,14 +20,18 @@ import net.minecraft.server.network.ServerGamePacketListenerImpl;
 
 /** Observe outgoing packets without blocking delivery or flattening rich text inside the timed region. */
 public final class Feedback {
-    private static final boolean BLOCK_UPDATES = "1".equals(System.getenv("RUST_FABRIC_WE_SELECTION_PACKETS"));
+    static final boolean SELECTION_PACKETS = "1".equals(System.getenv("RUST_FABRIC_WE_SELECTION_PACKETS"));
     private static volatile Feedback active;
     private final Object sender;
     private final RegistryAccess registries;
     private final ConcurrentLinkedQueue<Arrival> arrivals = new ConcurrentLinkedQueue<>();
-    private final UpdateCapture<Update> updates = BLOCK_UPDATES ? new UpdateCapture<>() : null;
+    private final UpdateCapture<Update> updates = SELECTION_PACKETS ? new UpdateCapture<>() : null;
 
-    record Update(String recipient, String dimension, String position, String type, String tag) {}
+    record Update(String recipient, String dimension, String position, String type, String tag, String wire) {
+        Update(String recipient, String dimension, String position, String type, String tag) {
+            this(recipient, dimension, position, type, tag, null);
+        }
+    }
     record Arrival(long time, Component content, boolean overlay) {}
     record Run(String text, JsonElement style) {}
     record Message(String text, boolean overlay, List<Run> spans) {}
@@ -58,8 +63,9 @@ public final class Feedback {
 
     /** Keep all recipients so a private selection sent to a bystander fails comparison. */
     public static void observeUpdate(ServerGamePacketListenerImpl connection, Packet<?> packet) {
-        if (!BLOCK_UPDATES || !(packet instanceof ClientboundBlockUpdatePacket
-                || packet instanceof ClientboundBlockEntityDataPacket)) return;
+        if (!SELECTION_PACKETS || !(packet instanceof ClientboundBlockUpdatePacket
+                || packet instanceof ClientboundBlockEntityDataPacket
+                || packet instanceof ClientboundCustomPayloadPacket)) return;
         synchronized (Feedback.class) {
             Feedback current = active;
             if (current != null) current.updates.record(() -> snapshot(connection.player, packet));
@@ -67,6 +73,7 @@ public final class Feedback {
     }
 
     private static Update snapshot(ServerPlayer player, Packet<?> packet) {
+        if (packet instanceof ClientboundCustomPayloadPacket custom) return CuiPackets.capture(player, custom);
         String name = player.getGameProfile().name();
         String dimension = player.level().dimension().identifier().toString();
         if (packet instanceof ClientboundBlockUpdatePacket block) {
@@ -79,7 +86,7 @@ public final class Feedback {
     }
 
     List<Update> updates() {
-        if (!BLOCK_UPDATES) return null;
+        if (!SELECTION_PACKETS) return null;
         // Wait for any observer that saw this capture before end() detached it.
         synchronized (Feedback.class) {
             return updates.collect();

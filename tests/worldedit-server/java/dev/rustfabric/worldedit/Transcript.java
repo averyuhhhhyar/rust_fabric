@@ -118,7 +118,13 @@ final class Transcript implements AutoCloseable {
                     var server = level.getServer();
                     var source = console ? server.createCommandSourceStack(level)
                         : current.player.createCommandSourceStack();
-                    server.getCommands().performPrefixedCommand(source, input);
+                    if (input.startsWith("/fixture-cui ") || input.equals("/fixture-reconnect")) {
+                        if (console || !Feedback.SELECTION_PACKETS) throw new AssertionError("Expected packet fixture");
+                        if (input.equals("/fixture-reconnect")) reconnect();
+                        else CuiPackets.receive(level, current.player, input.substring("/fixture-cui ".length()));
+                    } else {
+                        server.getCommands().performPrefixedCommand(source, input);
+                    }
                 } catch (RuntimeException | Error failure) {
                     feedback.end();
                     throw failure;
@@ -135,6 +141,16 @@ final class Transcript implements AutoCloseable {
         if (line < script.size()) return false;
         report.append(Map.of("record", "complete", "groups", groups, "steps", steps, "timeouts", timeouts));
         return true;
+    }
+
+    private void reconnect() {
+        var before = players.remove(actor).player;
+        current.disconnectForReplacement();
+        current = new RecordingPlayer(level, actor + groups, !actor.equals("guest"));
+        players.put(actor, current);
+        if (before == current.player || !before.getUUID().equals(current.player.getUUID())) {
+            throw new AssertionError("Expected a new connection with the same player ID");
+        }
     }
 
     static String expectedReply(String input) {

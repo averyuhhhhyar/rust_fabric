@@ -1,0 +1,105 @@
+[command before selection]
+console /we cui
+guest /we cui
+/we cui
+//pos1 31,160,31
+//pos2 34,161,33
+/we cui
+//sel
+/worldedit cui
+//drawsel on
+//pos1 32,160,32
+//pos2 33,161,33
+//drawsel off
+
+[silent then command]
+//pos1 26,161,32
+//pos2 32,165,34
+/we cui
+/we cui
+//pos2 31,163,29
+//sel cyl
+//pos1 30,160,30
+//pos2 32,162,33
+//sel
+
+[valid handshake]
+//pos1 32,160,32
+//pos2 34,161,33
+/fixture-cui v|4
+/fixture-cui v|4
+/fixture-cui v|bad
+/fixture-cui V|4
+//pos2 35,161,33
+//sel poly
+//pos1 29,160,29
+//pos2 32,161,29
+//pos2 30,162,31
+//sel
+
+[malformed then valid]
+//pos1 29,160,30
+//pos2 32,161,33
+/fixture-cui v|bad
+/fixture-cui v|4
+/fixture-cui v|4
+//pos2 33,161,33
+
+[too many failures]
+//pos1 30,160,30
+/fixture-cui v|bad
+/fixture-cui v|bad
+/fixture-cui v|bad
+/fixture-cui v|bad
+/fixture-cui v|4
+//pos2 33,161,33
+/we cui
+//pos2 33,161,31
+
+[parallel fake identities]
+//drawsel on
+//pos1 31,160,31
+//pos2 33,161,33
+other //pos1 26,159,27
+other //pos2 28,160,28
+other /fixture-cui v|4
+//pos2 32,162,32
+/we cui
+other //pos1 25,160,28
+//pos1 30,160,30
+other /fixture-cui v|4
+//drawsel off
+guest /we cui
+console /we cui
+other //sel
+//sel
+
+[drawsel handover]
+//drawsel on
+//pos1 31,160,31
+//pos2 33,161,33
+/fixture-cui v|4
+//pos2 32,161,32
+//drawsel off
+//sel
+
+[uppercase version validity]
+//pos1 31,160,31
+//pos2 33,161,33
+/fixture-cui V|4
+//pos2 30,162,32
+
+[multi event]
+//pos1 31,160,31
+/fixture-cui +v|4
+//pos2 33,161,33
+/fixture-cui v|4
+
+[replacement connection]
+//pos1 31,160,31
+//pos2 33,161,33
+/fixture-cui v|4
+/fixture-reconnect
+//pos2 34,162,33
+/fixture-cui v|4
+//pos2 35,162,33
