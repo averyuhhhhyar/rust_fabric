@@ -8,6 +8,8 @@ For movement regression tests, add `--commands "$suite/navigation.txt"` to each 
 
 From the repository root, use Python 3.11 or newer. The first run can fetch the pinned reference. Use `--stock path/to/reference.jar` to supply it yourself and `--offline` once dependencies are cached. Each output path must be new. Only run one Minecraft process at a time. In a shared checkout, the runner uses the trusted queue script configured by `RF_MC_QUEUE`, or the local `.rf-dev/mc_queue.py` when present. It reserves the game lane through process exit, including failed launches. Without a configured queue, standalone CI must serialize launches itself.
 
+Both singleplayer and multiplayer start a client. A server-only reservation rejects either host before tool lookup. For nested launches, the queue must provide `reserve_launch(label, kind)` for `client` and `server`. Timed trials pass `benchmark=True` to request an exclusive lane in the same call. The context manager should hold the shared launch lock through process exit and yield the file descriptors to pass to the launcher.
+
 ```bash
 suite=tests/worldedit-server
 out=target/worldedit-check

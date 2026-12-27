@@ -13,7 +13,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-from game_queue import reservation
+from game_queue import launch_env, reservation, validate_host
 from launch_log import run_game
 
 HERE = Path(__file__).resolve().parent
@@ -235,10 +235,12 @@ def launch(args, folder, java, gradle):
         plan["client_options"] = digest(game / "options.txt")
     out = args.out
     (out / "plan.json").write_text(json.dumps(plan, indent=2) + "\n")
-    env = {**os.environ, "JAVA_HOME": str(java)}
     log = out / "launch.log"
     try:
-        with reservation(f"worldedit-{args.host}") as lease:
+        with reservation(
+            f"worldedit-{args.host}", client=args.host in CLIENTS
+        ) as lease:
+            env = launch_env(java, client=args.host in CLIENTS)
             status = run_game(
                 command, game=game, cwd=ROOT, env=env, log=log, timeout=600, lease=lease
             )
@@ -632,6 +634,7 @@ def main():
             "Read https://aka.ms/MinecraftEULA and pass --eula-accepted only if you accept it"
         )
     try:
+        validate_host(client=args.host in CLIENTS)
         if args.shared_server_cache is not None:
             args.shared_server_cache = shared_server_cache(
                 args.shared_server_cache, args.host
