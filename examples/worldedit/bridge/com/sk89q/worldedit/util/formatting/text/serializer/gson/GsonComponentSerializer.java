@@ -69,7 +69,8 @@ public class GsonComponentSerializer implements ComponentSerializer<Component, C
             throw new JsonParseException("Unsupported component " + json);
         }
         if (object.has("extra")) value = value.children(components(object.getAsJsonArray("extra"), context));
-        return value.style(context.deserialize(json, Style.class));
+        Style style = context.deserialize(json, Style.class);
+        return value.style(style);
     }
 
     private static JsonArray array(List<Component> components, JsonSerializationContext context) {
