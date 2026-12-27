@@ -632,6 +632,7 @@ pub fn package(
         previous,
         source_hash,
     } = java.compile(&output, &files, variant)?;
+    relocated::check_replacement(settings, &classes)?;
     let generated_classes = javac::generated_classes(&classes);
     for (name, bytes) in classes {
         ensure!(

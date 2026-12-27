@@ -220,6 +220,23 @@ Build once online to populate the managed cache. Subsequent builds support
 `cargo fabric --offline build`. Omit this entry for adapters that do not
 use the API. Minecraft-provided libraries stay outside the mod JAR.
 
+### Kyori adapters with a custom style serializer
+
+To handle a different JSON style protocol, add `gson = "custom-style"`
+inside the same relocation table. Include `"gson"` in the mod's
+`java-provided` groups alongside `java-sources`. This selects Minecraft's
+Gson 2.15.0 at compile time and adds six relocated classes from
+`net.kyori:text-serializer-gson:3.0.4` plus their MIT notice to the mod.
+Minecraft supplies Gson at runtime.
+
+For the package mapping above, provide
+`org.example.mod.text.serializer.gson.StyleSerializer` in your Java sources.
+Use a public concrete class implementing both `JsonSerializer<Style>` and
+`JsonDeserializer<Style>` with a `public static final StyleSerializer INSTANCE`.
+Import the relocated `org.example.mod.text.format.Style`. Cargo Fabric
+excludes the library's own style serializer and checks the adapter's JVM
+signatures. Omit the option to keep just the Text API.
+
 ## Bundling LinBus
 
 For a Java adapter that exposes `org.enginehub.linbus` NBT types, add

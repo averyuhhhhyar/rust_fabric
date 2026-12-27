@@ -61,7 +61,7 @@ fn selection_validation_precedes_network_and_cache_access() -> Result<()> {
 fn minecraft_provided_pins_cover_runtime_dependencies_and_use_no_base_slot() -> Result<()> {
     let tmp = tempdir()?;
     let tools = Tools::in_directory(tmp.path(), true)?;
-    let options = json!({"java-provided": ["authlib", "guava", "log4j-api"]});
+    let options = json!({"java-provided": ["authlib", "gson", "guava", "log4j-api"]});
     let selected = tools.manifest.select_provided(&options, true)?;
     let names: Vec<_> = selected
         .iter()
@@ -71,6 +71,7 @@ fn minecraft_provided_pins_cover_runtime_dependencies_and_use_no_base_slot() -> 
         names,
         [
             "authlib-13.0.85.jar",
+            "gson-2.15.0.jar",
             "guava-33.8.0-jre.jar",
             "failureaccess-1.0.3.jar",
             "log4j-api-2.26.0.jar"

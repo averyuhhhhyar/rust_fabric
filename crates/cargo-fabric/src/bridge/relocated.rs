@@ -17,6 +17,7 @@ use std::{
 };
 use zip::ZipArchive;
 
+mod gson;
 mod linbus;
 mod pool;
 
@@ -32,6 +33,7 @@ const LICENSE: &[u8] = include_bytes!("relocated/kyori-text-api-3.0.4.txt");
 struct Selection {
     library: String,
     packages: BTreeMap<String, String>,
+    gson: Option<gson::Mode>,
 }
 
 fn selection(settings: &Value) -> Result<Option<Selection>> {
@@ -78,6 +80,15 @@ fn selection(settings: &Value) -> Result<Option<Selection>> {
         packages["net.kyori.text"] != packages["net.kyori.minecraft"],
         "conflicting relocation packages"
     );
+    if entry.gson.is_some() {
+        ensure!(
+            settings.get("java-sources").is_some()
+                && settings["java-provided"]
+                    .as_array()
+                    .is_some_and(|a| a.iter().any(|x| x == "gson")),
+            "custom-style requires java-sources and Minecraft-provided gson"
+        );
+    }
     Ok(Some(entry))
 }
 
@@ -102,22 +113,72 @@ pub(super) fn package(tools: &Tools, settings: &Value, files: &mut jar::Files<'_
     let Some(entry) = selection else {
         return Ok(());
     };
-    let bytes = tools.relocation_input(COORDINATE, "MIT", SHA256)?;
-    // Check the exact in-memory snapshot before interpreting any class bytes.
-    ensure!(digest(&bytes) == SHA256, "changed relocation input {ID}");
+    let mut names = BTreeMap::new();
+    let mut inputs = BTreeMap::new();
+    library(
+        tools,
+        &entry,
+        (ID, COORDINATE, SHA256, 83, LICENSE),
+        &mut names,
+        &mut inputs,
+        files,
+    )?;
+    if entry.gson.is_some() {
+        library(tools, &entry, gson::LIBRARY, &mut names, &mut inputs, files)?;
+        // Keep the name for descriptors in GsonComponentSerializer, never the upstream implementation.
+        ensure!(
+            inputs.remove(gson::STYLE).is_some(),
+            "missing upstream StyleSerializer"
+        );
+        let style = &names[gson::STYLE];
+        ensure!(
+            !files.contains_key(&format!("{style}.class")),
+            "StyleSerializer must come from java-sources"
+        );
+    }
+    for (old, input) in inputs {
+        hooks::insert_class(
+            format!("{}.class", names[&old]),
+            pool::relocate(&input, &names)?,
+            files,
+        )?;
+    }
+    Ok(())
+}
+
+type Library = (
+    &'static str,
+    &'static str,
+    &'static str,
+    usize,
+    &'static [u8],
+);
+
+fn library(
+    tools: &Tools,
+    entry: &Selection,
+    (id, coordinate, sha, count, license): Library,
+    names: &mut BTreeMap<String, String>,
+    inputs: &mut BTreeMap<String, Vec<u8>>,
+    files: &mut jar::Files<'_>,
+) -> Result<()> {
+    let bytes = tools.relocation_input(coordinate, "MIT", sha)?;
+    ensure!(digest(&bytes) == sha, "changed relocation input {id}");
     let mut archive = ZipArchive::new(Cursor::new(bytes))?;
+    ensure!(!archive.has_duplicate_names(), "duplicate {id} input");
     let prefixes = entry
         .packages
         .iter()
         .map(|(src, dst)| (format!("{}/", src.replace('.', "/")), dst.replace('.', "/")))
         .collect::<Vec<_>>();
-    let mut names = BTreeMap::new();
-    for file in archive.file_names() {
-        let file = file?;
-        if file.ends_with('/') || file == "META-INF/MANIFEST.MF" {
+    let start = names.len();
+    for i in 0..archive.len() {
+        let mut file = archive.by_index(i)?;
+        let path = file.name()?;
+        if path.ends_with('/') || path == "META-INF/MANIFEST.MF" {
             continue;
         }
-        let name = file
+        let name = path
             .strip_suffix(".class")
             .context("unexpected relocation resource")?;
         let mapped = prefixes
@@ -127,24 +188,39 @@ pub(super) fn package(tools: &Tools, settings: &Value, files: &mut jar::Files<'_
                     .map(|suffix| format!("{dest}/{suffix}"))
             })
             .with_context(|| format!("unmapped class {name}"))?;
-        names.insert(name.to_owned(), mapped);
+        ensure!(
+            names.insert(name.to_owned(), mapped).is_none(),
+            "duplicate relocation input {name}"
+        );
+        let name = name.to_owned();
+        file.read_to_end(inputs.entry(name).or_default())?;
     }
-    ensure!(names.len() == 83, "unexpected {ID} class inventory");
-    let mut input = Vec::new();
-    for (old, new) in &names {
-        input.clear();
-        archive
-            .by_name(&format!("{old}.class"))?
-            .read_to_end(&mut input)?;
-        hooks::insert_class(
-            format!("{new}.class"),
-            pool::relocate(&input, &names)?,
-            files,
-        )?;
-    }
-    let notice = format!("META-INF/licenses/{ID}.txt");
+    ensure!(
+        names.len() - start == count,
+        "unexpected {id} class inventory"
+    );
+    let notice = format!("META-INF/licenses/{id}.txt");
     ensure!(!files.contains_key(&notice), "duplicate notice {notice}");
-    files.insert(notice, Cow::Borrowed(LICENSE));
+    files.insert(notice, Cow::Borrowed(license));
+    Ok(())
+}
+
+fn replacement(settings: &Value) -> Result<Option<String>> {
+    Ok(selection(settings)?.filter(|s| s.gson.is_some()).map(|s| {
+        format!(
+            "{}/serializer/gson/StyleSerializer",
+            s.packages["net.kyori.text"].replace('.', "/")
+        )
+    }))
+}
+
+pub(super) fn check_replacement(settings: &Value, compiled: &jar::Files<'_>) -> Result<()> {
+    if let Some(name) = replacement(settings)? {
+        let bytes = compiled
+            .get(&format!("{name}.class"))
+            .context("missing custom StyleSerializer")?;
+        gson::check(&name, bytes)?;
+    }
     Ok(())
 }
 
@@ -159,6 +235,19 @@ pub(super) fn verify(tools: &Tools, settings: &Value, path: &Path) -> Result<()>
     let mut archive = ZipArchive::new(File::open(path)?)?;
     ensure!(!archive.has_duplicate_names(), "duplicate mod JAR entries");
     let mut actual = Vec::new();
+    if let Some(name) = replacement(settings)? {
+        let class = archive
+            .by_name(&format!("{name}.class"))
+            .context("missing custom StyleSerializer")?;
+        let size = class.size();
+        ensure!(size <= 1024 * 1024, "oversized custom StyleSerializer");
+        class.take(size + 1).read_to_end(&mut actual)?;
+        ensure!(
+            actual.len() as u64 == size,
+            "unexpected custom StyleSerializer size"
+        );
+        gson::check(&name, &actual)?;
+    }
     for (name, expected) in files {
         let member = archive
             .by_name(&name)

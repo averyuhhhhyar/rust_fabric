@@ -52,6 +52,12 @@
         "820de7bbaf430eaf2e3e5ccb92f23e2085797c5ac4d4f7fc6c8b660fbefa1dbc"
       ]
     ],
+    "gson": [
+      [
+        "https://libraries.minecraft.net/com/google/code/gson/gson/2.15.0/gson-2.15.0.jar",
+        "96d3dd843dc2911de01cdabcd50064cb9e860353102a0a78c96fd833d396fc7d"
+      ]
+    ],
     "guava": [
       [
         "https://libraries.minecraft.net/com/google/guava/guava/33.8.0-jre/guava-33.8.0-jre.jar",

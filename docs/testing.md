@@ -64,6 +64,14 @@ are annotation metadata. For any new pin, review the POM, runtime dependencies,
 license, class inventory and constant pool references. Validate signatures,
 nested types and literals against the managed JDK before extending the list.
 
+Run `cargo test --locked -p cargo-fabric checked_custom_style -- --ignored --nocapture`
+to compile a replacement against Minecraft's Gson 2.15.0. It exercises
+serialization and deserialization on the managed JVM, checks the offline
+library set and rejects collisions and incompatible JVM descriptors.
+The [serializer input](https://repo.maven.apache.org/maven2/net/kyori/text-serializer-gson/3.0.4/)
+depends on Text API 3.0.4 and Gson. The packaged six classes retain the
+same mapping as the API. The seventh comes from the adapter sources.
+
 ## Bundled LinBus checks
 
 From the workspace, populate the managed cache once and exercise it offline.
