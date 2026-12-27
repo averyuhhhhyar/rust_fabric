@@ -12,10 +12,15 @@
     private static final class CapturedEntities {
         private java.io.ByteArrayOutputStream bytes;
         private java.io.DataOutputStream output;
+        private java.io.ByteArrayOutputStream scratch;
 
         java.io.ByteArrayOutputStream prepare(net.minecraft.nbt.CompoundTag tag, int limit)
                 throws java.io.IOException {
-            var data = new java.io.ByteArrayOutputStream();
+            // Only committed tags release their buffer for another row in this batch.
+            var data = scratch;
+            scratch = null;
+            if (data == null) data = new java.io.ByteArrayOutputStream();
+            else data.reset();
             net.minecraft.nbt.NbtIo.write(tag, new java.io.DataOutputStream(data));
             int used = bytes == null ? 0 : bytes.size();
             return data.size() <= limit - used - 8 ? data : null;
@@ -29,6 +34,7 @@
             output.writeInt(row);
             output.writeInt(data.size());
             data.writeTo(output);
+            if (data.size() <= 8192) scratch = data;
         }
     }
 
