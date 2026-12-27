@@ -7,7 +7,17 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from run import CACHE, HERE, ROOT, cargo_environment, digest, stage, tools
+from run import (
+    CACHE,
+    HERE,
+    ROOT,
+    add_cli_option,
+    cargo_environment,
+    digest,
+    fabric_command,
+    stage,
+    tool_home,
+)
 from upstream import distribution
 from upstream.core_inputs import baseline, fingerprint, input_key, inputs
 from upstream.results import EXPECTED, inspect
@@ -31,7 +41,7 @@ def java_tools(java, folder):
     return output
 
 
-def bukkit_fixture(java, output, baseline, offline):
+def bukkit_fixture(java, output, baseline, offline, cli=None):
     """Build test-only bindings against the same Bukkit dependencies as the pristine tests."""
     project = output / "bukkit"
     source = project / "src"
@@ -64,7 +74,13 @@ warnings = "deny"
         check=True,
     )
     subprocess.run(
-        ["cargo", "fabric", *options, "build", "--manifest-path", manifest, "--debug"],
+        [
+            *fabric_command(offline, cli),
+            "build",
+            "--manifest-path",
+            manifest,
+            "--debug",
+        ],
         cwd=ROOT,
         env=env,
         check=True,
@@ -107,7 +123,7 @@ def execute(args):
     source = checkout(args.source, args.offline)
     output = args.out.resolve()
     output.mkdir(parents=True, exist_ok=False)
-    java, _ = tools(args.offline)
+    java = tool_home("java", args.offline, args.cli)
     scanner = java_tools(java, output)
     gradle = [
         source / "gradlew",
@@ -131,7 +147,9 @@ def execute(args):
         modules = {"worldedit-core": artifact, "worldedit-fabric": artifact}
         gradle.append(f"-PrfJar={artifact}")
         if args.bukkit_from:
-            fixture = bukkit_fixture(java, output, args.bukkit_from, args.offline)
+            fixture = bukkit_fixture(
+                java, output, args.bukkit_from, args.offline, args.cli
+            )
             metadata["bukkit_test_only"] = digest(fixture)
             modules["worldedit-bukkit"] = fixture
             gradle.append(f"-PrfBukkit={fixture}")
@@ -204,6 +222,7 @@ def execute(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    add_cli_option(parser)
     parser.add_argument(
         "--source",
         type=Path,
@@ -249,7 +268,7 @@ def main():
         parser.error("--bukkit-from requires --jar")
     CACHE.mkdir(parents=True, exist_ok=True)
     if args.build_reference:
-        java, _ = tools(args.offline)
+        java = tool_home("java", args.offline, args.cli)
         distribution.build(args.source, args.out, java, args.offline)
     else:
         execute(args)

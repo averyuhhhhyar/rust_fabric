@@ -7,7 +7,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from run import HERE, tools
+from run import HERE, add_cli_option, tool_home
 
 
 def check_lifetime(java, root, classes):
@@ -121,5 +121,7 @@ def check(java):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    add_cli_option(parser)
     parser.add_argument("--offline", action="store_true")
-    check(tools(parser.parse_args().offline)[0])
+    args = parser.parse_args()
+    check(tool_home("java", args.offline, args.cli))

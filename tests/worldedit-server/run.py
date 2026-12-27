@@ -101,22 +101,41 @@ def cargo_environment(offline):
     return env
 
 
-def tools(offline):
-    env = cargo_environment(offline)
-    command = ["cargo", "fabric"]
+def add_cli_option(parser):
+    def executable(value):
+        path = Path(value)
+        if not path.is_absolute() or not path.is_file() or not os.access(path, os.X_OK):
+            raise argparse.ArgumentTypeError(
+                "expected an absolute path to an executable cargo-fabric"
+            )
+        return path
+
+    parser.add_argument(
+        "--cli",
+        type=executable,
+        help="Use a trusted prebuilt cargo-fabric from this checkout",
+    )
+
+
+def fabric_command(offline, cli):
+    command = [cli or "cargo", "fabric"]
     if offline:
         command.append("--offline")
+    return command
 
-    def home(tool):
-        value = subprocess.check_output(
-            [*command, "doctor", "--print", tool + "-home"],
-            cwd=ROOT,
-            text=True,
-            env=env,
-        )
-        return Path(value.strip()).resolve(strict=True)
 
-    return home("java"), home("gradle")
+def tool_home(tool, offline, cli):
+    value = subprocess.check_output(
+        [*fabric_command(offline, cli), "doctor", "--print", tool + "-home"],
+        cwd=ROOT,
+        text=True,
+        env=cargo_environment(offline),
+    )
+    return Path(value.strip()).resolve(strict=True)
+
+
+def tools(offline, cli=None):
+    return tool_home("java", offline, cli), tool_home("gradle", offline, cli)
 
 
 def stage(args, folder):
@@ -606,6 +625,7 @@ def temporary_parent():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    add_cli_option(parser)
     choice = parser.add_mutually_exclusive_group(required=True)
     choice.add_argument(
         "--stock",
@@ -715,7 +735,7 @@ def main():
         script_inputs(args.commands, connected=args.host in CLIENTS, packets=packets)
     except (OSError, ValueError) as error:
         parser.error(str(error))
-    java, gradle = tools(args.offline)
+    java, gradle = tools(args.offline, args.cli)
     CACHE.mkdir(parents=True, exist_ok=True)
     if not args.keep_game:
         try:

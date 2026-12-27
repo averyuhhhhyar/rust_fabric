@@ -7,7 +7,7 @@ import zipfile
 from pathlib import Path
 
 from core_replay import classpath, source_inventory
-from run import CACHE, REFERENCE, digest, tools
+from run import CACHE, REFERENCE, add_cli_option, digest, tool_home
 from upstream.core_inputs import directory_manifest, inputs, verify
 from upstream.results import origins
 from upstream.source import REVISION, checkout
@@ -194,7 +194,7 @@ def execute(args):
         raise ValueError("Choose a different candidate JAR")
     verify_manifest(stock[0], stock=True)
     verify_manifest(candidate[0], stock=False)
-    java, _ = tools(args.offline)
+    java = tool_home("java", args.offline, args.cli)
     windows = windows_jvm(java)
     output = args.out.resolve()
     output.mkdir(parents=True, exist_ok=False)
@@ -248,6 +248,7 @@ def execute(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    add_cli_option(parser)
     parser.add_argument("--source", type=Path, default=CACHE / REVISION)
     parser.add_argument("--baseline", type=Path, required=True)
     parser.add_argument("--stock", type=Path, required=True)

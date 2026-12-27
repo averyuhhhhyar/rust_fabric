@@ -8,7 +8,7 @@ import subprocess
 from collections import Counter
 from pathlib import Path
 
-from run import CACHE, HERE, digest, stage, tools
+from run import CACHE, HERE, add_cli_option, digest, stage, tool_home
 from upstream import distribution
 from upstream.core_inputs import inputs, verify
 from upstream.results import DISABLED, IDENTITIES, identities, origins
@@ -117,7 +117,7 @@ def execute(args):
     tests, resources, dependencies = paths
     output = args.out.resolve()
     output.mkdir(parents=True, exist_ok=False)
-    java, _ = tools(args.offline)
+    java = tool_home("java", args.offline, args.cli)
     launcher = compile_launcher(java, output, dependencies)
     artifact, checksum, version = stage(args, output)
     source_receipt = (
@@ -189,6 +189,7 @@ def execute(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    add_cli_option(parser)
     parser.add_argument("--source", type=Path, default=CACHE / REVISION)
     parser.add_argument(
         "--baseline", type=Path, required=True, help="Output of upstream.py source run"
