@@ -13,31 +13,27 @@ import java.util.Collections;
 import java.util.Map;
 import java.util.OptionalInt;
 
+@SuppressWarnings("removal")
 @Deprecated(forRemoval = true)
 public class BundledBlockRegistry implements BlockRegistry {
-    private static final class Data {
-        static final Map<String, BundledRegistries.Entry> ENTRIES = BundledRegistries.load("blocks", true);
-    }
-
     @Override
     public Component getRichName(BlockType type) {
-        var entry = Data.ENTRIES.get(type.id());
+        var entry = BundledBlockData.getInstance().findById(type.id());
         return entry == null
             ? TranslatableComponent.of(BundledRegistries.translationKey("block", type.id()))
-            : TextComponent.of(entry.name());
+            : TextComponent.of(entry.localizedName);
     }
 
     @Deprecated
     @Override
     public String getName(BlockType type) {
-        var entry = Data.ENTRIES.get(type.id());
-        return entry == null ? null : entry.name();
+        var entry = BundledBlockData.getInstance().findById(type.id());
+        return entry == null ? null : entry.localizedName;
     }
 
     @Override
     public BlockMaterial getMaterial(BlockType type) {
-        var entry = Data.ENTRIES.get(type.id());
-        return entry == null ? BundledRegistries.Material.DEFAULT : entry.block();
+        return new PassthroughBlockMaterial(BundledBlockData.getInstance().getMaterialById(type.id()));
     }
 
     // Bundled data carries material information, not a platform state table.

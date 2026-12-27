@@ -67,11 +67,19 @@ public class BundledRegistries implements Registries {
         return new String(input.readNBytes(length), StandardCharsets.UTF_8);
     }
 
-    record Entry(String name, BlockMaterial block, ItemMaterial item) {}
+    static String qualify(String id) {
+        return id.contains(":") ? id : "minecraft:" + id;
+    }
+
+    @FunctionalInterface
+    interface EntryReader<T> {
+        T read(String label, DataInputStream input) throws IOException;
+    }
 
     // The runtime resource may be replaced by the platform. Decode once per registry,
     // keeping all managed object allocation and all input lifetimes on this side.
-    static Map<String, Entry> load(String name, boolean blocks) {
+    static <T> Map<String, T> load(boolean blocks, EntryReader<T> reader) {
+        String name = blocks ? "blocks" : "items";
         int limit = 8 * 1024 * 1024;
         try (var source = loadRegistry(name).openStream()) {
             byte[] json = source.readNBytes(limit + 1);
@@ -84,43 +92,16 @@ public class BundledRegistries implements Registries {
             }
             if (used < 0 || used > buffer.length) throw new IOException("Invalid or oversized registry");
             var input = new DataInputStream(new ByteArrayInputStream(buffer, 0, used));
-            Map<String, Entry> lookup = new HashMap<>();
+            Map<String, T> lookup = new HashMap<>();
             while (input.available() > 0) {
                 String id = string(input);
                 String label = string(input);
-                Entry entry = blocks
-                    ? new Entry(label, new Material(input.readInt(), input.readInt(), input.readFloat(),
-                        input.readFloat(), input.readFloat()), null)
-                    : new Entry(label, null, new SimpleItemMaterial(input.readInt(), input.readInt()));
-                lookup.put(id, entry);
+                lookup.put(id, reader.read(label, input));
             }
             return lookup;
         } catch (IOException | RuntimeException failure) {
             LogManagerCompat.getLogger().warn("Failed to load the built-in {} registry", name, failure);
             return Map.of();
         }
-    }
-
-    // Fields in the same order as registry.rs. Defaults match PassthroughBlockMaterial.
-    record Material(int flags, int getLightValue, float getHardness, float getResistance, float getSlipperiness)
-        implements BlockMaterial {
-        static final Material DEFAULT = new Material(0x0f26, 0, 0, 0, 0);
-
-        private boolean flag(int bit) { return (flags & (1 << bit)) != 0; }
-        @Override public boolean isAir() { return flag(0); }
-        @Override public boolean isFullCube() { return flag(1); }
-        @Override public boolean isOpaque() { return flag(2); }
-        @Override public boolean isPowerSource() { return flag(3); }
-        @Override public boolean isLiquid() { return flag(4); }
-        @Override public boolean isSolid() { return flag(5); }
-        @Override public boolean isFragileWhenPushed() { return flag(6); }
-        @Override public boolean isUnpushable() { return flag(7); }
-        @Override public boolean isTicksRandomly() { return flag(8); }
-        @Deprecated @Override public boolean isMovementBlocker() { return flag(9); }
-        @Override public boolean isBurnable() { return flag(10); }
-        @Override public boolean isToolRequired() { return flag(11); }
-        @Override public boolean isReplacedDuringPlacement() { return flag(12); }
-        @Override public boolean isTranslucent() { return flag(13); }
-        @Override public boolean hasContainer() { return flag(14); }
     }
 }

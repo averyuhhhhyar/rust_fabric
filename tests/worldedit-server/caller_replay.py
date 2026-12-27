@@ -23,6 +23,7 @@ SUPPLEMENTAL = ("OverrideChecks", "ChatChecks", "BuilderChecks")
 ACTORS = ("LifecycleChecks", "ProxyChecks", "ToolChecks", "SelectorChecks")
 
 OBSERVATIONS = {
+    "BundledChecks": 7,
     "LifecycleChecks": 4,
     "ProxyChecks": 9,
     "ToolChecks": 5,
@@ -57,6 +58,19 @@ OBSERVATIONS = {
     "SorterChecks": 16,
 }
 CHECKS = {
+    "BundledChecks": [
+        "com.sk89q.worldedit.world.registry.BundledRegistries",
+        "com.sk89q.worldedit.world.registry.BundledBlockRegistry",
+        "com.sk89q.worldedit.world.registry.BundledBlockData",
+        "com.sk89q.worldedit.world.registry.BundledBlockData$BlockEntry",
+        "com.sk89q.worldedit.world.registry.BundledItemRegistry",
+        "com.sk89q.worldedit.world.registry.BundledItemData",
+        "com.sk89q.worldedit.world.registry.BundledItemData$ItemEntry",
+        "com.sk89q.worldedit.world.registry.PassthroughBlockMaterial",
+        "com.sk89q.worldedit.world.registry.PassthroughItemMaterial",
+        "com.sk89q.worldedit.world.registry.BlockMaterial",
+        "com.sk89q.worldedit.world.registry.ItemMaterial",
+    ],
     "LifecycleChecks": [
         "com.sk89q.worldedit.util." + name
         for name in (
@@ -499,6 +513,7 @@ def check_declarations(name, original, candidate):
 # Only API owners whose exercised implementation must delegate to Rust.
 # Ordinary record and JNBT view classes may be equivalent JVM bytecode.
 EXPORTS = {
+    "BundledChecks": ("StateLayout", "BundledRegistries"),
     "LifecycleChecks": ("PlatformSelection", "PlatformManager"),
     "ProxyChecks": ("PlatformSelection", "PlatformManager"),
     "ToolChecks": ("EventDispatch", "PlatformManager"),
@@ -528,6 +543,7 @@ EXPORTS = {
 }
 # The first native call can precede the operation whose export we require.
 FIRST_EXPORT = {
+    "BundledChecks": "SideEffects",
     "ProxyChecks": "EventDispatch",
     "ToolChecks": "PlatformSelection",
     "SelectorChecks": "RegionGeometry",

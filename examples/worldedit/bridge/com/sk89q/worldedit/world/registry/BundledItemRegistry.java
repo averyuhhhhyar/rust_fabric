@@ -7,36 +7,30 @@ import com.sk89q.worldedit.util.formatting.text.Component;
 import com.sk89q.worldedit.util.formatting.text.TextComponent;
 import com.sk89q.worldedit.util.formatting.text.TranslatableComponent;
 import com.sk89q.worldedit.world.item.ItemType;
-import java.util.Map;
 
 @Deprecated(forRemoval = true)
-@SuppressWarnings("removal")
+@SuppressWarnings({"deprecation", "removal"})
 public class BundledItemRegistry implements ItemRegistry {
-    private static final class Data {
-        static final Map<String, BundledRegistries.Entry> ENTRIES = BundledRegistries.load("items", false);
-    }
-
     @Override
     public Component getRichName(ItemType type) {
-        var entry = Data.ENTRIES.get(type.id());
-        return entry == null || "Air".equals(entry.name())
+        var entry = BundledItemData.getInstance().findById(type.id());
+        return entry == null || entry.localizedName.equals("Air")
             ? TranslatableComponent.of(BundledRegistries.translationKey("item", type.id()))
-            : TextComponent.of(entry.name());
+            : TextComponent.of(entry.localizedName);
     }
 
     @Deprecated
     @Override
     public String getName(ItemType type) {
-        var entry = Data.ENTRIES.get(type.id());
+        var entry = BundledItemData.getInstance().findById(type.id());
         if (entry == null) return null;
         String id = type.id();
-        return "Air".equals(entry.name()) ? id.substring(id.indexOf(':') + 1) : entry.name();
+        return entry.localizedName.equals("Air") ? id.substring(id.indexOf(':') + 1) : entry.localizedName;
     }
 
     @Deprecated(forRemoval = true)
     @Override
     public ItemMaterial getMaterial(ItemType type) {
-        var entry = Data.ENTRIES.get(type.id());
-        return entry == null ? new SimpleItemMaterial(0, 0) : entry.item();
+        return new PassthroughItemMaterial(BundledItemData.getInstance().getMaterialById(type.id()));
     }
 }
