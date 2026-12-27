@@ -590,19 +590,19 @@ pub(super) const COMMANDS: &[Spec] = &[
     command!(
         ["/move"],
         "region.move",
-        "[-abes] [-m <mask>] [multiplier] [offset] [replace]",
+        "[-abes] [multiplier] [offset] [replace] [-m <mask>]",
         clipboard::move_stack
     ),
     command!(
         ["/stack"],
         "region.stack",
-        "[-abers] [-m <mask>] [count] [offset]",
+        "[-abers] [count] [offset] [-m <mask>]",
         clipboard::move_stack
     ),
     command!(
         ["/revolve"],
         "revolve",
-        "[-ber] [-m <mask>] <pasteCount>",
+        "[-ber] <pasteCount> [-m <mask>]",
         clipboard::revolve
     ),
     command!(
@@ -641,7 +641,7 @@ pub(super) const COMMANDS: &[Spec] = &[
     command!(
         ["/expand"],
         "selection.expand",
-        "[vert] <amount> [reverseAmount] [direction]",
+        "<vert|<amount> [reverseAmount] [direction]>",
         selection::adjust
     ),
     command!(
@@ -988,6 +988,21 @@ mod tests {
                     format!("worldedit:history.{name}"),
                     format!("worldedit:history.{name}.self")
                 ]
+            );
+        }
+    }
+
+    #[test]
+    fn region_usage_lists_the_mask_after_the_positional_arguments() {
+        for name in ["/move", "/stack", "/revolve"] {
+            let spec = COMMANDS
+                .iter()
+                .find(|spec| spec.literals.contains(&name))
+                .unwrap();
+            assert!(spec.usage.ends_with(" [-m <mask>]"), "{name}");
+            assert_eq!(
+                spec.flags.kind('m'),
+                Some(fabric::server::brigadier::FlagKind::Value)
             );
         }
     }

@@ -10,7 +10,10 @@ use super::{
 use crate::local_session::{Placement, PlacementType};
 use crate::regions::{Selection, SelectionMode, round::Kind};
 use crate::{Error, Result, edit_session, math::BlockVector3 as Point, regions::CuboidRegion};
-use fabric::server::chat::{Click, RichSpan};
+use fabric::server::{
+    chat::{Click, RichSpan},
+    commands::Position,
+};
 
 pub(super) fn position(call: &mut Call, args: &mut Arguments) -> Result<()> {
     call.require_world()?;
@@ -209,6 +212,39 @@ pub(super) fn chunk(call: &mut Call, args: &mut Arguments) -> Result<()> {
     Ok(())
 }
 
+// Piston resolves the optional vert child or converts the remaining arguments
+// before the command asks for a selection.
+fn adjustments(literal: &str, args: &mut Arguments, pos: Position) -> Result<[Point; 2]> {
+    let deltas = if literal == "/expand" && args.peek() == Some("vert") {
+        args.next();
+        args.usage = Some("vert");
+        let delta = Point::UP * (pos.max_y - pos.min_y);
+        [delta, -delta]
+    } else {
+        let raw = args.required("<amount>")?;
+        if raw.is_empty() {
+            return Err(Error::usage("Not enough arguments."));
+        }
+        let amount = integer(raw, "<amount>")?;
+        if matches!(literal, "/outset" | "/inset") {
+            let xz = if args.flag('v') { 0 } else { amount };
+            let y = if args.flag('h') { 0 } else { amount };
+            let delta = Point::new(xz, y, xz);
+            [delta, -delta]
+        } else {
+            let reverse = args.optional_integer(0);
+            let input = args.next();
+            if input == Some("") {
+                return Err(Error::usage("Not enough arguments."));
+            }
+            let dir = direction(input, pos)?;
+            [dir * amount, -dir * reverse]
+        }
+    };
+    args.finish()?;
+    Ok(deltas)
+}
+
 pub(super) fn adjust(call: &mut Call, args: &mut Arguments) -> Result<()> {
     if call.literal == "/shift" {
         call.require_world()?;
@@ -218,42 +254,13 @@ pub(super) fn adjust(call: &mut Call, args: &mut Arguments) -> Result<()> {
         call.state.selector.shift(delta, call.pos)?;
         return call.info("Region shifted.");
     }
+    let vertical = call.literal == "/expand" && args.peek() == Some("vert");
+    let deltas = adjustments(call.literal, args, call.pos)?;
     let mut region = call.region()?;
     let before = region.volume();
-    let vertical = call.literal == "/expand" && args.peek() == Some("vert");
-    if vertical {
-        args.next();
-        args.finish()?;
-        let height = call.pos.max_y - call.pos.min_y;
-        region.resize(Point::UP * height, false);
-        region.resize(-Point::UP * height, false);
-    } else {
-        let amount = integer(args.required("<amount>")?, "<amount>")?;
-        match call.literal {
-            "/outset" | "/inset" => {
-                let xz = if args.flag('v') { 0 } else { amount };
-                let y = if args.flag('h') { 0 } else { amount };
-                let delta = Point::new(xz, y, xz);
-                let contract = call.literal == "/inset";
-                region.resize(delta, contract);
-                region.resize(-delta, contract);
-            }
-            _ => {
-                let reverse = if args
-                    .peek()
-                    .is_some_and(|s| crate::util::numbers::integer(s).is_some())
-                {
-                    args.integer("[reverseAmount]", 0)?
-                } else {
-                    0
-                };
-                let dir = direction(args.next(), call.pos)?;
-                let contract = call.literal == "/contract";
-                region.resize(dir * amount, contract);
-                region.resize(-dir * reverse, contract);
-            }
-        }
-        args.finish()?;
+    let contract = matches!(call.literal, "/inset" | "/contract");
+    for delta in deltas {
+        region.resize(delta, contract);
     }
     region = region.bounded(call.pos);
     let diff = region.volume().abs_diff(before);
@@ -427,6 +434,44 @@ pub(super) fn placement(call: &mut Call, args: &mut Arguments) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn expand_converts_empty_fields_before_the_selection_and_preserves_child_usage() {
+        let pos = Position {
+            x: 0.,
+            y: 0.,
+            z: 0.,
+            pitch: 0.,
+            yaw: 0.,
+            min_y: -64,
+            max_y: 319,
+        };
+        for (words, expected, usage) in [
+            (&["", "north"][..], "Not enough arguments.", None),
+            (&["1", ""], "Not enough arguments.", None),
+            (&["1", "2", ""], "Not enough arguments.", None),
+            (&["1", "", "south"], "Not enough arguments.", None),
+            (&["3", "1", "", "bad"], "Not enough arguments.", None),
+            (&["2", "2", "north", ""], "Too many arguments.", None),
+            (&["vert", ""], "Too many arguments.", Some("vert")),
+        ] {
+            let mut args = Arguments::parse(words.iter().copied(), Default::default()).unwrap();
+            let err = adjustments("/expand", &mut args, pos).unwrap_err();
+            assert!(
+                matches!(err, Error::Usage(msg) if msg == expected),
+                "{words:?}"
+            );
+            assert_eq!(args.usage, usage, "{words:?}");
+        }
+        for (words, expected) in [
+            (&["vert"][..], [Point::UP * 383, -Point::UP * 383]),
+            (&["3", "up"], [Point::UP * 3, Point::ZERO]),
+            (&["2", "3", "east"], [Point::EAST * 2, -Point::EAST * 3]),
+        ] {
+            let mut args = Arguments::parse(words.iter().copied(), Default::default()).unwrap();
+            assert_eq!(adjustments("/expand", &mut args, pos).unwrap(), expected);
+        }
+    }
 
     #[test]
     fn negative_chunks_use_floor_division_on_all_axes() {

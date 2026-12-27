@@ -26,9 +26,23 @@ pub(crate) struct BlockInfo {
     pub traits: StateTraits,
 }
 
+/// DefaultBlockParser uses Java String.trim() on the block specification.
+/// Keep the untrimmed user input for unknown-block diagnostics.
+fn block_spec(input: &str) -> &str {
+    input.trim_matches(|c| c <= ' ')
+}
+
 impl BlockCatalog {
     pub fn state(&mut self, source: &mut Context, name: &str, arg: &str) -> Result<StateId> {
         let input = name;
+        let name = block_spec(name);
+        if name.is_empty() {
+            return Err(Error::bad_value(
+                arg,
+                "Missing block type in ''",
+                "any pattern",
+            ));
+        }
         let name = name.to_lowercase();
         if let Some(state) = self.names.get(&name) {
             return Ok(*state);
@@ -78,8 +92,7 @@ fn invalid_state(source: &mut Context, name: &str, input: &str) -> Result<String
             }
         }
     }
-    let original = split_state(input).0;
-    Ok(format!("Block name '{original}' was not recognized."))
+    Ok(format!("Block name '{input}' was not recognized."))
 }
 
 pub(crate) fn split_state(name: &str) -> (&str, &str) {
@@ -106,6 +119,14 @@ fn parts(input: &str) -> impl Iterator<Item = &str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn block_specification_trims_java_control_space_only() {
+        assert_eq!(block_spec("\0\t oak_log[axis=x] \r"), "oak_log[axis=x]");
+        assert_eq!(block_spec("\u{2003}stone\u{2003}"), "\u{2003}stone\u{2003}");
+        assert_eq!(block_spec(" stone glass "), "stone glass");
+        assert_eq!(block_spec(" \t "), "");
+    }
 
     #[test]
     fn multiline_properties_are_not_alternatives() {

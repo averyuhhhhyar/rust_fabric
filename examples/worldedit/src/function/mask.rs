@@ -79,7 +79,7 @@ impl Mask {
                             error => error,
                         })?;
                     let info = blocks.info(source, id)?;
-                    let (_, values) = split_state(spec);
+                    let (_, values) = split_state(super::block_spec(spec));
                     let properties = values
                         .split(',')
                         .filter(|s| !s.is_empty())
