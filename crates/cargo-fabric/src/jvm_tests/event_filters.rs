@@ -3,7 +3,7 @@
 use super::{Project, Result, Tools, bridge, ensure, env, include_sources, tools};
 
 #[test]
-#[ignore = "builds a release mod and runs eighteen independent checked JVMs"]
+#[ignore = "builds a release mod and runs nineteen independent checked JVMs"]
 fn checked_event_filters() -> Result<()> {
     let tools = Tools::new(false)?;
     let project = Project::find(Some("ticks-fixture"), None)?;
@@ -37,6 +37,7 @@ fn checked_event_filters() -> Result<()> {
             "snapshot",
             "parallel",
             "guards",
+            "shared",
             "servers",
             "ready",
             "ready_routes",

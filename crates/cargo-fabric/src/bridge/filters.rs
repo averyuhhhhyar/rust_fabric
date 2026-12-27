@@ -483,6 +483,60 @@ impl Invocation {
         }
     }
 
+    // Different predicates can ask for the same mutable input. Sample it
+    // at first use, retaining only a primitive in this invocation's frame.
+    fn shared_inputs(&mut self, state: &State) -> BTreeMap<Atom, String> {
+        let mut shared = BTreeMap::new();
+        if state.tests.contains_key(&Atom::Singleplayer)
+            && state.tests.contains_key(&Atom::Multiplayer)
+        {
+            self.prepare.push_str("                frame.mode = 0;\n");
+            writeln!(
+                self.scratch,
+                r"                private int mode;
+                private boolean singleplayer({CLIENT} source) {{
+                    if (mode == 0) mode = source.hasSingleplayerServer() ? 1 : -1;
+                    return mode == 1;
+                }}"
+            )
+            .unwrap();
+            shared.insert(Atom::Singleplayer, "frame.singleplayer(source)".to_owned());
+            shared.insert(Atom::Multiplayer, "!frame.singleplayer(source)".to_owned());
+        }
+        let dimensions = [
+            (Atom::Overworld, "OVERWORLD"),
+            (Atom::Nether, "NETHER"),
+            (Atom::End, "END"),
+        ];
+        let selected = dimensions
+            .into_iter()
+            .filter(|(atom, _)| state.tests.contains_key(atom));
+        if selected.clone().nth(1).is_some() {
+            self.prepare
+                .push_str("                frame.dimension = 0;\n");
+            writeln!(
+                self.scratch,
+                r"                private int dimension;
+                private int dimension({WORLD} world) {{
+                    if (dimension != 0) return dimension;
+                    var key = world.dimension();"
+            )
+            .unwrap();
+            for (index, (atom, key)) in selected.enumerate() {
+                let id = index + 1;
+                writeln!(
+                    self.scratch,
+                    "                    if (key == {LEVEL}.{key}) return dimension = {id};"
+                )
+                .unwrap();
+                shared.insert(atom, format!("frame.dimension(world) == {id}"));
+            }
+            self.scratch
+                .push_str("                    return dimension = -1;\n                }\n");
+        }
+        shared
+    }
+
     /// Each generated test runs on demand in ordinary short-circuit order.
     /// Bits exist only for predicates actually present in this event.
     fn tests(&mut self, state: &mut State, groups: &[Filter], screen: bool) {
@@ -491,16 +545,19 @@ impl Invocation {
         }
         let player = groups.iter().all(|g| g.player);
         let world = groups.iter().all(|g| g.world);
-        for word in 0..state.tests.len().div_ceil(64) {
+        let shared = self.shared_inputs(state);
+        let mut words = BTreeMap::new();
+        for (atom, test) in &state.tests {
+            if !shared.contains_key(atom) {
+                *words.entry(test.id / 64).or_insert(false) |= test.repeated;
+            }
+        }
+        for (word, repeat) in words {
             writeln!(
                 self.scratch,
                 "                private long evaluated{word}, matched{word};"
             )
             .unwrap();
-            let repeat = state
-                .tests
-                .values()
-                .any(|test| test.id / 64 == word && test.repeated);
             let guard = if repeat { "" } else { "if (frame.size > 1) " };
             writeln!(
                 self.prepare,
@@ -510,6 +567,18 @@ impl Invocation {
         }
         for (atom, test) in &state.tests {
             let id = test.id;
+            if let Some(read) = shared.get(atom) {
+                let active = if world { "" } else { "world != null && " };
+                writeln!(
+                    state.methods,
+                    r"
+            private boolean test{id}(@TEST_PARAMS@) {{
+                return {active}{read};
+            }}"
+                )
+                .unwrap();
+                continue;
+            }
             let cache = if test.repeated {
                 "true"
             } else {

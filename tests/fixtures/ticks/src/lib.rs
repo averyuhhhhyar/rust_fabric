@@ -4,7 +4,7 @@ use fabric::{
     client::event::ClientTickEvents as Ticks,
     event::{
         ServerTickEvents,
-        filter::{Overworld, Player, Screen},
+        filter::{Nether, Overworld, Player, Screen},
     },
     minecraft::client::gui::{CreativeModeInventoryScreen, InventoryScreen},
     prelude::*,
@@ -44,6 +44,7 @@ impl ClientModInitializer for TickChecks {
             "snapshot" => snapshot(),
             "parallel" => parallel(),
             "guards" => guards(),
+            "shared" => shared(),
             "servers" => servers(),
             "ready" => ready(),
             "ready_routes" => ready_routes(),
@@ -326,6 +327,26 @@ fn guards() {
         });
     Ticks::END_CLIENT_TICK.multiplayer().once().register(|_| {
         hit(1);
+        Ok(())
+    });
+}
+
+fn shared() {
+    let end = Ticks::END_CLIENT_TICK;
+    end.singleplayer().register_local(|_| {
+        hit(0);
+        Ok(())
+    });
+    end.multiplayer().register_local(|_| {
+        hit(1);
+        Ok(())
+    });
+    end.in_dimension::<Overworld>().register_local(|_| {
+        hit(2);
+        Ok(())
+    });
+    end.in_dimension::<Nether>().register_local(|_| {
+        hit(3);
         Ok(())
     });
 }

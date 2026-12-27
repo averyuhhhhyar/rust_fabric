@@ -6,5 +6,14 @@ public class Level {
     public static final ResourceKey<Level> OVERWORLD = new ResourceKey<>();
     public static final ResourceKey<Level> NETHER = new ResourceKey<>();
     public ResourceKey<Level> key = OVERWORLD;
-    public ResourceKey<Level> dimension() { return key; }
+    public int reads;
+    public Runnable onDimension;
+    public ResourceKey<Level> dimension() {
+        ++reads;
+        var entry = key;
+        var callback = onDimension;
+        onDimension = null;
+        if (callback != null) callback.run();
+        return entry;
+    }
 }

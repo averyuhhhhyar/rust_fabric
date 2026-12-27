@@ -345,6 +345,34 @@ public final class Check {
         counts(2, 1, 1);
     }
 
+    private static void shared(Minecraft client) {
+        var level = client.level;
+        client.onRead = () -> { if (client.reads > 1) client.singleplayer = false; };
+        level.onDimension = () -> level.key = Level.NETHER;
+        tick(client);
+        counts(1, 1, 0, 1, 0);
+        check(client.reads == 1 && level.reads == 1, "connection and dimension sampled twice");
+        tick(client);
+        counts(2, 1, 1, 1, 1);
+        client.level = null;
+        tick(client);
+        counts(2, 1, 1, 1, 1);
+        check(client.reads == 2 && level.reads == 2, "getter called without a world");
+
+        client.level = level;
+        level.key = Level.OVERWORLD;
+        client.singleplayer = true;
+        client.onRead = null;
+        level.onDimension = () -> {
+            level.key = Level.NETHER;
+            client.singleplayer = false;
+            tick(client);
+        };
+        tick(client);
+        counts(4, 2, 2, 2, 2);
+        check(client.reads == 4 && level.reads == 4, "nested dimension sample");
+    }
+
     private static void awaitReady(int expected) throws InterruptedException {
         long start = System.nanoTime();
         while (Trace.submit(-1) != expected) {
@@ -461,6 +489,7 @@ public final class Check {
             case "snapshot" -> snapshot(client);
             case "parallel" -> parallel(client);
             case "guards" -> guards(client);
+            case "shared" -> shared(client);
             case "servers" -> servers();
             case "ready" -> ready();
             case "ready_routes" -> readyRoutes(client);
