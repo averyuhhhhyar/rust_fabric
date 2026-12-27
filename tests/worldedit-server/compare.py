@@ -57,6 +57,12 @@ def load(folder):
         or any(row["outcome"] == "timeout" for row in observations)
     ):
         raise ValueError(f"{folder} has an incomplete or incompatible trace")
+    capture = plan.get("selection_packets", False)
+    if (capture and plan["host"] != "dedicated") or any(
+        isinstance(row.get("updates"), list) != (capture and row["record"] != "suggest")
+        for row in observations
+    ):
+        raise ValueError(f"{folder} has inconsistent block packet capture")
     if plan["host"] in CLIENTS and (
         not plan.get("client_options")
         or any("serverMessages" not in row for row in observations)
@@ -124,6 +130,7 @@ def fields(row):
         ]
     return {
         **server,
+        "updates": row.get("updates"),
         "outcome": row["outcome"],
         "messages": [[m["text"], m["overlay"]] for m in messages],
         "style": [styles(m["spans"]) for m in messages],

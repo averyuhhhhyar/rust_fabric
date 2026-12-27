@@ -1,0 +1,93 @@
+[repeated and isolated recipients]
+other //pos1 18,163,20
+guest //drawsel
+console //drawsel
+/setblock 32 163 20 minecraft:gold_block
+//drawsel off
+//drawsel on
+//drawsel on
+//pos1 30,160,30
+//pos2 32,162,32
+other //drawsel on
+other //pos2 19,164,21
+guest //drawsel on
+console //drawsel on
+//drawsel off
+//drawsel false
+//drawsel
+//pos2 33,165,32
+//pos1 33,161,32
+//sel
+//pos2 31,159,31
+//drawsel off
+other //drawsel off
+/execute if block 32 163 20 gold_block
+
+[48 versus 49]
+//drawsel on
+//pos1 12,140,12
+//pos2 59,187,59
+//pos2 60,187,59
+//pos2 59,187,59
+//pos2 59,188,59
+//pos2 59,187,59
+//pos2 59,187,60
+//pos2 59,187,59
+//sel cyl
+//pos1 31,161,31
+//pos2 33,163,33
+//sel cuboid
+//pos1 31,161,31
+//pos2 33,163,33
+//drawsel off
+
+[offset X Z]
+//drawsel on
+//pos1 0,160,20
+//pos1 -1,160,20
+//pos1 64,160,20
+//pos1 65,160,20
+//pos1 32,160,-12
+//pos1 32,160,-13
+//pos1 32,160,52
+//pos1 32,160,53
+//pos1 32,160,20
+//pos1 32,319,20
+//pos1 32,-64,20
+//drawsel off
+
+[yaw pitch near zero and negative]
+//drawsel on
+/tp @s -6.5 161 -4.25 90 0
+//pos1 -6,160,-4
+//pos2 -5,161,-3
+/tp @s -6.5 161 -4.25 -90 0
+//pos2 -5,161,-2
+/tp @s -6.5 161 -4.25 135 60
+//pos2 -5,161,-1
+/tp @s -6.5 161 -4.25 -135 -90
+//pos2 -5,161,0
+//drawsel off
+
+[world override and return]
+//drawsel on
+//pos1 32,160,32
+//pos2 33,161,33
+//world world_minecraft:the_nether
+//pos1 32,160,32
+//pos2 33,161,33
+//world
+//pos1 32,160,32
+//pos2 33,161,33
+//drawsel off
+
+[dimension teleport]
+//drawsel on
+//pos1 32,160,32
+//pos2 33,161,33
+/execute in minecraft:the_nether run tp @s 32.5 160 32.5
+//pos1 31,160,31
+//pos2 33,161,33
+/execute in minecraft:overworld run tp @s 32.5 160 32.5
+//pos1 31,160,31
+//drawsel off

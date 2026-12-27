@@ -155,6 +155,32 @@ class Comparison(unittest.TestCase):
         )
         self.assertEqual(compare([left], [changed_client])["counts"], {"messages": 1})
 
+    def test_block_packets_preserve_order_and_all_recipients(self):
+        clear = {
+            "recipient": "operator1",
+            "dimension": "minecraft:overworld",
+            "position": "32, 163, 20",
+            "type": "minecraft:gold_block",
+            "tag": "",
+        }
+        marker = dict(clear, position="32, 164, 20", type="minecraft:structure_block")
+        data = dict(marker, tag='{mode:"SAVE",sizeX:2}')
+        packets = [clear, marker, data]
+        left = dict(observation(), updates=packets)
+        self.assertEqual(compare([left], [left])["matching"], 1)
+        for changed in [
+            [marker, data],
+            [clear, data, marker],
+            [clear, marker, dict(data, tag='{mode:"SAVE",sizeX:3}')],
+            [clear, marker, dict(data, recipient="other1")],
+            [clear, marker, dict(data, dimension="minecraft:the_nether")],
+            [*packets, dict(marker, recipient="guest1")],
+            None,
+        ]:
+            with self.subTest(changed=changed):
+                got = dict(left, updates=changed)
+                self.assertEqual(compare([left], [got])["counts"], {"updates": 1})
+
     def test_same_rgb_still_checks_click_targets(self):
         left = observation()
         right = observation()
@@ -213,6 +239,7 @@ class Comparison(unittest.TestCase):
         compatible(ref, (dict(plan, jar="candidate"), env, []))
         for bad in [
             (dict(plan, script="other"), env, []),
+            (dict(plan, selection_packets=True), env, []),
             (plan, dict(env, seed=2), []),
             (plan, dict(env, versions={"minecraft": "other"}), []),
         ]:
@@ -262,6 +289,16 @@ class Comparison(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         load(folder)
             self.assertEqual(load(folder)[2], [observation()])
+            plan.write_text(
+                json.dumps(dict(json.loads(plan.read_text()), selection_packets=True))
+            )
+            complete.write_text(
+                json.dumps({"trace": digest(trace), "plan": digest(plan), "files": {}})
+            )
+            with self.assertRaisesRegex(
+                ValueError, "inconsistent block packet capture"
+            ):
+                load(folder)
             trace.write_text(trace.read_text() + "\n")
             with self.assertRaisesRegex(ValueError, "modified trace"):
                 load(folder)

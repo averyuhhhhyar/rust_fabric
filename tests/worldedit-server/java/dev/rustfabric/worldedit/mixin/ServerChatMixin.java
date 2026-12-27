@@ -16,9 +16,12 @@ abstract class ServerChatMixin {
     @Inject(method = "send(Lnet/minecraft/network/protocol/Packet;Lio/netty/channel/ChannelFutureListener;)V",
         at = @At("HEAD"))
     private void rustfabric$record(Packet<?> packet, ChannelFutureListener listener, CallbackInfo ci) {
-        if (packet instanceof ClientboundSystemChatPacket chat
-                && (Object) this instanceof ServerGamePacketListenerImpl connection) {
-            Feedback.observe(connection.player, chat);
+        if ((Object) this instanceof ServerGamePacketListenerImpl connection) {
+            if (packet instanceof ClientboundSystemChatPacket chat) {
+                Feedback.observe(connection.player, chat);
+            } else {
+                Feedback.observeUpdate(connection, packet);
+            }
         }
     }
 }
