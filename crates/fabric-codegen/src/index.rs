@@ -133,7 +133,9 @@ pub fn lookup(query: &str) -> Result<Vec<ApiEntry>> {
             .args
             .iter()
             .map(|a| {
-                let ty = if a.scalar() {
+                let ty = if event.behavior == Behavior::ChainPosition && a.ty == "Vec3" {
+                    "[f64; 3]".to_owned()
+                } else if a.scalar() {
                     a.ty.clone()
                 } else if a.ty == "String" {
                     "&str".into()
@@ -157,6 +159,9 @@ pub fn lookup(query: &str) -> Result<Vec<ApiEntry>> {
             Behavior::FirstEventResult => "EventResult",
             Behavior::FirstItemStack => "Option<ItemStack>",
             Behavior::FirstSleepingProblem => "Option<BedSleepingProblem>",
+            Behavior::ChainComponent => "Option<Component>",
+            Behavior::ChainPosition => "Option<[f64; 3]>",
+            Behavior::ChainText => "Option<String>",
             Behavior::ChainDirection => "Option<Direction>",
             _ => "bool",
         };

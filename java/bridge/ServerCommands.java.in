@@ -281,6 +281,15 @@ final class ServerCommands {
     }
     // @end
 
+    // @if server.source_java
+    private CommandSourceStack commandSource() {
+        if (!source.getServer().isSameThread()) {
+            throw new IllegalStateException("Command source requested off the owning thread");
+        }
+        return source;
+    }
+    // @end
+
     // @if server.with_level
     private Object withLevel(String key) {
         var id = Identifier.tryParse(key);

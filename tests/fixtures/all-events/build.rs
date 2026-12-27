@@ -24,8 +24,14 @@ fn main() {
                 Behavior::FirstNonPass => "fabric::minecraft::InteractionResult::Pass",
                 Behavior::FirstNonNull
                 | Behavior::FirstSleepingProblem
+                | Behavior::ChainComponent
+                | Behavior::ChainText
                 | Behavior::FirstItemStack => "None",
                 Behavior::FirstEventResult => "fabric::event::EventResult::Pass",
+                Behavior::ChainPosition => {
+                    names[3] = "wake";
+                    "wake"
+                }
                 Behavior::ChainDirection => {
                     names[2] = "direction";
                     "direction"

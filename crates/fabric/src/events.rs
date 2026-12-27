@@ -1,10 +1,12 @@
 //! Take a cheap snapshot before dispatch. Only registration while a snapshot
 //! is live copies the listener list. Registry locks are released before running user code.
+mod chain;
 pub(crate) mod eligibility;
 pub mod filter;
 mod program;
 #[cfg(feature = "async")]
 pub(crate) mod session;
+mod text;
 use eligibility::{Eligible, Registered, publish};
 use fabric_bindings::{Arguments, Policy, Stored};
 use fabric_runtime::{
@@ -85,6 +87,14 @@ struct DispatchGuard {
     nested: bool,
 }
 
+impl DispatchGuard {
+    fn enter() -> Self {
+        Self {
+            nested: DISPATCHING.replace(true),
+        }
+    }
+}
+
 impl Drop for DispatchGuard {
     fn drop(&mut self) {
         DISPATCHING.set(self.nested);
@@ -94,8 +104,11 @@ impl Drop for DispatchGuard {
 /// A shared event can arrive on both the client and integrated server at once.
 /// Serialize access to each FnMut. A synchronous reentry from Java must never
 /// wait on a callback already serving the outer event.
-fn invoke(listener: &Mutex<Ordinary>, args: &Arguments<'_, '_>, nested: bool) -> Result<u8> {
-    let mut listener = if nested {
+fn lock_listener<T: ?Sized>(
+    listener: &Mutex<T>,
+    nested: bool,
+) -> Result<std::sync::MutexGuard<'_, T>> {
+    Ok(if nested {
         match listener.try_lock() {
             Ok(guard) => guard,
             Err(TryLockError::Poisoned(error)) => error.into_inner(),
@@ -103,8 +116,11 @@ fn invoke(listener: &Mutex<Ordinary>, args: &Arguments<'_, '_>, nested: bool) ->
         }
     } else {
         listener.lock().unwrap_or_else(PoisonError::into_inner)
-    };
-    listener(args)
+    })
+}
+
+fn invoke(listener: &Mutex<Ordinary>, args: &Arguments<'_, '_>, nested: bool) -> Result<u8> {
+    lock_listener(listener, nested)?(args)
 }
 
 #[derive(Clone, Copy)]
@@ -275,7 +291,7 @@ impl<T: Reply> Complete for T {
 impl Complete for Option<fabric_bindings::ItemStack<'_, '_>> {
     fn complete(self, args: &Arguments<'_, '_>) -> Result<u8> {
         let Some(stack) = self else { return Ok(0) };
-        let Stored::ItemResult(array) = &args.slots[5] else {
+        let Stored::ObjectResult(array) = &args.slots[5] else {
             return Err(Error::WrongObjectType);
         };
         stack.with_java(|java, raw| array.set_element(java.env, 0, raw))?;
@@ -291,7 +307,9 @@ fn neutral(policy: Policy) -> u8 {
         Policy::FirstTriState => TriState::Default.code(),
         Policy::Ordered => 0,
         Policy::StopOnTrue | Policy::FirstNonNull | Policy::FirstSleepingProblem => 0,
-        Policy::ChainDirection => unreachable!("a chain starts with its input value"),
+        Policy::ChainDirection | Policy::ChainComponent | Policy::ChainPosition => {
+            unreachable!("a chain starts with its input value")
+        }
         Policy::Notify => unreachable!("notifications have no result"),
     }
 }
@@ -349,9 +367,12 @@ fn run(
     policy: Policy,
     mask: &Eligible,
 ) -> Result<u8> {
-    let guard = DispatchGuard {
-        nested: DISPATCHING.replace(true),
-    };
+    let guard = DispatchGuard::enter();
+    if fabric_bindings::OBJECT_CHAINS
+        && matches!(policy, Policy::ChainPosition | Policy::ChainComponent)
+    {
+        return chain::dispatch(event, args, policy, guard.nested);
+    }
     let callbacks = listeners(&ORDINARY, event);
     let active = |slot| fabric_bindings::FILTERS.is_empty() || mask.contains(slot);
     if policy != Policy::Notify {
@@ -471,7 +492,8 @@ fn delivery(wire_id: i32, session: Option<i64>) -> Result<(i32, bool)> {
 }
 
 /// One native transition per Fabric event, including the return decision.
-/// Primitive values cross as bits. No Java object array is needed.
+/// Primitive values cross as bits. Only callbacks that return objects need
+/// private result storage.
 pub fn dispatch<'local>(
     mut unowned: EnvUnowned<'local>,
     class: JClass<'local>,
@@ -492,6 +514,11 @@ pub fn dispatch<'local>(
             }
             #[cfg(feature = "async")]
             session::stop(event);
+            if fabric_bindings::text_chain(event) {
+                let [holder, ..] = inputs;
+                let changed = text::dispatch(env, event, holder)?;
+                return Ok((subscriptions() << 8) | i32::from(changed));
+            }
             let mask = Eligible::capture(env, event, &mut inputs, &scalars)?;
             // A combined observer and catalog have one Java callback. Extract
             // the private return object before decoding the two user views.
@@ -553,6 +580,35 @@ macro_rules! local {
 }
 
 macro_rules! event_api {
+    (
+        $name:ident, chain [$reply:ty], $args:ident, [$frame:lifetime, $local:lifetime],
+        $($arg:ident: [$ty:ty] => $value:expr),* $(,)?
+    ) => {
+        /// A synchronous modifier. Each callback sees the preceding result.
+        #[derive(Clone, Copy)]
+        pub struct $name(pub(crate) Key);
+
+        impl $name {
+            /// Edit the current value in registration order.
+            pub fn register(
+                self,
+                mut listener: impl for<$frame, $local> FnMut($($ty),*) -> Result<$reply> + Send + 'static,
+            ) {
+                chain::register(self.0, move |$args| {
+                    let next = listener($($value),*)?;
+                    chain::Apply::apply(next, $args)
+                });
+            }
+
+            /// Modifiers always run on the invoking Java thread.
+            pub fn register_local(
+                self,
+                listener: impl for<$frame, $local> FnMut($($ty),*) -> Result<$reply> + Send + 'static,
+            ) {
+                self.register(listener);
+            }
+        }
+    };
     (
         $name:ident, [$reply:ty], $kind:ident, [$($bound:ident),*], $stop:expr,
         $args:ident, [$frame:lifetime, $local:lifetime],
@@ -684,7 +740,7 @@ include!("../../fabric-bindings/src/event_api.rs");
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn empty_args() -> Arguments<'static, 'static> {
+    pub(super) fn empty_args() -> Arguments<'static, 'static> {
         Arguments {
             slots: std::array::from_fn(|_| Stored::Empty),
             scalars: [0; 4],

@@ -4,13 +4,13 @@ The initial target is Minecraft **26.4.1** with official names, Java 25, Fabric 
 
 ## Supported surface
 
-The [selection manifest](../versions/26.4.1.json) covers **156 Fabric events in 56 families**. It selects 96 game, Fabric and callback types with 549 method and field bindings, counting inherited members and overloads. Run `cargo fabric --offline api` for the complete list or `cargo fabric api --json` for names, signatures, descriptors, event policies and module IDs.
+The [selection manifest](../versions/26.4.1.json) covers **162 Fabric events in 56 families**. It selects 96 game, Fabric and callback types with 549 method and field bindings, counting inherited members and overloads. Run `cargo fabric --offline api` for the complete list or `cargo fabric api --json` for names, signatures, descriptors, event policies and module IDs.
 
 | Fabric module | Events | Examples |
 | --- | ---: | --- |
 | `fabric-lifecycle-events-v1` | 39 | Client, server and level ticks, loading, chunks, entities and block entities |
-| `fabric-message-api-v1` | 25 | Client send and receive, server chat, commands and game messages |
-| `fabric-entity-events-v1` | 30 | Flight, sleep, damage, death, combat, players, status effects and level changes |
+| `fabric-message-api-v1` | 30 | Client send and receive, server chat, commands and game messages |
+| `fabric-entity-events-v1` | 31 | Flight, sleep, damage, death, combat, players, status effects and level changes |
 | `fabric-events-interaction-v0` | 19 | Attack, use, block breaking, hotbar scrolling and pre-attack |
 | `fabric-networking-api-v1` | 30 | Login, play and configuration connections, channels, tracking and disconnects |
 | `fabric-screen-api-v1` | 2 | `ScreenEvents::BEFORE_INIT` and `AFTER_INIT` |
@@ -19,7 +19,7 @@ The [selection manifest](../versions/26.4.1.json) covers **156 Fabric events in 
 | `fabric-creative-tab-api-v1` | 1 | Modify output across creative tabs |
 | `fabric-object-builder-api-v1` | 1 | Modify default entity attributes |
 
-The 107 notification events return `fabric::Result<()>`. Nine mutable-context events and 40 decisions run in registration order on the calling thread. These synchronous events support neither parallel nor async registration. The table describes how Rust combines listeners into the one answer returned to Fabric.
+The 107 notification events return `fabric::Result<()>`. Nine mutable-context events and 46 decisions run in registration order on the calling thread. These synchronous events support neither parallel nor async registration. The table describes how Rust combines listeners into the one answer returned to Fabric.
 
 | Policy | Event count | Callback result inside `Result` | Continuation rule |
 | --- | ---: | --- | --- |
@@ -33,7 +33,14 @@ The 107 notification events return `fabric::Result<()>`. Nine mutable-context ev
 | `FirstEventResult` | 3 | `event::EventResult` | Continue on `Pass`. Both `Allow` and `Deny` terminate |
 | `FirstSleepingProblem` | 1 | `Option<minecraft::BedSleepingProblem>` | Return the first built-in problem, or `None` to defer |
 | `FirstItemStack` | 2 | `Option<ItemStack>` | Return the first stack, including an empty stack. Only `None` defers |
+| `ChainComponent` | 3 | `Option<Component>` | `Some` replaces the live component for subsequent callbacks. `None` keeps it |
+| `ChainPosition` | 1 | `Option<[f64; 3]>` | Pass the new position, including `None`, to the next listener |
+| `ChainText` | 2 | `Option<String>` or `Option<Vec<u16>>` | Each listener can replace the current text. `None` preserves it |
 | `ChainDirection` | 1 | `Option<Direction>` | Pass each result, including `None`, to the next listener |
+
+`ClientSendMessageEvents::MODIFY_CHAT` and `MODIFY_COMMAND` run after the corresponding `ALLOW_*` event accepts a message. Use `register(|text| Ok(Some(text.trim().to_owned())))` to replace Unicode text or return `Ok(None)` to preserve it. Commands omit the leading slash. If a Java string contains unpaired surrogates, Unicode callbacks skip that value. Use `register_utf16` for exact code units. The next Unicode callback runs once the text is well formed again. A veto triggers the matching cancellation event and skips modification.
+
+`ClientReceiveMessageEvents::MODIFY_GAME`, `MODIFY_TITLE` and `MODIFY_SUBTITLE` pass live components, preserving siblings and formatting. For example, `message.siblings()?.pop()` selects the last styled child when present. Return the incoming coordinate array unchanged from `EntitySleepEvents::MODIFY_WAKE_UP_POSITION` to preserve the original position. `None` clears it.
 
 `ALLOW_SLEEPING` supports Minecraft's four built-in sleeping problems. It cannot supply a custom message. For `MODIFY_SLEEPING_DIRECTION`, return the incoming direction unchanged to leave it alone.
 
@@ -53,7 +60,7 @@ Channel registration and unregistration callbacks provide a borrowed `networking
 
 Live object views borrow the callback frame. The bindings cover players, inventories, item stacks, text components, entities, levels, chunks, block states, positions, screens, connection handlers and other callback data. Arrays and lists become `Vec`, nulls become `Option`, and strings cross as `String` or `&str`. The six copied enums are `Direction`, `EntitySpawnReason`, `FullChunkStatus`, `HitResultType`, `InteractionHand` and `Pose`. Overloads have distinct names such as `x()` and `x_with_double(...)`.
 
-The scope follows Fabric mod authoring. Specialized entrypoints, arbitrary Java classes, rendering pipelines, command registration and general packet serialization are outside this catalog. The validation count describes generated and checked signatures. The GameTests below cover a subset at runtime.
+The scope follows Fabric mod authoring. Specialized entrypoints, arbitrary Java classes, rendering pipelines and general packet serialization are outside this catalog. The validation count describes generated and checked signatures. The GameTests below cover a subset at runtime.
 
 ### Extending the bindings
 

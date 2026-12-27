@@ -163,10 +163,21 @@ impl Layout {
     }
 
     pub(super) fn arguments(event: &Event) -> Self {
+        if event.behavior == super::Behavior::ChainPosition {
+            // Three live arguments, a result array and four primitive lanes
+            // for the presence bit and the exact coordinates.
+            return Self {
+                objects: 4,
+                scalars: 4,
+            };
+        }
         let scalars = event.args.iter().filter(|a| a.scalar()).count();
         Self {
             objects: event.args.len() - scalars
-                + usize::from(event.behavior == super::Behavior::FirstItemStack),
+                + usize::from(matches!(
+                    event.behavior,
+                    super::Behavior::FirstItemStack | super::Behavior::ChainComponent
+                )),
             scalars,
         }
     }
@@ -216,6 +227,7 @@ pub(super) fn schema_fingerprint(catalog: &str, statics: &str) -> String {
     digest.update(b":level-context-v1:dimension-type-name");
     digest.update(b":command-level-v1:server-level-local");
     digest.update(b":command-suggestions-v2:exact-high-bits-10:utf16-offset-plus-one");
+    digest.update(b":command-source-v1:command-source-stack-local");
     digest.update(b":block-updates-v1:skip-neighbors1:skip-place2:validate4:skip-paths8:light16");
     digest.update(b":destroy-blocks-v1:native-xyz-i32:drops-bool:budget-i32:ids-done-status-size-i32:0-complete-1-budget-2-refused:take-entities");
     digest.update(b":entity-points-v1:native-xyz-i32:ids-size-i32:take-entities");
@@ -239,6 +251,8 @@ pub(super) fn schema_fingerprint(catalog: &str, statics: &str) -> String {
     digest.update(b":content-mobs-v1:RFM1:be-u16-ascii:category8:persistent8:width32:height32:range32:interval32:factory-ii-j");
     digest.update(b":network-delivery-v2:shared-local:off-owner-sign-bit");
     digest.update(b":server-events-v1:command-i32-revision32:play-revision32");
+    digest.update(b":object-chain-v1:component:0-keep:1-replace:position:flag-xyz-f64:2-clear");
+    digest.update(b":message-chain-v1:char-array-holder:0-keep:1-replace");
     digest.update(b":command-registration-v1:dispatcher-context-catalog:selection-ordinal");
     for key in STACK_FIELDS {
         digest.update(key);
@@ -469,6 +483,9 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
                     key.clone(),
                     e.args
                         .iter()
+                        .filter(
+                            |arg| e.behavior != super::Behavior::ChainPosition || arg.ty != "Vec3"
+                        )
                         .filter_map(type_of)
                         .chain(match e.behavior {
                             super::Behavior::FirstNonPass | super::Behavior::FirstNonNull =>
@@ -569,6 +586,7 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
         "levels",
         "with_level",
         "level_java",
+        "source_java",
         "player_context",
         "permissions",
         "online_player",
@@ -773,6 +791,7 @@ pub fn prepare(dir: &Path, selection: &Selection) -> Result<PathBuf> {
         ("server_levels", plan.includes("server.levels")),
         ("server_with_level", plan.includes("server.with_level")),
         ("server_level_java", plan.includes("server.level_java")),
+        ("server_source_java", plan.includes("server.source_java")),
         (
             "server_player_context",
             plan.includes("server.player_context"),
@@ -1539,6 +1558,7 @@ mod tests {
             "server.levels",
             "server.with_level",
             "server.level_java",
+            "server.source_java",
             "server.player_context",
             "server.permissions",
             "server.online_player",

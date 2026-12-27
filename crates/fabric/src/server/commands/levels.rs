@@ -106,6 +106,59 @@ impl Context<'_, '_> {
         })
     }
 
+    /// Borrow this command's actual Minecraft `CommandSourceStack`. This
+    /// preserves the executing actor, permission set and feedback target,
+    /// including redirected commands, console and delegated dispatch.
+    ///
+    /// The callback runs exclusively on the owning thread in a fresh JNI
+    /// local frame. Return only owned data and propagate errors immediately.
+    /// Check permissions before any Java calls with side effects.
+    ///
+    /// ```compile_fail
+    /// use fabric::{Result, java::JObject, server::commands::Context};
+    /// fn escape(context: &mut Context) -> Result<JObject<'static>> {
+    ///     context.with_source_java(|java, source| Ok(java.env.new_local_ref(source)?))
+    /// }
+    /// ```
+    /// ```compile_fail
+    /// use fabric::{Result, java::Java, server::commands::Context};
+    /// fn escape(context: &mut Context) -> Result<&'static mut Java<'static, 'static>> {
+    ///     context.with_source_java(|java, _| Ok(java))
+    /// }
+    /// ```
+    /// ```compile_fail
+    /// use fabric::{Result, server::commands::Context};
+    /// fn reenter(context: &mut Context) -> Result<String> {
+    ///     context.with_source_java(|_, _| context.dimension())
+    /// }
+    /// ```
+    pub fn with_source_java<R>(
+        &mut self,
+        run: impl for<'local> FnOnce(&mut Java<'_, 'local>, &JObject<'local>) -> Result<R>,
+    ) -> Result<R> {
+        if !fabric_bindings::SERVER_SOURCE_JAVA {
+            fabric_bindings::omitted::<()>("__rustfabric_use_v2[server.source_java]__")?;
+        }
+        self.env.with_local_frame(16, |env| {
+            let source = env
+                .call_method(
+                    self.raw,
+                    jni_str!("commandSource"),
+                    jni_sig!("()Lnet/minecraft/commands/CommandSourceStack;"),
+                    &[],
+                )?
+                .l()?;
+            let bridge = env.new_local_ref(self.bridge)?;
+            run(
+                &mut Java {
+                    env,
+                    bridge: &bridge,
+                },
+                &source,
+            )
+        })
+    }
+
     /// Read or edit another loaded dimension for the duration of a callback.
     /// Keeps the source position in absolute blocks, without portal scaling.
     /// The player, permissions, inventory, and reply destination do not change.

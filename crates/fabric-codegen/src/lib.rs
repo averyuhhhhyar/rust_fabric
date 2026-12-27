@@ -118,6 +118,9 @@ pub enum Behavior {
     FirstItemStack,
     FirstTriState,
     Ordered,
+    ChainComponent,
+    ChainPosition,
+    ChainText,
     ChainDirection,
 }
 impl Behavior {
@@ -274,7 +277,10 @@ fn event_family(
         ensure!(
             args.iter().filter(|a| a.scalar()).count() <= 4
                 && args.iter().filter(|a| !a.scalar()).count()
-                    + usize::from(behavior == Behavior::FirstItemStack)
+                    + usize::from(matches!(
+                        behavior,
+                        Behavior::FirstItemStack | Behavior::ChainComponent
+                    ))
                     <= 6,
             "too many arguments to {name}"
         );

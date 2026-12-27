@@ -187,6 +187,11 @@ pub(super) fn check(
             plan.includes("server.level_java"),
         ),
         (
+            "commandSource",
+            "()Lnet/minecraft/commands/CommandSourceStack;",
+            plan.includes("server.source_java"),
+        ),
+        (
             "withBlockUpdates",
             "(I)Ljava/lang/Object;",
             plan.includes("server.block_updates"),
@@ -551,6 +556,7 @@ mod tests {
         let mut classpath = None;
         for (index, key) in [
             "server.level_java",
+            "server.source_java",
             "server.block_updates",
             "server.snapshot_into",
             "server.apply_into",
@@ -566,7 +572,10 @@ mod tests {
         .enumerate()
         {
             let plan = Selection::new(Mode::Selected, [key.to_owned()].into()).plan()?;
-            assert_eq!(plan.includes("server.level"), key != "server.level_java");
+            assert_eq!(
+                plan.includes("server.level"),
+                !matches!(key, "server.level_java" | "server.source_java")
+            );
             assert!(!plan.includes("server.blocks"));
             assert!(!plan.includes("server.commands"));
             let cp = tools.bridge_classpath(&plan)?;
@@ -604,7 +613,10 @@ mod tests {
                 classes.join("ServerCommands$TransferScope.class").exists(),
                 !matches!(
                     key,
-                    "server.biomes" | "server.level_java" | "server.block_updates"
+                    "server.biomes"
+                        | "server.level_java"
+                        | "server.source_java"
+                        | "server.block_updates"
                 )
             );
             let entities = matches!(

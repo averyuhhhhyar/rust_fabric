@@ -72,6 +72,7 @@ impl ModInitializer for CommandFixture {
                 assert!(!context.redirected());
                 assert_eq!(context.player_name()?.as_deref(), Some("test-mock-player"));
                 assert!(context.player_id()?.is_some());
+                assert!(context.with_source_java(is_player)?);
                 assert_eq!(
                     context.held_item(Hand::Main)?.as_deref(),
                     Some("minecraft:wooden_axe")
@@ -174,6 +175,13 @@ fn absolute(java: &mut Java, value: i32) -> Result<i32> {}
 #[fabric::java_method(class = "java.lang.Integer", name = "parseInt")]
 fn parse_int(java: &mut Java, value: &str) -> Result<i32> {}
 
+#[fabric::java_method(
+    class = "net.minecraft.commands.CommandSourceStack",
+    name = "isPlayer",
+    kind = "virtual"
+)]
+fn is_player(java: &mut Java, stack: &JObject<'_>) -> Result<bool> {}
+
 fn bulk(source: &mut Context<'_, '_>, name: &str, args: &str) -> Result<i32> {
     assert_eq!(name, "/rf_bulk");
     assert_eq!(source.redirected(), matches!(args, "" | "  space  β"));
@@ -195,6 +203,7 @@ fn bulk(source: &mut Context<'_, '_>, name: &str, args: &str) -> Result<i32> {
         let result = source.with_level(&other.dimension, |nested| {
             let expected = nested.position()?.min_y;
             assert_ne!(expected, start);
+            assert!(!nested.with_source_java(is_player)?);
             nested.with_level_java(|java, level| {
                 assert_eq!(minimum_y(java, level)?, expected);
                 parse_int(java, value)
@@ -224,6 +233,7 @@ fn bulk(source: &mut Context<'_, '_>, name: &str, args: &str) -> Result<i32> {
         return Ok(1);
     }
     if args == "player" {
+        assert!(source.with_source_java(is_player)?);
         exercise_player(source)?;
         return Ok(1);
     }
@@ -236,6 +246,7 @@ fn bulk(source: &mut Context<'_, '_>, name: &str, args: &str) -> Result<i32> {
     if let Some(expected) = args.strip_prefix("sections ") {
         return compare_sections(source, expected);
     }
+    assert!(!source.with_source_java(is_player)?);
     assert!(source.player_name()?.is_none());
     assert!(
         source

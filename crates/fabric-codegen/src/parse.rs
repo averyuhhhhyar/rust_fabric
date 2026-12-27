@@ -361,6 +361,35 @@ impl Inspection<'_> {
             {
                 Behavior::FirstSleepingProblem
             }
+            "Lnet/minecraft/network/chat/Component;"
+                if init.contains("Behavior.CHAIN")
+                    && matches!(
+                        descriptor.as_str(),
+                        "(Lnet/minecraft/network/chat/Component;)Lnet/minecraft/network/chat/Component;"
+                            | "(Lnet/minecraft/network/chat/Component;Z)Lnet/minecraft/network/chat/Component;"
+                    )
+                    && !signature[0].nullable =>
+            {
+                Behavior::ChainComponent
+            }
+            "Lnet/minecraft/world/phys/Vec3;"
+                if init.contains("Behavior.CHAIN")
+                    && descriptor
+                        == "(Lnet/minecraft/world/entity/LivingEntity;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/world/phys/Vec3;)Lnet/minecraft/world/phys/Vec3;"
+                    && signature.iter().take(3).all(|arg| !arg.nullable)
+                    && signature[3].nullable =>
+            {
+                Behavior::ChainPosition
+            }
+            // One non-null String flows through every modifier in order.
+            "Ljava/lang/String;"
+                if init.contains("Behavior.CHAIN")
+                    && descriptor == "(Ljava/lang/String;)Ljava/lang/String;"
+                    && signature.len() == 1
+                    && !signature[0].nullable =>
+            {
+                Behavior::ChainText
+            }
             // The chain stores its current nullable value in scalar slot zero.
             // A different parameter order or shape must not reuse that layout.
             "Lnet/minecraft/core/Direction;"

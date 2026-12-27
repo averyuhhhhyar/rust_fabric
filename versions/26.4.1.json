@@ -1512,6 +1512,30 @@
         "EVENT"
       ],
       "ordered": true
+    },
+    {
+      "module": "fabric-message-api-v1",
+      "owner": "net.fabricmc.fabric.api.client.message.v1.ClientSendMessageEvents",
+      "names": [
+        "MODIFY_CHAT",
+        "MODIFY_COMMAND"
+      ]
+    },
+    {
+      "module": "fabric-message-api-v1",
+      "owner": "net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents",
+      "names": [
+        "MODIFY_GAME",
+        "MODIFY_TITLE",
+        "MODIFY_SUBTITLE"
+      ]
+    },
+    {
+      "module": "fabric-entity-events-v1",
+      "owner": "net.fabricmc.fabric.api.entity.event.v1.EntitySleepEvents",
+      "names": [
+        "MODIFY_WAKE_UP_POSITION"
+      ]
     }
   ]
 }

@@ -33,10 +33,48 @@ import net.minecraft.world.InteractionResult;
 import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.EntityHitResult;
+import net.minecraft.world.phys.Vec3;
 
 public final class FabricEventsTest implements FabricClientGameTest {
     private static void expect(InteractionResult actual, InteractionResult expected) {
         if (actual != expected) throw new AssertionError("Expected " + expected + ", got " + actual);
+    }
+
+    private static void messageModifiers(net.minecraft.client.multiplayer.ClientPacketListener connection) {
+        var styled = Component.literal("rf-styled").withColor(0xfedcba);
+        var root = Component.literal("rf-root").append(styled);
+        var game = ClientReceiveMessageEvents.MODIFY_GAME.invoker();
+        if (game.modifyReceivedGameMessage(root, true) != styled
+                || game.modifyReceivedGameMessage(root, false) != root
+                || ClientReceiveMessageEvents.MODIFY_TITLE.invoker().modifyReceivedTitle(root) != styled
+                || ClientReceiveMessageEvents.MODIFY_SUBTITLE.invoker().modifyReceivedSubtitle(root) != styled
+                || !root.getString().equals("rf-rootrf-styled")) {
+            throw new AssertionError("Component chain lost styling or changed the input");
+        }
+        var chat = ClientSendMessageEvents.MODIFY_CHAT.invoker();
+        String unchanged = new String(new char[]{'x', 0, 0xd800});
+        if (chat.modifySendChatMessage(unchanged) != unchanged) {
+            throw new AssertionError("Changed an unpaired surrogate");
+        }
+        String equal = "rf-equal";
+        if (chat.modifySendChatMessage(equal) != equal) {
+            throw new AssertionError("Equal result lost String identity");
+        }
+        String raw = chat.modifySendChatMessage(new String(new char[]{0xdc01}));
+        if (!raw.equals(new String(new char[]{0xd800, 0}))) {
+            throw new AssertionError("Lost UTF-16 code units");
+        }
+        if (!chat.modifySendChatMessage("rf-stage").equals("rf-end")
+                || !chat.modifySendChatMessage("rf-stage").equals("rf-late")) {
+            throw new AssertionError("Wrong text or late registration order");
+        }
+        var command = ClientSendMessageEvents.MODIFY_COMMAND.invoker();
+        if (!command.modifySendCommandMessage("rf-change").equals("rf-final")) {
+            throw new AssertionError("Wrong command chain");
+        }
+        // Exercise the actual mixin cancellation path before any packet is sent.
+        connection.sendChat("deny ✓🦀");
+        connection.sendCommand("rf-deny");
     }
 
     @Override
@@ -50,6 +88,7 @@ public final class FabricEventsTest implements FabricClientGameTest {
                 if (chat.allowSendChatMessage("deny ✓🦀") || !chat.allowSendChatMessage("allow ✓🦀")) {
                     throw new AssertionError("Wrong STOP_ON_FALSE decision");
                 }
+                messageModifiers(java.util.Objects.requireNonNull(client.getConnection()));
                 var messages = ClientReceiveMessageEvents.ALLOW_GAME.invoker();
                 if (messages.allowReceiveGameMessage(Component.literal("vote"), true)) {
                     throw new AssertionError("Wrong ALL_TRUE decision");
@@ -96,6 +135,15 @@ public final class FabricEventsTest implements FabricClientGameTest {
                 if (attempts.allowSleep(player, bed) != Player.BedSleepingProblem.NOT_SAFE
                         || attempts.allowSleep(player, bed.above()) != null) {
                     throw new AssertionError("Wrong first sleeping problem");
+                }
+                var wake = EntitySleepEvents.MODIFY_WAKE_UP_POSITION.invoker();
+                var supplied = wake.modifyWakeUpPosition(player, bed, air, null);
+                var previous = new Vec3(-0.0, Double.longBitsToDouble(0x7ff8000000001234L), 4);
+                if (supplied == null || !supplied.equals(new Vec3(2.5, 66, 3.5))
+                        || wake.modifyWakeUpPosition(player, bed, air, previous) != null
+                        || wake.modifyWakeUpPosition(player, bed.above(), air, previous) != previous
+                        || wake.modifyWakeUpPosition(player, bed.above(), air, null) != null) {
+                    throw new AssertionError("Invalid nullable wake position chain");
                 }
                 var facing = EntitySleepEvents.MODIFY_SLEEPING_DIRECTION.invoker();
                 if (facing.modifySleepDirection(player, bed, Direction.NORTH) != Direction.WEST

@@ -240,7 +240,8 @@ pub fn bindings(
             pub enum Stored<'frame,'local>{
                 Empty,
                 Text(std::sync::Arc<str>),
-                ItemResult(Auto<'local, jni::objects::JObjectArray<'local>>),
+                ObjectResult(Auto<'local, jni::objects::JObjectArray<'local>>),
+                PositionResult(Auto<'local, jni::objects::JDoubleArray<'local>>),
                 #(#objects(#objects<'frame,'local>),)*
             }
         })?;

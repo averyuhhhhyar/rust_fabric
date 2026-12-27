@@ -1,5 +1,5 @@
 // Generated Rust signatures for the complete validated API.
-const SIGNATURES_API: u64 = 7018717594687235636u64;
+const SIGNATURES_API: u64 = 68979719582068880u64;
 #[cfg(rf_facade)]
 mod signatures {
     #[cfg(not(rf_live = "type.Block"))]
@@ -4617,7 +4617,8 @@ impl<'frame, 'local> Vec3<'frame, 'local> {
 pub enum Stored<'frame, 'local> {
     Empty,
     Text(std::sync::Arc<str>),
-    ItemResult(Auto<'local, jni::objects::JObjectArray<'local>>),
+    ObjectResult(Auto<'local, jni::objects::JObjectArray<'local>>),
+    PositionResult(Auto<'local, jni::objects::JDoubleArray<'local>>),
     Block(Block<'frame, 'local>),
     BlockEntity(BlockEntity<'frame, 'local>),
     BlockHitResult(BlockHitResult<'frame, 'local>),

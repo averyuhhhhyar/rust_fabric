@@ -33,6 +33,8 @@ const CHANNELS: u32 = 1 << 18;
 const ANONYMOUS: u32 = 1 << 19;
 const PROFILE: u32 = 1 << 20;
 const COMMANDS: u32 = 1 << 21;
+const CHAT_CANCELED: u32 = 1 << 22;
+const COMMAND_CANCELED: u32 = 1 << 23;
 static SEEN: AtomicU32 = AtomicU32::new(0);
 fn mark(flag: u32) {
     SEEN.fetch_or(flag, Ordering::Release);
@@ -59,6 +61,8 @@ pub fn check_client() {
             | CLIENT_CHUNK
             | ALLOW
             | ALL_VOTES
+            | CHAT_CANCELED
+            | COMMAND_CANCELED
             | SCROLL
             | BLOCK
             | ELYTRA
@@ -75,6 +79,22 @@ fn sleep_decisions() {
     use fabric::event::EventResult::{Allow, Deny, Pass};
     use fabric::minecraft::{BedSleepingProblem, Direction};
 
+    EntitySleepEvents::MODIFY_WAKE_UP_POSITION.register(|_, pos, _, wake| {
+        if pos.y()? != 64 {
+            return Ok(wake);
+        }
+        Ok(wake.is_none().then_some([0.5, 65.0, -1.5]))
+    });
+    EntitySleepEvents::MODIFY_WAKE_UP_POSITION.register_local(|_, pos, _, wake| {
+        if pos.y()? != 64 {
+            return Ok(wake);
+        }
+        match wake {
+            Some([0.5, 65.0, -1.5]) => Ok(Some([2.5, 66.0, 3.5])),
+            None => Ok(None),
+            _ => panic!("wrong intermediate wake position"),
+        }
+    });
     EntitySleepEvents::ALLOW_BED.register(|_, pos, _, vanilla| {
         Ok(if !vanilla && pos.y()? == 64 {
             Deny
@@ -295,7 +315,82 @@ pub fn common() {
     });
 }
 
+fn message_modifiers() {
+    ClientReceiveMessageEvents::MODIFY_GAME.register(|message, overlay| {
+        if overlay && message.string()? == "rf-rootrf-styled" {
+            return Ok(message.siblings()?.pop());
+        }
+        Ok(None)
+    });
+    ClientReceiveMessageEvents::MODIFY_GAME.register_local(|message, overlay| {
+        if overlay {
+            assert_ne!(message.string()?, "rf-rootrf-styled");
+        }
+        Ok(None)
+    });
+    ClientReceiveMessageEvents::MODIFY_TITLE.register(|message| {
+        if message.string()? == "rf-rootrf-styled" {
+            return Ok(message.siblings()?.pop());
+        }
+        Ok(None)
+    });
+    ClientReceiveMessageEvents::MODIFY_SUBTITLE.register(|message| {
+        if message.string()? == "rf-rootrf-styled" {
+            return Ok(message.siblings()?.pop());
+        }
+        Ok(None)
+    });
+    let mut added = false;
+    ClientSendMessageEvents::MODIFY_CHAT.register(move |text| {
+        assert_ne!(text, "deny ✓🦀", "vetoed chat reached the modifier");
+        if text == "rf-stage" {
+            if !added {
+                added = true;
+                ClientSendMessageEvents::MODIFY_CHAT
+                    .register(|text| Ok((text == "rf-end").then(|| "rf-late".into())));
+            }
+            return Ok(Some("rf\0🦀".into()));
+        }
+        Ok((text == "rf-equal").then(|| text.into()))
+    });
+    ClientSendMessageEvents::MODIFY_CHAT.register_utf16(|units| {
+        if units.iter().copied().eq("rf\0🦀".encode_utf16()) {
+            return Ok(Some("rf-middle".encode_utf16().collect()));
+        }
+        Ok((units == [0xdc01]).then(|| vec![0xd800, 0]))
+    });
+    ClientSendMessageEvents::MODIFY_CHAT.register_local(|text| {
+        assert!(!text.contains('\u{fffd}'), "lossy modifier input");
+        Ok((text == "rf-middle").then(|| "rf-end".into()))
+    });
+    ClientSendMessageEvents::ALLOW_COMMAND.register(|text| Ok(text != "rf-deny"));
+    ClientSendMessageEvents::MODIFY_COMMAND.register(|text| {
+        assert_ne!(text, "rf-deny", "vetoed command reached the modifier");
+        Ok((text == "rf-change").then(|| "rf-replaced".into()))
+    });
+    ClientSendMessageEvents::MODIFY_COMMAND.register_utf16(|units| {
+        Ok(units
+            .iter()
+            .copied()
+            .eq("rf-replaced".encode_utf16())
+            .then(|| "rf-final".encode_utf16().collect()))
+    });
+    ClientSendMessageEvents::CHAT_CANCELED.register(|text| {
+        if text == "deny ✓🦀" {
+            mark(CHAT_CANCELED);
+        }
+        Ok(())
+    });
+    ClientSendMessageEvents::COMMAND_CANCELED.register(|text| {
+        if text == "rf-deny" {
+            mark(COMMAND_CANCELED);
+        }
+        Ok(())
+    });
+}
+
 pub fn client() {
+    message_modifiers();
     ClientCommandRegistrationCallback::EVENT.register(|dispatcher, context| {
         dispatcher.with_java(|_, _| Ok(()))?;
         assert!(!context.enabled_features()?.is_empty()?);

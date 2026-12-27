@@ -25,9 +25,24 @@ pub fn roots(events: &[Event], filters: &crate::filters::Groups) -> Result<Token
     };
     let mut cases = vec![];
     let mut roots = BTreeSet::new();
+    // A text chain uses a private UTF-16 result slot in place of the ordinary
+    // String argument. Its decoder must never convert malformed text to UTF-8.
+    let mut text_ids = Vec::new();
     for e in events {
+        if e.behavior == Behavior::ChainText {
+            text_ids.push(e.id);
+            continue;
+        }
         let mut decode = vec![];
         for (index, arg) in e.args.iter().filter(|arg| !arg.scalar()).enumerate() {
+            if e.behavior == Behavior::ChainPosition && index == 3 {
+                decode.push(quote! {
+                    let value = inputs.next().unwrap();
+                    let output = frame.env_mut()?.cast_local::<jni::objects::JDoubleArray>(value)?;
+                    slots[5] = Stored::PositionResult(Auto::new(output));
+                });
+                continue;
+            }
             let ty = format_ident!("{}", arg.ty);
             let read = if arg.ty == "String" {
                 quote!({
@@ -53,13 +68,16 @@ pub fn roots(events: &[Event], filters: &crate::filters::Groups) -> Result<Token
                 slots[#index]=#value;
             });
         }
-        if e.behavior == Behavior::FirstItemStack {
+        if matches!(
+            e.behavior,
+            Behavior::FirstItemStack | Behavior::ChainComponent
+        ) {
             // The extra object follows the last input in the compact wire.
             // Reserve the last Rust slot independently of callback arity.
             decode.push(quote! {
                 let raw = inputs.next().unwrap();
                 let output = frame.env_mut()?.cast_local::<jni::objects::JObjectArray>(raw)?;
-                slots[5] = Stored::ItemResult(Auto::new(output));
+                slots[5] = Stored::ObjectResult(Auto::new(output));
             });
         }
         let id = e.id;
@@ -78,7 +96,10 @@ pub fn roots(events: &[Event], filters: &crate::filters::Groups) -> Result<Token
     let decode = if cases.is_empty() {
         quote! {let _=(frame,id,inputs,scalars);std::hint::black_box(Err(jni::errors::Error::WrongObjectType))}
     } else {
-        let setup = if events.iter().any(|e| e.args.iter().any(|a| !a.scalar())) {
+        let setup = if events
+            .iter()
+            .any(|e| e.behavior != Behavior::ChainText && e.args.iter().any(|a| !a.scalar()))
+        {
             quote! {let mut inputs=inputs.into_iter();let mut slots=std::array::from_fn(|_|Stored::Empty);}
         } else {
             quote! {let _=(frame,inputs);let slots=std::array::from_fn(|_|Stored::Empty);}
@@ -99,6 +120,25 @@ pub fn roots(events: &[Event], filters: &crate::filters::Groups) -> Result<Token
         .filter(|e| e.network_delivery())
         .map(|e| e.id)
         .collect();
+    let object_chains = events.iter().any(|e| {
+        matches!(
+            e.behavior,
+            Behavior::ChainPosition | Behavior::ChainComponent
+        )
+    });
+    let text_chain = if text_ids.is_empty() {
+        quote!(
+            pub const fn text_chain(_: i32) -> bool {
+                false
+            }
+        )
+    } else {
+        quote!(
+            pub const fn text_chain(id: i32) -> bool {
+                matches!(id, #(#text_ids)|*)
+            }
+        )
+    };
     let has_network = !network_ids.is_empty();
     let network = if network_ids.is_empty() {
         quote!(
@@ -114,8 +154,10 @@ pub fn roots(events: &[Event], filters: &crate::filters::Groups) -> Result<Token
         )
     };
     Ok(quote! {
+        pub const OBJECT_CHAINS: bool = #object_chains;
         pub const NETWORK_EVENTS: bool = #has_network;
         #network
+        #text_chain
         #samples
         impl<'frame,'local> Arguments<'frame,'local> {
             pub fn decode(frame:Frame<'frame,'local>,id:i32,inputs:[JObject<'local>;6],scalars:[i64;4])->Result<(Self,bool,Policy)>{
@@ -197,6 +239,10 @@ pub fn api(events: &[Event]) -> Result<String> {
             let shared = !client || network;
             let key = format!("{shape:?}:{:?}:{shared}", event.behavior);
             let ty = kinds.entry(key).or_insert_with(|| {
+                if event.behavior == Behavior::ChainText {
+                    defs.push(quote!(pub use super::text::MessageModifier;));
+                    return format_ident!("MessageModifier");
+                }
                 let ty = match event.args.as_slice() {
                     [arg] if arg.ty == "Minecraft" && event.behavior == Behavior::Notify => {
                         format_ident!("ClientEvent")
@@ -209,6 +255,9 @@ pub fn api(events: &[Event]) -> Result<String> {
                 let mut primitive = 0;
                 let mut object = 0;
                 let params = event.args.iter().enumerate().map(|(field, arg)| {
+                    if event.behavior == Behavior::ChainPosition && field == 3 {
+                        return quote!(arg3: [Option<[f64; 3]>] => chain::position(args.scalars)?);
+                    }
                     let index = if arg.scalar() {
                         &mut primitive
                     } else {
@@ -218,6 +267,17 @@ pub fn api(events: &[Event]) -> Result<String> {
                     *index += 1;
                     param
                 });
+                if matches!(event.behavior,Behavior::ChainPosition | Behavior::ChainComponent) {
+                    let result = if event.behavior == Behavior::ChainPosition {
+                        quote!(Option<[f64; 3]>)
+                    } else {
+                        quote!(Option<fabric_bindings::Component<'frame,'local>>)
+                    };
+                    defs.push(quote! {
+                        event_api!(#ty, chain [#result], args, ['frame, 'local], #(#params),*);
+                    });
+                    return ty;
+                }
                 let callback = match event.behavior {
                     Behavior::Notify => quote!(notification),
                     Behavior::Ordered => quote!([()]),
@@ -475,6 +535,16 @@ fn render_adapter(event: &Event, layout: Layout, route: Route) -> String {
     for (index, arg) in event.args.iter().enumerate() {
         let p = format!("a{index}");
         params.push(p.clone());
+        if event.behavior == Behavior::ChainPosition && index == 3 {
+            sources.push("position".into());
+            scalars.push("a3 == null ? 0L : 1L".into());
+            for axis in ["x", "y", "z"] {
+                scalars.push(format!(
+                    "a3 == null ? 0L : Double.doubleToRawLongBits(a3.{axis})"
+                ));
+            }
+            continue;
+        }
         if !arg.scalar() {
             sources.push(p);
             continue;
@@ -503,6 +573,10 @@ fn render_adapter(event: &Event, layout: Layout, route: Route) -> String {
     }
     if event.behavior == Behavior::FirstItemStack {
         sources.push("picked".to_owned());
+    } else if event.behavior == Behavior::ChainComponent {
+        sources.push("modified".to_owned());
+    } else if event.behavior == Behavior::ChainText {
+        sources[0] = "message".to_owned();
     }
     sources.resize(layout.objects, "null".to_owned());
     scalars.resize(layout.scalars, "0L".to_owned());
@@ -569,6 +643,44 @@ fn render_adapter(event: &Event, layout: Layout, route: Route) -> String {
             "net.minecraft.world.entity.player.Player.BedSleepingProblem",
             &["TOO_FAR_AWAY", "OBSTRUCTED", "OTHER_PROBLEM", "NOT_SAFE"],
             true,
+        ),
+        Behavior::ChainComponent => {
+            let current = event
+                .args
+                .iter()
+                .position(|arg| arg.ty == "Component")
+                .expect("validated component");
+            format!(
+                r#"{{
+                    var modified = new net.minecraft.network.chat.Component[1];
+                    return switch ({fire}) {{
+                        case 0 -> a{current};
+                        case 1 -> java.util.Objects.requireNonNull(modified[0]);
+                        default -> throw new LinkageError("Invalid component result");
+                    }};
+                }}"#
+            )
+        }
+        Behavior::ChainPosition => format!(
+            r#"{{
+                    double[] position = new double[3];
+                    return switch ({fire}) {{
+                        case 0 -> a3;
+                        case 1 -> new net.minecraft.world.phys.Vec3(position[0], position[1], position[2]);
+                        case 2 -> null;
+                        default -> throw new LinkageError("Invalid wake position");
+                    }};
+                }}"#
+        ),
+        Behavior::ChainText => format!(
+            r#"{{
+                    char[][] message = {{a0.toCharArray()}};
+                    return switch ({fire}) {{
+                        case 0 -> a0;
+                        case 1 -> new String(message[0]);
+                        default -> throw new LinkageError("Invalid message result");
+                    }};
+                }}"#
         ),
         Behavior::ChainDirection => decision(
             &fire,
@@ -911,6 +1023,71 @@ mod tests {
                     ["DOWN", "UP", "NORTH", "SOUTH", "WEST", "EAST"]
                 );
             }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn live_components_and_nullable_positions_have_disjoint_lanes() -> Result<()> {
+        for name in ["MODIFY_GAME", "MODIFY_TITLE", "MODIFY_SUBTITLE"] {
+            let plan = selected(&format!("ClientReceiveMessageEvents.{name}"))?;
+            assert_eq!(
+                plan.layout,
+                Layout {
+                    objects: 2,
+                    scalars: usize::from(name == "MODIFY_GAME")
+                }
+            );
+            assert!(plan.has_type("Component"));
+            let body = adapter(&plan.events[0], plan.layout);
+            assert_eq!(body.matches("fire(").count(), 1);
+            assert!(body.contains("case 0 -> a0;") && body.contains("modified[0]"));
+            assert!(!body.contains("getString"));
+        }
+        let plan = selected("EntitySleepEvents.MODIFY_WAKE_UP_POSITION")?;
+        assert_eq!(
+            plan.layout,
+            Layout {
+                objects: 4,
+                scalars: 4
+            }
+        );
+        assert!(!plan.has_type("Vec3"));
+        let body = adapter(&plan.events[0], plan.layout);
+        assert_eq!(body.matches("fire(").count(), 1);
+        assert_eq!(body.matches("Double.doubleToRawLongBits").count(), 3);
+        assert!(body.contains("case 0 -> a3;") && body.contains("case 2 -> null;"));
+        Ok(())
+    }
+
+    #[test]
+    fn text_chains_reuse_the_input_slot_only_for_the_selected_modifier() -> Result<()> {
+        for name in ["MODIFY_CHAT", "MODIFY_COMMAND"] {
+            let plan = selected(&format!("ClientSendMessageEvents.{name}"))?;
+            assert_eq!(
+                plan.layout,
+                Layout {
+                    objects: 1,
+                    scalars: 0
+                }
+            );
+            assert_eq!(plan.events.len(), 1);
+            let event = &plan.events[0];
+            assert_eq!(event.behavior, Behavior::ChainText);
+            assert!(event.client);
+            assert!(!plan.has_type("Component"));
+            assert!(!plan.has_type("GameProfile"));
+            let source = adapter(event, plan.layout);
+            assert_eq!(source.matches("fire(").count(), 1);
+            assert_eq!(source.matches("a0.toCharArray()").count(), 1);
+            assert!(source.contains("case 0 -> a0;"));
+            assert!(source.contains("case 1 -> new String(message[0]);"));
+            let body = roots(&plan.events, &Default::default())?.to_string();
+            assert!(!body.contains("try_to_string"));
+        }
+        for name in ["ALLOW_CHAT", "CHAT_CANCELED", "COMMAND"] {
+            let plan = selected(&format!("ClientSendMessageEvents.{name}"))?;
+            assert!(!adapter(&plan.events[0], plan.layout).contains("char[][]"));
         }
         Ok(())
     }

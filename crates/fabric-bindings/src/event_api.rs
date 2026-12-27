@@ -259,6 +259,19 @@ pub mod client {
         0usize, ClientCommandDispatcher), arg1 : [& fabric_bindings::CommandBuildContext
         < 'frame, 'local >] => object_arg!(args, 1usize, CommandBuildContext)
     );
+    pub use super::text::MessageModifier;
+    event_api!(
+        ClientReceiveMessageEventsModifyGame, chain[Option < fabric_bindings::Component <
+        'frame, 'local >>], args, ['frame, 'local], arg0 : [& fabric_bindings::Component
+        < 'frame, 'local >] => object_arg!(args, 0usize, Component), arg1 : [bool] =>
+        args.scalars[0usize] != 0
+    );
+    event_api!(
+        ClientReceiveMessageEventsModifyTitle, chain[Option < fabric_bindings::Component
+        < 'frame, 'local >>], args, ['frame, 'local], arg0 : [&
+        fabric_bindings::Component < 'frame, 'local >] => object_arg!(args, 0usize,
+        Component)
+    );
     pub struct ClientBlockEntityEvents;
     impl ClientBlockEntityEvents {
         ///net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientBlockEntityEvents.BLOCK_ENTITY_LOAD from fabric-lifecycle-events-v1. Callback arguments are `blockEntity`, `level`. Policy is `Notify`.
@@ -567,6 +580,27 @@ pub mod client {
                 "__rustfabric_use_v2[event.ClientReceiveMessageEvents.CHAT_CANCELED]__",
             ),
         );
+        ///net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents.MODIFY_GAME from fabric-message-api-v1. Callback arguments are `message`, `overlay`. Policy is `ChainComponent`.
+        pub const MODIFY_GAME: ClientReceiveMessageEventsModifyGame = ClientReceiveMessageEventsModifyGame(
+            Key::new(
+                158i32,
+                "__rustfabric_use_v2[event.ClientReceiveMessageEvents.MODIFY_GAME]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents.MODIFY_TITLE from fabric-message-api-v1. Callback arguments are `title`. Policy is `ChainComponent`.
+        pub const MODIFY_TITLE: ClientReceiveMessageEventsModifyTitle = ClientReceiveMessageEventsModifyTitle(
+            Key::new(
+                159i32,
+                "__rustfabric_use_v2[event.ClientReceiveMessageEvents.MODIFY_TITLE]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents.MODIFY_SUBTITLE from fabric-message-api-v1. Callback arguments are `subtitle`. Policy is `ChainComponent`.
+        pub const MODIFY_SUBTITLE: ClientReceiveMessageEventsModifyTitle = ClientReceiveMessageEventsModifyTitle(
+            Key::new(
+                160i32,
+                "__rustfabric_use_v2[event.ClientReceiveMessageEvents.MODIFY_SUBTITLE]__",
+            ),
+        );
     }
     pub struct ClientSendMessageEvents;
     impl ClientSendMessageEvents {
@@ -607,6 +641,20 @@ pub mod client {
             Key::new(
                 81i32,
                 "__rustfabric_use_v2[event.ClientSendMessageEvents.COMMAND_CANCELED]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.client.message.v1.ClientSendMessageEvents.MODIFY_CHAT from fabric-message-api-v1. Callback arguments are `message`. Policy is `ChainText`.
+        pub const MODIFY_CHAT: MessageModifier = MessageModifier(
+            Key::new(
+                156i32,
+                "__rustfabric_use_v2[event.ClientSendMessageEvents.MODIFY_CHAT]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.client.message.v1.ClientSendMessageEvents.MODIFY_COMMAND from fabric-message-api-v1. Callback arguments are `command`. Policy is `ChainText`.
+        pub const MODIFY_COMMAND: MessageModifier = MessageModifier(
+            Key::new(
+                157i32,
+                "__rustfabric_use_v2[event.ClientSendMessageEvents.MODIFY_COMMAND]__",
             ),
         );
     }
@@ -1401,6 +1449,14 @@ pub mod server {
         [fabric_bindings::CommandSelection] =>
         fabric_bindings::CommandSelection::from_ordinal(args.scalars[0usize] as i32)
     );
+    event_api!(
+        EntitySleepEventsModifyWakeUpPosition, chain[Option < [f64; 3] >], args, ['frame,
+        'local], arg0 : [& fabric_bindings::LivingEntity < 'frame, 'local >] =>
+        object_arg!(args, 0usize, LivingEntity), arg1 : [& fabric_bindings::BlockPos <
+        'frame, 'local >] => object_arg!(args, 1usize, BlockPos), arg2 : [&
+        fabric_bindings::BlockState < 'frame, 'local >] => object_arg!(args, 2usize,
+        BlockState), arg3 : [Option < [f64; 3] >] => chain::position(args.scalars) ?
+    );
     pub struct AttackBlockCallback;
     impl AttackBlockCallback {
         ///net.fabricmc.fabric.api.event.player.AttackBlockCallback.EVENT from fabric-events-interaction-v0. Callback arguments are `player`, `level`, `hand`, `pos`, `direction`. Policy is `FirstNonPass`.
@@ -1598,6 +1654,13 @@ pub mod server {
             Key::new(
                 142i32,
                 "__rustfabric_use_v2[event.EntitySleepEvents.MODIFY_SLEEPING_DIRECTION]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.entity.event.v1.EntitySleepEvents.MODIFY_WAKE_UP_POSITION from fabric-entity-events-v1. Callback arguments are `entity`, `sleepingPos`, `bedState`, `wakeUpPos`. Policy is `ChainPosition`.
+        pub const MODIFY_WAKE_UP_POSITION: EntitySleepEventsModifyWakeUpPosition = EntitySleepEventsModifyWakeUpPosition(
+            Key::new(
+                161i32,
+                "__rustfabric_use_v2[event.EntitySleepEvents.MODIFY_WAKE_UP_POSITION]__",
             ),
         );
     }

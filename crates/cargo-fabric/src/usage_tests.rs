@@ -530,7 +530,13 @@ fn checked_actor_discovery() -> Result<()> {
             assert!(plan.includes("server.context"));
             assert!(plan.includes("server.player_context"));
             assert!(plan.includes("server.player_name"));
-            for call in ["server.held_name", "server.commands", "server.permissions"] {
+            for call in [
+                "server.held_name",
+                "server.commands",
+                "server.permissions",
+                "server.level_java",
+                "server.source_java",
+            ] {
                 assert_eq!(
                     plan.includes(call),
                     commands,
@@ -557,6 +563,8 @@ fn checked_actor_discovery() -> Result<()> {
             assert_eq!(bridge.contains("commandDispatchWithEvents("), commands);
             assert_eq!(context.contains("commandDispatch("), commands);
             assert_eq!(context.contains("heldName("), commands);
+            assert_eq!(context.contains("commandLevel("), commands);
+            assert_eq!(context.contains("commandSource("), commands);
             assert_eq!(
                 context
                     .matches("CommandRegistrationCallback.EVENT.register(")
