@@ -38,6 +38,7 @@ impl ClientModInitializer for TickChecks {
             "dynamic" => dynamic(),
             "nested" => nested(),
             "predicate" => predicate(),
+            "repeated" => repeated(),
             "once" | "cooldown" | "phase" | "exit" => reentry(&mode),
             "sparse" => sparse(),
             "snapshot" => snapshot(),
@@ -199,6 +200,24 @@ fn predicate() {
                 });
         }
     }
+}
+
+fn repeated() {
+    let sneak = Player::is_sneaking();
+    Ticks::END_CLIENT_TICK
+        .when(sneak & (Player::is_sprinting() | !sneak))
+        .register_local(|_| {
+            hit(0);
+            if hits(0) == 1 {
+                Ticks::END_CLIENT_TICK
+                    .when(Player::is_sneaking())
+                    .register_local(|_| {
+                        hit(1);
+                        Ok(())
+                    });
+            }
+            Ok(())
+        });
 }
 
 fn reentry(mode: &str) {

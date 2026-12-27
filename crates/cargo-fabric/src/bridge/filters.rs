@@ -18,10 +18,16 @@ const LEVEL: &str = "net.minecraft.world.level.Level";
 /// range dispatches independently and identical registrations share a case.
 const SWITCH_WIDTH: usize = 32;
 
+struct Test {
+    id: usize,
+    last_group: usize,
+    repeated: bool,
+}
+
 #[derive(Default)]
 struct State {
     fields: BTreeMap<&'static str, &'static str>,
-    tests: BTreeMap<Atom, usize>,
+    tests: BTreeMap<Atom, Test>,
     changes: BTreeMap<&'static str, &'static str>,
     methods: String,
 }
@@ -34,20 +40,36 @@ impl State {
         self.fields.insert(name, "boolean");
     }
 
-    fn predicate(&mut self, test: &Predicate) -> String {
+    fn predicate(&mut self, group: usize, test: &Predicate) -> String {
         match test {
             Predicate::Constant(value) => value.to_string(),
             Predicate::Test(atom) => {
-                let next = self.tests.len();
-                let id = self.tests.entry(atom.clone()).or_insert(next);
-                format!("test{id}(@TEST_ARGS@)")
+                // Visit each one-based group in order. Reuse inside one
+                // expression needs the cache even with a single listener.
+                let id = self.tests.len();
+                let test = self.tests.entry(atom.clone()).or_insert(Test {
+                    id,
+                    last_group: 0,
+                    repeated: false,
+                });
+                test.repeated |= test.last_group == group;
+                test.last_group = group;
+                format!("test{}(@TEST_ARGS@)", test.id)
             }
-            Predicate::Not(inner) => format!("!({})", self.predicate(inner)),
+            Predicate::Not(inner) => format!("!({})", self.predicate(group, inner)),
             Predicate::All(left, right) => {
-                format!("({} && {})", self.predicate(left), self.predicate(right))
+                format!(
+                    "({} && {})",
+                    self.predicate(group, left),
+                    self.predicate(group, right)
+                )
             }
             Predicate::Any(left, right) => {
-                format!("({} || {})", self.predicate(left), self.predicate(right))
+                format!(
+                    "({} || {})",
+                    self.predicate(group, left),
+                    self.predicate(group, right)
+                )
             }
         }
     }
@@ -161,7 +183,7 @@ impl State {
             writeln!(
                 body,
                 "boolean pass = {};",
-                self.predicate(&filter.predicate)
+                self.predicate(index, &filter.predicate)
             )
             .unwrap();
             if let Some(change) = t.changed {
@@ -179,7 +201,7 @@ impl State {
             writeln!(
                 body,
                 "if (!({})) return false;",
-                self.predicate(&filter.predicate)
+                self.predicate(index, &filter.predicate)
             )
             .unwrap();
         }
@@ -475,9 +497,24 @@ impl Invocation {
                 "                private long evaluated{word}, matched{word};"
             )
             .unwrap();
-            writeln!(self.prepare, "                if (frame.size > 1) frame.evaluated{word} = frame.matched{word} = 0L;").unwrap();
+            let repeat = state
+                .tests
+                .values()
+                .any(|test| test.id / 64 == word && test.repeated);
+            let guard = if repeat { "" } else { "if (frame.size > 1) " };
+            writeln!(
+                self.prepare,
+                "                {guard}frame.evaluated{word} = frame.matched{word} = 0L;"
+            )
+            .unwrap();
         }
-        for (atom, id) in &state.tests {
+        for (atom, test) in &state.tests {
+            let id = test.id;
+            let cache = if test.repeated {
+                "true"
+            } else {
+                "frame.size > 1"
+            };
             let code = expression(atom, player, world, screen);
             let (word, bit) = (id / 64, id % 64);
             writeln!(
@@ -485,9 +522,9 @@ impl Invocation {
                 r"
             private boolean test{id}(@TEST_PARAMS@) {{
                 long bit = 1L << {bit};
-                if (frame.size > 1 && (frame.evaluated{word} & bit) != 0L) return (frame.matched{word} & bit) != 0L;
+                if ({cache} && (frame.evaluated{word} & bit) != 0L) return (frame.matched{word} & bit) != 0L;
                 boolean result = {code};
-                if (frame.size > 1) {{
+                if ({cache}) {{
                     if (result) frame.matched{word} |= bit;
                     frame.evaluated{word} |= bit;
                 }}

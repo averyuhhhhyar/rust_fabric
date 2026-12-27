@@ -3,7 +3,7 @@
 use super::{Project, Result, Tools, bridge, ensure, env, include_sources, tools};
 
 #[test]
-#[ignore = "builds a release mod and runs seventeen independent checked JVMs"]
+#[ignore = "builds a release mod and runs eighteen independent checked JVMs"]
 fn checked_event_filters() -> Result<()> {
     let tools = Tools::new(false)?;
     let project = Project::find(Some("ticks-fixture"), None)?;
@@ -28,6 +28,7 @@ fn checked_event_filters() -> Result<()> {
             "dynamic",
             "nested",
             "predicate",
+            "repeated",
             "once",
             "cooldown",
             "phase",

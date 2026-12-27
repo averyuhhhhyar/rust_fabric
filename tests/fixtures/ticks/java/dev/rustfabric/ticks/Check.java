@@ -198,6 +198,37 @@ public final class Check {
         for (int n = 192; n < 257; ++n) check(Trace.hits(n) == 1, "late listener " + n);
     }
 
+    private static void repeated(Minecraft client) {
+        var p = client.player;
+        p.sneak = true;
+        // The sprint getter mutates the player between two references
+        // to sneaking. Both must use the first observation.
+        p.onSprint = () -> p.sneak = false;
+        tick(client);
+        counts(0, 0, 0);
+        check(p.sneakReads == 1 && p.sprintReads == 1, "single predicate cache");
+        tick(client);
+        counts(0, 0, 0);
+        check(p.sneakReads == 2 && p.sprintReads == 1, "short circuit after reset");
+
+        // A nested match grows the registry. Neither the new slot nor
+        // the nested getter cache belongs to the suspended outer frame.
+        p.sneak = true;
+        p.onSprint = () -> {
+            p.sprint = true;
+            tick(client);
+            p.sneak = p.sprint = false;
+            tick(client);
+        };
+        tick(client);
+        counts(1, 1, 0);
+        check(p.sneakReads == 5 && p.sprintReads == 3, "repeated nested predicate");
+        p.sneak = true;
+        tick(client);
+        counts(2, 1, 1);
+        check(p.sneakReads == 6 && p.sprintReads == 4, "grown predicate cache");
+    }
+
     private static void limit(Minecraft client, boolean once) {
         var p = client.player;
         p.sprint = true;
@@ -422,6 +453,7 @@ public final class Check {
             case "dynamic" -> dynamic(client);
             case "nested" -> nested(client);
             case "predicate" -> predicate(client);
+            case "repeated" -> repeated(client);
             case "once", "cooldown" -> limit(client, mode.equals("once"));
             case "phase" -> phase(client);
             case "exit" -> exit(client);
