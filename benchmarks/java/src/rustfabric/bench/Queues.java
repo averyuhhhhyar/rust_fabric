@@ -96,7 +96,7 @@ public final class Queues {
         }
     }
 
-    private static void serial(String workload) throws Throwable {
+    private static int serial(String workload, boolean checkOnly) throws Throwable {
         var variants = new ArrayList<Meter.Variant>();
         for (Kind kind : Kind.values()) {
             var channel = new Channel(kind);
@@ -141,7 +141,9 @@ public final class Queues {
             if (work.batch(CAPACITY) != expected) throw new AssertionError(workload);
             variants.add(new Meter.Variant(kind.name(), work));
         }
-        Meter.compare("queue/" + workload, CAPACITY, variants.toArray(Meter.Variant[]::new));
+        if (!checkOnly)
+            Meter.compare("queue/" + workload, CAPACITY, variants.toArray(Meter.Variant[]::new));
+        return variants.size();
     }
 
     /** Bound retries, then park. A timed-out trial must not leave a producer blocked. */
@@ -277,7 +279,7 @@ public final class Queues {
         }
     }
 
-    private static void exchange(int producers, int consumers) throws Throwable {
+    private static int exchange(int producers, int consumers, boolean checkOnly) throws Throwable {
         String context = "queue/" + producers + "x" + consumers;
         try (var pool = Executors.newFixedThreadPool(producers + consumers)) {
             var teams = new ArrayList<Burst>();
@@ -288,25 +290,36 @@ public final class Queues {
                 teams.add(team);
                 variants.add(new Meter.Variant(kind.name(), team::run));
             }
+            if (checkOnly) {
+                // Phase one checks delivery, publication, cancellation and the empty queue.
+                for (var team : teams) team.run(MESSAGES);
+                return teams.size();
+            }
             Meter.compare(context, MESSAGES, variants.toArray(Meter.Variant[]::new));
             if (Boolean.getBoolean("bench.queue.latency"))
                 for (int i = 0; i < teams.size(); ++i) teams.get(i).histogram(context, variants.get(i).name());
+            return teams.size();
         }
     }
 
     public static void main(String[] args) throws Throwable {
         if (args.length == 0) throw new IllegalArgumentException("Expected serial, 1x1, 4x1, 1x4 or 4x4");
+        boolean checkOnly = args.length == 1 && args[0].equals("verify");
+        if (checkOnly) args = new String[] {"serial", "1x1", "4x1", "1x4", "4x4"};
+        int checked = 0;
         for (String topology : args) {
             switch (topology) {
                 case "serial" -> {
-                    for (String workload : List.of("pair", "burst", "empty", "full")) serial(workload);
+                    for (String workload : List.of("pair", "burst", "empty", "full"))
+                        checked += serial(workload, checkOnly);
                 }
-                case "1x1" -> exchange(1, 1);
-                case "4x1" -> exchange(4, 1);
-                case "1x4" -> exchange(1, 4);
-                case "4x4" -> exchange(4, 4);
+                case "1x1" -> checked += exchange(1, 1, checkOnly);
+                case "4x1" -> checked += exchange(4, 1, checkOnly);
+                case "1x4" -> checked += exchange(1, 4, checkOnly);
+                case "4x4" -> checked += exchange(4, 4, checkOnly);
                 default -> throw new IllegalArgumentException(topology);
             }
         }
+        if (checkOnly) System.out.println("RF_CHECK Queues " + checked);
     }
 }

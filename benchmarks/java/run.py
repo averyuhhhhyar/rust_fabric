@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 """Build an isolated Java benchmark and run independent, reproducible forks."""
 import argparse
-from contextlib import nullcontext
 import hashlib
 import json
 import os
-from pathlib import Path
 import platform
 import subprocess
 import sys
 import time
+from contextlib import nullcontext
+from pathlib import Path
 
 import profiler
 import report
@@ -144,7 +144,67 @@ def cpu_name():
     return platform.processor()
 
 
+CHECKS = {
+    "buffers": ("Buffers", "memory", 96),
+    "queues": ("Queues", "queues", 41),
+    "adapters": ("AdapterGeneration", "bytecode", 12),
+}
+
+
+def verify():
+    """Run one fixed correctness suite without instrumentation or measurement."""
+    parser = argparse.ArgumentParser(prog="run.py verify", description=verify.__doc__)
+    parser.add_argument("suite", choices=CHECKS)
+    parser.add_argument("--offline", action="store_true")
+    parser.add_argument("--out", type=Path, required=True)
+    args = parser.parse_args(sys.argv[2:])
+    name, group, count = CHECKS[args.suite]
+    out = args.out.resolve()
+    out.mkdir(parents=True, exist_ok=False)
+    classes = out / "classes"
+    classes.mkdir()
+    jdk = managed_bin(args.offline)
+    jars = locked_paths(group, args.offline)
+    if any(os.pathsep in str(p) for p in [classes, *jars]):
+        raise ValueError("Classpath entry contains a platform separator")
+    cp = os.pathsep.join(map(str, [classes, *jars]))
+    sources = [SOURCE / "Meter.java", SOURCE / (name + ".java")]
+    files = [*sources, LOCK, *jars]
+    inputs = {str(p): input_digest(p) for p in files}
+    limits = ["-XX:ActiveProcessorCount=2", "-Xmx128m", f"-Djava.io.tmpdir={out}"]
+    build = [str(jdk / "javac"), *("-J" + flag for flag in limits), "-proc:none",
+             "-Xlint:all", "-Werror", "-cp", cp, "-d", str(classes), *map(str, sources)]
+    # Any accidental call to Meter must fail before starting a timer.
+    command = [str(jdk / "java"), *limits, "-Xverify:all", "-ea", "-Dbench.warmup=0",
+               "-Dbench.seconds=0", "-Dio.netty.leakDetection.level=paranoid",
+               "-cp", cp, "rustfabric.bench." + name, "verify"]
+
+    def execute(cmd, log):
+        with (out / log).open("x") as stream:
+            subprocess.run(cmd, env=clean_env(), stdout=stream, stderr=subprocess.STDOUT,
+                           check=True, timeout=90)
+
+    execute(build, "compile.log")
+    if not (classes / "rustfabric" / "bench" / (name + ".class")).is_file():
+        raise ValueError(f"Missing compiled entry point for {name}")
+    bytecode = input_digest(classes)
+    execute(command, "verify.log")
+    lines = (out / "verify.log").read_text().splitlines()
+    markers = [line for line in lines if line.startswith(("RF_CHECK ", "RF_BENCH "))]
+    if markers != [f"RF_CHECK {name} {count}"] or any("LEAK:" in line for line in lines):
+        raise ValueError(f"Incomplete or unexpected verification output in {out}")
+    if bytecode != input_digest(classes) or inputs != {str(p): input_digest(p) for p in files}:
+        raise ValueError("Verification inputs changed")
+    result = {"suite": args.suite, "checks": count, "compile": build, "verify": command,
+              "inputs": inputs, "classes_sha256": bytecode}
+    (out / "verified.json").write_text(json.dumps(result, indent=2) + "\n")
+    print(out / "verified.json")
+
+
 def main():
+    if sys.argv[1:2] == ["verify"]:
+        verify()
+        return
     args = parse()
     bin_dir = managed_bin(args.offline)
     java = str(bin_dir / "java")

@@ -17,6 +17,20 @@ This development directory works with the same JDK as `cargo fabric build`. Its 
 | [Queues and scheduling](scheduling.md) | Bounded admission, readiness, batching, shutdown and worker selection |
 | [JVM diagnostics](diagnostics.md) and [compiler logs](jitwatch.md) | JFR recordings, native profiler samples, jcstress outcomes and JITWatch compilation records |
 
+## Check without measuring
+
+```sh
+python3 benchmarks/java/run.py verify buffers --offline --out target/check-buffers
+python3 benchmarks/java/run.py verify queues --offline --out target/check-queues
+python3 benchmarks/java/run.py verify adapters --offline --out target/check-adapters
+```
+
+Choose a fresh directory for each run. Each command uses the managed JDK and a single locked dependency group. It compiles Meter and the selected source, checks completion in one JVM, and writes `verified.json` only after verifying the output and input digests. The runner keeps a separate log for each process it starts. Verification does not launch Minecraft, load a mod, start a profiler or collect timing samples.
+
+- `buffers` checks 96 JDK and Netty combinations across eight sizes, including zero. It checks confined and shared segment accessibility, closed scopes and composite release after interrupted setup. It skips the unsupported Agrona configuration.
+- `queues` checks 24 serial operations and 17 supported producer and consumer combinations. Each concurrent case verifies one burst, including publication, cancelled completions and the final drain.
+- `adapters` checks deterministic generation, class verification, loading and dispatch for javac, ASM and the JDK Class-File API at 0, 1, 255 and 1,024 cases.
+
 ## Plot results
 
 ```sh

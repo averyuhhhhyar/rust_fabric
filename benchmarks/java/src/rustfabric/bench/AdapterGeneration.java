@@ -179,15 +179,23 @@ public final class AdapterGeneration {
     }
 
     public static void main(String[] args) throws Throwable {
+        boolean checkOnly = args.length == 1 && args[0].equals("verify");
+        if (checkOnly) args = new String[] {"call", "0", "1", "255", "1024"};
         if (args.length < 2) throw new IllegalArgumentException("Expected mode and adapter sizes");
+        int checked = 0;
         String mode = args[0];
         for (int i = 1; i < args.length; ++i) {
             int n = Integer.parseInt(args[i]);
             if (n < 0 || n > 1024) throw new IllegalArgumentException("Expected 0 to 1024 cases");
-            Meter.compareReset("adapter/" + mode + "/" + n, mode.equals("call") ? 256 : 1,
-                () -> input = 611, variant(mode, "javac", AdapterGeneration::javac, n),
+            var methods = new Variant[] {
+                variant(mode, "javac", AdapterGeneration::javac, n),
                 variant(mode, "asm", AdapterGeneration::asm, n),
-                variant(mode, "classfile", AdapterGeneration::standard, n));
+                variant(mode, "classfile", AdapterGeneration::standard, n)
+            };
+            checked += methods.length;
+            if (!checkOnly) Meter.compareReset("adapter/" + mode + "/" + n,
+                mode.equals("call") ? 256 : 1, () -> input = 611, methods);
         }
+        if (checkOnly) System.out.println("RF_CHECK AdapterGeneration " + checked);
     }
 }
