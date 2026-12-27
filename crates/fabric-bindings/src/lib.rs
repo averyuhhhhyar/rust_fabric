@@ -56,6 +56,9 @@ pub mod statics {
 
 /// Typed Java interop is confined to the native callback that owns the frame.
 pub mod java {
+    /// Use `java.env.cast_local::<JByteArray>(object)` for a byte array returned
+    /// by a typed JVM method. Copy its bytes before leaving the callback.
+    pub use jni::objects::JByteArray;
     pub use jni::objects::JObject;
     /// Passed to generated method and field bindings. Never send it to a worker.
     pub struct Java<'a, 'local> {

@@ -1,6 +1,6 @@
 use fabric::{
     ModInitializer, Result,
-    java::{JObject, Java},
+    java::{JByteArray, JObject, Java},
     server::commands::{self, Command, Context, Permission, Span},
 };
 
@@ -85,6 +85,14 @@ impl ModInitializer for CommandFixture {
 )]
 fn minimum_y(java: &mut Java, level: &JObject<'_>) -> Result<i32> {}
 
+#[fabric::java_method(class = "java.util.Arrays", name = "copyOf", descriptor = "([BI)[B")]
+fn copy_bytes<'a>(
+    java: &mut Java<'_, 'a>,
+    array: &JObject<'a>,
+    length: i32,
+) -> Result<JObject<'a>> {
+}
+
 #[fabric::java_method(class = "java.lang.Math", name = "abs")]
 fn absolute(java: &mut Java, value: i32) -> Result<i32> {}
 
@@ -101,6 +109,13 @@ fn bulk(source: &mut Context<'_, '_>, name: &str, args: &str) -> Result<i32> {
             .into_iter()
             .find(|other| other.dimension != original && other.dimension == "minecraft:the_nether")
             .expect("missing Nether");
+        let bytes = source.with_java(|java| {
+            let original = java.env.byte_array_from_slice(&[0, 1, 127, 128, 255])?;
+            let copy = copy_bytes(java, &original, 6)?;
+            let copy = java.env.cast_local::<JByteArray>(copy)?;
+            java.env.convert_byte_array(&copy)
+        })?;
+        assert_eq!(bytes, [0, 1, 127, 128, 255, 0]);
         let start = source.with_level_java(minimum_y)?;
         let result = source.with_level(&other.dimension, |nested| {
             let expected = nested.position()?.min_y;
