@@ -150,7 +150,7 @@ public class LocalSession {
         if (actor.isPlayer() && actor instanceof Player player) builder.blockBag(getBlockBag(player));
         var session = builder.build();
         Request.applyIfPresent(request -> request.setEditSession(session));
-        session.setMask(mask);
+        session.setMask(this instanceof LiveEdits.Owner ? getMask() : mask);
         prepare(session, actor);
         return session;
     }

@@ -15,6 +15,8 @@ import com.sk89q.worldedit.command.tool.Tool;
 import com.sk89q.worldedit.extension.platform.Actor;
 import com.sk89q.worldedit.fabric.FabricAdapter;
 import com.sk89q.worldedit.fabric.internal.FabricWorldEdit;
+import com.sk89q.worldedit.function.mask.Mask;
+import com.sk89q.worldedit.function.mask.Masks;
 import com.sk89q.worldedit.math.BlockVector3;
 import com.sk89q.worldedit.regions.Region;
 import com.sk89q.worldedit.regions.RegionSelector;
@@ -24,7 +26,9 @@ import com.sk89q.worldedit.util.SideEffectSet;
 import com.sk89q.worldedit.world.World;
 import com.sk89q.worldedit.world.item.ItemType;
 import dev.rustfabric.worldedit.LiveEdits;
+import dev.rustfabric.worldedit.LiveMask;
 import dev.rustfabric.worldedit.PlayerSelection;
+import dev.rustfabric.worldedit.SessionMasks;
 import dev.rustfabric.worldedit.SessionPolicy;
 import dev.rustfabric.worldedit.SessionZone;
 import dev.rustfabric.worldedit.ToolBindings;
@@ -43,7 +47,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 
 /** A live player's JVM selection view. Command state stays on the owner thread. */
-final class CommandSession extends LocalSession implements ToolInput.Owner, LiveEdits.Owner,
+final class CommandSession extends LocalSession implements ToolInput.Owner, LiveMask.Owner,
         FabricWorldEdit.Profile {
     private static final AtomicLong NEXT = new AtomicLong();
     private final String uid;
@@ -308,6 +312,39 @@ final class CommandSession extends LocalSession implements ToolInput.Owner, Live
 
     @Override public void setTimeout(int value) {
         super.setTimeout(limit(true, true, value));
+    }
+
+    @Override public Mask getMask() {
+        Mask previous = super.getMask();
+        if (bindingId == 0 || liveServer() == null) return previous;
+        long version = SessionMasks.version(identity);
+        if (version < 0) return previous;
+        if (version == 0) {
+            super.setMask(null);
+        } else if (!(previous instanceof LiveMask view && view.matches(this, version))) {
+            super.setMask(new LiveMask(this, version));
+        }
+        return super.getMask();
+    }
+
+    @Override public void setMask(Mask mask) {
+        if (bindingId != 0 && liveServer() != null) {
+            if (mask instanceof LiveMask view) {
+                if (view == getMask()) return;
+                throw new IllegalArgumentException("Cannot import a stale or foreign command mask");
+            }
+            boolean changed;
+            if (mask == null) changed = SessionMasks.install(identity, 0);
+            else if (mask == Masks.alwaysTrue()) changed = SessionMasks.install(identity, 1);
+            else if (mask == Masks.negate(Masks.alwaysTrue())) changed = SessionMasks.install(identity, 2);
+            else changed = SessionMasks.plugin(identity, bindingId);
+            if (!changed) throw new IllegalStateException("Cannot change the mask during an edit");
+        }
+        super.setMask(mask);
+    }
+
+    @Override public Mask maskForCommand(long binding) {
+        return bindingId == binding && liveServer() != null ? super.getMask() : null;
     }
 
     @Override public ZoneId getTimeZone() {

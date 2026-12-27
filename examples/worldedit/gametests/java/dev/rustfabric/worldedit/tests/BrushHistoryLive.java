@@ -42,6 +42,47 @@ import net.minecraft.world.phys.Vec3;
 final class BrushHistoryLive {
     private BrushHistoryLive() {}
 
+    private static void retireDuringReplay(GameTestHelper test, Player actor, Consumer<String> run,
+                                           String coordinates, BlockPos at) throws Exception {
+        var sessions = WorldEdit.getInstance().getSessionManager();
+        var current = sessions.get(actor);
+        var level = test.getLevel();
+        current.clearHistory();
+        current.setMask(com.sk89q.worldedit.function.mask.Masks.alwaysTrue());
+        run.accept("//sel cuboid");
+        run.accept("//pos1 " + coordinates);
+        run.accept("//pos2 " + coordinates);
+        run.accept("//set stone");
+        test.assertTrue(level.getBlockState(at).is(Blocks.STONE), "Missing native edit before retirement");
+        try (var edit = current.createEditSession(actor)) {
+            edit.getChangeSet().add(new Change() {
+                private boolean used;
+                @Override public void undo(UndoContext context) {
+                    test.assertTrue(!used, "Replayed a retired undo");
+                    used = true;
+                    sessions.remove(actor);
+                    test.assertTrue(sessions.get(actor) != current, "Reattached the active session");
+                    sessions.remove(actor);
+                }
+
+                @Override public void redo(UndoContext context) {
+                    throw new AssertionError("Replayed a retired redo");
+                }
+            });
+            current.remember(edit);
+            current.remember(edit);
+            test.assertTrue(current.undo(null, actor) == edit, "Nested removal disrupted the active undo");
+        }
+        var fresh = sessions.get(actor);
+        test.assertTrue(fresh != current && fresh.redo(null, actor) == null, "Detached redo survived");
+        run.accept("//undo");
+        test.assertTrue(level.getBlockState(at).is(Blocks.GLASS), "Detached undo hid a native edit");
+        run.accept("//redo");
+        test.assertTrue(level.getBlockState(at).is(Blocks.STONE), "Lost the surviving native redo");
+        fresh.clearHistory();
+        System.out.println("RF_RETIRE_HISTORY nested session removals preserve native edits OK");
+    }
+
     @SuppressWarnings("deprecation")
     private static void failedReplay(GameTestHelper test, LocalSession session, Player actor) {
         var expected = new IllegalArgumentException("custom change");
@@ -182,9 +223,13 @@ final class BrushHistoryLive {
             session.setSideEffectSet(custom);
             test.assertTrue(session.getSideEffectSet() == custom, "Lost immutable API side effects");
             session.setPlaceAtPos1(true);
+            server.getCommands().performPrefixedCommand(player.createCommandSourceStack(), "//gmask #existing");
+            var before = session.getMask();
             player.teleportTo(other, 0.5, 90, 0.5, Set.of(), yaw, pitch, true);
             test.assertTrue(player.level() == other && WorldEdit.getInstance().getSessionManager().get(actor) == session,
                     "Lost the actor session across dimensions");
+            test.assertTrue(before != null && session.getMask() == before, "Dimension changed the global mask");
+            server.getCommands().performPrefixedCommand(player.createCommandSourceStack(), "//gmask");
             String zone = SessionZone.read(player.getUUID().toString());
             test.assertTrue(session.getTimeZone() == customZone && zone.equals(customZone.getId()),
                     "Dimension changed the snapshot time zone");
@@ -211,6 +256,7 @@ final class BrushHistoryLive {
         }
         server.getCommands().performPrefixedCommand(player.createCommandSourceStack(), "//perf lighting on");
         test.assertTrue(session.getTimeZone() == customZone, "Stale time zone after return");
+        test.assertTrue(session.getMask() == null, "Returning restored a replaced mask");
         test.assertTrue(!session.isPlaceAtPos1(), "Returning restored stale placement");
         test.assertTrue(session.getBlockChangeLimit() == 7 && session.getTimeout() == 73,
                 "Returning to the original dimension restored pre-clamp settings");
@@ -296,6 +342,7 @@ final class BrushHistoryLive {
             session.clearHistory();
             run.accept("//undo");
             test.assertTrue(level.getBlockState(at).is(Blocks.DIRT), "Direct clear left stale command edits");
+            var detached = MaskLive.run(test, actor, session, run, at);
 
             session.remember(original);
             session.remember(original);
@@ -314,6 +361,8 @@ final class BrushHistoryLive {
             session.setFastMode(true);
             session.setPlaceAtPos1(true);
             sessions.remove(actor);
+            test.assertTrue(sessions.get(actor).getMask() == null && MaskLive.rejected(detached, point),
+                    "Retired command mask still active");
             test.assertTrue(sessions.get(actor).getTimeZone().equals(ZoneId.systemDefault())
                     && SessionZone.read(player.getUUID().toString()).isEmpty(), "Stale snapshot time zone");
             test.assertTrue(!sessions.get(actor).isPlaceAtPos1(), "Stale placement");
@@ -324,10 +373,12 @@ final class BrushHistoryLive {
             run.accept("//undo");
             test.assertTrue(level.getBlockState(at).is(Blocks.GLASS), "Replayed an edit from a retired session");
             test.assertTrue(sessions.get(actor).undo(null, actor) == null, "A replacement inherited detached edits");
+            retireDuringReplay(test, actor, run, coordinates, at);
         } finally {
             player.setItemInHand(InteractionHand.MAIN_HAND, hand);
             level.setBlockAndUpdate(at, previous);
         }
+        System.out.println("RF_MASK API constants, callback order, dimensions, stale and off-thread views OK");
         System.out.println("RF_TIMEZONE command, API, daylight saving, dimensions and retirement OK");
         System.out.println("RF_LIMITS command, API, permission cap, dimensions and reset OK");
         System.out.println("RF_EFFECTS fast, perf, brush and CUI across dimensions OK");

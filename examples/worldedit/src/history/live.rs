@@ -145,7 +145,7 @@ impl History {
         self.update(source, |history| *history = Self::default())
     }
 
-    fn remove_owner(&mut self, owner: i64) {
+    pub(crate) fn remove_owner(&mut self, owner: i64) {
         let keep = |row: &ChangeSet| row.live.as_ref().is_none_or(|ticket| ticket.owner != owner);
         self.past.retain(keep);
         self.future.retain(keep);
@@ -289,7 +289,12 @@ fn clear(identity: String, owner: i64, retire: bool) -> bool {
         return true;
     };
     let Ok(mut current) = actor.try_borrow_mut() else {
-        return false;
+        if retire {
+            // JVM clear(true) has released the objects even though the
+            // cursor is in use. Never queue an ordinary recursive clear.
+            local_session::defer_history_removal(&identity, owner);
+        }
+        return retire;
     };
     if let Some(state) = current.current_mut() {
         if retire {
@@ -338,6 +343,55 @@ mod tests {
             affected: 1,
             ..ChangeSet::default()
         }
+    }
+
+    #[test]
+    fn nested_detaches_prune_both_sides_without_discarding_native_edits() {
+        local_session::clear();
+        let owner = local_session::for_actor("a".into());
+        {
+            let mut actor = owner.borrow_mut();
+            let history = &mut actor.in_world("home".into()).0.history;
+            history.remember(edit());
+            assert_eq!(history.publish(edit(), "a".into(), 10, 15), 0);
+            history.remember(edit());
+            history.publish(edit(), "a".into(), 10, 15);
+            history
+                .step_with(false, |_| {
+                    assert!(!clear("a".into(), 10, false));
+                    for id in [9, 10, 10, 11] {
+                        assert!(clear("a".into(), id, true));
+                        assert!(
+                            local_session::existing("a")
+                                .unwrap()
+                                .try_borrow_mut()
+                                .is_err()
+                        );
+                    }
+                    Ok(())
+                })
+                .unwrap();
+            history.step_with(false, |_| Ok(())).unwrap();
+            assert_eq!(history.mask(), 3);
+        }
+        let other = local_session::for_actor("b".into());
+        let mut other = other.borrow_mut();
+        let unaffected = &mut other.in_world("home".into()).0.history;
+        unaffected.publish(edit(), "b".into(), 10, 15);
+        let again = local_session::existing("a").unwrap();
+        assert!(std::rc::Rc::ptr_eq(&owner, &again));
+        {
+            let mut actor = again.borrow_mut();
+            let history = &mut actor.in_world("away".into()).0.history;
+            assert_eq!(history.mask(), 0);
+            assert_eq!((history.past.len(), history.future.len()), (1, 1));
+            assert_eq!(history.publish(edit(), "a".into(), 12, 15), 0);
+            assert!(clear("a".into(), 10, true));
+        }
+        let fresh = local_session::existing("a").unwrap();
+        assert_eq!(fresh.borrow_mut().current_mut().unwrap().history.mask(), 1);
+        assert_eq!(unaffected.mask(), 1);
+        local_session::clear();
     }
 
     #[test]

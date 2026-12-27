@@ -3,6 +3,8 @@
 
 //! Masks whose answer depends on the position, another block, or the
 //! current request. Only state-only leaves may cache answers by state ID.
+mod binding;
+
 use super::{Call, biomes, calculate, formula::MaskExpression};
 use crate::{
     Error, Result,
@@ -62,6 +64,8 @@ impl Offset {
 }
 
 pub(crate) enum Filter {
+    Constant(bool),
+    Plugin(i64),
     And(Vec<Mask>),
     Not(Mask),
     Neighbors(Offset, Mask),
@@ -362,6 +366,8 @@ impl Mask {
             return self.test(blocks, source, state);
         };
         Ok(match filter {
+            Filter::Constant(answer) => *answer,
+            Filter::Plugin(owner) => binding::custom(source, *owner, point)?,
             Filter::And(all) => {
                 for mask in all {
                     if !mask.at_source(blocks, source, point, state, extent)? {

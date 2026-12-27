@@ -352,7 +352,8 @@ pub(super) fn count(call: &mut Call, args: &mut Arguments) -> Result<()> {
 pub(super) fn global_mask(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let mask = args.next().map(|s| call.mask_at(s, "[mask]")).transpose()?;
     args.finish()?;
-    call.state.mask = mask;
+    let identity = call.source.player_id()?.unwrap_or_default();
+    crate::local_session::mask::replace(&identity, &mut call.state.mask, mask)?;
     call.info(if call.state.mask.is_some() {
         "Global mask set."
     } else {

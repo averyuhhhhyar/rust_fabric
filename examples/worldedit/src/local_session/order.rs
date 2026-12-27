@@ -2,12 +2,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! A nested JVM edit may inspect the current mode while Rust owns the undo
 //! cursor. It must never change the buffering policy midway through an edit.
+pub(crate) mod mask;
 pub(crate) mod zone;
 
 use super::{Actor, Placement, PlacementType, SESSIONS};
 use crate::{edit_session::reorder::Reorder, util::side_effect_set::SideEffectSet};
 use std::{
     cell::{Cell, RefCell},
+    collections::BTreeSet,
     rc::Rc,
 };
 
@@ -15,6 +17,7 @@ use std::{
 pub(super) struct Policy {
     mode: Cell<Reorder>,
     zone: RefCell<String>,
+    mask: mask::Scope,
     effects: Cell<SideEffectSet>,
     pending_effects: Cell<Option<EffectOrigin>>,
     blocks: Cell<Option<i32>>,
@@ -26,6 +29,7 @@ pub(super) struct Policy {
 
 impl Policy {
     pub(super) fn apply_to(&self, state: &mut super::LocalSession) {
+        self.mask.sync(&mut state.mask);
         state.reorder = self.mode.get();
         state.effects = self.effects.get();
         state.change_limit = self.blocks.get();
@@ -40,6 +44,7 @@ pub(super) struct Entry {
     actor: Rc<RefCell<Actor>>,
     policy: Rc<Policy>,
     pending_disconnect: Cell<bool>,
+    pub(super) retired: RefCell<BTreeSet<i64>>,
 }
 
 impl Default for Entry {
@@ -48,6 +53,7 @@ impl Default for Entry {
         Self {
             policy: Rc::clone(&actor.policy),
             pending_disconnect: Cell::new(false),
+            retired: RefCell::default(),
             actor: Rc::new(RefCell::new(actor)),
         }
     }
@@ -57,6 +63,17 @@ impl Entry {
     pub(super) fn owner(&self) -> Rc<RefCell<Actor>> {
         if self.pending_disconnect.get() {
             self.disconnect();
+        }
+        // A nested replay may have detached multiple JVM owners. Wait
+        // until the active row has settled on one side of the cursor.
+        let pending = !self.retired.borrow().is_empty();
+        if pending && let Ok(mut actor) = self.actor.try_borrow_mut() {
+            let owners = self.retired.take();
+            if let Some(state) = actor.current_mut() {
+                for id in owners {
+                    state.history.remove_owner(id);
+                }
+            }
         }
         Rc::clone(&self.actor)
     }
@@ -103,6 +120,7 @@ fn reorder(identity: &[u8], action: i32) -> i32 {
             if action == -1 {
                 entry.policy.mode.set(Reorder::Fast);
                 entry.policy.zone.borrow_mut().clear();
+                entry.policy.mask.retire();
                 entry.policy.effects.set(SideEffectSet::defaults());
                 entry.policy.pending_effects.set(None);
                 entry.policy.blocks.set(None);

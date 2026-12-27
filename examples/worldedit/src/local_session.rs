@@ -3,7 +3,8 @@
 //! WorldEdit LocalSession and history, owned by the server thread.
 mod order;
 pub(crate) use order::{
-    EffectOrigin, SessionLimit, set_command_effects, set_command_order, set_command_placement, zone,
+    EffectOrigin, SessionLimit, mask, set_command_effects, set_command_order,
+    set_command_placement, zone,
 };
 mod placement;
 mod preference;
@@ -107,6 +108,7 @@ impl Actor {
         let mut preference = std::mem::take(&mut self.pending_default);
         let mut history = History::default();
         let mut clipboard = None;
+        let mut mask = None;
         let mut cui = crate::command::cui::Link::default();
         if let Some(last) = self.current.replace(dimension.clone())
             && let Some(previous) = self.worlds.get_mut(&last)
@@ -114,6 +116,7 @@ impl Actor {
             preference = std::mem::take(&mut previous.preference);
             history = std::mem::take(&mut previous.history);
             clipboard = previous.clipboard.take();
+            mask = previous.mask.take();
             cui = std::mem::take(&mut previous.cui);
             let old = std::mem::take(&mut previous.selector);
             selector = old.unassigned();
@@ -125,6 +128,7 @@ impl Actor {
             selector = saved;
         }
         let state = self.worlds.entry(dimension).or_default();
+        state.mask = mask;
         self.policy.apply_to(state);
         state.selector = selector;
         state.preference = preference;
@@ -192,6 +196,14 @@ pub(crate) fn disconnect(identity: &str) {
 
 pub(crate) fn existing(identity: &str) -> Option<Rc<RefCell<Actor>>> {
     SESSIONS.with_borrow(|sessions| sessions.get(identity).map(order::Entry::owner))
+}
+
+pub(crate) fn defer_history_removal(identity: &str, owner: i64) {
+    SESSIONS.with_borrow(|all| {
+        if let Some(entry) = all.get(identity) {
+            entry.retired.borrow_mut().insert(owner);
+        }
+    });
 }
 
 /// Release the map borrow before touching Java. A same-player recursive
