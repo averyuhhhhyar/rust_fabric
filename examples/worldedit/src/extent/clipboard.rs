@@ -20,6 +20,9 @@ use std::{
 pub(crate) struct ClipboardHolder {
     pub data: Arc<BlockArrayClipboard>,
     pub transform: Transform,
+    /// Original file records for export. Obsolete block entities and
+    /// source coordinates never enter a live placement through this map.
+    pub archive: Arc<BTreeMap<usize, Arc<[u8]>>>,
 }
 
 impl From<BlockArrayClipboard> for ClipboardHolder {
@@ -27,6 +30,7 @@ impl From<BlockArrayClipboard> for ClipboardHolder {
         Self {
             data: Arc::new(data),
             transform: Transform::default(),
+            archive: Default::default(),
         }
     }
 }

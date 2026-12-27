@@ -74,6 +74,43 @@ impl Schematic {
         })
     }
 
+    /// Legacy WE files keep tile data even when the game now stores
+    /// everything in the state. Keep an archive for file roundtrips.
+    /// The world, patterns and brushes see only modern entity payloads.
+    fn holder(mut self, resolve: impl FnMut(&str) -> Result<StateId>) -> Result<ClipboardHolder> {
+        use fastnbt::Value;
+        let mut archive = BTreeMap::new();
+        for (i, raw) in std::mem::take(&mut self.entities) {
+            let mut tag: HashMap<String, Value> = nbt::read(&raw)?;
+            let name = &self.palette[self.cells[i] as usize];
+            let block = name.split('[').next().unwrap_or_default();
+            let id = tag.get("id").and_then(Value::as_str).unwrap_or_default();
+            let archived = matches!(id, "minecraft:bed" | "bed")
+                && block.starts_with("minecraft:")
+                && block.ends_with("_bed")
+                || matches!(id, "minecraft:note_block" | "note_block")
+                    && block == "minecraft:note_block";
+            if archived {
+                archive.insert(i, raw);
+                continue;
+            }
+            let mut local = false;
+            for name in ["x", "y", "z"] {
+                local |= tag.remove(name).is_some();
+            }
+            if local {
+                archive.insert(i, raw);
+                let stripped = fastnbt::to_bytes(&tag).map_err(|_| nbt::invalid())?;
+                self.entities.insert(i, stripped.into());
+            } else {
+                self.entities.insert(i, raw);
+            }
+        }
+        let mut holder = ClipboardHolder::from(self.clipboard(resolve)?);
+        holder.archive = Arc::new(archive);
+        Ok(holder)
+    }
+
     fn clipboard(
         self,
         mut resolve: impl FnMut(&str) -> Result<StateId>,
@@ -133,6 +170,20 @@ fn baked_region(region: CuboidRegion, origin: Point, transform: Transform) -> Re
 }
 
 impl ClipboardHolder {
+    fn export(
+        &self,
+        data: &BlockArrayClipboard,
+        name: impl FnMut(StateId) -> Result<String>,
+    ) -> Result<Schematic> {
+        let mut contents = Schematic::capture(data, name)?;
+        if self.transform == Transform::default() {
+            contents
+                .entities
+                .extend(self.archive.iter().map(|(&k, v)| (k, Arc::clone(v))));
+        }
+        Ok(contents)
+    }
+
     /// Bake a transformed view into a fresh clipboard for export. The actor's
     /// clipboard remains unchanged, including its lazy transform.
     fn baked(
@@ -178,7 +229,11 @@ impl ClipboardHolder {
             if let (Some(input), Some(output)) = (&self.data.biomes, &mut biomes) {
                 output.cells[dest] = input.cells[index];
             }
-            if let Some(tag) = self.data.entities.get(&index) {
+            if let Some(tag) = self
+                .archive
+                .get(&index)
+                .or_else(|| self.data.entities.get(&index))
+            {
                 entities.insert(dest, Arc::clone(tag));
             } else {
                 // Several source cells may round to the same destination.
@@ -230,6 +285,7 @@ mod tests {
             let holder = ClipboardHolder {
                 data: Arc::new(clip),
                 transform,
+                archive: Default::default(),
             };
             let baked = holder
                 .bake_cells(
@@ -394,5 +450,65 @@ mod tests {
             assert_eq!(data["Slot"].as_i64(), Some(slot));
             assert_eq!(data["count"].as_i64(), Some(count));
         }
+    }
+}
+
+#[cfg(test)]
+mod archive_tests {
+    use super::*;
+    use fastnbt::Value;
+    #[test]
+    fn obsolete_tile_data_is_archived_but_never_sent_to_live_blocks() {
+        let names = [
+            "minecraft:blue_bed[part=head]",
+            "minecraft:note_block[note=2]",
+            "minecraft:chest",
+            "minecraft:stone",
+        ];
+        let tags = [
+            "minecraft:bed",
+            "note_block",
+            "minecraft:chest",
+            "minecraft:bed",
+        ];
+        let entities: BTreeMap<usize, Arc<[u8]>> = tags
+            .iter()
+            .enumerate()
+            .map(|(i, &id)| {
+                let fields = HashMap::from([
+                    ("id", Value::String(id.into())),
+                    ("x", Value::Int(i as i32)),
+                ]);
+                (i, fastnbt::to_bytes(&fields).unwrap().into())
+            })
+            .collect();
+        let sample = Schematic {
+            region: CuboidRegion::new(Point::ZERO, Point::new(3, 0, 0)),
+            origin: Point::ZERO,
+            palette: names.map(str::to_owned).to_vec(),
+            cells: vec![0, 1, 2, 3],
+            biomes: None,
+            entities: entities.clone(),
+            occupants: Vec::new(),
+        };
+        let holder = sample
+            .holder(|name| {
+                Ok(
+                    StateId::from_raw(names.iter().position(|&n| n == name).unwrap() as i32)
+                        .unwrap(),
+                )
+            })
+            .unwrap();
+        // An invalid bed tag on stone must still fail the engine's normal check.
+        assert_eq!(
+            holder.data.entities.keys().copied().collect::<Vec<_>>(),
+            [2, 3]
+        );
+        let chest: HashMap<String, Value> = nbt::read(&holder.data.entities[&2]).unwrap();
+        assert!(!chest.contains_key("x"));
+        let saved = holder
+            .export(&holder.data, |id| Ok(names[id.raw() as usize].into()))
+            .unwrap();
+        assert_eq!(saved.entities, entities);
     }
 }

@@ -141,7 +141,7 @@ fn legacy_signs_keep_json_objects_and_quote_plain_text() {
 }
 
 #[test]
-fn plant_metadata_resolves_once_and_notes_drop_their_tile_records() {
+fn plant_metadata_resolves_once_and_notes_retain_their_export_record() {
     let region = CuboidRegion::new(Point::ZERO, Point::new(3, 0, 0));
     let mut clip = Schematic {
         region,
@@ -176,7 +176,10 @@ fn plant_metadata_resolves_once_and_notes_drop_their_tile_records() {
     })
     .unwrap();
     assert_eq!(calls, 1);
-    assert!(clip.entities.is_empty());
+    assert_eq!(clip.entities.len(), 1);
+    let tag: Compound = fastnbt::from_bytes(&clip.entities[&1]).unwrap();
+    assert_eq!(tag["id"], Value::String("note_block".into()));
+    assert_eq!(tag["note"], Value::Byte(17));
     assert_eq!(clip.cells, [2, 3, 2, 0]);
     assert_eq!(clip.palette[2], "minecraft:potted_blue_orchid");
     assert_eq!(

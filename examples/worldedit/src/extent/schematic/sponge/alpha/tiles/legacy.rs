@@ -135,7 +135,7 @@ fn note(tag: &Compound, props: &str) -> Result<Change> {
         fields.push_str(field);
     }
     fields.push(']');
-    Ok(Change::Flatten(fields))
+    Ok(Change::Replace(fields))
 }
 
 fn skull(tag: &mut Compound, props: &str, wall: bool) -> Result<Change> {

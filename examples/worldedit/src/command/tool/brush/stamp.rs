@@ -76,7 +76,9 @@ impl Stamp {
         position: Point,
         mut mask: Option<&mut Mask>,
     ) -> Result<()> {
-        let ClipboardHolder { data, transform } = &self.holder;
+        let ClipboardHolder {
+            data, transform, ..
+        } = &self.holder;
         // A dynamic selector follows the player, but neighboring source
         // blocks come from the immutable clipboard bound to this brush.
         if let Some(mask) = &mut self.located {

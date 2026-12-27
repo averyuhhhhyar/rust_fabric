@@ -56,7 +56,7 @@ pub(super) fn read(raw: Option<Value>, region: CuboidRegion) -> Result<Tiles> {
 }
 
 // A tile can be retained as it is, change its block state, or be fully
-// represented by a modern state (flower pots and notes).
+// represented by a modern state (flower pots).
 enum Change {
     Keep,
     Replace(String),

@@ -167,7 +167,9 @@ fn copy_cut(
 }
 
 fn paste(call: &mut Call, args: &Arguments, filter: Filter) -> Result<()> {
-    let ClipboardHolder { data, transform } = holder(call)?;
+    let ClipboardHolder {
+        data, transform, ..
+    } = holder(call)?;
     let to = if args.flag('o') {
         data.origin
     } else {

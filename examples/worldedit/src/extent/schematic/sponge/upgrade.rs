@@ -51,7 +51,8 @@ pub(super) fn run(source: &mut Context, version: i32, clip: &mut Schematic) -> R
 pub(super) fn alpha(source: &mut Context, clip: &mut Schematic) -> Result<()> {
     const MC_1_13_2: i32 = 1631;
     let min = clip.region.min();
-    Transfer::new(|kind, bytes: &[u8]| send(source, MC_1_13_2, kind, bytes)).tiles(clip, min)?;
+    Transfer::new(|kind, bytes: &[u8]| send(source, MC_1_13_2, kind, bytes))
+        .tiles(clip, Some(min))?;
     Transfer::new(|kind, bytes: &[u8]| send(source, -1, kind, bytes)).entities(clip, true)
 }
 
@@ -119,7 +120,7 @@ fn convert(s: &mut Schematic, send: impl FnMut(Kind, &[u8]) -> Result<Vec<u8>>) 
             }
         }
     }
-    transfer.tiles(s, super::Point::ZERO)?;
+    transfer.tiles(s, None)?;
     transfer.entities(s, false)
 }
 
@@ -151,13 +152,13 @@ impl<F: FnMut(Kind, &[u8]) -> Result<Vec<u8>>> Transfer<F> {
 
     // ReaderUtil restores absolute positions for Sponge; MCEditSchematicReader
     // passes positions relative to the schematic minimum to the data fixer.
-    fn tiles(&mut self, s: &mut Schematic, offset: super::Point) -> Result<()> {
+    fn tiles(&mut self, s: &mut Schematic, origin: Option<super::Point>) -> Result<()> {
         let mut remaining = MAX_ENTITY_BYTES;
         self.page(
             Kind::BlockEntity,
             &mut s.entities,
             |(i, raw)| {
-                let p = s.region.point_at(**i) - offset;
+                let p = s.region.point_at(**i) - origin.unwrap_or(super::Point::ZERO);
                 let mut data = tag(raw)?;
                 for (key, n) in [("x", p.x), ("y", p.y), ("z", p.z)] {
                     data.insert(key.into(), Value::Int(n));
@@ -166,8 +167,12 @@ impl<F: FnMut(Kind, &[u8]) -> Result<Vec<u8>>> Transfer<F> {
             },
             |(_, raw), bytes| {
                 let mut data = tag(bytes)?;
-                for key in ["x", "y", "z"] {
-                    data.remove(key);
+                // MCEdit tags preserve their relative coordinates when
+                // saved to Sponge v3. Strip these before live use in holder().
+                if origin.is_none() {
+                    for key in ["x", "y", "z"] {
+                        data.remove(key);
+                    }
                 }
                 let encoded = fastnbt::to_bytes(&data).map_err(|_| invalid())?;
                 remaining = remaining

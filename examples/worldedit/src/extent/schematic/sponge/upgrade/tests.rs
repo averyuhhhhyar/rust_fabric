@@ -179,11 +179,11 @@ fn legacy_tiles_are_relative_and_do_not_rewrite_resolved_states() {
         Ok(frame)
     });
     let offset = clip.region.min();
-    transfer.tiles(&mut clip, offset).unwrap();
+    transfer.tiles(&mut clip, Some(offset)).unwrap();
     assert_eq!(calls, 1);
     assert_eq!(clip.palette, blocks);
     let tile = tag(&clip.entities[&1]).unwrap();
-    assert!(!tile.contains_key("x"));
+    assert_eq!(tile["x"], Value::Int(1));
 }
 
 fn old_stand() -> Compound {

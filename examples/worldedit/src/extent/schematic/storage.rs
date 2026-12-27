@@ -156,8 +156,7 @@ impl Folder {
         if let Some(volume) = &mut contents.biomes {
             Arc::make_mut(volume).resolve(&source.biomes()?);
         }
-        let data = contents.clipboard(|state| blocks.state(source, state, "<schematic>"))?;
-        Ok(data.into())
+        contents.holder(|state| blocks.state(source, state, "<schematic>"))
     }
 
     pub fn save(
@@ -171,8 +170,7 @@ impl Folder {
     ) -> Result<bool> {
         let (path, overwrite) = self.target(name, force)?;
         let data = clip.baked(source, blocks)?;
-        let contents =
-            Schematic::capture(&data, |state| Ok(blocks.info(source, state)?.name.clone()))?;
+        let contents = clip.export(&data, |state| Ok(blocks.info(source, state)?.name.clone()))?;
         self.store(&path, overwrite, format, &contents)?;
         Ok(overwrite)
     }
