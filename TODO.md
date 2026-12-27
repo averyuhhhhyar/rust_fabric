@@ -37,13 +37,14 @@ Keep [dependency findings](DEFECTS.md) separate.
 
 ### First end-to-end content mod
 
-- [ ] Register entirely new items through typed Rust APIs. Support registry
+- [x] Register entirely new items through typed Rust APIs. Support registry
   keys, factories, component defaults, behavior, creative tabs, translations,
   item models and generated resources. Verify give, use, save and reload.
   The [item fixture](tests/fixtures/lifecycle/src/content.rs) exercises the
   typed registration path, generated models and translations. The client
-  verifies inventory synchronization and resource reload. Reopen a saved
-  world and verify the stack in the player inventory.
+  verifies inventory synchronization and resource reload. [Reopening the save](tests/fixtures/lifecycle/gametests/java/dev/rustfabric/tests/ItemClientChecks.java)
+  preserves the damaged tool and gem count. A Rust slot write reaches both
+  client and server after reconnect.
 - [x] Register new mob types through typed Rust APIs. Supply a Rust-backed
   entity factory, dimensions, category, tracking, persistence and spawn egg.
   Exercise the [mob builder](crates/fabric/src/content/mob.rs) on summon,
@@ -54,21 +55,25 @@ Keep [dependency findings](DEFECTS.md) separate.
   [goal priorities](crates/fabric/src/content/mob/goals.rs), conflicting
   controls and [start, tick and stop behavior](tests/fixtures/lifecycle/gametests/java/dev/rustfabric/tests/MobBehaviorTest.java)
   on the logical server.
-- [ ] Configure natural spawning with typed biome selectors, weights, group
+- [x] Configure natural spawning with typed biome selectors, weights, group
   sizes, [placement rules](crates/fabric/src/content/mob/spawn.rs) and spawn
   predicates. The [mob test](tests/fixtures/lifecycle/gametests/java/dev/rustfabric/tests/MobTest.java)
-  checks entries and predicates. Observe the game selecting and spawning
-  the mob in an allowed biome and verify exclusions independently.
-- [ ] Register [custom entity renderers](crates/fabric/src/content/mob/render.rs) from Rust. Cover models, layers,
+  checks entries, exclusions and predicates. A [seeded server test](tests/fixtures/lifecycle/natural/README.md)
+  exercises the vanilla weighted draw, surface rejection and insertion
+  of the registered Rust mob in plains.
+- [x] Register [custom entity renderers](crates/fabric/src/content/mob/render.rs) from Rust. Cover models, layers,
   textures, animation, render state extraction and resource reload. Verify
   the renderer on a client and load the same JAR on a dedicated server
   without resolving client classes. [Reload checks](tests/fixtures/lifecycle/gametests/java/dev/rustfabric/tests/MobRendererChecks.java)
-  pass on a tracked mob. Repeat after disconnecting and reconnecting.
+  cover a tracked mob after resource reload and again after reconnect.
 
 ### Complete the remaining public surface
 
+- [ ] Exercise natural spawning during unattended world ticks with player
+  distances and mob caps. Compare spawn attempts to a Java control in the
+  same seeded environment.
 - [ ] Extend [typed block registration](tests/fixtures/lifecycle/src/content.rs)
-  with block entities, properties, ticking, interaction, block rendering,
+  and block entities with more properties, interaction, block rendering,
   fluids, content registries and block lookups.
 - [ ] Add registry sync, tags, components, attachments, serialization,
   persistent data and transactional item, fluid and custom resource storage.
