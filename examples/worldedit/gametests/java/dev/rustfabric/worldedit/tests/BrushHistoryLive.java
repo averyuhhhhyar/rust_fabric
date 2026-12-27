@@ -34,6 +34,7 @@ import net.minecraft.server.permissions.LevelBasedPermissionSet;
 import net.minecraft.server.permissions.PermissionSet;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.ai.village.poi.PoiTypeIds;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
@@ -49,23 +50,37 @@ final class BrushHistoryLive {
                 && barrel.getCustomName() != null && barrel.getCustomName().getString().equals("Tin");
     }
 
+    private static void barrelPoi(GameTestHelper test, BlockPos at, boolean present) {
+        var manager = test.getLevel().getPoiManager();
+        test.assertTrue(present ? manager.existsAtPosition(PoiTypeIds.FISHERMAN, at) : manager.getType(at).isEmpty(),
+                "Incorrect barrel point of interest at " + at);
+    }
+
     private static void richHistory(GameTestHelper test, LocalSession session, Player actor,
                                     Consumer<String> run, BlockPos at) {
         session.clearHistory();
         run.accept("//set minecraft:barrel{CustomName:\"Tin\"}");
         test.assertTrue(namedBarrel(test, at), "No named barrel before history test");
+        barrelPoi(test, at, true);
         run.accept("//set stone");
+        barrelPoi(test, at, false);
         var removal = session.undo(null, actor);
         test.assertTrue(removal != null && namedBarrel(test, at), "Undo lost previous block entity");
+        barrelPoi(test, at, true);
         var insertion = session.undo(null, actor);
         test.assertTrue(insertion != null && test.getLevel().getBlockState(at).is(Blocks.DIRT),
                 "Undo retained a removed barrel");
+        barrelPoi(test, at, false);
         test.assertTrue(session.redo(null, actor) == insertion && namedBarrel(test, at),
                 "Redo lost current block entity");
+        barrelPoi(test, at, true);
         test.assertTrue(session.redo(null, actor) == removal && test.getLevel().getBlockState(at).is(Blocks.STONE),
                 "Redo returned a different removal");
+        barrelPoi(test, at, false);
         run.accept("//undo 2");
         test.assertTrue(test.getLevel().getBlockState(at).is(Blocks.DIRT), "Command could not replay materialized tags");
+        barrelPoi(test, at, false);
+        System.out.println("RF_HISTORY_POI barrel registration across command and API replay OK");
 
         var point = FabricAdapter.get().adapt(at);
         var world = actor.getWorld();

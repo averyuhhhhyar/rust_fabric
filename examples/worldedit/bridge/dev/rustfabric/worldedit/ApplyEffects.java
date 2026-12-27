@@ -65,6 +65,11 @@ public final class ApplyEffects {
     private static void applyAt(ServerLevel world, BlockPos pos, BlockState previous, int effects) {
         var chunk = world.getChunkAt(pos);
         var state = chunk.getBlockState(pos);
+        // Bulk placement goes through Level.setBlock, which already
+        // updates the POI. Only a subsequent validation write through
+        // LevelChunk can change it here. Other effects need the pre-edit
+        // state, including when several rows wrote this one position.
+        var registered = state;
         var old = previous == null ? state : previous;
         if ((effects & VALIDATION) != 0) {
             // FAST stores the pre-edit state for callbacks, but validation
@@ -80,7 +85,7 @@ public final class ApplyEffects {
         if ((effects & UPDATE) != 0) {
             state.onPlace(world, pos, old, false);
         }
-        notifyChanged(world, chunk, pos, old, state, effects);
+        notifyChanged(world, chunk, pos, old, state, registered, effects);
     }
 
     /** Scalar writes supply their actual previous state, even for a tile-only change. */
@@ -89,11 +94,11 @@ public final class ApplyEffects {
         if (!world.getServer().isSameThread()) {
             throw new IllegalStateException("Block updates require the server thread");
         }
-        notifyChanged(world, chunk, pos, old, state, effects);
+        notifyChanged(world, chunk, pos, old, state, old, effects);
     }
 
     private static void notifyChanged(ServerLevel world, LevelChunk chunk, BlockPos pos,
-            BlockState old, BlockState state, int effects) {
+            BlockState old, BlockState state, BlockState registered, int effects) {
         if ((effects & LIGHTING) != 0) {
             world.getChunkSource().getLightEngine().checkBlock(pos);
         }
@@ -124,8 +129,8 @@ public final class ApplyEffects {
             state.updateNeighbourShapes(world, pos, Block.UPDATE_CLIENTS, 512);
             state.updateIndirectNeighbourShapes(world, pos, Block.UPDATE_CLIENTS, 512);
         }
-        if ((effects & POI_UPDATE) != 0) {
-            world.updatePOIOnBlockStateChange(pos, old, state);
+        if ((effects & POI_UPDATE) != 0 && registered != state) {
+            world.updatePOIOnBlockStateChange(pos, registered, state);
         }
     }
 }
