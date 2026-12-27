@@ -253,6 +253,9 @@ public class SessionManager {
             } finally {
                 stored.checking = false;
             }
+            if (!stored.idle && sessions.get(id) == stored && stored.session instanceof CommandSession live) {
+                live.resumeCui();
+            }
             // isActive may remove or replace the same owner.
             stored = sessions.get(id);
         }

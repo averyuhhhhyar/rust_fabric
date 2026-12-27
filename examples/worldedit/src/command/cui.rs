@@ -16,7 +16,7 @@ use fabric::server::{
     commands::{Context, with_java_player},
     play::{PlayChannel, PlayConnection},
 };
-use handshake::Handshake;
+use handshake::{Client, Handshake};
 
 // The external CUI protocol library owns both codecs and the PLAY
 // receiver on an integrated server. It exposes neither sender identity
@@ -37,6 +37,45 @@ pub(super) fn install() {
     }
 }
 
+fn client(source: &mut Context) -> fabric::Result<Option<Client<PlayConnection>>> {
+    let Some(id) = source.player_id()? else {
+        return Ok(None);
+    };
+    let Some(owner) = local_session::existing(&id) else {
+        return Ok(None);
+    };
+    let Ok(mut actor) = owner.try_borrow_mut() else {
+        return Ok(None);
+    };
+    Ok(actor.current_mut().and_then(|state| state.cui.0.client()))
+}
+
+// A legacy /we cui activation has version -1. Absence, a stale token or
+// another mod owning the channel must remain distinguishable from it.
+const NO_CLIENT: i32 = -2;
+
+fn checked_version<T: Eq>(peer: Client<T>, current: Option<T>) -> i32 {
+    if Some(peer.connection) == current {
+        peer.version
+    } else {
+        NO_CLIENT
+    }
+}
+
+#[fabric::java_export(class = "dev.rustfabric.worldedit.CuiEvents", name = "version")]
+fn version<'a>(java: &mut Java<'_, 'a>, player: JObject<'a>) -> fabric::Result<i32> {
+    if !available() {
+        return Ok(NO_CLIENT);
+    }
+    Ok(with_java_player(java, &player, |source| {
+        let Some(peer) = client(source)? else {
+            return Ok(NO_CLIENT);
+        };
+        Ok(checked_version(peer, CUI.connection(source)?))
+    })?
+    .unwrap_or(NO_CLIENT))
+}
+
 /// Direct JVM events share the command session's negotiation and channel.
 /// Never create a session here or retain a borrow while Java sends the packet.
 #[fabric::java_export(class = "dev.rustfabric.worldedit.CuiEvents", name = "send")]
@@ -49,19 +88,7 @@ fn send_event<'a>(
         return Ok(false);
     }
     let sent = with_java_player(java, &player, |source| {
-        let Some(id) = source.player_id()? else {
-            return Ok(false);
-        };
-        let Some(owner) = local_session::existing(&id) else {
-            return Ok(false);
-        };
-        let client = {
-            let Ok(mut actor) = owner.try_borrow_mut() else {
-                return Ok(false);
-            };
-            actor.current_mut().and_then(|state| state.cui.0.client())
-        };
-        let Some(peer) = client else {
+        let Some(peer) = client(source)? else {
             return Ok(false);
         };
         if !event::supported(peer.version, &packet) {
@@ -146,4 +173,23 @@ fn dispatch(
         }
     }
     Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn live_version_requires_the_same_connection_for_both_protocols() {
+        let mut gate = Handshake::default();
+        gate.manual(9);
+        let legacy = gate.client().unwrap();
+        assert_eq!(checked_version(legacy, None), NO_CLIENT);
+        assert_eq!(checked_version(legacy, Some(9)), -1);
+        assert!(gate.accept(10, b"v|3"));
+        assert_eq!(checked_version(legacy, Some(10)), NO_CLIENT);
+        let current = gate.client().unwrap();
+        assert_eq!(checked_version(current, Some(9)), NO_CLIENT);
+        assert_eq!(checked_version(current, Some(10)), 3);
+    }
 }

@@ -26,6 +26,7 @@ import com.sk89q.worldedit.util.SideEffectSet;
 import com.sk89q.worldedit.world.World;
 import com.sk89q.worldedit.world.item.ItemType;
 import com.sk89q.worldedit.world.snapshot.experimental.SnapshotInfo;
+import dev.rustfabric.worldedit.CuiEvents;
 import dev.rustfabric.worldedit.LiveEdits;
 import dev.rustfabric.worldedit.LiveMask;
 import dev.rustfabric.worldedit.PlayerSelection;
@@ -475,6 +476,68 @@ final class CommandSession extends LocalSession implements ToolInput.Owner, Live
         preference(-1);
         super.postLoad();
         if (super.getDefaultRegionSelector() != null) assigned = null;
+    }
+
+    // A local setter can override the caller's view, never the transport.
+    // Stop probing after successful negotiation or an explicit local decision.
+    private boolean awaitCui = true;
+    private boolean readingCui;
+
+    private void observeCui() {
+        if (!awaitCui || readingCui || bindingId == 0) return;
+        var live = liveServer();
+        if (live == null) return;
+        readingCui = true;
+        try {
+            var player = live.getPlayerList().getPlayer(id);
+            if (player == null || player.hasDisconnected()) return;
+            var connection = player.connection;
+            int version = CuiEvents.version(player);
+            if (version < -1 || !awaitCui || bindingId == 0 || liveServer() != live
+                    || live.getPlayerList().getPlayer(id) != player || player.connection != connection
+                    || player.hasDisconnected()) return;
+            awaitCui = false;
+            super.setCUISupport(true);
+            if (version >= 0) super.setCUIVersion(version);
+        } finally {
+            readingCui = false;
+        }
+    }
+
+    @Override public void onIdle() {
+        awaitCui = false;
+        super.onIdle();
+    }
+
+    void resumeCui() { awaitCui = !super.hasCUISupport(); }
+
+    @Override public void setCUISupport(boolean enabled) {
+        awaitCui = false;
+        super.setCUISupport(enabled);
+    }
+
+    @Override public boolean hasCUISupport() {
+        observeCui();
+        return super.hasCUISupport();
+    }
+
+    @Override public int getCUIVersion() {
+        observeCui();
+        return super.getCUIVersion();
+    }
+
+    @Override public void dispatchCUISelection(Actor actor) {
+        java.util.Objects.requireNonNull(actor);
+        if (!hasCUISupport()) return;
+        refresh();
+        super.dispatchCUISelection(actor);
+    }
+
+    @Override public void describeCUI(Actor actor) {
+        java.util.Objects.requireNonNull(actor);
+        if (!hasCUISupport()) return;
+        refresh();
+        super.describeCUI(actor);
     }
 
     @Override public boolean isDirty() {

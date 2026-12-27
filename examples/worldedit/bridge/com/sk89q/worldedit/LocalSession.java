@@ -508,7 +508,7 @@ public class LocalSession {
     public void dispatchCUIEvent(Actor actor, CUIEvent event) {
         Objects.requireNonNull(actor);
         Objects.requireNonNull(event);
-        if (cuiSupport) actor.dispatchCUIEvent(event);
+        if (hasCUISupport()) actor.dispatchCUIEvent(event);
     }
 
     public void dispatchCUISetup(Actor actor) { dispatchCUISelection(actor); }
@@ -517,7 +517,7 @@ public class LocalSession {
 
     private void describe(Actor actor, boolean announce) {
         Objects.requireNonNull(actor);
-        if (!cuiSupport || !(selector instanceof CUIRegion region)) return;
+        if (!hasCUISupport() || !(selector instanceof CUIRegion region)) return;
         boolean legacy = region.getProtocolVersion() > cuiVersion;
         if (announce) {
             actor.dispatchCUIEvent(new SelectionShapeEvent(legacy ? region.getLegacyTypeID() : region.getTypeID()));

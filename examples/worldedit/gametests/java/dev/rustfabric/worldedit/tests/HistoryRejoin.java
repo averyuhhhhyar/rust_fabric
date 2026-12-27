@@ -7,10 +7,12 @@ import com.mojang.authlib.GameProfile;
 import com.sk89q.worldedit.EditSession;
 import com.sk89q.worldedit.LocalSession;
 import com.sk89q.worldedit.WorldEdit;
+import com.sk89q.worldedit.extension.platform.Capability;
 import com.sk89q.worldedit.fabric.FabricAdapter;
 import com.sk89q.worldedit.fabric.internal.FabricWorldEdit;
 import com.sk89q.worldedit.regions.selector.RegionSelectorType;
 import com.sk89q.worldedit.world.block.BlockTypes;
+import dev.rustfabric.worldedit.CuiEvents;
 import io.netty.channel.embedded.EmbeddedChannel;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
@@ -57,8 +59,20 @@ final class HistoryRejoin {
                         if (attempt == 0) {
                             first = session;
                             previous = player;
+                            boolean owned = FabricWorldEdit.getPlatform().getCapabilities()
+                                .containsKey(Capability.WORLDEDIT_CUI);
+                            test.assertTrue(!session.hasCUISupport() && !CuiEvents.send(player, "s|cuboid"),
+                                "Unnegotiated CUI session");
+                            if (owned) {
+                                server.getCommands().performPrefixedCommand(player.createCommandSourceStack(), "/we cui");
+                                test.assertTrue(session.hasCUISupport() && session.getCUIVersion() == -1,
+                                    "Manual command did not reach the live session");
+                                System.out.println("RF_CUI manual negotiation reached live session");
+                            }
                             session.setCUISupport(true);
                             session.setCUIVersion(7);
+                            test.assertTrue(!CuiEvents.send(player, "s|ellipsoid"),
+                                "Local version bypassed the transport's version check");
                             session.setDefaultRegionSelector(RegionSelectorType.EXTENDING_CUBOID);
                             try (var edit = api.newEditSession(adapter.fromNativeWorld(level))) {
                                 edit.setBlock(adapter.adapt(point), BlockTypes.DIRT.getDefaultState());
@@ -74,6 +88,8 @@ final class HistoryRejoin {
                                     "The session did not distinguish connection state from saved preferences");
                             session.setCUISupport(true);
                             session.setCUIVersion(8);
+                            test.assertTrue(!CuiEvents.send(player, "s|cuboid") && CuiEvents.version(previous) < -1,
+                                "A replacement inherited the former connection's negotiation");
                             test.assertTrue(FabricWorldEdit.disconnect(previous).isEmpty() && session.getCUIVersion() == 8,
                                     "Late disconnect affected a replacement player");
                             FabricWorldEdit.refresh(server);
