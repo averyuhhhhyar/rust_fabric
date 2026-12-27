@@ -4,12 +4,13 @@
 //! Strictly bound file records before handing the sanitized bytes to
 //! Minecraft. Never construct an entity, execute a command or query a
 //! world from this pass.
+mod shulker;
 mod villager;
 
 use super::{BUDGET, MAX_COUNT, Result, Snapshot, refused, types};
 use crate::extent::schematic::nbt;
 use fastnbt::Value;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, HashMap};
 
 type Compound = HashMap<String, Value>;
 const DEPTH: usize = 32;
@@ -37,15 +38,31 @@ pub(super) struct Limits {
     members: usize,
     bytes: usize,
     nodes: usize,
-    registry: BTreeSet<String>,
+    registry: BTreeMap<String, u8>,
 }
 
 impl Limits {
     pub(super) fn types(self) -> String {
-        self.registry.into_iter().collect::<Vec<_>>().join("\n")
+        self.registry
+            .into_iter()
+            .map(|(key, count)| {
+                // A shulker slot needs the vanilla maximum stack size as well as
+                // the ID check. Keep the largest request across the entire paste.
+                if count > 0 {
+                    format!("s{count:02}{}", &key[1..])
+                } else {
+                    key
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
     }
 
     fn register(&mut self, kind: char, id: &str) -> Result<()> {
+        self.register_count(kind, id, 0)
+    }
+
+    fn register_count(&mut self, kind: char, id: &str, count: u8) -> Result<()> {
         let Some(path) = id.strip_prefix("minecraft:") else {
             return Err(refused("only registered vanilla types are supported"));
         };
@@ -61,7 +78,10 @@ impl Limits {
             return Err(refused("player or dragon part in passenger tree"));
         }
         let kind = if kind == 'e' { types::kind(path) } else { kind };
-        self.registry.insert(format!("{kind}{id}"));
+        self.registry
+            .entry(format!("{kind}{id}"))
+            .and_modify(|v| *v = (*v).max(count))
+            .or_insert(count);
         if self.registry.len() > 2 * MAX_COUNT {
             return Err(refused("too many types"));
         }
@@ -115,6 +135,10 @@ impl Limits {
         {
             self.cargo(tag)?;
         }
+        let item_or_frame = matches!(
+            id,
+            "minecraft:item" | "minecraft:item_frame" | "minecraft:glow_item_frame"
+        );
         let item_display = id == "minecraft:item_display";
         let block_display = id == "minecraft:block_display";
         if id == "minecraft:item" && !tag.contains_key("Item") {
@@ -143,6 +167,9 @@ impl Limits {
                 }
                 "item" if item_display && !matches!(v,Value::Compound(item) if item.is_empty()) => {
                     self.item(v)?;
+                    if self.shulker(v)? {
+                        continue;
+                    }
                 }
                 "Riding" => return Err(refused("unconverted riding record")),
                 "Pos" | "Motion" => {
@@ -163,6 +190,9 @@ impl Limits {
                 }
                 "Item" => {
                     self.item(v)?;
+                    if item_or_frame && self.shulker(v)? {
+                        continue;
+                    }
                 }
                 _ => {}
             }

@@ -67,6 +67,8 @@ The import path accepts registered vanilla passive creatures, armor stands, drop
 
 Imported villagers can keep up to eight inventory stacks and 128 trade offers. The server checks their profession, variant and all item IDs before changing blocks. Saved gossip, memories other than activity timestamps, sleeping positions and iron golem anger targets can refer to the source world. Imports with those references fail before editing. To paste the blocks alone, omit `-e`.
 
+A dropped item, item frame or item display may contain a shulker box with up to 27 distinct slots of plain vanilla items. Each item must fit in a container and its count must fit the destination server's stack limit. Nested boxes, other box components and custom components on the contents are rejected before placing blocks.
+
 Chest boats, chest rafts and chest minecarts can carry ordinary saved items. Imported vehicles must have distinct slots from 0 to 26 and cannot reference a loot table. The server checks each item against its active registry before placing blocks. Minecraft handles vehicle removal during undo. With entity drops enabled, undo can leave items on the ground and redo can restore the loaded vehicle. Check the area before repeating an edit.
 
 To store schematics in a different folder, set `schematic-save-dir=builds/shared` in `config/worldedit/worldedit.properties`, then run `/we reload`. The schematic commands will use `config/worldedit/builds/shared` for saves, loads, listings and completions. The default is `schematics`. Existing files stay in their original folder. Use a relative directory inside `config/worldedit` without parent references or symbolic links. An invalid setting stops the operation without falling back to the default folder.

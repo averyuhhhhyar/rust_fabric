@@ -611,3 +611,155 @@ fn active_profile_owner_and_oversized_motion_rejected_even_in_riders() {
         assert!(board.entities_for_paste(true).is_err(), "{kind} {key}");
     }
 }
+
+mod boxes {
+    use super::*;
+    fn slot(slot: i32, id: &str, count: i32) -> Value {
+        Value::Compound(Tag::from([
+            ("slot".into(), Value::Int(slot)),
+            (
+                "item".into(),
+                Value::Compound(Tag::from([
+                    ("id".into(), Value::String(id.into())),
+                    ("count".into(), Value::Int(count)),
+                ])),
+            ),
+        ]))
+    }
+    fn holder(entity_id: &str, id: &str, rows: Vec<Value>) -> Tag {
+        let mut root = entity(entity_id);
+        let item = Value::Compound(Tag::from([
+            ("id".into(), Value::String(id.into())),
+            (
+                "components".into(),
+                Value::Compound(Tag::from([(
+                    "minecraft:container".into(),
+                    Value::List(rows),
+                )])),
+            ),
+        ]));
+        root.insert(
+            if entity_id == "minecraft:item_display" {
+                "item"
+            } else {
+                "Item"
+            }
+            .into(),
+            item,
+        );
+        root
+    }
+    const RED: &str = "minecraft:red_shulker_box";
+    const STONE: &str = "minecraft:stone";
+
+    #[test]
+    fn sparse_items_survive_and_use_one_maximum_per_id_across_groups() {
+        for id in [
+            "minecraft:item",
+            "minecraft:item_frame",
+            "minecraft:glow_item_frame",
+            "minecraft:item_display",
+        ] {
+            let mut original = holder(
+                id,
+                RED,
+                vec![slot(0, STONE, 32), slot(26, "minecraft:dirt", 64)],
+            );
+            let mut board = data(&original);
+            board.stored.extend(
+                data(&holder(
+                    id,
+                    RED,
+                    vec![slot(4, STONE, 63), slot(3, STONE, 1)],
+                ))
+                .stored,
+            );
+            let raw = board.stored[0].raw().2.to_vec();
+            let plan = board.entities_for_paste(true).unwrap();
+            assert_eq!(
+                plan.registry,
+                format!("d{id}\ns64minecraft:dirt\ni{RED}\ns63{STONE}")
+            );
+            original.remove("UUIDMost");
+            original.remove("UUID");
+            assert_eq!(
+                fastnbt::from_bytes::<Tag>(&plan.rows[0].tag).unwrap(),
+                original
+            );
+            assert_eq!(board.stored[0].raw().2, raw);
+        }
+    }
+
+    #[test]
+    fn all_slots_and_singleton_alternative_are_registered() {
+        let mut rows: Vec<_> = (0..27).map(|i| slot(i, STONE, 1)).collect();
+        let Value::Compound(first) = &mut rows[0] else {
+            panic!()
+        };
+        first.insert("item".into(), Value::String("minecraft:unspecified".into()));
+        let board = data(&holder("minecraft:item", "minecraft:shulker_box", rows));
+        let registry = board.entities_for_paste(true).unwrap().registry;
+        assert!(registry.contains("s01minecraft:unspecified"));
+        assert!(registry.contains("s01minecraft:stone"));
+    }
+
+    #[test]
+    fn invalid_slots_and_nested_payloads_refuse_the_entire_edit() {
+        let mut component = slot(0, STONE, 1);
+        let Value::Compound(row) = &mut component else {
+            panic!()
+        };
+        let Some(Value::Compound(item)) = row.get_mut("item") else {
+            panic!()
+        };
+        item.insert(
+            "components".into(),
+            Value::Compound(Tag::from([("minecraft:entity_data".into(), Value::Int(1))])),
+        );
+        for rows in [
+            vec![component],
+            vec![slot(0, STONE, 0)],
+            vec![slot(0, STONE, 100)],
+            vec![slot(0, STONE, 1), slot(0, STONE, 1)],
+            vec![slot(0, STONE, 1); 28],
+            vec![slot(27, STONE, 1)],
+            vec![slot(-1, STONE, 1)],
+            vec![slot(0, RED, 1)],
+            vec![slot(0, "mod:stone", 1)],
+            vec![Value::Int(0)],
+            vec![Value::Compound(Tag::new())],
+        ] {
+            let mut board = data(&entity("minecraft:marker"));
+            board
+                .stored
+                .extend(data(&holder("minecraft:item", RED, rows)).stored);
+            assert!(board.entities_for_paste(true).is_err());
+            assert!(board.entities_for_paste(false).unwrap().rows.is_empty());
+        }
+    }
+    #[test]
+    fn only_allow_container_on_an_exact_unmodified_box() {
+        for id in ["minecraft:stone", "minecraft:unregistered_shulker_box"] {
+            assert!(
+                data(&holder("minecraft:item", id, vec![slot(0, STONE, 3)]))
+                    .entities_for_paste(true)
+                    .is_err()
+            );
+        }
+        let mut original = holder("minecraft:item", RED, vec![slot(0, STONE, 3)]);
+        let Some(Value::Compound(stack)) = original.get_mut("Item") else {
+            panic!()
+        };
+        stack.insert("count".into(), Value::Int(2));
+        assert!(data(&original).entities_for_paste(true).is_err());
+        let Some(Value::Compound(stack)) = original.get_mut("Item") else {
+            panic!()
+        };
+        stack.remove("count");
+        let Some(Value::Compound(components)) = stack.get_mut("components") else {
+            panic!()
+        };
+        components.insert("minecraft:custom_data".into(), Value::Compound(Tag::new()));
+        assert!(data(&original).entities_for_paste(true).is_err());
+    }
+}

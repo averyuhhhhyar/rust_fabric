@@ -117,6 +117,9 @@ impl Paste {
             -1 => return Err(refused("destination outside the active world")),
             n if n > 0 => {
                 let entry = self.registry.lines().nth((n - 1) as usize).unwrap_or("");
+                if let Some(id) = entry.strip_prefix('s').and_then(|row| row.get(2..)) {
+                    return Err(refused(&format!("invalid shulker item or stack size {id}")));
+                }
                 let token = entry.get(1..).unwrap_or("unknown");
                 if entry.starts_with(['v', 'p']) {
                     return Err(refused(&format!(

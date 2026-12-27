@@ -156,7 +156,7 @@ public final class ClipboardEntities {
     public static int preflight(ServerLevel world, String registry, int[] positions) {
         check(world);
         if (positions.length % 3 != 0 || positions.length > MAX_COUNT * 3
-                || registry.isEmpty() || registry.length() > MAX_COUNT * 2 * 140) return -2;
+                || registry.isEmpty() || registry.length() > MAX_COUNT * 2 * 142) return -2;
         for (int i = 0; i < positions.length; i += 3) {
             if (!world.isInWorldBounds(new BlockPos(positions[i], positions[i + 1], positions[i + 2]))) return -1;
         }
@@ -166,11 +166,23 @@ public final class ClipboardEntities {
         int row = 0;
         for (String entry : registry.split("\n", -1)) {
             if (++row > MAX_COUNT * 2 || entry.length() < 2) return -2;
-            var key = Identifier.tryParse(entry.substring(1));
+            // sNN rows carry the largest count in a plain shulker slot.
+            int count = 0;
+            if (entry.charAt(0) == 's') {
+                if (entry.length() < 4) return row;
+                int tens = entry.charAt(1) - '0', units = entry.charAt(2) - '0';
+                if (tens < 0 || tens > 9 || units < 0 || units > 9) return row;
+                count = tens * 10 + units;
+                if (count == 0) return row;
+            }
+            var key = Identifier.tryParse(entry.substring(count == 0 ? 1 : 3));
             if (key == null || !key.getNamespace().equals("minecraft")) return row;
-            if (entry.charAt(0) == 'i') {
+            if (entry.charAt(0) == 'i' || count != 0) {
                 var item = items.getOptional(key).orElse(null);
                 if (item == null || !item.isEnabled(world.enabledFeatures()) || key.getPath().equals("air")) return row;
+                if (count != 0 && (!item.canFitInsideContainerItems() || count > item.getDefaultMaxStackSize())) {
+                    return row;
+                }
                 continue;
             }
             if (entry.charAt(0) == 'v') {
