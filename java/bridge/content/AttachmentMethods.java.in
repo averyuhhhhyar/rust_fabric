@@ -1,0 +1,10 @@
+    // @if content.attachment_read
+    private static long attachmentRead(Object target, int slot) {
+        return ContentAttachments.read(target, slot);
+    }
+    // @end
+    // @if content.attachments.set.v1
+    private static long attachmentWrite(Object target, int slot, long data) {
+        return ContentAttachments.write(target, slot, data);
+    }
+    // @end

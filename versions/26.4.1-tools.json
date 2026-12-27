@@ -71,6 +71,10 @@
   },
   "classpath": [
     [
+      "https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-data-attachment-api-v1/2.2.56+d014d2f6ed/fabric-data-attachment-api-v1-2.2.56+d014d2f6ed.jar",
+      "06a8f5ccf3db75111d572e551b200aa63ed6f893484098b174a01dca1000105e"
+    ],
+    [
       "https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-menu-api-v1/2.0.51+d014d2f6ed/fabric-menu-api-v1-2.0.51+d014d2f6ed.jar",
       "011a4895f7ca180bde8caa7fc7c6dddaa4db998b2f575be9caa1f24b4d39be29"
     ],

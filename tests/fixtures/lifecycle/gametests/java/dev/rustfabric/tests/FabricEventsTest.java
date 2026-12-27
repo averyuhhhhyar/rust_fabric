@@ -197,11 +197,17 @@ public final class FabricEventsTest implements FabricClientGameTest {
             MenuClientChecks.run(context, world);
             context.runOnClient(BlockAssetChecks::afterReload);
             inventory = ItemClientChecks.pickUp(context, world);
+            world.getServer().runOnServer(game -> AttachmentTest.verify(
+                game.getPlayerList().getPlayers().getFirst(), 1, false, true));
+            context.runOnClient(client -> AttachmentTest.verify(client.player, null, null, null));
         }
         context.waitFor(client -> client.player == null && client.level == null);
         try (var world = save.open()) {
             world.getConnection().waitForChunksRender();
             inventory.verify(context, world);
+            world.getServer().runOnServer(game -> AttachmentTest.verify(
+                game.getPlayerList().getPlayers().getFirst(), 2, false, true));
+            context.runOnClient(client -> AttachmentTest.verify(client.player, null, null, null));
             MobRendererChecks.reconnected(context, world, actor);
             context.runOnClient(BlockAssetChecks::afterReload);
         }

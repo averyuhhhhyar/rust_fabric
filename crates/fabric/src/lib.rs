@@ -248,7 +248,8 @@ pub mod __private {
         dispatch as mob_goal,
     };
     pub use crate::content::{
-        blocks as content_blocks, initialize, items as content_items, menus as content_menus,
+        attachments as content_attachments, blocks as content_blocks, initialize,
+        items as content_items, menus as content_menus,
     };
     pub use crate::events::dispatch;
     pub use crate::events::eligibility::{counts, groups};
@@ -261,10 +262,10 @@ pub mod __private {
         SELECTION, export_dispatch, omitted, package_data, retains_reflection,
     };
     pub use fabric_bindings::{
-        if_client_options, if_client_sections, if_client_startup, if_content_block_tick,
-        if_content_block_use, if_content_blocks, if_content_item_use, if_content_items,
-        if_content_menus, if_content_mob_goals, if_content_mob_predicate, if_content_mobs,
-        if_vulkan,
+        if_client_options, if_client_sections, if_client_startup, if_content_attachments,
+        if_content_block_tick, if_content_block_use, if_content_blocks, if_content_item_use,
+        if_content_items, if_content_menus, if_content_mob_goals, if_content_mob_predicate,
+        if_content_mobs, if_vulkan,
     };
     pub use fabric_runtime::jni;
     pub use fabric_runtime::{

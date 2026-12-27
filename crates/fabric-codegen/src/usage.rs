@@ -243,6 +243,9 @@ pub(super) fn schema_fingerprint(catalog: &str, statics: &str) -> String {
     digest.update(b":tick-session-v3:optional-i64:client-slot32:play-generation31:join");
     digest.update(b":interaction-held-v2:actor-identity:command-level:slot-u16");
     digest.update(b":server-play-v2:bounded-bytes:session-i64:optional-owner");
+    digest.update(
+        b":attachments-v1:RFA1:u16-key:flags-bool1-persistent2-copy4:slot32:present32+value32",
+    );
     digest.update(b":content-menus-v1:RFMN:u16-key:u16-title-utf8:u8-rows:int32-payload:slots-v2");
     digest.update(b":content-blocks-v1:RFB1:be-u16-ascii:u8-strength1-tool2-noCollision4-noOcclusion8-use16-entity32-tick64:light8:sound8:strength-f32x2:initial-i32");
     digest.update(b":content-items-v1:RFI1:be-u16-ascii:u8-count:i32-uses:u8-rarity-fire8-use16-tab32:tab-u16-ascii:egg64-u16-ascii:block128");
@@ -297,6 +300,10 @@ pub fn linked_registration(key: &str) -> bool {
             | "content.data"
             | "content.item_use"
             | "content.creative"
+            | "content.attachments"
+            | "content.attachment_access"
+            | "content.attachment_read"
+            | "content.attachments.set.v1"
             | "content.menus"
             | "content.menus.open.v1"
             | "content.menu_current"
@@ -535,6 +542,19 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
     }
     for helper in ["nearby_blocks", "options", "startup"] {
         graph.insert(format!("client.{helper}"), vec![]);
+    }
+    ensure!(
+        api.private_writes
+            .contains_key("content.attachments.set.v1"),
+        "missing attachment write"
+    );
+    graph.insert("content.attachments".into(), vec![]);
+    graph.insert(
+        "content.attachment_access".into(),
+        vec!["content.attachments".into()],
+    );
+    for key in ["content.attachment_read", "content.attachments.set.v1"] {
+        graph.insert(key.into(), vec!["content.attachment_access".into()]);
     }
     ensure!(
         api.private_writes.contains_key("content.menus.open.v1"),
@@ -836,6 +856,15 @@ pub fn prepare(dir: &Path, selection: &Selection) -> Result<PathBuf> {
         ("subset", true),
         ("content_item_use", plan.includes("content.item_use")),
         ("content_creative", plan.includes("content.creative")),
+        ("content_attachments", plan.includes("content.attachments")),
+        (
+            "content_attachment_read",
+            plan.includes("content.attachment_read"),
+        ),
+        (
+            "content_attachment_write",
+            plan.includes("content.attachments.set.v1"),
+        ),
         ("content_menus", plan.includes("content.menus")),
         ("content_menu_open", plan.includes("content.menus.open.v1")),
         (
@@ -1136,6 +1165,29 @@ mod tests {
                     .plan()?
                     .includes(root)
             );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn attachment_read_and_write_are_separate_owner_thread_capabilities() -> Result<()> {
+        for mode in [Mode::Selected, Mode::Full] {
+            let plain = Selection::new(mode, Default::default()).plan()?;
+            assert!(!plain.includes("content.attachments"));
+        }
+        let registration = select(&["content.attachments"])?;
+        assert!(!registration.includes("content.attachment_access"));
+        let read = "content.attachment_read";
+        let write = "content.attachments.set.v1";
+        for (use_key, unused) in [(read, write), (write, read)] {
+            let access = select(&[use_key])?;
+            assert!(
+                access.includes("content.attachments")
+                    && access.includes("content.attachment_access")
+            );
+            assert!(!access.includes(unused));
+            assert!(!access.includes("content.mobs") && !access.includes("content.items"));
+            assert!(!access.snapshots() && access.events.is_empty());
         }
         Ok(())
     }

@@ -542,20 +542,29 @@ fn declarations(tree: &Tree, src: &str, class: &str, names: &[String]) -> Result
         let typ = node
             .child_by_field_name("type")
             .context("no declaration type")?;
+        // An unbounded method type variable (e.g. AttachmentTarget's A)
+        // erases to Object. Never infer erasure from a single-letter name
+        // alone, or conflate variables with explicit bounds.
+        let erase = |ty: &str| {
+            if let Some(params) = node.child_by_field_name("type_parameters")
+                && params
+                    .named_children(&mut params.walk())
+                    .any(|param| param.kind() == "type_parameter" && text(param) == ty)
+            {
+                return "java.lang.Object".to_owned();
+            }
+            ty.to_owned()
+        };
         let mut parameters = vec![];
         if let Some(args) = node.child_by_field_name("parameters") {
             for param in args
                 .named_children(&mut args.walk())
                 .filter(|arg| arg.kind() == "formal_parameter")
             {
-                parameters.push(
-                    text(
-                        param
-                            .child_by_field_name("type")
-                            .context("missing parameter type")?,
-                    )
-                    .to_owned(),
-                );
+                let param_type = param
+                    .child_by_field_name("type")
+                    .context("missing parameter type")?;
+                parameters.push(erase(text(param_type)));
             }
         }
         let nullable_getter = node
@@ -579,7 +588,7 @@ fn declarations(tree: &Tree, src: &str, class: &str, names: &[String]) -> Result
             parameters,
             nullable: nullable_getter
                 || src[node.start_byte()..typ.end_byte()].contains("@Nullable"),
-            java_type: text(typ).replace("@Nullable ", ""),
+            java_type: erase(&text(typ).replace("@Nullable ", "")),
             descriptor: String::new(),
         });
     }
@@ -589,6 +598,28 @@ fn declarations(tree: &Tree, src: &str, class: &str, names: &[String]) -> Result
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_explicit_unbounded_method_variables_erase_to_object() -> Result<()> {
+        let mut parser = Parser::new();
+        parser.set_language(&tree_sitter_java::LANGUAGE.into())?;
+        let source = "interface Target { <A> A set(Key<A> key, @Nullable A value); A keep(A value); <A extends Number> A bounded(A value); }";
+        let tree = parser.parse(source, None).unwrap();
+        let found = declarations(
+            &tree,
+            source,
+            "Target",
+            &["set".into(), "keep".into(), "bounded".into()],
+        )?;
+        assert_eq!(found.len(), 3);
+        assert_eq!(found[0].parameters, ["Key<A>", "java.lang.Object"]);
+        assert_eq!(found[0].java_type, "java.lang.Object");
+        for method in &found[1..] {
+            assert_eq!(method.parameters, ["A"]);
+            assert_eq!(method.java_type, "A");
+        }
+        Ok(())
+    }
 
     #[test]
     fn nested_callbacks_reuse_only_the_matching_owner() -> Result<()> {

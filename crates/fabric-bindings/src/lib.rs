@@ -247,6 +247,26 @@ macro_rules! if_content_mobs {
 pub const CONTENT_SPAWN_EGG: bool = cfg!(rf_content_spawn_egg);
 
 #[doc(hidden)]
+pub const CONTENT_ATTACHMENTS: bool = cfg!(rf_content_attachments);
+#[doc(hidden)]
+pub const CONTENT_ATTACHMENT_READ: bool = cfg!(rf_content_attachment_read);
+#[doc(hidden)]
+pub const CONTENT_ATTACHMENT_WRITE: bool = cfg!(rf_content_attachment_write);
+
+#[cfg(rf_content_attachments)]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! if_content_attachments {
+    ($($body:tt)*) => { $($body)* };
+}
+#[cfg(not(rf_content_attachments))]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! if_content_attachments {
+    ($($body:tt)*) => {};
+}
+
+#[doc(hidden)]
 pub const CONTENT_MENUS: bool = cfg!(rf_content_menus);
 
 #[cfg(rf_content_menus)]

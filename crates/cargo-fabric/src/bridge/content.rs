@@ -9,6 +9,18 @@ const MOBS: &str = include_str!("../../../../java/bridge/content/ContentMobs.jav
 const ITEMS: &str = include_str!("../../../../java/bridge/content/ContentItems.java.in");
 
 pub(super) fn compile(m: &Mod, plan: &Plan, tmp: &Path, javac: &mut Command) -> Result<()> {
+    if plan.includes("content.attachments") {
+        hooks::source(
+            tmp,
+            &format!("{}.ContentAttachments", m.namespace),
+            &super::selected(
+                include_str!("../../../../java/bridge/content/ContentAttachments.java.in"),
+                |key| plan.includes(key),
+            )
+            .replace("@ID@", &m.id),
+            javac,
+        )?;
+    }
     if plan.includes("content.menus") {
         ensure!(
             m.flags & 2 != 0,
@@ -141,12 +153,16 @@ pub(super) fn inspect(archive: &mut ZipArchive<File>, prefix: &str, plan: &Plan)
     }
 
     let mobs = plan.includes("content.mobs");
+    let attachments = plan.includes("content.attachments");
+    inspect_writer(archive, prefix, "ContentAttachments", attachments)?;
     let menus = plan.includes("content.menus");
     inspect_writer(archive, prefix, "ContentMenus", menus)?;
     inspect_writer(archive, prefix, "ContentMenuScreens", menus)?;
     let render = plan.includes("content.mob_render");
     inspect_writer(archive, prefix, "ContentRenderers", render)?;
     for (name, selected) in [
+        ("ContentAttachments$Definition", attachments),
+        ("ContentAttachments$Entry", attachments),
         ("ContentMenus$Definition", menus),
         ("ContentMenus$Tray", menus),
         (
@@ -285,6 +301,9 @@ mod tests {
                 vec!["content.block_tick", "content.block_use"],
                 false,
             ),
+            (Mode::Selected, vec!["content.attachments"], false),
+            (Mode::Selected, vec!["content.attachment_read"], false),
+            (Mode::Selected, vec!["content.attachments.set.v1"], false),
             (Mode::Selected, vec!["content.menus"], false),
             (Mode::Selected, vec!["content.menus.open.v1"], false),
             (Mode::Selected, vec!["content.menu_payload"], false),
@@ -324,6 +343,25 @@ mod tests {
             m.flags = 3;
             compile(&m, &plan, tmp.path(), &mut javac)?;
             let pkg = tmp.path().join("dev/example");
+            let attachments = plan.includes("content.attachments");
+            let attachment_source = pkg.join("ContentAttachments.java");
+            assert_eq!(attachment_source.exists(), attachments);
+            if attachments {
+                let java = std::fs::read_to_string(attachment_source)?;
+                assert!(!java.contains("net.minecraft.client.") && !java.contains("@ID@"));
+                let native = super::super::bridge(&m, &[], &plan)?;
+                for (key, method, exposed) in [
+                    ("content.attachment_read", "getAttached(", "attachmentRead("),
+                    (
+                        "content.attachments.set.v1",
+                        "setAttached(",
+                        "attachmentWrite(",
+                    ),
+                ] {
+                    assert_eq!(java.contains(method), plan.includes(key));
+                    assert_eq!(native.contains(exposed), plan.includes(key));
+                }
+            }
             let definitions = pkg.join("ContentMenus.java");
             assert_eq!(definitions.exists(), menus);
             assert_eq!(pkg.join("ContentMenuScreens.java").exists(), menus);
@@ -418,6 +456,7 @@ mod tests {
             assert_eq!(
                 javac.get_args().count(),
                 usize::from(selected)
+                    + usize::from(attachments)
                     + 2 * usize::from(menus)
                     + usize::from(blocks)
                     + usize::from(plan.includes("content.block_entity"))

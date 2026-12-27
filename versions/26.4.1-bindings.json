@@ -20,6 +20,11 @@
       "classes": "3d581372ea11f3f6cf2679d846b9ba68c3215649be2fb0f69d1885c717445b9f",
       "sources": "df25837c08f98ead0356bf64046ec821e7a7a8527561246dbe37ca35abc3376b"
     },
+    "fabric-data-attachment-api-v1": {
+      "version": "2.2.56+d014d2f6ed",
+      "classes": "06a8f5ccf3db75111d572e551b200aa63ed6f893484098b174a01dca1000105e",
+      "sources": "678473b019f74fe8bc641c3cb744c9a239131ac418ae11d7c92ba84fcaef2b07"
+    },
     "fabric-entity-events-v1": {
       "version": "6.0.12+d014d2f6ed",
       "classes": "4f2ce9c18e0475fe6f4c42e0b37a06c9226281d1a971a3af4b2ba2db0e4251c0",

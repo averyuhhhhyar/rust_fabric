@@ -1,5 +1,11 @@
 {
   "private_writes": {
+    "content.attachments.set.v1": {
+      "module": "fabric-data-attachment-api-v1",
+      "java": "net.fabricmc.fabric.api.attachment.v1.AttachmentTarget",
+      "member": "setAttached",
+      "descriptor": "(Lnet/fabricmc/fabric/api/attachment/v1/AttachmentType;Ljava/lang/Object;)Ljava/lang/Object;"
+    },
     "content.menus.open.v1": {
       "java": "net.minecraft.server.level.ServerPlayer",
       "member": "openMenu",

@@ -74,6 +74,9 @@
 //! adds a recipe book advancement. Minecraft resolves ingredients on reload,
 //! so the referenced items and tags must be available in the installed packs.
 
+pub mod attachment;
+pub use attachment::{AttachmentOptions, AttachmentTarget, AttachmentValue, EntityAttachment};
+mod batch;
 mod menu;
 pub use menu::{MenuKey, MenuPayload, MenuSlot, MenuViewer, SimpleMenu};
 mod block_entity;
@@ -351,6 +354,7 @@ pub fn initialize(entries: &fabric_runtime::Entries, kind: i32, id: &'static str
     if kind != 1
         || !(fabric_bindings::CONTENT_ITEMS
             || fabric_bindings::CONTENT_MOBS
+            || fabric_bindings::CONTENT_ATTACHMENTS
             || fabric_bindings::CONTENT_MENUS
             || fabric_bindings::CONTENT_BLOCKS)
     {
@@ -379,13 +383,25 @@ pub fn initialize(entries: &fabric_runtime::Entries, kind: i32, id: &'static str
                 mobs()
             }
         };
-        if fabric_bindings::CONTENT_MENUS {
-            menu::initialize(id, blocks)
+        let menus = || {
+            if fabric_bindings::CONTENT_MENUS {
+                menu::initialize(id, blocks)
+            } else {
+                blocks()
+            }
+        };
+        if fabric_bindings::CONTENT_ATTACHMENTS {
+            attachment::initialize(id, menus)
         } else {
-            blocks()
+            menus()
         }
     })
     .unwrap_or(-2)
+}
+
+#[doc(hidden)]
+pub fn attachments(out: &mut [u8]) -> i32 {
+    attachment::take(out)
 }
 
 #[doc(hidden)]

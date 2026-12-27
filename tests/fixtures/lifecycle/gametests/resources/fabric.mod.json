@@ -3,7 +3,7 @@
   "id": "rustfabric-events-test",
   "version": "1.0.0",
   "entrypoints": {
-    "fabric-gametest": ["dev.rustfabric.tests.ContentTest", "dev.rustfabric.tests.MobTest", "dev.rustfabric.tests.PickItemTest", "dev.rustfabric.tests.MobBehaviorTest", "dev.rustfabric.tests.MenuTest", "dev.rustfabric.tests.RecipeTest"],
+    "fabric-gametest": ["dev.rustfabric.tests.ContentTest", "dev.rustfabric.tests.MobTest", "dev.rustfabric.tests.PickItemTest", "dev.rustfabric.tests.MobBehaviorTest", "dev.rustfabric.tests.MenuTest", "dev.rustfabric.tests.RecipeTest", "dev.rustfabric.tests.AttachmentTest"],
     "fabric-client-gametest": ["dev.rustfabric.tests.FabricEventsTest"]
   }
 }

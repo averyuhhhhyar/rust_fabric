@@ -456,6 +456,18 @@ fn bridge(m: &Mod, libs: &[Library], plan: &Plan) -> Result<String> {
     if plan.includes("content.items") {
         install.insert_str(0, "if (kind == 1) ContentItems.install();\n            ");
     }
+    let attachments = if plan.includes("content.attachments") {
+        install.insert_str(
+            0,
+            "if (kind == 1) ContentAttachments.install();\n            ",
+        );
+        selected(
+            include_str!("../../../java/bridge/content/AttachmentMethods.java.in"),
+            |key| plan.includes(key),
+        )
+    } else {
+        String::new()
+    };
     let menus = if plan.includes("content.menus") {
         install.insert_str(0, "if (kind == 1) ContentMenus.install();\n            ");
         selected(
@@ -490,7 +502,7 @@ fn bridge(m: &Mod, libs: &[Library], plan: &Plan) -> Result<String> {
         .replace("@EVENTS@", &adapters(plan))
         .replace(
             "@HELPERS@",
-            &format!("{}{menus}{held}{decorators}", game_data(plan)),
+            &format!("{}{attachments}{menus}{held}{decorators}", game_data(plan)),
         )
         .replace("@REFLECTION@", &hooks::reflection(m, plan)?))
 }
@@ -982,6 +994,16 @@ fn check_native_resources(
         ),
         ("itemKeys", plan.includes("table.items"), "()[B"),
         ("blockKeys", plan.includes("table.blocks"), "()[B"),
+        (
+            "attachmentRead",
+            plan.includes("content.attachment_read"),
+            "(Ljava/lang/Object;I)J",
+        ),
+        (
+            "attachmentWrite",
+            plan.includes("content.attachments.set.v1"),
+            "(Ljava/lang/Object;IJ)J",
+        ),
         (
             "openMenu",
             plan.includes("content.menus.open.v1"),

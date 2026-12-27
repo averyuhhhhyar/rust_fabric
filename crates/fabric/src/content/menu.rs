@@ -21,6 +21,7 @@
 //! persistent storage. The opening payload is visible to both sides and
 //! must never carry private data.
 
+use super::batch::Batch;
 use super::{ItemKey, RegistrationError};
 use crate::{
     Result,
@@ -28,7 +29,6 @@ use crate::{
     minecraft::{Player, ServerPlayer, StackSnapshot},
 };
 use jni::{JValue, jni_sig, jni_str, objects::Auto};
-use std::{cell::RefCell, collections::BTreeSet};
 
 /// A signed, mod-defined value sent with the menu opening packet.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -177,86 +177,21 @@ impl<'a> MenuKey<'a> {
     }
 }
 
-struct Batch {
-    owner: &'static str,
-    names: BTreeSet<Box<str>>,
-    bytes: Vec<u8>,
-}
-
-enum Phase {
-    Closed,
-    Registering(Batch),
-    Ready(Vec<u8>),
-}
-
 thread_local! {
-    static PHASE: RefCell<Phase> = const { RefCell::new(Phase::Closed) };
+    static BATCH: Batch = const { Batch::new() };
 }
 
 pub(super) fn initialize(owner: &'static str, run: impl FnOnce() -> i32) -> i32 {
-    if !PHASE.with_borrow(|phase| matches!(phase, Phase::Closed)) {
-        return -2;
-    }
-    PHASE.set(Phase::Registering(Batch {
-        owner,
-        names: BTreeSet::new(),
-        bytes: b"RFMN".to_vec(),
-    }));
-    let status = run();
-    let Phase::Registering(batch) = PHASE.replace(Phase::Closed) else {
-        return -2;
-    };
-    if status >= 0 {
-        PHASE.set(Phase::Ready(batch.bytes));
-    }
-    status
-}
-
-fn register(key: MenuKey<'_>, menu: SimpleMenu<'_>) -> std::result::Result<(), RegistrationError> {
-    PHASE.with_borrow_mut(|phase| {
-        let Phase::Registering(batch) = phase else {
-            return Err(RegistrationError::OutsideInitializer);
-        };
-        let name = key.as_str();
-        if !name
-            .strip_prefix(batch.owner)
-            .is_some_and(|s| s.starts_with(':'))
-        {
-            return Err(RegistrationError::ForeignNamespace);
-        }
-        if !(1..=6).contains(&menu.rows) || menu.title.trim().is_empty() || menu.title.len() > 1024
-        {
-            return Err(RegistrationError::InvalidMenu);
-        }
-        // A key and a UTF-8 title with u16 lengths plus the row count.
-        if name.len() > (1usize << 16).saturating_sub(batch.bytes.len() + 5 + menu.title.len()) {
-            return Err(RegistrationError::DescriptorFull);
-        }
-        if !batch.names.insert(name.into()) {
-            return Err(RegistrationError::Duplicate);
-        }
-        for text in [name, menu.title] {
-            batch.bytes.extend((text.len() as u16).to_be_bytes());
-            batch.bytes.extend_from_slice(text.as_bytes());
-        }
-        batch.bytes.push(menu.rows);
-        Ok(())
-    })
+    Batch::initialize(&BATCH, owner, b"RFMN", run)
 }
 
 pub(super) fn take(out: &mut [u8]) -> i32 {
-    PHASE.with_borrow_mut(|phase| {
-        let Phase::Ready(bytes) = phase else {
-            return -1;
-        };
-        let n = bytes.len();
-        let Some(dst) = out.get_mut(..n) else {
-            return -1;
-        };
-        dst.copy_from_slice(bytes);
-        *phase = Phase::Closed;
-        n as i32
-    })
+    BATCH.with(|batch| batch.take(out))
+}
+
+fn register(key: MenuKey<'_>, menu: SimpleMenu<'_>) -> std::result::Result<(), RegistrationError> {
+    BATCH.with(|batch| batch.push(key.as_str(), Some(menu.title), menu.rows))?;
+    Ok(())
 }
 
 #[cfg(test)]

@@ -29,6 +29,7 @@ const STATICS: &str = include_str!("../../fabric-bindings/src/statics.rs");
 
 #[derive(Deserialize)]
 struct PrivateWrite {
+    module: Option<String>,
     java: String,
     member: String,
     descriptor: String,
@@ -196,6 +197,7 @@ pub fn modules() -> Vec<String> {
         .into_iter()
         .map(|e| e.module)
         .chain(api.classes.into_values().filter_map(|c| c.module))
+        .chain(api.private_writes.into_values().filter_map(|w| w.module))
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect()
@@ -435,8 +437,12 @@ pub fn generate_with_statics(
     // Private hot paths must still match the versioned Java source and bytecode.
     // They deliberately do not expose cacheable public view methods.
     for (key, write) in &api.private_writes {
+        let jar = match write.module.as_ref() {
+            Some(module) => jars.get_mut(module).context("missing write module")?,
+            None => &mut game,
+        };
         let methods =
-            game.inspect()
+            jar.inspect()
                 .members(&write.java, std::slice::from_ref(&write.member), false)?;
         ensure!(
             matches!(methods.as_slice(), [m] if m.is_method

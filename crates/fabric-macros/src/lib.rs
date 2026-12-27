@@ -279,6 +279,12 @@ fn expand(args: Tokens, item: ItemStruct) -> syn::Result<Tokens> {
                     rf::create_mob(slot, id)
                 }
             }
+            rf::if_content_attachments! {
+                #[::fabric::java_export(class = #content_api, abi = "panama", name = "attachments")]
+                fn __rf_attachments(out: &mut [u8]) -> i32 {
+                    rf::content_attachments(out)
+                }
+            }
             rf::if_content_menus! {
                 #[::fabric::java_export(class = #content_api, abi = "panama", name = "menus")]
                 fn __rf_menus(out: &mut [u8]) -> i32 {

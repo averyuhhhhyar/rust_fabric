@@ -244,6 +244,31 @@ pub fn lookup(query: &str) -> Result<Vec<ApiEntry>> {
     }
     for (key, rust, java) in [
         (
+            "content.attachments",
+            "EntityAttachment::<T>::register(&str, AttachmentOptions) -> Result<EntityAttachment<T>, RegistrationError>",
+            "AttachmentRegistry.create",
+        ),
+        (
+            "content.attachment_read",
+            "EntityAttachment::<T>::get(&impl AttachmentTarget) -> Result<Option<T>>",
+            "AttachmentTarget.getAttached",
+        ),
+        (
+            "content.attachments.set.v1",
+            "EntityAttachment::<T>::set(&impl AttachmentTarget, T) / remove(&impl AttachmentTarget) -> Result<Option<T>> [write]",
+            "AttachmentTarget.setAttached",
+        ),
+    ] {
+        add(ApiEntry {
+            key: key.into(),
+            rust: format!("fabric::content::{rust}"),
+            java: format!("net.fabricmc.fabric.api.attachment.v1.{java}"),
+            module: "fabric-data-attachment-api-v1".into(),
+            behavior: None,
+        });
+    }
+    for (key, rust, java) in [
+        (
             "content.menus",
             "MenuKey::register(SimpleMenu) -> Result<MenuKey, RegistrationError>",
             "net.fabricmc.fabric.api.menu.v1.ExtendedMenuType",
