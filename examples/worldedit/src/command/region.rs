@@ -70,14 +70,7 @@ pub(super) fn walls_faces(call: &mut Call, args: &mut Arguments) -> Result<()> {
 pub(super) fn center(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let mut pattern = call.pattern(args)?;
     args.finish()?;
-    let region = call.region()?;
-    let c = |a, b| (f64::from(a) + f64::from(b)) / 2.;
-    let (a, b) = (region.pos1, region.pos2);
-    let (x, y, z) = (c(a.x, b.x), c(a.y, b.y), c(a.z, b.z));
-    let center = CuboidRegion::new(
-        Point::new(x as i32, y as i32, z as i32),
-        Point::new(x.round() as i32, y.round() as i32, z.round() as i32),
-    );
+    let center = call.selection()?.center_blocks().bounded(call.pos);
     let count = call.edit(|edit| edit.set_blocks(center, &mut pattern, None))?;
     call.info(format!("Center set. ({count} blocks changed)"))
 }

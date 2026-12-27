@@ -24,6 +24,23 @@ pub(crate) struct Selection {
 }
 
 impl Selection {
+    /// EditSession.center spans the truncated coordinates and each
+    /// coordinate rounded to nearest with ties away from zero.
+    pub fn center_blocks(&self) -> CuboidRegion {
+        let [x, y, z] = if let Some(hull) = &self.hull {
+            hull.center()
+        } else if let Some(round) = self.round {
+            round.center()
+        } else {
+            let sum = self.bounds.min().wrapping_add(self.bounds.max());
+            [sum.x, sum.y, sum.z].map(|v| f64::from(v) / 2.)
+        };
+        CuboidRegion::new(
+            Point::new(x as i32, y as i32, z as i32),
+            Point::new(x.round() as i32, y.round() as i32, z.round() as i32),
+        )
+    }
+
     pub fn is_cuboid(&self) -> bool {
         self.round.is_none() && self.polygon.is_none() && self.hull.is_none()
     }
@@ -589,6 +606,30 @@ mod tests {
             min_y: -8,
             max_y: 11,
         }
+    }
+
+    #[test]
+    fn center_uses_signed_half_up_and_defers_coplanar_vertices() {
+        let cuboid = CuboidRegion::new(Point::new(-5, 0, 1), Point::new(-2, 1, 3));
+        assert_eq!(
+            Selection::from(cuboid).center_blocks(),
+            CuboidRegion::new(Point::new(-3, 0, 2), Point::new(-4, 1, 2))
+        );
+        let mut selector = Selector::default();
+        selector.switch(SelectionMode::Convex);
+        selector.update(false, Point::ZERO);
+        for p in [Point::EAST, Point::SOUTH * 2, Point::new(9, 0, 9)] {
+            selector.update(true, p);
+        }
+        assert_eq!(
+            selector.selection().unwrap().center_blocks(),
+            CuboidRegion::new(Point::ZERO, Point::SOUTH)
+        );
+        selector.update(true, Point::new(2, 2, 2));
+        assert_eq!(
+            selector.selection().unwrap().center_blocks(),
+            CuboidRegion::new(Point::new(2, 0, 2), Point::new(2, 0, 3))
+        );
     }
 
     #[test]

@@ -77,6 +77,17 @@ impl Hull {
         self.bounds = self.bounds.map(|region| region.translate(delta));
     }
 
+    pub(super) fn center(&self) -> [f64; 3] {
+        // ConvexPolyhedralRegion postpones coplanar vertices until they
+        // can be added to the mesh. They are not yet part of centerAccum.
+        let sum = self
+            .vertices
+            .iter()
+            .copied()
+            .fold(Point::ZERO, Point::wrapping_add);
+        [sum.x, sum.y, sum.z].map(|v| f64::from(v) / self.vertices.len() as f64)
+    }
+
     pub fn vertices(&self) -> Vec<Point> {
         self.vertices.iter().chain(&self.backlog).copied().collect()
     }
