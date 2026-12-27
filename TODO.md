@@ -24,6 +24,16 @@ remains the regression suite for selection and lazy data.
 - [x] Compare the compute raytracer with a deterministic reference and test resource lifetime.
 - [x] Run [the standalone test](scripts/test-consumer.sh) on Linux. Verify skill installation, offline Rust-only rebuilds, all four release binaries and host loading.
 
+## Java bridge and templates
+
+- [ ] Audit `java/` and its generated output. Document which code needs JVM
+  access or game-thread affinity and which logic should move to Rust. Check
+  that moving work preserves Java compatibility and avoids extra JNI or
+  Panama calls in hot paths.
+- [ ] Check how templates are organized, shared and rendered. Remove duplicate
+  logic, give each template a clear owner and verify that generated Java
+  compiles, matches the Rust ABI and includes only what each mod uses.
+
 ## Example commit cleanup
 
 - [ ] Squash all Vulkan raytracing example work into one commit, including
