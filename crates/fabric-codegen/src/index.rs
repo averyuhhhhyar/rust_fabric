@@ -118,7 +118,8 @@ pub fn lookup(query: &str) -> Result<Vec<ApiEntry>> {
             .collect::<Vec<_>>()
             .join(", ");
         let value = match event.behavior {
-            Behavior::Notify => "()",
+            Behavior::Notify | Behavior::Ordered => "()",
+            Behavior::FirstTriState => "TriState",
             Behavior::FirstNonPass => "InteractionResult",
             Behavior::FirstNonNull => "Option<InteractionResult>",
             Behavior::FirstEventResult => "EventResult",

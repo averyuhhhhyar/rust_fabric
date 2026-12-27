@@ -203,8 +203,27 @@ pub enum BedSleepingProblem {
     NotSafe,
 }
 
+/// Fabric's three-way answer. Only `Default` defers to the next listener.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[repr(u8)]
+pub enum TriState {
+    Default,
+    True,
+    False,
+}
+
 trait Reply {
     fn code(self) -> u8;
+}
+impl Reply for () {
+    fn code(self) -> u8 {
+        0
+    }
+}
+impl Reply for TriState {
+    fn code(self) -> u8 {
+        self as u8
+    }
 }
 impl Reply for bool {
     fn code(self) -> u8 {
@@ -269,6 +288,8 @@ fn neutral(policy: Policy) -> u8 {
         Policy::StopOnFalse | Policy::AllTrue => 1,
         Policy::FirstNonPass => InteractionResult::Pass.code(),
         Policy::FirstEventResult => EventResult::Pass.code(),
+        Policy::FirstTriState => TriState::Default.code(),
+        Policy::Ordered => 0,
         Policy::StopOnTrue | Policy::FirstNonNull | Policy::FirstSleepingProblem => 0,
         Policy::ChainDirection => unreachable!("a chain starts with its input value"),
         Policy::Notify => unreachable!("notifications have no result"),
@@ -741,6 +762,8 @@ mod tests {
     fn fabric_decisions_preserve_order_and_termination() -> Result<()> {
         for (policy, values, expected, count) in [
             (Policy::FirstEventResult, [0, 2, 1], 2, 2),
+            (Policy::FirstTriState, [0, 1, 2], 1, 2),
+            (Policy::Ordered, [0, 0, 0], 0, 3),
             (Policy::FirstSleepingProblem, [0, 3, 2], 3, 2),
             (Policy::AllTrue, [1, 0, 1], 0, 3),
             (Policy::StopOnFalse, [1, 0, 1], 0, 2),

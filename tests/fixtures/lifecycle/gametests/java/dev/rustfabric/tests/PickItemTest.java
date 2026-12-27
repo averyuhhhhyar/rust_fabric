@@ -2,16 +2,52 @@ package dev.rustfabric.tests;
 
 import net.fabricmc.fabric.api.event.player.PlayerPickItemEvents;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
+import net.fabricmc.fabric.api.item.v1.EnchantingContext;
+import net.fabricmc.fabric.api.item.v1.EnchantmentEvents;
+import net.fabricmc.fabric.api.item.v1.ItemClickBehaviorCallback;
+import net.fabricmc.fabric.api.util.EventResult;
+import net.fabricmc.fabric.api.util.TriState;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.SlotAccess;
+import net.minecraft.world.inventory.ClickAction;
+import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
 
 public final class PickItemTest {
+    @GameTest
+    public void orderedItemDecisions(GameTestHelper test) {
+        var player = (ServerPlayer) test.makeMockServerPlayer(GameType.CREATIVE);
+        var slot = new Slot(player.getInventory(), 12, 0, 0, Slot.Section.INVENTORY);
+        slot.set(new ItemStack(Items.EMERALD, 5));
+        var held = new ItemStack(Items.APPLE, 2);
+        var cursor = SlotAccess.forListElement(java.util.List.of(held), 0);
+        var click = ItemClickBehaviorCallback.EVENT.invoker();
+        test.assertTrue(click.onItemClickBehavior(slot.getItem(), slot, held, cursor, ClickAction.PRIMARY, player)
+            == EventResult.DENY, "Primary click terminates");
+        test.assertTrue(slot.getItem() == held, "Slot receives exact carried stack");
+        test.assertTrue(click.onItemClickBehavior(slot.getItem(), slot, held, cursor, ClickAction.SECONDARY, player)
+            == EventResult.ALLOW, "Secondary click reaches the next listener");
+
+        var enchantments = test.getLevel().registryAccess().lookupOrThrow(Registries.ENCHANTMENT);
+        var sharpness = enchantments.getOrThrow(Enchantments.SHARPNESS);
+        var allow = EnchantmentEvents.ALLOW_ENCHANTING.invoker();
+        test.assertTrue(allow.allowEnchanting(sharpness, held, EnchantingContext.PRIMARY)
+            == TriState.TRUE, "Primary enchantment stops on true");
+        test.assertTrue(allow.allowEnchanting(sharpness, held, EnchantingContext.ACCEPTABLE)
+            == TriState.FALSE, "Default defers to false");
+        test.assertTrue(allow.allowEnchanting(sharpness, ItemStack.EMPTY, EnchantingContext.ACCEPTABLE)
+            == TriState.DEFAULT, "All listeners defer");
+        test.succeed();
+    }
+
     @GameTest
     public void borrowedStacks(GameTestHelper test) {
         var player = (ServerPlayer) test.makeMockServerPlayer(GameType.CREATIVE);

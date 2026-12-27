@@ -93,6 +93,10 @@ pub mod minecraft {
     pub use fabric_bindings::{
         BlockHitResult, Direction, EntityHitResult, HitResultType, InteractionHand, UseOnContext,
     };
+    pub use fabric_bindings::{
+        ClickAction, CreativeModeTab, EnchantmentBuilder, EnchantmentHolder, HolderProvider,
+        ResourceKey, Slot, SlotAccess, TooltipContext, TooltipFlag,
+    };
     pub mod client {
         pub use fabric_bindings::{
             ClientConfigurationPacketListenerImpl, ClientHandshakePacketListenerImpl, ClientLevel,
@@ -200,7 +204,8 @@ pub mod event {
     pub use crate::events::ReadyTick;
     pub use crate::events::server::*;
     pub use crate::events::{
-        Action, Captured, EventResult, Guarded, HeldItems, Snapshot, SnapshotTick, Tick, filter,
+        Action, Captured, EventResult, Guarded, HeldItems, Snapshot, SnapshotTick, Tick, TriState,
+        filter,
     };
 }
 pub mod networking {
@@ -208,7 +213,14 @@ pub mod networking {
         ChannelList, GameProfile, Instant, LoginPacketSender, LoginSynchronizer, PacketSender,
     };
 }
+pub mod item {
+    pub use fabric_bindings::{
+        BlockTransforms, CreativeTabOutput, EnchantingContext, ItemComponentContext,
+        ResourceSource, TooltipLines,
+    };
+}
 pub mod entity {
+    pub use fabric_bindings::DefaultAttributeContext;
     pub use fabric_bindings::EffectEventContext;
 }
 

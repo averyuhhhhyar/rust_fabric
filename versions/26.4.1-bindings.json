@@ -10,6 +10,11 @@
     "files": 7537
   },
   "modules": {
+    "fabric-creative-tab-api-v1": {
+      "version": "5.0.33+d014d2f6ed",
+      "classes": "3d581372ea11f3f6cf2679d846b9ba68c3215649be2fb0f69d1885c717445b9f",
+      "sources": "df25837c08f98ead0356bf64046ec821e7a7a8527561246dbe37ca35abc3376b"
+    },
     "fabric-entity-events-v1": {
       "version": "6.0.12+d014d2f6ed",
       "classes": "4f2ce9c18e0475fe6f4c42e0b37a06c9226281d1a971a3af4b2ba2db0e4251c0",
@@ -19,6 +24,11 @@
       "version": "5.3.24+d014d2f6ed",
       "classes": "ad4f7002dac49bec9bac1ee6390aa0dbb867d8a1c29605a7581098fde54e7bcb",
       "sources": "7b5d3bad15a5f717858fc31926aa4fb383250794411de0a7ebb9e48e15364c21"
+    },
+    "fabric-item-api-v1": {
+      "version": "15.0.7+d014d2f6ed",
+      "classes": "9755aaeabece9ec5bc2b7b7d1a93d8a582aacde56be54b3357bebe5682b53641",
+      "sources": "8e72749acb3da7bccee21bb795a8f3003c1fd0f557420ce945aadb9669854b1c"
     },
     "fabric-lifecycle-events-v1": {
       "version": "4.1.16+d014d2f6ed",
@@ -34,6 +44,11 @@
       "version": "6.4.11+d014d2f6ed",
       "classes": "61ca6a1345f05b2b02844882a3b42b1523ded72b18ed0322824529fcb98bc85b",
       "sources": "a8716949fc46aa65044f994ebd26bbea71dd8d1c50523dd095c226f71fd5fc4f"
+    },
+    "fabric-object-builder-api-v1": {
+      "version": "25.0.21+d014d2f6ed",
+      "classes": "e691add155c1d40418552caf34d31b5e38768ed4aa8807a72c8cc0559e1befb7",
+      "sources": "206494788a8b568ed18258df51597cad7421523eb23b92f721d62cbe2b69dc3e"
     },
     "fabric-screen-api-v1": {
       "version": "6.0.9+d014d2f6ed",

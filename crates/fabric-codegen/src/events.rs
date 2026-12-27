@@ -220,6 +220,8 @@ pub fn api(events: &[Event]) -> Result<String> {
                 });
                 let callback = match event.behavior {
                     Behavior::Notify => quote!(notification),
+                    Behavior::Ordered => quote!([()]),
+                    Behavior::FirstTriState => quote!([TriState]),
                     Behavior::FirstNonPass => quote!([InteractionResult]),
                     Behavior::FirstNonNull => quote!([Option<InteractionResult>]),
                     Behavior::FirstEventResult => quote!([EventResult]),
@@ -391,6 +393,7 @@ impl Event {
     // The newer callbacks have different signatures or firing conditions.
     fn replacement(&self) -> Option<&'static str> {
         match (self.family(), self.name.as_str()) {
+            ("EnchantmentEvents", "MODIFY") => Some("EnchantmentEvents::MODIFY_WITH_LOOKUP"),
             ("ServerChunkEvents", "CHUNK_GENERATE") => Some("ServerChunkEvents::CHUNK_LOAD"),
             ("ServerPlayerEvents", "ALLOW_DEATH") => Some("ServerLivingEntityEvents::ALLOW_DEATH"),
             ("ClientConfigurationConnectionEvents", "READY") => {
@@ -537,7 +540,13 @@ fn render_adapter(event: &Event, layout: Layout, route: Route) -> String {
         format!("fire({})", forwarded.join(", "))
     };
     let body = match event.behavior {
-        Behavior::Notify => fire,
+        Behavior::Notify | Behavior::Ordered => fire,
+        Behavior::FirstTriState => decision(
+            &fire,
+            "net.fabricmc.fabric.api.util.TriState",
+            &["DEFAULT", "TRUE", "FALSE"],
+            false,
+        ),
         Behavior::FirstNonPass | Behavior::FirstNonNull => format!("Interactions.result({fire})"),
         Behavior::FirstItemStack => format!(
             r#"{{
@@ -778,6 +787,48 @@ mod tests {
             assert!(source.contains(&format!("{name};")));
             assert!(source.contains("legacy.register("));
             assert_eq!(source.contains("isSameThread()"), event.client);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn item_clicks_only_keep_selected_arguments_and_decision() -> Result<()> {
+        let plan = selected("ItemClickBehaviorCallback.EVENT")?;
+        assert_eq!(plan.events.len(), 1);
+        assert_eq!((plan.layout.objects, plan.layout.scalars), (5, 1));
+        for ty in [
+            "Slot",
+            "SlotAccess",
+            "ClickAction",
+            "ItemStack",
+            "Player",
+            "EventResult",
+        ] {
+            assert!(plan.has_type(ty), "{ty}");
+        }
+        assert!(!plan.has_type("TriState"));
+        let src = adapter(&plan.events[0], plan.layout);
+        assert!(src.contains("a4.ordinal()") && src.contains("EventResult.DENY"));
+        let enchant = selected("EnchantmentEvents.ALLOW_ENCHANTING")?;
+        assert_eq!((enchant.layout.objects, enchant.layout.scalars), (2, 1));
+        assert!(enchant.has_type("TriState"));
+        assert!(!enchant.has_type("EventResult"));
+        assert!(adapter(&enchant.events[0], enchant.layout).contains("TriState.DEFAULT"));
+        Ok(())
+    }
+
+    #[test]
+    fn ordered_mutations_preserve_distinct_list_views() -> Result<()> {
+        let callbacks = [
+            ("ItemTooltipCallback.EVENT", "TooltipLines"),
+            ("BlockTransformerEvents.MODIFY", "BlockTransforms"),
+        ];
+        for (event, view) in callbacks {
+            let plan = selected(event)?;
+            assert_eq!(plan.events[0].behavior, Behavior::Ordered);
+            for ty in ["ChannelList", "TooltipLines", "BlockTransforms"] {
+                assert_eq!(plan.has_type(ty), ty == view);
+            }
         }
         Ok(())
     }

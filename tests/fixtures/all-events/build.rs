@@ -17,7 +17,8 @@ fn main() {
             let name = &event.name;
             let mut names = vec!["_"; event.args.len()];
             let reply = match event.behavior {
-                Behavior::Notify => "()",
+                Behavior::Notify | Behavior::Ordered => "()",
+                Behavior::FirstTriState => "fabric::event::TriState::Default",
                 Behavior::StopOnFalse | Behavior::AllTrue => "true",
                 Behavior::StopOnTrue => "false",
                 Behavior::FirstNonPass => "fabric::minecraft::InteractionResult::Pass",

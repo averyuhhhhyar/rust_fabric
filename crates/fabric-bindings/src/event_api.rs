@@ -242,6 +242,16 @@ pub mod client {
         object_arg!(args, 3usize, ChatTypeBound), arg4 : [& fabric_bindings::Instant <
         'frame, 'local >] => object_arg!(args, 4usize, Instant)
     );
+    event_api!(
+        ItemTooltipCallbackEvent, [()], client, [],
+        ClientLifecycleEvents::CLIENT_STOPPING, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::ItemStack < 'frame, 'local >] => object_arg!(args, 0usize,
+        ItemStack), arg1 : [& fabric_bindings::TooltipContext < 'frame, 'local >] =>
+        object_arg!(args, 1usize, TooltipContext), arg2 : [& fabric_bindings::TooltipFlag
+        < 'frame, 'local >] => object_arg!(args, 2usize, TooltipFlag), arg3 : [&
+        fabric_bindings::TooltipLines < 'frame, 'local >] => object_arg!(args, 3usize,
+        TooltipLines)
+    );
     pub struct ClientBlockEntityEvents;
     impl ClientBlockEntityEvents {
         ///net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientBlockEntityEvents.BLOCK_ENTITY_LOAD from fabric-lifecycle-events-v1. Callback arguments are `blockEntity`, `level`. Policy is `Notify`.
@@ -593,6 +603,13 @@ pub mod client {
         pub const START_LEVEL_TICK: tick::Tick<39i32, ClientTickEventsStartLevelTick> = tick::Tick::new();
         ///net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.END_LEVEL_TICK from fabric-lifecycle-events-v1. Callback arguments are `level`. Policy is `Notify`.
         pub const END_LEVEL_TICK: tick::Tick<40i32, ClientTickEventsStartLevelTick> = tick::Tick::new();
+    }
+    pub struct ItemTooltipCallback;
+    impl ItemTooltipCallback {
+        ///net.fabricmc.fabric.api.client.item.v1.ItemTooltipCallback.EVENT from fabric-item-api-v1. Callback arguments are `stack`, `tooltipContext`, `tooltipFlag`, `lines`. Policy is `Ordered`.
+        pub const EVENT: ItemTooltipCallbackEvent = ItemTooltipCallbackEvent(
+            Key::new(149i32, "__rustfabric_use_v2[event.ItemTooltipCallback.EVENT]__"),
+        );
     }
     pub struct ScreenEvents;
     impl ScreenEvents {
@@ -1288,6 +1305,76 @@ pub mod server {
         'frame, 'local >] => object_arg!(args, 1usize, Entity), arg2 : [bool] => args
         .scalars[0usize] != 0
     );
+    event_api!(
+        ItemClickBehaviorCallbackEvent, [EventResult], shared, [Send, Sync],
+        ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::ItemStack < 'frame, 'local >] => object_arg!(args, 0usize,
+        ItemStack), arg1 : [& fabric_bindings::Slot < 'frame, 'local >] =>
+        object_arg!(args, 1usize, Slot), arg2 : [& fabric_bindings::ItemStack < 'frame,
+        'local >] => object_arg!(args, 2usize, ItemStack), arg3 : [&
+        fabric_bindings::SlotAccess < 'frame, 'local >] => object_arg!(args, 3usize,
+        SlotAccess), arg4 : [fabric_bindings::ClickAction] =>
+        fabric_bindings::ClickAction::from_ordinal(args.scalars[0usize] as i32), arg5 :
+        [& fabric_bindings::Player < 'frame, 'local >] => object_arg!(args, 4usize,
+        Player)
+    );
+    event_api!(
+        EnchantmentEventsAllowEnchanting, [TriState], shared, [Send, Sync],
+        ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::EnchantmentHolder < 'frame, 'local >] => object_arg!(args,
+        0usize, EnchantmentHolder), arg1 : [& fabric_bindings::ItemStack < 'frame, 'local
+        >] => object_arg!(args, 1usize, ItemStack), arg2 :
+        [fabric_bindings::EnchantingContext] =>
+        fabric_bindings::EnchantingContext::from_ordinal(args.scalars[0usize] as i32)
+    );
+    event_api!(
+        EnchantmentEventsModify, [()], shared, [Send, Sync],
+        ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::ResourceKey < 'frame, 'local >] => object_arg!(args, 0usize,
+        ResourceKey), arg1 : [& fabric_bindings::EnchantmentBuilder < 'frame, 'local >]
+        => object_arg!(args, 1usize, EnchantmentBuilder), arg2 : [&
+        fabric_bindings::ResourceSource < 'frame, 'local >] => object_arg!(args, 2usize,
+        ResourceSource)
+    );
+    event_api!(
+        EnchantmentEventsModifyWithLookup, [()], shared, [Send, Sync],
+        ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::ResourceKey < 'frame, 'local >] => object_arg!(args, 0usize,
+        ResourceKey), arg1 : [& fabric_bindings::EnchantmentBuilder < 'frame, 'local >]
+        => object_arg!(args, 1usize, EnchantmentBuilder), arg2 : [&
+        fabric_bindings::ResourceSource < 'frame, 'local >] => object_arg!(args, 2usize,
+        ResourceSource), arg3 : [& fabric_bindings::HolderProvider < 'frame, 'local >] =>
+        object_arg!(args, 3usize, HolderProvider)
+    );
+    event_api!(
+        DefaultItemComponentEventsModify, [()], shared, [Send, Sync],
+        ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::ItemComponentContext < 'frame, 'local >] => object_arg!(args,
+        0usize, ItemComponentContext)
+    );
+    event_api!(
+        BlockTransformerEventsModify, [()], shared, [Send, Sync],
+        ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::ResourceKey < 'frame, 'local >] => object_arg!(args, 0usize,
+        ResourceKey), arg1 : [& fabric_bindings::BlockTransforms < 'frame, 'local >] =>
+        object_arg!(args, 1usize, BlockTransforms), arg2 : [&
+        fabric_bindings::ResourceSource < 'frame, 'local >] => object_arg!(args, 2usize,
+        ResourceSource), arg3 : [& fabric_bindings::HolderProvider < 'frame, 'local >] =>
+        object_arg!(args, 3usize, HolderProvider)
+    );
+    event_api!(
+        CreativeModeTabEventsModifyOutputAll, [()], shared, [Send, Sync],
+        ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::CreativeModeTab < 'frame, 'local >] => object_arg!(args, 0usize,
+        CreativeModeTab), arg1 : [& fabric_bindings::CreativeTabOutput < 'frame, 'local
+        >] => object_arg!(args, 1usize, CreativeTabOutput)
+    );
+    event_api!(
+        FabricDefaultAttributeRegistryModify, [()], shared, [Send, Sync],
+        ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::DefaultAttributeContext < 'frame, 'local >] => object_arg!(args,
+        0usize, DefaultAttributeContext)
+    );
     pub struct AttackBlockCallback;
     impl AttackBlockCallback {
         ///net.fabricmc.fabric.api.event.player.AttackBlockCallback.EVENT from fabric-events-interaction-v0. Callback arguments are `player`, `level`, `hand`, `pos`, `direction`. Policy is `FirstNonPass`.
@@ -1307,6 +1394,16 @@ pub mod server {
         ///net.fabricmc.fabric.api.event.player.BlockEvents.USE_WITHOUT_ITEM from fabric-events-interaction-v0. Callback arguments are `blockState`, `level`, `blockPos`, `player`, `blockHitResult`. Policy is `FirstNonNull`.
         pub const USE_WITHOUT_ITEM: BlockEventsUseWithoutItem = BlockEventsUseWithoutItem(
             Key::new(113i32, "__rustfabric_use_v2[event.BlockEvents.USE_WITHOUT_ITEM]__"),
+        );
+    }
+    pub struct BlockTransformerEvents;
+    impl BlockTransformerEvents {
+        ///net.fabricmc.fabric.api.item.v1.BlockTransformerEvents.MODIFY from fabric-item-api-v1. Callback arguments are `key`, `transforms`, `source`, `registryInfoLookup`. Policy is `Ordered`.
+        pub const MODIFY: BlockTransformerEventsModify = BlockTransformerEventsModify(
+            Key::new(
+                151i32,
+                "__rustfabric_use_v2[event.BlockTransformerEvents.MODIFY]__",
+            ),
         );
     }
     pub struct ClientboundConfigurationChannelEvents;
@@ -1350,6 +1447,47 @@ pub mod server {
             Key::new(
                 41i32,
                 "__rustfabric_use_v2[event.CommonLifecycleEvents.TAGS_LOADED]__",
+            ),
+        );
+    }
+    pub struct CreativeModeTabEvents;
+    impl CreativeModeTabEvents {
+        ///net.fabricmc.fabric.api.creativetab.v1.CreativeModeTabEvents.MODIFY_OUTPUT_ALL from fabric-creative-tab-api-v1. Callback arguments are `tab`, `output`. Policy is `Ordered`.
+        pub const MODIFY_OUTPUT_ALL: CreativeModeTabEventsModifyOutputAll = CreativeModeTabEventsModifyOutputAll(
+            Key::new(
+                152i32,
+                "__rustfabric_use_v2[event.CreativeModeTabEvents.MODIFY_OUTPUT_ALL]__",
+            ),
+        );
+    }
+    pub struct DefaultItemComponentEvents;
+    impl DefaultItemComponentEvents {
+        ///net.fabricmc.fabric.api.item.v1.DefaultItemComponentEvents.MODIFY from fabric-item-api-v1. Callback arguments are `context`. Policy is `Ordered`.
+        pub const MODIFY: DefaultItemComponentEventsModify = DefaultItemComponentEventsModify(
+            Key::new(
+                150i32,
+                "__rustfabric_use_v2[event.DefaultItemComponentEvents.MODIFY]__",
+            ),
+        );
+    }
+    pub struct EnchantmentEvents;
+    impl EnchantmentEvents {
+        ///net.fabricmc.fabric.api.item.v1.EnchantmentEvents.ALLOW_ENCHANTING from fabric-item-api-v1. Callback arguments are `enchantment`, `target`, `enchantingContext`. Policy is `FirstTriState`.
+        pub const ALLOW_ENCHANTING: EnchantmentEventsAllowEnchanting = EnchantmentEventsAllowEnchanting(
+            Key::new(
+                146i32,
+                "__rustfabric_use_v2[event.EnchantmentEvents.ALLOW_ENCHANTING]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.item.v1.EnchantmentEvents.MODIFY from fabric-item-api-v1. Callback arguments are `key`, `builder`, `source`. Policy is `Ordered`. Deprecated by Fabric. Prefer `EnchantmentEvents::MODIFY_WITH_LOOKUP` in new code.
+        pub const MODIFY: EnchantmentEventsModify = EnchantmentEventsModify(
+            Key::new(147i32, "__rustfabric_use_v2[event.EnchantmentEvents.MODIFY]__"),
+        );
+        ///net.fabricmc.fabric.api.item.v1.EnchantmentEvents.MODIFY_WITH_LOOKUP from fabric-item-api-v1. Callback arguments are `key`, `builder`, `source`, `registryInfoLookup`. Policy is `Ordered`.
+        pub const MODIFY_WITH_LOOKUP: EnchantmentEventsModifyWithLookup = EnchantmentEventsModifyWithLookup(
+            Key::new(
+                148i32,
+                "__rustfabric_use_v2[event.EnchantmentEvents.MODIFY_WITH_LOOKUP]__",
             ),
         );
     }
@@ -1441,6 +1579,26 @@ pub mod server {
             Key::new(
                 96i32,
                 "__rustfabric_use_v2[event.EntityTrackingEvents.STOP_TRACKING]__",
+            ),
+        );
+    }
+    pub struct FabricDefaultAttributeRegistry;
+    impl FabricDefaultAttributeRegistry {
+        ///net.fabricmc.fabric.api.object.builder.v1.entity.FabricDefaultAttributeRegistry.MODIFY from fabric-object-builder-api-v1. Callback arguments are `context`. Policy is `Ordered`.
+        pub const MODIFY: FabricDefaultAttributeRegistryModify = FabricDefaultAttributeRegistryModify(
+            Key::new(
+                153i32,
+                "__rustfabric_use_v2[event.FabricDefaultAttributeRegistry.MODIFY]__",
+            ),
+        );
+    }
+    pub struct ItemClickBehaviorCallback;
+    impl ItemClickBehaviorCallback {
+        ///net.fabricmc.fabric.api.item.v1.ItemClickBehaviorCallback.EVENT from fabric-item-api-v1. Callback arguments are `hoveredItem`, `hoveredSlot`, `itemHeldByCursor`, `slotHeldByCursor`, `clickAction`, `player`. Policy is `FirstEventResult`.
+        pub const EVENT: ItemClickBehaviorCallbackEvent = ItemClickBehaviorCallbackEvent(
+            Key::new(
+                145i32,
+                "__rustfabric_use_v2[event.ItemClickBehaviorCallback.EVENT]__",
             ),
         );
     }

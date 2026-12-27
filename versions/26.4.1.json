@@ -840,6 +840,88 @@
     "Instant": {
       "java": "java.time.Instant",
       "callback_only": true
+    },
+    "Slot": {
+      "java": "net.minecraft.world.inventory.Slot",
+      "members": [
+        "getItem",
+        "hasItem",
+        "getContainerSlot",
+        "getMaxStackSize"
+      ],
+      "writes": [
+        "set"
+      ]
+    },
+    "SlotAccess": {
+      "java": "net.minecraft.world.entity.SlotAccess",
+      "members": [
+        "get"
+      ],
+      "rename": {
+        "get": "stack"
+      }
+    },
+    "ClickAction": {
+      "java": "net.minecraft.world.inventory.ClickAction",
+      "by_value": true
+    },
+    "TooltipContext": {
+      "java": "net.minecraft.world.item.Item$TooltipContext"
+    },
+    "TooltipFlag": {
+      "java": "net.minecraft.world.item.TooltipFlag",
+      "members": [
+        "isAdvanced",
+        "isCreative"
+      ]
+    },
+    "ResourceKey": {
+      "java": "net.minecraft.resources.ResourceKey"
+    },
+    "HolderProvider": {
+      "java": "net.minecraft.core.HolderGetter$Provider"
+    },
+    "EnchantmentHolder": {
+      "java": "net.minecraft.core.Holder"
+    },
+    "EnchantmentBuilder": {
+      "java": "net.minecraft.world.item.enchantment.Enchantment$Builder"
+    },
+    "CreativeModeTab": {
+      "java": "net.minecraft.world.item.CreativeModeTab",
+      "members": [
+        "getDisplayName"
+      ]
+    },
+    "EnchantingContext": {
+      "java": "net.fabricmc.fabric.api.item.v1.EnchantingContext",
+      "module": "fabric-item-api-v1",
+      "by_value": true
+    },
+    "ResourceSource": {
+      "java": "net.fabricmc.fabric.api.item.v1.ResourceSource",
+      "module": "fabric-item-api-v1"
+    },
+    "ItemComponentContext": {
+      "java": "net.fabricmc.fabric.api.item.v1.DefaultItemComponentEvents$ModifyContext",
+      "module": "fabric-item-api-v1"
+    },
+    "CreativeTabOutput": {
+      "java": "net.fabricmc.fabric.api.creativetab.v1.FabricCreativeModeTabOutput",
+      "module": "fabric-creative-tab-api-v1"
+    },
+    "DefaultAttributeContext": {
+      "java": "net.fabricmc.fabric.api.object.builder.v1.entity.FabricDefaultAttributeRegistry$ModifyContext",
+      "module": "fabric-object-builder-api-v1"
+    },
+    "TooltipLines": {
+      "java": "java.util.List",
+      "callback_only": true
+    },
+    "BlockTransforms": {
+      "java": "java.util.List",
+      "callback_only": true
     }
   },
   "events": [
@@ -1311,6 +1393,69 @@
         "BLOCK",
         "ENTITY"
       ]
+    },
+    {
+      "module": "fabric-item-api-v1",
+      "owner": "net.fabricmc.fabric.api.item.v1.ItemClickBehaviorCallback",
+      "names": [
+        "EVENT"
+      ]
+    },
+    {
+      "module": "fabric-item-api-v1",
+      "owner": "net.fabricmc.fabric.api.item.v1.EnchantmentEvents",
+      "names": [
+        "ALLOW_ENCHANTING"
+      ]
+    },
+    {
+      "module": "fabric-item-api-v1",
+      "owner": "net.fabricmc.fabric.api.item.v1.EnchantmentEvents",
+      "names": [
+        "MODIFY",
+        "MODIFY_WITH_LOOKUP"
+      ],
+      "ordered": true
+    },
+    {
+      "module": "fabric-item-api-v1",
+      "owner": "net.fabricmc.fabric.api.client.item.v1.ItemTooltipCallback",
+      "names": [
+        "EVENT"
+      ],
+      "ordered": true
+    },
+    {
+      "module": "fabric-item-api-v1",
+      "owner": "net.fabricmc.fabric.api.item.v1.DefaultItemComponentEvents",
+      "names": [
+        "MODIFY"
+      ],
+      "ordered": true
+    },
+    {
+      "module": "fabric-item-api-v1",
+      "owner": "net.fabricmc.fabric.api.item.v1.BlockTransformerEvents",
+      "names": [
+        "MODIFY"
+      ],
+      "ordered": true
+    },
+    {
+      "module": "fabric-creative-tab-api-v1",
+      "owner": "net.fabricmc.fabric.api.creativetab.v1.CreativeModeTabEvents",
+      "names": [
+        "MODIFY_OUTPUT_ALL"
+      ],
+      "ordered": true
+    },
+    {
+      "module": "fabric-object-builder-api-v1",
+      "owner": "net.fabricmc.fabric.api.object.builder.v1.entity.FabricDefaultAttributeRegistry",
+      "names": [
+        "MODIFY"
+      ],
+      "ordered": true
     }
   ]
 }

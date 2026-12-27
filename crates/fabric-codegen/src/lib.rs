@@ -51,8 +51,10 @@ impl Class {
     fn callback_view(&self, name: &str, events: &[Event]) -> bool {
         matches!(
             (name, self.java.as_str()),
-            ("ChannelList", "java.util.List")
-                | ("Instant", "java.time.Instant")
+            (
+                "ChannelList" | "TooltipLines" | "BlockTransforms",
+                "java.util.List"
+            ) | ("Instant", "java.time.Instant")
                 | ("GameProfile", "com.mojang.authlib.GameProfile")
         ) && self.module.is_none()
             && !self.by_value
@@ -77,6 +79,9 @@ impl Class {
 
 #[derive(Deserialize)]
 struct Family {
+    /// Fabric supplies a mutable context and expects modifications before return.
+    #[serde(default)]
+    ordered: bool,
     owner: String,
     names: Vec<String>,
     module: String,
@@ -108,6 +113,8 @@ pub enum Behavior {
     FirstEventResult,
     FirstSleepingProblem,
     FirstItemStack,
+    FirstTriState,
+    Ordered,
     ChainDirection,
 }
 impl Behavior {
@@ -194,7 +201,14 @@ struct Report {
     unsupported: Vec<String>,
 }
 
-fn argument(api: &Projection, descriptor: &str, nullable: bool, name: String) -> Result<Argument> {
+fn argument(api: &Projection, param: parse::Parameter) -> Result<Argument> {
+    let parse::Parameter {
+        descriptor,
+        name,
+        nullable,
+        list,
+    } = param;
+    let descriptor = descriptor.as_str();
     let ty = match descriptor {
         "Ljava/lang/String;" => "String".into(),
         _ => {
@@ -203,7 +217,9 @@ fn argument(api: &Projection, descriptor: &str, nullable: bool, name: String) ->
             } else {
                 api.classes
                     .iter()
-                    .find(|(_, c)| c.matches_descriptor(descriptor))
+                    .find(|(name, c)| {
+                        list.is_none_or(|view| *name == view) && c.matches_descriptor(descriptor)
+                    })
                     .map(|(name, _)| name.to_owned())
                     .with_context(|| format!("unbound Fabric argument {descriptor}"))?
             }
@@ -234,9 +250,18 @@ fn event_family(
         let parse::Callback { args, behavior } = jar
             .check_event(field)
             .with_context(|| format!("validating {name}"))?;
+        let behavior = if family.ordered {
+            ensure!(
+                behavior == Behavior::Notify,
+                "ordered event {name} must return void"
+            );
+            Behavior::Ordered
+        } else {
+            behavior
+        };
         let args = args
             .into_iter()
-            .map(|(desc, null, name)| argument(api, &desc, null, name))
+            .map(|param| argument(api, param))
             .collect::<Result<Vec<_>>>()?;
         ensure!(
             args.iter().filter(|a| a.scalar()).count() <= 4

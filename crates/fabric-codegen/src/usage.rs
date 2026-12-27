@@ -422,7 +422,12 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
             );
         }
     }
-    for result in ["InteractionResult", "EventResult", "BedSleepingProblem"] {
+    for result in [
+        "InteractionResult",
+        "EventResult",
+        "BedSleepingProblem",
+        "TriState",
+    ] {
         graph.insert(format!("type.{result}"), vec![]);
     }
     for e in &report.events {
@@ -439,6 +444,7 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
                                 Some("type.InteractionResult".into()),
                             super::Behavior::FirstEventResult => Some("type.EventResult".into()),
                             super::Behavior::FirstItemStack => Some("type.ItemStack".into()),
+                            super::Behavior::FirstTriState => Some("type.TriState".into()),
                             super::Behavior::FirstSleepingProblem =>
                                 Some("type.BedSleepingProblem".into()),
                             _ => None,

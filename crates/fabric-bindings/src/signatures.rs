@@ -1,5 +1,5 @@
 // Generated Rust signatures for the complete validated API.
-const SIGNATURES_API: u64 = 4239104306275289671u64;
+const SIGNATURES_API: u64 = 1282989721008231111u64;
 #[cfg(rf_facade)]
 mod signatures {
     #[cfg(not(rf_live = "type.Block"))]
@@ -12,6 +12,8 @@ mod signatures {
     opaque!(BlockPos);
     #[cfg(not(rf_live = "type.BlockState"))]
     opaque!(BlockState);
+    #[cfg(not(rf_live = "type.BlockTransforms"))]
+    opaque!(BlockTransforms);
     #[cfg(not(rf_live = "type.ChannelList"))]
     opaque!(ChannelList);
     #[cfg(not(rf_live = "type.ChatTypeBound"))]
@@ -36,10 +38,20 @@ mod signatures {
     opaque!(Component);
     #[cfg(not(rf_live = "type.ConversionParams"))]
     opaque!(ConversionParams);
+    #[cfg(not(rf_live = "type.CreativeModeTab"))]
+    opaque!(CreativeModeTab);
+    #[cfg(not(rf_live = "type.CreativeTabOutput"))]
+    opaque!(CreativeTabOutput);
     #[cfg(not(rf_live = "type.DamageSource"))]
     opaque!(DamageSource);
+    #[cfg(not(rf_live = "type.DefaultAttributeContext"))]
+    opaque!(DefaultAttributeContext);
     #[cfg(not(rf_live = "type.EffectEventContext"))]
     opaque!(EffectEventContext);
+    #[cfg(not(rf_live = "type.EnchantmentBuilder"))]
+    opaque!(EnchantmentBuilder);
+    #[cfg(not(rf_live = "type.EnchantmentHolder"))]
+    opaque!(EnchantmentHolder);
     #[cfg(not(rf_live = "type.Entity"))]
     opaque!(Entity);
     #[cfg(not(rf_live = "type.EntityHitResult"))]
@@ -52,6 +64,8 @@ mod signatures {
     opaque!(GameProfile);
     #[cfg(not(rf_live = "type.Gui"))]
     opaque!(Gui);
+    #[cfg(not(rf_live = "type.HolderProvider"))]
+    opaque!(HolderProvider);
     #[cfg(not(rf_live = "type.Instant"))]
     opaque!(Instant);
     #[cfg(not(rf_live = "type.IntegratedServer"))]
@@ -60,6 +74,8 @@ mod signatures {
     opaque!(Inventory);
     #[cfg(not(rf_live = "type.Item"))]
     opaque!(Item);
+    #[cfg(not(rf_live = "type.ItemComponentContext"))]
+    opaque!(ItemComponentContext);
     #[cfg(not(rf_live = "type.ItemStack"))]
     opaque!(ItemStack);
     #[cfg(not(rf_live = "type.Level"))]
@@ -96,6 +112,10 @@ mod signatures {
     opaque!(PlayerList);
     #[cfg(not(rf_live = "type.RegistryAccess"))]
     opaque!(RegistryAccess);
+    #[cfg(not(rf_live = "type.ResourceKey"))]
+    opaque!(ResourceKey);
+    #[cfg(not(rf_live = "type.ResourceSource"))]
+    opaque!(ResourceSource);
     #[cfg(not(rf_live = "type.Screen"))]
     opaque!(Screen);
     #[cfg(not(rf_live = "type.ServerConfigurationPacketListenerImpl"))]
@@ -108,6 +128,16 @@ mod signatures {
     opaque!(ServerLoginPacketListenerImpl);
     #[cfg(not(rf_live = "type.ServerPlayer"))]
     opaque!(ServerPlayer);
+    #[cfg(not(rf_live = "type.Slot"))]
+    opaque!(Slot);
+    #[cfg(not(rf_live = "type.SlotAccess"))]
+    opaque!(SlotAccess);
+    #[cfg(not(rf_live = "type.TooltipContext"))]
+    opaque!(TooltipContext);
+    #[cfg(not(rf_live = "type.TooltipFlag"))]
+    opaque!(TooltipFlag);
+    #[cfg(not(rf_live = "type.TooltipLines"))]
+    opaque!(TooltipLines);
     #[cfg(not(rf_live = "type.UseOnContext"))]
     opaque!(UseOnContext);
     #[cfg(not(rf_live = "type.Vec3"))]
@@ -381,6 +411,14 @@ impl<'frame, 'local> BlockState<'frame, 'local> {
         omitted("__rustfabric_use_v2[method.BlockState.has_block_entity]__")
     }
 }
+///java.util.List
+pub type BlockTransforms<'frame, 'local> = View<
+    'frame,
+    'local,
+    raw::BlockTransforms<'local>,
+>;
+#[cfg(rf_facade)]
+impl<'frame, 'local> BlockTransforms<'frame, 'local> {}
 pub enum BookViewScreen {}
 impl projected::Screen for BookViewScreen {}
 impl EventScreen for BookViewScreen {
@@ -478,6 +516,35 @@ impl<'frame, 'local> ChunkPos<'frame, 'local> {
     pub fn world_position(&self) -> Result<BlockPos<'frame, 'local>> {
         let _ = ();
         omitted("__rustfabric_use_v2[method.ChunkPos.world_position]__")
+    }
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ClickAction {
+    Primary,
+    Secondary,
+    Unknown(i32),
+}
+impl ClickAction {
+    pub const fn from_ordinal(index: i32) -> Self {
+        match index {
+            0i32 => Self::Primary,
+            1i32 => Self::Secondary,
+            other => Self::Unknown(other),
+        }
+    }
+    pub const fn ordinal(self) -> i32 {
+        match self {
+            Self::Primary => 0i32,
+            Self::Secondary => 1i32,
+            Self::Unknown(index) => index,
+        }
+    }
+    pub const fn java_name(self) -> Option<&'static str> {
+        match self {
+            Self::Primary => Some("PRIMARY"),
+            Self::Secondary => Some("SECONDARY"),
+            Self::Unknown(_) => None,
+        }
     }
 }
 ///net.minecraft.client.multiplayer.ClientConfigurationPacketListenerImpl
@@ -794,6 +861,29 @@ impl ScreenType for CreativeModeInventoryScreen {
         omitted("__rustfabric_use_v2[screen.CreativeModeInventoryScreen]__")
     }
 }
+///net.minecraft.world.item.CreativeModeTab
+pub type CreativeModeTab<'frame, 'local> = View<
+    'frame,
+    'local,
+    raw::CreativeModeTab<'local>,
+>;
+#[cfg(rf_facade)]
+impl<'frame, 'local> CreativeModeTab<'frame, 'local> {
+    #[cfg(not(rf_live = "method.CreativeModeTab.display_name"))]
+    #[inline]
+    pub fn display_name(&self) -> Result<Component<'frame, 'local>> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.CreativeModeTab.display_name]__")
+    }
+}
+///net.fabricmc.fabric.api.creativetab.v1.FabricCreativeModeTabOutput
+pub type CreativeTabOutput<'frame, 'local> = View<
+    'frame,
+    'local,
+    raw::CreativeTabOutput<'local>,
+>;
+#[cfg(rf_facade)]
+impl<'frame, 'local> CreativeTabOutput<'frame, 'local> {}
 ///net.minecraft.world.damagesource.DamageSource
 pub type DamageSource<'frame, 'local> = View<'frame, 'local, raw::DamageSource<'local>>;
 #[cfg(rf_facade)]
@@ -858,6 +948,14 @@ impl ScreenType for DeathScreen {
         omitted("__rustfabric_use_v2[screen.DeathScreen]__")
     }
 }
+///net.fabricmc.fabric.api.object.builder.v1.entity.FabricDefaultAttributeRegistry$ModifyContext
+pub type DefaultAttributeContext<'frame, 'local> = View<
+    'frame,
+    'local,
+    raw::DefaultAttributeContext<'local>,
+>;
+#[cfg(rf_facade)]
+impl<'frame, 'local> DefaultAttributeContext<'frame, 'local> {}
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Direction {
     Down,
@@ -918,6 +1016,51 @@ impl<'frame, 'local> EffectEventContext<'frame, 'local> {
         omitted("__rustfabric_use_v2[method.EffectEventContext.is_from_command]__")
     }
 }
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum EnchantingContext {
+    Acceptable,
+    Primary,
+    Unknown(i32),
+}
+impl EnchantingContext {
+    pub const fn from_ordinal(index: i32) -> Self {
+        match index {
+            0i32 => Self::Acceptable,
+            1i32 => Self::Primary,
+            other => Self::Unknown(other),
+        }
+    }
+    pub const fn ordinal(self) -> i32 {
+        match self {
+            Self::Acceptable => 0i32,
+            Self::Primary => 1i32,
+            Self::Unknown(index) => index,
+        }
+    }
+    pub const fn java_name(self) -> Option<&'static str> {
+        match self {
+            Self::Acceptable => Some("ACCEPTABLE"),
+            Self::Primary => Some("PRIMARY"),
+            Self::Unknown(_) => None,
+        }
+    }
+}
+///net.minecraft.world.item.enchantment.Enchantment$Builder
+pub type EnchantmentBuilder<'frame, 'local> = View<
+    'frame,
+    'local,
+    raw::EnchantmentBuilder<'local>,
+>;
+#[cfg(rf_facade)]
+impl<'frame, 'local> EnchantmentBuilder<'frame, 'local> {}
+///net.minecraft.core.Holder
+pub type EnchantmentHolder<'frame, 'local> = View<
+    'frame,
+    'local,
+    raw::EnchantmentHolder<'local>,
+>;
+#[cfg(rf_facade)]
+impl<'frame, 'local> EnchantmentHolder<'frame, 'local> {}
 ///net.minecraft.world.entity.Entity
 pub type Entity<'frame, 'local> = View<'frame, 'local, raw::Entity<'local>>;
 #[cfg(rf_facade)]
@@ -1457,6 +1600,14 @@ impl HitResultType {
         }
     }
 }
+///net.minecraft.core.HolderGetter$Provider
+pub type HolderProvider<'frame, 'local> = View<
+    'frame,
+    'local,
+    raw::HolderProvider<'local>,
+>;
+#[cfg(rf_facade)]
+impl<'frame, 'local> HolderProvider<'frame, 'local> {}
 ///java.time.Instant
 pub type Instant<'frame, 'local> = View<'frame, 'local, raw::Instant<'local>>;
 #[cfg(rf_facade)]
@@ -1604,6 +1755,14 @@ impl<'frame, 'local> Item<'frame, 'local> {
         omitted("__rustfabric_use_v2[method.Item.default_instance]__")
     }
 }
+///net.fabricmc.fabric.api.item.v1.DefaultItemComponentEvents$ModifyContext
+pub type ItemComponentContext<'frame, 'local> = View<
+    'frame,
+    'local,
+    raw::ItemComponentContext<'local>,
+>;
+#[cfg(rf_facade)]
+impl<'frame, 'local> ItemComponentContext<'frame, 'local> {}
 ///net.minecraft.world.item.ItemStack
 pub type ItemStack<'frame, 'local> = View<'frame, 'local, raw::ItemStack<'local>>;
 #[cfg(rf_facade)]
@@ -3453,6 +3612,18 @@ pub type RegistryAccess<'frame, 'local> = View<
 >;
 #[cfg(rf_facade)]
 impl<'frame, 'local> RegistryAccess<'frame, 'local> {}
+///net.minecraft.resources.ResourceKey
+pub type ResourceKey<'frame, 'local> = View<'frame, 'local, raw::ResourceKey<'local>>;
+#[cfg(rf_facade)]
+impl<'frame, 'local> ResourceKey<'frame, 'local> {}
+///net.fabricmc.fabric.api.item.v1.ResourceSource
+pub type ResourceSource<'frame, 'local> = View<
+    'frame,
+    'local,
+    raw::ResourceSource<'local>,
+>;
+#[cfg(rf_facade)]
+impl<'frame, 'local> ResourceSource<'frame, 'local> {}
 ///net.minecraft.client.gui.screens.Screen
 pub type Screen<'frame, 'local> = View<'frame, 'local, raw::Screen<'local>>;
 #[cfg(rf_facade)]
@@ -4053,6 +4224,61 @@ impl<'frame, 'local> ServerPlayer<'frame, 'local> {
         omitted("__rustfabric_use_v2[method.ServerPlayer.is_removed]__")
     }
 }
+///net.minecraft.world.inventory.Slot
+pub type Slot<'frame, 'local> = View<'frame, 'local, raw::Slot<'local>>;
+#[cfg(rf_facade)]
+impl<'frame, 'local> Slot<'frame, 'local> {
+    #[cfg(not(rf_live = "method.Slot.item"))]
+    #[inline]
+    pub fn item(&self) -> Result<ItemStack<'frame, 'local>> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.Slot.item]__")
+    }
+    #[cfg(not(rf_live = "method.Slot.has_item"))]
+    #[inline]
+    pub fn has_item(&self) -> Result<bool> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.Slot.has_item]__")
+    }
+    #[cfg(not(rf_live = "method.Slot.set"))]
+    #[inline]
+    pub fn set(&self, arg0: &ItemStack<'frame, 'local>) -> Result<()> {
+        let _ = (arg0,);
+        omitted("__rustfabric_use_v2[method.Slot.set]__")
+    }
+    #[cfg(not(rf_live = "method.Slot.max_stack_size"))]
+    #[inline]
+    pub fn max_stack_size(&self) -> Result<i32> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.Slot.max_stack_size]__")
+    }
+    #[cfg(not(rf_live = "method.Slot.max_stack_size_with_item_stack"))]
+    #[inline]
+    pub fn max_stack_size_with_item_stack(
+        &self,
+        arg0: &ItemStack<'frame, 'local>,
+    ) -> Result<i32> {
+        let _ = (arg0,);
+        omitted("__rustfabric_use_v2[method.Slot.max_stack_size_with_item_stack]__")
+    }
+    #[cfg(not(rf_live = "method.Slot.container_slot"))]
+    #[inline]
+    pub fn container_slot(&self) -> Result<i32> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.Slot.container_slot]__")
+    }
+}
+///net.minecraft.world.entity.SlotAccess
+pub type SlotAccess<'frame, 'local> = View<'frame, 'local, raw::SlotAccess<'local>>;
+#[cfg(rf_facade)]
+impl<'frame, 'local> SlotAccess<'frame, 'local> {
+    #[cfg(not(rf_live = "method.SlotAccess.stack"))]
+    #[inline]
+    pub fn stack(&self) -> Result<ItemStack<'frame, 'local>> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.SlotAccess.stack]__")
+    }
+}
 pub enum TitleScreen {}
 impl projected::Screen for TitleScreen {}
 impl EventScreen for TitleScreen {
@@ -4064,6 +4290,35 @@ impl ScreenType for TitleScreen {
         omitted("__rustfabric_use_v2[screen.TitleScreen]__")
     }
 }
+///net.minecraft.world.item.Item$TooltipContext
+pub type TooltipContext<'frame, 'local> = View<
+    'frame,
+    'local,
+    raw::TooltipContext<'local>,
+>;
+#[cfg(rf_facade)]
+impl<'frame, 'local> TooltipContext<'frame, 'local> {}
+///net.minecraft.world.item.TooltipFlag
+pub type TooltipFlag<'frame, 'local> = View<'frame, 'local, raw::TooltipFlag<'local>>;
+#[cfg(rf_facade)]
+impl<'frame, 'local> TooltipFlag<'frame, 'local> {
+    #[cfg(not(rf_live = "method.TooltipFlag.is_advanced"))]
+    #[inline]
+    pub fn is_advanced(&self) -> Result<bool> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.TooltipFlag.is_advanced]__")
+    }
+    #[cfg(not(rf_live = "method.TooltipFlag.is_creative"))]
+    #[inline]
+    pub fn is_creative(&self) -> Result<bool> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.TooltipFlag.is_creative]__")
+    }
+}
+///java.util.List
+pub type TooltipLines<'frame, 'local> = View<'frame, 'local, raw::TooltipLines<'local>>;
+#[cfg(rf_facade)]
+impl<'frame, 'local> TooltipLines<'frame, 'local> {}
 ///net.minecraft.world.item.context.UseOnContext
 pub type UseOnContext<'frame, 'local> = View<'frame, 'local, raw::UseOnContext<'local>>;
 #[cfg(rf_facade)]
@@ -4204,6 +4459,7 @@ pub enum Stored<'frame, 'local> {
     BlockHitResult(BlockHitResult<'frame, 'local>),
     BlockPos(BlockPos<'frame, 'local>),
     BlockState(BlockState<'frame, 'local>),
+    BlockTransforms(BlockTransforms<'frame, 'local>),
     ChannelList(ChannelList<'frame, 'local>),
     ChatTypeBound(ChatTypeBound<'frame, 'local>),
     ChunkPos(ChunkPos<'frame, 'local>),
@@ -4218,18 +4474,25 @@ pub enum Stored<'frame, 'local> {
     CommandSourceStack(CommandSourceStack<'frame, 'local>),
     Component(Component<'frame, 'local>),
     ConversionParams(ConversionParams<'frame, 'local>),
+    CreativeModeTab(CreativeModeTab<'frame, 'local>),
+    CreativeTabOutput(CreativeTabOutput<'frame, 'local>),
     DamageSource(DamageSource<'frame, 'local>),
+    DefaultAttributeContext(DefaultAttributeContext<'frame, 'local>),
     EffectEventContext(EffectEventContext<'frame, 'local>),
+    EnchantmentBuilder(EnchantmentBuilder<'frame, 'local>),
+    EnchantmentHolder(EnchantmentHolder<'frame, 'local>),
     Entity(Entity<'frame, 'local>),
     EntityHitResult(EntityHitResult<'frame, 'local>),
     EquipmentSlot(EquipmentSlot<'frame, 'local>),
     FoodData(FoodData<'frame, 'local>),
     GameProfile(GameProfile<'frame, 'local>),
     Gui(Gui<'frame, 'local>),
+    HolderProvider(HolderProvider<'frame, 'local>),
     Instant(Instant<'frame, 'local>),
     IntegratedServer(IntegratedServer<'frame, 'local>),
     Inventory(Inventory<'frame, 'local>),
     Item(Item<'frame, 'local>),
+    ItemComponentContext(ItemComponentContext<'frame, 'local>),
     ItemStack(ItemStack<'frame, 'local>),
     Level(Level<'frame, 'local>),
     LevelChunk(LevelChunk<'frame, 'local>),
@@ -4248,6 +4511,8 @@ pub enum Stored<'frame, 'local> {
     PlayerChatMessage(PlayerChatMessage<'frame, 'local>),
     PlayerList(PlayerList<'frame, 'local>),
     RegistryAccess(RegistryAccess<'frame, 'local>),
+    ResourceKey(ResourceKey<'frame, 'local>),
+    ResourceSource(ResourceSource<'frame, 'local>),
     Screen(Screen<'frame, 'local>),
     ServerConfigurationPacketListenerImpl(
         ServerConfigurationPacketListenerImpl<'frame, 'local>,
@@ -4256,6 +4521,11 @@ pub enum Stored<'frame, 'local> {
     ServerLevel(ServerLevel<'frame, 'local>),
     ServerLoginPacketListenerImpl(ServerLoginPacketListenerImpl<'frame, 'local>),
     ServerPlayer(ServerPlayer<'frame, 'local>),
+    Slot(Slot<'frame, 'local>),
+    SlotAccess(SlotAccess<'frame, 'local>),
+    TooltipContext(TooltipContext<'frame, 'local>),
+    TooltipFlag(TooltipFlag<'frame, 'local>),
+    TooltipLines(TooltipLines<'frame, 'local>),
     UseOnContext(UseOnContext<'frame, 'local>),
     Vec3(Vec3<'frame, 'local>),
 }

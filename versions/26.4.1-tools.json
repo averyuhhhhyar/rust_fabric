@@ -141,6 +141,10 @@
     [
       "https://libraries.minecraft.net/it/unimi/dsi/fastutil/8.5.19/fastutil-8.5.19.jar",
       "c767a6bdcb7cb52fe1315ca1f4891389a75e63b2a15a6629865d7740dd3a8cf2"
+    ],
+    [
+      "https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-item-api-v1/15.0.7+d014d2f6ed/fabric-item-api-v1-15.0.7+d014d2f6ed.jar",
+      "9755aaeabece9ec5bc2b7b7d1a93d8a582aacde56be54b3357bebe5682b53641"
     ]
   ],
   "windows": [

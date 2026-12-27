@@ -464,6 +464,8 @@ pub enum Policy {
     FirstNonPass,
     FirstNonNull,
     FirstEventResult,
+    FirstTriState,
+    Ordered,
     FirstSleepingProblem,
     ChainDirection,
 }

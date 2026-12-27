@@ -22,7 +22,7 @@ macro_rules! export_dispatch {
     };
 }
 const _: () = assert!(
-    SIGNATURES_API == 4239104306275289671u64,
+    SIGNATURES_API == 1282989721008231111u64,
     "Cargo Fabric and the mod use different binding catalogs"
 );
 pub mod raw {
@@ -95,6 +95,9 @@ pub mod raw {
         "getLightEmission", sig = () -> jint, }, fn is_air { name = "isAir", sig = () ->
         jboolean, }, fn is_signal_source { name = "isSignalSource", sig = () -> jboolean,
         }, fn has_block_entity { name = "hasBlockEntity", sig = () -> jboolean, }, },
+    }
+    jni::bind_java_type! {
+        pub BlockTransforms => "java.util.List", type_map = {}, fields {}, methods {},
     }
     jni::bind_java_type! {
         pub BookViewScreen =>
@@ -219,6 +222,17 @@ pub mod raw {
         type_map = {}, fields {}, methods {},
     }
     jni::bind_java_type! {
+        pub CreativeModeTab => "net.minecraft.world.item.CreativeModeTab", type_map = {
+        Component => "net.minecraft.network.chat.Component", }, fields {}, methods { fn
+        display_name { name = "getDisplayName", sig = () -> Component, non_null = true,
+        }, },
+    }
+    jni::bind_java_type! {
+        pub CreativeTabOutput =>
+        "net.fabricmc.fabric.api.creativetab.v1.FabricCreativeModeTabOutput", type_map =
+        {}, fields {}, methods {},
+    }
+    jni::bind_java_type! {
         pub DamageSource => "net.minecraft.world.damagesource.DamageSource", type_map = {
         Entity => "net.minecraft.world.entity.Entity", Vec3 =>
         "net.minecraft.world.phys.Vec3", }, fields {}, methods { fn food_exhaustion {
@@ -235,6 +249,11 @@ pub mod raw {
         fields {}, methods {},
     }
     jni::bind_java_type! {
+        pub DefaultAttributeContext =>
+        "net.fabricmc.fabric.api.object.builder.v1.entity.FabricDefaultAttributeRegistry$ModifyContext",
+        type_map = {}, fields {}, methods {},
+    }
+    jni::bind_java_type! {
         pub Direction => "net.minecraft.core.Direction", type_map = {}, fields {},
         methods { fn ordinal { name = "ordinal", sig = () -> jint, }, },
     }
@@ -243,6 +262,15 @@ pub mod raw {
         "net.fabricmc.fabric.api.entity.event.v1.effect.EffectEventContext", type_map =
         {}, fields {}, methods { fn is_from_command { name = "isFromCommand", sig = () ->
         jboolean, }, },
+    }
+    jni::bind_java_type! {
+        pub EnchantmentBuilder =>
+        "net.minecraft.world.item.enchantment.Enchantment$Builder", type_map = {}, fields
+        {}, methods {},
+    }
+    jni::bind_java_type! {
+        pub EnchantmentHolder => "net.minecraft.core.Holder", type_map = {}, fields {},
+        methods {},
     }
     jni::bind_java_type! {
         pub Entity => "net.minecraft.world.entity.Entity", type_map = { BlockPos =>
@@ -330,6 +358,10 @@ pub mod raw {
         fields {}, methods { fn ordinal { name = "ordinal", sig = () -> jint, }, },
     }
     jni::bind_java_type! {
+        pub HolderProvider => "net.minecraft.core.HolderGetter$Provider", type_map = {},
+        fields {}, methods {},
+    }
+    jni::bind_java_type! {
         pub Instant => "java.time.Instant", type_map = {}, fields {}, methods {},
     }
     jni::bind_java_type! {
@@ -370,6 +402,11 @@ pub mod raw {
         description_id { name = "getDescriptionId", sig = () -> JString, non_null = true,
         }, fn default_instance { name = "getDefaultInstance", sig = () -> ItemStack,
         non_null = true, }, },
+    }
+    jni::bind_java_type! {
+        pub ItemComponentContext =>
+        "net.fabricmc.fabric.api.item.v1.DefaultItemComponentEvents$ModifyContext",
+        type_map = {}, fields {}, methods {},
     }
     jni::bind_java_type! {
         pub ItemStack => "net.minecraft.world.item.ItemStack", type_map = { Component =>
@@ -746,6 +783,14 @@ pub mod raw {
         {}, methods {},
     }
     jni::bind_java_type! {
+        pub ResourceKey => "net.minecraft.resources.ResourceKey", type_map = {}, fields
+        {}, methods {},
+    }
+    jni::bind_java_type! {
+        pub ResourceSource => "net.fabricmc.fabric.api.item.v1.ResourceSource", type_map
+        = {}, fields {}, methods {},
+    }
+    jni::bind_java_type! {
         pub Screen => "net.minecraft.client.gui.screens.Screen", type_map = { Component
         => "net.minecraft.network.chat.Component", }, fields { width { name = "width",
         sig = jint, get = width, }, height { name = "height", sig = jint, get = height,
@@ -867,8 +912,35 @@ pub mod raw {
         "isRemoved", sig = () -> jboolean, }, },
     }
     jni::bind_java_type! {
+        pub Slot => "net.minecraft.world.inventory.Slot", type_map = { ItemStack =>
+        "net.minecraft.world.item.ItemStack", }, fields {}, methods { fn item { name =
+        "getItem", sig = () -> ItemStack, non_null = true, }, fn has_item { name =
+        "hasItem", sig = () -> jboolean, }, fn set { name = "set", sig = (arg0 :
+        ItemStack) -> void, }, fn max_stack_size { name = "getMaxStackSize", sig = () ->
+        jint, }, fn max_stack_size_with_item_stack { name = "getMaxStackSize", sig =
+        (arg0 : ItemStack) -> jint, }, fn container_slot { name = "getContainerSlot", sig
+        = () -> jint, }, },
+    }
+    jni::bind_java_type! {
+        pub SlotAccess => "net.minecraft.world.entity.SlotAccess", type_map = { ItemStack
+        => "net.minecraft.world.item.ItemStack", }, fields {}, methods { fn stack { name
+        = "get", sig = () -> ItemStack, non_null = true, }, },
+    }
+    jni::bind_java_type! {
         pub TitleScreen => "net.minecraft.client.gui.screens.TitleScreen", type_map = {},
         fields {}, methods {},
+    }
+    jni::bind_java_type! {
+        pub TooltipContext => "net.minecraft.world.item.Item$TooltipContext", type_map =
+        {}, fields {}, methods {},
+    }
+    jni::bind_java_type! {
+        pub TooltipFlag => "net.minecraft.world.item.TooltipFlag", type_map = {}, fields
+        {}, methods { fn is_advanced { name = "isAdvanced", sig = () -> jboolean, }, fn
+        is_creative { name = "isCreative", sig = () -> jboolean, }, },
+    }
+    jni::bind_java_type! {
+        pub TooltipLines => "java.util.List", type_map = {}, fields {}, methods {},
     }
     jni::bind_java_type! {
         pub UseOnContext => "net.minecraft.world.item.context.UseOnContext", type_map = {
@@ -916,7 +988,8 @@ pub const ENABLED: &[i32] = &[
     108i32, 109i32, 110i32, 111i32, 112i32, 113i32, 114i32, 115i32, 116i32, 117i32,
     118i32, 119i32, 120i32, 121i32, 122i32, 123i32, 124i32, 125i32, 126i32, 127i32,
     128i32, 129i32, 130i32, 131i32, 132i32, 133i32, 134i32, 135i32, 136i32, 137i32,
-    138i32, 139i32, 140i32, 141i32, 142i32, 143i32, 144i32,
+    138i32, 139i32, 140i32, 141i32, 142i32, 143i32, 144i32, 145i32, 146i32, 147i32,
+    148i32, 149i32, 150i32, 151i32, 152i32, 153i32,
 ];
 pub const FILTERS: &[(i32, &str)] = &[];
 pub const PUBLICATION_WORDS: usize = 512usize;
@@ -1938,6 +2011,7 @@ impl<'frame, 'local> BlockState<'frame, 'local> {
         Ok(value)
     }
 }
+impl<'frame, 'local> BlockTransforms<'frame, 'local> {}
 impl ScreenType for BookViewScreen {
     fn matches(screen: &Screen<'_, '_>) -> Result<bool> {
         screen.test::<raw::BookViewScreen>()
@@ -3066,6 +3140,37 @@ impl ScreenType for CreativeModeInventoryScreen {
         screen.test::<raw::CreativeModeInventoryScreen>()
     }
 }
+impl<'frame, 'local> CreativeModeTab<'frame, 'local> {
+    ///Java net.minecraft.world.item.CreativeModeTab.getDisplayName ()Lnet/minecraft/network/chat/Component;
+    #[inline]
+    pub fn display_name(&self) -> Result<Component<'frame, 'local>> {
+        #[cfg(feature = "parallel")]
+        if let Backing::Shared(reader) = &self.inner {
+            return reader
+                .read(
+                    "CreativeModeTab.display_name",
+                    vec![],
+                    move |objects, id| {
+                        let Stored::CreativeModeTab(source) = &objects[id] else {
+                            return Err(jni::errors::Error::WrongObjectType);
+                        };
+                        let value = source.display_name()?;
+                        Ok({
+                            let slot = objects.len();
+                            objects.push(Stored::Component(value));
+                            slot
+                        })
+                    },
+                )
+                .map(|id| View::remote(reader.child(id)));
+        }
+        let (frame, raw) = self.local()?;
+        let mut env = frame.env_mut()?;
+        let value = raw.display_name(&mut env)?;
+        Ok(View::new(frame, value))
+    }
+}
+impl<'frame, 'local> CreativeTabOutput<'frame, 'local> {}
 impl<'frame, 'local> DamageSource<'frame, 'local> {
     ///Java net.minecraft.world.damagesource.DamageSource.getFoodExhaustion ()F
     #[inline]
@@ -3293,6 +3398,7 @@ impl ScreenType for DeathScreen {
         screen.test::<raw::DeathScreen>()
     }
 }
+impl<'frame, 'local> DefaultAttributeContext<'frame, 'local> {}
 impl<'frame, 'local> EffectEventContext<'frame, 'local> {
     ///Java net.fabricmc.fabric.api.entity.event.v1.effect.EffectEventContext.isFromCommand ()Z
     #[inline]
@@ -3318,6 +3424,8 @@ impl<'frame, 'local> EffectEventContext<'frame, 'local> {
         Ok(value)
     }
 }
+impl<'frame, 'local> EnchantmentBuilder<'frame, 'local> {}
+impl<'frame, 'local> EnchantmentHolder<'frame, 'local> {}
 impl<'frame, 'local> Entity<'frame, 'local> {
     ///Java net.minecraft.world.entity.Entity.getId ()I
     #[inline]
@@ -4640,6 +4748,7 @@ impl<'frame, 'local> Gui<'frame, 'local> {
         Ok(Some(View::new(frame, value)))
     }
 }
+impl<'frame, 'local> HolderProvider<'frame, 'local> {}
 impl<'frame, 'local> Instant<'frame, 'local> {}
 impl<'frame, 'local> IntegratedServer<'frame, 'local> {
     ///Java net.minecraft.server.MinecraftServer.getServerVersion ()Ljava/lang/String;
@@ -5006,6 +5115,7 @@ impl<'frame, 'local> Item<'frame, 'local> {
         Ok(View::new(frame, value))
     }
 }
+impl<'frame, 'local> ItemComponentContext<'frame, 'local> {}
 impl<'frame, 'local> ItemStack<'frame, 'local> {
     ///Java net.minecraft.world.item.ItemStack.isEmpty ()Z
     #[inline]
@@ -11601,6 +11711,8 @@ impl Pose {
     }
 }
 impl<'frame, 'local> RegistryAccess<'frame, 'local> {}
+impl<'frame, 'local> ResourceKey<'frame, 'local> {}
+impl<'frame, 'local> ResourceSource<'frame, 'local> {}
 impl<'frame, 'local> Screen<'frame, 'local> {
     ///Java net.minecraft.client.gui.screens.Screen.width I
     #[inline]
@@ -13836,11 +13948,243 @@ impl<'frame, 'local> ServerPlayer<'frame, 'local> {
         Ok(value)
     }
 }
+impl<'frame, 'local> Slot<'frame, 'local> {
+    ///Java net.minecraft.world.inventory.Slot.getItem ()Lnet/minecraft/world/item/ItemStack;
+    #[inline]
+    pub fn item(&self) -> Result<ItemStack<'frame, 'local>> {
+        #[cfg(feature = "parallel")]
+        if let Backing::Shared(reader) = &self.inner {
+            return reader
+                .read(
+                    "Slot.item",
+                    vec![],
+                    move |objects, id| {
+                        let Stored::Slot(source) = &objects[id] else {
+                            return Err(jni::errors::Error::WrongObjectType);
+                        };
+                        let value = source.item()?;
+                        Ok({
+                            let slot = objects.len();
+                            objects.push(Stored::ItemStack(value));
+                            slot
+                        })
+                    },
+                )
+                .map(|id| View::remote(reader.child(id)));
+        }
+        let (frame, raw) = self.local()?;
+        let mut env = frame.env_mut()?;
+        let value = raw.item(&mut env)?;
+        Ok(View::new(frame, value))
+    }
+    ///Java net.minecraft.world.inventory.Slot.hasItem ()Z
+    #[inline]
+    pub fn has_item(&self) -> Result<bool> {
+        #[cfg(feature = "parallel")]
+        if let Backing::Shared(reader) = &self.inner {
+            return reader
+                .read(
+                    "Slot.has_item",
+                    vec![],
+                    move |objects, id| {
+                        let Stored::Slot(source) = &objects[id] else {
+                            return Err(jni::errors::Error::WrongObjectType);
+                        };
+                        let value = source.has_item()?;
+                        Ok(value)
+                    },
+                );
+        }
+        let (frame, raw) = self.local()?;
+        let env = frame.env()?;
+        let value = raw.has_item(&env)?;
+        Ok(value)
+    }
+    ///Java net.minecraft.world.inventory.Slot.set (Lnet/minecraft/world/item/ItemStack;)V
+    #[inline]
+    pub fn set(&self, arg0: &ItemStack<'frame, 'local>) -> Result<()> {
+        #[cfg(feature = "parallel")]
+        if let Backing::Shared(reader) = &self.inner {
+            let arg0 = arg0.slot(*reader)?;
+            return reader
+                .write(move |objects, id| {
+                    let Stored::Slot(source) = &objects[id] else {
+                        return Err(jni::errors::Error::WrongObjectType);
+                    };
+                    let Stored::ItemStack(arg0) = &objects[arg0] else {
+                        return Err(jni::errors::Error::WrongObjectType)
+                    };
+                    source.set(arg0)
+                });
+        }
+        let (frame, raw) = self.local()?;
+        let env = frame.env()?;
+        let arg0 = arg0.local()?.1;
+        raw.set(&env, arg0)
+    }
+    ///Java net.minecraft.world.inventory.Slot.getMaxStackSize ()I
+    #[inline]
+    pub fn max_stack_size(&self) -> Result<i32> {
+        #[cfg(feature = "parallel")]
+        if let Backing::Shared(reader) = &self.inner {
+            return reader
+                .read(
+                    "Slot.max_stack_size",
+                    vec![],
+                    move |objects, id| {
+                        let Stored::Slot(source) = &objects[id] else {
+                            return Err(jni::errors::Error::WrongObjectType);
+                        };
+                        let value = source.max_stack_size()?;
+                        Ok(value)
+                    },
+                );
+        }
+        let (frame, raw) = self.local()?;
+        let env = frame.env()?;
+        let value = raw.max_stack_size(&env)?;
+        Ok(value)
+    }
+    ///Java net.minecraft.world.inventory.Slot.getMaxStackSize (Lnet/minecraft/world/item/ItemStack;)I
+    #[inline]
+    pub fn max_stack_size_with_item_stack(
+        &self,
+        arg0: &ItemStack<'frame, 'local>,
+    ) -> Result<i32> {
+        #[cfg(feature = "parallel")]
+        if let Backing::Shared(reader) = &self.inner {
+            let arg0 = arg0.slot(*reader)?;
+            return reader
+                .read(
+                    "Slot.max_stack_size_with_item_stack",
+                    vec![threaded::Argument::Number(arg0 as u64)],
+                    move |objects, id| {
+                        let Stored::Slot(source) = &objects[id] else {
+                            return Err(jni::errors::Error::WrongObjectType);
+                        };
+                        let Stored::ItemStack(arg0) = &objects[arg0] else {
+                            return Err(jni::errors::Error::WrongObjectType)
+                        };
+                        let value = source.max_stack_size_with_item_stack(arg0)?;
+                        Ok(value)
+                    },
+                );
+        }
+        let (frame, raw) = self.local()?;
+        let env = frame.env()?;
+        let arg0 = arg0.local()?.1;
+        let value = raw.max_stack_size_with_item_stack(&env, arg0)?;
+        Ok(value)
+    }
+    ///Java net.minecraft.world.inventory.Slot.getContainerSlot ()I
+    #[inline]
+    pub fn container_slot(&self) -> Result<i32> {
+        #[cfg(feature = "parallel")]
+        if let Backing::Shared(reader) = &self.inner {
+            return reader
+                .read(
+                    "Slot.container_slot",
+                    vec![],
+                    move |objects, id| {
+                        let Stored::Slot(source) = &objects[id] else {
+                            return Err(jni::errors::Error::WrongObjectType);
+                        };
+                        let value = source.container_slot()?;
+                        Ok(value)
+                    },
+                );
+        }
+        let (frame, raw) = self.local()?;
+        let env = frame.env()?;
+        let value = raw.container_slot(&env)?;
+        Ok(value)
+    }
+}
+impl<'frame, 'local> SlotAccess<'frame, 'local> {
+    ///Java net.minecraft.world.entity.SlotAccess.get ()Lnet/minecraft/world/item/ItemStack;
+    #[inline]
+    pub fn stack(&self) -> Result<ItemStack<'frame, 'local>> {
+        #[cfg(feature = "parallel")]
+        if let Backing::Shared(reader) = &self.inner {
+            return reader
+                .read(
+                    "SlotAccess.stack",
+                    vec![],
+                    move |objects, id| {
+                        let Stored::SlotAccess(source) = &objects[id] else {
+                            return Err(jni::errors::Error::WrongObjectType);
+                        };
+                        let value = source.stack()?;
+                        Ok({
+                            let slot = objects.len();
+                            objects.push(Stored::ItemStack(value));
+                            slot
+                        })
+                    },
+                )
+                .map(|id| View::remote(reader.child(id)));
+        }
+        let (frame, raw) = self.local()?;
+        let mut env = frame.env_mut()?;
+        let value = raw.stack(&mut env)?;
+        Ok(View::new(frame, value))
+    }
+}
 impl ScreenType for TitleScreen {
     fn matches(screen: &Screen<'_, '_>) -> Result<bool> {
         screen.test::<raw::TitleScreen>()
     }
 }
+impl<'frame, 'local> TooltipContext<'frame, 'local> {}
+impl<'frame, 'local> TooltipFlag<'frame, 'local> {
+    ///Java net.minecraft.world.item.TooltipFlag.isAdvanced ()Z
+    #[inline]
+    pub fn is_advanced(&self) -> Result<bool> {
+        #[cfg(feature = "parallel")]
+        if let Backing::Shared(reader) = &self.inner {
+            return reader
+                .read(
+                    "TooltipFlag.is_advanced",
+                    vec![],
+                    move |objects, id| {
+                        let Stored::TooltipFlag(source) = &objects[id] else {
+                            return Err(jni::errors::Error::WrongObjectType);
+                        };
+                        let value = source.is_advanced()?;
+                        Ok(value)
+                    },
+                );
+        }
+        let (frame, raw) = self.local()?;
+        let env = frame.env()?;
+        let value = raw.is_advanced(&env)?;
+        Ok(value)
+    }
+    ///Java net.minecraft.world.item.TooltipFlag.isCreative ()Z
+    #[inline]
+    pub fn is_creative(&self) -> Result<bool> {
+        #[cfg(feature = "parallel")]
+        if let Backing::Shared(reader) = &self.inner {
+            return reader
+                .read(
+                    "TooltipFlag.is_creative",
+                    vec![],
+                    move |objects, id| {
+                        let Stored::TooltipFlag(source) = &objects[id] else {
+                            return Err(jni::errors::Error::WrongObjectType);
+                        };
+                        let value = source.is_creative()?;
+                        Ok(value)
+                    },
+                );
+        }
+        let (frame, raw) = self.local()?;
+        let env = frame.env()?;
+        let value = raw.is_creative(&env)?;
+        Ok(value)
+    }
+}
+impl<'frame, 'local> TooltipLines<'frame, 'local> {}
 impl<'frame, 'local> UseOnContext<'frame, 'local> {
     ///Java net.minecraft.world.item.context.UseOnContext.getClickedPos ()Lnet/minecraft/core/BlockPos;
     #[inline]
@@ -19712,6 +20056,435 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                 slots[5] = Stored::ItemResult(Auto::new(output));
                 (false, Policy::FirstNonNull)
             }
+            145i32 => {
+                let value = inputs.next().unwrap();
+                slots[0usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ItemClickBehaviorCallback.EVENT argument 0",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame.env_mut()?.cast_local::<raw::ItemStack>(value)?;
+                        Stored::ItemStack(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[1usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ItemClickBehaviorCallback.EVENT argument 1",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame.env_mut()?.cast_local::<raw::Slot>(value)?;
+                        Stored::Slot(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[2usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ItemClickBehaviorCallback.EVENT argument 2",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame.env_mut()?.cast_local::<raw::ItemStack>(value)?;
+                        Stored::ItemStack(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[3usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ItemClickBehaviorCallback.EVENT argument 3",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame.env_mut()?.cast_local::<raw::SlotAccess>(value)?;
+                        Stored::SlotAccess(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[4usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ItemClickBehaviorCallback.EVENT argument 4",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame.env_mut()?.cast_local::<raw::Player>(value)?;
+                        Stored::Player(View::new(frame, raw))
+                    }
+                };
+                (false, Policy::FirstEventResult)
+            }
+            146i32 => {
+                let value = inputs.next().unwrap();
+                slots[0usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "EnchantmentEvents.ALLOW_ENCHANTING argument 0",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::EnchantmentHolder>(value)?;
+                        Stored::EnchantmentHolder(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[1usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "EnchantmentEvents.ALLOW_ENCHANTING argument 1",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame.env_mut()?.cast_local::<raw::ItemStack>(value)?;
+                        Stored::ItemStack(View::new(frame, raw))
+                    }
+                };
+                (false, Policy::FirstTriState)
+            }
+            147i32 => {
+                let value = inputs.next().unwrap();
+                slots[0usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "EnchantmentEvents.MODIFY argument 0",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::ResourceKey>(value)?;
+                        Stored::ResourceKey(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[1usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "EnchantmentEvents.MODIFY argument 1",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::EnchantmentBuilder>(value)?;
+                        Stored::EnchantmentBuilder(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[2usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "EnchantmentEvents.MODIFY argument 2",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::ResourceSource>(value)?;
+                        Stored::ResourceSource(View::new(frame, raw))
+                    }
+                };
+                (false, Policy::Ordered)
+            }
+            148i32 => {
+                let value = inputs.next().unwrap();
+                slots[0usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "EnchantmentEvents.MODIFY_WITH_LOOKUP argument 0",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::ResourceKey>(value)?;
+                        Stored::ResourceKey(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[1usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "EnchantmentEvents.MODIFY_WITH_LOOKUP argument 1",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::EnchantmentBuilder>(value)?;
+                        Stored::EnchantmentBuilder(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[2usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "EnchantmentEvents.MODIFY_WITH_LOOKUP argument 2",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::ResourceSource>(value)?;
+                        Stored::ResourceSource(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[3usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "EnchantmentEvents.MODIFY_WITH_LOOKUP argument 3",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::HolderProvider>(value)?;
+                        Stored::HolderProvider(View::new(frame, raw))
+                    }
+                };
+                (false, Policy::Ordered)
+            }
+            149i32 => {
+                let value = inputs.next().unwrap();
+                slots[0usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ItemTooltipCallback.EVENT argument 0",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame.env_mut()?.cast_local::<raw::ItemStack>(value)?;
+                        Stored::ItemStack(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[1usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ItemTooltipCallback.EVENT argument 1",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::TooltipContext>(value)?;
+                        Stored::TooltipContext(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[2usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ItemTooltipCallback.EVENT argument 2",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::TooltipFlag>(value)?;
+                        Stored::TooltipFlag(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[3usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ItemTooltipCallback.EVENT argument 3",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::TooltipLines>(value)?;
+                        Stored::TooltipLines(View::new(frame, raw))
+                    }
+                };
+                (true, Policy::Ordered)
+            }
+            150i32 => {
+                let value = inputs.next().unwrap();
+                slots[0usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "DefaultItemComponentEvents.MODIFY argument 0",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::ItemComponentContext>(value)?;
+                        Stored::ItemComponentContext(View::new(frame, raw))
+                    }
+                };
+                (false, Policy::Ordered)
+            }
+            151i32 => {
+                let value = inputs.next().unwrap();
+                slots[0usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "BlockTransformerEvents.MODIFY argument 0",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::ResourceKey>(value)?;
+                        Stored::ResourceKey(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[1usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "BlockTransformerEvents.MODIFY argument 1",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::BlockTransforms>(value)?;
+                        Stored::BlockTransforms(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[2usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "BlockTransformerEvents.MODIFY argument 2",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::ResourceSource>(value)?;
+                        Stored::ResourceSource(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[3usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "BlockTransformerEvents.MODIFY argument 3",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::HolderProvider>(value)?;
+                        Stored::HolderProvider(View::new(frame, raw))
+                    }
+                };
+                (false, Policy::Ordered)
+            }
+            152i32 => {
+                let value = inputs.next().unwrap();
+                slots[0usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "CreativeModeTabEvents.MODIFY_OUTPUT_ALL argument 0",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::CreativeModeTab>(value)?;
+                        Stored::CreativeModeTab(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[1usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "CreativeModeTabEvents.MODIFY_OUTPUT_ALL argument 1",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::CreativeTabOutput>(value)?;
+                        Stored::CreativeTabOutput(View::new(frame, raw))
+                    }
+                };
+                (false, Policy::Ordered)
+            }
+            153i32 => {
+                let value = inputs.next().unwrap();
+                slots[0usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "FabricDefaultAttributeRegistry.MODIFY argument 0",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::DefaultAttributeContext>(value)?;
+                        Stored::DefaultAttributeContext(View::new(frame, raw))
+                    }
+                };
+                (false, Policy::Ordered)
+            }
             _ => return Err(jni::errors::Error::WrongObjectType),
         };
         Ok((
@@ -19744,6 +20517,11 @@ impl Stored<'_, '_> {
             }
             Self::BlockState(_) => {
                 threaded::Root::Object(|proxy| Stored::BlockState(View::remote(proxy)))
+            }
+            Self::BlockTransforms(_) => {
+                threaded::Root::Object(|proxy| Stored::BlockTransforms(
+                    View::remote(proxy),
+                ))
             }
             Self::ChannelList(_) => {
                 threaded::Root::Object(|proxy| Stored::ChannelList(View::remote(proxy)))
@@ -19789,11 +20567,36 @@ impl Stored<'_, '_> {
                     View::remote(proxy),
                 ))
             }
+            Self::CreativeModeTab(_) => {
+                threaded::Root::Object(|proxy| Stored::CreativeModeTab(
+                    View::remote(proxy),
+                ))
+            }
+            Self::CreativeTabOutput(_) => {
+                threaded::Root::Object(|proxy| Stored::CreativeTabOutput(
+                    View::remote(proxy),
+                ))
+            }
             Self::DamageSource(_) => {
                 threaded::Root::Object(|proxy| Stored::DamageSource(View::remote(proxy)))
             }
+            Self::DefaultAttributeContext(_) => {
+                threaded::Root::Object(|proxy| Stored::DefaultAttributeContext(
+                    View::remote(proxy),
+                ))
+            }
             Self::EffectEventContext(_) => {
                 threaded::Root::Object(|proxy| Stored::EffectEventContext(
+                    View::remote(proxy),
+                ))
+            }
+            Self::EnchantmentBuilder(_) => {
+                threaded::Root::Object(|proxy| Stored::EnchantmentBuilder(
+                    View::remote(proxy),
+                ))
+            }
+            Self::EnchantmentHolder(_) => {
+                threaded::Root::Object(|proxy| Stored::EnchantmentHolder(
                     View::remote(proxy),
                 ))
             }
@@ -19813,11 +20616,21 @@ impl Stored<'_, '_> {
             Self::GameProfile(_) => {
                 threaded::Root::Object(|proxy| Stored::GameProfile(View::remote(proxy)))
             }
+            Self::HolderProvider(_) => {
+                threaded::Root::Object(|proxy| Stored::HolderProvider(
+                    View::remote(proxy),
+                ))
+            }
             Self::Instant(_) => {
                 threaded::Root::Object(|proxy| Stored::Instant(View::remote(proxy)))
             }
             Self::Inventory(_) => {
                 threaded::Root::Object(|proxy| Stored::Inventory(View::remote(proxy)))
+            }
+            Self::ItemComponentContext(_) => {
+                threaded::Root::Object(|proxy| Stored::ItemComponentContext(
+                    View::remote(proxy),
+                ))
             }
             Self::ItemStack(_) => {
                 threaded::Root::Object(|proxy| Stored::ItemStack(View::remote(proxy)))
@@ -19876,6 +20689,14 @@ impl Stored<'_, '_> {
                     View::remote(proxy),
                 ))
             }
+            Self::ResourceKey(_) => {
+                threaded::Root::Object(|proxy| Stored::ResourceKey(View::remote(proxy)))
+            }
+            Self::ResourceSource(_) => {
+                threaded::Root::Object(|proxy| Stored::ResourceSource(
+                    View::remote(proxy),
+                ))
+            }
             Self::Screen(_) => {
                 threaded::Root::Object(|proxy| Stored::Screen(View::remote(proxy)))
             }
@@ -19899,6 +20720,23 @@ impl Stored<'_, '_> {
             }
             Self::ServerPlayer(_) => {
                 threaded::Root::Object(|proxy| Stored::ServerPlayer(View::remote(proxy)))
+            }
+            Self::Slot(_) => {
+                threaded::Root::Object(|proxy| Stored::Slot(View::remote(proxy)))
+            }
+            Self::SlotAccess(_) => {
+                threaded::Root::Object(|proxy| Stored::SlotAccess(View::remote(proxy)))
+            }
+            Self::TooltipContext(_) => {
+                threaded::Root::Object(|proxy| Stored::TooltipContext(
+                    View::remote(proxy),
+                ))
+            }
+            Self::TooltipFlag(_) => {
+                threaded::Root::Object(|proxy| Stored::TooltipFlag(View::remote(proxy)))
+            }
+            Self::TooltipLines(_) => {
+                threaded::Root::Object(|proxy| Stored::TooltipLines(View::remote(proxy)))
             }
             Self::UseOnContext(_) => {
                 threaded::Root::Object(|proxy| Stored::UseOnContext(View::remote(proxy)))

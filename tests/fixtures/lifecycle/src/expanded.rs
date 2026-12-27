@@ -141,7 +141,48 @@ fn pick_items() {
     });
 }
 
+fn item_decisions() {
+    use fabric::event::{EnchantmentEvents, EventResult, ItemClickBehaviorCallback, TriState};
+    use fabric::item::EnchantingContext;
+    use fabric::minecraft::ClickAction;
+
+    ItemClickBehaviorCallback::EVENT.register(|hovered, slot, held, cursor, action, _| {
+        if action != ClickAction::Primary || slot.container_slot()? != 12 {
+            return Ok(EventResult::Pass);
+        }
+        assert_eq!(slot.item()?.count()?, hovered.count()?);
+        assert_eq!(cursor.stack()?.count()?, held.count()?);
+        slot.set(held)?;
+        assert_eq!(slot.item()?.count()?, held.count()?);
+        Ok(EventResult::Deny)
+    });
+    ItemClickBehaviorCallback::EVENT.register(|_, slot, _, _, action, _| {
+        if slot.container_slot()? != 12 {
+            return Ok(EventResult::Pass);
+        }
+        assert_eq!(action, ClickAction::Secondary);
+        Ok(EventResult::Allow)
+    });
+    EnchantmentEvents::ALLOW_ENCHANTING.register(|_, target, context| {
+        Ok(
+            if target.count()? == 2 && context == EnchantingContext::Primary {
+                TriState::True
+            } else {
+                TriState::Default
+            },
+        )
+    });
+    EnchantmentEvents::ALLOW_ENCHANTING.register(|_, target, context| {
+        if target.count()? != 2 {
+            return Ok(TriState::Default);
+        }
+        assert_eq!(context, EnchantingContext::Acceptable);
+        Ok(TriState::False)
+    });
+}
+
 pub fn common() {
+    item_decisions();
     pick_items();
     sleep_decisions();
     // Both stopping policies must suppress later listeners inside Rust.

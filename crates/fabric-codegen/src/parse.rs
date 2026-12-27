@@ -25,8 +25,15 @@ pub struct Member {
     pub write: bool,
 }
 
+pub struct Parameter {
+    pub descriptor: String,
+    pub nullable: bool,
+    pub name: String,
+    pub list: Option<&'static str>,
+}
+
 pub struct Callback {
-    pub args: Vec<(String, bool, String)>,
+    pub args: Vec<Parameter>,
     pub behavior: Behavior,
 }
 
@@ -279,19 +286,29 @@ impl Inspection<'_> {
                 .byte_range()];
             let descriptor = desc.to_string();
             ensure!(
-                type_matches(&descriptor, ty)
-                    && (descriptor != "Ljava/util/List;" || ty == "List<Identifier>"),
+                type_matches(&descriptor, ty),
                 "argument {ty} disagrees with {descriptor} on {path}"
             );
             let name = &src[node
                 .child_by_field_name("name")
                 .context("missing parameter name")?
                 .byte_range()];
-            signature.push((
+            let list = if descriptor == "Ljava/util/List;" {
+                Some(match ty {
+                    "List<Identifier>" => "ChannelList",
+                    "List<Component>" => "TooltipLines",
+                    "List<BlockTransformer.BlockTransformData>" => "BlockTransforms",
+                    _ => bail!("unbound generic callback argument {ty} on {path}"),
+                })
+            } else {
+                None
+            };
+            signature.push(Parameter {
                 descriptor,
-                src[node.byte_range()].contains("@Nullable"),
-                name.to_owned(),
-            ));
+                nullable: src[node.byte_range()].contains("@Nullable"),
+                name: name.to_owned(),
+                list,
+            });
         }
         let descriptor = method.descriptor.to_string();
         let owner = class_body(tree.root_node(), src, &field.owner)?;
@@ -322,6 +339,11 @@ impl Inspection<'_> {
             "Lnet/minecraft/world/item/ItemStack;" if init.contains("FIRST_NON_NULL") => {
                 Behavior::FirstItemStack
             }
+            "Lnet/fabricmc/fabric/api/util/TriState;"
+                if init.contains("invokerUntil") && init.contains("TriState.DEFAULT") =>
+            {
+                Behavior::FirstTriState
+            }
             "Lnet/fabricmc/fabric/api/util/EventResult;"
                 if init.contains("invokerUntil") && init.contains("EventResult.PASS") =>
             {
@@ -337,10 +359,10 @@ impl Inspection<'_> {
             "Lnet/minecraft/core/Direction;"
                 if init.contains("Behavior.CHAIN")
                     && signature.len() == 3
-                    && signature[0].0 == "Lnet/minecraft/world/entity/LivingEntity;"
-                    && signature[1].0 == "Lnet/minecraft/core/BlockPos;"
-                    && signature[2].0 == "Lnet/minecraft/core/Direction;"
-                    && signature[2].1 =>
+                    && signature[0].descriptor == "Lnet/minecraft/world/entity/LivingEntity;"
+                    && signature[1].descriptor == "Lnet/minecraft/core/BlockPos;"
+                    && signature[2].descriptor == "Lnet/minecraft/core/Direction;"
+                    && signature[2].nullable =>
             {
                 Behavior::ChainDirection
             }
