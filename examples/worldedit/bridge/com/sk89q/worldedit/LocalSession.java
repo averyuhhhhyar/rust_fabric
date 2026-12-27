@@ -32,6 +32,7 @@ import com.sk89q.worldedit.world.World;
 import com.sk89q.worldedit.world.item.ItemType;
 import com.sk89q.worldedit.world.snapshot.Snapshot;
 import com.sk89q.worldedit.world.snapshot.experimental.SnapshotInfo;
+import dev.rustfabric.worldedit.ToolInput;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -277,16 +278,38 @@ public class LocalSession {
     public boolean isDirty() { return dirty.get(); }
     public boolean compareAndResetDirty() { return dirty.getAndSet(false); }
     public boolean hasSuperPickAxe() { return pickaxeEnabled; }
-    public void enableSuperPickAxe() { pickaxeEnabled = true; }
-    public void disableSuperPickAxe() { pickaxeEnabled = false; }
-    public boolean toggleSuperPickAxe() { return pickaxeEnabled = !pickaxeEnabled; }
+    public void enableSuperPickAxe() { pickaxe(true); }
+    public void disableSuperPickAxe() { pickaxe(false); }
+    public boolean toggleSuperPickAxe() { return pickaxe(!hasSuperPickAxe()); }
+
+    private boolean pickaxe(boolean enabled) {
+        if (this instanceof ToolInput.Owner owner) owner.publishPickaxe(enabled, superPickaxe);
+        pickaxeEnabled = enabled;
+        return enabled;
+    }
+
     public BlockTool getSuperPickaxe() { return superPickaxe; }
-    public void setSuperPickaxe(BlockTool tool) { superPickaxe = Objects.requireNonNull(tool); }
+    public void setSuperPickaxe(BlockTool tool) {
+        Objects.requireNonNull(tool);
+        if (this instanceof ToolInput.Owner owner && hasSuperPickAxe()) owner.publishPickaxe(true, tool);
+        superPickaxe = tool;
+    }
 
     @Deprecated public boolean isToolControlEnabled() { return true; }
     @Deprecated public void setToolControl(boolean enabled) { /* Each tool has its own binding. */ }
 
-    public Tool getTool(ItemType item) { return tools.get(item); }
+    public Tool getTool(ItemType item) {
+        var tool = tools.get(item);
+        if (!(this instanceof ToolInput.Owner owner)) return tool;
+        // A command can replace or unbind a JVM tool. Release that reference
+        // on observation and keep a stable identity for built-in replacements.
+        var active = owner.resolve(item, tool);
+        if (active != tool) {
+            if (active == null) tools.remove(item);
+            else tools.put(item, active);
+        }
+        return active;
+    }
     public String getWandItem() { return wandItem; }
     public String getNavWandItem() { return navWandItem; }
 
@@ -310,6 +333,7 @@ public class LocalSession {
         if (item.hasBlockType()) {
             throw new InvalidToolBindException(item, TranslatableComponent.of("worldedit.tool.error.item-only"));
         }
+        if (this instanceof ToolInput.Owner owner) owner.publish(item, tool);
         if (tool instanceof SelectionWand) {
             if (wandItem != null) tools.remove(ItemType.REGISTRY.get(wandItem));
             wandItem = item.id();

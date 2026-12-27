@@ -129,14 +129,14 @@ fn load_from(root: &Path) -> Rc<Settings> {
 // with an invalid output buffer must leave both the cache and buffer alone.
 #[fabric::java_export(class = "dev.rustfabric.worldedit.PlatformSettings", abi = "panama")]
 fn reload(output: &mut [i32]) -> i32 {
-    if output.len() != 12 {
+    if !matches!(output.len(), 12 | 14) {
         return -1;
     }
     let Some(root) = CONFIG_DIR.with_borrow(Clone::clone) else {
         return -1;
     };
     let settings = load_from(&root);
-    output.copy_from_slice(&[
+    output[..12].copy_from_slice(&[
         settings.default_change_limit,
         settings.max_change_limit,
         settings.vertical_height,
@@ -150,6 +150,11 @@ fn reload(output: &mut [i32]) -> i32 {
         i32::from(settings.cheat_mode),
         i32::from(settings.disallowed_blocks.is_some()),
     ]);
+    if let [distance, drop_items] = &mut output[12..] {
+        *distance = i32::try_from(settings.navigation_distance).unwrap_or(i32::MAX);
+        *drop_items = i32::from(settings.pickaxe_drop);
+        return 14;
+    }
     12
 }
 
@@ -160,6 +165,8 @@ fn text(index: i32) -> String {
     CURRENT.with_borrow(|entry| match (entry, index) {
         (Some(settings), 0) => settings.default_locale.clone(),
         (Some(settings), 1) => settings.disallowed_blocks.clone().unwrap_or_default(),
+        (Some(settings), 2) => settings.selection.clone(),
+        (Some(settings), 3) => settings.navigation.clone(),
         _ => String::new(),
     })
 }
@@ -384,6 +391,7 @@ mod tests {
             "default-max-changed-blocks=1\nmax-changed-blocks=2\ndefault-vertical-height=3\n",
             "default-max-polygon-points=4\nmax-polygon-points=5\n",
             "default-max-polyhedron-points=6\nmax-polyhedron-points=7\n",
+            "wand-item=stick\nnav-wand-item=mod:wand\nnav-wand-distance=24\nsuper-pickaxe-drop-items=false\n",
             "default-locale=fr_fr\ndisallowed-blocks=mod:stone, minecraft:glass\n",
             "calculation-timeout=8\nmax-calculation-timeout=9\nuse-in-creative=tRuE\ncheat-mode=1\n",
         );
@@ -395,6 +403,14 @@ mod tests {
         assert!(CURRENT.with_borrow(Option::is_none));
         assert_eq!(reload(&mut values), 12);
         assert_eq!(values, [1, 2, 3, 4, 5, 6, 7, 8, 9, 1, 1, 1]);
+        let mut expanded = [42; 14];
+        assert_eq!(reload(&mut expanded[..13]), -1);
+        assert_eq!(expanded, [42; 14]);
+        assert_eq!(reload(&mut expanded), 14);
+        assert_eq!(expanded[..12], values);
+        assert_eq!(expanded[12..], [24, 0]);
+        assert_eq!(text(2), "minecraft:stick");
+        assert_eq!(text(3), "mod:wand");
         assert_eq!(text(0), "fr_fr");
         assert_eq!(text(1), "mod:stone, minecraft:glass");
         let config = CURRENT.with_borrow(Clone::clone).unwrap();

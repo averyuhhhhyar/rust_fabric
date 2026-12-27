@@ -47,6 +47,24 @@ pub(crate) struct Actor {
 }
 
 impl Actor {
+    pub(crate) fn tool_bindings(&mut self) -> &mut Wands {
+        &mut self.wands
+    }
+
+    // The callback may already have recorded a nested hit or changed dimensions.
+    pub(crate) fn finish_input(
+        &mut self,
+        world: &str,
+        previous: Option<(i64, bool)>,
+        result: (i64, bool),
+    ) {
+        if let Some(state) = self.worlds.get_mut(world)
+            && state.last_interaction == previous
+        {
+            state.last_interaction = Some(result);
+        }
+    }
+
     // A moderator can replay history without changing the player's
     // dimension, selection, draw state, or current tool bindings.
     pub(crate) fn current_mut(&mut self) -> Option<&mut LocalSession> {
@@ -153,6 +171,18 @@ pub(crate) fn for_actor(identity: String) -> Rc<RefCell<Actor>> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn external_click_keeps_the_nested_winner_and_original_world() {
+        let mut actor = super::Actor::default();
+        actor.in_world("one".into()).0.last_interaction = Some((9, false));
+        actor.in_world("two".into());
+        actor.finish_input("one", None, (9, true));
+        assert_eq!(actor.worlds["one"].last_interaction, Some((9, false)));
+        actor.finish_input("one", Some((9, false)), (10, true));
+        assert_eq!(actor.worlds["one"].last_interaction, Some((10, true)));
+        assert_eq!(actor.worlds["two"].last_interaction, None);
+    }
+
     use super::*;
 
     #[test]

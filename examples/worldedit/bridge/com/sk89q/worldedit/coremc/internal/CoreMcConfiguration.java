@@ -39,7 +39,7 @@ public final class CoreMcConfiguration extends LocalConfiguration {
 
     @Override
     public void load() {
-        int[] values = new int[12];
+        int[] values = new int[14];
         if (PlatformSettings.reload(values) != values.length) {
             throw new IllegalStateException("No active WorldEdit configuration on this thread");
         }
@@ -60,5 +60,9 @@ public final class CoreMcConfiguration extends LocalConfiguration {
         maxCalculationTimeout = values[8];
         creativeEnable = values[9] != 0;
         cheatMode = values[10] != 0;
+        wandItem = PlatformSettings.text(2);
+        navigationWand = PlatformSettings.text(3);
+        navigationWandMaxDistance = values[12];
+        superPickaxeDrop = values[13] != 0;
     }
 }

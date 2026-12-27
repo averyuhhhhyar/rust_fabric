@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Wand commands in SelectionCommands and ToolCommands. Players can change
 //! the item bound to a wand. A request for another wand reuses that item.
+mod binding;
 pub(super) mod brush;
 mod cycle;
 mod flood;
@@ -26,7 +27,10 @@ use fabric::{
         player::Hand,
     },
 };
-use std::{collections::HashMap, rc::Rc};
+use std::{
+    collections::{BTreeMap, HashMap},
+    rc::Rc,
+};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Wand {
@@ -186,6 +190,8 @@ pub(super) static TOOLS: HeldItems<1> = HeldItems::new();
 #[derive(Debug, Default)]
 pub(crate) struct Wands {
     pickaxe: pickaxe::Pickaxe,
+    external_pick: Option<i64>,
+    external: BTreeMap<String, i64>,
     active: HashMap<String, Wand>,
     tools: HashMap<String, Rc<std::cell::RefCell<Tool>>>,
     brushes: HashMap<String, Rc<std::cell::RefCell<brush::Brush>>>,
@@ -200,6 +206,7 @@ impl Wands {
             .keys()
             .chain(self.tools.keys())
             .chain(self.brushes.keys())
+            .chain(self.external.keys())
             .map(String::as_str)
             .chain(self.pickaxe.items().iter().copied())
     }
@@ -283,7 +290,9 @@ impl Wands {
             self.active.remove(&previous);
             self.tools.remove(&previous);
             self.brushes.remove(&previous);
+            self.external.remove(&previous);
         }
+        self.external.remove(&item);
         self.brushes.remove(&item);
         self.tools.remove(&item);
         self.active.insert(item, wand);
@@ -292,7 +301,8 @@ impl Wands {
     fn unbind(&mut self, item: &str) -> bool {
         let active = self.active.remove(item).is_some()
             || self.brushes.remove(item).is_some()
-            || self.tools.remove(item).is_some();
+            || self.tools.remove(item).is_some()
+            || self.external.remove(item).is_some();
         if self.selection.as_deref() == Some(item) {
             self.selection = None;
         } else if self.navigation.as_deref() == Some(item) {
@@ -469,6 +479,7 @@ pub(super) fn bind(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let mut describe = None;
     let caption = call.wands.update(call.source, |tools| {
         if let Some(tool) = tool {
+            tools.external.remove(&item);
             tools.active.remove(&item);
             tools.brushes.remove(&item);
             let caption = tool.caption();
@@ -515,7 +526,9 @@ pub(super) fn install() {
         .server_side()
         .main_hand()
         .held_in(&TOOLS)
-        .register_local(|player, _, _, pos, _| click(player, Some(point(pos)?), false, None));
+        .register_local(|player, _, _, pos, face| {
+            click(player, Some(point(pos)?), false, Some(face))
+        });
     UseBlockCallback::EVENT
         .server_side()
         .main_hand()
@@ -544,6 +557,7 @@ fn click(
     right: bool,
     hit: Option<Direction>,
 ) -> fabric::Result<InteractionResult> {
+    let mut pending = None;
     let consumed = commands::with_player(player, |source| {
         let Some(item) = source.held_item(Hand::Main)? else {
             return Ok(false);
@@ -562,9 +576,12 @@ fn click(
         if initial {
             wands.publish(source)?;
         }
-        if !right
+        let pick = (!right && point.is_some())
+            .then(|| wands.pickaxe.held(&item))
+            .flatten();
+        if let Some(mode) = pick
+            && wands.external_pick.is_none()
             && let Some(at) = point
-            && let Some(mode) = wands.pickaxe.held(&item)
             && source.has_permission(mode.permission())?
         {
             let pos = source.position()?;
@@ -590,6 +607,26 @@ fn click(
             state.last_interaction = Some((now, handled));
             return Ok(handled);
         }
+        let external = pick
+            .and(wands.external_pick)
+            .or_else(|| wands.external.get(&item).copied());
+        if let Some(owner) = external {
+            let now = source.game_time()?;
+            if point.is_none()
+                && let Some(previous) = duplicate(state.last_interaction, now)
+            {
+                return Ok(previous);
+            }
+            pending = Some(binding::Pending {
+                actor: Rc::clone(&session),
+                world: source.dimension()?,
+                item,
+                owner,
+                now,
+                previous: state.last_interaction,
+            });
+            return Ok(false);
+        }
         let wand = wands.active.get(&item).copied();
         let tool = wands.tools.get(&item).cloned();
         let brush = wands.brushes.get(&item).cloned();
@@ -605,8 +642,7 @@ fn click(
         // A block interaction may be followed by an item event for the same
         // click. CoreMcWorldEdit coalesces this duplicate for one tick.
         if point.is_none()
-            && let Some((tick, previous)) = state.last_interaction
-            && (0..=1).contains(&now.wrapping_sub(tick))
+            && let Some(previous) = duplicate(state.last_interaction, now)
         {
             return Ok(previous);
         }
@@ -714,16 +750,38 @@ fn click(
         state.last_interaction = Some((now, handled));
         Ok(handled)
     })?;
-    Ok(if consumed == Some(true) {
+    let handled = if let Some(input) = pending {
+        input.run(player, point, hit, right)?
+    } else {
+        consumed == Some(true)
+    };
+    Ok(if handled {
         InteractionResult::Success
     } else {
         InteractionResult::Pass
     })
 }
 
+fn duplicate(last: Option<(i64, bool)>, now: i64) -> Option<bool> {
+    let (tick, consumed) = last?;
+    (0..=1)
+        .contains(&now.wrapping_sub(tick))
+        .then_some(consumed)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn duplicate_item_events_keep_success_and_pass_distinct() {
+        assert_eq!(duplicate(None, 17), None);
+        assert_eq!(duplicate(Some((17, false)), 17), Some(false));
+        assert_eq!(duplicate(Some((17, true)), 18), Some(true));
+        assert_eq!(duplicate(Some((17, true)), 19), None);
+        assert_eq!(duplicate(Some((17, false)), 16), None);
+        assert_eq!(duplicate(Some((i64::MAX, false)), i64::MIN), Some(false));
+    }
 
     fn configured() -> Wands {
         let mut wands = Wands::default();

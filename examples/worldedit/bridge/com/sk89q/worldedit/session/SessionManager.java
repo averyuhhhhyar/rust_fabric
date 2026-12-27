@@ -134,6 +134,7 @@ public class SessionManager {
                     stored = existing;
                 } else {
                     var created = stored.session;
+                    if (created instanceof CommandSession live) live.attach();
                     Request.applyIfPresent(request -> request.setSession(created));
                 }
             }

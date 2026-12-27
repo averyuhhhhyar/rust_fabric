@@ -329,6 +329,7 @@ fn limit(call: &mut Call, radius: f64) -> Result<()> {
 }
 
 fn install(tools: &mut super::Wands, key: String, brush: Brush) -> Result<Rc<RefCell<Brush>>> {
+    tools.external.remove(&key);
     tools.active.remove(&key);
     tools.tools.remove(&key);
     if let Some(current) = tools.brushes.get(&key) {
@@ -790,6 +791,9 @@ mod tests {
                 false,
             )
         };
+        tools.external.insert(item.to_owned(), 5);
+        install(&mut tools, item.to_owned(), brush()).unwrap();
+        assert!(!tools.external.contains_key(item));
         tools.bind(item.to_owned(), Wand::Selection);
         install(&mut tools, item.to_owned(), brush()).unwrap();
         assert!(!tools.active.contains_key(item));

@@ -64,6 +64,7 @@ pub(in crate::command) fn select(call: &mut Call, args: &mut Arguments) -> Resul
         return Ok(());
     }
     call.wands.update(call.source, |wands| {
+        wands.external_pick = None;
         wands.pickaxe = Pickaxe {
             enabled: true,
             mode,
@@ -76,6 +77,11 @@ pub(in crate::command) fn select(call: &mut Call, args: &mut Arguments) -> Resul
 }
 
 impl Pickaxe {
+    pub(super) fn set_single(&mut self, enabled: bool) {
+        self.enabled = enabled;
+        self.mode = Mode::Single;
+    }
+
     pub(super) fn items(self) -> &'static [&'static str] {
         if !self.enabled {
             return &[];

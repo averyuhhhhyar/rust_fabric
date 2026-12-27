@@ -110,6 +110,7 @@ public final class PlayerTest {
                 selectionEvents(actor, player, channel);
                 hands(test, actor, player);
                 toolInput(test, actor, player);
+                ToolInputLive.run(test, actor, player);
                 world(test, actor);
                 dev.rustfabric.worldedit.EntityInsertTest.run(test, actor.getWorld());
                 sessionSelection(test, actor, player);
