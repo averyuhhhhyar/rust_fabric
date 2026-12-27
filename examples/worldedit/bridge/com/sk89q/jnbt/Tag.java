@@ -6,7 +6,7 @@ package com.sk89q.jnbt;
 import org.enginehub.linbus.tree.LinTag;
 import org.enginehub.linbus.tree.ToLinTag;
 
-/** Legacy view of a LinBus tag. The original tag owns its value. */
+/** Legacy view of an immutable game tag. */
 @Deprecated
 public abstract class Tag<V, LT extends LinTag<? extends V>> implements ToLinTag<LT> {
     protected final LT linTag;

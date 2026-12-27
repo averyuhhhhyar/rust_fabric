@@ -6,13 +6,11 @@ package dev.rustfabric.worldedit;
 import com.sk89q.worldedit.registry.state.Property;
 import com.sk89q.worldedit.world.block.BlockState;
 import com.sk89q.worldedit.world.block.BlockTypes;
+import java.io.IOException;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
-import org.enginehub.linbus.format.snbt.LinStringIO;
-import org.enginehub.linbus.stream.exception.NbtParseException;
-import org.enginehub.linbus.tree.LinCompoundTag;
 
 /** Resolves actorless block literals to canonical states. Invalid input returns null. */
 public final class LegacyLiteral {
@@ -63,8 +61,8 @@ public final class LegacyLiteral {
         if (spans[1] != spans[2]) {
             try {
                 // The mapper stores an immutable state, never the block entity payload.
-                LinStringIO.readFromStringUsing(text.substring(spans[1], spans[2]), LinCompoundTag::readFrom);
-            } catch (NbtParseException invalid) {
+                NativeNbt.parse(text.substring(spans[1], spans[2]));
+            } catch (IOException invalid) {
                 return null;
             }
         }

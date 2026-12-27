@@ -43,9 +43,9 @@ The command documentation in src/command/help/entries.rs is derived from
 WorldEdit's descriptions, argument notes and defaults at the same commit
 under the same copyright and GPL terms. Regenerate it with scripts/generate_help.py.
 
-JNBT compatibility uses EngineHub LinBus 0.2.0 under GPL-3.0-or-later.
-See META-INF/licenses/lin-bus-0.2.0.txt in the built JAR for attribution,
-license text and the upstream source revision.
+The JNBT compatibility views preserve the JVM signatures used by WorldEdit
+callers. Minecraft supplies the NBT reader, writer and parser. No external
+NBT library is bundled with these views.
 
 Changes on 2026-12-27 extend the Rust port with item brushes, entity
 clipboard transfers, multi-stage edits and cross-world history. The Java

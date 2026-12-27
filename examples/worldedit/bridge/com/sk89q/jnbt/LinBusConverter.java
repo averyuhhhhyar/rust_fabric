@@ -4,11 +4,10 @@
 package com.sk89q.jnbt;
 
 import java.io.DataOutputStream;
-import org.enginehub.linbus.stream.LinBinaryIO;
 import org.enginehub.linbus.stream.LinStream;
 import org.enginehub.linbus.tree.*;
 
-/** Adapts the closed LinBus tag family to the legacy JVM types. */
+/** Adapts the game-backed compatibility tags to the legacy JVM types. */
 @Deprecated
 public class LinBusConverter {
     private LinBusConverter() {}
@@ -35,7 +34,10 @@ public class LinBusConverter {
 
     /** Hand off the existing stream at its current position, without copying or closing it. */
     public static LinStream convertStream(NBTInputStream input) {
-        return LinBinaryIO.read(input.is);
+        return () -> {
+            var named = input.readNamedTag();
+            return new LinRootEntry(named.getName(), (LinCompoundTag) named.getTag().toLinTag());
+        };
     }
 
     public static DataOutputStream convertStream(NBTOutputStream output) {

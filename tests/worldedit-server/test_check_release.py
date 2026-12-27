@@ -119,14 +119,12 @@ class Release(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "adapter"):
             self.check(extra="com/sk89q/worldedit/Other.class")
 
-    def test_linbus_and_custom_style(self):
+    def test_custom_style(self):
         api = "com/sk89q/worldedit/util/formatting/text/Component.class"
-        tree = "org/enginehub/linbus/tree/LinTag.class"
         settings = self.package["metadata"]["fabric"]
         settings.update(
             {
                 "java-sources": "bridge",
-                "java-bundled": [release.LINBUS],
                 "java-provided": ["gson"],
                 "java-relocated": [
                     {
@@ -141,22 +139,26 @@ class Release(unittest.TestCase):
         style.parent.mkdir(parents=True)
         style.with_suffix(".java").touch()
         self.owners.append(release.STYLE.removesuffix(".class").replace("/", "."))
-        for name in (api, tree, release.STYLE):
+        for name in (api, release.STYLE):
             self.files[name] = b"fixture"
-        for name in (release.KYORI, release.SERIALIZER, release.LINBUS):
-            path = "linbus/NOTICE.txt" if name == release.LINBUS else name + ".txt"
+        for name in (release.KYORI, release.SERIALIZER):
             self.files[f"META-INF/licenses/{name}.txt"] = (
-                release.NOTICES / path
+                release.NOTICES / f"{name}.txt"
             ).read_bytes()
         digest = hashlib.sha256(b"fixture").hexdigest()
-        for pin, path in (("LINBUS_DIGEST", tree), ("SERIALIZER_DIGEST", api)):
-            expected = hashlib.sha256(f"{path}:{digest}".encode()).hexdigest()
-            self.enterContext(patch.object(release, pin, expected))
+        expected = hashlib.sha256(f"{api}:{digest}".encode()).hexdigest()
+        self.enterContext(patch.object(release, "SERIALIZER_DIGEST", expected))
         self.check()
+        with (
+            patch.dict(settings, {"java-bundled": ["obsolete"]}),
+            self.assertRaises(ValueError),
+        ):
+            self.check()
+        with self.assertRaises(ValueError):
+            self.check(extra="org/example/Legacy.class")
         for path in (
-            tree,
             api,
-            f"META-INF/licenses/{release.LINBUS}.txt",
+            f"META-INF/licenses/{release.KYORI}.txt",
             f"META-INF/licenses/{release.SERIALIZER}.txt",
         ):
             with (

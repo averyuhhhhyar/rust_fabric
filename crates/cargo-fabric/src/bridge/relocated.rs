@@ -18,7 +18,6 @@ use std::{
 use zip::ZipArchive;
 
 mod gson;
-mod linbus;
 mod pool;
 
 // The 3.0.4 POM has only checker-qual annotations beyond the JDK. They are
@@ -97,20 +96,11 @@ pub(super) fn enabled(settings: &Value) -> bool {
 }
 
 pub(super) fn package(tools: &Tools, settings: &Value, files: &mut jar::Files<'_>) -> Result<()> {
-    let selection = selection(settings)?;
-    if let Some(libraries) = settings.get("java-bundled") {
-        ensure!(
-            matches!(libraries.as_array().map(Vec::as_slice), Some([id]) if id == linbus::ID),
-            "expected java-bundled = [\"{}\"]",
-            linbus::ID
-        );
-        ensure!(
-            settings.get("java-sources").is_some() || settings.get("java-classes").is_some(),
-            "java-bundled requires Java inputs"
-        );
-        linbus::package(tools, files)?;
-    }
-    let Some(entry) = selection else {
+    ensure!(
+        settings.get("java-bundled").is_none(),
+        "unsupported java-bundled metadata"
+    );
+    let Some(entry) = selection(settings)? else {
         return Ok(());
     };
     let mut names = BTreeMap::new();

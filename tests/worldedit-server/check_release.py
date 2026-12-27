@@ -24,11 +24,8 @@ STYLE = (
     MAPPINGS["net.kyori.text"].replace(".", "/")
     + "/serializer/gson/StyleSerializer.class"
 )
-LINBUS = "lin-bus-0.2.0"
 NOTICES = ROOT / "crates/cargo-fabric/src/bridge/relocated"
-# Sorted LF-separated path:sha256 pairs, no final LF. Derived from the 113
-# original LinBus classes and 83 + 6 relocated Kyori classes respectively.
-LINBUS_DIGEST = "23fda44687833334770d885df6e7444c75d6ca46f6d578213a1d2f53d63a6d0d"
+# Sorted LF-separated path:sha256 pairs for the 83 + 6 Kyori classes, no final LF.
 SERIALIZER_DIGEST = "aaf091694127b585896a0110e255cf1a5108ae341cda837203d670b8489a5f1d"
 PLATFORM = "linux-x86_64"
 NATIVE = f"natives/{PLATFORM}/libworldedit.so"
@@ -66,22 +63,11 @@ def check_bytes(archive, classes, expected):
 def libraries(archive, names, settings, resources):
     roots = tuple(package.replace(".", "/") + "/" for package in MAPPINGS.values())
     classes = {n for n in names if n.startswith(roots) and n.endswith(".class")}
-    bundled = {
-        n
-        for n in names
-        if n.startswith("org/enginehub/linbus/") and n.endswith(".class")
-    }
-    if bundled or "java-bundled" in settings:
-        if settings.get("java-bundled") != [LINBUS]:
-            raise ValueError("Unexpected LinBus selection")
-        check_bytes(archive, bundled, LINBUS_DIGEST)
-        resources[f"META-INF/licenses/{LINBUS}.txt"] = (
-            NOTICES / "linbus/NOTICE.txt"
-        ).read_bytes()
-
+    if "java-bundled" in settings:
+        raise ValueError("Unexpected bundled dependencies")
     selected = settings.get("java-relocated", [])
     if not selected and not classes:
-        return bundled
+        return set()
     base = {"library": KYORI, "packages": MAPPINGS}
     if selected == [base | {"gson": "custom-style"}]:
         provided = settings.get("java-provided", [])
@@ -107,7 +93,7 @@ def libraries(archive, names, settings, resources):
     resources[f"META-INF/licenses/{KYORI}.txt"] = (
         NOTICES / f"{KYORI}.txt"
     ).read_bytes()
-    return classes | bundled
+    return classes
 
 
 def check(jar):

@@ -24,7 +24,7 @@ public final class ListTag<EV, E extends LinTag<EV>> extends Tag<Object, LinList
 
     @SuppressWarnings("unchecked")
     static <V, L extends LinTag<V>> LinTagType<L> elementType(Class<? extends Tag<V, L>> type) {
-        // The legacy class and LinBus's element type share the same NBT wire ID.
+        // Legacy classes and game tags share the same NBT wire ID.
         int id = NBTUtils.getTypeCode(type);
         return (LinTagType<L>) LinTagType.fromId(LinTagId.fromId(id));
     }

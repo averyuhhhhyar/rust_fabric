@@ -14,7 +14,6 @@ use zip::ZipArchive;
 #[cfg(test)]
 mod tests;
 
-const ENGINEHUB: &str = "https://repo.enginehub.org/libs-release";
 const CENTRAL: &str = "https://repo.maven.apache.org/maven2";
 const FABRIC: &str = "https://maven.fabricmc.net";
 const MINECRAFT: &str = "https://libraries.minecraft.net";
@@ -44,7 +43,6 @@ struct Artifact {
 enum Repository {
     Managed,
     Central,
-    EngineHub,
     Fabric,
     Minecraft,
 }
@@ -122,7 +120,7 @@ impl Artifact {
         let path = id.path();
         let prefix = id.prefix();
         for dep in manifest.java_dependencies() {
-            let Some(pin) = [CENTRAL, FABRIC, MINECRAFT, ENGINEHUB]
+            let Some(pin) = [CENTRAL, FABRIC, MINECRAFT]
                 .into_iter()
                 .find_map(|origin| dep.0.strip_prefix(origin))
             else {
@@ -144,7 +142,6 @@ impl Artifact {
         }
         let base = match self.repository {
             Repository::Central => CENTRAL,
-            Repository::EngineHub => ENGINEHUB,
             Repository::Fabric => FABRIC,
             Repository::Minecraft => MINECRAFT,
             Repository::Managed => bail!("unrecognized managed artifact {}", self.coordinate),
@@ -330,24 +327,6 @@ pub(super) fn check_classes<'a>(
 }
 
 impl Tools {
-    /// Only the embedded lock may supply classes for the published mod.
-    /// Recheck the in-memory bytes before interpreting any archive entries.
-    pub(crate) fn bundled_inputs(&self, group: &str) -> Result<Vec<Vec<u8>>> {
-        let lock: Lock =
-            serde_json::from_str(include_str!("../../../../versions/26.4.1-bundled.json"))?;
-        lock.resolve(&self.manifest, group)?
-            .into_iter()
-            .map(|(name, pin)| {
-                let bytes = std::fs::read(self.download(&pin)?)?;
-                ensure!(
-                    super::digest(&bytes) == pin.1,
-                    "changed bundled input {name}"
-                );
-                Ok(bytes)
-            })
-            .collect()
-    }
-
     /// The caller supplies a reviewed Maven Central pin, never a mod URL.
     pub(crate) fn relocation_input(
         &self,

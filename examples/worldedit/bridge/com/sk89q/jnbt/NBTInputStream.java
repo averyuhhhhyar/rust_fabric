@@ -3,12 +3,11 @@
 
 package com.sk89q.jnbt;
 
+import dev.rustfabric.worldedit.NativeNbt;
 import java.io.Closeable;
 import java.io.DataInputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import org.enginehub.linbus.stream.LinBinaryIO;
-import org.enginehub.linbus.tree.LinRootEntry;
 
 @Deprecated
 public final class NBTInputStream implements Closeable {
@@ -19,8 +18,8 @@ public final class NBTInputStream implements Closeable {
     }
 
     public NamedTag readNamedTag() throws IOException {
-        var entry = LinBinaryIO.readUsing(is, LinRootEntry::readFrom);
-        return new NamedTag(entry.name(), new CompoundTag(entry.value()));
+        var root = NativeNbt.readRoot(is);
+        return new NamedTag(root.name(), new CompoundTag(root.value()));
     }
 
     @Override

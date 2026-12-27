@@ -3,13 +3,11 @@
 
 package com.sk89q.jnbt;
 
+import dev.rustfabric.worldedit.NativeNbt;
 import java.io.Closeable;
 import java.io.DataOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
-import org.enginehub.linbus.stream.LinBinaryIO;
-import org.enginehub.linbus.tree.LinCompoundTag;
-import org.enginehub.linbus.tree.LinRootEntry;
 
 @Deprecated
 public final class NBTOutputStream implements Closeable {
@@ -20,8 +18,10 @@ public final class NBTOutputStream implements Closeable {
     }
 
     public void writeNamedTag(String name, Tag<?, ?> tag) throws IOException {
-        var entry = new LinRootEntry(name, (LinCompoundTag) tag.toLinTag());
-        LinBinaryIO.write(os, entry);
+        var root = NativeNbt.toMinecraft(((CompoundTag) tag).toLinTag());
+        os.writeByte(root.getId());
+        os.writeUTF(name);
+        root.write(os);
     }
 
     @Override

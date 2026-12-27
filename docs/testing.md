@@ -72,21 +72,6 @@ The [serializer input](https://repo.maven.apache.org/maven2/net/kyori/text-seria
 depends on Text API 3.0.4 and Gson. The packaged six classes retain the
 same mapping as the API. The seventh comes from the adapter sources.
 
-## Bundled LinBus checks
-
-From the workspace, populate the managed cache once and exercise it offline.
-
-```bash
-cargo fabric doctor --print java-home
-cargo fabric doctor --classpath versions/26.4.1-bundled.json --group lin-bus-0.2.0
-cargo test --locked -p cargo-fabric checked_linbus -- --ignored --nocapture
-```
-
-The test checks the 113 classes, notice and collisions, then round-trips
-a compound through SNBT on the managed JVM. The four pinned JARs supply
-the runtime classes. JSpecify and JetBrains annotations are metadata.
-The flat Fabric classpath omits each library's module descriptor.
-
 ## Shared binding inputs
 
 `cargo fabric generate` verifies all Minecraft and Fabric class and source archives against the [input manifest](../versions/26.4.1-bindings.json). Static coverage checks its pinned game client, Fabric API bundle and Loader JARs plus the normalized merged Minecraft bytecode. If that merged JAR is present and passes verification, coverage skips the binding sources and module pairs and leaves the worktree input list alone.

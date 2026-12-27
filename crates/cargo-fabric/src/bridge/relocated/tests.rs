@@ -15,6 +15,9 @@ fn opt_in_only() -> Result<()> {
     let mut files = jar::Files::new();
     package(&tools, &json!({}), &mut files)?;
     assert!(files.is_empty());
+    let obsolete = json!({"java-bundled": ["obsolete"]});
+    assert!(enabled(&obsolete));
+    assert!(package(&tools, &obsolete, &mut files).is_err());
     let mut invalid = settings();
     for name in ["", "java.util", "net.kyori.text", "app/../text", "app.keys"] {
         invalid["java-relocated"][0]["packages"]["net.kyori.text"] = json!(name);

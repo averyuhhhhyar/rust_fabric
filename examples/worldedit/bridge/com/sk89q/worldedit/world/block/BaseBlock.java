@@ -9,7 +9,6 @@ import com.sk89q.worldedit.registry.state.Property;
 import com.sk89q.worldedit.util.concurrency.LazyReference;
 import java.util.Map;
 import java.util.Objects;
-import org.enginehub.linbus.format.snbt.LinStringIO;
 import org.enginehub.linbus.tree.LinCompoundTag;
 import org.enginehub.linbus.tree.LinTagType;
 
@@ -93,7 +92,7 @@ public class BaseBlock implements BlockStateHolder<BaseBlock>, TileEntityBlock {
 
     @Override
     public String getAsString() {
-        return state.getAsString() + (data == null ? "" : LinStringIO.writeToString(data.getValue()));
+        return state.getAsString() + (data == null ? "" : data.getValue().toString());
     }
 
     @Override

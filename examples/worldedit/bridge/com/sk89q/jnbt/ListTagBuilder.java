@@ -3,16 +3,19 @@
 
 package com.sk89q.jnbt;
 
+import java.util.ArrayList;
 import java.util.Collection;
+import org.enginehub.linbus.tree.LinTagType;
 import org.enginehub.linbus.tree.LinListTag;
 import org.enginehub.linbus.tree.LinTag;
 
 @Deprecated
 public class ListTagBuilder<V, LT extends LinTag<V>> {
-    private final LinListTag.Builder<LT> builder;
+    private final LinTagType<LT> type;
+    private final ArrayList<LT> entries = new ArrayList<>();
 
     ListTagBuilder(Class<? extends Tag<V, LT>> type) {
-        builder = LinListTag.builder(ListTag.elementType(type));
+        this.type = ListTag.elementType(type);
     }
 
     public static <V, LT extends LinTag<V>> ListTagBuilder<V, LT> create(Class<? extends Tag<V, LT>> type) {
@@ -37,7 +40,9 @@ public class ListTagBuilder<V, LT extends LinTag<V>> {
     }
 
     public ListTagBuilder<V, LT> add(Tag<V, LT> value) {
-        builder.add(value.toLinTag());
+        var tag = value.toLinTag();
+        if (tag.type() != type) throw new IllegalArgumentException("Inconsistent NBT list element type");
+        entries.add(tag);
         return this;
     }
 
@@ -47,6 +52,6 @@ public class ListTagBuilder<V, LT extends LinTag<V>> {
     }
 
     public ListTag<V, LT> build() {
-        return new ListTag<>(builder.build());
+        return new ListTag<>(LinListTag.of(type, entries));
     }
 }

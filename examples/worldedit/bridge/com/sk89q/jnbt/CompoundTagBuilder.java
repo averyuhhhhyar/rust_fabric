@@ -3,20 +3,20 @@
 
 package com.sk89q.jnbt;
 
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 import org.enginehub.linbus.tree.LinCompoundTag;
+import org.enginehub.linbus.tree.LinTag;
 
 @Deprecated
 public class CompoundTagBuilder {
-    private final LinCompoundTag.Builder builder;
+    private final Map<String, LinTag<?>> builder = new LinkedHashMap<>();
 
-    CompoundTagBuilder() {
-        builder = LinCompoundTag.builder();
-    }
+    CompoundTagBuilder() {}
 
     CompoundTagBuilder(LinCompoundTag source) {
-        builder = source.toBuilder();
+        builder.putAll(source.value());
     }
 
     public static CompoundTagBuilder create() {
@@ -34,53 +34,43 @@ public class CompoundTagBuilder {
     }
 
     public CompoundTagBuilder putByte(String key, byte value) {
-        builder.putByte(key, value);
-        return this;
+        return put(key, new ByteTag(value));
     }
 
     public CompoundTagBuilder putShort(String key, short value) {
-        builder.putShort(key, value);
-        return this;
+        return put(key, new ShortTag(value));
     }
 
     public CompoundTagBuilder putInt(String key, int value) {
-        builder.putInt(key, value);
-        return this;
+        return put(key, new IntTag(value));
     }
 
     public CompoundTagBuilder putLong(String key, long value) {
-        builder.putLong(key, value);
-        return this;
+        return put(key, new LongTag(value));
     }
 
     public CompoundTagBuilder putFloat(String key, float value) {
-        builder.putFloat(key, value);
-        return this;
+        return put(key, new FloatTag(value));
     }
 
     public CompoundTagBuilder putDouble(String key, double value) {
-        builder.putDouble(key, value);
-        return this;
+        return put(key, new DoubleTag(value));
     }
 
     public CompoundTagBuilder putString(String key, String value) {
-        builder.putString(key, value);
-        return this;
+        return put(key, new StringTag(value));
     }
 
     public CompoundTagBuilder putByteArray(String key, byte[] value) {
-        builder.putByteArray(key, value);
-        return this;
+        return put(key, new ByteArrayTag(value));
     }
 
     public CompoundTagBuilder putIntArray(String key, int[] value) {
-        builder.putIntArray(key, value);
-        return this;
+        return put(key, new IntArrayTag(value));
     }
 
     public CompoundTagBuilder putLongArray(String key, long[] value) {
-        builder.putLongArray(key, value);
-        return this;
+        return put(key, new LongArrayTag(value));
     }
 
     public CompoundTagBuilder remove(String key) {
@@ -89,6 +79,6 @@ public class CompoundTagBuilder {
     }
 
     public CompoundTag build() {
-        return new CompoundTag(builder.build());
+        return new CompoundTag(LinCompoundTag.of(builder));
     }
 }
