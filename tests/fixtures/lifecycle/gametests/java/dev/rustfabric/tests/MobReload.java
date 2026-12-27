@@ -6,6 +6,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestServer;
 import net.minecraft.resources.Identifier;
+import net.minecraft.server.level.ChunkResult;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.TicketType;
 import net.minecraft.util.ProblemReporter;
@@ -18,6 +19,10 @@ import net.minecraft.world.level.storage.TagValueOutput;
 
 /** Drive the game's chunk tickets, entity store and reload without injecting a tag. */
 final class MobReload {
+    // GameTestServer skips normal tick pacing. Bound both simulated and real
+    // time so a busy entity store has time to load without stalling the suite.
+    static final int MAX_TICKS = 20_000;
+    private final long started = System.nanoTime();
     private final GameTestHelper test;
     private final ServerLevel level;
     private final ChunkPos chunk;
@@ -37,7 +42,9 @@ final class MobReload {
         test.assertTrue(!active() && level.getWorldBorder().isWithinBounds(chunk.getMiddleBlockPosition(128)),
             "Expected an unused test chunk inside the border");
         acquire();
-        test.onEachTick(this::tick);
+        // onEachTick eagerly schedules MAX_TICKS callbacks. Poll less often.
+        for (int tick = 10; tick < MAX_TICKS; tick += 20) test.runAtTickTime(tick, this::tick);
+        test.runBeforeTestEnd(this::timeout);
     }
 
     private boolean active() {
@@ -45,20 +52,37 @@ final class MobReload {
     }
 
     private void acquire() {
-        // Radius zero requests one full chunk without simulation. This vanilla
-        // loading ticket is finite and never saved, even on an aborted run.
-        loading = level.getChunkSource().addTicketAndLoadWithRadius(TicketType.PORTAL, chunk, 0);
+        // Radius zero requests one full chunk. The loading-only ticket never
+        // persists and cannot expire between the chunk and entity IO phases.
+        try {
+            loading = level.getChunkSource().addTicketAndLoadWithRadius(TicketType.PLAYER_LOADING, chunk, 0);
+        } catch (RuntimeException error) {
+            release();
+            throw error;
+        }
     }
 
     private void release() {
-        level.getChunkSource().removeTicketWithRadius(TicketType.PORTAL, chunk, 0);
+        level.getChunkSource().removeTicketWithRadius(TicketType.PLAYER_LOADING, chunk, 0);
         loading = null;
     }
 
+    private void timeout() {
+        String phase;
+        if (loading == null) {
+            phase = level.getChunkSource().hasChunk(chunk.x(), chunk.z())
+                ? "chunk retained after ticket release" : "awaiting entity unload";
+        } else {
+            phase = (original == null ? "initial " : "reload ")
+                + (loading.isDone() ? "entity IO pending" : "chunk generation or IO pending");
+            release();
+        }
+        test.fail("Timed out at " + chunk + " (" + phase + ")");
+    }
+
     private void tick() {
-        if (test.getTick() >= 238) {
-            if (loading != null) release();
-            test.fail("Timed out waiting for mob chunk unload or reload");
+        if (System.nanoTime() - started >= 20_000_000_000L) {
+            timeout();
             return;
         }
         if (loading == null) {
@@ -69,16 +93,19 @@ final class MobReload {
             return;
         }
         if (!loading.isDone()) return;
+        boolean pending = false;
         try {
-            loading.join(); // Already complete, propagate any loading exception.
-            if (!level.areEntitiesLoaded(chunk.pack())) return;
-            if (original == null) {
-                store();
-            } else {
-                verifyReload();
+            // The chunk task may have failed without completing exceptionally.
+            var result = loading.join(); // Already done. Never block the server.
+            test.assertTrue(result instanceof ChunkResult<?> loaded && loaded.isSuccess(),
+                "Expected a successfully scheduled chunk load");
+            pending = !level.areEntitiesLoaded(chunk.pack());
+            if (!pending) {
+                if (original == null) store();
+                else verifyReload();
             }
         } finally {
-            if (level.areEntitiesLoaded(chunk.pack()) || loading.isCompletedExceptionally()) release();
+            if (!pending) release();
         }
     }
 

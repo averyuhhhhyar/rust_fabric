@@ -21,7 +21,7 @@ public final class MobBehaviorTest {
         return Identifier.parse("rustfabric_lifecycle:" + path);
     }
 
-    @GameTest(maxTicks = 240)
+    @GameTest(maxTicks = MobReload.MAX_TICKS)
     public void chunkReload(GameTestHelper test) {
         new MobReload(test).start();
     }
