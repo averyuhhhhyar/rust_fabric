@@ -23,6 +23,7 @@ pub(crate) struct Settings {
     pub max_super_pickaxe_size: i32,
     pub pickaxe_drop: bool,
     pub pickaxe_many_drop: bool,
+    pub script_dir: String,
     pub snapshot_dir: String,
     pub experimental_snapshots: bool,
     pub server_cui: bool,
@@ -57,6 +58,7 @@ impl Default for Settings {
             max_super_pickaxe_size: MAX_SUPER_PICKAXE_SIZE,
             pickaxe_drop: true,
             pickaxe_many_drop: true,
+            script_dir: "craftscripts".into(),
             snapshot_dir: String::new(),
             experimental_snapshots: true,
             server_cui: true,
@@ -178,6 +180,7 @@ impl Settings {
         let key = unescape(key);
         let value = unescape(value);
         match key.as_str() {
+            "craftscript-dir" => self.script_dir = value,
             "snapshots-dir" => self.snapshot_dir = value,
             "snapshots-experimental" => {
                 self.experimental_snapshots = value.eq_ignore_ascii_case("true") || value == "1"

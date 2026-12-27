@@ -294,6 +294,18 @@ const WORLD_EDIT: &[Spec] = &[
 ];
 pub(super) const COMMANDS: &[Spec] = &[
     command!(
+        ["cs"],
+        "scripting.execute",
+        "<filename> [args...]",
+        super::scripting::lookup
+    ),
+    command!(
+        [".s"],
+        "scripting.execute",
+        "[args...]",
+        super::scripting::lookup
+    ),
+    command!(
         ["/help"],
         "help",
         "[-s] [-p <page>] [command...]",

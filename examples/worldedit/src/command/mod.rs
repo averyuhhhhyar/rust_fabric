@@ -31,6 +31,7 @@ mod registry;
 mod registry_order;
 mod report;
 mod schematic;
+mod scripting;
 mod search;
 mod selection;
 mod smooth;
@@ -255,10 +256,10 @@ fn execute_in(
         child_command: command.contains(' '),
     };
     let mut usage = spec.usage;
-    let parsed = if call.literal == "/registry" {
-        Arguments::parse_variable(tokens, spec.flags, 2)
-    } else {
-        Arguments::parse(tokens, spec.flags)
+    let parsed = match call.literal {
+        "/registry" | "cs" => Arguments::parse_variable(tokens, spec.flags, 2),
+        ".s" => Arguments::parse_variable(tokens, spec.flags, 1),
+        _ => Arguments::parse(tokens, spec.flags),
     };
     let result = parsed.and_then(|mut args| {
         let result = run(&mut call, &mut args);
