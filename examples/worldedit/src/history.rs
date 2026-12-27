@@ -9,6 +9,7 @@ use crate::{
     edit_session::reorder::{self, Reorder},
 };
 use biomes::BiomeChanges;
+use fabric::java::{JObject, Java};
 use fabric::server::{
     biomes::BiomeEdits,
     blocks::{BlockBatch, BlockEntities, BlockPos, Edits, MAX_ENTITY_BYTES, StateId},
@@ -21,6 +22,17 @@ use std::{
 
 pub(crate) const BATCH: usize = 65_536;
 
+#[fabric::java_method(
+    class = "dev.rustfabric.worldedit.HistoryWorld",
+    name = "identify",
+    descriptor = "(Lnet/minecraft/server/level/ServerLevel;)J"
+)]
+fn identify(java: &mut Java, level: &JObject<'_>) -> fabric::Result<i64> {}
+
+fn unavailable() -> crate::Error {
+    crate::Error::message("The original world for this edit is unavailable.")
+}
+
 #[derive(Debug)]
 struct BlockChange {
     at: BlockPos,
@@ -32,6 +44,8 @@ type Tags = BTreeMap<usize, Arc<[u8]>>;
 
 #[derive(Default, Debug)]
 pub(crate) struct ChangeSet {
+    dimension: Arc<str>,
+    instance: i64,
     blocks: Vec<BlockChange>,
     biomes: Vec<BiomeChanges>,
     pub(crate) occupants: Vec<crate::extent::entities::Changes>,
@@ -42,6 +56,25 @@ pub(crate) struct ChangeSet {
 }
 
 impl ChangeSet {
+    pub(crate) fn begin(source: &mut Context) -> Result<Self> {
+        let instance = source.with_level_java(identify)?;
+        if instance <= 0 {
+            return Err(unavailable());
+        }
+        Ok(Self {
+            dimension: source.dimension()?.into(),
+            instance,
+            ..Self::default()
+        })
+    }
+
+    fn require_world(&self, instance: i64) -> Result<()> {
+        if instance <= 0 || self.instance != instance {
+            return Err(unavailable());
+        }
+        Ok(())
+    }
+
     /// Record only completed writes from an interrupted multi-stage operation.
     /// Neighbor updates can already have replaced the state at a later row,
     /// so the first write per position needs the pre-stage snapshot.
@@ -200,6 +233,26 @@ impl History {
     }
 
     pub fn step(&mut self, source: &mut Context, redo: bool, mode: Reorder) -> Result<bool> {
+        self.step_with(redo, |change| {
+            let dimension = Arc::clone(&change.dimension);
+            // Preserve the undo actor and update policy. Never write into a
+            // replacement level or fall back to the actor's present world.
+            source
+                .with_level(&dimension, |world| {
+                    let instance = world.with_level_java(identify)?;
+                    Ok(change
+                        .require_world(instance)
+                        .and_then(|()| change.replay(world, redo, mode)))
+                })?
+                .ok_or_else(unavailable)?
+        })
+    }
+
+    fn step_with(
+        &mut self,
+        redo: bool,
+        replay: impl FnOnce(&mut ChangeSet) -> Result<()>,
+    ) -> Result<bool> {
         let next = if redo {
             self.future.last_mut()
         } else {
@@ -207,7 +260,7 @@ impl History {
         };
         let Some(change) = next else { return Ok(false) };
         // Move the cursor only after all batches completed successfully.
-        change.replay(source, redo, mode)?;
+        replay(change)?;
         if redo {
             if let Some(change) = self.future.pop() {
                 self.past.push_back(change);
@@ -286,6 +339,46 @@ mod tests {
             affected: count,
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn actor_cursor_follows_edits_without_replaying_into_replacement_worlds() {
+        let mut actor = crate::local_session::Actor::default();
+        for (key, instance) in [("a", 11), ("b", 22)] {
+            let mut row = edit(1);
+            row.dimension = key.into();
+            row.instance = instance;
+            actor.in_world(key.into()).0.history.remember(row);
+        }
+        let history = &mut actor.in_world("a".into()).0.history;
+        for wrong in [0, 11, 23] {
+            assert!(
+                history
+                    .step_with(false, |row| row.require_world(wrong))
+                    .is_err()
+            );
+            assert_eq!((history.past.len(), history.future.len()), (2, 0));
+        }
+        for (key, instance) in [("b", 22), ("a", 11)] {
+            assert!(
+                history
+                    .step_with(false, |row| {
+                        assert_eq!(row.dimension.as_ref(), key);
+                        row.require_world(instance)
+                    })
+                    .unwrap()
+            );
+        }
+        let history = &mut actor.in_world("b".into()).0.history;
+        assert!(history.step_with(true, |_| Err(unavailable())).is_err());
+        assert_eq!((history.past.len(), history.future.len()), (0, 2));
+        assert!(
+            history
+                .step_with(true, |row| row.require_world(11))
+                .unwrap()
+        );
+        history.remember(edit(1));
+        assert!(history.future.is_empty());
     }
 
     #[test]

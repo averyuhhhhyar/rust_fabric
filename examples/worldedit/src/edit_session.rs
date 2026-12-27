@@ -83,6 +83,7 @@ impl<'a, 'env, 'local> EditSession<'a, 'env, 'local> {
             state.change_limit = Some(max);
             limit = max;
         }
+        let change = ChangeSet::begin(source)?;
         let mut session = Self {
             limit: BlockLimit::new(limit),
             source,
@@ -90,7 +91,7 @@ impl<'a, 'env, 'local> EditSession<'a, 'env, 'local> {
             pos,
             pending: Edits::default(),
             entities: BlockEntities::default(),
-            history: ChangeSet::default(),
+            history: change,
         };
         let result = action(&mut session).and_then(|()| session.flush());
         let affected = session.history.affected;

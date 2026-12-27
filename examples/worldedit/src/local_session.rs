@@ -35,8 +35,8 @@ pub struct LocalSession {
     placement: Placement,
 }
 
-/// Tools follow the actor across worlds. History and click coalescing
-/// belong to the level where the operation takes place.
+/// Tools and the history cursor follow the actor. Each recorded edit
+/// resolves its original level separately. Click coalescing stays local.
 #[derive(Default)]
 pub(crate) struct Actor {
     worlds: HashMap<String, LocalSession>,
@@ -46,6 +46,12 @@ pub(crate) struct Actor {
 }
 
 impl Actor {
+    // A moderator can replay history without changing the player's
+    // dimension, selection, draw state, or current tool bindings.
+    pub(crate) fn current_mut(&mut self) -> Option<&mut LocalSession> {
+        self.worlds.get_mut(self.current.as_ref()?)
+    }
+
     pub(crate) fn in_world(&mut self, dimension: String) -> (&mut LocalSession, &mut Wands) {
         if self.current.as_ref() == Some(&dimension) {
             return (self.worlds.entry(dimension).or_default(), &mut self.wands);
@@ -54,12 +60,14 @@ impl Actor {
         // when the user starts choosing a region there. An unrelated
         // command in another world must not discard the last selection.
         let mut selector = Selector::default();
+        let mut history = History::default();
         let mut last_script = None;
         let mut drawing = false;
         let mut cui = crate::command::cui::Link::default();
         if let Some(last) = self.current.replace(dimension.clone())
             && let Some(previous) = self.worlds.get_mut(&last)
         {
+            history = std::mem::take(&mut previous.history);
             last_script = previous.last_script.take();
             drawing = std::mem::take(&mut previous.draw_selection);
             cui = std::mem::take(&mut previous.cui);
@@ -74,6 +82,7 @@ impl Actor {
         }
         let state = self.worlds.entry(dimension).or_default();
         state.selector = selector;
+        state.history = history;
         state.last_script = last_script;
         state.draw_selection = drawing;
         state.cui = cui;
@@ -127,6 +136,10 @@ pub(crate) fn has_clipboard(identity: String, dimension: String) -> bool {
     })
 }
 
+pub(crate) fn existing(identity: &str) -> Option<Rc<RefCell<Actor>>> {
+    SESSIONS.with_borrow(|sessions| sessions.get(identity).cloned())
+}
+
 /// Release the map borrow before touching Java. A same-player recursive
 /// command fails try_borrow_mut without deadlocking or aliasing an edit.
 pub(crate) fn for_actor(identity: String) -> Rc<RefCell<Actor>> {
@@ -136,6 +149,38 @@ pub(crate) fn for_actor(identity: String) -> Rc<RefCell<Actor>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn named_lookup_never_creates_a_session_or_crosses_server_stop() {
+        clear();
+        assert!(existing("old").is_none());
+        let first = for_actor("old".to_owned());
+        let mut active = first.borrow_mut();
+        active
+            .in_world("first".to_owned())
+            .0
+            .set_place_at_pos1(true);
+        assert!(existing("old").unwrap().try_borrow_mut().is_err());
+        drop(active);
+        let reconnected = existing("old").unwrap();
+        assert!(
+            reconnected
+                .borrow_mut()
+                .current_mut()
+                .unwrap()
+                .is_place_at_pos1()
+        );
+        assert!(existing("new").is_none());
+        assert!(
+            for_actor("new".to_owned())
+                .borrow_mut()
+                .current_mut()
+                .is_none()
+        );
+        clear();
+        assert!(existing("old").is_none());
+        assert!(existing("new").is_none());
+    }
 
     fn at_pos1(id: &str, world: &str) -> bool {
         for_actor(id.into())
