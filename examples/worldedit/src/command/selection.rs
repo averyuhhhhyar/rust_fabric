@@ -4,7 +4,7 @@
 pub(super) mod positions;
 use super::{
     Arguments, Call,
-    arguments::{coordinates, direction, integer},
+    arguments::{chunk_coordinates, coordinates, direction, integer},
     feedback::{GOLD, GRAY, PURPLE, YELLOW, rich, span},
 };
 use crate::local_session::{Placement, PlacementType};
@@ -179,23 +179,34 @@ fn chunk_pos(p: Point) -> Point {
     Point::new(p.x >> 4, p.y >> 8, p.z >> 4)
 }
 
+fn chunk_range(bounds: CuboidRegion, pos: Position) -> (Point, Point) {
+    let clamped = |p| {
+        let q = chunk_pos(p);
+        Point::new(q.x, q.y.clamp(pos.min_y >> 8, pos.max_y >> 8), q.z)
+    };
+    (clamped(bounds.min()), clamped(bounds.max()))
+}
+
+fn chunk_bounds(min: Point, max: Point) -> CuboidRegion {
+    // ChunkStore uses Java int shifts, including for explicit -c coordinates.
+    let start = |p: Point| Point::new(p.x << 4, p.y << 8, p.z << 4);
+    CuboidRegion::new(start(min), start(max) + Point::new(15, 255, 15))
+}
+
 pub(super) fn chunk(call: &mut Call, args: &mut Arguments) -> Result<()> {
-    let coordinate = args
-        .next()
-        .map(|s| coordinates(s, "[coordinates]"))
-        .transpose()?;
+    let coordinate = args.next().map(chunk_coordinates).transpose()?;
     args.finish()?;
+    call.require_world()?;
     let (min, max) = if args.flag('s') {
-        let region = call.region()?;
-        let min = chunk_pos(region.min());
-        let max = chunk_pos(region.max());
+        let (min, max) = chunk_range(call.selection()?.bounds, call.pos);
         call.info(format!("Chunks selected: {min} - {max}"))?;
         (min, max)
     } else {
         let chunk = match coordinate {
             Some(p) if args.flag('c') => p,
             Some(p) => chunk_pos(p),
-            None => chunk_pos(Point::floor(call.pos)),
+            None if call.is_player => chunk_pos(Point::floor(call.pos)),
+            None => return Err(Error::message("A player or coordinates are required.")),
         };
         call.info(format!(
             "Chunk selected: {}, {}, {}",
@@ -203,12 +214,10 @@ pub(super) fn chunk(call: &mut Call, args: &mut Arguments) -> Result<()> {
         ))?;
         (chunk, chunk)
     };
-    let section = Point::new(16, 256, 16);
-    let region = CuboidRegion::new(
-        min.scale(section),
-        max.scale(section) + Point::new(15, 255, 15),
-    );
-    call.state.selector.select(region.bounded(call.pos));
+    call.state.selector.clear();
+    call.state
+        .selector
+        .select(chunk_bounds(min, max).bounded(call.pos));
     Ok(())
 }
 
@@ -494,6 +503,30 @@ mod tests {
         assert!(
             matches!(adjustments("/shift", &mut args, pos, true), Err(Error::Invalid { arg,.. }) if arg=="[direction]")
         );
+    }
+
+    #[test]
+    fn expanded_chunks_clip_vertical_coordinates_and_wrap_explicit_ids() {
+        let pos = Position {
+            x: 0.,
+            y: 0.,
+            z: 0.,
+            yaw: 0.,
+            pitch: 0.,
+            min_y: -64,
+            max_y: 319,
+        };
+        let min = Point::new(-1, -1, -2);
+        let max = Point::new(1, 1, 0);
+        let bounds = CuboidRegion::new(Point::new(30, 700, 12), Point::new(-1, -400, -17));
+        assert_eq!(chunk_range(bounds, pos), (min, max));
+        let selection = chunk_bounds(min, max).bounded(pos);
+        assert_eq!(selection.min(), Point::new(-16, -64, -32));
+        assert_eq!(selection.max(), Point::new(31, 319, 15));
+        let id = Point::new(i32::MAX, i32::MIN, -1);
+        let region = chunk_bounds(id, id);
+        assert_eq!(region.min(), Point::new(-16, 0, -16));
+        assert_eq!(region.max(), Point::new(-1, 255, -1));
     }
 
     #[test]

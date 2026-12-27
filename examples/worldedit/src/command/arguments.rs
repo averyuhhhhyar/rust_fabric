@@ -352,7 +352,30 @@ pub fn coordinates(raw: &str, arg: &'static str) -> Result<Point> {
         .map_err(|reason| Error::bad_value(arg, reason, "any block vector in the form x,y,z"))
 }
 
+pub fn chunk_coordinates(raw: &str) -> Result<Point> {
+    let bad = |reason| {
+        Error::bad_value(
+            "[coordinates]",
+            reason,
+            "any block vector in the form x,z or x,y,z",
+        )
+    };
+    match components(raw).map_err(bad)? {
+        ([x, z, _], 2) => Ok(Point::new(x, 0, z)),
+        ([x, y, z], 3) => Ok(Point::new(x, y, z)),
+        _ => Err(bad("Must have [2..3] vector components".to_owned())),
+    }
+}
+
 fn vector(raw: &str) -> std::result::Result<Point, String> {
+    let ([x, y, z], count) = components(raw)?;
+    if count != 3 {
+        return Err("Must have exactly 3 vector components".to_owned());
+    }
+    Ok(Point::new(x, y, z))
+}
+
+fn components(raw: &str) -> std::result::Result<([i32; 3], usize), String> {
     // VectorConverter converts every component before validating arity.
     let mut parts = [0; 3];
     let mut count = 0;
@@ -364,16 +387,29 @@ fn vector(raw: &str) -> std::result::Result<Point, String> {
         }
         count += 1;
     }
-    if count != 3 {
-        return Err("Must have exactly 3 vector components".to_owned());
-    }
-    let [x, y, z] = parts;
-    Ok(Point::new(x, y, z))
+    Ok((parts, count))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_chunk_coordinates_allow_two_components() {
+        assert_eq!(chunk_coordinates("-１,+32").unwrap(), Point::new(-1, 0, 32));
+        assert_eq!(chunk_coordinates("3,-8,4").unwrap(), Point::new(3, -8, 4));
+        assert!(coordinates("1,2", "[coordinates]").is_err());
+        for (input, expected) in [
+            ("1", "Must have [2..3] vector components"),
+            ("1,2,3,4", "Must have [2..3] vector components"),
+            ("1,2,3,bad", "For input string: \"bad\""),
+            ("1,2,", "For input string: \"\""),
+        ] {
+            assert!(
+                matches!(chunk_coordinates(input), Err(Error::Invalid { reason, .. }) if reason == expected)
+            );
+        }
+    }
+
     #[test]
     fn ordered_arguments_convert_once_before_later_errors() {
         let rules = FlagRules::from_usage("[-be] [leavePattern] [-m <mask>]");
