@@ -82,8 +82,15 @@ pub(super) fn center(call: &mut Call, args: &mut Arguments) -> Result<()> {
     call.info(format!("Center set. ({count} blocks changed)"))
 }
 
+fn check_thickness(thickness: i32) -> Result<()> {
+    if thickness < 0 {
+        return Err(crate::Error::message("Thickness must be >= 0"));
+    }
+    Ok(())
+}
+
 pub(super) fn hollow(call: &mut Call, args: &mut Arguments) -> Result<()> {
-    let thickness = args.integer("[thickness]", 0)?.max(1);
+    let thickness = args.integer("[thickness]", 0)?;
     let mut pattern = if let Some(raw) = args.next() {
         call.parse_pattern(raw, "[pattern]")?
     } else {
@@ -91,6 +98,7 @@ pub(super) fn hollow(call: &mut Call, args: &mut Arguments) -> Result<()> {
     };
     args.finish()?;
     let region = call.region()?;
+    check_thickness(thickness)?;
     let states = edit_session::read(call.source, region)?;
     let mut solid = Vec::with_capacity(states.len());
     for state in &states {
@@ -356,6 +364,18 @@ fn draw_line(vertices: &[Point]) -> Vec<Point> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn negative_thickness_is_an_error_before_hollowing() {
+        for n in [i32::MIN, -1] {
+            assert!(
+                matches!(check_thickness(n), Err(crate::Error::User(s)) if s == "Thickness must be >= 0")
+            );
+        }
+        for n in [0, 1, 2, i32::MAX] {
+            check_thickness(n).unwrap();
+        }
+    }
 
     #[test]
     fn enclosed_air_and_exposed_holes_differ() {
