@@ -177,6 +177,7 @@ class Replay(unittest.TestCase):
                     if name == "EditSessionChecks":
                         required.append("dev.rustfabric.worldedit.EditGeometry")
                         required.append("dev.rustfabric.worldedit.BlockMapIndex")
+                        required.append("dev.rustfabric.worldedit.GravityColumns")
                         required.append("dev.rustfabric.worldedit.EditPaths")
                         required.append("dev.rustfabric.worldedit.ShellProbe")
                         required.append("dev.rustfabric.worldedit.SoilLayers")

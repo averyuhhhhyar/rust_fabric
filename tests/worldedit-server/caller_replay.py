@@ -36,7 +36,7 @@ OBSERVATIONS = {
     "OverrideChecks": 5,
     "ChatChecks": 20,
     "BuilderChecks": 59,
-    "EditSessionChecks": 107,
+    "EditSessionChecks": 113,
     "LegacyBlockChecks": 17,
     "EntityFilterChecks": 7,
     "EntityCopyChecks": 7,
@@ -223,6 +223,7 @@ CHECKS = {
             "command.tool.brush.Brush",
             "command.tool.brush.ClipboardBrush",
             "command.tool.brush.CylinderBrush",
+            "command.tool.brush.GravityBrush",
             "command.tool.brush.HollowCylinderBrush",
             "command.tool.brush.HollowSphereBrush",
             "command.tool.brush.SphereBrush",
@@ -897,6 +898,7 @@ def check_native_owners(name, pair, stock, candidate):
     if name == "EditSessionChecks":
         required.add("dev.rustfabric.worldedit.EditGeometry")
         required.add("dev.rustfabric.worldedit.BlockMapIndex")
+        required.add("dev.rustfabric.worldedit.GravityColumns")
         required.add("dev.rustfabric.worldedit.EditPaths")
         required.add("dev.rustfabric.worldedit.ShellProbe")
         required.add("dev.rustfabric.worldedit.SoilLayers")

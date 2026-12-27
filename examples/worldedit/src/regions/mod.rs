@@ -11,7 +11,7 @@ pub(crate) mod round;
 use polygonal_2d::Polygon;
 use round::{Kind, Round};
 
-const MAX_REGION_CELLS: u64 = 16 * 1024 * 1024;
+pub(crate) const MAX_REGION_CELLS: u64 = 16 * 1024 * 1024;
 
 /// WorldEdit's region iterators advance the fastest coordinate first.
 /// Cuboids use X/Z/Y, polygon and cylinder columns use Y/X/Z, and

@@ -14,6 +14,7 @@ import com.sk89q.worldedit.MaxChangedBlocksException;
 import com.sk89q.worldedit.WorldEdit;
 import com.sk89q.worldedit.WorldEditException;
 import com.sk89q.worldedit.command.tool.brush.Brush;
+import com.sk89q.worldedit.command.tool.brush.GravityBrush;
 import com.sk89q.worldedit.command.tool.brush.ClipboardBrush;
 import com.sk89q.worldedit.command.tool.brush.CylinderBrush;
 import com.sk89q.worldedit.command.tool.brush.HollowCylinderBrush;
@@ -2314,6 +2315,94 @@ public final class EditSessionChecks {
         }
     }
 
+    private static void gravity(WorldEdit api) throws Exception {
+        var air = foliage("gravity-air", true, false).toBaseBlock();
+        var rock = foliage("gravity-rock", false, false).toBaseBlock();
+        var tagged = foliage("gravity-tag", false, false)
+                .toBaseBlock(LinCompoundTag.builder().putString("key", "retained").build());
+        var zero = BlockVector3.ZERO;
+        class Pit extends NullWorld {
+            final Map<BlockVector3, BaseBlock> values = new HashMap<>();
+            final List<String> calls = new ArrayList<>();
+
+            @Override public int getMaxY() { return 4; }
+            @Override public int getMinY() { return -2; }
+            @Override public BaseBlock getFullBlock(BlockVector3 p) {
+                calls.add("r" + p);
+                return values.getOrDefault(p, air);
+            }
+            @Override public BlockState getBlock(BlockVector3 p) {
+                return values.getOrDefault(p, air).toImmutableState();
+            }
+            @Override public <T extends BlockStateHolder<T>> boolean setBlock(BlockVector3 p, T value,
+                    SideEffectSet effects) {
+                calls.add("w" + p + "=" + value.getBlockType().id());
+                values.put(p, value.toBaseBlock());
+                return true;
+            }
+        }
+
+        var pit = new Pit();
+        pit.values.put(zero, tagged);
+        pit.values.put(zero.withY(1), rock);
+        pit.values.put(zero.withY(2), rock);
+        try (var edit = api.newEditSession(pit)) {
+            edit.disableBuffering();
+            new GravityBrush(2).build(edit, zero, null, 0);
+        }
+        assert pit.values.get(zero.withY(-2)).equals(tagged);
+        assert pit.values.get(zero).equals(rock);
+        assert pit.values.get(zero.withY(1)).getBlockType() == BlockTypes.AIR;
+        assert pit.values.get(zero.withY(2)).getBlockType() == BlockTypes.AIR;
+        System.out.println("RF_RESULT gravity-chain " + pit.calls);
+        pit = new Pit();
+        try (var edit = api.newEditSession(pit)) {
+            new GravityBrush(null).build(edit, zero, null, 1.25);
+        }
+        assert pit.calls.size() == 27 : pit.calls;
+        System.out.println("RF_RESULT gravity-fraction " + pit.calls);
+        pit = new Pit();
+        try (var edit = api.newEditSession(pit)) {
+            new GravityBrush(100).build(edit, zero, null, 0);
+            new GravityBrush(-1).build(edit, zero, null, 2);
+            new GravityBrush(null).build(edit, zero, null, -1);
+            new GravityBrush(null).build(edit, zero, null, Double.NaN);
+        }
+        assert pit.calls.size() == 7;
+        System.out.println("RF_RESULT gravity-clip " + pit.calls);
+        pit = new Pit();
+        var first = BlockVector3.at(-1, 0, -1);
+        pit.values.put(first, tagged);
+        try (var edit = api.newEditSession(pit)) {
+            edit.disableBuffering();
+            new GravityBrush(1).build(edit, zero, null, .5);
+        }
+        assert pit.values.get(first.withY(-1)).equals(tagged);
+        System.out.println("RF_RESULT gravity-order " + pit.calls);
+        pit = new Pit();
+        pit.values.put(zero, tagged);
+        try (var edit = api.newEditSessionBuilder().world(pit).maxBlocks(1).build()) {
+            edit.disableBuffering();
+            try {
+                new GravityBrush(1).build(edit, zero, null, 0);
+                throw new AssertionError("missing gravity limit");
+            } catch (MaxChangedBlocksException expected) {
+                assert expected.getBlockLimit() == 1;
+            }
+        }
+        assert pit.values.get(zero.withY(-1)).equals(tagged) && pit.values.get(zero).equals(tagged);
+        System.out.println("RF_RESULT gravity-limit " + pit.calls);
+        pit = new Pit();
+        pit.values.put(zero, tagged);
+        try (var edit = api.newEditSession(pit)) {
+            edit.setMask(point -> false);
+            new GravityBrush(null).build(edit, zero, null, 1);
+            assert edit.size() == 0;
+        }
+        System.out.println("RF_RESULT gravity-masked " + pit.values.size());
+        trace.clear();
+    }
+
     public static void main(String[] args) throws Exception {
         // Initialize this native dependency outside EventBus, which wraps and reports failures.
         assert SideEffectSet.defaults().doesApplyAny();
@@ -2338,7 +2427,7 @@ public final class EditSessionChecks {
                 case "equals" -> self == params[0];
                 default -> throw new AssertionError(method);
             });
-        if (args.length == 0 || args[0].equals("formula") || args[0].equals("weather") || args[0].equals("flow") || args[0].equals("garden") || args[0].equals("terrain") || args[0].equals("layers") || args[0].equals("reorder")
+        if (args.length == 0 || args[0].equals("formula") || args[0].equals("weather") || args[0].equals("gravity") || args[0].equals("flow") || args[0].equals("garden") || args[0].equals("terrain") || args[0].equals("layers") || args[0].equals("reorder")
                 || args[0].equals("generation") || args[0].equals("forest") || args[0].equals("masked-forest")) {
             BlockType.REGISTRY.register("minecraft:air", new BlockType("minecraft:air"));
         }
@@ -2361,6 +2450,10 @@ public final class EditSessionChecks {
         api.getEventBus().register(listener);
         try {
             api.getEventBus().post(new PlatformsRegisteredEvent());
+            if (args.length == 0 || args[0].equals("gravity")) {
+                trace.clear();
+                gravity(api);
+            }
             if (args.length == 0 || args[0].equals("located")) {
                 trace.clear();
                 located(api);

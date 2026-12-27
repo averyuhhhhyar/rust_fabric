@@ -13,22 +13,8 @@ fn horizontal(radius: f64) -> (i32, i32) {
     (first, last)
 }
 
-fn moves(
-    occupied: &[usize],
-    mut emit: impl FnMut(usize, Option<usize>) -> Result<()>,
-) -> Result<()> {
-    for (dest, &source) in occupied.iter().enumerate() {
-        if dest != source {
-            emit(dest, Some(source))?;
-        }
-    }
-    for &source in occupied {
-        if source >= occupied.len() {
-            emit(source, None)?;
-        }
-    }
-    Ok(())
-}
+mod columns;
+use columns::moves;
 
 pub(super) fn run(
     call: &mut Call,
@@ -63,7 +49,7 @@ pub(super) fn run(
                 let index = |y: usize| (z * size.x + x) as usize + y * stride;
                 column.clear();
                 column.extend((0..size.y as usize).filter(|&y| occupied[&data.states[index(y)]]));
-                moves(&column, |y, source| {
+                moves(column.iter().copied(), |y, source| -> Result<()> {
                     let before = data.states[index(y)];
                     let dest = bounds.min() + Point::new(x, y as i32, z);
                     let (next, tag) = match source.map(index) {
@@ -92,9 +78,9 @@ mod tests {
     #[test]
     fn reused_sources_are_not_cleared_after_later_moves() {
         let mut writes = Vec::new();
-        moves(&[0, 2, 3, 6], |y, source| {
+        moves([0, 2, 3, 6].into_iter(), |y, source| {
             writes.push((y, source));
-            Ok(())
+            Ok::<_, ()>(())
         })
         .unwrap();
         assert_eq!(
