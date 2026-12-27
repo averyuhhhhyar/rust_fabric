@@ -73,6 +73,16 @@ The command script preserves each slash. Each section clears blocks and restores
 
 The stock parser reads an invalid escape as one UTF-16 code unit. A supplementary character after a backslash can therefore leave an isolated high surrogate in the error message. The recorder writes isolated surrogates as JSON escapes, preserving the exact message and style spans in the UTF-8 trace. Valid character pairs stay intact.
 
+Generate one [direction matrix](directions.py) at a time with
+`python3 "$suite/directions.py" yaw > "$out/yaw.txt"`. Use that same file with
+`--commands "$out/yaw.txt" --host dedicated` for both runs and compare the transcripts.
+Repeat for `pitch`, `selection`, `clipboard`, `placement` and `console`. Keep trailing
+spaces intact. Each script requires the reference to shift one block south and undo
+the edit. The dedicated operator fixture sets yaw and pitch directly and checks their
+float bits before dispatch. Selection edits are revealed by filling and undoing the
+selection. The placement matrix equips the brush without clicking. These are server
+dispatcher tests and do not exercise camera input or network command entry.
+
 Use [reorder-multi.txt](reorder-multi.txt) on a dedicated server to check reported counts and the resulting blocks separately. In multi-stage mode, stock WorldEdit counts 54 face writes and 36 wall writes on a 3 × 3 × 3 stone cuboid built from air, including repeated visits. Repeating either command over stone reports zero. The bed cases check that undo restores both halves before and after redo. The final three groups check partial edits at limits of 65,536 and 65,537 and an unrestricted edit of 68,921 blocks, each followed by undo.
 
 Run [move-overlap.txt](move-overlap.txt) with both implementations on each of the `dedicated` and `singleplayer` hosts. Compare each host separately. The player moves a stone and glass pair one block east and back west. Undo and redo must recover the exact before and after volumes. A third move hits a two-block change limit. Compare which blocks changed before the rejection and what undo and redo restore. On singleplayer, the client must receive the server state and messages.
@@ -106,6 +116,12 @@ python3 "$suite/run.py" --jar "$candidate" --commands "$suite/interop.txt" \
   --schematic "$out/java/rf_fixture.schem" --out "$out/rust-import"
 python3 "$suite/compare.py" --roundtrip "$out/java-import" "$out/rust-import"
 ```
+
+## Parser and suggestion ranges
+
+Generate the paired command script with `python3 "$suite/parser_ranges.py" > "$out/parser-ranges.txt"`. Supply the resulting file to both dedicated runs via `--commands`. Each input first requests a Brigadier completion and then executes through the server dispatcher. The suite includes unterminated quotes, escapes, supplementary characters, tabs, spaces, 512-unit input windows and batches near 64 tokens. The long inputs use the in-memory dispatcher and do not exercise client packet limits.
+
+Traces preserve the aggregate completion range, including empty result sets, plus each suggestion’s range, text, applied command and plain tooltip when present. The comparator checks the applied command independently in UTF-16 units. This fixture tests command behavior. Replay the original parser and CommandUtil tests separately for direct JVM API coverage.
 
 ## Enumerate commands from the running reference
 

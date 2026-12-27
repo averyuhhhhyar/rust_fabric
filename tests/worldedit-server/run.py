@@ -13,6 +13,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
+import parser_ranges
 from game_queue import launch_env, reservation, validate_host
 from launch_log import run_game
 from upstream import distribution
@@ -301,6 +302,8 @@ def launch(args, folder, java, gradle):
 
 def script_inputs(script, *, connected=False, packets=False):
     """Check the fixture syntax without interpreting WorldEdit's command text."""
+    from directions import LOOKS
+
     commands = []
     grouped = False
     for number, line in enumerate(script.read_text(encoding="utf-8").splitlines(), 1):
@@ -330,6 +333,15 @@ def script_inputs(script, *, connected=False, packets=False):
         if complete and click:
             raise ValueError(f"{at} clicks do not provide suggestions")
         command = line[start:]
+        if command.startswith("/fixture-look") and (
+            connected
+            or complete
+            or actor not in ("", "operator")
+            or command not in LOOKS
+        ):
+            raise ValueError(
+                f"{at} expected a known rotation for the dedicated operator"
+            )
         if command.startswith(("/fixture-cui", "/fixture-reconnect")):
             if connected or complete or actor == "console" or not packets:
                 raise ValueError(
@@ -385,6 +397,7 @@ def verify_overlapping_moves(rows):
 
 def verify_reference(plan, rows, out):
     """Fail closed if the pinned reference never actually performed these edits."""
+    from directions import CONTROL, verify_control
 
     def check(group, command, changed, text):
         for row in rows:
@@ -402,6 +415,8 @@ def verify_reference(plan, rows, out):
         raise ValueError(
             "The stock client did not receive the expected server feedback"
         )
+    if rows[0]["group"] == parser_ranges.GROUP:
+        parser_ranges.verify(rows)
     if plan["script"] == digest(HERE / "connected.txt"):
         wand = check(
             "connected",
@@ -430,6 +445,8 @@ def verify_reference(plan, rows, out):
             0,
             "rf_client saved (overwriting previous file).",
         )
+    elif any(row["group"] == CONTROL for row in rows):
+        verify_control(rows)
     elif plan["script"] == digest(HERE / "move-overlap.txt"):
         verify_overlapping_moves(rows)
     elif plan["script"] == digest(HERE / "commands.txt"):

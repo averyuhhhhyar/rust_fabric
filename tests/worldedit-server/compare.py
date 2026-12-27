@@ -30,6 +30,35 @@ COLORS = {
 }
 
 
+def validate_replacements(row):
+    """Brigadier offsets index Java UTF-16 units, including lone surrogates."""
+
+    def units(text):
+        return text.encode("utf-16-le", errors="surrogatepass")
+
+    original = units(row["input"])
+
+    def bounds(item):
+        start, end = item["from"], item["to"]
+        if (
+            type(start) is not int
+            or type(end) is not int
+            or not 0 <= start <= end <= len(original) // 2
+        ):
+            raise ValueError("Invalid suggestion range")
+        return 2 * start, 2 * end
+
+    left, right = bounds(row["replacement"])
+    for item in row["suggestions"]:
+        start, end = bounds(item)
+        if start < left or end > right:
+            raise ValueError("Suggestion outside the aggregate replacement range")
+        if original[:start] + units(item["text"]) + original[end:] != units(
+            item["applied"]
+        ):
+            raise ValueError("Suggestion does not produce the recorded replacement")
+
+
 def load(folder):
     complete = json.loads((folder / "complete.json").read_text())
     if complete["files"] != {
@@ -69,6 +98,9 @@ def load(folder):
         or any("serverMessages" not in row for row in observations)
     ):
         raise ValueError(f"{folder} lacks independent client and server observations")
+    for row in observations:
+        if "replacement" in row:
+            validate_replacements(row)
     return plan, env, observations
 
 
@@ -151,6 +183,7 @@ def fields(row):
         "messages": [[m["text"], m["overlay"]] for m in messages],
         "style": [styles(m["spans"]) for m in messages],
         "suggestions": row["suggestions"],
+        "replacement": row.get("replacement"),
         "position": row["position"],
         "items": row["items"],
         **{k: v for k, v in row["volume"].items() if k != "sample"},

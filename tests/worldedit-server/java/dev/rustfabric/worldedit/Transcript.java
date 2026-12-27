@@ -24,6 +24,9 @@ final class Transcript implements AutoCloseable {
     private final Report report;
     private final List<String> script;
     private final Map<String, RecordingPlayer> players = new HashMap<>();
+    private ServerPlayer posed;
+    private float yaw;
+    private float pitch;
     private String group;
     private int line;
     private int groups;
@@ -37,9 +40,10 @@ final class Transcript implements AutoCloseable {
     private int timeouts;
     private long deadline;
 
-    private record Match(int from, int to, String text) {}
+    private record Range(int from, int to) {}
+    private record Match(int from, int to, String text, String applied, String tooltip) {}
     private record Row(String record, String group, int step, String actor, String input, String outcome,
-                       List<Feedback.Message> messages, List<Match> suggestions, Region.State volume,
+                       List<Feedback.Message> messages, List<Match> suggestions, Range replacement, Region.State volume,
                        List<Double> position, Map<Integer, JsonElement> items, List<Feedback.Update> updates) {}
 
     Transcript(ServerLevel level, String host) {
@@ -71,6 +75,7 @@ final class Transcript implements AutoCloseable {
             String action = script.get(line++);
             if (action.isBlank() || action.startsWith("#")) continue;
             if (action.startsWith("[") && action.endsWith("]")) {
+                posed = null;
                 closePlayers();
                 group = action.substring(1, action.length() - 1);
                 groups++;
@@ -95,6 +100,7 @@ final class Transcript implements AutoCloseable {
             current = console ? null : players.computeIfAbsent(actor,
                 name -> new RecordingPlayer(level, name + groups, !name.equals("guest")));
             input = action.substring(start);
+            if (current != null && current.player == posed) checkLook();
             if (click) {
                 if (suggest) throw new IllegalArgumentException("A click cannot request completions");
                 var interaction = BlockClick.parse(input);
@@ -118,7 +124,10 @@ final class Transcript implements AutoCloseable {
                     var server = level.getServer();
                     var source = console ? server.createCommandSourceStack(level)
                         : current.player.createCommandSourceStack();
-                    if (input.startsWith("/fixture-cui ") || input.equals("/fixture-reconnect")) {
+                    if (input.startsWith("/fixture-look ")) {
+                        if (!actor.equals("operator")) throw new AssertionError("Expected dedicated operator");
+                        look(current.player);
+                    } else if (input.startsWith("/fixture-cui ") || input.equals("/fixture-reconnect")) {
                         if (console || !Feedback.SELECTION_PACKETS) throw new AssertionError("Expected packet fixture");
                         if (input.equals("/fixture-reconnect")) reconnect();
                         else CuiPackets.receive(level, current.player, input.substring("/fixture-cui ".length()));
@@ -141,6 +150,26 @@ final class Transcript implements AutoCloseable {
         if (line < script.size()) return false;
         report.append(Map.of("record", "complete", "groups", groups, "steps", steps, "timeouts", timeouts));
         return true;
+    }
+
+    // Teleport commands can normalize the supplied float before it reaches WorldEdit.
+    private void look(ServerPlayer player) {
+        String[] parts = input.split(" ", -1);
+        if (parts.length != 3) throw new IllegalArgumentException(input);
+        yaw = Float.parseFloat(parts[1]);
+        pitch = Float.parseFloat(parts[2]);
+        if (!(Math.abs(yaw) <= 360 && Math.abs(pitch) <= 90)) throw new IllegalArgumentException(input);
+        posed = player;
+        player.setYRot(yaw);
+        player.setXRot(pitch);
+        checkLook();
+    }
+
+    private void checkLook() {
+        if (Float.floatToRawIntBits(posed.getYRot()) != Float.floatToRawIntBits(yaw)
+                || Float.floatToRawIntBits(posed.getXRot()) != Float.floatToRawIntBits(pitch)) {
+            throw new AssertionError("Player rotation changed before " + input);
+        }
     }
 
     private void reconnect() {
@@ -176,15 +205,20 @@ final class Transcript implements AutoCloseable {
 
     private void record(String kind, String outcome, List<Feedback.Message> messages, List<Match> suggestions,
                         List<Feedback.Update> updates) {
+        record(kind, outcome, messages, suggestions, updates, null);
+    }
+
+    private void record(String kind, String outcome, List<Feedback.Message> messages, List<Match> suggestions,
+                        List<Feedback.Update> updates, Range replacement) {
         if (outcome.equals("timeout")) timeouts++;
         if (current == null) {
             report.append(new Row(kind, group, ++steps, actor, input, outcome, messages, suggestions,
-                region.capture(), List.of(), Map.of(), updates));
+                replacement, region.capture(), List.of(), Map.of(), updates));
             return;
         }
         ServerPlayer player = current.player;
         var items = Observations.items(player);
-        report.append(new Row(kind, group, ++steps, actor, input, outcome, messages, suggestions, region.capture(),
+        report.append(new Row(kind, group, ++steps, actor, input, outcome, messages, suggestions, replacement, region.capture(),
             List.of(player.getX(), player.getY(), player.getZ()), items, updates));
         current.drain();
     }
@@ -204,9 +238,12 @@ final class Transcript implements AutoCloseable {
             pending.cancel(false);
             record("suggest", "timeout", List.of(), List.of(), null);
         } else {
-            var suggestions = pending.join().getList().stream()
-                .map(s -> new Match(s.getRange().getStart(), s.getRange().getEnd(), s.getText())).toList();
-            record("suggest", "completed", List.of(), suggestions, null);
+            var result = pending.join();
+            var range = result.getRange();
+            var suggestions = result.getList().stream().map(s -> new Match(
+                s.getRange().getStart(), s.getRange().getEnd(), s.getText(), s.apply(input),
+                s.getTooltip() == null ? null : s.getTooltip().getString())).toList();
+            record("suggest", "completed", List.of(), suggestions, null, new Range(range.getStart(), range.getEnd()));
         }
         pending = null;
         return true;
