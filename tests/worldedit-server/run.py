@@ -349,6 +349,40 @@ def script_inputs(script, *, connected=False, packets=False):
     return commands
 
 
+def verify_overlapping_moves(rows):
+    """Require both full moves to work before comparing the interrupted move."""
+    east = [
+        "30, 160, 30 minecraft:air",
+        "31, 160, 30 minecraft:stone",
+        "32, 160, 30 minecraft:glass",
+    ]
+    west = [
+        "30, 160, 30 minecraft:stone",
+        "31, 160, 30 minecraft:glass",
+        "32, 160, 30 minecraft:air",
+    ]
+    moves = [i for i, row in enumerate(rows) if row["input"].startswith("//move ")]
+    if len(moves) != 3:
+        raise ValueError("Expected three overlapping moves")
+    for i, forward, reverse in [(moves[0], east, west), (moves[1], west, east)]:
+        before, moved, undone, redone = (row["volume"] for row in rows[i - 1 : i + 3])
+        if (
+            moved["sample"] != forward
+            or undone["sample"] != reverse
+            or redone["sample"] != forward
+            or before["hash"] != undone["hash"]
+            or moved["hash"] != redone["hash"]
+        ):
+            raise ValueError("Unexpected overlap or history after " + rows[i]["input"])
+    # Compare the partial writes and their history against the actual Java run.
+    limited = rows[moves[2]]
+    if not any(
+        "Max blocks changed in an operation reached (2)." == message["text"]
+        for message in limited["messages"]
+    ):
+        raise ValueError("The reference did not reach the two-block limit")
+
+
 def verify_reference(plan, rows, out):
     """Fail closed if the pinned reference never actually performed these edits."""
 
@@ -396,6 +430,8 @@ def verify_reference(plan, rows, out):
             0,
             "rf_client saved (overwriting previous file).",
         )
+    elif plan["script"] == digest(HERE / "move-overlap.txt"):
+        verify_overlapping_moves(rows)
     elif plan["script"] == digest(HERE / "commands.txt"):
         denied = check(
             "permissions",

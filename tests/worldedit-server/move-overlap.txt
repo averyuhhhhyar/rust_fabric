@@ -1,0 +1,20 @@
+[connected]
+/setblock 30 160 30 minecraft:stone
+/setblock 31 160 30 minecraft:glass
+//pos1 30,160,30
+//pos2 31,160,30
+//move 1 east
+//undo
+//redo
+//pos1 31,160,30
+//pos2 32,160,30
+//move 1 west
+//undo
+//redo
+//pos1 30,160,30
+//pos2 31,160,30
+//limit 2
+//move 1 east
+//limit
+//undo
+//redo

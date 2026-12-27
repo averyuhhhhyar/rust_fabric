@@ -11,6 +11,7 @@ from compare import compare, compatible, load
 from language import COMMANDS, actions
 from run import (
     CACHE,
+    HERE,
     REFERENCE,
     digest,
     harness_id,
@@ -18,6 +19,7 @@ from run import (
     server_cache_property,
     shared_server_cache,
     temporary_parent,
+    verify_overlapping_moves,
 )
 
 
@@ -44,6 +46,50 @@ def observation():
 
 
 class Comparison(unittest.TestCase):
+    def test_connected_and_dedicated_overlap_script_checks_real_state_transitions(self):
+        path = HERE / "move-overlap.txt"
+        commands = script_inputs(path, connected=True)
+        self.assertEqual(commands, script_inputs(path))
+        rows = [{"input": cmd, "messages": []} for cmd in commands]
+
+        def state(names):
+            return {
+                "hash": names,
+                "sample": [
+                    f"{x}, 160, 30 minecraft:{name}" for x, name in enumerate(names, 30)
+                ],
+            }
+
+        before = state(("stone", "glass", "air"))
+        after = state(("air", "stone", "glass"))
+        moves = [i for i, cmd in enumerate(commands) if cmd.startswith("//move ")]
+        for index, a, b in [(moves[0], before, after), (moves[1], after, before)]:
+            self.assertEqual(commands[index + 1 : index + 3], ["//undo", "//redo"])
+            for row, volume in zip(
+                rows[index - 1 : index + 3], [a, b, a, b], strict=True
+            ):
+                row["volume"] = volume.copy()
+        limited = moves[2]
+        self.assertEqual(
+            commands[limited - 1 :],
+            ["//limit 2", "//move 1 east", "//limit", "//undo", "//redo"],
+        )
+        with self.assertRaisesRegex(ValueError, "limit"):
+            verify_overlapping_moves(rows)
+        rows[limited]["messages"] = [
+            {"text": "Max blocks changed in an operation reached (2)."}
+        ]
+        verify_overlapping_moves(rows)
+        for index in moves[:2]:
+            for offset in range(3):
+                for key in ("hash", "sample"):
+                    with (
+                        self.subTest(index=index, offset=offset, key=key),
+                        patch.dict(rows[index + offset]["volume"], {key: None}),
+                        self.assertRaisesRegex(ValueError, "overlap"),
+                    ):
+                        verify_overlapping_moves(rows)
+
     def test_only_existing_absolute_scratch_parents_are_accepted(self):
         with tempfile.TemporaryDirectory() as tmp:
             with patch.dict("os.environ", RUST_FABRIC_TEST_ROOT=tmp):
