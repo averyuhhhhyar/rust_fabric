@@ -289,6 +289,7 @@ const WORLD_EDIT: &[Spec] = &[
     command!(["version", "ver"], "", "", super::platform::version),
     command!(["trace"], "", "[hookMode]", super::trace::toggle),
     command!(["reload"], "reload", "", super::platform::reload),
+    command!(["cui"], "", "", super::cui::setup),
     command!(["tz"], "", "<timezone>", super::snapshot::timezone),
     command!(["report"], "report", "[-p]", super::report::run),
 ];
@@ -374,7 +375,7 @@ pub(super) const COMMANDS: &[Spec] = &[
     group!(
         ["worldedit", "we"],
         "",
-        "<help|version|trace|reload|tz|report>",
+        "<help|version|trace|reload|cui|tz|report>",
         WORLD_EDIT
     ),
     group!(

@@ -81,6 +81,16 @@ impl Hull {
         self.vertices.iter().chain(&self.backlog).copied().collect()
     }
 
+    // A CUI client previews one or two vertices before a face exists.
+    // Editing the region continues to require a completed shape.
+    pub(super) fn preview_bounds(&self) -> Option<CuboidRegion> {
+        self.bounds
+    }
+
+    pub(super) fn faces(&self) -> impl Iterator<Item = [Point; 3]> + '_ {
+        self.faces.iter().map(|triangle| triangle.vertices)
+    }
+
     pub fn counts(&self) -> (usize, usize) {
         (self.vertices.len() + self.backlog.len(), self.faces.len())
     }

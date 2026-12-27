@@ -10,6 +10,7 @@ mod chunks;
 mod clipboard;
 mod completion;
 pub mod context;
+pub(crate) mod cui;
 pub(crate) mod distribution;
 mod draw;
 mod entities;
@@ -93,6 +94,7 @@ fn lookup(literal: &str) -> Option<&'static Spec> {
 
 pub(crate) fn install() {
     tool::install();
+    cui::install();
     calculate::install();
     for spec in catalog::COMMANDS {
         let permission = match spec.permissions {
@@ -249,6 +251,7 @@ fn execute_in(
         state.set_place_at_pos1(true);
     }
     let preview = draw::preview(state);
+    let revision = cui::preview(state);
     let pos = source.position()?;
     let mut call = Call {
         source,
@@ -273,7 +276,7 @@ fn execute_in(
     });
     // EditSession closes before the outer error handler. Successful
     // commands have already emitted their affected count here.
-    if spec.literals[0] != "/drawsel" {
+    if !matches!(spec.literals[0], "/drawsel" | "cui") && !cui::changed(source, state, revision)? {
         draw::changed(source, state, preview)?;
     }
     state.trace.finish(source)?;

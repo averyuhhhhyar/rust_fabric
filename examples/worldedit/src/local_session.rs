@@ -18,6 +18,7 @@ pub struct LocalSession {
     pub(crate) selector: Selector,
     pub(crate) last_script: Option<String>,
     pub(crate) draw_selection: bool,
+    pub(crate) cui: crate::command::cui::Link,
     pub(crate) last_interaction: Option<(i64, bool)>,
     pub(crate) clipboard: Option<ClipboardHolder>,
     pub(crate) history: History,
@@ -55,11 +56,13 @@ impl Actor {
         let mut selector = Selector::default();
         let mut last_script = None;
         let mut drawing = false;
+        let mut cui = crate::command::cui::Link::default();
         if let Some(last) = self.current.replace(dimension.clone())
             && let Some(previous) = self.worlds.get_mut(&last)
         {
             last_script = previous.last_script.take();
             drawing = std::mem::take(&mut previous.draw_selection);
+            cui = std::mem::take(&mut previous.cui);
             let old = std::mem::take(&mut previous.selector);
             selector = old.unassigned();
             if old.assigned {
@@ -73,6 +76,7 @@ impl Actor {
         state.selector = selector;
         state.last_script = last_script;
         state.draw_selection = drawing;
+        state.cui = cui;
         (state, &mut self.wands)
     }
 }

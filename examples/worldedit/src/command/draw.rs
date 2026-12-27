@@ -53,8 +53,13 @@ pub(super) fn toggle(call: &mut Call, args: &mut Arguments) -> Result<()> {
             "Server CUI already disabled."
         }));
     }
+    let bounds = if active || super::cui::active(call)? {
+        None
+    } else {
+        selection(call.state).and_then(Preview::bounds)
+    };
     call.state.draw_selection = !active;
-    send(call.source, preview(call.state).and_then(Preview::bounds))?;
+    send(call.source, bounds)?;
     if active {
         return call.info("Server CUI disabled.");
     }
@@ -83,8 +88,15 @@ pub(super) struct Preview {
 }
 
 pub(super) fn preview(state: &LocalSession) -> Option<Preview> {
+    if !state.draw_selection {
+        return None;
+    }
+    selection(state)
+}
+
+fn selection(state: &LocalSession) -> Option<Preview> {
     let selector = &state.selector;
-    if !state.draw_selection || !selector.previewable() {
+    if !selector.previewable() {
         return None;
     }
     Some(Preview {

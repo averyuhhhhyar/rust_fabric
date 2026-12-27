@@ -18,7 +18,7 @@ const CAPABILITIES: [(&str, &str); 6] = [
     ("CONFIGURATION", PLATFORM),
     ("USER_COMMANDS", PLATFORM),
     ("PERMISSIONS", PLATFORM),
-    ("WORLDEDIT_CUI", "none"),
+    ("WORLDEDIT_CUI", PLATFORM),
     ("WORLD_EDITING", PLATFORM),
 ];
 
@@ -58,6 +58,11 @@ pub(super) fn version(call: &mut Call, args: &mut Arguments) -> Result<()> {
     call.source.reply_rich(&platform)?;
     let mut capabilities = header("Capabilities");
     for (name, provider) in CAPABILITIES {
+        let provider = if name == "WORLDEDIT_CUI" && !super::cui::available() {
+            "none"
+        } else {
+            provider
+        };
         capabilities.extend([
             rich(name, GRAY),
             rich(": ", GRAY),

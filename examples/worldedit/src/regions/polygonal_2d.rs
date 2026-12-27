@@ -20,7 +20,7 @@ impl Polygon {
     pub fn from_box(bounds: CuboidRegion) -> Self {
         let (a, b) = (bounds.min(), bounds.max());
         Self {
-            points: Arc::new(vec![(a.x, a.z), (b.x, a.z), (b.x, b.z), (a.x, b.z)]),
+            points: Arc::new(vec![(a.x, a.z), (a.x, b.z), (b.x, b.z), (b.x, a.z)]),
             bounds,
         }
     }

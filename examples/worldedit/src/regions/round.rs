@@ -123,6 +123,10 @@ impl Round {
         [f64::from(self.center.x), y, f64::from(self.center.z)]
     }
 
+    pub(super) fn radius(self) -> Point {
+        self.radius
+    }
+
     pub fn primary(self) -> Point {
         Point::new(
             self.center.x,

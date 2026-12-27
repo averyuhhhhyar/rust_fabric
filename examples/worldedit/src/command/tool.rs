@@ -611,6 +611,7 @@ fn click(
             return Ok(previous);
         }
         let preview = super::draw::preview(state);
+        let revision = super::cui::preview(state);
         let handled = match (wand, tool) {
             (None, Some(tool)) => {
                 let Ok(mut tool) = tool.try_borrow_mut() else {
@@ -706,7 +707,9 @@ fn click(
                 true
             }
         };
-        super::draw::changed(source, state, preview)?;
+        if !super::cui::changed(source, state, revision)? {
+            super::draw::changed(source, state, preview)?;
+        }
         state.trace.finish(source)?;
         state.last_interaction = Some((now, handled));
         Ok(handled)

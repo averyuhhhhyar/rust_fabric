@@ -4,6 +4,7 @@
 //! are normalized only when an operation needs them.
 mod convex;
 mod cuboid_region;
+pub(crate) mod cui;
 use convex::Hull;
 use std::sync::Arc;
 pub(crate) mod round;
@@ -131,6 +132,9 @@ impl SelectionMode {
 pub(crate) struct Selector {
     mode: SelectionMode,
     pub(crate) assigned: bool,
+    // An explicit mode selection or clear is also a CUI setup request,
+    // even when the resulting selector is geometrically identical.
+    setup_epoch: u32,
     polygon: Option<Polygon>,
     hull: Option<Arc<Hull>>,
     round: Option<Round>,
@@ -236,6 +240,7 @@ impl Selector {
     }
 
     pub fn clear(&mut self) {
+        self.setup_epoch = self.setup_epoch.wrapping_add(1);
         self.assigned = true;
         self.polygon = None;
         self.hull = None;
@@ -245,6 +250,7 @@ impl Selector {
     }
 
     pub fn switch(&mut self, mode: SelectionMode) {
+        self.setup_epoch = self.setup_epoch.wrapping_add(1);
         self.assigned = true;
         if self.mode == mode {
             return;
