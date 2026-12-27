@@ -1,9 +1,11 @@
-use super::*;
-use crate::bridge::jar;
+use super::jar;
+use crate::publication::Pending;
+use anyhow::Result;
 use std::{
     fs,
     time::{Duration, UNIX_EPOCH},
 };
+use tempfile::NamedTempFile;
 
 #[test]
 fn failed_receipt_preflight_keeps_previous_jar_and_sources() -> Result<()> {
@@ -60,7 +62,7 @@ fn changed_files_are_repaired_without_replacing_unchanged_diagnostics() -> Resul
     let changed = root.path().join("other.sources.zip");
     fs::write(&changed, b"stale")?;
     pending.write(&changed, b"fixed")?;
-    assert_eq!(pending.0.len(), 1);
+    assert_eq!(pending.staged_count(), 1);
     pending.commit()?;
     assert_eq!(fs::read(&changed)?, b"fixed");
     for entry in fs::read_dir(root.path())? {

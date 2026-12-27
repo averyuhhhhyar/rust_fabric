@@ -20,6 +20,18 @@ impl FileLock {
         Ok(Self(file))
     }
 
+    /// Synchronize with an existing writer without mutating a read-only
+    /// artifact directory or creating a lock for an imported snapshot.
+    pub(crate) fn shared_existing(path: &Path) -> io::Result<Option<Self>> {
+        let file = match File::open(path) {
+            Ok(file) => file,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(e),
+        };
+        file.lock_shared()?;
+        Ok(Some(Self(file)))
+    }
+
     /// Cleanup must skip active work, without creating missing lock files.
     pub(crate) fn try_existing(path: &Path) -> Result<Self, TryLockError> {
         let file = File::options()

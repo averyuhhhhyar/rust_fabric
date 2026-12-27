@@ -1,4 +1,5 @@
 //! Native build and metadata extraction. Never dlopen a foreign target.
+mod exchange;
 mod inputs;
 use crate::tools::{self, Tools, digest, run};
 use anyhow::{Context, Result, bail, ensure};
@@ -613,17 +614,13 @@ impl Project {
             "only portable builds can be exported"
         );
         let provenance = self.provenance(lib)?;
-        fs::create_dir_all(dir)?;
-        fabric_codegen::write_if_changed(&dir.join(format!("{}.bin", lib.platform)), &lib.bytes)?;
-        fabric_codegen::write_if_changed(
-            &dir.join(format!("{}.txt", lib.platform)),
-            provenance.as_bytes(),
-        )
+        exchange::write(dir, &lib.platform, &lib.bytes, &provenance)
     }
     pub fn import(&self, platform: &str, dir: &Path) -> Result<Library> {
-        let mut lib = Library::inspect(platform, fs::read(dir.join(format!("{platform}.bin")))?)?;
+        let (bytes, receipt) = exchange::read(dir, platform)?;
+        let mut lib = Library::inspect(platform, bytes)?;
         ensure!(
-            self.provenance(&lib)? == fs::read_to_string(dir.join(format!("{platform}.txt")))?,
+            self.provenance(&lib)? == receipt,
             "mismatched source revision, lockfile, build options or checksum for {platform}"
         );
         // The native command always exports portable builds. Provenance

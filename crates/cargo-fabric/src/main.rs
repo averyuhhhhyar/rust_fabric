@@ -10,6 +10,7 @@ mod jvm_tests;
 mod launcher;
 mod loom;
 mod native;
+mod publication;
 mod scaffold;
 #[cfg(test)]
 mod static_tests;
