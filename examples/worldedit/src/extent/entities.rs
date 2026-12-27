@@ -354,33 +354,63 @@ impl Changes {
     }
 
     fn apply(&mut self, source: &mut Context, undo: bool, initial: bool) -> Result<usize> {
+        self.apply_with(undo, initial, |create, bytes| {
+            Ok(source.with_level_java(|java, level| Self::send(java, level, create, bytes))?)
+        })
+    }
+
+    pub(crate) fn replay_java<'a>(
+        &mut self,
+        java: &mut Java<'_, 'a>,
+        level: &JObject<'a>,
+        redo: bool,
+    ) -> Result<()> {
+        self.apply_with(!redo, false, |create, bytes| {
+            Ok(Self::send(java, level, create, bytes)?)
+        })?;
+        Ok(())
+    }
+
+    fn send<'a>(
+        java: &mut Java<'_, 'a>,
+        level: &JObject<'a>,
+        create: bool,
+        bytes: &[u8],
+    ) -> fabric::Result<Vec<u8>> {
+        let data = java.env.byte_array_from_slice(bytes)?;
+        let result = change(java, level, create, &data)?;
+        let output = java.env.cast_local::<JByteArray>(result)?;
+        java.env.convert_byte_array(&output)
+    }
+
+    fn apply_with(
+        &mut self,
+        undo: bool,
+        initial: bool,
+        mut send: impl FnMut(bool, &[u8]) -> Result<Vec<u8>>,
+    ) -> Result<usize> {
         let create = self.spawn != undo;
         // A mod can interrupt insertion of a vehicle between two passengers.
         // Remove only this operation's survivors before attempting a replay.
         if create && self.rows.iter().any(|row| row.incomplete) {
-            self.transfer(source, false, undo, false, true)?;
+            self.transfer(false, undo, false, true, &mut send)?;
         }
-        self.transfer(source, create, undo, initial, false)
+        self.transfer(create, undo, initial, false, &mut send)
     }
 
     fn transfer(
         &mut self,
-        source: &mut Context,
         create: bool,
         undo: bool,
         initial: bool,
         cleanup: bool,
+        send: &mut impl FnMut(bool, &[u8]) -> Result<Vec<u8>>,
     ) -> Result<usize> {
         let (bytes, selected) = self.request(create, undo, cleanup)?;
         if bytes.is_empty() {
             return Ok(0);
         }
-        let reply = source.with_level_java(|java, level| {
-            let data = java.env.byte_array_from_slice(&bytes)?;
-            let result = change(java, level, create, &data)?;
-            let output = java.env.cast_local::<JByteArray>(result)?;
-            java.env.convert_byte_array(&output)
-        })?;
+        let reply = send(create, &bytes)?;
         self.accept(&reply, &selected, create, initial)
     }
 
@@ -713,6 +743,56 @@ mod tests {
             assert_eq!(cut.request(false, false, false).unwrap().1, [1]);
             cut
         }
+    }
+
+    #[test]
+    fn both_transports_skip_successful_replays_after_refusal_or_short_reply() {
+        let mut cut = Changes::cut(&[sample(0.5), sample(0.75)]);
+        for item in &mut cut.rows {
+            item.key = None;
+        }
+        let mut expected = Vec::new();
+        cut.rows[0].write(&mut expected);
+        let mut reversed = Vec::new();
+        cut.rows[1].write(&mut reversed);
+        reversed.extend_from_slice(&expected);
+        let success = |id: u8| [&[1][..], &[id; 20]].concat();
+        assert!(
+            cut.apply_with(true, false, |create, bytes| {
+                assert!(create);
+                assert_eq!(bytes, reversed);
+                let mut reply = success(2);
+                reply.push(0);
+                Ok(reply)
+            })
+            .is_err()
+        );
+        cut.apply_with(true, false, |create, bytes| {
+            assert!(create);
+            assert_eq!(bytes, expected);
+            Ok(success(3))
+        })
+        .unwrap();
+        cut.finish_undo();
+        assert!(
+            cut.apply_with(false, false, |create, bytes| {
+                assert!(!create);
+                assert_eq!(bytes.len(), 44);
+                assert_eq!(&bytes[2..22], &[3; 20]);
+                Ok(success(3))
+            })
+            .is_err()
+        );
+        assert!(cut.is_recorded());
+        cut.apply_with(false, false, |create, bytes| {
+            assert!(!create);
+            assert_eq!(bytes.len(), 22);
+            assert_eq!(&bytes[2..], &[2; 20]);
+            Ok(success(2))
+        })
+        .unwrap();
+        cut.apply_with(false, false, |_, _| panic!("duplicate replay"))
+            .unwrap();
     }
 
     #[test]

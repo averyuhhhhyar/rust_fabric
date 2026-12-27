@@ -155,7 +155,7 @@ impl ChangeSet {
         cached: &str,
     ) -> Result<()> {
         if let Some(ticket) = &self.live {
-            return ticket.replay(source, redo, cached);
+            return ticket.replay(source, redo, cached, self.instance, &mut self.occupants);
         }
         let mut post = PostEdit::default();
         let result = self.replay_changes(source, redo, mode, &mut post);

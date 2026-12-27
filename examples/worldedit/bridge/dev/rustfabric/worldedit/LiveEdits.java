@@ -13,11 +13,14 @@ import com.sk89q.worldedit.extent.inventory.BlockBag;
 import com.sk89q.worldedit.fabric.FabricAdapter;
 import com.sk89q.worldedit.history.change.BiomeChange3D;
 import com.sk89q.worldedit.history.change.BlockChange;
+import com.sk89q.worldedit.history.UndoContext;
+import com.sk89q.worldedit.history.change.Change;
 import com.sk89q.worldedit.internal.block.BlockStateIdAccess;
 import com.sk89q.worldedit.math.BlockVector3;
 import com.sk89q.worldedit.world.World;
 import com.sk89q.worldedit.world.biome.BiomeType;
 import java.io.IOException;
+import java.lang.ref.WeakReference;
 import java.util.Arrays;
 import java.util.UUID;
 import java.util.function.Function;
@@ -133,7 +136,11 @@ public final class LiveEdits {
         }
         var actor = FabricAdapter.get().adaptCommandSource(source);
         var bag = actor instanceof Player player ? ((LocalSession) live.session).getBlockBag(player) : null;
-        live.replay.apply(edit, bag, actor, !redo);
+        try {
+            live.replay.apply(edit, bag, actor, !redo);
+        } catch (EntityReplayFailure interrupted) {
+            return false;
+        }
         WorldEdit.getInstance().flushBlockBag(actor, edit);
         return true;
     }
@@ -162,12 +169,59 @@ public final class LiveEdits {
 
     // Only this synchronous attempt owns the staged archive. The byte streams
     // and palette are bounded per edit, not per invocation.
+    // Native history owns the mutable entity handles. The marker carries
+    // no NBT, entity, player or world. A copied Change cannot be used to
+    // run a previous occurrence after its owning session retired the slot.
+    private static final class Entities implements Change {
+        final long key;
+        final int slot;
+        final WeakReference<LiveEdits> live;
+        final WeakReference<EditSession> edit;
+
+        Entities(long key, int slot, LiveEdits live, EditSession edit) {
+            this.key = key;
+            this.slot = slot;
+            this.live = new WeakReference<>(live);
+            this.edit = new WeakReference<>(edit);
+        }
+
+        @Override public void undo(UndoContext context) { replay(false); }
+        @Override public void redo(UndoContext context) { replay(true); }
+
+        private void replay(boolean redo) {
+            if (!HistoryBindings.entities(this, key, redo)) {
+                throw new EntityReplayFailure();
+            }
+        }
+    }
+
+    public static ServerLevel entityWorld(Object raw, long key) {
+        if (!(raw instanceof Entities marker) || marker.key != key || key <= 0) return null;
+        var edit = marker.edit.get();
+        if (edit == null || !(edit.getWorld() instanceof CoreMcWorld world)) return null;
+        var level = world.getWorld();
+        if (!level.getServer().isSameThread()) return null;
+        var live = marker.live.get();
+        if (live == null || live.session.edits() != live || marker.slot >= live.edits.length
+                || live.edits[marker.slot] != edit) return null;
+        return level;
+    }
+
+    private static final class EntityReplayFailure extends IllegalStateException {
+        private static final long serialVersionUID = 1L;
+
+        EntityReplayFailure() {
+            super("Entity history needs its original session. Retry undo or redo.");
+        }
+    }
+
     private static final class Archive {
         final ServerPlayer player;
         final ServerLevel level;
         final int slot;
         final int blocks;
         final int total;
+        final long entityKey;
         final TransferTags previous;
         final TransferTags current;
         final BiomeType[] biomes;
@@ -175,7 +229,8 @@ public final class LiveEdits {
         int next;
 
         Archive(Attempt request, ServerPlayer player, ServerLevel level, int slot, int blocks, int total,
-                byte[] previous, byte[] current, String palette) throws IOException {
+                byte[] previous, byte[] current, String palette, long entityKey) throws IOException {
+            this.entityKey = entityKey;
             this.player = player;
             this.level = level;
             this.slot = slot;
@@ -228,9 +283,9 @@ public final class LiveEdits {
 
     public static boolean materialize(Object raw, String dimension, long instance, int slot, int[] rows,
                                       int blocks, int offset, int total, byte[] previous, byte[] current,
-                                      String palette) {
-        if (total < 1 || total > 4 * 65_536 || blocks < 0 || blocks > total || slot < 0
-                || offset < 0 || offset >= total || rows.length != 5 * Math.min(total - offset, 65_536)
+                                      String palette, long entityKey) {
+        if (entityKey < 0 || total < 0 || total == 0 && entityKey == 0 || total > 4 * 65_536 || blocks < 0 || blocks > total || slot < 0
+                || offset < 0 || offset >= Math.max(1, total) || rows.length != 5 * Math.min(total - offset, 65_536)
                 || Thread.currentThread().isInterrupted()) return false;
         var request = (Attempt) raw;
         var live = request.live;
@@ -243,18 +298,20 @@ public final class LiveEdits {
         try {
             if (offset == 0) {
                 if (request.archive != null) return false;
-                request.archive = new Archive(request, player, level, slot, blocks, total, previous, current, palette);
+                request.archive = new Archive(request, player, level, slot, blocks, total, previous, current, palette, entityKey);
             } else if (previous != null || current != null || !palette.isEmpty()) {
                 return false;
             }
             var archive = request.archive;
             if (archive == null || archive.draft == null || archive.slot != slot || archive.level != level
-                    || archive.player != player || archive.blocks != blocks || archive.total != total
+                    || archive.entityKey != entityKey || archive.player != player
+                    || archive.blocks != blocks || archive.total != total
                     || archive.next != offset || !archive.append(rows)) return false;
             if (archive.next != total) return true;
             archive.previous.finish();
             archive.current.finish();
             var edit = archive.draft;
+            if (entityKey != 0) edit.getChangeSet().add(new Entities(entityKey, slot, live, edit));
             archive.close();
             if (Thread.currentThread().isInterrupted() || live.session.edits() != live
                     || live.session.historyPlayer() != player || server.getLevel(key) != level) return false;

@@ -3,6 +3,7 @@
 //! A public EditSession can contain arbitrary user-defined Change objects.
 //! Keep the original on the JVM. The actor's single cursor holds only the
 //! identity of the owner session and an occurrence slot in that session.
+mod entities;
 use super::{ChangeSet, History, identify, unavailable};
 use crate::{Error, Result, extent::transfer, local_session};
 use fabric::{
@@ -16,6 +17,7 @@ pub(super) struct Ticket {
     identity: Arc<str>,
     owner: i64,
     slot: i32,
+    entity_key: i64,
     // Do not extend the native retention budget just because ownership moved.
     pub(super) charge: usize,
 }
@@ -60,7 +62,7 @@ fn invoke(
 #[allow(clippy::too_many_arguments)]
 #[fabric::java_method(
     class = "dev.rustfabric.worldedit.LiveEdits",
-    descriptor = "(Ljava/lang/Object;Ljava/lang/String;JI[IIII[B[BLjava/lang/String;)Z"
+    descriptor = "(Ljava/lang/Object;Ljava/lang/String;JI[IIII[B[BLjava/lang/String;J)Z"
 )]
 fn materialize(
     java: &mut Java,
@@ -75,6 +77,7 @@ fn materialize(
     before: &JObject<'_>,
     after: &JObject<'_>,
     palette: &str,
+    entity_key: i64,
 ) -> fabric::Result<bool> {
 }
 
@@ -93,6 +96,9 @@ impl Page {
     // A single palette and a single pair of tag streams cover all windows.
     // Both the tag keys and the block-to-biome boundary are global row indices.
     fn send(&self, mut receive: impl FnMut(i32, &[i32]) -> Result<bool>) -> Result<()> {
+        if self.rows.is_empty() && !receive(0, &[])? {
+            return Err(unavailable());
+        }
         for (index, rows) in self.rows.chunks(super::BATCH).enumerate() {
             let offset = (index * super::BATCH) as i32;
             if !receive(offset, rows.as_flattened())? {
@@ -109,7 +115,7 @@ fn page(change: &ChangeSet) -> Option<Page> {
         .biomes
         .iter()
         .try_fold(count, |n, b| n.checked_add(b.len()))?;
-    if !(1..=MAX_ROWS).contains(&n) || !change.occupants.is_empty() {
+    if n > MAX_ROWS || (n == 0 && change.occupants.is_empty()) {
         return None;
     }
     let mut out = Page {
@@ -167,21 +173,30 @@ fn tag_array<'a>(java: &mut Java<'_, 'a>, data: &[u8]) -> fabric::Result<JObject
 }
 
 impl Ticket {
-    pub(super) fn replay(&self, source: &mut Context, redo: bool, cached: &str) -> Result<()> {
-        if !source.with_source_java(|java, raw| {
-            command(
-                java,
-                raw,
-                &self.identity,
-                self.owner,
-                self.slot,
-                redo,
-                cached,
-            )
-        })? {
-            return Err(unavailable());
-        }
-        Ok(())
+    pub(super) fn replay(
+        &self,
+        source: &mut Context,
+        redo: bool,
+        cached: &str,
+        instance: i64,
+        rows: &mut Vec<crate::extent::entities::Changes>,
+    ) -> Result<()> {
+        entities::scoped(rows, self.entity_key, instance, redo, || {
+            if !source.with_source_java(|java, raw| {
+                command(
+                    java,
+                    raw,
+                    &self.identity,
+                    self.owner,
+                    self.slot,
+                    redo,
+                    cached,
+                )
+            })? {
+                return Err(unavailable());
+            }
+            Ok(())
+        })
     }
 }
 
@@ -277,6 +292,7 @@ impl History {
             owner,
             slot,
             charge: 0,
+            entity_key: 0,
         });
         (slot, kept)
     }
@@ -370,6 +386,7 @@ fn step<'a>(
                 failure = -2;
                 return Err(unavailable());
             };
+            let entity_key = entities::occurrence(&change.occupants)?;
             let before = tag_array(java, &data.before)?;
             let after = tag_array(java, &data.after)?;
             let empty = JObject::null();
@@ -394,6 +411,7 @@ fn step<'a>(
                     old,
                     new,
                     names,
+                    entity_key,
                 )?)
             })?;
             // The mutable public edit now owns this occurrence. Subsequent
@@ -404,6 +422,7 @@ fn step<'a>(
                 owner,
                 slot: free,
                 charge: change.bytes(),
+                entity_key,
             });
             change.blocks = Vec::new();
             change.biomes = Vec::new();
@@ -412,10 +431,18 @@ fn step<'a>(
             change.tag_bytes = 0;
         }
         let ticket = change.live.as_ref().ok_or_else(unavailable)?;
-        if ticket.owner != owner || !invoke(java, &request, ticket.slot, change.instance)? {
-            return Err(unavailable());
-        }
-        Ok(())
+        entities::scoped(
+            &mut change.occupants,
+            ticket.entity_key,
+            change.instance,
+            redo,
+            || {
+                if ticket.owner != owner || !invoke(java, &request, ticket.slot, change.instance)? {
+                    return Err(unavailable());
+                }
+                Ok(())
+            },
+        )
     }) {
         Ok(changed) => Ok(i32::from(changed)),
         Err(Error::Game(error)) => Err(error),
@@ -478,6 +505,20 @@ mod tests {
         change
             .occupants
             .push(crate::extent::entities::Changes::interrupted_redo());
+        assert_eq!(page(&change).unwrap().rows.len(), 2);
+        change.blocks.clear();
+        let empty = page(&change).unwrap();
+        let mut sent = 0;
+        empty
+            .send(|offset, rows| {
+                assert_eq!(offset, 0);
+                assert!(rows.is_empty());
+                sent += 1;
+                Ok(true)
+            })
+            .unwrap();
+        assert_eq!(sent, 1);
+        change.occupants.clear();
         assert!(page(&change).is_none());
     }
 
@@ -558,6 +599,7 @@ mod tests {
                     owner: 9,
                     slot: 0,
                     charge: edit.bytes(),
+                    entity_key: 0,
                 });
                 edit.blocks = Vec::new();
                 Ok(())

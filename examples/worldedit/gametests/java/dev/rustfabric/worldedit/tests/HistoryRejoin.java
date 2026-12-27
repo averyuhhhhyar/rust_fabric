@@ -48,7 +48,7 @@ final class HistoryRejoin {
         LocalSession first = null;
         ServerPlayer previous = null;
         EditSession original = null;
-        try {
+        try (var mixed = new HistoryEntities(test, point.offset(1, 0, 0))) {
             level.setBlockAndUpdate(point, Blocks.STONE.defaultBlockState());
             for (int attempt = 0; attempt < 2; attempt++) {
                 var cookie = CommonListenerCookie.createInitial(profile, false);
@@ -93,6 +93,7 @@ final class HistoryRejoin {
                             session.setCUIVersion(7);
                             test.assertTrue(!CuiEvents.send(player, "s|ellipsoid"),
                                 "Local version bypassed the transport's version check");
+                            mixed.cut(admin, player, actor, session);
                             session.setDefaultRegionSelector(RegionSelectorType.EXTENDING_CUBOID);
                             try (var edit = api.newEditSession(adapter.fromNativeWorld(level))) {
                                 edit.setBlock(adapter.adapt(point), BlockTypes.DIRT.getDefaultState());
@@ -119,6 +120,7 @@ final class HistoryRejoin {
                             test.assertTrue(level.getBlockState(point).is(Blocks.STONE), "Moderator undo after rejoin");
                             test.assertTrue(session.redo(null, actor) == original
                                     && level.getBlockState(point).is(Blocks.DIRT), "The rejoined owner lost edit identity");
+                            mixed.afterReconnect(actor, session, original);
                         }
                     } finally {
                         if (!reconnect) sessions.remove(actor);
@@ -143,6 +145,11 @@ final class HistoryRejoin {
                     test.assertTrue(level.getBlockState(point).is(Blocks.DIRT), "Offline name was case folded");
                     commands.performPrefixedCommand(admin, "//undo 1 RFRejoin");
                     test.assertTrue(level.getBlockState(point).is(Blocks.STONE), "Missing cached moderator undo");
+                    commands.performPrefixedCommand(admin, "//undo 1 RFRejoin");
+                    mixed.restored();
+                    commands.performPrefixedCommand(denied, "//redo 1 RFRejoin");
+                    commands.performPrefixedCommand(admin, "//redo 1 RFRejoin");
+                    mixed.removed();
                     commands.performPrefixedCommand(denied, "//redo 1 RFRejoin");
                     test.assertTrue(level.getBlockState(point).is(Blocks.STONE), "Unauthorized cached redo");
                     commands.performPrefixedCommand(admin, "//redo 1 RFRejoin");
