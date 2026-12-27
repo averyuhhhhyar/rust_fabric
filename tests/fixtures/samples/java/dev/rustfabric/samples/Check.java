@@ -336,6 +336,49 @@ public final class Check {
         tick(client);
         history(13, 3, 5, 2);
         reads(player, 11, 0, 0, 8);
+
+        // A JOIN in getConnection must not consume the successor's first
+        // sample, even when it returns the new handler and player is unchanged.
+        client.onConnection = () -> {
+            client.connection = new ClientPacketListener();
+            JOIN.handler().onPlayReady(client.connection, new Object(), client);
+            return client.connection;
+        };
+        tick(client);
+        history(14, 3, 5, 2);
+        reads(player, 11, 0, 0, 8);
+        tick(client);
+        history(15, 3, 6, 2);
+
+        // The first lookup can return a previously unseen stale handler.
+        // Keep the unscoped local callback and the real JOIN's generation.
+        var fresh = new Minecraft();
+        fresh.player = new LocalPlayer(13);
+        fresh.onConnection = () -> {
+            var stale = fresh.connection;
+            fresh.connection = new ClientPacketListener();
+            JOIN.handler().onPlayReady(fresh.connection, new Object(), fresh);
+            return stale;
+        };
+        tick(fresh);
+        history(17, 3, 6, 3);
+        reads(fresh.player, 0, 0, 0, 0);
+        tick(fresh);
+        history(18, 3, 7, 3);
+        reads(fresh.player, 1, 0, 0, 1);
+
+        // A first lookup nested on the same peer without any JOIN still
+        // belongs to the same session. Both frames observe the slot.
+        var nested = new Minecraft();
+        nested.player = new LocalPlayer(17);
+        nested.onConnection = () -> {
+            tick(nested);
+            nested.player.inventory.selected = 1;
+            return nested.connection;
+        };
+        tick(nested);
+        history(20, 4, 8, 4);
+        reads(nested.player, 2, 0, 0, 2);
     }
 
     private static void replacement(Minecraft client) throws InterruptedException, ReflectiveOperationException {

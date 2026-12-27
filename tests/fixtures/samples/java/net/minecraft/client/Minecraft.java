@@ -9,6 +9,11 @@ public final class Minecraft extends dev.rustfabric.samples.Projected.MinecraftB
     public boolean isSameThread() { return Thread.currentThread() == owner; }
     public LocalPlayer player;
     public ClientPacketListener connection = new ClientPacketListener();
-    @Override public ClientPacketListener getConnection() { return connection; }
+    public java.util.function.Supplier<ClientPacketListener> onConnection;
+    @Override public ClientPacketListener getConnection() {
+        var callback = onConnection;
+        onConnection = null;
+        return callback == null ? connection : callback.get();
+    }
     public ClientLevel level = new ClientLevel();
 }

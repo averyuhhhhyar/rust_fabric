@@ -374,7 +374,17 @@ impl Invocation {
             if groups.iter().any(|filter| filter.scoped) {
                 self.scratch
                     .push_str("                private Session session;\n");
-                self.prepare.push_str("                var session = Session.current(source, player == null ? null : source.getConnection());\n                frame.session = session;\n");
+                self.prepare.push_str(
+                    r"                var session = Session.NONE;
+                if (player != null) {
+                    var scope = Session.scope(source);
+                    var before = scope.latest;
+                    var handler = source.getConnection();
+                    if (player == source.player) session = Session.capture(scope, before, handler);
+                }
+                frame.session = session;
+",
+                );
             }
         }
         if world {
@@ -664,7 +674,13 @@ mod tests {
         );
         assert!(observed.contains("a0, a1, a2, 0L, 0L, Session.current(a2, a0).token"));
         let read = scoped.find("stackData(player.getInventory())").unwrap();
-        assert!(scoped.find("Session.current(source,").unwrap() < read);
+        let mark = scoped.find("var before = scope.latest;").unwrap();
+        let lookup = scoped.find("source.getConnection()").unwrap();
+        let capture = scoped
+            .find("Session.capture(scope, before, handler)")
+            .unwrap();
+        assert!(mark < lookup && lookup < capture && capture < read);
+        assert_eq!(scoped.matches("source.getConnection()").count(), 1);
         assert!(read < scoped.find("first, session.token)").unwrap());
         Ok(())
     }

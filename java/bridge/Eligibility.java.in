@@ -48,12 +48,16 @@
     // shared table is used on a cache miss and during lifecycle changes.
     private static final class Session {
         private static final java.util.ArrayList<Slot> OWNERS = new java.util.ArrayList<>();
-        private static final ThreadLocal<Session> LAST = new ThreadLocal<>();
-        private static final Session NONE = new Session(null, null, 0L);
+        private static final ThreadLocal<Slot> LAST = new ThreadLocal<>();
+        private static final Session NONE = new Session(null, 0L);
         private static int generation;
 
         private static final class Slot extends java.lang.ref.WeakReference<Object> {
             private final int index;
+            // Track positive generations only. Retiring an unrelated unknown
+            // handler can add a tombstone but must not interrupt a live tick.
+            private volatile Session latest;
+            private boolean initialTick;
             private Session sessions;
             private boolean stopped;
 
@@ -79,14 +83,12 @@
             }
         }
 
-        private final java.lang.ref.WeakReference<Object> client;
         private final java.lang.ref.WeakReference<Object> handler;
         private final long identity;
         private volatile long token;
         private Session next;
 
-        private Session(Object client, Object handler, long identity) {
-            this.client = new java.lang.ref.WeakReference<>(client);
+        private Session(Object handler, long identity) {
             this.handler = new java.lang.ref.WeakReference<>(handler);
             this.identity = identity;
             token = identity;
@@ -109,28 +111,50 @@
             return slot;
         }
 
-        private static Session current(Object client, Object handler) {
-            if (handler == null) return NONE;
-            var cached = LAST.get();
-            if (cached != null && cached.handler.refersTo(handler) && cached.client.refersTo(client)) {
-                return cached;
+        private static Slot scope(Object client) {
+            var slot = LAST.get();
+            if (slot == null || !slot.refersTo(client)) {
+                synchronized (Session.class) {
+                    slot = owner(client);
+                }
+                LAST.set(slot);
             }
-            var session = resolve(client, handler);
-            LAST.set(session);
-            return session;
+            return slot;
         }
 
-        private static synchronized Session resolve(Object client, Object handler) {
-            var slot = owner(client);
+        // Mark the generation before getConnection(), which can itself fire
+        // JOIN or a nested tick. Never resolve an interrupted first lookup as
+        // a new generation, even when the returned handler was never seen.
+        private static Session capture(Slot slot, Session before, Object handler) {
+            if (handler == null) return NONE;
+            if (before != null && before.handler.refersTo(handler)) return before;
+            synchronized (Session.class) {
+                if (slot.latest == before) return resolve(slot, handler, false);
+                // A nested tick can establish the first identity without a
+                // JOIN. Both frames belong to that same handler in this case.
+                if (before == null && slot.initialTick && slot.latest.handler.refersTo(handler)) {
+                    return slot.latest;
+                }
+                return NONE;
+            }
+        }
+
+        private static synchronized Session current(Object client, Object handler) {
+            return handler == null ? NONE : resolve(owner(client), handler, true);
+        }
+
+        private static Session resolve(Slot slot, Object handler, boolean join) {
             if (slot.stopped) return NONE;
             var found = slot.find(handler);
             if (found != null) return found;
             generation = Math.incrementExact(generation);
             long identity = ((long) generation << 32) | slot.index;
-            var session = new Session(client, handler, identity);
+            var session = new Session(handler, identity);
             if (slot.sessions != null) slot.sessions.token = 0L;
             session.next = slot.sessions;
             slot.sessions = session;
+            slot.initialTick = !join && slot.latest == null;
+            slot.latest = session;
             return session;
         }
 
@@ -146,7 +170,7 @@
                 if (session == null) {
                     // Disconnect won the race with the very first tick. Do
                     // not create a fresh generation for a stale handler.
-                    var closed = new Session(client, handler, 0L);
+                    var closed = new Session(handler, 0L);
                     if (slot.sessions == null) slot.sessions = closed;
                     else {
                         closed.next = slot.sessions.next;
