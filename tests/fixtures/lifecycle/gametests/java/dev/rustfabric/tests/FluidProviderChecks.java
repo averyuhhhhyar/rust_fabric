@@ -4,8 +4,8 @@ import java.util.ArrayList;
 import net.fabricmc.fabric.api.transfer.v1.context.ContainerItemContext;
 import net.fabricmc.fabric.api.transfer.v1.fluid.FluidStorage;
 import net.minecraft.gametest.framework.GameTestHelper;
-import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 
@@ -19,7 +19,7 @@ public final class FluidProviderChecks {
         if (count != null) FLUID_CALLS.set(count + 1);
     }
 
-    static void verify(GameTestHelper test, ServerPlayer player, ContainerItemContext context,
+    static void verify(GameTestHelper test, Player player, ContainerItemContext context,
             Item plain, Item gem, Item tool) {
         var hand = InteractionHand.MAIN_HAND;
         try {

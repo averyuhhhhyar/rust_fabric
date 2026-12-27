@@ -1,0 +1,7 @@
+{
+  "required": true,
+  "package": "dev.rustfabric.tests.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "client": ["CountInputs"],
+  "injectors": { "defaultRequire": 1 }
+}
