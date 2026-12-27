@@ -193,7 +193,14 @@ fn dielectric(point: vec3f, incident: vec3f, material: u32, original: vec3f) -> 
             } else {
                 let f = fresnel(dot(-ray, n), dot(-transmitted, n), ratio);
                 let r = trace(p, reflected, 42.0);
-                color += weight * f * radiance(p, reflected, r);
+                var bounce = radiance(p, reflected, r);
+                // The reflected ray stays in the incident medium. Its path
+                // back through the water or glass also absorbs light.
+                if medium != AIR {
+                    let attenuation = transmission(medium, face, bitcast<f32>(r.x));
+                    bounce = mix(inscatter(medium), bounce, attenuation);
+                }
+                color += weight * f * bounce;
                 weight *= 1.0 - f;
                 ray = transmitted;
                 medium = next;
