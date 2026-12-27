@@ -110,7 +110,16 @@ fn translated_only_in_a_test() {
 RS
 export PATH="$base/bin:${CARGO_HOME:-$HOME/.cargo}/bin"
 cargo fabric "${network[@]}" test --jar target/fabric/cold-mod-0.1.0-dev.jar
-cargo fabric --offline test --jar "$release_jar"
+(
+    # The caller can build a separate manifest from a directory where
+    # target/ is unavailable. A file blocks accidental writes even as root.
+    mkdir "$base/elsewhere"
+    cd "$base/elsewhere"
+    : > target
+    cargo fabric --offline test --manifest-path "$base/cold-mod/Cargo.toml" \
+        --jar "$base/cold-mod/$release_jar"
+    [[ -f target ]]
+)
 
 # TODO: test native directory aliases and extraction paths on Windows and
 # macOS separately. This Linux check uses symlinks and the loaded .so.

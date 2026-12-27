@@ -6,9 +6,16 @@ use std::{
     collections::BTreeMap,
     fs,
     io::{self, Write},
+    path::Path,
 };
 
 pub(crate) fn catalog(tools: &Tools) -> Result<Catalog> {
+    // Like generate and coverage reports, standalone CLI requests are local
+    // to their working directory. A mod build uses Cargo's resolved target.
+    catalog_at(tools, &std::env::current_dir()?.join("target/fabric"))
+}
+
+fn catalog_at(tools: &Tools, target: &Path) -> Result<Catalog> {
     let [game, api, loader] = tools.static_inputs()?;
     // Cache only the analysis of immutable, digest-verified inputs. A compiler
     // change invalidates the cache even when the game version stays the same.
@@ -21,7 +28,7 @@ pub(crate) fn catalog(tools: &Tools) -> Result<Catalog> {
         )
         .as_bytes(),
     );
-    let dir = std::env::current_dir()?.join("target/fabric/bindings");
+    let dir = target.join("bindings");
     let cache = dir.join(format!("statics-{key}.json"));
     if let Ok(bytes) = fs::read(&cache)
         && let Ok(report) = serde_json::from_slice(&bytes)
@@ -125,16 +132,21 @@ pub(crate) fn signatures(tools: &Tools) -> Result<String> {
 
 pub(crate) fn prepare_bindings(
     tools: &Tools,
-    dir: &std::path::Path,
+    target: &Path,
     selection: &fabric_codegen::usage::Selection,
     build: &mut std::process::Command,
 ) -> Result<()> {
-    let source = static_source(tools, selection)?;
-    configure_bindings(dir, selection, source.as_deref(), build)
+    let source = static_source(tools, target, selection)?;
+    configure_bindings(
+        &target.join("bindings/generated"),
+        selection,
+        source.as_deref(),
+        build,
+    )
 }
 
 fn configure_bindings(
-    dir: &std::path::Path,
+    dir: &Path,
     selection: &fabric_codegen::usage::Selection,
     source: Option<&str>,
     build: &mut std::process::Command,
@@ -148,17 +160,18 @@ fn configure_bindings(
 
 fn static_source(
     tools: &Tools,
+    target: &Path,
     selection: &fabric_codegen::usage::Selection,
 ) -> Result<Option<String>> {
     use fabric_codegen::usage::Mode;
     if selection.mode != Mode::Full && !selection.calls.iter().any(|k| k.starts_with("static.")) {
         return Ok(None);
     }
-    Ok(Some(catalog(tools)?.generate(selection)?))
+    Ok(Some(catalog_at(tools, target)?.generate(selection)?))
 }
 
 fn configure_statics(
-    dir: &std::path::Path,
+    dir: &Path,
     source: Option<&str>,
     build: &mut std::process::Command,
 ) -> Result<()> {
@@ -213,7 +226,7 @@ pub(crate) fn run_tests(tools: &Tools, project: &crate::native::Project) -> Resu
         // Discovery and execution must see the same generated code. Reuse
         // the verified source until discovery adds keys, but check the file
         // again on disk before each launch.
-        let source = static_source(tools, &selection)?;
+        let source = static_source(tools, &project.target, &selection)?;
         if mode == Mode::Full {
             return execute(source.as_deref());
         }
