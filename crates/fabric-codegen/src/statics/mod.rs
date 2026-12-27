@@ -6,7 +6,9 @@ mod lower;
 use anyhow::{Context, Result, ensure};
 use cafebabe::{
     ClassAccessFlags, FieldAccessFlags as Field, FieldInfo, MethodAccessFlags as Flags, MethodInfo,
-    attributes::AttributeData, bytecode::Opcode, constant_pool::MemberRef,
+    attributes::AttributeData,
+    bytecode::{ByteCode, Opcode},
+    constant_pool::MemberRef,
 };
 use data_encoding::HEXLOWER;
 pub use emit::rust_type;
@@ -81,6 +83,9 @@ const MTH_SHA: &str = "a18a9abace210677ac605bc540980e772547da7ce29b7fd60f1b7b341
 const BUCKET_FRACTION: &str =
     "net.fabricmc.fabric.api.transfer.v1.fluid.FluidConstants.fromBucketFraction(JJ)J";
 const FLUID_SHA: &str = "7ba8a816745adaf14ef41c762963ab1e8a793d174fb0cc30ee6362e34451f340";
+
+const EASE_SHA: &str = "d6d83305f205ca79376399f2aa4ea94dff360cf6bdbd990525a243e6a9892df1";
+const POW: &str = "java.lang.Math.pow(DD)D";
 
 const NOTE_PITCH: &str = "net.minecraft.world.level.block.NoteBlock.getPitchFromNote(I)F";
 const NOTE_SHA: &str = "9554a0d150293c7adf32952a8b397cd751e551ef2abf908923994bd83625081e";
@@ -215,7 +220,7 @@ fn note_pitch(ops: &[(usize, Opcode<'_>)]) -> Option<String> {
     else {
         return None;
     };
-    if reference(power) != "java.lang.Math.pow(DD)D" {
+    if reference(power) != POW {
         return None;
     }
 
@@ -235,6 +240,35 @@ fn note_pitch(ops: &[(usize, Opcode<'_>)]) -> Option<String> {
          }}",
         lower::symbol(NOTE_PITCH)
     ))
+}
+
+// The pinned JDK 25 HotSpot pow stub and FdLibm both use x*x for y == 2.
+// These exact sites in the pinned Ease class cannot be entered between
+// the exponent and call. Keep bytecode offsets and stack widths intact.
+fn ease_squares<'a>(id: &str, code: &ByteCode<'a>) -> Option<ByteCode<'a>> {
+    use Opcode::*;
+    use cafebabe::constant_pool::{LiteralConstant::Double, Loadable::LiteralConstant};
+    let sites: &[usize] = match id {
+        "net.minecraft.util.Ease.inOutCirc(F)F" => &[18, 46],
+        "net.minecraft.util.Ease.inOutQuad(F)F" => &[28],
+        _ => return None,
+    };
+    let mut pending = sites.iter();
+    let mut opcodes = code.opcodes.clone();
+    for (index, (pc, op)) in code.opcodes.iter().enumerate() {
+        if !matches!(op, Invokestatic(call) if reference(call) == POW) {
+            continue;
+        }
+        let exponent = index.checked_sub(1)?;
+        if pending.next() != Some(pc)
+            || !matches!(opcodes[exponent].1, Ldc2W(LiteralConstant(Double(2.0))))
+        {
+            return None;
+        }
+        opcodes[exponent].1 = Dup2;
+        opcodes[index].1 = Dmul;
+    }
+    pending.next().is_none().then_some(ByteCode { opcodes })
 }
 
 // Classification is separate from emission. This prevents an unsupported
@@ -297,6 +331,9 @@ impl Scan {
         } else {
             PositionFields::default()
         };
+        let pinned_ease = module == "minecraft"
+            && &*info.this_class == "net/minecraft/util/Ease"
+            && HEXLOWER.encode(&Sha256::digest(bytes)) == EASE_SHA;
         let owner = info.this_class.replace('/', ".");
         let accessible = info.access_flags.contains(ClassAccessFlags::PUBLIC);
         let class_initializer = info.methods.iter().any(|m| m.name == "<clinit>");
@@ -360,8 +397,24 @@ impl Scan {
                     self.eligible.insert(id.clone(), BTreeSet::new());
                     self.compiled.insert(id.clone(), body);
                 } else {
-                    self.eligible.insert(id.clone(), entry.dependencies.clone());
-                    match lower::translate(&entry, code, &fields, replacement.map(|r| r.start)) {
+                    let bytecode = code.bytecode.as_ref().context("bytecode required")?;
+                    let squares = if pinned_ease {
+                        ease_squares(&id, bytecode)
+                    } else {
+                        None
+                    };
+                    let mut calls = entry.dependencies.clone();
+                    if squares.is_some() {
+                        // Retain the original dependencies for coverage reporting.
+                        calls.remove(POW);
+                    }
+                    self.eligible.insert(id.clone(), calls);
+                    match lower::translate(
+                        &entry,
+                        squares.as_ref().unwrap_or(bytecode),
+                        &fields,
+                        replacement.map(|r| r.start),
+                    ) {
                         Ok(body) => {
                             self.compiled.insert(id.clone(), body);
                         }
@@ -640,6 +693,46 @@ mod tests {
             other[i].1 = op;
             assert!(note_pitch(&other).is_none());
         }
+    }
+
+    #[test]
+    fn ease_requires_all_literal_squares_at_the_pinned_offsets() {
+        use Opcode::*;
+        use cafebabe::constant_pool::{LiteralConstant::Double, Loadable::LiteralConstant};
+        let id = "net.minecraft.util.Ease.inOutCirc(F)F";
+        let square = Ldc2W(LiteralConstant(Double(2.0)));
+        let call = Invokestatic(MemberRef {
+            class_name: "java/lang/Math".into(),
+            name_and_type: NameAndType {
+                name: "pow".into(),
+                descriptor: "(DD)D".into(),
+            },
+        });
+        let ops = vec![
+            (15, square.clone()),
+            (18, call.clone()),
+            (43, square),
+            (46, call.clone()),
+        ];
+        let prepare = |opcodes| ease_squares(id, &ByteCode { opcodes });
+        let code = prepare(ops.clone()).unwrap();
+        assert!(matches!(
+            code.opcodes.as_slice(),
+            [(15, Dup2), (18, Dmul), (43, Dup2), (46, Dmul)]
+        ));
+        for (i, replacement) in [
+            (0, (15, Ldc2W(LiteralConstant(Double(3.0))))),
+            (1, (18, Nop)),
+            (2, (43, Dload(0))),
+            (3, (47, call.clone())),
+        ] {
+            let mut other = ops.clone();
+            other[i] = replacement;
+            assert!(prepare(other).is_none());
+        }
+        let mut extra = ops;
+        extra.push((50, call));
+        assert!(prepare(extra).is_none());
     }
 
     #[test]

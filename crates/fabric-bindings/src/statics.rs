@@ -554,6 +554,16 @@ pub mod ease {
     pub fn in_out_bounce(p0: f32) -> Result<f32, super::StaticError> {
         super::unlinked("__rustfabric_use_v2[static.ease::in_out_bounce]__")
     }
+    ///net.minecraft.util.Ease.inOutCirc(F)F
+    #[inline]
+    pub fn in_out_circ(p0: f32) -> Result<f32, super::StaticError> {
+        super::unlinked("__rustfabric_use_v2[static.ease::in_out_circ]__")
+    }
+    ///net.minecraft.util.Ease.inOutQuad(F)F
+    #[inline]
+    pub fn in_out_quad(p0: f32) -> Result<f32, super::StaticError> {
+        super::unlinked("__rustfabric_use_v2[static.ease::in_out_quad]__")
+    }
     ///net.minecraft.util.Ease.inQuad(F)F
     #[inline]
     pub fn in_quad(p0: f32) -> Result<f32, super::StaticError> {

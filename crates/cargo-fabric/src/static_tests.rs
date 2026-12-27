@@ -21,13 +21,14 @@ fn check_class_pins(dir: &Path, game: &Path) -> Result<()> {
     let empty = dir.join("empty.jar");
     ZipWriter::new(fs::File::create(&empty)?).finish()?;
     for changed in [
+        "Ease.java",
         "BlockPos.java",
         "Mth.java",
         "MULTIPLY_DE_BRUIJN_BIT_POSITION",
         "smallestEncompassingPowerOfTwo",
     ] {
         let mut jar = ZipWriter::new(fs::File::create(&sample)?);
-        for class in ["core/BlockPos", "core/SectionPos", "util/Mth"] {
+        for class in ["core/BlockPos", "core/SectionPos", "util/Mth", "util/Ease"] {
             let name = format!("net/minecraft/{class}.class");
             let mut bytes = Vec::new();
             source.by_name(&name)?.read_to_end(&mut bytes)?;
@@ -42,6 +43,20 @@ fn check_class_pins(dir: &Path, game: &Path) -> Result<()> {
         }
         jar.finish()?;
         let catalog = fabric_codegen::statics::scan(&sample, &empty, &empty)?;
+        if changed == "Ease.java" {
+            for name in ["inOutQuad", "inOutCirc"] {
+                ensure!(
+                    catalog.methods.iter().any(|m| {
+                        m.owner == "net.minecraft.util.Ease"
+                            && m.name == name
+                            && m.eligible
+                            && m.rust.is_none()
+                    }),
+                    "unexpected native power after changing {changed}"
+                );
+            }
+            continue;
+        }
         let pinned_math = changed == "BlockPos.java";
         for id in [
             "net.minecraft.util.Mth.smallestSquareSide(I)I",
@@ -159,6 +174,13 @@ fn checked_statics() -> Result<()> {
             .any(|m| m.rust.as_deref() == Some("note_block::get_pitch_from_note")),
         "pinned note pitch was not translated"
     );
+    for name in ["ease::in_out_circ", "ease::in_out_quad"] {
+        ensure!(
+            methods.iter().any(|m| m.rust.as_deref() == Some(name)
+                && m.dependencies.contains("java.lang.Math.pow(DD)D")),
+            "missing translated {name} or its original call"
+        );
+    }
     let tmp = tempfile::tempdir()?;
     let dir = tmp.path();
     fs::write(
@@ -263,6 +285,22 @@ fn checked_statics() -> Result<()> {
                         writeln!(cases, "{index} {input}")?;
                     }
                 }
+            }
+        }
+        if matches!(
+            m.rust.as_deref(),
+            Some("ease::in_out_circ" | "ease::in_out_quad")
+        ) {
+            // Do not clamp to the animation range. Exercise both sides of
+            // the branch, sqrt domain boundaries, cancellation and NaNs.
+            for i in -256..=512 {
+                let v = i as f32 / 256.0;
+                for edge in [v.next_down(), v, v.next_up()] {
+                    writeln!(cases, "{index} {}", edge.to_bits())?;
+                }
+            }
+            for bits in [0x7fc0_1234_u32, 0xffc0_1234, 0x7f80_0001, 0xff80_0001] {
+                writeln!(cases, "{index} {bits}")?;
             }
         }
         if m.id() == "net.minecraft.world.level.block.NoteBlock.getPitchFromNote(I)F" {

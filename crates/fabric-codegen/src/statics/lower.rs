@@ -4,8 +4,7 @@
 use super::{Method, PositionFields, reference};
 use anyhow::{Context, Result, bail, ensure};
 use cafebabe::{
-    attributes::CodeData,
-    bytecode::Opcode,
+    bytecode::{ByteCode, Opcode},
     constant_pool::{LiteralConstant, Loadable},
 };
 use data_encoding::HEXLOWER;
@@ -289,7 +288,7 @@ fn call(f: &mut Function, b: &mut Block, m: &cafebabe::constant_pool::MemberRef<
 
 pub(super) fn translate(
     entry: &Method,
-    code: &CodeData<'_>,
+    code: &ByteCode<'_>,
     fields: &PositionFields<'_>,
     replacement: Option<usize>,
 ) -> Result<String> {
@@ -306,7 +305,6 @@ pub(super) fn translate(
         f.bindings.remove(&name);
         slot += if kind.wide() { 2 } else { 1 };
     }
-    let code = code.bytecode.as_ref().context("bytecode required")?;
     let mut blocks = String::new();
     f.branch(0, 0, &[])?;
     while let Some(start) = f.queue.pop_first() {
