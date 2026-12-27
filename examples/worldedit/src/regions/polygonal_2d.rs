@@ -17,6 +17,70 @@ impl Polygon {
             bounds: CuboidRegion::new(p, p),
         }
     }
+    /// CylinderRegion passes its internal radii (including half a block)
+    /// to Polygons.polygonizeCylinder. Integer translation follows flooring.
+    /// Repeated projected points remain significant for CUI and extensions.
+    pub(super) fn from_cylinder(shape: super::Round, convex: bool) -> crate::Result<Self> {
+        let limit = super::MAX_REGION_CELLS;
+        let too_large = || crate::Error::message("Too many blocks in the operation.");
+        let radius = shape.radius();
+        let span = |r: i32| (r as u64 + 1) * 2;
+        let area = span(radius.x)
+            .checked_mul(span(radius.z))
+            .ok_or_else(too_large)?;
+        if area > limit {
+            return Err(too_large());
+        }
+        let (x, z) = (f64::from(radius.x) + 0.5, f64::from(radius.z) + 0.5);
+        let n = (std::f64::consts::PI * (x * x + z * z).sqrt()).ceil() as usize;
+        // Keep vertex storage within the byte budget of a single dense
+        // state transfer. Check the hull's separate quadratic work first.
+        if n > limit as usize * size_of::<u32>() / size_of::<(i32, i32)>() {
+            return Err(too_large());
+        }
+        let bounds = shape.bounds();
+        if convex {
+            Self::check_hull_work(n, bounds)?;
+        }
+        let center = shape.primary();
+        let project =
+            |c: i32, delta: f64| c.checked_add(delta.floor() as i32).ok_or_else(too_large);
+        let mut points = Vec::new();
+        points.try_reserve_exact(n).map_err(|_| too_large())?;
+        let mut min = Point::new(i32::MAX, bounds.min().y, i32::MAX);
+        let mut max = Point::new(i32::MIN, bounds.max().y, i32::MIN);
+        for i in 0..n {
+            let angle = i as f64 * std::f64::consts::TAU / n as f64;
+            let (sin, cos) = angle.sin_cos();
+            let px = project(center.x, cos * x)?;
+            let pz = project(center.z, sin * z)?;
+            min.x = min.x.min(px);
+            min.z = min.z.min(pz);
+            max.x = max.x.max(px);
+            max.z = max.z.max(pz);
+            points.push((px, pz));
+        }
+        Ok(Self {
+            points: Arc::new(points),
+            bounds: CuboidRegion::new(min, max),
+        })
+    }
+
+    /// Building a hull visits earlier vertices and up to roughly twice
+    /// as many triangles. Bound this quadratic work separately from CUI.
+    pub(super) fn check_hull_work(points: usize, bounds: CuboidRegion) -> crate::Result<()> {
+        let levels = if bounds.min().y == bounds.max().y {
+            1
+        } else {
+            2
+        };
+        let vertices = (points as u64).saturating_mul(levels);
+        if vertices.saturating_mul(vertices).saturating_mul(3) > super::MAX_REGION_CELLS {
+            return Err(crate::Error::message("Too many blocks in the operation."));
+        }
+        Ok(())
+    }
+
     pub fn from_box(bounds: CuboidRegion) -> Self {
         let (a, b) = (bounds.min(), bounds.max());
         Self {

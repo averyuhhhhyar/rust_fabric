@@ -11,6 +11,8 @@ pub(crate) mod round;
 use polygonal_2d::Polygon;
 use round::{Kind, Round};
 
+const MAX_REGION_CELLS: u64 = 16 * 1024 * 1024;
+
 /// The dense storage layout remains cuboidal, even for curved selections.
 /// Check membership before consuming a pattern or emitting a mutation.
 #[derive(Clone, Debug)]
@@ -347,7 +349,28 @@ impl Selector {
         self.secondary = None;
     }
 
-    pub fn switch(&mut self, mode: SelectionMode) {
+    pub fn convert(
+        &mut self,
+        mode: SelectionMode,
+        pos: fabric::server::commands::Position,
+    ) -> Result<()> {
+        // Prepare the sampled footprint before clearing the old selection.
+        let mut projected = None;
+        if matches!(mode, SelectionMode::Convex | SelectionMode::Polygon { .. })
+            && let Some(shape) = self.round
+            && shape.kind == Kind::Cylinder
+            && self.secondary.is_some()
+        {
+            projected = Some(Polygon::from_cylinder(
+                shape,
+                mode == SelectionMode::Convex,
+            )?);
+        }
+        if mode == SelectionMode::Convex
+            && let Some(polygon) = &self.polygon
+        {
+            Polygon::check_hull_work(polygon.len(), polygon.bounds())?;
+        }
         self.setup_epoch = self.setup_epoch.wrapping_add(1);
         self.assigned = true;
         // ExtendingCuboidRegionSelector copies even an incomplete corner
@@ -362,19 +385,19 @@ impl Selector {
                 self.secondary = Some(a.max(b));
             }
             self.mode = mode;
-            return;
+            return Ok(());
         }
         // An asymmetric adjustment can turn a sphere into an ellipsoid.
         // Re-selecting sphere equalizes the radii again.
         if self.mode == mode && mode != SelectionMode::Round(Kind::Sphere) {
-            return;
+            return Ok(());
         }
         if matches!(
             (self.mode, mode),
             (SelectionMode::Polygon { .. }, SelectionMode::Polygon { .. })
         ) {
             self.mode = mode;
-            return;
+            return Ok(());
         }
         let old = self.selection().ok();
         let previous = self.round;
@@ -384,8 +407,8 @@ impl Selector {
             if let Some(selection) = old {
                 let mut hull = Hull::default();
                 let (a, b) = (selection.bounds.min(), selection.bounds.max());
-                let polygon = selection
-                    .polygon
+                let polygon = projected
+                    .or(selection.polygon)
                     .unwrap_or_else(|| Polygon::from_box(selection.bounds));
                 for &(x, z) in polygon.vertices() {
                     hull.add(Point::new(x, a.y, z));
@@ -397,9 +420,11 @@ impl Selector {
             }
         } else if matches!(mode, SelectionMode::Polygon { .. }) {
             if let Some(selection) = old {
-                self.polygon = Some(Polygon::from_box(selection.bounds));
-                self.primary = Some(selection.bounds.min());
-                self.secondary = Some(selection.bounds.max());
+                let mut polygon = projected.unwrap_or_else(|| Polygon::from_box(selection.bounds));
+                self.primary = Some(polygon.primary());
+                polygon.clamp_height(pos);
+                self.secondary = Some(polygon.bounds().max());
+                self.polygon = Some(polygon);
             }
         } else if let SelectionMode::Round(kind) = mode {
             if let Some(shape) = previous
@@ -422,6 +447,21 @@ impl Selector {
                 selection.bounds.max(),
             ));
         }
+        Ok(())
+    }
+
+    #[cfg(test)]
+    pub fn switch(&mut self, mode: SelectionMode) {
+        let pos = fabric::server::commands::Position {
+            x: 0.,
+            y: 0.,
+            z: 0.,
+            yaw: 0.,
+            pitch: 0.,
+            min_y: -64,
+            max_y: 319,
+        };
+        self.convert(mode, pos).unwrap();
     }
 
     pub fn update(&mut self, secondary: bool, point: Point) -> bool {
@@ -681,6 +721,59 @@ mod tests {
             selector.selection().unwrap().bounds.min(),
             Point::new(-3, 1, -2)
         );
+    }
+
+    #[test]
+    fn cylinder_conversion_keeps_order_without_clipping_to_cui_budget() {
+        let mut selector = Selector::default();
+        selector.switch(SelectionMode::Round(Kind::Cylinder));
+        selector.set(false, Point::new(-13, -1, 16)).unwrap();
+        selector.set(true, Point::new(243, 4, 272)).unwrap();
+        let mut convex = selector.clone();
+        selector
+            .convert(SelectionMode::Polygon { extend: false }, limits())
+            .unwrap();
+        let selection = selector.selection().unwrap();
+        assert_eq!(selection.polygon_count(), Some(1140));
+        assert_eq!(selection.bounds.min(), Point::new(-270, -1, -241));
+        assert_eq!(selection.bounds.max(), Point::new(243, 4, 272));
+        assert_eq!(selector.primary, Some(Point::new(243, -1, 16)));
+        assert_eq!(selection.volume(), 1_243_848);
+        assert!(!selection.contains(selection.bounds.min()));
+        convex.convert(SelectionMode::Convex, limits()).unwrap();
+        let hull = convex.selection().unwrap();
+        assert_eq!(hull.hull_counts().unwrap().0, 2280);
+        assert_eq!(hull.volume(), 1_585_176);
+    }
+
+    #[test]
+    fn cost_or_coordinate_failures_leave_the_prior_shape_unchanged() {
+        let polygon = SelectionMode::Polygon { extend: false };
+        for radius in [300, 2048, i32::MAX] {
+            let mut selector = Selector::default();
+            selector.switch(SelectionMode::Round(Kind::Cylinder));
+            selector.set(false, Point::ZERO).unwrap();
+            selector.set(true, Point::new(radius, 2, radius)).unwrap();
+            let before = selector.revision();
+            assert!(selector.convert(SelectionMode::Convex, limits()).is_err());
+            assert_eq!(selector.revision(), before);
+            if radius == 300 {
+                selector.convert(polygon, limits()).unwrap();
+                let before = selector.revision();
+                assert!(selector.convert(SelectionMode::Convex, limits()).is_err());
+                assert_eq!(selector.revision(), before);
+            } else {
+                assert!(selector.convert(polygon, limits()).is_err());
+                assert_eq!(selector.revision(), before);
+            }
+        }
+        let mut edge = Selector::default();
+        edge.switch(SelectionMode::Round(Kind::Cylinder));
+        edge.set(false, Point::new(i32::MIN, 0, 0)).unwrap();
+        edge.set(true, Point::new(i32::MIN + 2, 2, 2)).unwrap();
+        let before = edge.revision();
+        assert!(edge.convert(polygon, limits()).is_err());
+        assert_eq!(edge.revision(), before);
     }
 
     #[test]

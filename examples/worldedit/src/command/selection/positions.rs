@@ -65,7 +65,7 @@ pub(in crate::command) fn run(call: &mut Call, args: &mut Arguments) -> Result<(
     let positions = Positions::parse(args, call.is_player.then(|| Point::floor(call.pos)))?;
     if let Some(mode) = positions.switch {
         call.state.selector.clear();
-        call.state.selector.switch(mode);
+        call.state.selector.convert(mode, call.pos)?;
         call.info(mode.message())?;
     }
     let selector = &mut call.state.selector;

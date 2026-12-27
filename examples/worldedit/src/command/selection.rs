@@ -43,7 +43,7 @@ pub(super) fn select(call: &mut Call, args: &mut Arguments) -> Result<()> {
             let Some(mode) = crate::regions::SelectionMode::parse(choice) else {
                 return modes(call);
             };
-            call.state.selector.switch(mode);
+            call.state.selector.convert(mode, call.pos)?;
             call.info(mode.message())?;
             if args.flag('d') {
                 let code = match mode {

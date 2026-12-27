@@ -40,7 +40,7 @@ impl CuboidRegion {
     pub fn checked_len(self) -> Result<usize> {
         // Commands can come from untrusted input. Bound one in-memory selection
         // before computing offsets or allocating clipboard and history storage.
-        if self.volume() > 16 * 1024 * 1024 {
+        if self.volume() > super::MAX_REGION_CELLS {
             return Err(Error::message("Too many blocks in the operation."));
         }
         Ok(self.volume() as usize)
