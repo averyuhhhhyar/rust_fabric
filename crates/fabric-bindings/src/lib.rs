@@ -737,6 +737,10 @@ pub const CONTENT_HERO_GIFT: bool = cfg!(rf_content_hero_gift);
 #[doc(hidden)]
 pub const CONTENT_GAME_EVENT: bool = cfg!(rf_content_game_event);
 #[doc(hidden)]
+pub const CONTENT_FIRE_READ: bool = cfg!(rf_content_fire_read);
+#[doc(hidden)]
+pub const CONTENT_PATH_READ: bool = cfg!(rf_content_path_read);
+#[doc(hidden)]
 pub const CONTENT_GAME_EVENT_EMIT: bool = cfg!(rf_content_game_event_emit);
 #[doc(hidden)]
 pub const CONTENT_FIRE_BLOCK: bool = cfg!(rf_content_fire_block);

@@ -307,6 +307,7 @@ pub(super) fn schema_fingerprint(catalog: &str, statics: &str) -> String {
     digest.update(b":custom-fluids-v1:RFF1:id16-renew1-tint2-delay8-decay8-slope8-light8-optargb32-still16-flow16");
     digest.update(b":item-fluids-v1:RFC1:full16-zero8-empty16-fluid16-droplets64");
     digest.update(b":storage-hand-v1:player_xyzd_hand32-plain-qty64-policy32-fill8");
+    digest.update(b":table-read-v1:provider8-path8:fire-i32x2");
     digest.update(b":render-data-v1:RFB1:sound-bit64:i32be:view-i32-biome-id");
     digest.update(b":item-store-v1:RFB1:lighting-bit32-slotcount8-limit8-mask8");
     digest.update(b":storage-v3:RFB1:bit128-capacity64-mask8:lighting-bit16-channel16-capacity64-mask8:face32-family32-optional-channel:views-u16id-components8-amount64-capacity64:qty64-policy32-operation32-target_xyzd32");
@@ -394,6 +395,9 @@ pub fn linked_registration(key: &str) -> bool {
             | "content.weathering"
             | "content.hero_gift"
             | "content.game_event"
+            | "content.fire_read"
+            | "content.path_read"
+            | "content.table_read"
             | "content.game_event.emit.v1"
             | "content.fire_block"
             | "content.flame_block"
@@ -1120,6 +1124,10 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
         "missing game event write"
     );
     graph.insert("content.game_event.emit.v1".into(), vec![]);
+    graph.insert("content.table_read".into(), vec![]);
+    for key in ["content.path_read", "content.fire_read"] {
+        graph.insert(key.into(), vec!["content.table_read".into()]);
+    }
     graph.insert("content.registry_tables".into(), vec![]);
     for key in [
         "content.hero_gift",
@@ -1397,6 +1405,8 @@ pub fn prepare(dir: &Path, selection: &Selection) -> Result<PathBuf> {
         ("content_weathering", plan.includes("content.weathering")),
         ("content_hero_gift", plan.includes("content.hero_gift")),
         ("content_game_event", plan.includes("content.game_event")),
+        ("content_fire_read", plan.includes("content.fire_read")),
+        ("content_path_read", plan.includes("content.path_read")),
         (
             "content_game_event_emit",
             plan.includes("content.game_event.emit.v1"),
@@ -2490,6 +2500,39 @@ mod tests {
         );
         let full = Selection::new(Mode::Full, Default::default()).plan()?;
         assert!(!full.includes("content.menus"));
+        Ok(())
+    }
+
+    #[test]
+    fn table_reads_are_independent_of_static_registration() -> Result<()> {
+        let choices = ["content.path_read", "content.fire_read"];
+        for key in choices {
+            let plan = select(&[key])?;
+            for candidate in choices {
+                assert_eq!(plan.includes(candidate), candidate == key);
+            }
+            assert!(plan.includes("content.table_read"));
+            for root in [
+                "content.registry_tables",
+                "content.dynamic_path",
+                "content.block_use",
+                "content.getter",
+                "table.blocks",
+            ] {
+                assert!(!plan.includes(root));
+            }
+        }
+        for plan in [
+            Selection::new(Mode::Full, Default::default()).plan()?,
+            select(&[
+                "content.land_path",
+                "content.dynamic_path",
+                "content.fire_tag",
+                "content.flame_block",
+            ])?,
+        ] {
+            assert!(!plan.includes("content.table_read"));
+        }
         Ok(())
     }
 

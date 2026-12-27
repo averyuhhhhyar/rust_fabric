@@ -1,3 +1,87 @@
+    // @if content.path_read
+    private static int landPathAt(Object world, int x, int y, int z, boolean neighbor) {
+        return TableAccess.path(world, x, y, z, neighbor);
+    }
+    // @end
+    // @if content.fire_read
+    private static int[] fireOdds(Object world, String target, String source) {
+        return TableAccess.odds(world, target, source);
+    }
+    // @end
+    // @if content.table_read
+    private static final class TableAccess {
+        private static net.minecraft.server.level.ServerLevel server(Object world) {
+            if (!(world instanceof net.minecraft.server.level.ServerLevel level)
+                    || !level.getServer().isSameThread() || level.getServer().getLevel(level.dimension()) != level)
+                throw new IllegalStateException("Content registry read outside the owning server");
+            return level;
+        }
+
+        // @if content.path_read
+        private static int path(Object world, int x, int y, int z, boolean neighbor) {
+            var level = server(world);
+            var pos = new net.minecraft.core.BlockPos(x, y, z);
+            if (!level.isInWorldBounds(pos) || !level.getChunkSource().hasChunk(x >> 4, z >> 4)) return 0;
+            var state = level.getBlockState(pos);
+            var provider = net.fabricmc.fabric.api.registry.LandPathTypeRegistry.getPathTypeProvider(state.getBlock());
+            if (provider == null) return 0x100;
+            int kind = provider instanceof net.fabricmc.fabric.api.registry.LandPathTypeRegistry.DynamicPathTypeProvider
+                ? 0x300 : 0x200;
+            var result = net.fabricmc.fabric.api.registry.LandPathTypeRegistry.getPathType(state, level, pos, neighbor);
+            if (result == null) return kind;
+            return kind | switch (result.name()) {
+                case "BLOCKED" -> 1;
+                case "OPEN" -> 2;
+                case "WALKABLE" -> 3;
+                case "WALKABLE_DOOR" -> 4;
+                case "DROP_DOWN" -> 5;
+                case "POWDER_SNOW" -> 6;
+                case "ON_TOP_OF_POWDER_SNOW" -> 7;
+                case "FENCE" -> 8;
+                case "LAVA" -> 9;
+                case "WATER" -> 10;
+                case "WATER_BORDER" -> 11;
+                case "RAIL" -> 12;
+                case "UNPASSABLE_RAIL" -> 13;
+                case "FIRE_IN_NEIGHBOR" -> 14;
+                case "FIRE" -> 15;
+                case "DAMAGING_IN_NEIGHBOR" -> 16;
+                case "DAMAGING" -> 17;
+                case "DOOR_OPEN" -> 18;
+                case "DOOR_WOOD_CLOSED" -> 19;
+                case "DOOR_IRON_CLOSED" -> 20;
+                case "BREACH" -> 21;
+                case "LEAVES" -> 22;
+                case "STICKY" -> 23;
+                case "AVOID_IN_AIR" -> 24;
+                case "DAMAGE_CAUTIOUS" -> 25;
+                case "ON_TOP_OF_DROP_DOWN" -> 26;
+                case "BIG_MOBS_CLOSE_TO_DANGER" -> 27;
+                default -> throw new IllegalStateException("Unknown land path type " + result);
+            };
+        }
+        // @end
+
+        // @if content.fire_read
+        private static int[] odds(Object world, String target, String source) {
+            server(world);
+            var blocks = net.minecraft.core.registries.BuiltInRegistries.BLOCK;
+            var block = blocks.getOptional(net.minecraft.resources.Identifier.parse(target));
+            if (block.isEmpty()) return null;
+            net.fabricmc.fabric.api.registry.FlammableBlockRegistry registry;
+            if (source.isEmpty()) {
+                registry = net.fabricmc.fabric.api.registry.FlammableBlockRegistry.getDefaultInstance();
+            } else {
+                var flame = blocks.getOptional(net.minecraft.resources.Identifier.parse(source)).orElse(null);
+                if (!(flame instanceof net.minecraft.world.level.block.FireBlock)) return null;
+                registry = net.fabricmc.fabric.api.registry.FlammableBlockRegistry.getInstance(flame);
+            }
+            var entry = registry.get(block.get());
+            return new int[] { entry.getIgniteOdds(), entry.getBurnOdds() };
+        }
+        // @end
+    }
+    // @end
     // @if content.render_read
     private static long blockRenderData(Object world, int x, int y, int z) {
         return GetterAccess.renderData(world, x, y, z);

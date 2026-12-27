@@ -124,6 +124,8 @@ fn main() {
         "content_weathering",
         "content_hero_gift",
         "content_game_event",
+        "content_fire_read",
+        "content_path_read",
         "content_game_event_emit",
         "content_fire_block",
         "content_flame_block",

@@ -88,6 +88,48 @@ fn register_ring() -> Result<(), RegistrationError> {
     )?
     .register(Block::new().on_use(|_, level, pos| {
         let at = BlockPos::new(pos.x()?, pos.y()?, pos.z()?);
+        // The chime's own dynamic classifier declines away from the world floor.
+        // A sealed block below the chime exercises both static directions.
+        use fabric::content::tables::{FireOdds, PathDecision, land_path_at};
+        let below = BlockPos::new(at.x, at.y - 1, at.z);
+        let bright = BlockKey::parse("rustfabric_lifecycle:bright").unwrap();
+        let frost = BlockKey::parse("rustfabric_lifecycle:frostfire").unwrap();
+        let wood = BlockKey::parse("minecraft:oak_planks").unwrap();
+        let absent = BlockKey::parse("rustfabric_lifecycle:absent").unwrap();
+        if land_path_at(level, at, false)? != Some(PathDecision::Dynamic(None))
+            || land_path_at(level, BlockPos::new(at.x, i32::MAX, at.z), false)?.is_some()
+            || wood.fire_odds(level, None)?
+                != Some(FireOdds {
+                    ignite: 5,
+                    burn: 20,
+                })
+            || bright.fire_odds(level, None)?
+                != Some(FireOdds {
+                    ignite: 7,
+                    burn: 33,
+                })
+            || bright.fire_odds(level, Some(frost))?
+                != Some(FireOdds {
+                    ignite: 12,
+                    burn: 42,
+                })
+            || wood.fire_odds(level, Some(frost))? != Some(FireOdds { ignite: 0, burn: 0 })
+            || wood.fire_odds(level, Some(bright))?.is_some()
+            || absent.fire_odds(level, None)?.is_some()
+        {
+            return Ok(InteractionResult::Fail);
+        }
+        if land_path_at(level, below, false)? == Some(PathDecision::Static(Some(LandPath::Fire))) {
+            return Ok(
+                if land_path_at(level, below, true)?
+                    == Some(PathDecision::Static(Some(LandPath::FireInNeighbor)))
+                {
+                    InteractionResult::Consume
+                } else {
+                    InteractionResult::Fail
+                },
+            );
+        }
         let key = GameEventKey::parse(RING).unwrap();
         if GameEventKey::parse("rustfabric_lifecycle:no_event")
             .unwrap()

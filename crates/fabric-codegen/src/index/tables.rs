@@ -4,6 +4,36 @@ use super::ApiEntry;
 pub(super) fn append(mut add: impl FnMut(ApiEntry)) {
     for (key, rust, java) in [
         (
+            "content.path_read",
+            "tables::land_path_at(&impl lookup::LookupLevel, BlockPos, bool) -> Result<Option<tables::PathDecision>>",
+            "LandPathTypeRegistry.getPathType",
+        ),
+        (
+            "content.path_read",
+            "tables::land_path_at(&impl lookup::LookupLevel, BlockPos, bool) -> Result<Option<tables::PathDecision>>",
+            "LandPathTypeRegistry.getPathTypeProvider",
+        ),
+        (
+            "content.fire_read",
+            "BlockKey::fire_odds(&impl lookup::LookupLevel, Option<BlockKey>) -> Result<Option<tables::FireOdds>>",
+            "FlammableBlockRegistry.getDefaultInstance",
+        ),
+        (
+            "content.fire_read",
+            "BlockKey::fire_odds(&impl lookup::LookupLevel, Option<BlockKey>) -> Result<Option<tables::FireOdds>>",
+            "FlammableBlockRegistry.getInstance",
+        ),
+        (
+            "content.fire_read",
+            "BlockKey::fire_odds(&impl lookup::LookupLevel, Option<BlockKey>) -> Result<Option<tables::FireOdds>>",
+            "FlammableBlockRegistry.Entry.getIgniteOdds",
+        ),
+        (
+            "content.fire_read",
+            "BlockKey::fire_odds(&impl lookup::LookupLevel, Option<BlockKey>) -> Result<Option<tables::FireOdds>>",
+            "FlammableBlockRegistry.Entry.getBurnOdds",
+        ),
+        (
             "content.hero_gift",
             "VillagerProfessionKey::hero_gift(LootTableKey) -> Result<VillagerProfessionKey, RegistrationError>",
             "VillagerInteractionRegistries.registerGiftLootTable",
@@ -160,6 +190,36 @@ mod tests {
     #[test]
     fn typed_content_entries_have_both_lookup_directions() {
         for (name, key, java) in [
+            (
+                "tables::land_path_at",
+                "content.path_read",
+                "LandPathTypeRegistry.getPathType",
+            ),
+            (
+                "tables::land_path_at",
+                "content.path_read",
+                "LandPathTypeRegistry.getPathTypeProvider",
+            ),
+            (
+                "BlockKey::fire_odds",
+                "content.fire_read",
+                "FlammableBlockRegistry.getDefaultInstance",
+            ),
+            (
+                "BlockKey::fire_odds",
+                "content.fire_read",
+                "FlammableBlockRegistry.getInstance",
+            ),
+            (
+                "BlockKey::fire_odds",
+                "content.fire_read",
+                "FlammableBlockRegistry.Entry.getIgniteOdds",
+            ),
+            (
+                "BlockKey::fire_odds",
+                "content.fire_read",
+                "FlammableBlockRegistry.Entry.getBurnOdds",
+            ),
             ("SoundKey::register", "content.sound", "sounds.SoundEvent"),
             (
                 "SoundKey::play_ui",

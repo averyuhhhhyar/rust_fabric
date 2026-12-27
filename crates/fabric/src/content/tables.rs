@@ -66,6 +66,149 @@ pub enum LandPath {
     BigMobsCloseToDanger = 27,
 }
 
+/// A registered path provider can choose to delegate one particular query
+/// to Minecraft by returning None. Vanilla means no provider is installed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PathDecision {
+    Vanilla,
+    Static(Option<LandPath>),
+    Dynamic(Option<LandPath>),
+}
+
+impl PathDecision {
+    fn decode(bits: i32) -> crate::Result<Option<Self>> {
+        use jni::errors::Error;
+        let path = match bits & 255 {
+            0 => None,
+            1 => Some(LandPath::Blocked),
+            2 => Some(LandPath::Open),
+            3 => Some(LandPath::Walkable),
+            4 => Some(LandPath::WalkableDoor),
+            5 => Some(LandPath::DropDown),
+            6 => Some(LandPath::PowderSnow),
+            7 => Some(LandPath::OnTopOfPowderSnow),
+            8 => Some(LandPath::Fence),
+            9 => Some(LandPath::Lava),
+            10 => Some(LandPath::Water),
+            11 => Some(LandPath::WaterBorder),
+            12 => Some(LandPath::Rail),
+            13 => Some(LandPath::UnpassableRail),
+            14 => Some(LandPath::FireInNeighbor),
+            15 => Some(LandPath::Fire),
+            16 => Some(LandPath::DamagingInNeighbor),
+            17 => Some(LandPath::Damaging),
+            18 => Some(LandPath::DoorOpen),
+            19 => Some(LandPath::DoorWoodClosed),
+            20 => Some(LandPath::DoorIronClosed),
+            21 => Some(LandPath::Breach),
+            22 => Some(LandPath::Leaves),
+            23 => Some(LandPath::Sticky),
+            24 => Some(LandPath::AvoidInAir),
+            25 => Some(LandPath::DamageCautious),
+            26 => Some(LandPath::OnTopOfDropDown),
+            27 => Some(LandPath::BigMobsCloseToDanger),
+            _ => return Err(Error::WrongObjectType),
+        };
+        match bits >> 8 {
+            0 if bits == 0 => Ok(None),
+            1 if path.is_none() => Ok(Some(Self::Vanilla)),
+            2 => Ok(Some(Self::Static(path))),
+            3 => Ok(Some(Self::Dynamic(path))),
+            _ => Err(Error::WrongObjectType),
+        }
+    }
+}
+
+/// Ask Fabric about a block's current path classification, optionally as
+/// a neighbor. The provider sees the live state once, on the server thread.
+/// Returns None for an unloaded or out-of-bounds position. Does not run the
+/// game's fallback pathfinding or simulate an entity's navigation.
+pub fn land_path_at(
+    level: &impl super::lookup::LookupLevel,
+    at: crate::server::blocks::BlockPos,
+    neighbor: bool,
+) -> crate::Result<Option<PathDecision>> {
+    use jni::{JValue, jni_sig, jni_str};
+    if !fabric_bindings::CONTENT_PATH_READ {
+        return fabric_bindings::omitted("__rustfabric_use_v2[content.path_read]__");
+    }
+    level.access_level(|java, world| {
+        PathDecision::decode(
+            java.env
+                .call_static_method(
+                    java.bridge,
+                    jni_str!("landPathAt"),
+                    jni_sig!("(Ljava/lang/Object;IIIZ)I"),
+                    &[
+                        JValue::Object(world),
+                        JValue::Int(at.x),
+                        JValue::Int(at.y),
+                        JValue::Int(at.z),
+                        JValue::Bool(neighbor),
+                    ],
+                )?
+                .i()?,
+        )
+    })
+}
+
+/// Registry values, not percentages. Includes tag reloads and vanilla defaults.
+/// Zero for both values means the block does not burn in this fire.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FireOdds {
+    pub ignite: i32,
+    pub burn: i32,
+}
+
+impl BlockKey<'_> {
+    /// Query this block in the default fire table (None) or in a named fire
+    /// block's table. Returns None for an unknown block or a non-fire key.
+    /// This is a registry read, independent of weather and block state.
+    pub fn fire_odds(
+        self,
+        level: &impl super::lookup::LookupLevel,
+        fire: Option<BlockKey<'_>>,
+    ) -> crate::Result<Option<FireOdds>> {
+        use jni::{
+            JValue,
+            errors::Error,
+            jni_sig, jni_str,
+            objects::{Auto, JIntArray},
+        };
+        if !fabric_bindings::CONTENT_FIRE_READ {
+            return fabric_bindings::omitted("__rustfabric_use_v2[content.fire_read]__");
+        }
+        level.access_level(|java, world| {
+            let target = Auto::new(java.env.new_string(self.as_str())?);
+            let source = Auto::new(java.env.new_string(fire.map_or("", BlockKey::as_str))?);
+            let value = java
+                .env
+                .call_static_method(
+                    java.bridge,
+                    jni_str!("fireOdds"),
+                    jni_sig!("(Ljava/lang/Object;Ljava/lang/String;Ljava/lang/String;)[I"),
+                    &[
+                        JValue::Object(world),
+                        JValue::Object(&target),
+                        JValue::Object(&source),
+                    ],
+                )?
+                .l()?;
+            if value.is_null() {
+                return Ok(None);
+            }
+            let array = Auto::new(java.env.cast_local::<JIntArray>(value)?);
+            if array.len(java.env)? != 2 {
+                return Err(Error::WrongObjectType);
+            }
+            let mut odds = [0; 2];
+            array.get_region(java.env, 0, &mut odds)?;
+            let [ignite, burn] = odds;
+            Ok(Some(FireOdds { ignite, burn }))
+        })
+    }
+}
+
 /// Immutable inputs to a dynamic land path classification. This can be called
 /// during pathfinding on a different thread and holds no live game references.
 #[derive(Clone, Copy, Debug)]
@@ -788,5 +931,36 @@ mod tests {
             -1
         );
         assert_eq!(take(&mut [0; 50]), -1);
+    }
+}
+
+#[cfg(test)]
+mod read_tests {
+    use super::*;
+    #[test]
+    fn path_provider_and_fallback_keep_distinct_values() {
+        assert_eq!(PathDecision::decode(0).unwrap(), None);
+        assert_eq!(
+            PathDecision::decode(256).unwrap(),
+            Some(PathDecision::Vanilla)
+        );
+        for kind in [2, 3] {
+            for code in 0..=255 {
+                let outcome = PathDecision::decode(kind << 8 | code);
+                if code > 27 {
+                    assert!(outcome.is_err());
+                    continue;
+                }
+                let path = match outcome.unwrap() {
+                    Some(PathDecision::Static(path)) if kind == 2 => path,
+                    Some(PathDecision::Dynamic(path)) if kind == 3 => path,
+                    _ => panic!(),
+                };
+                assert_eq!(path.map_or(0, |p| p as i32), code);
+            }
+        }
+        for bad in [-1, 1, 0x101, 0x400, i32::MAX] {
+            assert!(PathDecision::decode(bad).is_err());
+        }
     }
 }

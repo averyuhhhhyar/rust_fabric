@@ -409,6 +409,11 @@ pub(super) fn inspect(archive: &mut ZipArchive<File>, prefix: &str, plan: &Plan)
             "ContentResourceTank",
             plan.includes("content.resource_tank"),
         ),
+        ("NativeBridge$GetterAccess", plan.includes("content.getter")),
+        (
+            "NativeBridge$TableAccess",
+            plan.includes("content.table_read"),
+        ),
         (
             "NativeBridge$GameEventAccess",
             plan.includes("content.game_event.emit.v1"),
@@ -602,6 +607,8 @@ mod tests {
             (Mode::Selected, vec!["content.fluid_tank"], false),
             (Mode::Selected, vec!["content.fluids.insert.v1"], false),
             (Mode::Selected, vec!["content.fluids.extract.v1"], false),
+            (Mode::Selected, vec!["content.fire_read"], false),
+            (Mode::Selected, vec!["content.path_read"], false),
             (Mode::Selected, vec!["content.game_event.emit.v1"], false),
             (Mode::Selected, vec!["content.hero_gift"], false),
             (Mode::Selected, vec!["content.game_event"], false),
@@ -823,6 +830,11 @@ mod tests {
                 plan.includes("content.entity_lookup")
             );
             for (call, feature) in [
+                ("class TableAccess", "content.table_read"),
+                ("landPathAt(", "content.path_read"),
+                ("LandPathTypeRegistry.getPathType(", "content.path_read"),
+                ("fireOdds(", "content.fire_read"),
+                ("FlammableBlockRegistry.getInstance(", "content.fire_read"),
                 ("class GameEventAccess", "content.game_event.emit.v1"),
                 ("emitGameEvent(", "content.game_event.emit.v1"),
                 ("level.gameEvent(", "content.game_event.emit.v1"),

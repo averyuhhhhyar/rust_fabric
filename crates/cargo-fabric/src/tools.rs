@@ -348,6 +348,16 @@ impl Tools {
         plan: &fabric_codegen::usage::Plan,
         custom_events: bool,
     ) -> Result<Vec<PathBuf>> {
+        self.bridge_inputs(plan, custom_events)
+            .map(|d| self.download(d))
+            .collect()
+    }
+
+    fn bridge_inputs<'a>(
+        &'a self,
+        plan: &'a fabric_codegen::usage::Plan,
+        custom_events: bool,
+    ) -> impl Iterator<Item = &'a Download> {
         let commands = plan.includes("server.commands");
         let permissions = plan.includes("server.permissions");
         let protocol = plan.includes("protocol.api");
@@ -358,6 +368,8 @@ impl Tools {
             || plan.includes("content.custom_fluids")
             || plan.includes("content.transfer_api")
             || plan.includes("content.lookups")
+            || plan.includes("content.getter")
+            || plan.includes("content.table_read")
             || plan.includes("content.components")
             || plan.includes("content.biome_features")
             || plan.includes("content.attachments")
@@ -382,7 +394,7 @@ impl Tools {
         self.manifest
             .classpath
             .iter()
-            .filter(|Download(url, _)| {
+            .filter(move |Download(url, _)| {
                 url.contains("/fabric-loader/")
                     || game
                         && (!url.contains("/fabric-api/")
@@ -414,7 +426,8 @@ impl Tools {
                             || (plan.includes("content.getter")
                                 || plan.includes("content.render_data"))
                                 && url.contains("/fabric-block-getter-api-v2/")
-                            || plan.includes("content.registry_tables")
+                            || (plan.includes("content.registry_tables")
+                                || plan.includes("content.table_read"))
                                 && url.contains("/fabric-content-registries-v0/")
                             || (plan.includes("content.creative")
                                 || plan.includes("content.creative_tabs"))
@@ -434,8 +447,6 @@ impl Tools {
                                 .adapter_events()
                                 .any(|e| url.contains(&format!("/{}/", e.module))))
             })
-            .map(|d| self.download(d))
-            .collect()
     }
 
     pub fn fabric_bundle(&self) -> Result<PathBuf> {
@@ -584,6 +595,33 @@ fn linux_inputs(package: &Path, output: &Path) -> Result<()> {
 mod tests {
     use super::*;
     use std::io::{BufRead, Write};
+
+    #[test]
+    fn independent_world_reads_select_only_their_own_module() -> Result<()> {
+        use fabric_codegen::usage::{Mode, Selection};
+        let tmp = tempfile::tempdir()?;
+        let tools = Tools::in_directory(tmp.path(), true)?;
+        for (key, getter, tables) in [
+            ("content.render_read", true, false),
+            ("content.biome_read", true, false),
+            ("content.render_data", true, false),
+            ("content.path_read", false, true),
+            ("content.fire_read", false, true),
+            ("content.fire_tag", false, true),
+            ("content.blocks", false, false),
+        ] {
+            let plan = Selection::new(Mode::Selected, [key.to_string()].into()).plan()?;
+            let has = |module: &str| {
+                tools
+                    .bridge_inputs(&plan, false)
+                    .any(|Download(url, _)| url.contains(module))
+            };
+            assert_eq!(has("/fabric-block-getter-api-v2/"), getter, "{key}");
+            assert_eq!(has("/fabric-content-registries-v0/"), tables, "{key}");
+            assert!(!has("/fabric-api-lookup-api-v1/"), "{key}");
+        }
+        Ok(())
+    }
 
     #[test]
     fn failed_reader_drains_the_pipe_and_waits_for_the_child() -> Result<()> {

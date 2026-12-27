@@ -1164,6 +1164,16 @@ fn check_native_resources(
             "(Ljava/lang/Object;IIIIILjava/lang/String;JIIIIII)J",
         ),
         (
+            "landPathAt",
+            plan.includes("content.path_read"),
+            "(Ljava/lang/Object;IIIZ)I",
+        ),
+        (
+            "fireOdds",
+            plan.includes("content.fire_read"),
+            "(Ljava/lang/Object;Ljava/lang/String;Ljava/lang/String;)[I",
+        ),
+        (
             "emitGameEvent",
             plan.includes("content.game_event.emit.v1"),
             "(Ljava/lang/Object;Ljava/lang/String;III)I",

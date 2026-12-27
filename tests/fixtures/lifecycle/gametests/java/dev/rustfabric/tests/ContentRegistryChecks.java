@@ -126,6 +126,16 @@ final class ContentRegistryChecks {
                 && LandPathTypeRegistry.getPathType(state, level, pos, true) == PathType.FIRE_IN_NEIGHBOR
                 && LandPathTypeRegistry.getPathType(Blocks.STONE.defaultBlockState(), level, pos, false) == null,
                 "Land traversal and neighbor paths");
+            var above = pos.above();
+            var oldAbove = level.getBlockState(above);
+            try {
+                level.setBlockAndUpdate(above, block("chime").defaultBlockState());
+                var click = new BlockHitResult(Vec3.atCenterOf(above), Direction.UP, above, false);
+                check(level.getBlockState(above).useWithoutItem(level, player, click)
+                        == net.minecraft.world.InteractionResult.CONSUME, "Rust registry and path reads");
+            } finally {
+                level.setBlockAndUpdate(above, oldAbove);
+            }
             var lit = net.minecraft.world.level.block.state.properties.BlockStateProperties.LIT;
             var dark = block("dial").defaultBlockState().setValue(lit, false);
             level.setBlockAndUpdate(pos, dark);
