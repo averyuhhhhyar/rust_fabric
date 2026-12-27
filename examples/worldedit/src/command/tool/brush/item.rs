@@ -78,13 +78,7 @@ impl UseItem {
         }
         let payload = capture(call.source, name, hand, tag)?;
         let raw = args.next().unwrap_or("up");
-        let direction = direction(Some(raw), call.pos).map_err(|_| {
-            Error::bad_value(
-                "[direction]",
-                format!("Unknown direction: {}", raw.to_lowercase()),
-                "`me` to use facing direction, or any direction",
-            )
-        })?;
+        let direction = direction::parse(raw, Some(call.pos), true)?;
         args.finish()?;
         call.source.reply_rich(&[
         rich("WARNING: ",RED).bold(),

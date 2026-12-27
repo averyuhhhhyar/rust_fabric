@@ -3,7 +3,7 @@
 //! Parse the raw argument tail using WorldEdit's optional positional and
 //! single-letter flag conventions. Negative numbers remain positional.
 use crate::{Error, Result, math::BlockVector3 as Point};
-use fabric::server::commands::Position;
+pub(super) mod direction;
 use std::collections::VecDeque;
 
 use fabric::server::brigadier::{FlagKind, FlagWord};
@@ -365,43 +365,6 @@ pub fn coordinates(raw: &str, arg: &'static str) -> Result<Point> {
     }
     let [x, y, z] = parts;
     Ok(Point::new(x, y, z))
-}
-
-pub fn direction(input: Option<&str>, pos: Position) -> Result<Point> {
-    let aim = if pos.pitch < -66. {
-        Point::UP
-    } else if pos.pitch > 66. {
-        -Point::UP
-    } else {
-        match ((pos.yaw / 90.).round() as i32).rem_euclid(4) {
-            0 => Point::SOUTH,
-            1 => -Point::EAST,
-            2 => -Point::SOUTH,
-            _ => Point::EAST,
-        }
-    };
-    let heading = input.unwrap_or("me").to_ascii_lowercase();
-    match heading.as_str() {
-        "me" | "forward" | "f" => Ok(aim),
-        "back" | "b" => Ok(-aim),
-        "right" | "r" => Ok(Point::new(-aim.z, 0, aim.x)),
-        "left" | "l" => Ok(Point::new(aim.z, 0, -aim.x)),
-        "east" | "e" => Ok(Point::EAST),
-        "west" | "w" => Ok(-Point::EAST),
-        "up" | "u" => Ok(Point::UP),
-        "down" | "d" => Ok(-Point::UP),
-        "south" | "s" => Ok(Point::SOUTH),
-        "north" | "n" => Ok(-Point::SOUTH),
-        "northeast" | "ne" => Ok(Point::EAST - Point::SOUTH),
-        "northwest" | "nw" => Ok(-Point::EAST - Point::SOUTH),
-        "southeast" | "se" => Ok(Point::EAST + Point::SOUTH),
-        "southwest" | "sw" => Ok(-Point::EAST + Point::SOUTH),
-        _ => Err(Error::bad_value(
-            "[direction]",
-            format!("Unknown direction: {heading}"),
-            "any direction",
-        )),
-    }
 }
 
 #[cfg(test)]

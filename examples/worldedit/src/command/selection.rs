@@ -214,7 +214,12 @@ pub(super) fn chunk(call: &mut Call, args: &mut Arguments) -> Result<()> {
 
 // Piston resolves the optional vert child or converts the remaining arguments
 // before the command asks for a selection.
-fn adjustments(literal: &str, args: &mut Arguments, pos: Position) -> Result<[Point; 2]> {
+fn adjustments(
+    literal: &str,
+    args: &mut Arguments,
+    pos: Position,
+    is_player: bool,
+) -> Result<[Point; 2]> {
     let deltas = if literal == "/expand" && args.peek() == Some("vert") {
         args.next();
         args.usage = Some("vert");
@@ -237,7 +242,7 @@ fn adjustments(literal: &str, args: &mut Arguments, pos: Position) -> Result<[Po
             if input == Some("") {
                 return Err(Error::usage("Not enough arguments."));
             }
-            let dir = direction(input, pos)?;
+            let dir = direction::parse(input.unwrap_or("me"), is_player.then_some(pos), false)?;
             [dir * amount, -dir * reverse]
         }
     };
@@ -249,13 +254,17 @@ pub(super) fn adjust(call: &mut Call, args: &mut Arguments) -> Result<()> {
     if call.literal == "/shift" {
         call.require_world()?;
         let amount = integer(args.required("<amount>")?, "<amount>")?;
-        let delta = direction(args.next(), call.pos)? * amount;
+        let delta = direction::parse(
+            args.next().unwrap_or("me"),
+            call.is_player.then_some(call.pos),
+            false,
+        )? * amount;
         args.finish()?;
         call.state.selector.shift(delta, call.pos)?;
         return call.info("Region shifted.");
     }
     let vertical = call.literal == "/expand" && args.peek() == Some("vert");
-    let deltas = adjustments(call.literal, args, call.pos)?;
+    let deltas = adjustments(call.literal, args, call.pos, call.is_player)?;
     let mut region = call.region()?;
     let before = region.volume();
     let contract = matches!(call.literal, "/inset" | "/contract");
@@ -413,18 +422,7 @@ pub(super) fn placement(call: &mut Call, args: &mut Arguments) -> Result<()> {
     };
     let offset = match args.next() {
         None => Point::ZERO,
-        Some(value) => direction(Some(value), call.pos)
-            .or_else(|_| coordinates(value, "[offset]"))
-            .map_err(|_| {
-                Error::invalid(
-                    "[offset]",
-                    format!("Unknown direction: {value}"),
-                    crate::Expected::Alternatives(&[
-                        "`me` to use facing direction, or any direction",
-                        "any block vector in the form x,y,z",
-                    ]),
-                )
-            })?,
+        Some(value) => direction::offset(value, call.is_player.then_some(call.pos))?,
     }
     .wrapping_mul(multiplier);
     args.finish()?;
@@ -456,7 +454,7 @@ mod tests {
             (&["vert", ""], "Too many arguments.", Some("vert")),
         ] {
             let mut args = Arguments::parse(words.iter().copied(), Default::default()).unwrap();
-            let err = adjustments("/expand", &mut args, pos).unwrap_err();
+            let err = adjustments("/expand", &mut args, pos, true).unwrap_err();
             assert!(
                 matches!(err, Error::Usage(msg) if msg == expected),
                 "{words:?}"
@@ -469,7 +467,10 @@ mod tests {
             (&["2", "3", "east"], [Point::EAST * 2, -Point::EAST * 3]),
         ] {
             let mut args = Arguments::parse(words.iter().copied(), Default::default()).unwrap();
-            assert_eq!(adjustments("/expand", &mut args, pos).unwrap(), expected);
+            assert_eq!(
+                adjustments("/expand", &mut args, pos, true).unwrap(),
+                expected
+            );
         }
     }
 

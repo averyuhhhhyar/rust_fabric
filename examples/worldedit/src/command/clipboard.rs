@@ -4,7 +4,7 @@
 mod movement;
 use super::{
     Arguments, Call,
-    arguments::{FlagRules, coordinates, direction, double, integer},
+    arguments::{FlagRules, direction, double, integer},
 };
 use crate::{
     Error, Result,
@@ -197,7 +197,11 @@ pub(super) fn rotate(call: &mut Call, args: &mut Arguments) -> Result<()> {
 }
 
 pub(super) fn flip(call: &mut Call, args: &mut Arguments) -> Result<()> {
-    let dir = direction(args.next(), call.pos)?;
+    let dir = direction::parse(
+        args.next().unwrap_or("me"),
+        call.is_player.then_some(call.pos),
+        false,
+    )?;
     args.finish()?;
     let clip = call
         .state
@@ -209,10 +213,10 @@ pub(super) fn flip(call: &mut Call, args: &mut Arguments) -> Result<()> {
 }
 
 fn move_offset(call: &Call, args: &mut Arguments) -> Result<Point> {
-    match args.next() {
-        Some(raw) if raw.contains(',') => coordinates(raw, "[offset]"),
-        dir => direction(dir, call.pos),
-    }
+    direction::offset(
+        args.next().unwrap_or("forward"),
+        call.is_player.then_some(call.pos),
+    )
 }
 
 pub(super) fn move_stack(call: &mut Call, args: &mut Arguments) -> Result<()> {
