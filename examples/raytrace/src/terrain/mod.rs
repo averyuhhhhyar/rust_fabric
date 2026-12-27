@@ -27,6 +27,29 @@ const AXES: [Pos; 6] = [
     [0, 0, 1],
 ];
 
+// A side touching water also reads the cell above that water. At a section
+// corner the dependent mesh is one level down and one section across.
+const BELOW: [Pos; 4] = [[-1, -1, 0], [1, -1, 0], [0, -1, -1], [0, -1, 1]];
+
+fn seam_changed(before: &Cells, after: &Cells, step: Pos) -> bool {
+    let span = |direction| match direction {
+        -1 => 0..1,
+        1 => 15..16,
+        _ => 0..16,
+    };
+    let columns = span(step[0]);
+    for y in span(step[1]) {
+        for z in span(step[2]) {
+            let start = offset([columns.start, y, z]);
+            let row = start..start + columns.len();
+            if before[row.clone()] != after[row] {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 #[derive(Default)]
 struct Region {
     cells: BTreeMap<Pos, Arc<Cells>>,
@@ -44,23 +67,28 @@ impl Region {
     }
 
     fn update(&mut self, at: Pos, data: Option<Arc<Cells>>) {
-        if self.cells.get(&at) == data.as_ref() {
+        const AIR: &Cells = &[0; 4096];
+        let previous = self.cells.get(&at);
+        if previous == data.as_ref() {
             return;
+        }
+        let before = previous.map_or(AIR, Arc::as_ref);
+        let after = data.as_deref().unwrap_or(AIR);
+        self.dirty.insert(at);
+        // An interior edit only needs a new BLAS for its own section.
+        for step in AXES.into_iter().chain(BELOW) {
+            let neighbor = std::array::from_fn(|i| at[i] + step[i]);
+            if self.cells.contains_key(&neighbor)
+                && !self.dirty.contains(&neighbor)
+                && seam_changed(before, after, step)
+            {
+                self.dirty.insert(neighbor);
+            }
         }
         if let Some(data) = data {
             self.cells.insert(at, data);
         } else {
             self.cells.remove(&at);
-        }
-        self.dirty.insert(at);
-        // A side touching water also reads the cell above that water. At
-        // the corner of two sections the dependent mesh is one level down.
-        let below = [[-1, -1, 0], [1, -1, 0], [0, -1, -1], [0, -1, 1]];
-        for step in AXES.into_iter().chain(below) {
-            let neighbor = std::array::from_fn(|i| at[i] + step[i]);
-            if self.cells.contains_key(&neighbor) {
-                self.dirty.insert(neighbor);
-            }
         }
     }
 
@@ -291,5 +319,36 @@ mod tests {
         assert!(region.dirty.is_empty());
         region.update(right, None);
         assert_eq!(region.dirty, BTreeSet::from([left, right]));
+    }
+
+    #[test]
+    fn only_edited_faces_and_lower_edges_invalidate_neighbor_meshes() {
+        let mut region = Region::new();
+        let center = [0; 3];
+        let solid = Arc::new([0x01778899; 4096]);
+        for at in AXES.into_iter().chain(BELOW) {
+            region.update(at, Some(solid.clone()));
+        }
+        region.changes();
+        // Cover the interior, every face, every edge and every corner.
+        for i in 0..27 {
+            let local = [i % 3, i / 3 % 3, i / 9].map(|n| [0, 7, 15][n]);
+            let mut expected = BTreeSet::from([center]);
+            for step in AXES.into_iter().chain(BELOW) {
+                let section = std::array::from_fn(|i| (local[i] + step[i]) >> 4);
+                if section == step {
+                    expected.insert(section);
+                }
+            }
+            for value in [0x28ccddff, 0x24ccddff, 0] {
+                let data = (value != 0).then(|| {
+                    let mut cells = [0; 4096];
+                    cells[offset(local)] = value;
+                    Arc::new(cells)
+                });
+                region.update(center, data);
+                assert_eq!(region.changes().dirty, expected, "cell {local:?}");
+            }
+        }
     }
 }
