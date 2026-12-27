@@ -285,7 +285,7 @@ impl Acceleration {
             return;
         };
         if let Some(submitted) = build.submitted {
-            if frame.submission >= submitted + 2 {
+            if crate::gpu::completed(submitted, frame.submission) {
                 self.preparation = None;
             }
             return;

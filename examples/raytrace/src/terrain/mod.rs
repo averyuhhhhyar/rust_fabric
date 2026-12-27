@@ -10,6 +10,7 @@ use fabric::client::sections::{Change, Stream};
 use crate::mesh::Mesh;
 use std::{
     collections::{BTreeMap, BTreeSet},
+    io,
     sync::{Arc, Mutex, mpsc},
     thread,
 };
@@ -25,6 +26,29 @@ const AXES: [Pos; 6] = [
     [0, 0, -1],
     [0, 0, 1],
 ];
+
+// A side touching water also reads the cell above that water. At a section
+// corner the dependent mesh is one level down and one section across.
+const BELOW: [Pos; 4] = [[-1, -1, 0], [1, -1, 0], [0, -1, -1], [0, -1, 1]];
+
+fn seam_changed(before: &Cells, after: &Cells, step: Pos) -> bool {
+    let span = |direction| match direction {
+        -1 => 0..1,
+        1 => 15..16,
+        _ => 0..16,
+    };
+    let columns = span(step[0]);
+    for y in span(step[1]) {
+        for z in span(step[2]) {
+            let start = offset([columns.start, y, z]);
+            let row = start..start + columns.len();
+            if before[row.clone()] != after[row] {
+                return true;
+            }
+        }
+    }
+    false
+}
 
 #[derive(Default)]
 struct Region {
@@ -43,20 +67,28 @@ impl Region {
     }
 
     fn update(&mut self, at: Pos, data: Option<Arc<Cells>>) {
-        if self.cells.get(&at) == data.as_ref() {
+        const AIR: &Cells = &[0; 4096];
+        let previous = self.cells.get(&at);
+        if previous == data.as_ref() {
             return;
+        }
+        let before = previous.map_or(AIR, Arc::as_ref);
+        let after = data.as_deref().unwrap_or(AIR);
+        self.dirty.insert(at);
+        // An interior edit only needs a new BLAS for its own section.
+        for step in AXES.into_iter().chain(BELOW) {
+            let neighbor = std::array::from_fn(|i| at[i] + step[i]);
+            if self.cells.contains_key(&neighbor)
+                && !self.dirty.contains(&neighbor)
+                && seam_changed(before, after, step)
+            {
+                self.dirty.insert(neighbor);
+            }
         }
         if let Some(data) = data {
             self.cells.insert(at, data);
         } else {
             self.cells.remove(&at);
-        }
-        self.dirty.insert(at);
-        for step in AXES {
-            let neighbor = std::array::from_fn(|i| at[i] + step[i]);
-            if self.cells.contains_key(&neighbor) {
-                self.dirty.insert(neighbor);
-            }
         }
     }
 
@@ -68,18 +100,11 @@ impl Region {
         }
     }
 
-    fn adjacent(&self, at: Pos, cell: Pos, face: usize) -> u32 {
-        let mut local = cell;
-        let axis = face / 2;
-        local[axis] += AXES[face][axis];
-        let mut section = at;
-        if !(0..16).contains(&local[axis]) {
-            section[axis] += AXES[face][axis];
-            local[axis] &= 15;
-        }
+    fn sample(&self, at: Pos, local: Pos) -> u32 {
+        let section = std::array::from_fn(|i| at[i] + (local[i] >> 4));
         self.cells
             .get(&section)
-            .map_or(0, |cells| cells[offset(local)])
+            .map_or(0, |cells| cells[offset(local.map(|v| v & 15))])
     }
 }
 
@@ -140,7 +165,7 @@ struct Worker {
 }
 
 impl Worker {
-    fn start() -> std::io::Result<Self> {
+    fn start() -> io::Result<Self> {
         let (submit, work) = mpsc::sync_channel::<Region>(1);
         let (done, receive) = mpsc::sync_channel(1);
         let handle = thread::Builder::new()
@@ -178,33 +203,36 @@ impl Worker {
 
     // Exactly one batch in flight. While it runs, newer writes to the same
     // section coalesce. Never wait for a meshing worker on a live frame.
-    fn poll(&mut self, epoch: u64) -> Option<Changes> {
+    fn poll(&mut self, epoch: u64, region: &mut Region) -> io::Result<Option<Changes>> {
         let result = match self.receive.try_recv() {
             Ok(value) => {
                 self.pending = false;
                 Some(value)
             }
             Err(mpsc::TryRecvError::Empty) => None,
-            Err(mpsc::TryRecvError::Disconnected) => panic!("terrain worker stopped"),
+            Err(mpsc::TryRecvError::Disconnected) => return Err(io::ErrorKind::BrokenPipe.into()),
         };
-        let mut region = current();
         if !self.pending && !region.dirty.is_empty() {
-            self.submit
-                .as_ref()
-                .expect("live worker")
-                .try_send(region.changes())
-                .expect("one outstanding request");
+            let queue = self.submit.as_ref().ok_or(io::ErrorKind::BrokenPipe)?;
+            if let Err(failed) = queue.try_send(region.changes()) {
+                let (work, error) = match failed {
+                    mpsc::TrySendError::Disconnected(work) => (work, io::ErrorKind::BrokenPipe),
+                    mpsc::TrySendError::Full(work) => (work, io::ErrorKind::WouldBlock),
+                };
+                region.dirty = work.dirty;
+                return Err(error.into());
+            }
             self.pending = true;
         }
         if epoch != region.epoch {
             // Never draw the previous dimension while its replacement loads.
-            return Some(Changes {
+            return Ok(Some(Changes {
                 epoch: region.epoch,
                 sections: Vec::new(),
                 lights: lights::Grid::default(),
-            });
+            }));
         }
-        result.filter(|v| v.epoch == region.epoch)
+        Ok(result.filter(|v| v.epoch == region.epoch))
     }
 }
 
@@ -221,6 +249,62 @@ impl Drop for Worker {
 mod tests {
     use super::*;
 
+    fn channels() -> (Worker, mpsc::Receiver<Region>, mpsc::SyncSender<Changes>) {
+        let (submit, work) = mpsc::sync_channel(1);
+        let (done, receive) = mpsc::sync_channel(1);
+        let worker = Worker {
+            submit: Some(submit),
+            receive,
+            handle: None,
+            pending: false,
+        };
+        (worker, work, done)
+    }
+
+    #[test]
+    fn a_failed_worker_reports_an_error_and_preserves_queued_edits() {
+        let (mut worker, work, done) = channels();
+        let mut region = Region::new();
+        region.update([0; 3], Some(Arc::new([1; 4096])));
+        drop(work);
+        assert!(worker.poll(0, &mut region).is_err());
+        assert!(region.dirty.contains(&[0; 3]));
+        drop(done);
+        assert!(worker.poll(0, &mut region).is_err());
+    }
+
+    #[test]
+    fn world_reset_discards_the_old_mesh_and_coalesces_edits_during_rebuild() {
+        let (mut worker, work, done) = channels();
+        let mut region = Region::new();
+        region.update([0; 3], Some(Arc::new([1; 4096])));
+        assert!(worker.poll(0, &mut region).unwrap().is_none());
+        let previous = work.try_recv().unwrap();
+
+        region = Region {
+            epoch: 1,
+            ..Region::new()
+        };
+        region.update([0; 3], Some(Arc::new([2; 4096])));
+        let reset = worker.poll(0, &mut region).unwrap().unwrap();
+        assert_eq!(reset.epoch, 1);
+        assert!(reset.sections.is_empty());
+        region.update([0; 3], Some(Arc::new([3; 4096])));
+        assert!(work.try_recv().is_err());
+
+        done.try_send(Changes {
+            epoch: previous.epoch,
+            sections: vec![([0; 3], None)],
+            lights: lights::Grid::default(),
+        })
+        .unwrap();
+        assert!(worker.poll(1, &mut region).unwrap().is_none());
+        let replacement = work.try_recv().unwrap();
+        assert_eq!(replacement.epoch, 1);
+        assert_eq!(replacement.cells[&[0; 3]][0], 3);
+        assert!(region.dirty.is_empty());
+    }
+
     #[test]
     fn changing_or_unloading_a_section_invalidates_both_sides_of_its_seam() {
         let mut region = Region::new();
@@ -235,5 +319,36 @@ mod tests {
         assert!(region.dirty.is_empty());
         region.update(right, None);
         assert_eq!(region.dirty, BTreeSet::from([left, right]));
+    }
+
+    #[test]
+    fn only_edited_faces_and_lower_edges_invalidate_neighbor_meshes() {
+        let mut region = Region::new();
+        let center = [0; 3];
+        let solid = Arc::new([0x01778899; 4096]);
+        for at in AXES.into_iter().chain(BELOW) {
+            region.update(at, Some(solid.clone()));
+        }
+        region.changes();
+        // Cover the interior, every face, every edge and every corner.
+        for i in 0..27 {
+            let local = [i % 3, i / 3 % 3, i / 9].map(|n| [0, 7, 15][n]);
+            let mut expected = BTreeSet::from([center]);
+            for step in AXES.into_iter().chain(BELOW) {
+                let section = std::array::from_fn(|i| (local[i] + step[i]) >> 4);
+                if section == step {
+                    expected.insert(section);
+                }
+            }
+            for value in [0x28ccddff, 0x24ccddff, 0] {
+                let data = (value != 0).then(|| {
+                    let mut cells = [0; 4096];
+                    cells[offset(local)] = value;
+                    Arc::new(cells)
+                });
+                region.update(center, data);
+                assert_eq!(region.changes().dirty, expected, "cell {local:?}");
+            }
+        }
     }
 }

@@ -7,8 +7,38 @@ use fabric::client::vulkan::{
     ash::{self, vk},
 };
 use glam::{Vec3, vec3};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 const BYTES: u64 = (WIDTH * HEIGHT * 4) as u64;
+
+// Count this mod's explicit VkDeviceMemory allocations across all heaps.
+// This excludes driver internals and says nothing about physical residency.
+static LIVE: AtomicU64 = AtomicU64::new(0);
+static PEAK: AtomicU64 = AtomicU64::new(0);
+
+#[derive(Default)]
+pub struct Allocation(u64);
+
+impl Allocation {
+    pub fn record(&mut self, bytes: u64) {
+        debug_assert_eq!(self.0, 0);
+        self.0 = bytes;
+        let total = LIVE.fetch_add(bytes, Ordering::Relaxed) + bytes;
+        PEAK.fetch_max(total, Ordering::Relaxed);
+    }
+}
+
+impl Drop for Allocation {
+    fn drop(&mut self) {
+        LIVE.fetch_sub(self.0, Ordering::Relaxed);
+    }
+}
+
+pub fn report_memory() {
+    let live = LIVE.load(Ordering::Relaxed);
+    let peak = PEAK.swap(live, Ordering::Relaxed);
+    println!("RUST_RAYTRACE_MEMORY dedicated_peak_bytes={peak} dedicated_live_bytes={live}");
+}
 
 enum State {
     New,
@@ -20,6 +50,7 @@ pub struct Readback {
     device: ash::Device,
     buffer: vk::Buffer,
     memory: vk::DeviceMemory,
+    allocation: Allocation,
     state: State,
 }
 
@@ -40,6 +71,7 @@ impl Readback {
             device: d.clone(),
             buffer: vk::Buffer::null(),
             memory: vk::DeviceMemory::null(),
+            allocation: Allocation::default(),
             state: State::New,
         };
         // SAFETY: one tightly packed RGBA frame fits this buffer. The host
@@ -58,6 +90,7 @@ impl Readback {
                 req,
                 vk::MemoryPropertyFlags::HOST_COHERENT | vk::MemoryPropertyFlags::HOST_VISIBLE,
             )?;
+            result.allocation.record(req.size);
             d.bind_buffer_memory(result.buffer, result.memory, 0)?;
         }
         assert!(vulkan::with_frame(|f| std::ptr::eq(frame, f)).unwrap());
@@ -106,7 +139,7 @@ impl Readback {
                 }
                 self.state = State::Pending(frame.submission, quality);
             }
-            State::Pending(submit, captured) if frame.submission >= submit + 2 => {
+            State::Pending(submit, captured) if gpu::completed(submit, frame.submission) => {
                 // SAFETY: the encoder waited for this timeline value before
                 // recording the current frame. Copy out, then immediately unmap.
                 let pixels = unsafe {
@@ -251,6 +284,22 @@ fn compare(data: &[u8], quality: Quality) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn overlapping_allocations_and_partial_setup_count_until_drop() {
+        let mut first = Allocation::default();
+        first.record(12);
+        {
+            let _failed = Allocation::default();
+            let mut second = Allocation::default();
+            second.record(43);
+            assert_eq!(LIVE.load(Ordering::Relaxed), 55);
+        }
+        assert_eq!(LIVE.load(Ordering::Relaxed), 12);
+        drop(first);
+        assert_eq!(LIVE.load(Ordering::Relaxed), 0);
+        assert_eq!(PEAK.swap(0, Ordering::Relaxed), 55);
+    }
 
     #[test]
     fn camera_sees_warm_and_cool_surfaces_and_sky() {

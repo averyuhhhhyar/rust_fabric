@@ -54,7 +54,7 @@ pub fn install() {
         errors: &[
             "This device could not enable Vulkan ray queries.",
             "The GPU could not compile the shaders.",
-            "The renderer reported a Vulkan error.",
+            "The renderer could not finish the frame.",
             "Select Vulkan in Video Settings and restart.",
         ],
         continue_hint: "Continue to play without ray tracing.",
@@ -155,6 +155,12 @@ impl Drop for Engine {
         }
         #[cfg(feature = "validation")]
         if self.programs.is_some() {
+            // Verify the device cache after the same ordered destruction
+            // the regular build performs on return from this method.
+            drop(self.programs.take());
+            drop(self.lighting.take());
+            drop(self.demo.take());
+            crate::validation::report_memory();
             println!("RUST_RAYTRACE_RELEASED");
         }
     }

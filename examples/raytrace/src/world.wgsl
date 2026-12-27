@@ -30,7 +30,7 @@ fn illuminate(pixel: vec2i, z: f32, jitter: f32) -> vec4f {
         return vec4f(base, key);
     }
 
-    if (layer == WINDOW && enabled(GLASS)) || (layer == LIQUID && enabled(WATER)) {
+    if interior(hit.y) != AIR || exterior(hit.y) != AIR {
         let original = screen_color(pixel);
         let traced = dielectric(point, ray, hit.y, original);
         let blend = select(0.79, 0.70, layer == LIQUID);

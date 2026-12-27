@@ -9,6 +9,8 @@ pub struct Buffer {
     device: ash::Device,
     pub handle: vk::Buffer,
     memory: vk::DeviceMemory,
+    #[cfg(feature = "validation")]
+    allocation: crate::validation::Allocation,
     pub address: vk::DeviceAddress,
 }
 
@@ -60,6 +62,8 @@ impl Buffer {
                 device: d.clone(),
                 handle: d.create_buffer(&info, None)?,
                 memory: vk::DeviceMemory::null(),
+                #[cfg(feature = "validation")]
+                allocation: crate::validation::Allocation::default(),
                 address: 0,
             };
             let req = d.get_buffer_memory_requirements(result.handle);
@@ -67,6 +71,8 @@ impl Buffer {
                 .flags(vk::MemoryAllocateFlags::DEVICE_ADDRESS);
             let allocation = crate::gpu::allocation(frame, req, flags)?.push_next(&mut address);
             result.memory = d.allocate_memory(&allocation, None)?;
+            #[cfg(feature = "validation")]
+            result.allocation.record(req.size);
             d.bind_buffer_memory(result.handle, result.memory, 0)?;
             result.address = d.get_buffer_device_address(
                 &vk::BufferDeviceAddressInfo::default().buffer(result.handle),

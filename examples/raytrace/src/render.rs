@@ -14,6 +14,7 @@ pub struct Demo {
     acceleration: Acceleration,
     image: Image,
     drawn: Option<Quality>,
+    last: Option<u64>,
     #[cfg(feature = "validation")]
     check: crate::validation::Readback,
 }
@@ -31,6 +32,7 @@ impl Demo {
                 gpu::FORMAT,
             )?,
             drawn: None,
+            last: None,
             #[cfg(feature = "validation")]
             check: crate::validation::Readback::new(frame)?,
         })
@@ -42,6 +44,10 @@ impl Demo {
         pass: &mut Pass,
         quality: Quality,
     ) -> Result<(), vk::Result> {
+        if self.last == Some(frame.submission) {
+            return Ok(());
+        }
+        self.last = Some(frame.submission);
         self.acceleration.prepare(frame);
         let changed = self
             .drawn

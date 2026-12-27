@@ -48,9 +48,20 @@ fn tint(material: u32) -> vec3f {
 }
 
 fn normal(material: u32) -> vec3f {
-    let face = material >> 28u;
+    let face = (material >> 28u) & 7u;
     let sign = select(-1.0, 1.0, (face & 1u) != 0u);
     return select(vec3f(0), vec3f(sign), vec3u(face / 2u) == vec3u(0u, 1u, 2u));
+}
+
+// Bit 31 marks a glass surface in contact with water. One oriented face
+// represents both directions of travel, even exactly at a section seam.
+fn exterior(material: u32) -> u32 {
+    return select(AIR, LIQUID, (material & 0x80000000u) != 0u && enabled(WATER));
+}
+
+fn interior(material: u32) -> u32 {
+    let k = kind(material);
+    return select(AIR, k, (k == WINDOW && enabled(GLASS)) || (k == LIQUID && enabled(WATER)));
 }
 
 fn noise(pixel: vec2u) -> f32 {
