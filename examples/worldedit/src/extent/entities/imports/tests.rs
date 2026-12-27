@@ -207,7 +207,19 @@ fn stored_pose_is_not_recovered_from_a_stale_id_or_untyped_tag() {
 
 #[test]
 fn ordinary_monsters_require_exact_registry_category_even_as_passengers() {
-    for path in ["zombie", "skeleton", "zombified_piglin", "husk", "spider"] {
+    for path in [
+        "zombie",
+        "skeleton",
+        "zombified_piglin",
+        "husk",
+        "spider",
+        "parched",
+        "wither_skeleton",
+        "guardian",
+        "endermite",
+        "camel_husk",
+        "zombie_nautilus",
+    ] {
         let id = format!("minecraft:{path}");
         let board = data(&group(entity("minecraft:minecart"), entity(&id)));
         let plan = board.entities_for_paste(true).unwrap();
@@ -394,4 +406,144 @@ fn chest_slots_and_nested_item_fields_are_checked_before_any_edit() {
         vehicle.insert(key.into(), Value::String("invalid".into()));
         assert!(data(&vehicle).entities_for_paste(true).is_err());
     }
+}
+
+fn village_member() -> Tag {
+    let goods = |path: &str| {
+        Value::Compound(Tag::from([(
+            "id".into(),
+            Value::String(format!("minecraft:{path}")),
+        )]))
+    };
+    let offer = Value::Compound(Tag::from([
+        ("buy".into(), goods("wheat")),
+        ("buyB".into(), goods("writable_book")),
+        ("sell".into(), goods("emerald")),
+    ]));
+    let mut row = entity("minecraft:villager");
+    row.insert(
+        "VillagerData".into(),
+        Value::Compound(Tag::from([
+            (
+                "profession".into(),
+                Value::String("minecraft:farmer".into()),
+            ),
+            ("type".into(), Value::String("minecraft:plains".into())),
+            ("level".into(), Value::Int(4)),
+        ])),
+    );
+    row.insert(
+        "Offers".into(),
+        Value::Compound(Tag::from([("Recipes".into(), Value::List(vec![offer]))])),
+    );
+    row.insert("Inventory".into(), Value::List(vec![goods("carrot"); 8]));
+    row.insert("Gossips".into(), Value::List(Vec::new()));
+    row.insert(
+        "Brain".into(),
+        Value::Compound(Tag::from([(
+            "memories".into(),
+            Value::Compound(Tag::new()),
+        )])),
+    );
+    row
+}
+
+#[test]
+fn villages_check_every_item_including_default_costs_and_nested_passengers() {
+    let root = group(entity("minecraft:iron_golem"), village_member());
+    let board = data(&root);
+    let keep = board.stored[0].raw().2.to_vec();
+    let plan = board.entities_for_paste(true).unwrap();
+    assert_eq!(
+        plan.registry,
+        "dminecraft:iron_golem\ndminecraft:villager\niminecraft:carrot\niminecraft:emerald\niminecraft:wheat\niminecraft:writable_book\npminecraft:farmer\nvminecraft:plains"
+    );
+    let tag: Tag = fastnbt::from_bytes(&plan.rows[0].tag).unwrap();
+    let Value::List(riders) = &tag["Passengers"] else {
+        panic!()
+    };
+    let Value::Compound(rider) = &riders[0] else {
+        panic!()
+    };
+    for key in ["Offers", "VillagerData", "Inventory"] {
+        assert_eq!(&rider[key], &village_member()[key]);
+    }
+    assert!(!rider.contains_key("UUID"));
+    assert_eq!(board.stored[0].raw().2, keep);
+}
+
+#[test]
+fn stale_world_references_and_invalid_trades_reject_whole_group_before_paste() {
+    let bag = Value::Compound(Tag::from([(
+        "id".into(),
+        Value::String("minecraft:wheat".into()),
+    )]));
+    let trade = |key: &str, value: Value| {
+        let mut fields = Tag::from([("buy".into(), bag.clone()), ("sell".into(), bag.clone())]);
+        fields.insert(key.into(), value);
+        Value::Compound(fields)
+    };
+    let offers =
+        |trades: Vec<_>| Value::Compound(Tag::from([("Recipes".into(), Value::List(trades))]));
+    let memories = |key: &str| {
+        Value::Compound(Tag::from([(
+            "memories".into(),
+            Value::Compound(Tag::from([(key.into(), Value::Compound(Tag::new()))])),
+        )]))
+    };
+    let mut danger = stack_at("minecraft:stone", 0);
+    danger.insert(
+        "components".into(),
+        Value::Compound(Tag::from([(
+            "minecraft:entity_data".into(),
+            Value::Compound(Tag::new()),
+        )])),
+    );
+    for (key, value) in [
+        ("Gossips", Value::List(vec![Value::Compound(Tag::new())])),
+        (
+            "sleeping_pos",
+            Value::IntArray(fastnbt::IntArray::new(vec![1, 2, 3])),
+        ),
+        ("Brain", memories("minecraft:home")),
+        ("Brain", memories("job_site")),
+        ("Brain", Value::String("bad".into())),
+        (
+            "VillagerData",
+            Value::Compound(Tag::from([(
+                "profession".into(),
+                Value::String("unknown:test".into()),
+            )])),
+        ),
+        (
+            "VillagerData",
+            Value::Compound(Tag::from([("level".into(), Value::Int(6))])),
+        ),
+        ("Inventory", Value::List(vec![bag.clone(); 9])),
+        ("Inventory", Value::List(vec![Value::Compound(Tag::new())])),
+        ("Offers", offers(vec![Value::Compound(Tag::new())])),
+        ("Offers", offers(vec![trade("buy", Value::Int(1))])),
+        (
+            "Offers",
+            offers(vec![trade("sell", Value::Compound(danger))]),
+        ),
+        (
+            "Offers",
+            offers(vec![trade("buyB", Value::Compound(Tag::new()))]),
+        ),
+        ("Offers", offers(vec![trade("buyB", bag.clone()); 129])),
+        ("Offers", offers(vec![trade("xp", Value::Int(-1))])),
+    ] {
+        let mut villager = village_member();
+        villager.insert(key.into(), value);
+        let board = data(&group(entity("minecraft:minecart"), villager));
+        assert!(board.entities_for_paste(false).unwrap().rows.is_empty());
+        assert!(board.entities_for_paste(true).is_err(), "{key}");
+    }
+    let mut golem = entity("minecraft:iron_golem");
+    golem.insert(
+        "angry_at".into(),
+        Value::IntArray(fastnbt::IntArray::new(vec![0; 4])),
+    );
+    assert!(data(&golem).entities_for_paste(true).is_err());
 }

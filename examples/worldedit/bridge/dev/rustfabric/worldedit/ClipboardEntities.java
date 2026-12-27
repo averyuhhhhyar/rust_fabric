@@ -173,6 +173,14 @@ public final class ClipboardEntities {
                 if (item == null || !item.isEnabled(world.enabledFeatures()) || key.getPath().equals("air")) return row;
                 continue;
             }
+            if (entry.charAt(0) == 'v') {
+                if (world.registryAccess().lookupOrThrow(Registries.VILLAGER_TYPE).getOptional(key).isEmpty()) return row;
+                continue;
+            }
+            if (entry.charAt(0) == 'p') {
+                if (world.registryAccess().lookupOrThrow(Registries.VILLAGER_PROFESSION).getOptional(key).isEmpty()) return row;
+                continue;
+            }
             if (entry.charAt(0) == 'b') {
                 var block = blocks.getOptional(key).orElse(null);
                 if (block == null || !block.isEnabled(world.enabledFeatures())) return row;

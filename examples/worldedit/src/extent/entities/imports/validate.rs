@@ -4,6 +4,8 @@
 //! Strictly bound file records before handing the sanitized bytes to
 //! Minecraft. Never construct an entity, execute a command or query a
 //! world from this pass.
+mod villager;
+
 use super::{BUDGET, MAX_COUNT, Result, Snapshot, refused, types};
 use crate::extent::schematic::nbt;
 use fastnbt::Value;
@@ -104,6 +106,9 @@ impl Limits {
             .ok_or_else(|| refused("missing entity type"))?;
         self.register('e', id)?;
         types::check(id, tag)?;
+        if id == "minecraft:villager" {
+            self.villager(tag)?;
+        }
         if id
             .strip_prefix("minecraft:")
             .is_some_and(types::chest_vehicle)

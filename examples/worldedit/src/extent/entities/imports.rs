@@ -116,12 +116,13 @@ impl Paste {
             0 => {}
             -1 => return Err(refused("destination outside the active world")),
             n if n > 0 => {
-                let token = self
-                    .registry
-                    .lines()
-                    .nth((n - 1) as usize)
-                    .and_then(|s| s.get(1..))
-                    .unwrap_or("unknown");
+                let entry = self.registry.lines().nth((n - 1) as usize).unwrap_or("");
+                let token = entry.get(1..).unwrap_or("unknown");
+                if entry.starts_with(['v', 'p']) {
+                    return Err(refused(&format!(
+                        "unknown villager type or profession {token}"
+                    )));
+                }
                 return Err(refused(&format!(
                     "unsupported entity, item or displayed block {token}"
                 )));

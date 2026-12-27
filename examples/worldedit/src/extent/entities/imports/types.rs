@@ -33,14 +33,15 @@ pub(super) fn kind(path: &str) -> char {
     match path {
         "armor_stand" | "item" | "painting" | "item_frame" | "glow_item_frame" | "marker"
         | "minecart" | "bamboo_raft" | "block_display" | "item_display" | "text_display"
-        | "interaction" => 'd',
+        | "interaction" | "villager" | "iron_golem" => 'd',
         vehicle if chest_vehicle(vehicle) => 'd',
         boat if boat.ends_with("_boat") && !boat.ends_with("_chest_boat") => 'd',
         // Keep boss, destructive and unrecognized types out of this
         // group. An unrecognized ID must never opt in by category alone.
         "zombie" | "zombie_villager" | "husk" | "drowned" | "skeleton" | "stray" | "bogged"
         | "spider" | "cave_spider" | "zombified_piglin" | "zoglin" | "hoglin" | "piglin"
-        | "piglin_brute" | "giant" => 'm',
+        | "piglin_brute" | "giant" | "parched" | "wither_skeleton" | "guardian" | "endermite"
+        | "camel_husk" | "zombie_nautilus" => 'm',
         _ => 'e',
     }
 }
@@ -80,6 +81,15 @@ pub(super) fn display_block(value: &Value) -> Result<&str> {
 }
 
 pub(super) fn check(id: &str, tag: &HashMap<String, Value>) -> Result<()> {
+    if tag.contains_key("sleeping_pos") {
+        return Err(refused(
+            "stored sleeping position refers to the source world",
+        ));
+    }
+    if id == "minecraft:iron_golem" && (tag.contains_key("angry_at") || tag.contains_key("AngryAt"))
+    {
+        return Err(refused("stored golem anger target"));
+    }
     if id == "minecraft:interaction"
         && (tag.contains_key("attack") || tag.contains_key("interaction"))
     {
