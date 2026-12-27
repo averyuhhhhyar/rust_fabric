@@ -152,7 +152,7 @@ impl Folder {
             return Err(Error::InvalidFilename(name.into()));
         }
         let file = self.0.open(path).map_err(problem)?;
-        let mut contents = sponge::read(BufReader::new(file))?;
+        let mut contents = sponge::load(BufReader::new(file), source)?;
         if let Some(volume) = &mut contents.biomes {
             Arc::make_mut(volume).resolve(&source.biomes()?);
         }

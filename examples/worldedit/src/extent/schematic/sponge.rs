@@ -18,6 +18,7 @@ use std::{
 };
 
 mod occupants;
+mod upgrade;
 mod v2;
 type Compound = HashMap<String, Value>;
 
@@ -385,13 +386,29 @@ fn decode_entities(
     Ok(entities)
 }
 
+#[cfg(test)]
 pub(super) fn read(input: impl Read) -> Result<Schematic> {
+    read_with(input, |_, _| Err(invalid()))
+}
+
+pub(super) fn load(
+    input: impl Read,
+    source: &mut fabric::server::commands::Context,
+) -> Result<Schematic> {
+    read_with(input, |version, clip| upgrade::run(source, version, clip))
+}
+
+fn read_with(
+    input: impl Read,
+    convert: impl FnOnce(i32, &mut Schematic) -> Result<()>,
+) -> Result<Schematic> {
     let mut bytes = Vec::new();
     GzDecoder::new(input)
         .take(nbt::BYTES as u64 + 1)
         .read_to_end(&mut bytes)
         .map_err(io_error)?;
     let mut root: Compound = nbt::read(&bytes)?;
+    drop(bytes);
     let mut s = match root.remove("Schematic") {
         Some(v) => compound(Some(v))?,
         None => root,
@@ -402,7 +419,12 @@ pub(super) fn read(input: impl Read) -> Result<Schematic> {
             "This schematic version is currently not supported. Version: {version}."
         )));
     }
-    if version >= 2 && integer(&s, "DataVersion")? > DATA_VERSION {
+    let schema = if version >= 2 {
+        integer(&s, "DataVersion")?
+    } else {
+        -1
+    };
+    if schema > DATA_VERSION {
         return Err(Error::message(
             "Schematic data is newer than this Minecraft version.",
         ));
@@ -430,7 +452,7 @@ pub(super) fn read(input: impl Read) -> Result<Schematic> {
         .remove("BlockEntities")
         .or_else(|| blocks.remove("TileEntities"));
     let entities = decode_entities(tags, region, version)?;
-    Ok(Schematic {
+    let mut clip = Schematic {
         occupants,
         biomes,
         region,
@@ -438,7 +460,13 @@ pub(super) fn read(input: impl Read) -> Result<Schematic> {
         palette,
         cells,
         entities,
-    })
+    };
+    if (0..DATA_VERSION).contains(&schema) {
+        // Validate the complete input before invoking the platform. On
+        // failure drop the temporary clipboard, including upgraded pages.
+        convert(schema, &mut clip)?;
+    }
+    Ok(clip)
 }
 
 #[cfg(test)]
