@@ -19,7 +19,11 @@ pub(super) fn fill(call: &mut Call, args: &mut Arguments) -> Result<()> {
         return Err(Error::message("Outside the world."));
     }
     let size = (radius + 0.5).floor() as i32;
-    let lower = (depth - 1).min(size).min(origin.y - call.pos.min_y);
+    let lower = size.min(
+        origin
+            .y
+            .saturating_sub(floor(origin.y, depth, call.pos.min_y)),
+    );
     let region = CuboidRegion::new(
         origin - Point::new(size, lower, size),
         origin + Point::new(size, 0, size),
@@ -47,6 +51,31 @@ pub(super) fn adjacent(point: Point, recursive: bool) -> impl Iterator<Item = Po
         [east, west, south, north, down, up]
     };
     ordered.into_iter().take(if recursive { 6 } else { 5 })
+}
+
+/// Share the command's exact visit order with mutable JVM direction lists.
+/// Emit both lists once per class loader, with no native call per callback.
+#[fabric::java_export(class = "dev.rustfabric.worldedit.FloodTraversal", abi = "panama")]
+fn axes(directions: &mut [i32]) -> bool {
+    if directions.len() != 33 {
+        return false;
+    }
+    for (out, point) in directions
+        .as_chunks_mut::<3>()
+        .0
+        .iter_mut()
+        .zip(adjacent(Point::ZERO, true).chain(adjacent(Point::ZERO, false)))
+    {
+        *out = [point.x, point.y, point.z];
+    }
+    true
+}
+
+/// Depth includes the starting layer. Clamp before subtracting a possibly
+/// maximal depth at a negative world height.
+#[fabric::java_export(class = "dev.rustfabric.worldedit.FloodTraversal", abi = "panama")]
+fn floor(y: i32, depth: i32, min_y: i32) -> i32 {
+    y.saturating_sub(depth.saturating_sub(1)).max(min_y)
 }
 
 fn flood(
@@ -103,6 +132,23 @@ mod tests {
             .unwrap();
             assert_eq!(count, expected);
         }
+    }
+
+    #[test]
+    fn axes_and_floor_share_command_boundaries() {
+        let mut output = [42; 33];
+        assert!(!axes(&mut output[1..]));
+        assert_eq!(output, [42; 33]);
+        assert!(axes(&mut output));
+        assert_eq!(&output[..6], &[0, -1, 0, 0, 1, 0]);
+        assert_eq!(
+            &output[18..],
+            &[1, 0, 0, -1, 0, 0, 0, 0, 1, 0, 0, -1, 0, -1, 0]
+        );
+        assert_eq!(floor(-64, i32::MAX, i32::MIN), i32::MIN);
+        assert_eq!(floor(-3, 3, -64), -5);
+        assert_eq!(floor(200, i32::MAX, -64), -64);
+        assert_eq!(floor(-56, 1, -64), -56);
     }
 
     #[test]

@@ -45,6 +45,7 @@ import com.sk89q.worldedit.function.operation.Operations;
 import com.sk89q.worldedit.function.operation.RunContext;
 import com.sk89q.worldedit.function.pattern.Pattern;
 import com.sk89q.worldedit.function.util.RegionOffset;
+import com.sk89q.worldedit.function.visitor.BreadthFirstSearch;
 import com.sk89q.worldedit.function.visitor.LayerVisitor;
 import com.sk89q.worldedit.math.BlockVector2;
 import com.sk89q.worldedit.math.BlockVector3;
@@ -192,6 +193,8 @@ public final class EditSessionChecks {
     private static void requests(EditSession edit) {
         Request.runWithRequest(() -> {
             Request.request().setEditSession(edit);
+            assert new com.sk89q.worldedit.session.request.RequestExtent().getMinimumPoint()
+                    .equals(edit.getMinimumPoint());
             Request.runWithRequest(() -> { assert Request.request().getEditSession() == null; });
             assert Request.request().getEditSession() == edit;
         });
@@ -877,6 +880,117 @@ public final class EditSessionChecks {
             assert selection.getChunkCubes().equals(cube.getChunkCubes());
         });
         System.out.println("RF_RESULT sections " + cube.getChunks() + " " + cube.getChunkCubes());
+    }
+
+    private static void flow(WorldEdit api) throws Exception {
+        var center = BlockVector3.at(7, -12, 8);
+        var pending = center.add(8, 0, 0);
+        var probes = new ArrayList<BlockVector3>();
+        var applied = new ArrayList<BlockVector3>();
+        var failure = new Failure();
+        class Visits extends BreadthFirstSearch {
+            Visits() {
+                super(p -> {
+                    applied.add(p);
+                    if (p == center) throw failure;
+                    return p == pending;
+                });
+                assert getDirections().iterator().next() == BlockVector3.UNIT_MINUS_Y;
+                getDirections().clear();
+                addDiagonal();
+                getDirections().add(BlockVector3.UNIT_Y);
+            }
+
+            @Override protected boolean isVisitable(BlockVector3 from, BlockVector3 to) {
+                probes.add(to);
+                visit(to);
+                return false;
+            }
+        }
+        var visits = new Visits();
+        visits.visit(center);
+        visits.visit(pending);
+        visits.cancel();
+        try {
+            visits.resume(null);
+            throw new AssertionError("failed seed");
+        } catch (Failure expected) {
+            assert expected == failure;
+        }
+        assert visits.resume(null) == null;
+        assert applied.size() == 2 && applied.get(1) == pending && visits.getAffected() == 1;
+        assert probes.size() == 5 && visits.getStatusMessages().iterator().hasNext();
+        visits.visit(probes.getFirst());
+        visits.resume(null);
+        assert applied.size() == 2;
+        System.out.println("RF_RESULT flow-retry " + applied + " " + probes);
+
+        var sky = foliage("flood-air", true, false).toBaseBlock();
+        var water = foliage("flood-source", false, false);
+        class Pool extends NullWorld {
+            final Map<BlockVector3, BaseBlock> entries = new HashMap<>();
+            @Override public int getMinY() { return -64; }
+            @Override public int getMaxY() { return 319; }
+            @Override public BaseBlock getFullBlock(BlockVector3 p) { return entries.getOrDefault(p, sky); }
+            @Override public BlockState getBlock(BlockVector3 p) { return getFullBlock(p).toImmutableState(); }
+            @Override public Mask createLiquidMask() { return p -> getBlock(p) == water; }
+            @Override public <T extends BlockStateHolder<T>> boolean setBlock(BlockVector3 p, T state,
+                    SideEffectSet effects) {
+                entries.put(p, state.toBaseBlock());
+                return true;
+            }
+        }
+        for (boolean recursive : List.of(false, true)) {
+            var pattern = new Samples();
+            var pool = new Pool();
+            pool.entries.put(center, water.toBaseBlock());
+            try (var edit = api.newEditSession(pool)) {
+                int count = edit.fillXZ(center, pattern, 1, Integer.MAX_VALUE, recursive);
+                assert count == pattern.points.size() && count > 1 : pattern.points;
+                System.out.println("RF_RESULT flow-fill " + recursive + " " + count + " " + pattern.points);
+            }
+        }
+        try (var edit = api.newEditSession(new Pool())) {
+            assert edit.fillXZ(center, water, 0, 1, false) == 1;
+        }
+        var limited = new Samples();
+        try (var edit = api.newEditSessionBuilder().world(new Pool()).maxBlocks(2).build()) {
+            try {
+                edit.fillXZ(center, limited, 3, 3, true);
+                throw new AssertionError("fill exceeded limit");
+            } catch (MaxChangedBlocksException expected) {
+                assert edit.size() == 2;
+                System.out.println("RF_RESULT flow-limit " + edit.size() + " " + limited.points);
+            }
+        }
+
+        var wet = new BooleanProperty("waterlogged", List.of(false, true));
+        var fence = new BlockType("test:flood-fence") {
+            @Override public Map<String, ? extends Property<?>> getPropertyMap() { return Map.of("waterlogged", wet); }
+        };
+        var edge = center.add(1, 0, 0);
+        for (boolean logged : List.of(false, true)) {
+            var pool = new Pool();
+            pool.entries.put(center, water.toBaseBlock());
+            pool.entries.put(edge, fence.getDefaultState().with(wet, true).toBaseBlock());
+            int changed;
+            try (var edit = api.newEditSession(pool)) {
+                changed = logged ? edit.drainArea(center, 2, true) : edit.drainArea(center, 2);
+            }
+            assert pool.getBlock(edge).getState(wet) != logged;
+            assert changed == (logged ? 2 : 1) : changed;
+            System.out.println("RF_RESULT flow-drain " + changed + " " + pool.getBlock(edge).getState(wet));
+        }
+
+        var pool = new Pool();
+        pool.entries.put(edge, water.toBaseBlock());
+        try (var edit = api.newEditSession(pool)) {
+            int fixed = edit.fixLiquid(center, 1, water.getBlockType());
+            Operations.completeBlindly(edit.commit());
+            assert fixed > 0 && pool.getBlock(center) == water : fixed + " " + pool.entries;
+            assert edit.getBlock(center.add(0, 1, 0)) != water;
+            System.out.println("RF_RESULT flow-fix " + fixed + " " + edit.size());
+        }
     }
 
     private static void hollow(WorldEdit api) throws Exception {
@@ -1831,7 +1945,7 @@ public final class EditSessionChecks {
                 case "equals" -> self == params[0];
                 default -> throw new AssertionError(method);
             });
-        if (args.length == 0 || args[0].equals("garden") || args[0].equals("terrain") || args[0].equals("layers") || args[0].equals("reorder")
+        if (args.length == 0 || args[0].equals("flow") || args[0].equals("garden") || args[0].equals("terrain") || args[0].equals("layers") || args[0].equals("reorder")
                 || args[0].equals("generation") || args[0].equals("forest") || args[0].equals("masked-forest")) {
             BlockType.REGISTRY.register("minecraft:air", new BlockType("minecraft:air"));
         }
@@ -1878,6 +1992,10 @@ public final class EditSessionChecks {
                 resizing();
                 surfaces(api);
                 chunks();
+            }
+            if (args.length == 0 || args[0].equals("flow")) {
+                trace.clear();
+                flow(api);
             }
             if (args.length == 0 || args[0].equals("hollow")) {
                 trace.clear();

@@ -35,8 +35,13 @@ import com.sk89q.worldedit.function.block.BlockReplace;
 import com.sk89q.worldedit.function.block.Counter;
 import com.sk89q.worldedit.function.block.Naturalizer;
 import com.sk89q.worldedit.function.mask.BlockMask;
+import com.sk89q.worldedit.function.mask.BlockStateMask;
+import com.sk89q.worldedit.function.mask.BlockTypeMask;
+import com.sk89q.worldedit.function.mask.BoundedHeightMask;
 import com.sk89q.worldedit.function.mask.ExistingBlockMask;
 import com.sk89q.worldedit.function.mask.Mask;
+import com.sk89q.worldedit.function.mask.MaskIntersection;
+import com.sk89q.worldedit.function.mask.MaskUnion;
 import com.sk89q.worldedit.function.mask.Masks;
 import com.sk89q.worldedit.function.mask.NoiseFilter2D;
 import com.sk89q.worldedit.function.mask.RegionMask;
@@ -46,16 +51,22 @@ import com.sk89q.worldedit.function.operation.Operation;
 import com.sk89q.worldedit.function.operation.OperationQueue;
 import com.sk89q.worldedit.function.operation.Operations;
 import com.sk89q.worldedit.function.pattern.Pattern;
+import com.sk89q.worldedit.function.pattern.WaterloggedRemover;
 import com.sk89q.worldedit.function.util.RegionOffset;
+import com.sk89q.worldedit.function.visitor.DownwardVisitor;
 import com.sk89q.worldedit.function.visitor.LayerVisitor;
+import com.sk89q.worldedit.function.visitor.NonRisingVisitor;
+import com.sk89q.worldedit.function.visitor.RecursiveVisitor;
 import com.sk89q.worldedit.function.visitor.RegionVisitor;
 import com.sk89q.worldedit.history.UndoContext;
 import com.sk89q.worldedit.history.changeset.BlockOptimizedHistory;
 import com.sk89q.worldedit.history.changeset.ChangeSet;
 import com.sk89q.worldedit.math.BlockVector3;
+import com.sk89q.worldedit.math.Vector3;
 import com.sk89q.worldedit.math.noise.RandomNoise;
 import com.sk89q.worldedit.math.transform.AffineTransform;
 import com.sk89q.worldedit.regions.CuboidRegion;
+import com.sk89q.worldedit.regions.EllipsoidRegion;
 import com.sk89q.worldedit.regions.FlatRegion;
 import com.sk89q.worldedit.regions.Region;
 import com.sk89q.worldedit.regions.Regions;
@@ -78,6 +89,7 @@ import com.sk89q.worldedit.world.block.BlockTypes;
 import com.sk89q.worldedit.world.generation.TreeType;
 import dev.rustfabric.worldedit.EditGeometry;
 import dev.rustfabric.worldedit.EditPaths;
+import dev.rustfabric.worldedit.FloodTraversal;
 import dev.rustfabric.worldedit.HollowRegion;
 import dev.rustfabric.worldedit.ShapePages;
 import java.util.ArrayList;
@@ -622,6 +634,75 @@ public class EditSession implements Extent, AutoCloseable {
             }
         };
         return sides.generate(this, pattern, true);
+    }
+
+    private static Mask nearby(BlockVector3 origin, double radius) {
+        return new RegionMask(new EllipsoidRegion(null, origin, Vector3.at(radius, radius, radius)));
+    }
+
+    public <B extends BlockStateHolder<B>> int fillXZ(BlockVector3 origin, B block, double radius, int depth,
+            boolean recursive) throws MaxChangedBlocksException {
+        return fillXZ(origin, (Pattern) block, radius, depth, recursive);
+    }
+
+    public int fillXZ(BlockVector3 origin, Pattern pattern, double radius, int depth, boolean recursive)
+            throws MaxChangedBlocksException {
+        Objects.requireNonNull(origin);
+        Objects.requireNonNull(pattern);
+        if (!(radius >= 0)) throw new IllegalArgumentException("radius >= 0");
+        if (depth < 1) throw new IllegalArgumentException("depth >= 1");
+
+        var area = new MaskIntersection(nearby(origin, radius),
+                new BoundedHeightMask(FloodTraversal.floor(origin.y(), depth, getWorld().getMinY()),
+                        Math.min(getWorld().getMaxY(), origin.y())),
+                Masks.negate(new ExistingBlockMask(this)));
+        var action = new BlockReplace(this, pattern);
+        var operation = recursive ? new RecursiveVisitor(area, action)
+                : new DownwardVisitor(area, action, origin.y());
+        // An explicitly seeded fill replaces the origin even when already solid.
+        operation.visit(origin);
+        Operations.completeLegacy(operation);
+        return operation.getAffected();
+    }
+
+    private static int flood(BlockVector3 origin, Mask seeds, RecursiveVisitor operation)
+            throws MaxChangedBlocksException {
+        for (var cell : CuboidRegion.fromCenter(origin, 1)) {
+            if (seeds.test(cell)) operation.visit(cell);
+        }
+        Operations.completeLegacy(operation);
+        return operation.getAffected();
+    }
+
+    public int drainArea(BlockVector3 origin, double radius) throws MaxChangedBlocksException {
+        return drainArea(origin, radius, false);
+    }
+
+    public int drainArea(BlockVector3 origin, double radius, boolean waterlogged)
+            throws MaxChangedBlocksException {
+        Objects.requireNonNull(origin);
+        if (!(radius >= 0)) throw new IllegalArgumentException("radius >= 0 required");
+
+        var wet = waterlogged ? new BlockStateMask(this, Map.of("waterlogged", "true"), true) : null;
+        var height = new BoundedHeightMask(getWorld().getMinY(), getWorld().getMaxY());
+        var region = nearby(origin, radius);
+        var liquid = getWorld().createLiquidMask();
+        var area = new MaskIntersection(height, region, waterlogged ? new MaskUnion(liquid, wet) : liquid);
+        var replace = new BlockReplace(this,
+                waterlogged ? new WaterloggedRemover(this) : BlockTypes.AIR.getDefaultState());
+        return flood(origin, area, new RecursiveVisitor(area, replace));
+    }
+
+    public int fixLiquid(BlockVector3 origin, double radius, BlockType fluid)
+            throws MaxChangedBlocksException {
+        Objects.requireNonNull(origin);
+        if (!(radius >= 0)) throw new IllegalArgumentException("radius >= 0 required");
+
+        var seeds = new BlockTypeMask(this, fluid);
+        var target = new MaskUnion(seeds, Masks.negate(new ExistingBlockMask(this)));
+        var spread = new MaskIntersection(new BoundedHeightMask(getWorld().getMinY(),
+                Math.min(origin.y(), getWorld().getMaxY())), nearby(origin, radius), target);
+        return flood(origin, seeds, new NonRisingVisitor(spread, new BlockReplace(this, fluid.getDefaultState())));
     }
 
     @Deprecated
