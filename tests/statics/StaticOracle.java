@@ -3,8 +3,9 @@
 import java.io.*;
 import java.lang.classfile.*;
 import java.lang.constant.ClassDesc;
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
-import java.lang.reflect.*;
 import java.nio.file.*;
 import java.util.*;
 import java.util.zip.*;
@@ -78,17 +79,20 @@ public final class StaticOracle extends ClassLoader {
         };
     }
 
-    public static void main(String[] args) throws Exception {
+    public static void main(String[] args) throws Throwable {
         var loader = new StaticOracle();
         var owners = new HashSet<>(Files.readAllLines(Path.of("owners.txt")));
         for (var path : args) loader.read(Files.newInputStream(Path.of(path)), owners);
-        var methods = new ArrayList<Method>();
+        var methods = new ArrayList<MethodHandle>();
+        var lookup = MethodHandles.lookup();
         for (var line : Files.readAllLines(Path.of("methods.txt"))) {
             var parts = line.split(" ");
             var type = MethodType.fromMethodDescriptorString(parts[2], loader);
-            var method = loader.loadClass(parts[0]).getDeclaredMethod(parts[1], type.parameterArray());
-            method.setAccessible(true);
-            methods.add(method);
+            // Reflection can resolve unrelated signatures on the original game
+            // classes, such as Mth's Fraction overload. Look up only this descriptor.
+            var owner = loader.loadClass(parts[0]);
+            var access = MethodHandles.privateLookupIn(owner, lookup);
+            methods.add(access.findStatic(owner, parts[1], type));
         }
         var output = new PrintWriter(System.out);
         // Compare the entire accepted set without emitting a million rows.
@@ -99,19 +103,18 @@ public final class StaticOracle extends ClassLoader {
         for (var line : Files.readAllLines(Path.of("cases.txt"))) {
             var parts = line.split(" ");
             var method = methods.get(Integer.parseInt(parts[0]));
-            var params = method.getParameterTypes();
-            var values = new Object[params.length];
-            for (int i = 0; i < params.length; ++i) {
-                values[i] = decode(params[i].descriptorString().charAt(0), Long.parseLong(parts[i + 1]));
+            var type = method.type();
+            var values = new Object[type.parameterCount()];
+            for (int i = 0; i < values.length; ++i) {
+                char kind = type.parameterType(i).descriptorString().charAt(0);
+                values[i] = decode(kind, Long.parseLong(parts[i + 1]));
             }
             try {
-                output.println(encode(method.invoke(null, values)));
-            } catch (InvocationTargetException error) {
-                switch (error.getCause()) {
-                    case ArithmeticException e -> output.println("DivisionByZero");
-                    case IllegalArgumentException e -> output.println("InvalidBounds");
-                    default -> throw error;
-                }
+                output.println(encode(method.invokeWithArguments(values)));
+            } catch (ArithmeticException error) {
+                output.println("DivisionByZero");
+            } catch (IllegalArgumentException error) {
+                output.println("InvalidBounds");
             }
         }
         output.flush();
