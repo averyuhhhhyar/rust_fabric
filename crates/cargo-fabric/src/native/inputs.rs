@@ -11,11 +11,22 @@ use std::{
     collections::BTreeSet,
     fs,
     path::{Path, PathBuf},
+    sync::{
+        OnceLock,
+        atomic::{AtomicU64, Ordering},
+    },
 };
 
 pub(super) struct Inputs<'a> {
     library: &'a str,
-    pub stamp: String,
+    pub stamp: Stamp,
+    uncached: OnceLock<String>,
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(super) struct Stamp {
+    digest: String,
+    incomplete: bool,
 }
 
 impl<'a> Inputs<'a> {
@@ -28,11 +39,36 @@ impl<'a> Inputs<'a> {
             .context("expected a cdylib target")?;
         Ok(Self {
             library: &lib.name,
+            uncached: OnceLock::new(),
             stamp: fingerprint(
                 project.package.manifest_path.as_std_path(),
                 lib.src_path.as_std_path(),
                 &project.target,
             )?,
+        })
+    }
+
+    /// Do not walk unrelated source directories outside the package. Their
+    /// files can change without a timestamp change, so conservatively refresh
+    /// just the mod. Reuse this value across discovery and final compilation.
+    pub fn cargo_stamp(&self) -> &str {
+        if !self.stamp.incomplete {
+            return &self.stamp.digest;
+        }
+        self.uncached.get_or_init(|| {
+            static REQUEST: AtomicU64 = AtomicU64::new(0);
+            eprintln!(
+                "Rechecking {} because some source paths are outside the scanned directories",
+                self.library
+            );
+            let request = REQUEST.fetch_add(1, Ordering::Relaxed);
+            let unique = format!(
+                "{}:{}:{request}:{:?}",
+                self.stamp.digest,
+                std::process::id(),
+                std::time::SystemTime::now()
+            );
+            tools::digest(unique.as_bytes())
         })
     }
 
@@ -51,7 +87,7 @@ impl<'a> Inputs<'a> {
     }
 }
 
-fn fingerprint(manifest: &Path, lib: &Path, target: &Path) -> Result<String> {
+fn fingerprint(manifest: &Path, lib: &Path, target: &Path) -> Result<Stamp> {
     let root = manifest
         .parent()
         .context("missing package root")?
@@ -60,50 +96,124 @@ fn fingerprint(manifest: &Path, lib: &Path, target: &Path) -> Result<String> {
         .parent()
         .context("missing library directory")?
         .canonicalize()?;
-    let mut files = BTreeSet::from([manifest.to_owned(), lib.to_owned()]);
+    let mut sources = Sources::default();
+    sources.files.extend([manifest.to_owned(), lib.to_owned()]);
     // Only recurse into the library's source directory. A custom lib.rs can
     // live beside Cargo.toml or outside the package altogether.
-    if dir.starts_with(&root) {
-        // Normalize the output path too, in case Cargo resolved the project
-        // through a symlink. The directory may not exist on the first build.
-        let target = target.canonicalize().unwrap_or_else(|_| target.to_owned());
-        collect(&dir, &target, dir != root, &mut files)?;
+    let target = output_path(target)?;
+    if dir.starts_with(&root) && !dir.starts_with(&target) {
+        sources.collect(&root, &dir, &target)?;
+    } else {
+        sources.links.insert((lib.to_owned(), dir));
+        sources.incomplete = true;
     }
     let mut sha = Sha256::new();
     sha.update(b"rust-fabric/mod-source/v1");
-    for path in files {
+    for path in sources.files {
         // Include the absolute identity for env!("CARGO_MANIFEST_DIR") across
         // checkouts. No path or stamp is added to the published ABI or JAR.
-        let name = path.as_os_str().as_encoded_bytes();
-        sha.update((name.len() as u64).to_le_bytes());
-        sha.update(name);
+        hash_path(&mut sha, &path);
         sha.update(tools::file_hash(&path).with_context(|| format!("reading {}", path.display()))?);
     }
-    Ok(HEXLOWER.encode(&sha.finalize()))
+    // Retargeting a module alias changes the build even when both destinations
+    // were already reachable through other paths. Keep normal stamps unchanged.
+    for (alias, destination) in sources.links {
+        sha.update(b"link");
+        hash_path(&mut sha, &alias);
+        hash_path(&mut sha, &destination);
+    }
+    Ok(Stamp {
+        digest: HEXLOWER.encode(&sha.finalize()),
+        incomplete: sources.incomplete,
+    })
 }
 
-fn collect(
-    dir: &Path,
-    target: &Path,
-    recursive: bool,
-    files: &mut BTreeSet<PathBuf>,
-) -> Result<()> {
-    let mut dirs = vec![(dir.to_owned(), recursive)];
-    while let Some((dir, recurse)) = dirs.pop() {
-        for entry in fs::read_dir(&dir).with_context(|| format!("listing {}", dir.display()))? {
-            let entry = entry?;
-            let path = entry.path();
-            let kind = entry.file_type()?;
-            if kind.is_dir() && (recurse || entry.file_name() == "src") && path != target {
-                dirs.push((path, true));
-            } else if path.extension().is_some_and(|ext| ext == "rs")
-                && (kind.is_file() || (kind.is_symlink() && path.is_file()))
-            {
-                files.insert(path);
+// A first build can start through a workspace alias before target/fabric
+// exists. Resolve its deepest existing ancestor just as we do source paths.
+fn output_path(target: &Path) -> Result<PathBuf> {
+    for parent in target.ancestors() {
+        match parent.canonicalize() {
+            Ok(base) => return Ok(base.join(target.strip_prefix(parent)?)),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => {
+                return Err(error).with_context(|| format!("resolving {}", parent.display()));
             }
         }
     }
-    Ok(())
+    Ok(std::env::current_dir()?.join(target))
+}
+
+fn hash_path(sha: &mut Sha256, path: &Path) {
+    let name = path.as_os_str().as_encoded_bytes();
+    sha.update((name.len() as u64).to_le_bytes());
+    sha.update(name);
+}
+
+#[derive(Default)]
+struct Sources {
+    files: BTreeSet<PathBuf>,
+    links: BTreeSet<(PathBuf, PathBuf)>,
+    incomplete: bool,
+}
+
+impl Sources {
+    fn collect(&mut self, root: &Path, start: &Path, target: &Path) -> Result<()> {
+        let mut seen = BTreeSet::new();
+        let mut dirs = vec![start.to_owned()];
+        while let Some(dir) = dirs.pop() {
+            if !seen.insert(dir.clone()) {
+                continue;
+            }
+            for entry in fs::read_dir(&dir).with_context(|| format!("listing {}", dir.display()))? {
+                let entry = entry?;
+                let mut path = entry.path();
+                let mut kind = entry.file_type()?;
+                let recurse = dir != root || entry.file_name() == "src";
+                let rust = path.extension().is_some_and(|ext| ext == "rs");
+                if kind.is_symlink() {
+                    let dest = match path.canonicalize() {
+                        Ok(dest) => dest,
+                        Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                        Err(error) => {
+                            return Err(error).with_context(|| {
+                                format!("resolving source link {}", path.display())
+                            });
+                        }
+                    };
+                    if dest.starts_with(target) {
+                        continue;
+                    }
+                    kind = dest.symlink_metadata()?.file_type();
+                    if !(kind.is_dir() && recurse || kind.is_file() && rust) {
+                        continue;
+                    }
+                    self.links.insert((path.clone(), dest.clone()));
+                    if kind.is_file() {
+                        // Hash an explicitly linked Rust file, including external
+                        // ones, but never discover inputs in its parent directory.
+                        self.files.insert(path);
+                        continue;
+                    }
+                    if seen.contains(&dest) {
+                        continue;
+                    }
+                    // Do not expand an alias into a parent of the build outputs
+                    // or scan unrelated files outside this package.
+                    if !dest.starts_with(root) || dest == root || target.starts_with(&dest) {
+                        self.incomplete = true;
+                        continue;
+                    }
+                    path = dest;
+                }
+                if kind.is_dir() && recurse && path != target {
+                    dirs.push(path);
+                } else if kind.is_file() && rust {
+                    self.files.insert(path);
+                }
+            }
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -116,7 +226,8 @@ mod tests {
         let dir = tempfile::tempdir()?;
         let inputs = |library| Inputs {
             library,
-            stamp: String::new(),
+            stamp: Stamp::default(),
+            uncached: OnceLock::new(),
         };
         let first = inputs("some-mod").lock(dir.path(), "linux-x86_64")?;
         let alias = inputs("Some_Mod").lock_path(dir.path(), "linux-x86_64");
@@ -205,6 +316,213 @@ mod tests {
         assert_eq!(initial, read()?);
         fs::write(&lib, "fn b() {}")?;
         assert_ne!(initial, read()?);
+        Ok(())
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod linked_tests {
+    // TODO: exercise platform-native directory aliases and timestamp resolution
+    // separately on Windows and macOS. These fixtures use Linux symlinks.
+    use super::*;
+    use std::{
+        os::unix::fs::symlink,
+        time::{Duration, UNIX_EPOCH},
+    };
+
+    #[test]
+    fn linked_modules_detect_old_and_future_same_size_edits() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let root = temp.path().join("project");
+        let alias = temp.path().join("workspace");
+        let src = root.join("src");
+        let target = root.join("target/fabric");
+        fs::create_dir_all(&src)?;
+        fs::create_dir_all(&target)?;
+        fs::create_dir(root.join("shared"))?;
+        symlink(&root, &alias)?;
+        symlink("../shared", src.join("model"))?;
+        symlink("../src", root.join("shared/back"))?;
+        symlink("../target/fabric", src.join("output"))?;
+        fs::write(root.join("Cargo.toml"), "[package]")?;
+        fs::write(root.join("Cargo.lock"), "unchanged")?;
+        fs::write(src.join("lib.rs"), "mod model;")?;
+        let read = || {
+            fingerprint(
+                &alias.join("Cargo.toml"),
+                &alias.join("src/lib.rs"),
+                &alias.join("target/fabric"),
+            )
+        };
+        let module = root.join("shared/mod.rs");
+        for seconds in [1_000_000_000, 4_102_444_800] {
+            let stamp = UNIX_EPOCH + Duration::from_secs(seconds);
+            let edit = |text: &str| -> Result<()> {
+                fs::write(&module, text)?;
+                fs::File::open(&module)?.set_modified(stamp)?;
+                Ok(())
+            };
+            edit("fn a() {}")?;
+            let initial = read()?;
+            fs::write(target.join("generated.rs"), "ignored")?;
+            assert_eq!(initial, read()?);
+            edit("fn b() {}")?;
+            assert_eq!(module.metadata()?.modified()?, stamp);
+            assert_ne!(initial, read()?);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn retargeting_between_two_visible_modules_changes_identity() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let root = temp.path();
+        let src = root.join("src");
+        for name in ["a", "b"] {
+            let directory = src.join(name);
+            fs::create_dir_all(&directory)?;
+            fs::write(directory.join("mod.rs"), name)?;
+        }
+        fs::write(root.join("Cargo.toml"), "[package]")?;
+        fs::write(src.join("lib.rs"), "mod selected;")?;
+        let read = || {
+            fingerprint(
+                &root.join("Cargo.toml"),
+                &src.join("lib.rs"),
+                &root.join("target/fabric"),
+            )
+        };
+        let alias = src.join("selected");
+        symlink("a", &alias)?;
+        let initial = read()?;
+        fs::remove_file(&alias)?;
+        symlink("b", &alias)?;
+        assert_ne!(initial, read()?);
+        Ok(())
+    }
+
+    #[test]
+    fn external_modules_refresh_the_mod_without_scanning_neighbors() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let root = temp.path().join("project");
+        let src = root.join("src");
+        let outside = temp.path().join("external");
+        fs::create_dir_all(&src)?;
+        fs::create_dir_all(&outside)?;
+        fs::write(root.join("Cargo.toml"), "[package]")?;
+        fs::write(src.join("lib.rs"), "mod model;")?;
+        symlink(&outside, src.join("model"))?;
+        let read = || -> Result<Inputs<'static>> {
+            Ok(Inputs {
+                library: "demo",
+                stamp: fingerprint(
+                    &root.join("Cargo.toml"),
+                    &src.join("lib.rs"),
+                    &root.join("target/fabric"),
+                )?,
+                uncached: OnceLock::new(),
+            })
+        };
+        let first = read()?;
+        fs::write(outside.join("neighbor.rs"), "out of scope")?;
+        let next = read()?;
+        assert_eq!(first.stamp, next.stamp);
+        assert!(first.stamp.incomplete);
+        assert_eq!(first.cargo_stamp(), first.cargo_stamp());
+        assert_ne!(first.cargo_stamp(), next.cargo_stamp());
+        assert_eq!(first.cargo_stamp().len(), 64);
+        fs::remove_file(src.join("model"))?;
+        fs::create_dir(src.join("model"))?;
+        symlink(".", src.join("model/cycle"))?;
+        let local = read()?;
+        assert!(!local.stamp.incomplete);
+        assert_eq!(local.cargo_stamp(), read()?.cargo_stamp());
+        Ok(())
+    }
+
+    #[test]
+    fn redirected_source_root_never_walks_the_external_directory() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let root = temp.path().join("project");
+        let external = temp.path().join("external");
+        fs::create_dir(&root)?;
+        fs::create_dir(&external)?;
+        fs::write(root.join("Cargo.toml"), "[package]")?;
+        fs::write(external.join("lib.rs"), "mod body;")?;
+        symlink(&external, root.join("src"))?;
+        let read = || {
+            fingerprint(
+                &root.join("Cargo.toml"),
+                &root.join("src/lib.rs"),
+                &root.join("target/fabric"),
+            )
+        };
+        let before = read()?;
+        assert!(before.incomplete);
+        fs::write(external.join("body.rs"), "fn a() {}")?;
+        assert_eq!(before, read()?);
+        fs::write(external.join("lib.rs"), "mod next;")?;
+        assert_ne!(before, read()?);
+        Ok(())
+    }
+
+    #[test]
+    fn individual_external_rust_files_participate_in_both_source_checks() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let root = temp.path().join("project");
+        let src = root.join("src");
+        let file = temp.path().join("outside.rs");
+        fs::create_dir_all(&src)?;
+        fs::write(root.join("Cargo.toml"), "[package]")?;
+        fs::write(src.join("lib.rs"), "mod linked;")?;
+        fs::write(&file, "fn a() {}")?;
+        symlink(&file, src.join("linked.rs"))?;
+        let read = || {
+            fingerprint(
+                &root.join("Cargo.toml"),
+                &src.join("lib.rs"),
+                &root.join("target/fabric"),
+            )
+        };
+        let before = read()?;
+        assert!(!before.incomplete);
+        fs::write(temp.path().join("neighbor.rs"), "ignored")?;
+        assert_eq!(before, read()?);
+        let original_time = file.metadata()?.modified()?;
+        fs::write(&file, "fn b() {}")?;
+        fs::File::open(&file)?.set_modified(original_time)?;
+        assert_ne!(before, read()?);
+        Ok(())
+    }
+
+    #[test]
+    fn new_output_aliases_never_expand_into_generated_trees() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let root = temp.path().join("project");
+        let alias = temp.path().join("workspace");
+        let src = root.join("src");
+        let target = root.join("target/fabric");
+        fs::create_dir_all(&src)?;
+        fs::create_dir(root.join("target"))?;
+        symlink(&root, &alias)?;
+        symlink("../target", src.join("parent"))?;
+        symlink("../target/fabric/nested", src.join("nested"))?;
+        fs::write(root.join("Cargo.toml"), "[package]")?;
+        fs::write(src.join("lib.rs"), "")?;
+        let read = || {
+            fingerprint(
+                &alias.join("Cargo.toml"),
+                &alias.join("src/lib.rs"),
+                &alias.join("target/fabric"),
+            )
+        };
+        let before = read()?;
+        fs::create_dir_all(target.join("nested"))?;
+        fs::write(target.join("nested/generated.rs"), "excluded")?;
+        fs::write(root.join("target/another.rs"), "excluded")?;
+        assert_eq!(before, read()?);
+        symlink("loop", src.join("loop"))?;
+        assert!(read().unwrap_err().to_string().contains("source link"));
         Ok(())
     }
 }

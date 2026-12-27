@@ -476,7 +476,7 @@ impl Project {
         let target = self.target.join(target);
         build
             .env("RUST_FABRIC_BINDINGS", &generated)
-            .env("RUST_FABRIC_MOD_INPUT", &inputs.stamp);
+            .env("RUST_FABRIC_MOD_INPUT", inputs.cargo_stamp());
         crate::coverage::prepare(tools, &generated, selection, &mut build)?;
         // A per-mod install name in RUSTFLAGS would rebuild every dependency
         // each time the user switches between mods in the same workspace.
