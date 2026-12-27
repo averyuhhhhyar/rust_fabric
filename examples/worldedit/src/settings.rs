@@ -17,6 +17,8 @@ pub(crate) struct Settings {
     pub navigation_distance: u32,
     pub vertical_height: i32,
     pub max_radius: i32,
+    pub butcher_default_radius: i32,
+    pub butcher_max_radius: i32,
     pub max_brush_radius: i32,
     pub max_super_pickaxe_size: i32,
     pub pickaxe_drop: bool,
@@ -49,6 +51,8 @@ impl Default for Settings {
             navigation_distance: NAVIGATION_DISTANCE,
             vertical_height: VERTICAL_HEIGHT,
             max_radius: MAX_RADIUS,
+            butcher_default_radius: -1,
+            butcher_max_radius: -1,
             max_brush_radius: MAX_BRUSH_RADIUS,
             max_super_pickaxe_size: MAX_SUPER_PICKAXE_SIZE,
             pickaxe_drop: true,
@@ -197,6 +201,12 @@ impl Settings {
             "max-super-pickaxe-size" => {
                 self.max_super_pickaxe_size =
                     crate::util::numbers::integer(&value).unwrap_or(MAX_SUPER_PICKAXE_SIZE)
+            }
+            "butcher-max-radius" => {
+                self.butcher_max_radius = crate::util::numbers::integer(&value).unwrap_or(-1)
+            }
+            "butcher-default-radius" => {
+                self.butcher_default_radius = crate::util::numbers::integer(&value).unwrap_or(-1)
             }
             "max-brush-radius" => {
                 self.max_brush_radius =

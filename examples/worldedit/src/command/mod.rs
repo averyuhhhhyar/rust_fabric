@@ -12,6 +12,7 @@ mod completion;
 pub mod context;
 pub(crate) mod distribution;
 mod draw;
+mod entities;
 mod feature;
 mod feedback;
 mod formula;

@@ -37,6 +37,12 @@ macro_rules! group {
 
 const BRUSHES: &[Spec] = &[
     command!(
+        ["butcher", "kill"],
+        "brush.butcher",
+        "[-abfgnprtw] [radius]",
+        tool::brush::equip
+    ),
+    command!(
         ["morph"],
         "brush.morph",
         "[brushSize] [minErodeFaces] [numErodeIterations] [minDilateFaces] [numDilateIterations]",
@@ -289,7 +295,7 @@ pub(super) const COMMANDS: &[Spec] = &[
     group!(
         ["brush", "br", "/brush", "/br"],
         "",
-        "<apply|biome|clipboard|cylinder|deform|dilate|erode|extinguish|feature|forest|gravity|lower|morph|none|paint|raise|set|smooth|snow|snowsmooth|sphere|splatter>",
+        "<apply|biome|butcher|clipboard|cylinder|deform|dilate|erode|extinguish|feature|forest|gravity|lower|morph|none|paint|raise|set|smooth|snow|snowsmooth|sphere|splatter>",
         BRUSHES
     ),
     command!(
@@ -841,6 +847,18 @@ pub(super) const COMMANDS: &[Spec] = &[
         "thaw",
         "[size] [height]",
         super::weather::run
+    ),
+    command!(
+        ["butcher"],
+        "butcher",
+        "[-abfgnprtw] [radius]",
+        super::entities::run
+    ),
+    command!(
+        ["remove", "rem", "rement"],
+        "remove",
+        "<remover> <radius>",
+        super::entities::run
     ),
     command!(
         ["removeabove", "/removeabove"],

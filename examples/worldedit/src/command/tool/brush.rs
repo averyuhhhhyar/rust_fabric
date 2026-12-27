@@ -29,6 +29,7 @@ use std::{cell::RefCell, rc::Rc};
 
 #[derive(Debug)]
 enum Shape {
+    Butcher(crate::command::entities::Categories),
     Clipboard(Box<stamp::Stamp>),
     Biome(Geometry, bool, fabric::server::biomes::Biome),
     Region(Geometry, Mode),
@@ -47,6 +48,7 @@ enum Shape {
 impl Shape {
     fn permission(&self) -> &'static str {
         match self {
+            Self::Butcher(_) => "worldedit:brush.butcher",
             Self::Clipboard(_) => "worldedit:brush.clipboard",
             Self::Biome(..) => "worldedit:brush.biome",
             Self::Region(_, mode) => mode.permission(),
@@ -109,6 +111,10 @@ impl Brush {
         let extent = (radius + 0.5).ceil().max(0.) as i32;
         let mut region = None;
         let height = match self.shape {
+            Shape::Butcher(flags) => {
+                crate::command::entities::brush(call, origin, radius, flags)?;
+                return Ok(true);
+            }
             Shape::Morph(brush) => {
                 brush.apply(call, origin, radius, self.mask.as_mut())?;
                 return Ok(true);
@@ -326,7 +332,15 @@ fn install(tools: &mut super::Wands, key: String, brush: Brush) -> Result<Rc<Ref
 
 pub(in crate::command) fn equip(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let key = held(call)?;
-    let (shape, pattern, radius) = if matches!(call.literal, "morph" | "dilate" | "erode") {
+    let (shape, pattern, radius) = if call.literal == "butcher" {
+        let radius = double(args.next().unwrap_or("5"), "[radius]", "any double")?;
+        let flags = crate::command::entities::Categories::requested(args).permitted(call.source)?;
+        (
+            Shape::Butcher(flags),
+            Pattern::Block(call.block("air")?),
+            radius,
+        )
+    } else if matches!(call.literal, "morph" | "dilate" | "erode") {
         let radius = if call.literal == "morph"
             && args
                 .peek()
@@ -464,7 +478,23 @@ pub(in crate::command) fn equip(call: &mut Call, args: &mut Arguments) -> Result
         (shape, pattern, radius)
     };
     args.finish()?;
-    limit(call, radius)?;
+    if matches!(shape, Shape::Butcher(_)) {
+        let config = call.wands.config();
+        let mut maximum = config.max_brush_radius;
+        if call.source.has_permission("worldedit:butcher")? {
+            maximum = maximum.max(config.butcher_max_radius);
+        }
+        if radius > f64::from(maximum) {
+            use crate::command::feedback::RED;
+            call.source.reply_styled(&[
+                span("Maximum allowed brush radius: ", RED),
+                span(&format!("{maximum}.0"), RED),
+            ])?;
+            return Ok(());
+        }
+    } else {
+        limit(call, radius)?;
+    }
     if let Shape::Splatter(decay) = shape
         && !(0..=10).contains(&decay)
     {
@@ -499,6 +529,11 @@ pub(in crate::command) fn equip(call: &mut Call, args: &mut Arguments) -> Result
 
 fn report(call: &mut Call, shape: &Shape, radius: f64) -> Result<()> {
     match shape {
+        Shape::Butcher(_) => call.source.reply_styled(&[
+            span("Butcher brush equipped (", PURPLE),
+            span(&(radius as i32).to_string(), PURPLE),
+            span(").", PURPLE),
+        ])?,
         Shape::Generate(generator) => call.source.reply_styled(&[
             span("Set brush to ", PURPLE),
             span(&generator.description(), PURPLE),
