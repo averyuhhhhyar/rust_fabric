@@ -25,6 +25,7 @@ mod pagination;
 mod performance;
 mod platform;
 mod region;
+mod registry;
 mod registry_order;
 mod schematic;
 mod search;
@@ -247,7 +248,12 @@ fn execute_in(
         child_command: command.contains(' '),
     };
     let mut usage = spec.usage;
-    let result = Arguments::parse(tokens, spec.flags).and_then(|mut args| {
+    let parsed = if call.literal == "/registry" {
+        Arguments::parse_variable(tokens, spec.flags, 2)
+    } else {
+        Arguments::parse(tokens, spec.flags)
+    };
+    let result = parsed.and_then(|mut args| {
         let result = run(&mut call, &mut args);
         usage = args.usage.unwrap_or(usage);
         result

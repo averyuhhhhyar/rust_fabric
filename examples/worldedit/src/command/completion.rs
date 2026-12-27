@@ -356,6 +356,7 @@ fn choices(
         _ if spec.usage.contains("pattern") || spec.usage.contains("<to>") => {
             blocks::pattern(source, last)?
         }
+        "/registry" if preceding.is_empty() => starting_with(super::registry::NAMES, &prefix),
         "/update" if preceding.is_empty() => super::update::suggest(last),
         "/trim" if preceding.is_empty() => mask_choices(source, last)?,
         _ if spec.usage.contains("mask") => blocks::suggest(source, last)?,

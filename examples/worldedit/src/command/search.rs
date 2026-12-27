@@ -12,7 +12,7 @@ use crate::{Error, Result, internal::command::escape};
 use fabric::{java::Java, server::chat::RichSpan};
 
 #[fabric::java_method(class = "dev.rustfabric.worldedit.ItemDescriptions", name = "keys")]
-fn description_keys(java: &mut Java, ids: &str) -> fabric::Result<String> {}
+pub(super) fn description_keys(java: &mut Java, ids: &str) -> fabric::Result<String> {}
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 enum Scope {

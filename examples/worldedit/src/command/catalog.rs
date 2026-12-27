@@ -622,6 +622,12 @@ pub(super) const COMMANDS: &[Spec] = &[
         selection::adjust
     ),
     command!(
+        ["/registry"],
+        "registry",
+        "<registry> [-p <page>] [queryBits...]",
+        super::registry::search
+    ),
+    command!(
         ["/update"],
         "update",
         "[sideEffectSet]",
