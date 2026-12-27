@@ -36,15 +36,7 @@ pub(super) fn visit(
     };
     shape.points().try_for_each(|p| {
         let pick = draw(p);
-        for offset in [
-            Point::EAST,
-            -Point::EAST,
-            Point::SOUTH,
-            -Point::SOUTH,
-            Point::UP,
-            -Point::UP,
-        ] {
-            let q = p.wrapping_add(offset);
+        for q in neighbors(p) {
             draw(q);
             // makeWalls extends only the top and bottom of the box.
             if walls && !(min.y..=max.y).contains(&q.y) {
@@ -56,6 +48,18 @@ pub(super) fn visit(
         }
         Ok(())
     })
+}
+
+pub(super) fn neighbors(p: Point) -> [Point; 6] {
+    [
+        Point::EAST,
+        -Point::EAST,
+        Point::SOUTH,
+        -Point::SOUTH,
+        Point::UP,
+        -Point::UP,
+    ]
+    .map(|offset| p.wrapping_add(offset))
 }
 
 #[cfg(test)]

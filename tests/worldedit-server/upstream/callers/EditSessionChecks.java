@@ -42,8 +42,10 @@ import com.sk89q.worldedit.function.pattern.Pattern;
 import com.sk89q.worldedit.function.visitor.LayerVisitor;
 import com.sk89q.worldedit.math.BlockVector2;
 import com.sk89q.worldedit.math.BlockVector3;
+import com.sk89q.worldedit.math.Vector3;
 import com.sk89q.worldedit.regions.AbstractRegion;
 import com.sk89q.worldedit.regions.CuboidRegion;
+import com.sk89q.worldedit.regions.EllipsoidRegion;
 import com.sk89q.worldedit.regions.FlatRegion;
 import com.sk89q.worldedit.regions.NullRegion;
 import com.sk89q.worldedit.regions.Polygonal2DRegion;
@@ -51,6 +53,8 @@ import com.sk89q.worldedit.regions.Region;
 import com.sk89q.worldedit.regions.RegionIntersection;
 import com.sk89q.worldedit.regions.RegionOperationException;
 import com.sk89q.worldedit.regions.selector.CuboidRegionSelector;
+import com.sk89q.worldedit.regions.shape.ArbitraryShape;
+import com.sk89q.worldedit.regions.shape.RegionShape;
 import com.sk89q.worldedit.registry.state.BooleanProperty;
 import com.sk89q.worldedit.registry.state.Property;
 import com.sk89q.worldedit.session.ClipboardHolder;
@@ -869,6 +873,76 @@ public final class EditSessionChecks {
         System.out.println("RF_RESULT sections " + cube.getChunks() + " " + cube.getChunkCubes());
     }
 
+    private static final class Samples implements Pattern {
+        private final BaseBlock block = state("shell").toBaseBlock();
+        private final List<String> points = new ArrayList<>();
+
+        @Override public BaseBlock applyBlock(BlockVector3 point) {
+            points.add(point.x() + "," + point.y() + "," + point.z());
+            return block;
+        }
+    }
+
+    private static void shells(WorldEdit api) throws Exception {
+        var low = BlockVector3.at(0, 4, 0);
+        var box = new CuboidRegion(low, BlockVector3.at(2, 6, 2));
+        var angled = new Polygonal2DRegion(null, List.of(
+                BlockVector2.at(-1, 0), BlockVector2.at(3, 0),
+                BlockVector2.at(2, 2), BlockVector2.at(0, 3)), 4, 6);
+        var oval = new EllipsoidRegion(BlockVector3.at(0, 5, 0), Vector3.at(1.75, 1.5, 1.25));
+        for (Region shape : List.of(box, angled, oval)) {
+            var samples = new Samples();
+            try (var edit = api.newEditSessionBuilder().world(new Storage()).build()) {
+                int faces = edit.makeFaces(shape, samples);
+                int middle = samples.points.size();
+                int sides = edit.makeWalls(shape, samples);
+                System.out.println("RF_RESULT shell-" + shape.getClass().getSimpleName() + " " + faces + ":" + sides
+                        + ":" + middle + ":" + samples.points);
+            }
+        }
+
+        var samples = new Samples();
+        var custom = new ArbitraryShape(box) {
+            @Override protected BaseBlock getMaterial(int x, int y, int z, BaseBlock fallback) {
+                if (fallback != samples.block) throw new AssertionError("material identity");
+                return y == 5 && x + z != 1 ? fallback : null;
+            }
+            boolean extentIsPreserved() { return extent == box && getExtent() == box; }
+        };
+        try (var edit = api.newEditSessionBuilder().world(new Storage()).build()) {
+            int first = custom.generate(edit, samples, true);
+            int afterFirst = samples.points.size();
+            int second = custom.generate(edit, samples, true);
+            int afterSecond = samples.points.size();
+            int third = custom.generate(edit, samples, false);
+            System.out.println("RF_RESULT shell-cache " + custom.extentIsPreserved() + ":" + first + ":" + second + ":" + third
+                    + ":" + afterFirst + ":" + afterSecond + ":" + samples.points);
+        }
+
+        var marker = new IllegalStateException("probe");
+        var failure = new RegionShape(box) {
+            @Override protected BaseBlock getMaterial(int x, int y, int z, BaseBlock fallback) {
+                if (x == 1 && y == 4 && z == 0) throw marker;
+                return super.getMaterial(x, y, z, fallback);
+            }
+        };
+        samples.points.clear();
+        try (var edit = api.newEditSessionBuilder().world(new Storage()).maxBlocks(2).build()) {
+            try {
+                failure.generate(edit, samples, true);
+                throw new AssertionError("missing pattern failure");
+            } catch (IllegalStateException expected) {
+                if (expected != marker) throw expected;
+            }
+            try {
+                new RegionShape(box).generate(edit, samples, true);
+                throw new AssertionError("missing write limit");
+            } catch (MaxChangedBlocksException expected) {
+                System.out.println("RF_RESULT shell-failure " + edit.size() + ":" + samples.points);
+            }
+        }
+    }
+
     private static void paths(WorldEdit api) throws Exception {
         var start = BlockVector3.at(-3, 1, 2);
         var end = BlockVector3.at(3, 2, -1);
@@ -1576,6 +1650,10 @@ public final class EditSessionChecks {
                 resizing();
                 surfaces(api);
                 chunks();
+            }
+            if (args.length == 0 || args[0].equals("shells")) {
+                trace.clear();
+                shells(api);
             }
             if (args.length == 0 || args[0].equals("paths")) {
                 trace.clear();

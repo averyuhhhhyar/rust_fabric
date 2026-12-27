@@ -58,6 +58,7 @@ import com.sk89q.worldedit.regions.FlatRegion;
 import com.sk89q.worldedit.regions.Region;
 import com.sk89q.worldedit.regions.Regions;
 import com.sk89q.worldedit.regions.RegionOperationException;
+import com.sk89q.worldedit.regions.shape.RegionShape;
 import com.sk89q.worldedit.util.Location;
 import com.sk89q.worldedit.util.Countable;
 import com.sk89q.worldedit.util.SideEffectSet;
@@ -585,6 +586,29 @@ public class EditSession implements Extent, AutoCloseable {
         return setBlocks(new CuboidRegion(getWorld(),
             BlockVector3.at(corners[0], corners[1], corners[2]),
             BlockVector3.at(corners[3], corners[4], corners[5])), pattern);
+    }
+
+    public int makeFaces(Region region, Pattern pattern) throws MaxChangedBlocksException {
+        Objects.requireNonNull(region);
+        Objects.requireNonNull(pattern);
+        if (region instanceof CuboidRegion) return makeCuboidFaces(region, pattern);
+        return new RegionShape(region).generate(this, pattern, true);
+    }
+
+    public int makeWalls(Region region, Pattern pattern) throws MaxChangedBlocksException {
+        Objects.requireNonNull(region);
+        Objects.requireNonNull(pattern);
+        if (region instanceof CuboidRegion) return makeCuboidWalls(region, pattern);
+        int floor = region.getMinimumPoint().y();
+        int ceiling = region.getMaximumPoint().y();
+        var sides = new RegionShape(region) {
+            @Override protected BaseBlock getMaterial(int x, int y, int z, BaseBlock defaultMaterial) {
+                // The wall callback accepts vertical probes past either cap
+                // without calling a foreign region's contains method.
+                return y < floor || y > ceiling ? defaultMaterial : super.getMaterial(x, y, z, defaultMaterial);
+            }
+        };
+        return sides.generate(this, pattern, true);
     }
 
     @Deprecated
