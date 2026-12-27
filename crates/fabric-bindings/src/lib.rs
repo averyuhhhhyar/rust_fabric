@@ -61,7 +61,32 @@ pub mod java {
     pub use jni::objects::JByteArray;
     /// Borrow a Java double array inside a callback with `java.env.cast_local::<JDoubleArray>(object)`.
     pub use jni::objects::JDoubleArray;
-    pub use jni::objects::JObject;
+    pub use jni::objects::{JObject, JString};
+
+    /// Build a local Java string without normalizing unpaired UTF-16 surrogates.
+    ///
+    /// Use `String` for normal text. For callbacks that must preserve Java code
+    /// units, declare a `JString<'local>` argument or return value. It stays on
+    /// the callback thread and expires with that JNI frame, just like `JObject`.
+    pub fn string_from_utf16<'local>(
+        env: &mut jni::Env<'local>,
+        units: &[u16],
+    ) -> jni::errors::Result<JString<'local>> {
+        use jni::{
+            JValue, jni_sig, jni_str,
+            objects::{Auto, JCharArray},
+        };
+
+        let chars = Auto::new(JCharArray::new(env, units.len())?);
+        chars.set_region(env, 0, units)?;
+        let string = env.new_object(
+            jni_str!("java/lang/String"),
+            jni_sig!("([C)V"),
+            &[JValue::Object(&chars)],
+        )?;
+        env.cast_local::<JString>(string)
+    }
+
     /// Passed to generated method and field bindings. Never send it to a worker.
     pub struct Java<'a, 'local> {
         pub env: &'a mut jni::Env<'local>,

@@ -18,7 +18,7 @@ use jni::{
     Env, JValue,
     errors::{Error, JniError},
     jni_sig, jni_str,
-    objects::{Auto, JCharArray, JClass, JDoubleArray, JIntArray, JObject, JString},
+    objects::{Auto, JClass, JDoubleArray, JIntArray, JObject, JString},
 };
 pub use levels::LevelInfo;
 use std::{
@@ -465,13 +465,7 @@ impl<'local> Context<'_, 'local> {
     /// isolated surrogates. Use [Self::reply] for ordinary Rust strings.
     /// The low 24 bits encode the RGB color.
     pub fn reply_utf16(&mut self, units: &[u16], rgb: u32) -> Result<()> {
-        let chars = Auto::new(JCharArray::new(self.env, units.len())?);
-        chars.set_region(self.env, 0, units)?;
-        let message = Auto::new(self.env.new_object(
-            jni_str!("java/lang/String"),
-            jni_sig!("([C)V"),
-            &[JValue::Object(&chars)],
-        )?);
+        let message = Auto::new(crate::java::string_from_utf16(self.env, units)?);
         self.reply_string(&message, rgb)
     }
 

@@ -15,6 +15,9 @@ struct Value {
     variant: &'static str,
     get: &'static str,
     writable: bool,
+    // String and JString have identical descriptors. Only String crosses
+    // the Unicode conversion boundary.
+    raw_string: bool,
 }
 
 fn ty_name(ty: &Type) -> Option<String> {
@@ -27,7 +30,8 @@ fn ty_name(ty: &Type) -> Option<String> {
 }
 
 fn value(ty: &Type) -> syn::Result<Value> {
-    let (desc, variant, get) = match ty_name(ty).as_deref() {
+    let name = ty_name(ty);
+    let (desc, variant, get) = match name.as_deref() {
         Some("i32") => ("I", "Int", "i"),
         Some("i64") => ("J", "Long", "j"),
         Some("i8") => ("B", "Byte", "b"),
@@ -36,13 +40,13 @@ fn value(ty: &Type) -> syn::Result<Value> {
         Some("bool") => ("Z", "Bool", "z"),
         Some("f32") => ("F", "Float", "f"),
         Some("f64") => ("D", "Double", "d"),
-        Some("String") | Some("str") => ("Ljava/lang/String;", "Object", "l"),
+        Some("String" | "str" | "JString") => ("Ljava/lang/String;", "Object", "l"),
         Some("JObject") => ("Ljava/lang/Object;", "Object", "l"),
         Some("()") => ("V", "Void", "v"),
         _ => {
             return Err(Error::new_spanned(
                 ty,
-                "expected a JVM primitive, String, JObject or ()",
+                "expected a JVM primitive, String, JString, JObject or ()",
             ));
         }
     };
@@ -51,6 +55,7 @@ fn value(ty: &Type) -> syn::Result<Value> {
         variant,
         get,
         writable: false,
+        raw_string: name.as_deref() == Some("JString"),
     })
 }
 
@@ -62,6 +67,7 @@ impl Value {
                 variant: "UnsignedByte",
                 get: "b",
                 writable,
+                raw_string: false,
             });
         }
         let mut element = value(ty)?;
@@ -289,14 +295,14 @@ pub fn expand(action: &str, args: TokenStream, mut item: ItemFn) -> syn::Result<
         for (i, (arg, ty, borrowed)) in params.iter().enumerate() {
             let variant = format_ident!("{}", ty.variant);
             let value = match ty.desc {
-                "Ljava/lang/String;" => {
+                "Ljava/lang/String;" if !ty.raw_string => {
                     let local = format_ident!("__rf_str_{i}");
                     setup.push(
                         quote!(let #local=jni::objects::Auto::new(#ctx.env.new_string(#arg)?);),
                     );
                     quote!(&#local)
                 }
-                "Ljava/lang/Object;" if !borrowed => quote!(&#arg),
+                "Ljava/lang/Object;" | "Ljava/lang/String;" if !borrowed => quote!(&#arg),
                 _ => quote!(#arg),
             };
             values.push(quote!(jni::JValue::#variant(#value)));
@@ -304,7 +310,9 @@ pub fn expand(action: &str, args: TokenStream, mut item: ItemFn) -> syn::Result<
         let getter = format_ident!("{}", result.get);
         let bridge_method = format!("rf{hash}");
         let marker = format!("__rustfabric_use_v2[reflect.{hash}]__");
-        let ret = if result.desc == "Ljava/lang/String;" {
+        let ret = if result.raw_string {
+            quote!(#ctx.env.cast_local::<jni::objects::JString>(returned.l()?))
+        } else if result.desc == "Ljava/lang/String;" {
             quote! {
                 let string=jni::objects::Auto::new(#ctx.env.cast_local::<jni::objects::JString>(returned.l()?)?);
                 string.try_to_string(#ctx.env)
@@ -347,7 +355,7 @@ pub fn expand(action: &str, args: TokenStream, mut item: ItemFn) -> syn::Result<
         let arg = format_ident!("a{i}");
         let abi = ty.abi();
         args.push(quote!(#arg:#abi));
-        if ty.desc == "Ljava/lang/String;" {
+        if ty.desc == "Ljava/lang/String;" && !ty.raw_string {
             // Convert before the optional Java context exclusively borrows the environment.
             string_inputs.push(quote!(let #arg = #arg.try_to_string(__env)?;));
         }
@@ -355,7 +363,7 @@ pub fn expand(action: &str, args: TokenStream, mut item: ItemFn) -> syn::Result<
     }
     let ret = result.abi();
     let propagate = fallible.then(|| quote!(?));
-    let finish = if result.desc == "Ljava/lang/String;" {
+    let finish = if result.desc == "Ljava/lang/String;" && !result.raw_string {
         quote!(__env.new_string(__value))
     } else {
         quote!(Ok(__value))
@@ -387,6 +395,26 @@ pub fn expand(action: &str, args: TokenStream, mut item: ItemFn) -> syn::Result<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn java_strings_share_descriptors_but_keep_their_ownership_model() {
+        let owned = value(&syn::parse_quote!(String)).unwrap();
+        let local = value(&syn::parse_quote!(fabric::java::JString<'local>)).unwrap();
+        assert_eq!(local.desc, owned.desc);
+        assert!(local.raw_string && !owned.raw_string);
+        assert!(
+            expand(
+                "export",
+                quote!(class = "example.Text", abi = "panama"),
+                syn::parse_quote!(
+                    fn leak(text: JString) -> JString {
+                        text
+                    }
+                )
+            )
+            .is_err()
+        );
+    }
 
     #[test]
     fn direct_buffers_require_numeric_slices_and_an_elided_lifetime() {

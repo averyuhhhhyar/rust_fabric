@@ -1,6 +1,6 @@
 use fabric::{
     Result,
-    java::{JObject, Java},
+    java::{JObject, JString, Java, string_from_utf16},
     prelude::*,
 };
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -33,6 +33,29 @@ fn wide(a: i64, b: i64) -> i64 {
 #[fabric::java_export(class = "dev.example.Calculator", name = "echo")]
 fn echo(value: String) -> String {
     format!("Rust {value}")
+}
+
+#[fabric::java_export(class = "dev.example.Calculator", name = "identity")]
+fn identity(value: JString<'_>) -> JString<'_> {
+    value
+}
+
+#[fabric::java_method(class = "java.lang.String", name = "concat", kind = "virtual")]
+fn concat_units<'a>(
+    java: &mut Java<'_, 'a>,
+    receiver: &JObject<'a>,
+    suffix: &JString<'a>,
+) -> Result<JString<'a>> {
+}
+
+#[fabric::java_export(class = "dev.example.Calculator", name = "join")]
+fn join<'a>(java: &mut Java<'_, 'a>, left: JString<'a>, right: JString<'a>) -> Result<JString<'a>> {
+    concat_units(java, &left, &right)
+}
+
+#[fabric::java_export(class = "dev.example.Calculator", name = "codeUnit")]
+fn code_unit<'a>(java: &mut Java<'_, 'a>, value: u16) -> Result<JString<'a>> {
+    string_from_utf16(java.env, &[value])
 }
 
 #[fabric::java_method(

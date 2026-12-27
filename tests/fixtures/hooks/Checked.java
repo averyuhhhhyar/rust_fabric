@@ -19,6 +19,19 @@ final class Checked {
 
     public static void main(String[] args) {
         checkVarargs();
+        // Lone surrogates and NUL are legal Java code units. Preserve identity
+        // without a UTF-8 round trip, including a null reference.
+        String left = new String(new char[]{0, 0xd800, 'A', 0xd83d});
+        String right = new String(new char[]{0xde00, 0xdfff});
+        if (Calculator.identity(left) != left || Calculator.identity(null) != null
+                || !Calculator.join(left, right).equals(left + right)) {
+            throw new AssertionError("Lost Java string reference or UTF-16 units");
+        }
+        for (char ch : new char[]{0, 0xd800, 0xdfff, 0xffff}) {
+            if (!Calculator.codeUnit(ch).equals(String.valueOf(ch))) {
+                throw new AssertionError("Changed UTF-16 code unit " + (int)ch);
+            }
+        }
         try {
             Calculator.panicTest();
             throw new AssertionError("missing Java exception");
