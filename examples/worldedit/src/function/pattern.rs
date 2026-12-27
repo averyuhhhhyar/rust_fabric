@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 mod apply;
 mod choices;
+mod grammar;
 mod repeating;
+mod sampling;
 mod weighted;
 use super::{
     BlockCatalog,

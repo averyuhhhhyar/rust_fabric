@@ -12,6 +12,7 @@ import com.sk89q.worldedit.event.platform.PlayerInputEvent;
 import com.sk89q.worldedit.extension.factory.BlockFactory;
 import com.sk89q.worldedit.extension.factory.ItemFactory;
 import com.sk89q.worldedit.extension.factory.MaskFactory;
+import com.sk89q.worldedit.extension.factory.PatternFactory;
 import com.sk89q.worldedit.extension.platform.Actor;
 import com.sk89q.worldedit.extension.platform.Locatable;
 import com.sk89q.worldedit.extension.platform.PlatformManager;
@@ -43,6 +44,7 @@ public final class WorldEdit {
     private final BlockFactory blockFactory = new BlockFactory(this);
     private final ItemFactory itemFactory = new ItemFactory(this);
     private final MaskFactory maskFactory = new MaskFactory(this);
+    private final PatternFactory patternFactory = new PatternFactory(this);
 
     private WorldEdit() {}
 
@@ -56,6 +58,7 @@ public final class WorldEdit {
     public BlockFactory getBlockFactory() { return blockFactory; }
     public ItemFactory getItemFactory() { return itemFactory; }
     public MaskFactory getMaskFactory() { return maskFactory; }
+    public PatternFactory getPatternFactory() { return patternFactory; }
     public SessionManager getSessionManager() { return sessions; }
     public EventBus getEventBus() { return eventBus; }
     public PlatformManager getPlatformManager() { return platformManager; }

@@ -49,6 +49,7 @@ OBSERVATIONS = {
     "HelpChecks": 24,
     "BlockMapChecks": 10,
     "ConvolutionChecks": 65,
+    "PatternChecks": 13,
     "ItemParserChecks": 13,
     "ItemNbtChecks": 5,
     "JnbtTagChecks": 18,
@@ -335,6 +336,26 @@ CHECKS = {
         "com.sk89q.worldedit.world.DataException",
         "com.sk89q.worldedit.world.storage.InvalidFormatException",
     ],
+    "PatternChecks": [
+        "com.sk89q.worldedit.extension.factory.PatternFactory",
+        "com.sk89q.worldedit.extension.factory.parser.pattern.BlockCategoryPatternParser",
+        "com.sk89q.worldedit.extension.factory.parser.pattern.ClipboardPatternParser",
+        "com.sk89q.worldedit.extension.factory.parser.pattern.RandomPatternParser",
+        "com.sk89q.worldedit.extension.factory.parser.pattern.RandomStatePatternParser",
+        "com.sk89q.worldedit.extension.factory.parser.pattern.SingleBlockPatternParser",
+        "com.sk89q.worldedit.extension.factory.parser.pattern.TypeOrStateApplyingPatternParser",
+        "com.sk89q.worldedit.extent.buffer.ExtentBuffer",
+        "com.sk89q.worldedit.function.pattern.AbstractExtentPattern",
+        "com.sk89q.worldedit.function.pattern.AbstractPattern",
+        "com.sk89q.worldedit.function.pattern.ClipboardPattern",
+        "com.sk89q.worldedit.function.pattern.ExtentBufferedCompositePattern",
+        "com.sk89q.worldedit.function.pattern.ExtentPattern",
+        "com.sk89q.worldedit.function.pattern.RandomPattern",
+        "com.sk89q.worldedit.function.pattern.RandomStatePattern",
+        "com.sk89q.worldedit.function.pattern.RepeatingExtentPattern",
+        "com.sk89q.worldedit.function.pattern.StateApplyingPattern",
+        "com.sk89q.worldedit.function.pattern.TypeApplyingPattern",
+    ],
     "ItemParserChecks": [
         "com.sk89q.worldedit.extension.factory.ItemFactory",
         "com.sk89q.worldedit.extension.factory.parser.DefaultItemParser",
@@ -586,6 +607,7 @@ EXPORTS = {
     "ChatChecks": ("StyleFormat", "StyleSerializer"),
     "BuilderChecks": ("StyleFormat", "StyleSerializer"),
     "EditSessionChecks": ("RestoreOrder", "experimental.SnapshotRestore"),
+    "PatternChecks": ("PatternSampling", "RandomPattern"),
     "ItemParserChecks": ("ItemArguments", "DefaultItemParser"),
     "JnbtTagChecks": ("NbtText", "CompoundTag"),
     "EntityFilterChecks": ("EntityFilters", "EntityRemover$Type"),
@@ -627,6 +649,8 @@ def check_native_owners(name, pair, stock, candidate):
         required.add("dev.rustfabric.worldedit.ShapePages")
         required.add("dev.rustfabric.worldedit.PlacementOrder")
         required.add("dev.rustfabric.worldedit.VectorSort")
+    if name == "PatternChecks":
+        required.add("dev.rustfabric.worldedit.PatternTokens")
     if name == "ItemParserChecks":
         required.update(
             ("dev.rustfabric.worldedit.NbtText", "dev.rustfabric.worldedit.LegacyKeys")

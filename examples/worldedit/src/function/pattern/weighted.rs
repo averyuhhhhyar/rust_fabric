@@ -6,26 +6,13 @@
 //! the per-list thresholds of RandomPattern.applyBlock.
 use super::{Error, Pattern, Result};
 
-fn split(token: &str) -> Option<(&str, &str)> {
-    let (digits, rest) = token.split_once('%')?;
-    let (whole, fraction) = digits.split_once('.').unwrap_or((digits, ""));
-    (!whole.is_empty()
-        && whole
-            .bytes()
-            .chain(fraction.bytes())
-            .all(|b| b.is_ascii_digit()))
-    .then_some((digits, rest))
-}
-
-fn multiline(token: &str) -> bool {
-    token.contains(['\n', '\r', '\u{85}', '\u{2028}', '\u{2029}'])
-}
+use super::grammar::{multiline, weighted_prefix};
 
 /// The Java factory asks itself to complete the remainder after each '%'.
 /// Consume a run of prefixes iteratively to avoid deeply nested requests.
 pub(crate) fn unweighted(mut token: &str) -> &str {
     if !multiline(token) {
-        while let Some((_, rest)) = split(token) {
+        while let Some((_, rest)) = weighted_prefix(token) {
             token = rest;
         }
     }
@@ -33,7 +20,7 @@ pub(crate) fn unweighted(mut token: &str) -> &str {
 }
 
 pub(super) fn component<'a>(list: &str, token: &'a str, arg: &str) -> Result<(f64, &'a str)> {
-    let Some((digits, remainder)) = split(token).filter(|_| !multiline(token)) else {
+    let Some((digits, remainder)) = weighted_prefix(token).filter(|_| !multiline(token)) else {
         return Ok((1., token));
     };
     // Java's split("%", 0) keeps only the second field here. In contrast
@@ -59,12 +46,11 @@ pub(super) fn normalize(choices: &mut [(f64, Pattern)], total: f64) {
 
 impl Pattern {
     pub(crate) fn choose(choices: &mut [(f64, Self)], unit: f64) -> Result<&mut Self> {
-        let index = choices.partition_point(|(cutoff, _)| *cutoff < unit);
-        match choices.get_mut(index) {
-            Some((cutoff, pattern)) if unit <= *cutoff => Ok(pattern),
+        match super::sampling::selected(choices, unit, |entry| entry.0) {
+            Some(index) => Ok(&mut choices[index].1),
             // The reference accepts zero weights, but an all-zero list
             // fails at the first sample, not at binding or parse time.
-            _ => Err(Error::diagnostic(
+            None => Err(Error::diagnostic(
                 "RuntimeException",
                 "ProportionalFillPattern".into(),
             )),

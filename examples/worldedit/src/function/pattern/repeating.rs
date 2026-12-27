@@ -27,9 +27,9 @@ impl Repeating {
         let region = self.data.selection.bounds;
         let size = region.size();
         let local = Point::new(
-            at.x.wrapping_add(self.offset.x).rem_euclid(size.x),
-            at.y.wrapping_add(self.offset.y).rem_euclid(size.y),
-            at.z.wrapping_add(self.offset.z).rem_euclid(size.z),
+            super::sampling::phase(at.x, self.offset.x, size.x),
+            super::sampling::phase(at.y, self.offset.y, size.y),
+            super::sampling::phase(at.z, self.offset.z, size.z),
         );
         let point = region.min() + local;
         if !self.data.selection.contains(point) {
@@ -44,42 +44,21 @@ impl Repeating {
 }
 
 pub(super) fn offset(input: &str, arg: &str) -> Result<Option<Point>> {
-    let (key, coords) = match input.split_once('@') {
-        None => (input, None),
-        Some((key, coords)) => (key, Some(coords)),
-    };
-    if !key.eq_ignore_ascii_case("#copy") && !key.eq_ignore_ascii_case("#clipboard") {
-        return Ok(None);
-    }
-    let Some(coords) = coords else {
-        return Ok(Some(Point::ZERO));
-    };
-    // Match Java String.length and split(",", 0), including trailing commas.
-    let Some(values) = coords
-        .strip_prefix('[')
-        .and_then(|s| s.strip_suffix(']'))
-        .filter(|_| coords.encode_utf16().count() >= 7)
-    else {
-        return Err(Error::bad_value(
+    use super::grammar::{OffsetError, clipboard};
+    let point = clipboard(input).map_err(|error| match error {
+        OffsetError::Brackets => Error::bad_value(
             arg,
             "Offset specified with @ but no offset given. Use '#copy@[x,y,z]'.",
             "any pattern",
-        ));
-    };
-    let mut values = values.trim_end_matches(',').split(',');
-    let (Some(x), Some(y), Some(z), None) =
-        (values.next(), values.next(), values.next(), values.next())
-    else {
-        return Err(Error::bad_value(
+        ),
+        OffsetError::Coordinates => Error::bad_value(
             arg,
             "Clipboard offset needs x,y,z coordinates.",
             "any pattern",
-        ));
-    };
-    let parse = |s: &str| {
-        crate::util::numbers::integer(s).ok_or_else(|| Error::NumberExpected(s.to_owned()))
-    };
-    Ok(Some(Point::new(parse(x)?, parse(y)?, parse(z)?)))
+        ),
+        OffsetError::Number(_, value) => Error::NumberExpected(value.to_owned()),
+    })?;
+    Ok(point.map(|[x, y, z]| Point::new(x, y, z)))
 }
 
 #[cfg(test)]

@@ -173,6 +173,8 @@ class Replay(unittest.TestCase):
                         required.append("dev.rustfabric.worldedit.ShapePages")
                         required.append("dev.rustfabric.worldedit.PlacementOrder")
                         required.append("dev.rustfabric.worldedit.VectorSort")
+                    if name == "PatternChecks":
+                        required.append("dev.rustfabric.worldedit.PatternTokens")
                     if name == "ItemParserChecks":
                         required.append("dev.rustfabric.worldedit.NbtText")
                         required.append("dev.rustfabric.worldedit.LegacyKeys")

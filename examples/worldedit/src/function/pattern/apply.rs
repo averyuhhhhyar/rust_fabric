@@ -23,36 +23,25 @@ struct Layout {
 }
 
 fn fields(input: &str, arg: &str) -> Result<HashMap<String, String>> {
-    let bad = |s: &str| Error::bad_value(arg, s.to_owned(), "any pattern");
-    let body = input
-        .strip_suffix(']')
-        .ok_or_else(|| bad("State is missing trailing ']'"))?;
-    let mut fields = HashMap::new();
-    if body.is_empty() {
-        return Err(bad("Empty part in state"));
-    }
-    let body = body.trim_end_matches(',');
-    if body.is_empty() {
-        return Ok(fields);
-    }
-    for field in body.split(',') {
-        if field.is_empty() {
-            return Err(bad("Empty part in state"));
-        }
-        let (key, value) = field
-            .split_once('=')
-            .ok_or_else(|| bad("Missing '=' separator"))?;
-        if key.is_empty() {
-            return Err(bad("Empty property in state"));
-        }
-        if value.is_empty() {
-            return Err(bad("Empty value in state"));
-        }
-        if fields.insert(key.to_owned(), value.to_owned()).is_some() {
-            return Err(bad(&format!("Duplicate property: {key}")));
-        }
-    }
-    Ok(fields)
+    use super::grammar::{StateError, fields as parse};
+    let mut entries = HashMap::new();
+    parse(input.as_bytes(), |key, value| {
+        entries
+            .insert(input[key].to_owned(), input[value].to_owned())
+            .is_none()
+    })
+    .map_err(|error| {
+        let message = match error {
+            StateError::MissingBracket => "State is missing trailing ']'".into(),
+            StateError::EmptyState => "Empty part in state".into(),
+            StateError::MissingEquals => "Missing '=' separator".into(),
+            StateError::EmptyKey => "Empty property in state".into(),
+            StateError::EmptyValue => "Empty value in state".into(),
+            StateError::Duplicate(key) => format!("Duplicate property: {}", &input[key]),
+        };
+        Error::bad_value(arg, message, "any pattern")
+    })?;
+    Ok(entries)
 }
 
 impl Applying {
