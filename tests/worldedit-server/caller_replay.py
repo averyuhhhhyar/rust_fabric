@@ -23,6 +23,7 @@ SUPPLEMENTAL = ("OverrideChecks", "ChatChecks", "BuilderChecks")
 ACTORS = ("LifecycleChecks", "ProxyChecks", "ToolChecks", "SelectorChecks")
 
 OBSERVATIONS = {
+    "CommonRegistryChecks": 5,
     "BundledChecks": 7,
     "LifecycleChecks": 4,
     "ProxyChecks": 9,
@@ -59,6 +60,19 @@ OBSERVATIONS = {
     "SorterChecks": 16,
 }
 CHECKS = {
+    "CommonRegistryChecks": [
+        "com.sk89q.worldedit.registry.CommonRegistries",
+        "com.sk89q.worldedit.registry.Registries",
+        "com.sk89q.worldedit.registry.Registry",
+        "com.sk89q.worldedit.registry.NamespacedRegistry",
+        "com.sk89q.worldedit.world.biome.BiomeCategory",
+        "com.sk89q.worldedit.world.fluid.FluidType",
+        "com.sk89q.worldedit.world.fluid.FluidCategory",
+        "com.sk89q.worldedit.world.generation.ConfiguredFeatureType",
+        "com.sk89q.worldedit.world.generation.StructureType",
+        "com.sk89q.worldedit.world.generation.TreeType",
+        "com.sk89q.worldedit.world.generation.WorldEditTreeTypes",
+    ],
     "BundledChecks": [
         "com.sk89q.worldedit.world.registry.BundledRegistries",
         "com.sk89q.worldedit.world.registry.BundledBlockRegistry",

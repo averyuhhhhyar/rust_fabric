@@ -54,7 +54,7 @@ public final class FeaturePlacement implements InvocationHandler {
         this.level = level;
     }
 
-    private static boolean tree(PlacedFeature placement) {
+    public static boolean tree(PlacedFeature placement) {
         var feature = placement.feature().value();
         return feature instanceof TreeFeature || feature instanceof FallenTreeFeature
             || feature instanceof CoralTreeFeature;

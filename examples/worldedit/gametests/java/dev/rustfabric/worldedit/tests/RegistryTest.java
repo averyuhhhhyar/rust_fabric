@@ -20,10 +20,16 @@ import com.sk89q.worldedit.internal.block.BlockStateIdAccess;
 import com.sk89q.worldedit.registry.state.DirectionalProperty;
 import com.sk89q.worldedit.registry.state.EnumProperty;
 import com.sk89q.worldedit.world.DataFixer;
+import com.sk89q.worldedit.world.biome.BiomeCategory;
+import com.sk89q.worldedit.world.biome.BiomeType;
 import com.sk89q.worldedit.world.block.BlockCategories;
 import com.sk89q.worldedit.world.block.BlockCategory;
 import com.sk89q.worldedit.world.block.BlockType;
 import com.sk89q.worldedit.world.block.BlockTypes;
+import com.sk89q.worldedit.world.generation.ConfiguredFeatureType;
+import com.sk89q.worldedit.world.generation.StructureType;
+import com.sk89q.worldedit.world.generation.TreeType;
+import com.sk89q.worldedit.world.generation.WorldEditTreeTypes;
 import com.sk89q.worldedit.world.item.ItemCategories;
 import com.sk89q.worldedit.world.item.ItemCategory;
 import com.sk89q.worldedit.world.item.ItemType;
@@ -169,6 +175,22 @@ public final class RegistryTest {
 
         test.assertTrue(BlockCategories.LOGS == BlockCategory.REGISTRY.get("logs"), "Block category identity");
         test.assertTrue(ItemCategories.LOGS == ItemCategory.REGISTRY.get("logs"), "Item category identity");
+
+        var biomes = access.lookupOrThrow(Registries.BIOME);
+        var tag = biomes.getTags().filter(values -> values.size() > 0).findFirst().orElseThrow();
+        var expected = new HashSet<BiomeType>();
+        tag.forEach(holder -> expected.add(adapter.fromNativeBiome(holder.value())));
+        var category = BiomeCategory.REGISTRY.get(tag.key().location().toString());
+        test.assertTrue(category.getAll().equals(expected), "Server biome tag");
+        category.invalidateCache();
+        test.assertTrue(category.getAll().equals(expected), "Reloaded biome tag");
+        test.assertTrue(access.lookupOrThrow(Registries.FEATURE).keySet().stream()
+            .allMatch(id -> ConfiguredFeatureType.REGISTRY.get(id.toString()) != null), "Server feature keys");
+        test.assertTrue(access.lookupOrThrow(Registries.STRUCTURE).keySet().stream()
+            .allMatch(id -> StructureType.REGISTRY.get(id.toString()) != null), "Server structure keys");
+        test.assertTrue(TreeType.REGISTRY.get("worldedit:pine") == WorldEditTreeTypes.PINE, "Common tree identity");
+        test.assertTrue(TreeType.REGISTRY.get("minecraft:oak_checked") != null, "Placed oak tree");
+        test.assertTrue(TreeType.REGISTRY.get("minecraft:ore_coal_upper") == null, "Ore isn't a tree");
 
         var fixer = platform.getDataFixer();
         String oldState = "minecraft:oak_log[axis=x]";
