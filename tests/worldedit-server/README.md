@@ -42,6 +42,8 @@ Run [drawsel.txt](drawsel.txt) with `RUST_FABRIC_WE_SELECTION_PACKETS=1` and `--
 
 Use [paging.txt](paging.txt) on a dedicated server to verify biome restoration between sections and compare console pagination of biome names and a selection with 23 different blocks.
 
+Run [selector-order.txt](selector-order.txt) on a dedicated server to check when a world override replaces the actor’s selection. After returning from the Nether, `//size` still reports the original sphere after a read or a malformed `//pos1` argument. A valid `//pos2` reaches the selector and clears the old region even if the cylinder or sphere has no center and rejects the radius. A second operator checks that this state belongs to one player.
+
 Use [placement.txt](placement.txt) on a dedicated server to compare player and console placement, world selection, reversed corners, arithmetic overflow, permissions and completions. The remote positions are selection inputs only. Keep block edits near the origin.
 
 [language.py](language.py) generates a separate set of command and completion probes. It preserves trailing spaces, repeated separators, open quotes, mixed case and supplementary Unicode characters. After running the default stock script, try both JARs with the same reference schematic and an intentionally invalid filename. The stock rejection is a useful control for error handling. This probe does not demonstrate successful loading.
