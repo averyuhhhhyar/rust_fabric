@@ -1,0 +1,172 @@
+// SPDX-FileCopyrightText: sk89q, WorldEdit team and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The biome slots follow the state IDs in the same array. Sparse block
+//! entity indices refer to the state half, never the appended biome half.
+use super::Layout;
+use crate::extent::{biomes::BiomeVolume, clipboard::ClipboardHolder, transfer};
+use fabric::server::biomes::Biome;
+use std::{collections::HashSet, sync::Arc};
+
+const KEY_LIMIT: usize = 1 << 20;
+const PALETTE_LIMIT: usize = 65_536;
+
+impl Layout {
+    // X is contiguous in both layouts. Swap Y and Z without materializing
+    // the bounding box or an index map for every cell.
+    fn swap(self, index: usize, first: usize, second: usize) -> usize {
+        let row = index / self.width;
+        ((row % first) * second + row / first) * self.width + index % self.width
+    }
+
+    pub(in super::super) fn sizes(self, clip: &ClipboardHolder) -> Option<[usize; 2]> {
+        let mut bytes = 0;
+        if let Some(volume) = &clip.data.biomes {
+            if volume.palette.is_empty()
+                || volume.palette.len() > PALETTE_LIMIT
+                || volume.cells.len() != self.len()
+            {
+                return None;
+            }
+            for key in &volume.palette {
+                bytes += key.key().len() + 1;
+                if bytes > KEY_LIMIT {
+                    return None;
+                }
+            }
+        }
+        Some([
+            bytes,
+            transfer::encoded_size(&clip.data.entities, self.len()).ok()?,
+        ])
+    }
+
+    pub(in super::super) fn download(
+        self,
+        clip: &ClipboardHolder,
+        output: &mut [i32],
+        keys: &mut [u8],
+        tags: &mut [u8],
+    ) -> i32 {
+        let Some([key_size, tag_size]) = self.sizes(clip) else {
+            return 0;
+        };
+        let n = self.len();
+        let total = if key_size == 0 { n } else { 2 * n };
+        if output.len() < total || keys.len() < key_size || tags.len() < tag_size {
+            return -(total as i32);
+        }
+        let ordered = clip
+            .data
+            .entities
+            .iter()
+            .map(|(&i, tag)| (self.swap(i, self.depth, self.height), Arc::clone(tag)))
+            .collect();
+        let Ok(payload) = transfer::encode(&ordered, n) else {
+            return 0;
+        };
+        if let Some(volume) = &clip.data.biomes {
+            if volume
+                .cells
+                .iter()
+                .any(|&slot| slot as usize >= volume.palette.len())
+            {
+                return 0;
+            }
+            let mut cursor = 0;
+            for biome in &volume.palette {
+                let bytes = biome.key().as_bytes();
+                keys[cursor..cursor + bytes.len()].copy_from_slice(bytes);
+                cursor += bytes.len();
+                keys[cursor] = b'\n';
+                cursor += 1;
+            }
+            for (source, &slot) in volume.cells.iter().enumerate() {
+                output[n + self.swap(source, self.depth, self.height)] = slot as i32;
+            }
+        }
+        tags[..payload.len()].copy_from_slice(&payload);
+        self.export(clip, output);
+        total as i32
+    }
+
+    pub(in super::super) fn upload(
+        self,
+        input: &[i32],
+        matrix: &[f64],
+        keys: &[u8],
+        tags: &[u8],
+    ) -> Option<ClipboardHolder> {
+        let n = self.len();
+        if keys.len() > KEY_LIMIT || input.len() != if keys.is_empty() { n } else { 2 * n } {
+            return None;
+        }
+        let transform = super::orientation(matrix)?;
+        let (ids, slots) = input.split_at(n);
+        let mut clip = self.import(ids, transform)?;
+        let data = Arc::get_mut(&mut clip.data)?;
+        if !keys.is_empty() {
+            let raw = str::from_utf8(keys).ok()?.strip_suffix('\n')?;
+            let mut palette = Vec::new();
+            let mut seen = HashSet::new();
+            for key in raw.split('\n') {
+                if palette.len() >= PALETTE_LIMIT || !seen.insert(key) {
+                    return None;
+                }
+                palette.push(Biome::from_key(key)?);
+            }
+            let cells = self
+                .java_rows()
+                .flat_map(|row| slots[row].iter())
+                .map(|&slot| ((slot as usize) < palette.len()).then_some(slot as u32))
+                .collect::<Option<Vec<_>>>()?;
+            data.biomes = Some(Arc::new(BiomeVolume { palette, cells }));
+        }
+        data.entities = transfer::tags(tags, n)
+            .ok()?
+            .into_iter()
+            .map(|(i, data)| (self.swap(i, self.height, self.depth), data))
+            .collect();
+        Some(clip)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    const MATRIX: [f64; 12] = [1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0.];
+
+    #[test]
+    fn asymmetric_biomes_and_sparse_block_entities_round_trip_without_aliasing() {
+        let layout = Layout::read(&[1, 2, 3, 2, 4, 6, 5, 6, 7]).unwrap();
+        let keys = b"minecraft:ocean\nother:grove\n";
+        let mut input = [0; 48];
+        input[24 + 4] = 1;
+        let tags = [0, 0, 0, 4, 0, 0, 0, 4, 10, 0, 0, 0];
+        let clip = layout.upload(&input, &MATRIX, keys, &tags).unwrap();
+        assert_eq!(clip.data.biomes.as_ref().unwrap().cells[16], 1);
+        assert_eq!(&*clip.data.entities[&16], &[10, 0, 0, 0]);
+        let mut cells = [-1; 48];
+        let mut names = [0; b"minecraft:ocean\nother:grove\n".len()];
+        let mut data = [0; 12];
+        assert_eq!(
+            layout.download(&clip, &mut cells, &mut names, &mut data[..11]),
+            -48
+        );
+        assert_eq!(cells, [-1; 48]);
+        assert_eq!(
+            layout.download(&clip, &mut cells, &mut names, &mut data),
+            48
+        );
+        assert_eq!(cells, input);
+        assert_eq!(names, keys[..]);
+        assert_eq!(data, tags);
+        assert!(layout.upload(&input, &MATRIX, keys, &tags[..10]).is_none());
+        assert!(
+            layout
+                .upload(&input, &MATRIX, b"minecraft:air\nminecraft:air\n", &tags)
+                .is_none()
+        );
+        input[24] = -1;
+        assert!(layout.upload(&input, &MATRIX, keys, &tags).is_none());
+    }
+}

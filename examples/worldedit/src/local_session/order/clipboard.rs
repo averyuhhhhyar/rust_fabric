@@ -1,0 +1,387 @@
+// SPDX-FileCopyrightText: sk89q, WorldEdit team and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! JVM clipboard aliases are watched only while they refer to the active
+//! command copy. No JNI handles or strong references to old copies survive.
+mod objects;
+
+use super::SESSIONS;
+use crate::{
+    extent::clipboard::{BlockArrayClipboard, ClipboardHolder},
+    local_session::{existing, for_actor},
+    math::transform::Transform,
+};
+use fabric::{
+    java::{JObject, Java},
+    server::commands::Context,
+};
+use objects::Layout;
+use std::{
+    cell::RefCell,
+    sync::{
+        Arc, Weak,
+        atomic::{AtomicI64, Ordering},
+    },
+};
+
+#[derive(Default)]
+enum Change {
+    #[default]
+    None,
+    Clear,
+    Replace(ClipboardHolder),
+}
+struct View {
+    data: Weak<BlockArrayClipboard>,
+    generation: i64,
+    transform: Transform,
+    active: bool,
+}
+impl View {
+    fn new(clip: &ClipboardHolder, active: bool) -> Option<Self> {
+        static NEXT: AtomicI64 = AtomicI64::new(1);
+        let generation = NEXT
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
+            .ok()?;
+        Some(Self {
+            data: Arc::downgrade(&clip.data),
+            generation,
+            transform: clip.transform,
+            active,
+        })
+    }
+    fn owns(&self, clip: &ClipboardHolder) -> bool {
+        self.data.ptr_eq(&Arc::downgrade(&clip.data))
+    }
+}
+
+#[derive(Default)]
+pub(in crate::local_session) struct Scope {
+    pending: RefCell<Change>,
+    view: RefCell<Option<View>>,
+}
+
+impl Scope {
+    pub(super) fn retire(&self) {
+        self.view.take();
+        self.pending.replace(Change::Clear);
+    }
+    pub(super) fn sync(&self, target: &mut Option<ClipboardHolder>) {
+        match self.pending.take() {
+            Change::None => {}
+            Change::Clear => *target = None,
+            Change::Replace(data) => *target = Some(data),
+        }
+    }
+    pub(in crate::local_session) fn read<R>(
+        &self,
+        state: Option<&ClipboardHolder>,
+        read: impl FnOnce(&ClipboardHolder) -> R,
+    ) -> Option<R> {
+        match &*self.pending.borrow() {
+            Change::None => state.map(read),
+            Change::Clear => None,
+            Change::Replace(data) => Some(read(data)),
+        }
+    }
+}
+
+fn key(identity: &[u8]) -> Option<&str> {
+    str::from_utf8(identity)
+        .ok()
+        .filter(|name| !name.is_empty())
+}
+
+const BUSY: i64 = -1;
+const UNSUPPORTED: i64 = -2;
+
+// Positive results identify one immutable copy. Header contains both
+// corners, the origin, and the exact number of cells needed by download.
+#[fabric::java_export(class = "dev.rustfabric.worldedit.SessionClipboards", abi = "panama")]
+fn describe(identity: &[u8], header: &mut [i32], matrix: &mut [f64]) -> i64 {
+    if header.len() != 12 || matrix.len() != 12 {
+        return UNSUPPORTED;
+    }
+    let Some(key) = key(identity) else {
+        return UNSUPPORTED;
+    };
+    let Some(owner) = existing(key) else {
+        return 0;
+    };
+    let Ok(actor) = owner.try_borrow() else {
+        return BUSY;
+    };
+    let scope = &actor.policy.clipboard;
+    let state = actor
+        .current
+        .as_ref()
+        .and_then(|id| actor.worlds.get(id))
+        .and_then(|state| state.clipboard.as_ref());
+    scope
+        .read(state, |clip| {
+            let Some(layout) = Layout::for_clip(clip) else {
+                return UNSUPPORTED;
+            };
+            let mut view = scope.view.borrow_mut();
+            if !view.as_ref().is_some_and(|v| v.owns(clip)) {
+                *view = View::new(clip, false);
+            }
+            let Some(view) = view.as_mut() else {
+                return UNSUPPORTED;
+            };
+            let Some([keys, tags]) = layout.sizes(clip) else {
+                return UNSUPPORTED;
+            };
+            header[10] = keys as i32;
+            header[11] = tags as i32;
+            layout.header(&mut header[..9]);
+            header[9] = layout.len() as i32;
+            objects::coefficients(clip.transform, matrix);
+            view.transform = clip.transform;
+            view.generation
+        })
+        .unwrap_or(0)
+}
+
+#[fabric::java_export(class = "dev.rustfabric.worldedit.SessionClipboards", abi = "panama")]
+fn download(
+    identity: &[u8],
+    generation: i64,
+    output: &mut [i32],
+    keys: &mut [u8],
+    tags: &mut [u8],
+) -> i32 {
+    let Some(key) = key(identity) else {
+        return 0;
+    };
+    let Some(owner) = existing(key) else {
+        return 0;
+    };
+    let Ok(actor) = owner.try_borrow() else {
+        return 0;
+    };
+    let scope = &actor.policy.clipboard;
+    let state = actor
+        .current
+        .as_ref()
+        .and_then(|id| actor.worlds.get(id))
+        .and_then(|state| state.clipboard.as_ref());
+    scope
+        .read(state, |clip| {
+            let mut view = scope.view.borrow_mut();
+            let Some(view) = view
+                .as_mut()
+                .filter(|v| v.generation == generation && v.owns(clip))
+            else {
+                return 0;
+            };
+            let Some(layout) = Layout::for_clip(clip) else {
+                return 0;
+            };
+            let count = layout.download(clip, output, keys, tags);
+            if count > 0 {
+                view.active = true;
+            }
+            count
+        })
+        .unwrap_or(0)
+}
+
+// expected == 0 is an explicit LocalSession setter. A delayed refresh
+// must prove that the caller still owns the current, unchanged generation.
+#[fabric::java_export(class = "dev.rustfabric.worldedit.SessionClipboards", abi = "panama")]
+fn upload(
+    identity: &[u8],
+    expected: i64,
+    fields: &[i32],
+    matrix: &[f64],
+    ids: &[i32],
+    keys: &[u8],
+    tags: &[u8],
+) -> i64 {
+    let Some(key) = key(identity) else {
+        return UNSUPPORTED;
+    };
+    let owner = if expected == 0 {
+        for_actor(key.to_owned())
+    } else {
+        let Some(owner) = existing(key) else {
+            return BUSY;
+        };
+        owner
+    };
+    let Ok(actor) = owner.try_borrow_mut() else {
+        return BUSY;
+    };
+    let scope = &actor.policy.clipboard;
+    if expected == 0
+        && fields.is_empty()
+        && matrix.is_empty()
+        && ids.is_empty()
+        && keys.is_empty()
+        && tags.is_empty()
+    {
+        scope.retire();
+        return 0;
+    }
+    if expected != 0 {
+        let view = scope.view.borrow();
+        let state = actor
+            .current
+            .as_ref()
+            .and_then(|id| actor.worlds.get(id))
+            .and_then(|state| state.clipboard.as_ref());
+        if !scope
+            .read(state, |clip| {
+                view.as_ref()
+                    .is_some_and(|v| v.active && v.generation == expected && v.owns(clip))
+            })
+            .unwrap_or(false)
+        {
+            return BUSY;
+        }
+    }
+    let Some(layout) = Layout::read(fields) else {
+        return UNSUPPORTED;
+    };
+    let Some(clip) = layout.upload(ids, matrix, keys, tags) else {
+        return UNSUPPORTED;
+    };
+    let Some(view) = View::new(&clip, true) else {
+        return UNSUPPORTED;
+    };
+    let generation = view.generation;
+    scope.pending.replace(Change::Replace(clip));
+    scope.view.replace(Some(view));
+    generation
+}
+
+#[fabric::java_method(
+    class = "com.sk89q.worldedit.fabric.internal.FabricWorldEdit",
+    name = "synchronizeClipboard",
+    descriptor = "(Lnet/minecraft/server/level/ServerLevel;Ljava/lang/String;JZ)Z"
+)]
+fn synchronize(
+    java: &mut Java,
+    level: &JObject<'_>,
+    identity: &str,
+    generation: i64,
+    after: bool,
+) -> fabric::Result<bool> {
+}
+
+// Only observed JVM copies need a revision check. Never hold an actor
+// borrow or a session-map borrow across the platform callback.
+pub(crate) fn refresh(source: &mut Context, key: &str) -> fabric::Result<bool> {
+    let generation = SESSIONS.with_borrow(|all| {
+        let entry = all.get(key)?;
+        let _idle = entry.actor.try_borrow_mut().ok()?;
+        entry
+            .policy
+            .clipboard
+            .view
+            .borrow()
+            .as_ref()
+            .filter(|v| v.active)
+            .map(|v| v.generation)
+    });
+    match generation {
+        None => Ok(true),
+        Some(id) => source.with_level_java(|java, level| synchronize(java, level, key, id, false)),
+    }
+}
+
+pub(crate) fn changed(key: &str, clip: Option<&ClipboardHolder>) -> Option<i64> {
+    SESSIONS.with_borrow(|all| {
+        let entry = all.get(key)?;
+        let mut watched = entry.policy.clipboard.view.borrow_mut();
+        let view = watched.as_ref()?;
+        let notify = view.active.then_some(view.generation);
+        if let Some(current) = clip.filter(|c| view.owns(c)) {
+            return notify.filter(|_| current.transform != view.transform);
+        }
+        watched.take();
+        notify.map(|id| -id)
+    })
+}
+pub(crate) fn publish(source: &mut Context, key: &str, id: i64) -> fabric::Result<()> {
+    source.with_level_java(|java, level| synchronize(java, level, key, id, true))?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::local_session::{clear, clipboard};
+
+    const FRAME: [i32; 9] = [1, 2, 3, 2, 2, 3, 7, 8, 9];
+    const MATRIX: [f64; 12] = [1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0.];
+
+    #[test]
+    fn generation_and_actor_bound_transfers_are_atomic() {
+        clear();
+        let initial = upload(b"first", 0, &FRAME, &MATRIX, &[0, 2], &[], &[]);
+        assert!(initial > 0);
+        let mut header = [0; 12];
+        let mut transform = [0.; 12];
+        assert_eq!(describe(b"first", &mut header, &mut transform), initial);
+        assert_eq!(&header[..9], &FRAME);
+        assert_eq!(header[9], 2);
+        assert_eq!(transform, MATRIX);
+        assert_eq!(
+            download(b"second", initial, &mut [9; 2], &mut [], &mut []),
+            0
+        );
+        assert_eq!(
+            upload(b"second", initial, &FRAME, &MATRIX, &[0, 2], &[], &[]),
+            BUSY
+        );
+        let actor = existing("first").unwrap();
+        let frozen = clipboard("first").unwrap();
+        let mut short = [7];
+        assert_eq!(
+            download(b"first", initial, &mut short, &mut [], &mut []),
+            -2
+        );
+        assert_eq!(short, [7]);
+        {
+            let mut actor = actor.borrow_mut();
+            let _ = actor.in_world("overworld".into());
+            assert_eq!(describe(b"first", &mut header, &mut transform), BUSY);
+            assert_eq!(upload(b"first", 0, &[], &[], &[], &[], &[]), BUSY);
+            actor.in_world("nether".into());
+        }
+        assert_eq!(
+            upload(b"first", initial, &FRAME, &MATRIX, &[1, -1], &[], &[]),
+            UNSUPPORTED
+        );
+        let mut ids = [0; 2];
+        assert_eq!(download(b"first", initial, &mut ids, &mut [], &mut []), 2);
+        assert_eq!(ids, [0, 2]);
+        let next = upload(b"first", initial, &FRAME, &MATRIX, &[3, 4], &[], &[]);
+        assert!(next > initial);
+        assert_eq!(frozen.data.states[1].raw(), 2);
+        assert_eq!(download(b"first", initial, &mut ids, &mut [], &mut []), 0);
+        assert_eq!(
+            upload(b"first", initial, &FRAME, &MATRIX, &[5, 6], &[], &[]),
+            BUSY
+        );
+        assert_eq!(download(b"first", next, &mut ids, &mut [], &mut []), 2);
+        assert_eq!(ids, [3, 4]);
+        let mut owner = actor.borrow_mut();
+        let state = owner.current_mut().unwrap();
+        assert_eq!(changed("first", state.clipboard.as_ref()), None);
+        let active = state.clipboard.as_mut().unwrap();
+        active.transform = active.transform.rotate(90., 0., 0.);
+        assert_eq!(changed("first", Some(active)), Some(next));
+        super::super::reorder(b"first", -1);
+        drop(owner);
+        assert!(clipboard("first").is_none());
+        assert_eq!(download(b"first", next, &mut ids, &mut [], &mut []), 0);
+        assert_eq!(
+            upload(b"first", next, &FRAME, &MATRIX, &ids, &[], &[]),
+            BUSY
+        );
+        assert_eq!(describe(b"first", &mut header, &mut transform), 0);
+        clear();
+    }
+}

@@ -255,12 +255,23 @@ fn execute_in(
         spec = next;
     };
     let dimension = source.dimension()?;
+    let visible = match player.as_deref() {
+        Some(id) => local_session::exchange::refresh(source, id)?,
+        None => true,
+    };
     let session = local_session::for_actor(player.clone().unwrap_or_default());
     let Ok(mut actor) = session.try_borrow_mut() else {
         source.reply("An operation is already in progress.", feedback::RED)?;
         return Ok(0);
     };
     let (state, wands) = actor.in_world(dimension);
+    // A plugin can mutate its detached clipboard into an unsupported shape.
+    // Hide the stale native snapshot, but allow replacement and unrelated edits.
+    let hidden = if visible {
+        None
+    } else {
+        state.clipboard.take()
+    };
     let preference = state.preference.revision();
     // SessionManager forces a non-locatable actor back to position 1
     // on every command, including /toggleplace.
@@ -300,6 +311,15 @@ fn execute_in(
         }
     };
     let saved_change = call.saved_change;
+    if hidden.is_some()
+        && state.clipboard.is_none()
+        && (result.is_err() || spec.literals[0] != "clearclipboard")
+    {
+        state.clipboard = hidden;
+    }
+    let notify = player
+        .as_deref()
+        .and_then(|key| local_session::exchange::changed(key, state.clipboard.as_ref()));
     // EditSession closes before the outer error handler. Successful
     // commands have already emitted their affected count here.
     // expand and contract notify CUI only after all direction groups
@@ -317,10 +337,12 @@ fn execute_in(
     }
     // A player with no saved settings need not materialize a JVM session
     // until the first persisted change. Do not hold a borrow over callbacks.
-    if (saved_change.is_some() || state.preference.revision() != preference)
-        && let Some(id) = player
-    {
-        drop(actor);
+    let preferences_changed = saved_change.is_some() || state.preference.revision() != preference;
+    drop(actor);
+    if let (Some(id), Some(generation)) = (player.as_deref(), notify) {
+        local_session::exchange::publish(source, id, generation)?;
+    }
+    if preferences_changed && let Some(id) = player {
         source.with_level_java(|java, level| match saved_change {
             Some(SavedChange::Wand(change)) => crate::compat::lifecycle::wand_changed(
                 java,

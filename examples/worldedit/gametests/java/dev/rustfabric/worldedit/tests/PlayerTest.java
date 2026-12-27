@@ -124,6 +124,7 @@ public final class PlayerTest {
                     SnapshotChoiceLive.run(test, actor, player);
                 }
                 HistoryRejoin.run(test, player);
+                ClipboardLive.run(test, actor, player);
             } finally {
                 sessions.remove(actor);
             }

@@ -9,6 +9,7 @@ import com.sk89q.worldedit.coremc.internal.CoreMcPlatform;
 import com.sk89q.worldedit.coremc.internal.CoreMcPlayer;
 import com.sk89q.worldedit.event.platform.SessionIdleEvent;
 import com.sk89q.worldedit.session.SessionManager;
+import dev.rustfabric.worldedit.ClipboardLink;
 import dev.rustfabric.worldedit.IdleScope;
 import dev.rustfabric.worldedit.SessionFiles;
 import dev.rustfabric.worldedit.ToolInput;
@@ -83,6 +84,11 @@ public final class FabricWorldEdit {
 
     public static void wandChanged(ServerLevel level, String identity, String item, int action) {
         if (session(level, identity) instanceof ToolInput.Owner owner) owner.rememberWand(item, action);
+    }
+
+    public static boolean synchronizeClipboard(ServerLevel level, String id, long generation, boolean after) {
+        return session(level, id) instanceof ClipboardLink.Owner owner
+                && owner.synchronizeClipboard(generation, after);
     }
 
     private static LocalSession session(ServerLevel level, String identity) {

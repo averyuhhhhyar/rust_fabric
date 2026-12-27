@@ -4,6 +4,7 @@
 package com.sk89q.worldedit.session;
 
 import com.sk89q.worldedit.EditSession;
+import com.sk89q.worldedit.EmptyClipboardException;
 import com.sk89q.worldedit.IncompleteRegionException;
 import com.sk89q.worldedit.LocalSession;
 import com.sk89q.worldedit.command.tool.BlockTool;
@@ -29,6 +30,7 @@ import com.sk89q.worldedit.world.World;
 import com.sk89q.worldedit.world.item.ItemType;
 import com.sk89q.worldedit.world.snapshot.experimental.SnapshotInfo;
 import dev.rustfabric.worldedit.CuiEvents;
+import dev.rustfabric.worldedit.ClipboardLink;
 import dev.rustfabric.worldedit.LiveEdits;
 import dev.rustfabric.worldedit.LiveMask;
 import dev.rustfabric.worldedit.PlayerSelection;
@@ -57,7 +59,7 @@ import net.minecraft.server.level.ServerPlayer;
 
 /** A live player's JVM selection view. Command state stays on the owner thread. */
 final class CommandSession extends LocalSession implements ToolInput.Owner, LiveMask.Owner,
-        FabricWorldEdit.Profile {
+        FabricWorldEdit.Profile, ClipboardLink.Owner {
     private static final AtomicLong NEXT = new AtomicLong();
     private final String uid;
     private volatile long bindingId;
@@ -67,6 +69,7 @@ final class CommandSession extends LocalSession implements ToolInput.Owner, Live
     private final long owner = Thread.currentThread().threadId();
     private final UUID id;
     private final byte[] identity;
+    private final ClipboardLink copies;
     private int[] corners = new int[SelectionFrame.HEADER];
     private int[] last = new int[SelectionFrame.HEADER];
     private byte[] key = new byte[64];
@@ -79,6 +82,7 @@ final class CommandSession extends LocalSession implements ToolInput.Owner, Live
         this.id = id;
         uid = id.toString();
         identity = uid.getBytes(StandardCharsets.UTF_8);
+        copies = new ClipboardLink(identity);
     }
 
     // Native defaults already exist. Publish only saved overrides after
@@ -167,6 +171,7 @@ final class CommandSession extends LocalSession implements ToolInput.Owner, Live
         var edits = history;
         history = null;
         if (edits != null && Thread.currentThread().threadId() == owner) edits.clear(true);
+        copies.retire();
         long previous = bindingId;
         if (previous != 0 && Thread.currentThread().threadId() == owner) {
             SessionPolicy.reorder(identity, -1);
@@ -354,6 +359,22 @@ final class CommandSession extends LocalSession implements ToolInput.Owner, Live
 
     @Override public Mask maskForCommand(long binding) {
         return bindingId == binding && liveServer() != null ? super.getMask() : null;
+    }
+
+    @Override public ClipboardHolder getClipboard() throws EmptyClipboardException {
+        if (bindingId != 0 && liveServer() != null) super.setClipboard(copies.current());
+        return super.getClipboard();
+    }
+
+    @Override public void setClipboard(ClipboardHolder value) {
+        if (bindingId != 0 && liveServer() != null) copies.replace(value);
+        super.setClipboard(value);
+    }
+
+    @Override public boolean synchronizeClipboard(long version, boolean after) {
+        if (bindingId == 0 || liveServer() == null || !copies.synchronize(version, after)) return false;
+        if (after) super.setClipboard(copies.alias());
+        return true;
     }
 
     private long snapshotVersion;

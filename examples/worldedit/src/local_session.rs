@@ -4,8 +4,8 @@
 pub(crate) mod expiry;
 mod order;
 pub(crate) use order::{
-    EffectOrigin, SessionLimit, mask, set_command_effects, set_command_order,
-    set_command_placement, snapshot, zone,
+    EffectOrigin, SessionLimit, clipboard as exchange, mask, set_command_effects,
+    set_command_order, set_command_placement, snapshot, zone,
 };
 mod placement;
 mod preference;
@@ -129,11 +129,11 @@ impl Actor {
         }
         let state = self.worlds.entry(dimension).or_default();
         state.mask = mask;
+        state.clipboard = clipboard;
         self.policy.apply_to(state);
         state.selector = selector;
         state.preference = preference;
         state.history = history;
-        state.clipboard = clipboard;
         state.cui = cui;
         (state, &mut self.wands)
     }
@@ -175,8 +175,12 @@ pub(crate) fn world(identity: &str) -> Option<Rc<str>> {
 fn read_clipboard<R>(identity: &str, read: impl FnOnce(&ClipboardHolder) -> R) -> Option<R> {
     let owner = existing(identity)?;
     let actor = owner.try_borrow().ok()?;
-    let state = actor.worlds.get(actor.current.as_ref()?)?;
-    state.clipboard.as_ref().map(read)
+    let current = actor
+        .current
+        .as_ref()
+        .and_then(|name| actor.worlds.get(name))
+        .and_then(|state| state.clipboard.as_ref());
+    actor.policy.clipboard.read(current, read)
 }
 
 pub(crate) fn has_clipboard(identity: &str) -> bool {

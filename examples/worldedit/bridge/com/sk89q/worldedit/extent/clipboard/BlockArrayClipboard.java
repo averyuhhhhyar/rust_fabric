@@ -15,6 +15,7 @@ import com.sk89q.worldedit.world.block.BaseBlock;
 import com.sk89q.worldedit.world.block.BlockState;
 import com.sk89q.worldedit.world.block.BlockStateHolder;
 import com.sk89q.worldedit.world.block.BlockTypes;
+import dev.rustfabric.worldedit.ClipboardLink;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -28,6 +29,12 @@ public class BlockArrayClipboard implements Clipboard {
     private final List<ClipboardEntity> entities = new ArrayList<>();
     private BlockVector3 origin;
     private BiomeType[] biomes;
+    private long revision;
+
+    static {
+        ClipboardLink.bind(copy -> copy.states, copy -> copy.biomes,
+                (copy, values) -> copy.biomes = values, copy -> copy.revision);
+    }
 
     public BlockArrayClipboard(Region region) {
         this.region = region.clone();
@@ -52,7 +59,7 @@ public class BlockArrayClipboard implements Clipboard {
     @Override public BlockVector3 getMaximumPoint() { return region.getMaximumPoint(); }
     @Override public BlockVector3 getDimensions() { return dimensions(region); }
     @Override public BlockVector3 getOrigin() { return origin; }
-    @Override public void setOrigin(BlockVector3 origin) { this.origin = origin; }
+    @Override public void setOrigin(BlockVector3 origin) { this.origin = origin; revision++; }
 
     private BaseBlock stored(BlockVector3 point) {
         return region.contains(point) ? states[index(point)] : null;
@@ -71,6 +78,7 @@ public class BlockArrayClipboard implements Clipboard {
     @Override public <B extends BlockStateHolder<B>> boolean setBlock(BlockVector3 point, B block) {
         if (!region.contains(point)) return false;
         states[index(point)] = block.toBaseBlock();
+        revision++;
         return true;
     }
 
@@ -89,6 +97,7 @@ public class BlockArrayClipboard implements Clipboard {
         if (!point.containedWithin(getMinimumPoint(), getMaximumPoint())) return false;
         if (biomes == null) biomes = new BiomeType[states.length];
         biomes[index(point)] = biome;
+        revision++;
         return true;
     }
 
@@ -107,6 +116,7 @@ public class BlockArrayClipboard implements Clipboard {
     @Override public Entity createEntity(Location location, BaseEntity entity) {
         var stored = new ClipboardEntity(location, entity);
         entities.add(stored);
+        revision++;
         return stored;
     }
 
@@ -114,7 +124,11 @@ public class BlockArrayClipboard implements Clipboard {
 
     private final class ClipboardEntity extends StoredEntity {
         ClipboardEntity(Location location, BaseEntity entity) { super(location, entity); }
-        @Override public boolean remove() { return entities.remove(this); }
+        @Override public boolean remove() {
+            if (!entities.remove(this)) return false;
+            revision++;
+            return true;
+        }
         @Override public <T> T getFacet(Class<? extends T> type) { return null; }
     }
 }

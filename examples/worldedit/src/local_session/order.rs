@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! A nested JVM edit may inspect the current mode while Rust owns the undo
 //! cursor. It must never change the buffering policy midway through an edit.
+pub(crate) mod clipboard;
 pub(crate) mod mask;
 pub(crate) mod snapshot;
 pub(crate) mod zone;
@@ -20,6 +21,7 @@ pub(super) struct Policy {
     zone: RefCell<String>,
     snapshot: RefCell<snapshot::Selection>,
     mask: mask::Scope,
+    pub(super) clipboard: clipboard::Scope,
     effects: Cell<SideEffectSet>,
     pending_effects: Cell<Option<EffectOrigin>>,
     blocks: Cell<Option<i32>>,
@@ -32,6 +34,7 @@ pub(super) struct Policy {
 impl Policy {
     pub(super) fn apply_to(&self, state: &mut super::LocalSession) {
         self.mask.sync(&mut state.mask);
+        self.clipboard.sync(&mut state.clipboard);
         state.reorder = self.mode.get();
         state.effects = self.effects.get();
         state.change_limit = self.blocks.get();
@@ -128,6 +131,7 @@ fn reorder(identity: &[u8], action: i32) -> i32 {
                 entry.policy.zone.borrow_mut().clear();
                 *entry.policy.snapshot.borrow_mut() = snapshot::Selection::default();
                 entry.policy.mask.retire();
+                entry.policy.clipboard.retire();
                 entry.policy.effects.set(SideEffectSet::defaults());
                 entry.policy.pending_effects.set(None);
                 entry.policy.blocks.set(None);
