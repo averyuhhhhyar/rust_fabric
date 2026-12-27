@@ -17,22 +17,31 @@ use std::{
 };
 use zip::ZipArchive;
 
-mod gson;
 mod pool;
 
-// The 3.0.4 POM has only checker-qual annotations beyond the JDK. They are
-// class-file metadata, not executable dependencies. Do not ship test libraries.
-const ID: &str = "kyori-text-api-3.0.4";
-const COORDINATE: &str = "net.kyori:text-api:3.0.4";
-const SHA256: &str = "a890a80f47d39d1848d04a6a7622c04fd407e6023263c68dc381317bf8135a6d";
-const LICENSE: &[u8] = include_bytes!("relocated/kyori-text-api-3.0.4.txt");
+// Adventure's runtime closure is API + Key. JetBrains and JSpecify
+// annotations are metadata, not runtime class providers.
+const ID: &str = "adventure-api-5.2.0";
+const PACKAGE: &str = "net.kyori.adventure";
+const LICENSE: &[u8] = include_bytes!("relocated/adventure-api-5.2.0.txt");
+const INPUTS: [(&str, &str, usize); 2] = [
+    (
+        "net.kyori:adventure-api:5.2.0",
+        "7e52fe7190be3e87b3b3f71712cfa12315fcd27109f302a7b440c12f01fae827",
+        342,
+    ),
+    (
+        "net.kyori:adventure-key:5.2.0",
+        "0184d173200e2eef8fbc791f622d1d58fd459f8930c616b5a4fe79e83eda6c55",
+        11,
+    ),
+];
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Selection {
     library: String,
     packages: BTreeMap<String, String>,
-    gson: Option<gson::Mode>,
 }
 
 fn selection(settings: &Value) -> Result<Option<Selection>> {
@@ -52,10 +61,8 @@ fn selection(settings: &Value) -> Result<Option<Selection>> {
     );
     let packages = &entry.packages;
     ensure!(
-        packages.len() == 2
-            && packages.contains_key("net.kyori.text")
-            && packages.contains_key("net.kyori.minecraft"),
-        "{ID} requires relocation of both net.kyori.text and net.kyori.minecraft"
+        packages.len() == 1 && packages.contains_key(PACKAGE),
+        "{ID} requires relocation of {PACKAGE}"
     );
     for dest in packages.values() {
         ensure!(
@@ -75,19 +82,6 @@ fn selection(settings: &Value) -> Result<Option<Selection>> {
             "invalid or reserved relocation package {dest}"
         );
     }
-    ensure!(
-        packages["net.kyori.text"] != packages["net.kyori.minecraft"],
-        "conflicting relocation packages"
-    );
-    if entry.gson.is_some() {
-        ensure!(
-            settings.get("java-sources").is_some()
-                && settings["java-provided"]
-                    .as_array()
-                    .is_some_and(|a| a.iter().any(|x| x == "gson")),
-            "custom-style requires java-sources and Minecraft-provided gson"
-        );
-    }
     Ok(Some(entry))
 }
 
@@ -105,27 +99,23 @@ pub(super) fn package(tools: &Tools, settings: &Value, files: &mut jar::Files<'_
     };
     let mut names = BTreeMap::new();
     let mut inputs = BTreeMap::new();
-    library(
-        tools,
-        &entry,
-        (ID, COORDINATE, SHA256, 83, LICENSE),
-        &mut names,
-        &mut inputs,
-        files,
-    )?;
-    if entry.gson.is_some() {
-        library(tools, &entry, gson::LIBRARY, &mut names, &mut inputs, files)?;
-        // Keep the name for descriptors in GsonComponentSerializer, never the upstream implementation.
+    for (coordinate, sha, count) in INPUTS {
+        let bytes = tools.relocation_input(coordinate, "MIT", sha)?;
         ensure!(
-            inputs.remove(gson::STYLE).is_some(),
-            "missing upstream StyleSerializer"
+            digest(&bytes) == sha,
+            "changed relocation input {coordinate}"
         );
-        let style = &names[gson::STYLE];
-        ensure!(
-            !files.contains_key(&format!("{style}.class")),
-            "StyleSerializer must come from java-sources"
-        );
+        library(
+            bytes,
+            &entry.packages[PACKAGE],
+            count,
+            &mut names,
+            &mut inputs,
+        )?;
     }
+    let notice = format!("META-INF/licenses/{ID}.txt");
+    ensure!(!files.contains_key(&notice), "duplicate notice {notice}");
+    files.insert(notice, Cow::Borrowed(LICENSE));
     for (old, input) in inputs {
         hooks::insert_class(
             format!("{}.class", names[&old]),
@@ -136,48 +126,34 @@ pub(super) fn package(tools: &Tools, settings: &Value, files: &mut jar::Files<'_
     Ok(())
 }
 
-type Library = (
-    &'static str,
-    &'static str,
-    &'static str,
-    usize,
-    &'static [u8],
-);
-
 fn library(
-    tools: &Tools,
-    entry: &Selection,
-    (id, coordinate, sha, count, license): Library,
+    bytes: Vec<u8>,
+    destination: &str,
+    count: usize,
     names: &mut BTreeMap<String, String>,
     inputs: &mut BTreeMap<String, Vec<u8>>,
-    files: &mut jar::Files<'_>,
 ) -> Result<()> {
-    let bytes = tools.relocation_input(coordinate, "MIT", sha)?;
-    ensure!(digest(&bytes) == sha, "changed relocation input {id}");
     let mut archive = ZipArchive::new(Cursor::new(bytes))?;
-    ensure!(!archive.has_duplicate_names(), "duplicate {id} input");
-    let prefixes = entry
-        .packages
-        .iter()
-        .map(|(src, dst)| (format!("{}/", src.replace('.', "/")), dst.replace('.', "/")))
-        .collect::<Vec<_>>();
+    ensure!(!archive.has_duplicate_names(), "duplicate {ID} input");
+    let prefix = format!("{}/", PACKAGE.replace('.', "/"));
+    let dest = destination.replace('.', "/");
     let start = names.len();
     for i in 0..archive.len() {
         let mut file = archive.by_index(i)?;
         let path = file.name()?;
-        if path.ends_with('/') || path == "META-INF/MANIFEST.MF" {
+        // The combined mod loads on the classpath, not as two JPMS modules.
+        if path.ends_with('/')
+            || matches!(path.as_ref(), "META-INF/MANIFEST.MF" | "module-info.class")
+        {
             continue;
         }
         let name = path
             .strip_suffix(".class")
             .context("unexpected relocation resource")?;
-        let mapped = prefixes
-            .iter()
-            .find_map(|(prefix, dest)| {
-                name.strip_prefix(prefix)
-                    .map(|suffix| format!("{dest}/{suffix}"))
-            })
+        let suffix = name
+            .strip_prefix(&prefix)
             .with_context(|| format!("unmapped class {name}"))?;
+        let mapped = format!("{dest}/{suffix}");
         ensure!(
             names.insert(name.to_owned(), mapped).is_none(),
             "duplicate relocation input {name}"
@@ -187,30 +163,8 @@ fn library(
     }
     ensure!(
         names.len() - start == count,
-        "unexpected {id} class inventory"
+        "unexpected {ID} class inventory"
     );
-    let notice = format!("META-INF/licenses/{id}.txt");
-    ensure!(!files.contains_key(&notice), "duplicate notice {notice}");
-    files.insert(notice, Cow::Borrowed(license));
-    Ok(())
-}
-
-fn replacement(settings: &Value) -> Result<Option<String>> {
-    Ok(selection(settings)?.filter(|s| s.gson.is_some()).map(|s| {
-        format!(
-            "{}/serializer/gson/StyleSerializer",
-            s.packages["net.kyori.text"].replace('.', "/")
-        )
-    }))
-}
-
-pub(super) fn check_replacement(settings: &Value, compiled: &jar::Files<'_>) -> Result<()> {
-    if let Some(name) = replacement(settings)? {
-        let bytes = compiled
-            .get(&format!("{name}.class"))
-            .context("missing custom StyleSerializer")?;
-        gson::check(&name, bytes)?;
-    }
     Ok(())
 }
 
@@ -225,19 +179,6 @@ pub(super) fn verify(tools: &Tools, settings: &Value, path: &Path) -> Result<()>
     let mut archive = ZipArchive::new(File::open(path)?)?;
     ensure!(!archive.has_duplicate_names(), "duplicate mod JAR entries");
     let mut actual = Vec::new();
-    if let Some(name) = replacement(settings)? {
-        let class = archive
-            .by_name(&format!("{name}.class"))
-            .context("missing custom StyleSerializer")?;
-        let size = class.size();
-        ensure!(size <= 1024 * 1024, "oversized custom StyleSerializer");
-        class.take(size + 1).read_to_end(&mut actual)?;
-        ensure!(
-            actual.len() as u64 == size,
-            "unexpected custom StyleSerializer size"
-        );
-        gson::check(&name, &actual)?;
-    }
     for (name, expected) in files {
         let member = archive
             .by_name(&name)

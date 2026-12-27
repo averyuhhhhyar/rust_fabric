@@ -4,7 +4,7 @@ use std::fs;
 
 fn settings() -> Value {
     json!({"java-sources":"bridge","java-relocated":[{
-        "library":ID, "packages":{"net.kyori.text":"app.text","net.kyori.minecraft":"app.keys"}
+        "library":ID, "packages":{"net.kyori.adventure":"app.hidden"}
     }]})
 }
 
@@ -19,10 +19,13 @@ fn opt_in_only() -> Result<()> {
     assert!(enabled(&obsolete));
     assert!(package(&tools, &obsolete, &mut files).is_err());
     let mut invalid = settings();
-    for name in ["", "java.util", "net.kyori.text", "app/../text", "app.keys"] {
-        invalid["java-relocated"][0]["packages"]["net.kyori.text"] = json!(name);
+    for name in ["", "java.util", "net.kyori.adventure", "app/../text"] {
+        invalid["java-relocated"][0]["packages"][PACKAGE] = json!(name);
         assert!(package(&tools, &invalid, &mut files).is_err());
     }
+    let mut invalid = settings();
+    invalid["java-relocated"][0]["packages"]["extra"] = json!("app.hidden");
+    assert!(package(&tools, &invalid, &mut files).is_err());
     let mut invalid = settings();
     invalid["java-relocated"][0]["library"] = json!("unreviewed");
     assert!(package(&tools, &invalid, &mut files).is_err());
@@ -34,8 +37,8 @@ fn opt_in_only() -> Result<()> {
     fs::write(
         home.path()
             .join("downloads")
-            .join(SHA256)
-            .join("text-api-3.0.4.jar"),
+            .join(INPUTS[0].1)
+            .join("adventure-api-5.2.0.jar"),
         b"corrupt",
     )?;
     assert!(package(&tools, &settings(), &mut files).is_err());
@@ -122,8 +125,8 @@ fn checked_relocation() -> Result<()> {
     fs::write(
         root.path().join("bridge/Consumer.java"),
         "package app; public final class Consumer {
-           public app.text.Component text() { return app.text.TextComponent.of(\"value\"); }
-           public app.keys.Key key;
+           public app.hidden.text.Component text() { return app.hidden.text.Component.text(\"value\"); }
+           public app.hidden.key.Key key;
          }",
     )?;
     let libs = std::slice::from_ref(&library);
@@ -136,7 +139,9 @@ fn checked_relocation() -> Result<()> {
             let name = item?;
             assert!(
                 !name.starts_with("net/kyori/")
-                    && !name.starts_with("org/checkerframework/")
+                    && !name.starts_with("org/jetbrains/")
+                    && !name.starts_with("org/jspecify/")
+                    && !name.ends_with("module-info.class")
                     && !name.ends_with(".jar"),
                 "{name}"
             );

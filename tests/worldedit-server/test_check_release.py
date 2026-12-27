@@ -119,90 +119,41 @@ class Release(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "adapter"):
             self.check(extra="com/sk89q/worldedit/Other.class")
 
-    def test_custom_style(self):
-        api = "com/sk89q/worldedit/util/formatting/text/Component.class"
+    def test_relocated_owners_are_distinct(self):
         settings = self.package["metadata"]["fabric"]
-        settings.update(
-            {
-                "java-sources": "bridge",
-                "java-provided": ["gson"],
-                "java-relocated": [
-                    {
-                        "library": release.KYORI,
-                        "packages": release.MAPPINGS,
-                        "gson": "custom-style",
-                    }
-                ],
-            }
-        )
-        style = release.EXAMPLE / "bridge" / release.STYLE
-        style.parent.mkdir(parents=True)
-        style.with_suffix(".java").touch()
-        self.owners.append(release.STYLE.removesuffix(".class").replace("/", "."))
-        for name in (api, release.STYLE):
-            self.files[name] = b"fixture"
-        for name in (release.KYORI, release.SERIALIZER):
-            self.files[f"META-INF/licenses/{name}.txt"] = (
-                release.NOTICES / f"{name}.txt"
-            ).read_bytes()
+        settings["java-relocated"] = [
+            {"library": release.ADVENTURE, "packages": release.MAPPINGS}
+        ]
+        owner = "dev.rustfabric.worldedit.adventure.text.Component"
+        entry = owner.replace(".", "/") + ".class"
+        self.files[entry] = b"fixture"
+        notice = release.ADVENTURE + ".txt"
+        path = "META-INF/licenses/" + notice
+        self.files[path] = (release.NOTICES / notice).read_bytes()
+        with self.assertRaisesRegex(ValueError, "dependency class"):
+            self.check()
         digest = hashlib.sha256(b"fixture").hexdigest()
-        expected = hashlib.sha256(f"{api}:{digest}".encode()).hexdigest()
-        self.enterContext(patch.object(release, "SERIALIZER_DIGEST", expected))
+        expected = hashlib.sha256(f"{entry}:{digest}".encode()).hexdigest()
+        self.enterContext(patch.object(release, "ADVENTURE_DIGEST", expected))
         self.check()
+        for key in (path, entry):
+            with (
+                self.subTest(key=key),
+                patch.dict(self.files, {key: b"bad"}),
+                self.assertRaises(ValueError),
+            ):
+                self.check()
         with (
             patch.dict(settings, {"java-bundled": ["obsolete"]}),
             self.assertRaises(ValueError),
         ):
             self.check()
-        with self.assertRaises(ValueError):
-            self.check(extra="org/example/Legacy.class")
-        for path in (
-            api,
-            f"META-INF/licenses/{release.KYORI}.txt",
-            f"META-INF/licenses/{release.SERIALIZER}.txt",
-        ):
-            with (
-                self.subTest(path=path),
-                patch.dict(self.files, {path: b"bad"}),
-                self.assertRaises(ValueError),
-            ):
-                self.check()
-        with self.assertRaises(ValueError):
-            self.check(extra="com/google/gson/Gson.class")
-        with patch.dict(settings, {"java-provided": []}), self.assertRaises(ValueError):
+        for name in ("com/google/gson/Gson.class", "org/example/Legacy.class"):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                self.check(extra=name)
+        self.owners.append(owner)
+        with self.assertRaisesRegex(ValueError, "ownership"):
             self.check()
-        with patch.dict(self.files), self.assertRaises(ValueError):
-            del self.files[release.STYLE]
-            self.check()
-        self.owners.pop()
-        with self.assertRaises(ValueError):
-            self.check()
-
-    def test_relocated_owners_are_distinct(self):
-        self.package["metadata"]["fabric"]["java-relocated"] = [
-            {"library": release.KYORI, "packages": release.MAPPINGS}
-        ]
-        owner = "com.sk89q.worldedit.util.formatting.text.Component"
-        entry = owner.replace(".", "/") + ".class"
-        self.files[entry] = b"fixture"
-        notice = release.KYORI + ".txt"
-        path = "META-INF/licenses/" + notice
-        folder = release.ROOT / "crates/cargo-fabric/src/bridge/relocated"
-        self.files[path] = (folder / notice).read_bytes()
-        with self.assertRaisesRegex(ValueError, "Kyori class set"):
-            self.check()
-        with patch.object(
-            release, "KYORI_PATHS", hashlib.sha256(entry.encode()).hexdigest()
-        ):
-            self.check()
-            with (
-                patch.dict(self.files, {path: b"bad"}),
-                self.assertRaisesRegex(ValueError, "Resource mismatch"),
-            ):
-                self.check()
-            self.owners.append(owner)
-            with self.assertRaisesRegex(ValueError, "ownership"):
-                self.check()
 
 
 if __name__ == "__main__":

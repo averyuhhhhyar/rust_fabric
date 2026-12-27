@@ -11,22 +11,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 EXAMPLE = ROOT / "examples/worldedit"
-KYORI = "kyori-text-api-3.0.4"
-MAPPINGS = {
-    "net.kyori.text": "com.sk89q.worldedit.util.formatting.text",
-    "net.kyori.minecraft": "com.sk89q.worldedit.util.kyori",
-}
-# Sorted LF-separated class paths from the 83-class Text API, no final LF.
-# Cargo Fabric checks the relocated bytecode itself when validating a launch.
-KYORI_PATHS = "056170023fbd785305ba8a63e22dd9356a2ade2c3cca2884c84038e9dcdcc9a1"
-SERIALIZER = "kyori-text-serializer-gson-3.0.4"
-STYLE = (
-    MAPPINGS["net.kyori.text"].replace(".", "/")
-    + "/serializer/gson/StyleSerializer.class"
-)
+ADVENTURE = "adventure-api-5.2.0"
+MAPPINGS = {"net.kyori.adventure": "dev.rustfabric.worldedit.adventure"}
 NOTICES = ROOT / "crates/cargo-fabric/src/bridge/relocated"
-# Sorted LF-separated path:sha256 pairs for the 83 + 6 Kyori classes, no final LF.
-SERIALIZER_DIGEST = "aaf091694127b585896a0110e255cf1a5108ae341cda837203d670b8489a5f1d"
+# Sorted LF-separated path:sha256 pairs for the 353 relocated classes, no final LF.
+ADVENTURE_DIGEST = "d24448ce5c19ee9ab483e7094272bcbd5093340f24dd001c1a8ae1702250ae52"
 PLATFORM = "linux-x86_64"
 NATIVE = f"natives/{PLATFORM}/libworldedit.so"
 CHECKSUM = f"META-INF/rust-fabric/worldedit/{PLATFORM}.sha256"
@@ -68,30 +57,11 @@ def libraries(archive, names, settings, resources):
     selected = settings.get("java-relocated", [])
     if not selected and not classes:
         return set()
-    base = {"library": KYORI, "packages": MAPPINGS}
-    if selected == [base | {"gson": "custom-style"}]:
-        provided = settings.get("java-provided", [])
-        if (
-            STYLE not in classes
-            or not isinstance(provided, list)
-            or provided.count("gson") != 1
-            or settings.get("java-sources") != "bridge"
-        ):
-            raise ValueError("Expected custom StyleSerializer and provided Gson")
-        # The replacement must be generated from a local source like any other adapter.
-        classes.remove(STYLE)
-        check_bytes(archive, classes, SERIALIZER_DIGEST)
-        resources[f"META-INF/licenses/{SERIALIZER}.txt"] = (
-            NOTICES / f"{SERIALIZER}.txt"
-        ).read_bytes()
-    elif selected == [base]:
-        owners = "\n".join(sorted(classes)).encode()
-        if hashlib.sha256(owners).hexdigest() != KYORI_PATHS:
-            raise ValueError("Unexpected Kyori class set")
-    else:
-        raise ValueError("Unexpected Kyori selection")
-    resources[f"META-INF/licenses/{KYORI}.txt"] = (
-        NOTICES / f"{KYORI}.txt"
+    if selected != [{"library": ADVENTURE, "packages": MAPPINGS}]:
+        raise ValueError("Unexpected Adventure selection")
+    check_bytes(archive, classes, ADVENTURE_DIGEST)
+    resources[f"META-INF/licenses/{ADVENTURE}.txt"] = (
+        NOTICES / f"{ADVENTURE}.txt"
     ).read_bytes()
     return classes
 

@@ -8,11 +8,11 @@ publish = false
 
 [package.metadata.fabric]
 java-sources = "bridge"
-java-provided = ["guava", "log4j-api", "authlib"]
+java-provided = ["guava", "log4j-api", "authlib", "gson"]
 
 [[package.metadata.fabric.java-relocated]]
-library = "kyori-text-api-3.0.4"
-packages = { "net.kyori.text" = "com.sk89q.worldedit.util.formatting.text", "net.kyori.minecraft" = "com.sk89q.worldedit.util.kyori" }
+library = "adventure-api-5.2.0"
+packages = { "net.kyori.adventure" = "dev.rustfabric.worldedit.adventure" }
 
 [lib]
 crate-type = ["cdylib", "rlib"]

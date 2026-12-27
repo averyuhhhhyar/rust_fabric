@@ -1,9 +1,8 @@
-net.kyori:text-api:3.0.4, relocated for this mod
-https://repo.maven.apache.org/maven2/net/kyori/text-api/3.0.4/
+Adventure API and Key 5.2.0 (MIT)
+https://github.com/PaperMC/adventure
 
-This file is part of text, licensed under the MIT License.
-
-Copyright (c) 2017-2020 KyoriPowered
+Copyright (c) 2017-2022 KyoriPowered
+Copyright (c) 2017-2025 KyoriPowered
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

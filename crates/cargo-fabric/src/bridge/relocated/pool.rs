@@ -1,4 +1,4 @@
-//! Narrow transformer for audited, digest-pinned Java 8 libraries. The class
+//! Narrow transformer for audited, digest-pinned Java 21 libraries. The class
 //! version, tags, annotation strings and signatures are reviewed per artifact.
 //! Never run this on user-supplied bytecode or use it as a generic JAR relocator.
 use anyhow::{Context, Result, bail, ensure};
@@ -57,8 +57,8 @@ fn rename(text: &str, names: &Names) -> Option<String> {
 pub(super) fn relocate(mut input: &[u8], names: &Names) -> Result<Vec<u8>> {
     let mut output = take(&mut input, 8)?.to_vec();
     ensure!(
-        output == b"\xca\xfe\xba\xbe\x00\x00\x00\x34",
-        "expected Java 8 library"
+        output == b"\xca\xfe\xba\xbe\x00\x00\x00\x41",
+        "expected Java 21 library"
     );
     let count = short(&mut input)?;
     output.extend(count.to_be_bytes());
@@ -66,7 +66,8 @@ pub(super) fn relocate(mut input: &[u8], names: &Names) -> Result<Vec<u8>> {
     let mut changed = BTreeSet::new();
     // Preserve every index and the entire class body. The only changes are
     // lengths and bytes of UTF-8 entries with matching symbolic references.
-    for index in 1..count {
+    let mut index = 1;
+    while index < count {
         let tag = take(&mut input, 1)?[0];
         output.push(tag);
         match tag {
@@ -90,10 +91,17 @@ pub(super) fn relocate(mut input: &[u8], names: &Names) -> Result<Vec<u8>> {
                 output.extend(literal.to_be_bytes());
             }
             7 | 16 => output.extend(take(&mut input, 2)?),
-            9..=12 | 18 => output.extend(take(&mut input, 4)?),
+            5 | 6 => {
+                // JVM long and double constants occupy two pool indices.
+                index += 1;
+                ensure!(index < count, "missing reserved constant slot");
+                output.extend(take(&mut input, 8)?);
+            }
+            3 | 4 | 9..=12 | 18 => output.extend(take(&mut input, 4)?),
             15 => output.extend(take(&mut input, 3)?),
             _ => bail!("unaudited class constant tag {tag}"),
         }
+        index += 1;
     }
     ensure!(
         changed.is_disjoint(&literals),
@@ -141,9 +149,20 @@ mod tests {
     }
 
     #[test]
+    fn long_uses_two_slots() -> Result<()> {
+        let class = b"\xca\xfe\xba\xbe\0\0\0\x41\0\x04\x05abcdefgh\x01\0\x03p/A";
+        let names = Names::from([("p/A".into(), "r/B".into())]);
+        assert!(relocate(class, &names)?.ends_with(b"r/B"));
+        let mut truncated = class.to_vec();
+        truncated[9] = 2;
+        assert!(relocate(&truncated, &names).is_err());
+        Ok(())
+    }
+
+    #[test]
     fn refuses_literal_aliases_and_truncated_constants() {
         let names = Names::from([("p/A".into(), "r/B".into())]);
-        let class = b"\xca\xfe\xba\xbe\0\0\0\x34\0\x03\x01\0\x03p/A\x08\0\x01";
+        let class = b"\xca\xfe\xba\xbe\0\0\0\x41\0\x03\x01\0\x03p/A\x08\0\x01";
         assert!(
             relocate(class, &names)
                 .unwrap_err()

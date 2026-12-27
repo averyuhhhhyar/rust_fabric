@@ -16,4 +16,5 @@ mod region_geometry;
 mod registry;
 mod side_effects;
 mod strings;
+mod style;
 mod vector_sort;

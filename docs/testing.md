@@ -56,21 +56,15 @@ cargo test --locked -p cargo-fabric checked_java_reuse -- --ignored --nocapture
 Run `cargo test --locked -p cargo-fabric checked_relocation -- --ignored --nocapture` to
 package an adapter against the relocated text and key types and repeat with
 the managed cache offline. Verification compares every relocated class and the
-MIT notice with bytes derived from the pinned input.
+MIT notice with bytes derived from the pinned inputs.
 
-The accepted [Maven Central release](https://repo.maven.apache.org/maven2/net/kyori/text-api/3.0.4/)
-contains 83 classes across two package trees. Its Checker Framework references
-are annotation metadata. For any new pin, review the POM, runtime dependencies,
-license, class inventory and constant pool references. Validate signatures,
-nested types and literals against the managed JDK before extending the list.
-
-Run `cargo test --locked -p cargo-fabric checked_custom_style -- --ignored --nocapture`
-to compile a replacement against Minecraft's Gson 2.15.0. It exercises
-serialization and deserialization on the managed JVM, checks the offline
-library set and rejects collisions and incompatible JVM descriptors.
-The [serializer input](https://repo.maven.apache.org/maven2/net/kyori/text-serializer-gson/3.0.4/)
-depends on Text API 3.0.4 and Gson. The packaged six classes retain the
-same mapping as the API. The seventh comes from the adapter sources.
+The Maven Central artifacts [API](https://repo.maven.apache.org/maven2/net/kyori/adventure-api/5.2.0/)
+and [Key](https://repo.maven.apache.org/maven2/net/kyori/adventure-key/5.2.0/)
+contribute 342 and 11 classes respectively. A mod runs on the classpath,
+so each input's module descriptor is excluded. The game supplies JSpecify.
+JetBrains annotations occur only in metadata. For new pins check POMs,
+Gradle metadata, licenses and class inventories. Verify signatures, nested
+types, references and string literals with the managed JDK.
 
 ## Shared binding inputs
 

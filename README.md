@@ -198,48 +198,31 @@ an adapter, exercise cached offline packaging and check the JAR contents.
 
 ## Relocated Java libraries
 
-When an adapter needs the legacy Kyori Text 3.0.4 API, give it two private
-package names under your mod's namespace. In this example the adapter imports
-`org.example.mod.text.TextComponent` and `org.example.mod.keys.Key`.
+To compile against Adventure components and keys, pick a private package
+under the mod's namespace.
 
 ```toml
 [package.metadata.fabric]
 java-sources = "bridge"
 
 [[package.metadata.fabric.java-relocated]]
-library = "kyori-text-api-3.0.4"
-packages = { "net.kyori.text" = "org.example.mod.text", "net.kyori.minecraft" = "org.example.mod.keys" }
+library = "adventure-api-5.2.0"
+packages = { "net.kyori.adventure" = "org.example.mod.adventure" }
 ```
 
-This opt-in entry accepts only the [reviewed Maven Central pin](crates/cargo-fabric/src/bridge/relocated.rs).
-The CLI verifies the input, compiles against the relocated classes and
-packages the same classes with their MIT notice. Both package mappings
-are required. Precompiled `java-classes` must already use those names.
-Changing the mapping invalidates the Java compilation cache.
+Import `org.example.mod.adventure.text.Component` and
+`org.example.mod.adventure.key.Key` in your Java sources. For example,
+`Component.text("Hello")` creates a literal. This option packages the
+[Adventure API and Key](https://github.com/PaperMC/adventure) classes
+and MIT notice. It adds no serializer or platform implementation.
+See [the migration guide](https://docs.papermc.io/adventure/migration/text-3.x/)
+for API differences from legacy text adapters.
 
-Build once online to populate the managed cache. Subsequent builds support
-`cargo fabric --offline build`. Omit this entry for adapters that do not
-use the API. Minecraft-provided libraries stay outside the mod JAR.
-
-### Kyori adapters with a custom style serializer
-
-To handle a different JSON style protocol, add `gson = "custom-style"`
-inside the same relocation table. Include `"gson"` in the mod's
-`java-provided` groups alongside `java-sources`. This selects Minecraft's
-Gson 2.15.0 at compile time and adds six relocated classes from
-`net.kyori:text-serializer-gson:3.0.4` plus their MIT notice to the mod.
-Minecraft supplies Gson at runtime.
-The serializer adds its own MIT notice in
-`META-INF/licenses/kyori-text-serializer-gson-3.0.4.txt` beside the
-Text API notice.
-
-For the package mapping above, provide
-`org.example.mod.text.serializer.gson.StyleSerializer` in your Java sources.
-Use a public concrete class implementing both `JsonSerializer<Style>` and
-`JsonDeserializer<Style>` with a `public static final StyleSerializer INSTANCE`.
-Import the relocated `org.example.mod.text.format.Style`. Cargo Fabric
-excludes the library's own style serializer and checks the adapter's JVM
-signatures. Omit the option to keep just the Text API.
+Cargo Fabric downloads the two [pinned inputs](crates/cargo-fabric/src/bridge/relocated.rs)
+on first use. It checks their digests before every relocation, including
+offline builds. Omit the table to skip the downloads and class processing.
+Use a unique package for each mod and avoid supplying those classes through
+other dependencies.
 
 ## What ships in the JAR
 
