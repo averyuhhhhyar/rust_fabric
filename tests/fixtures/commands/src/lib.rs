@@ -43,6 +43,26 @@ impl ModInitializer for CommandFixture {
             })?;
             Ok(result.unwrap_or(InteractionResult::Pass))
         });
+        commands::register(
+            Command::new("/rf_late", |_, _, input| match input {
+                "success" => {
+                    fabric::event::UseItemCallback::EVENT
+                        .server_side()
+                        .main_hand()
+                        .register_local(|_, _, _| Ok(InteractionResult::SuccessServer));
+                    Ok(i32::MIN)
+                }
+                "fail" => {
+                    fabric::event::AttackEntityCallback::EVENT
+                        .register_local(|_, _, _, _, _| Ok(InteractionResult::Fail));
+                    Err(fabric::FabricError::WrongObjectType)
+                }
+                "maximum" => Ok(i32::MAX),
+                _ => Ok(0),
+            })
+            .public(),
+        )
+        .unwrap();
         commands::register(Command::new("/rf_bulk", bulk).permission("rustfabric:commands.bulk"))
             .unwrap();
         commands::register(
@@ -50,6 +70,8 @@ impl ModInitializer for CommandFixture {
                 .aliases(&["/rf_paths"])
                 .public()
                 .complete(|_, literal, raw| {
+                    fabric::event::UseEntityCallback::EVENT
+                        .register_local(|_, _, _, _, _| Ok(InteractionResult::Success));
                     assert_eq!(literal, "/rf_paths");
                     assert_eq!(raw, "😀 β \"two wo");
                     Ok(fabric::server::brigadier::Suggestions::word(

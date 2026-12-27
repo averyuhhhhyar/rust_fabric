@@ -30,13 +30,20 @@ impl ModInitializer for PlayTest {
             assert!(!PEER.send(ctx, peer, bytes)?);
             assert!(PEER.send_unannounced(ctx, peer, &[0; 257]).is_err());
 
-            let saved = {
+            let (saved, first) = {
                 let mut saved = SAVED.lock().unwrap();
+                let first = saved.is_none();
                 if bytes == b"open" {
                     *saved = Some(peer);
                 }
-                saved.expect("send open first")
+                (saved.expect("send open first"), first)
             };
+            if first {
+                fabric::event::UseItemCallback::EVENT
+                    .server_side()
+                    .main_hand()
+                    .register_local(|_, _, _| Ok(fabric::minecraft::InteractionResult::Consume));
+            }
             let sent = PEER.send_unannounced(ctx, saved, bytes)?;
             assert_eq!(sent, saved == peer);
             if !sent {

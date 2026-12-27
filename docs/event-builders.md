@@ -154,6 +154,10 @@ fn periodic<const ID: i32>(tick: Tick<ID, ClientEvent>) {
 
 Java registers one Fabric adapter for an active event. It reads the group list once during installation. A private read-only native segment exposes a registration count so later registrations can refresh that list even after a long run of rejected ticks. The actual groups are copied under a Rust lock only on setup or refresh. Java never receives a pointer to callback storage.
 
+Register during initialization whenever possible. A synchronous event callback can add the first listener for another event. Server commands, server-thread suggestion providers and PLAY receivers can also activate a server event. Java installs the adapter when the callback returns, even if it raised an exception after registering. A callback that runs before that return cannot rely on the new adapter. Added listeners enter an existing event on a later invocation.
+
+Keep client-local registrations on the client thread. A background task cannot install a new Java adapter by itself. If an asynchronous result changes which events matter, register up front and update state on the owning game thread.
+
 On the Minecraft thread the generated adapter evaluates predicates and timing, using shared primitive flags for repeated tests. It sends the first 64 eligible slots in one word. A reusable array carries extra words for larger sets. Rust snapshots those words before running code that might reenter Java. When the selection is empty, the adapter returns without a native event dispatch.
 
 Local callbacks run first in their registration order. One eligible ordinary callback runs inline. Multiple ordinary notification callbacks can use the existing Rayon pool and scoped game-thread reader. Use `register_local` when ordering matters or several writes must stay together. Nested events run inline. Rust never moves a live Java reference to a worker thread.

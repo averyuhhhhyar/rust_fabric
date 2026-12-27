@@ -15,22 +15,26 @@
         try {
             result = dispatch(@ARGUMENTS@@SESSION_ARGUMENT@);
         } catch (Throwable failure) {
-            // Registration commits before a callback can throw. Its revision
-            // was lost with the result, so install the published bits now.
-            try {
-                install(-1);
-            } catch (Throwable secondary) {
-                try {
-                    if (secondary != failure) failure.addSuppressed(secondary);
-                } catch (Throwable ignored) {
-                    // Even failure to record diagnostics must preserve the original.
-                }
-            }
+            recoverSubscriptions(failure);
             throw failure;
         }
         int revision = result >>> 8;
         if (revision > installedRevision) install(revision);
         return result & 0xff;
+    }
+
+    private static void recoverSubscriptions(Throwable failure) {
+        // Registration commits before a callback can throw. Its revision
+        // was lost with the result, so install the published bits now.
+        try {
+            install(-1);
+        } catch (Throwable secondary) {
+            try {
+                if (secondary != failure) failure.addSuppressed(secondary);
+            } catch (Throwable ignored) {
+                // Even failure to record diagnostics must preserve the original.
+            }
+        }
     }
 @INTERACTION@
 @MASKS@

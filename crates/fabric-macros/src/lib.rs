@@ -179,39 +179,7 @@ fn expand(args: Tokens, item: ItemStruct) -> syn::Result<Tokens> {
 
             // SAFETY: the Java and Rust signatures both derive from the same
             // selected event layout. Empty mods export no JNI method.
-            rf::export_dispatch!(rf, #dispatch);
-            rf::if_server_play! {
-                // SAFETY: the package verifier checks this per-mod JNI descriptor.
-                // EnvUnowned translates errors and panics to Java exceptions.
-                #[unsafe(export_name = #play)]
-                pub extern "system" fn play<'local>(
-                    mut env: rf::EnvUnowned<'local>,
-                    class: rf::JClass<'local>,
-                    context: rf::JObject<'local>,
-                    slot: i32,
-                    token: i64,
-                    data: rf::jni::objects::JByteArray<'local>,
-                ) {
-                    env.with_env(|env| rf::dispatch_play(env, class, context, slot, token, data))
-                        .resolve::<rf::jni::errors::ThrowRuntimeExAndDefault>()
-                }
-            }
-            rf::if_commands! {
-                // SAFETY: per-mod symbol and descriptor are checked at packaging.
-                // EnvUnowned translates panics and errors to Java exceptions.
-                #[unsafe(export_name = #command)]
-                pub extern "system" fn command<'local>(
-                    mut env: rf::EnvUnowned<'local>,
-                    class: rf::JClass<'local>,
-                    context: rf::JObject<'local>,
-                    action: i32,
-                    literal: rf::jni::objects::JString<'local>,
-                    args: rf::jni::objects::JString<'local>,
-                ) -> i32 {
-                    env.with_env(|env| rf::dispatch_command(env, class, context, action, literal, args))
-                        .resolve::<rf::jni::errors::ThrowRuntimeExAndDefault>()
-                }
-            }
+            rf::export_dispatch!(rf, #dispatch, #command, #play);
             // Compile these adapters only when the linked mod uses the
             // corresponding API. The regular export macro owns both ABIs.
             rf::if_client_options! {

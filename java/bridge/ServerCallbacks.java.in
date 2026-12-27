@@ -1,0 +1,48 @@
+    // @if server.play
+    // @if direct
+    static native void playDispatch(Object source, int slot, long token, byte[] bytes);
+    // @end
+    // @if revisions
+    private static native int playDispatchWithEvents(Object source, int slot, long token, byte[] bytes);
+
+    static void playDispatch(Object source, int slot, long token, byte[] bytes) {
+        int revision;
+        try {
+            revision = playDispatchWithEvents(source, slot, token, bytes);
+        } catch (Throwable failure) {
+            if (slot >= 0) recoverSubscriptions(failure);
+            throw failure;
+        }
+        // The negative slot installs channels during bootstrap.
+        if (slot >= 0 && revision > installedRevision) install(revision);
+    }
+
+    // @end
+    private static boolean registerPlay(int slot, String name, int incoming, int outgoing, String owner) {
+        if (owner != null && net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded(owner)) return false;
+        ServerCommands.registerPlay(slot, name, incoming, outgoing);
+        return true;
+    }
+    // @end
+    // @if server.commands
+    // @if direct
+    static native int commandDispatch(Object context, int action, String name, String input);
+    // @end
+    // @if revisions
+    private static native long commandDispatchWithEvents(Object context, int action, String name, String input);
+
+    static int commandDispatch(Object context, int action, String name, String input) {
+        long result;
+        try {
+            result = commandDispatchWithEvents(context, action, name, input);
+        } catch (Throwable failure) {
+            if (action != 0) recoverSubscriptions(failure);
+            throw failure;
+        }
+        // Action zero describes the catalog without running a user callback.
+        int revision = (int) (result >>> 32);
+        if (action != 0 && revision > installedRevision) install(revision);
+        return (int) result;
+    }
+    // @end
+    // @end

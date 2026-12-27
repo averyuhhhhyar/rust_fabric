@@ -4,6 +4,47 @@ use std::io::Write;
 use zip::{ZipWriter, write::SimpleFileOptions};
 
 #[test]
+fn server_event_replies_keep_the_package_dispatch_signatures() -> Result<()> {
+    use fabric_codegen::usage::{Mode, Selection};
+    for service in ["server.commands", "server.play"] {
+        for (listener, revisions) in [
+            ("filter.38.player.snapshot_8", false),
+            ("filter.38.player.session_pending_8", false),
+            ("filter.109.server.main", true),
+        ] {
+            let plan = Selection::new(
+                Mode::Selected,
+                [service.to_owned(), listener.to_owned()].into(),
+            )
+            .plan()?;
+            let source = server_callbacks(&plan);
+            let commands = service == "server.commands";
+            assert_eq!(source.contains("int commandDispatch("), commands);
+            assert_eq!(source.contains("void playDispatch("), !commands);
+            assert_eq!(
+                source.contains("native long commandDispatchWithEvents("),
+                commands && revisions
+            );
+            assert_eq!(
+                source.contains("native int playDispatchWithEvents("),
+                !commands && revisions
+            );
+            assert_eq!(source.contains("recoverSubscriptions(failure)"), revisions);
+            assert_eq!(source.contains("install(revision)"), revisions);
+            assert_eq!(
+                source.contains("native int commandDispatch("),
+                commands && !revisions
+            );
+            assert_eq!(
+                source.contains("native void playDispatch("),
+                !commands && !revisions
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn snapshots_preserve_names_and_isolate_replacements() -> Result<()> {
     let external = tempfile::tempdir()?;
     let target = tempfile::tempdir()?;

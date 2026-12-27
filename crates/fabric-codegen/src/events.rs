@@ -519,6 +519,56 @@ fn render_adapter(event: &Event, layout: Layout, route: Route) -> String {
     )
 }
 
+// Keep the optional server ABI in the same generated macro as the event
+// layout. The discovery build still exports both ordinary entrypoints.
+fn server_exports(plan: &Plan) -> TokenStream {
+    let revisions = plan.server_revisions();
+    let suffix = if revisions { "WithEvents" } else { "" };
+    let command_result = if revisions { quote!(i64) } else { quote!(i32) };
+    let play_result = revisions.then(|| quote!(-> i32));
+    let pack = revisions.then(|| {
+        quote! {
+            .map(|value| (i64::from($public::subscriptions()) << 32) | i64::from(value as u32))
+        }
+    });
+    let revision = revisions.then(|| quote!(.map(|()| $public::subscriptions())));
+    let play = (plan.probing() || plan.includes("server.play")).then(|| {
+        quote! {
+            // SAFETY: the loader checks the selected JNI name and descriptor.
+            #[unsafe(export_name = concat!($play, #suffix))]
+            pub extern "system" fn play<'local>(
+                mut env: $public::EnvUnowned<'local>,
+                class: $public::JClass<'local>,
+                context: $public::JObject<'local>,
+                slot: i32,
+                token: i64,
+                data: $public::jni::objects::JByteArray<'local>,
+            ) #play_result {
+                env.with_env(|env| $public::dispatch_play(env, class, context, slot, token, data) #revision)
+                    .resolve::<$public::jni::errors::ThrowRuntimeExAndDefault>()
+            }
+        }
+    });
+    let command = (plan.probing() || plan.includes("server.commands")).then(|| {
+        quote! {
+            // SAFETY: the loader checks the selected JNI name and descriptor.
+            #[unsafe(export_name = concat!($command, #suffix))]
+            pub extern "system" fn command<'local>(
+                mut env: $public::EnvUnowned<'local>,
+                class: $public::JClass<'local>,
+                context: $public::JObject<'local>,
+                action: i32,
+                literal: $public::jni::objects::JString<'local>,
+                args: $public::jni::objects::JString<'local>,
+            ) -> #command_result {
+                env.with_env(|env| $public::dispatch_command(env, class, context, action, literal, args) #pack)
+                    .resolve::<$public::jni::errors::ThrowRuntimeExAndDefault>()
+            }
+        }
+    });
+    quote! { #play #command }
+}
+
 /// Both halves of the JNI method derive their arity from the same layout.
 pub fn export(plan: &Plan) -> TokenStream {
     let body = if plan.events.is_empty() && !plan.probing() {
@@ -570,9 +620,15 @@ pub fn export(plan: &Plan) -> TokenStream {
             }
         }
     };
+    let server = server_exports(plan);
     quote! {
         #[doc(hidden)]
         #[macro_export]
-        macro_rules! export_dispatch { ($public:ident, $symbol:literal)=>{#body}; }
+        macro_rules! export_dispatch {
+            ($public:ident, $symbol:literal, $command:literal, $play:literal) => {
+                #body
+                #server
+            };
+        }
     }
 }

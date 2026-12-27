@@ -9,6 +9,9 @@ import java.util.Arrays;
 import java.util.UUID;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
+import net.fabricmc.fabric.api.event.player.UseItemCallback;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -66,6 +69,8 @@ public final class PlayTest implements ModInitializer {
                 first.exchangeOwned();
                 first.rejectOversize();
                 first.exchange(open, open);
+                if (UseItemCallback.EVENT.invoker().interact(first.player, level, InteractionHand.MAIN_HAND)
+                        != InteractionResult.CONSUME) throw new AssertionError("first listener after PLAY");
                 bystander.exchange(full, stale);
                 first.exchange(full, full);
             }

@@ -211,6 +211,7 @@ pub(super) fn schema_fingerprint(catalog: &str, statics: &str) -> String {
     digest.update(b":interaction-held-v2:actor-identity:command-level:slot-u16");
     digest.update(b":server-play-v2:bounded-bytes:session-i64:optional-owner");
     digest.update(b":network-delivery-v2:shared-local:off-owner-sign-bit");
+    digest.update(b":server-events-v1:command-i32-revision32:play-revision32");
     for key in STACK_FIELDS {
         digest.update(key);
     }
@@ -268,6 +269,14 @@ impl Plan {
             .iter()
             .chain(self.session_join.as_deref())
             .chain(&self.held_cleanup)
+    }
+
+    /// A server callback can publish the first listener for a shared or
+    /// server event. Client-only plans retain their original JNI signatures.
+    pub fn server_revisions(&self) -> bool {
+        !self.probing()
+            && (self.includes("server.commands") || self.includes("server.play"))
+            && self.events.iter().any(|event| !event.client)
     }
 
     pub fn held_interactions(&self) -> bool {
@@ -763,6 +772,42 @@ mod tests {
                 assert!(!class.matches_descriptor(&format!("L{};", class.java)));
             }
         }
+    }
+
+    #[test]
+    fn server_exports_only_include_selected_services_after_discovery() -> Result<()> {
+        let probe = Selection::new(Mode::Probe, Default::default()).plan()?;
+        for (plan, commands, play) in [
+            (probe, true, true),
+            (
+                select(&["event.ServerTickEvents.END_SERVER_TICK"])?,
+                false,
+                false,
+            ),
+            (select(&["server.commands"])?, true, false),
+            (select(&["server.play"])?, false, true),
+            (select(&["server.commands", "server.play"])?, true, true),
+        ] {
+            let source = crate::events::export(&plan).to_string();
+            assert_eq!(source.contains("fn command"), commands);
+            assert_eq!(source.contains("fn play"), play);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn server_revisions_require_both_services_and_server_capable_events() -> Result<()> {
+        let tick = "event.ServerTickEvents.END_SERVER_TICK";
+        assert!(!select(&[tick])?.server_revisions());
+        for service in ["server.commands", "server.play"] {
+            assert!(!select(&[service])?.server_revisions());
+            assert!(!select(&[service, "filter.38.player.snapshot_8"])?.server_revisions());
+            assert!(!select(&[service, "filter.38.player.session_pending_8"])?.server_revisions());
+            assert!(select(&[service, tick])?.server_revisions());
+            assert!(select(&[service, "filter.109.server.main"])?.server_revisions());
+        }
+        assert!(select(&["server.commands", "server.play", tick])?.server_revisions());
+        Ok(())
     }
 
     #[test]

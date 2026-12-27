@@ -401,45 +401,39 @@ fn bridge(m: &Mod, libs: &[Library], plan: &Plan) -> Result<String> {
     } else {
         String::new()
     };
-    let install = if held.is_empty() {
+    let mut install = if held.is_empty() {
         install.to_owned()
     } else {
         format!("Held.install();\n            {install}")
     };
-    let (install, commands) = if plan.includes("server.commands") {
-        (
-            format!(
-                "{install}\n            if (commandDispatch(null, 0, \"\", \"\") != 0) ServerCommands.install();"
-            ),
-            "    static native int commandDispatch(Object context, int action, String name, String input);",
-        )
-    } else {
-        (install.to_owned(), "")
-    };
-    let (install, play) = if plan.includes("server.play") {
-        (
-            format!("{install}\n            if (kind == 1) playDispatch(null, -1, 0L, null);"),
-            r#"    static native void playDispatch(Object source, int slot, long token, byte[] bytes);
-    private static boolean registerPlay(int slot, String name, int incoming, int outgoing, String owner) {
-        if (owner != null && net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded(owner)) return false;
-        ServerCommands.registerPlay(slot, name, incoming, outgoing);
-        return true;
+    if plan.includes("server.commands") {
+        install.push_str("\n            if (commandDispatch(null, 0, \"\", \"\") != 0) ServerCommands.install();");
     }
-"#,
-        )
-    } else {
-        (install, "")
-    };
+    if plan.includes("server.play") {
+        install.push_str("\n            if (kind == 1) playDispatch(null, -1, 0L, null);");
+    }
+    let callbacks = server_callbacks(plan);
     let player_context = selected(
         include_str!("../../../java/bridge/ServerPlayerContext.java.in"),
         |key| plan.includes(key),
     );
     Ok(source
         .replace("@INSTALL@", &install)
-        .replace("@COMMANDS@", &format!("{play}{commands}\n{player_context}"))
+        .replace("@COMMANDS@", &format!("{callbacks}\n{player_context}"))
         .replace("@EVENTS@", &adapters(plan))
         .replace("@HELPERS@", &format!("{}{held}", game_data(plan)))
         .replace("@REFLECTION@", &hooks::reflection(m, plan)?))
+}
+
+fn server_callbacks(plan: &Plan) -> String {
+    selected(
+        include_str!("../../../java/bridge/ServerCallbacks.java.in"),
+        |key| match key {
+            "direct" => !plan.server_revisions(),
+            "revisions" => plan.server_revisions(),
+            _ => plan.includes(key),
+        },
+    )
 }
 
 fn prepare_java(
@@ -791,6 +785,7 @@ fn check_native_resources(
         "wrong Java bridge class"
     );
     let dispatch = dispatch_descriptor(plan);
+    let revisions = plan.server_revisions();
     for (name, required, descriptor) in [
         ("initialize", true, "(I)V"),
         ("dispatch", !plan.events.is_empty(), dispatch.as_str()),
@@ -802,6 +797,11 @@ fn check_native_resources(
             "(Ljava/lang/Object;IJ[B)V",
         ),
         (
+            "playDispatchWithEvents",
+            revisions && plan.includes("server.play"),
+            "(Ljava/lang/Object;IJ[B)I",
+        ),
+        (
             "registerPlay",
             plan.includes("server.play"),
             "(ILjava/lang/String;IILjava/lang/String;)Z",
@@ -810,6 +810,11 @@ fn check_native_resources(
             "commandDispatch",
             plan.includes("server.commands"),
             "(Ljava/lang/Object;ILjava/lang/String;Ljava/lang/String;)I",
+        ),
+        (
+            "commandDispatchWithEvents",
+            revisions && plan.includes("server.commands"),
+            "(Ljava/lang/Object;ILjava/lang/String;Ljava/lang/String;)J",
         ),
         (
             "playerCommandSource",
@@ -828,18 +833,18 @@ fn check_native_resources(
             "unexpected or missing Java method {name}"
         );
         if let Some(method) = present {
+            let private_reply =
+                matches!(name, "commandDispatchWithEvents" | "playDispatchWithEvents");
+            let callback = matches!(name, "commandDispatch" | "playDispatch");
+            let native = matches!(name, "dispatch" | "dispatchCounts" | "dispatchGroups")
+                || private_reply
+                || (callback && !revisions);
             ensure!(
                 method.access_flags.contains(Method::STATIC)
-                    && !(name == "initialize" && method.access_flags.contains(Method::PRIVATE))
-                    && method.access_flags.contains(Method::NATIVE)
-                        == matches!(
-                            name,
-                            "dispatch"
-                                | "dispatchCounts"
-                                | "dispatchGroups"
-                                | "commandDispatch"
-                                | "playDispatch"
-                        )
+                    && (!(callback || name == "initialize")
+                        || !method.access_flags.contains(Method::PRIVATE))
+                    && (!private_reply || method.access_flags.contains(Method::PRIVATE))
+                    && method.access_flags.contains(Method::NATIVE) == native
                     && method.descriptor.to_string() == descriptor,
                 "wrong Java signature for {name}"
             );

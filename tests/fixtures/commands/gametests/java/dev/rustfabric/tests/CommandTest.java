@@ -6,6 +6,12 @@ import net.minecraft.commands.ServerPlayerSuggestionContext;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.GameType;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
+import net.fabricmc.fabric.api.event.player.AttackEntityCallback;
+import net.fabricmc.fabric.api.event.player.UseEntityCallback;
+import net.fabricmc.fabric.api.event.player.UseItemCallback;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.commands.ParseContext;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.HoverEvent;
@@ -308,6 +314,27 @@ public final class CommandTest {
             .unpack().getTopContext().copyFor(source);
         if (direct.getCommand().run(direct) != 14) throw new AssertionError("skipped slash");
         var player = (ServerPlayer) test.makeMockServerPlayer(GameType.CREATIVE);
+        var hand = InteractionHand.MAIN_HAND;
+        // Exercise each newly registered adapter before another successful
+        // event could incidentally install the new subscription.
+        var activate = server.getCommands().parseBox().parse("/rf_late success", ParseContext.of(source))
+            .unpack().getTopContext().copyFor(source);
+        if (activate.getCommand().run(activate) != Integer.MIN_VALUE) throw new AssertionError("signed minimum");
+        if (UseItemCallback.EVENT.invoker().interact(player, level, hand) != InteractionResult.SUCCESS_SERVER) {
+            throw new AssertionError("first listener after command");
+        }
+        var maximum = server.getCommands().parseBox().parse("/rf_late maximum", ParseContext.of(source))
+            .unpack().getTopContext().copyFor(source);
+        if (maximum.getCommand().run(maximum) != Integer.MAX_VALUE) throw new AssertionError("signed maximum");
+        var failing = server.getCommands().parseBox().parse("/rf_late fail", ParseContext.of(source))
+            .unpack().getTopContext().copyFor(source);
+        try {
+            failing.getCommand().run(failing);
+            throw new AssertionError("callback failure swallowed");
+        } catch (RuntimeException expectedFailure) {
+            if (AttackEntityCallback.EVENT.invoker().interact(player, level, hand, player, null)
+                    != InteractionResult.FAIL) throw new AssertionError("first listener after error", expectedFailure);
+        }
         var input = "//rf_paths 😀 β \"two wo";
         var reader = new StringReader(input);
         reader.skip();
@@ -317,6 +344,8 @@ public final class CommandTest {
                 !completions.getFirst().apply(input).equals("//rf_paths 😀 β \"two words.schem\"")) {
             throw new AssertionError("Unicode replacement range " + completions);
         }
+        if (UseEntityCallback.EVENT.invoker().interact(player, level, hand, player, new EntityHitResult(player))
+                != InteractionResult.SUCCESS) throw new AssertionError("first listener after suggestions");
         server.getCommands().performPrefixedCommand(source, command);
         server.getCommands().performPrefixedCommand(source, "execute positioned ~ ~ ~ run /rf_bulk");
         server.getCommands().performPrefixedCommand(source, "execute positioned ~ ~ ~ run /rf_bulk   space  β");

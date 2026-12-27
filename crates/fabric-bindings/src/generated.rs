@@ -2,7 +2,7 @@
 #[doc(hidden)]
 #[macro_export]
 macro_rules! export_dispatch {
-    ($public:ident, $symbol:literal) => {
+    ($public:ident, $symbol:literal, $command:literal, $play:literal) => {
         #[unsafe (export_name = $symbol)] pub extern "system" fn dispatch < 'local > (env
         : $public ::EnvUnowned < 'local >, class : $public ::JClass < 'local >, event :
         i32, obj0 : $public ::JObject < 'local >, obj1 : $public ::JObject < 'local >,
@@ -10,11 +10,19 @@ macro_rules! export_dispatch {
         $public ::JObject < 'local >, obj5 : $public ::JObject < 'local >, bits0 : i64,
         bits1 : i64, bits2 : i64, bits3 : i64,) -> i32 { $public ::dispatch(env, class,
         event, [obj0, obj1, obj2, obj3, obj4, obj5,], [bits0, bits1, bits2, bits3,],
-        ::core::option::Option::None) }
+        ::core::option::Option::None) } #[unsafe (export_name = concat!($command,
+        "WithEvents"))] pub extern "system" fn command < 'local > (mut env : $public
+        ::EnvUnowned < 'local >, class : $public ::JClass < 'local >, context : $public
+        ::JObject < 'local >, action : i32, literal : $public ::jni::objects::JString <
+        'local >, args : $public ::jni::objects::JString < 'local >,) -> i64 { env
+        .with_env(| env | $public ::dispatch_command(env, class, context, action,
+        literal, args).map(| value | (i64::from($public ::subscriptions()) << 32) |
+        i64::from(value as u32))).resolve:: < $public
+        ::jni::errors::ThrowRuntimeExAndDefault > () }
     };
 }
 const _: () = assert!(
-    SIGNATURES_API == 16838727343653455650u64,
+    SIGNATURES_API == 17413461591148267325u64,
     "Cargo Fabric and the mod use different binding catalogs"
 );
 pub mod raw {

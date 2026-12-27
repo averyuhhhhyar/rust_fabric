@@ -157,6 +157,7 @@ fn checked_usage_play_channel() -> Result<()> {
         }
         let source = fs::read_to_string(jar.with_extension("java"))?;
         assert_eq!(source.contains("playDispatch("), play);
+        assert!(!source.contains("playDispatchWithEvents("));
         let archive = ZipArchive::new(fs::File::open(jar)?)?;
         for name in [
             "ServerCommands",
@@ -522,6 +523,7 @@ fn checked_actor_discovery() -> Result<()> {
             assert!(context.contains("playerName("));
             assert_eq!(bridge.contains("ServerCommands.install("), commands);
             assert_eq!(bridge.contains("commandDispatch("), commands);
+            assert_eq!(bridge.contains("commandDispatchWithEvents("), commands);
             assert_eq!(context.contains("commandDispatch("), commands);
             assert_eq!(context.contains("heldName("), commands);
         }

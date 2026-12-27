@@ -94,19 +94,6 @@ pub const COMMANDS: bool = cfg!(rf_commands) || FULL;
 #[doc(hidden)]
 pub const SERVER_PLAY: bool = cfg!(rf_server_play);
 
-#[cfg(any(rf_server_play, rf_probe))]
-#[doc(hidden)]
-#[macro_export]
-macro_rules! if_server_play {
-    ($($body:tt)*) => { $($body)* };
-}
-#[cfg(not(any(rf_server_play, rf_probe)))]
-#[doc(hidden)]
-#[macro_export]
-macro_rules! if_server_play {
-    ($($body:tt)*) => {};
-}
-
 #[doc(hidden)]
 pub const SERVER_CHAT: bool = cfg!(rf_server_chat) || FULL;
 #[doc(hidden)]
@@ -168,21 +155,6 @@ pub const SERVER_SNAPSHOT_INTO: bool = cfg!(rf_server_snapshot_into) || FULL;
 pub const SERVER_SNAPSHOT_POINTS_INTO: bool = cfg!(rf_server_snapshot_points_into) || FULL;
 #[doc(hidden)]
 pub const SERVER_APPLY_INTO: bool = cfg!(rf_server_apply_into) || FULL;
-
-// Keep handlers reachable during the probe even if they are only called by
-// Java. The final artifact retains the symbol only when a command is used.
-#[cfg(any(rf_commands, rf_probe, not(rf_facade)))]
-#[doc(hidden)]
-#[macro_export]
-macro_rules! if_commands {
-    ($($body:tt)*) => { $($body)* };
-}
-#[cfg(all(not(rf_commands), not(rf_probe), rf_facade))]
-#[doc(hidden)]
-#[macro_export]
-macro_rules! if_commands {
-    ($($body:tt)*) => {};
-}
 
 #[doc(hidden)]
 pub const CLIENT_OPTIONS: bool = cfg!(rf_client_options) || !cfg!(rf_subset);

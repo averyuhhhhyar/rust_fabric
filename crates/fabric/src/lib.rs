@@ -226,13 +226,12 @@ pub mod __private {
     pub use crate::server::play::dispatch as dispatch_play;
     pub use fabric_bindings::{SELECTION, export_dispatch, omitted, retains_reflection};
     pub use fabric_bindings::{
-        if_client_options, if_client_sections, if_client_startup, if_commands, if_server_play,
-        if_vulkan,
+        if_client_options, if_client_sections, if_client_startup, if_vulkan,
     };
     pub use fabric_runtime::jni;
     pub use fabric_runtime::{
         Entries, EnvUnowned, JClass, JObject, Missing, Probe, Segment, contain_unwind, flags,
-        initialize, with_segments,
+        initialize, subscriptions, with_segments,
     };
     #[cfg(feature = "vulkan")]
     pub use fabric_vulkan::export_vulkan;
