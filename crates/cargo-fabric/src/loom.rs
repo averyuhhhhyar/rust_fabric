@@ -1,5 +1,6 @@
 //! Managed Gradle is used only for generating bindings and launching games.
 pub(crate) mod inputs;
+mod server_cache;
 
 use crate::{
     native::Project,
@@ -127,11 +128,22 @@ pub fn launch(
         .target
         .join("loom")
         .join(project.package.name.as_str());
+    let server_cache = server_cache::configured(
+        test,
+        side,
+        std::env::var_os("RUST_FABRIC_TEST_SERVER_CACHE"),
+    )?;
     let instance = renderer.map_or_else(|| side.to_owned(), |backend| format!("{side}-{backend}"));
+    // Isolate different launch manifests but keep the same output assertions.
+    let profile = if server_cache.is_some() {
+        "server-shared"
+    } else {
+        &instance
+    };
     let game_dir = game_directory(
         &root,
         project.package.name.as_str(),
-        &instance,
+        profile,
         test,
         std::env::var_os("RUST_FABRIC_TEST_ROOT").map(PathBuf::from),
     )?;
@@ -157,6 +169,9 @@ pub fn launch(
     .arg(format!("-PgameDir={}", game_dir.display()));
     if !test {
         return run(&mut cmd);
+    }
+    if let Some(cache) = server_cache {
+        server_cache::prepare(&root, &mut cmd, &cache)?;
     }
     let test_path = project.package.metadata["fabric"]
         .get("gametests")

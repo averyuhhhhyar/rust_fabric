@@ -111,6 +111,26 @@ By default each GameTest profile lives under `target/fabric/loom/<package>/tests
 
 Each profile contains `test.log`. The dedicated test also writes `results.xml`. The client needs a display. On a headless Linux runner with Xvfb and Mesa, run the command under `xvfb-run -a` with `LIBGL_ALWAYS_SOFTWARE=1` and `ALSOFT_DRIVERS=null`.
 
+### Reusing dedicated server inputs on Linux
+
+For repeated tests in disposable worlds, create a private directory you own outside every test profile. Use mode 0700 and a real directory as the final path component. Use a fresh test root per run.
+
+```sh
+cache="$HOME/.cache/rust-fabric/server-tests"
+mkdir -p -m 700 "$cache"
+mkdir -p target/test-profiles
+RUST_FABRIC_TEST_SERVER_CACHE="$cache" RUST_FABRIC_TEST_ROOT="$(mktemp -d "$PWD/target/test-profiles/server.XXXXXXXX")" \
+  cargo fabric test -p hello-world --server
+```
+
+The opt-in server profile is `<root>/hello-world/server-shared`. The normal profile, clients, ordinary game launches and packaged mods are unchanged. Omit the variable for cold installation tests. Use the same mode for both sides of a comparison. Keep worlds, mods, logs, launch manifests and native extractions in their own profiles.
+
+The managed launcher checks the [Minecraft server and Loader library pins](../versions/26.4.1-server.json) on every use. The [Fabric server metadata](https://meta.fabricmc.net/v2/versions/loader/26.4.1/0.20.1/server/json) gives the class path order. The server bundle provides SHA-256 digests for the nested libraries and game JAR. The server archive digest identifies a cache generation. Writers lock a generation, check new files before atomic publication and refill missing files. If a file fails validation, stop the affected tests and inspect it before removing that entry. A changed launch class path needs a fresh test profile. Keep the cache private and local to the user. Never distribute game files.
+
+After a successful connected run, repeat with `cargo fabric --offline test` and the same cache. Exercise file reuse, corruption, link rejection and recovery without launching Minecraft with `cargo test --locked -p cargo-fabric checked_shared_server_cache -- --ignored`. This requires the managed toolchain and warm Gradle inputs. Offline mode governs dependency resolution. It does not disable game networking.
+
+TODO for other hosts. This opt-in path relies on POSIX directory permissions, advisory file locking and same-filesystem atomic moves. Verify those assumptions and URI handling on macOS. Provide equivalent Windows access controls and test locks, path encoding and open-file replacement before enabling Windows.
+
 ## Binding selection and first use
 
 The compiler builds the mod twice with matching features and target. Discovery links lightweight method and registration guards. The CLI reads their markers from linked data sections, follows receiver, parameter and return types, then emits a smaller Rust implementation and Java bridge. Rust still needs signatures for unused source code to type-check. Shared declarations provide those signatures, while the generated JNI implementations follow the selection. The CLI rejects stale catalogs, inconsistent targets and surviving discovery guards. A residual guard triggers a full rebuild before packaging. Use `--full-api` if calls are determined outside compiled Rust. A runtime branch can retain both paths. Retaining methods through `--full-api` or `fabric::retain_all()` never mounts client settings, starts a section stream or requests a Vulkan feature on its own. These services, like typed filters, still require a linked registration. The packager recompiles a full library when it discovers one.
