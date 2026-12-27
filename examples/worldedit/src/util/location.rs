@@ -52,7 +52,7 @@ impl<E> Location<E> {
         }
         let (sin_yaw, cos_yaw) = f64::from(self.yaw).to_radians().sin_cos();
         let (sin_pitch, cos_pitch) = f64::from(self.pitch).to_radians().sin_cos();
-        [-cos_pitch * sin_yaw, -sin_pitch, cos_pitch * cos_yaw]
+        project((sin_yaw, cos_yaw), (sin_pitch, cos_pitch))
     }
 
     /// Java's setExtent re-derives yaw and pitch from the previous direction.
@@ -92,6 +92,15 @@ impl<E> Location<E> {
         };
         self.with_angles(yaw as f32, pitch as f32)
     }
+}
+
+/// Project the two sin/cos pairs. The JVM API supplies java.lang.Math inputs
+/// because a one-ULP difference can change which block a caller reaches.
+pub(crate) fn project(
+    (sin_yaw, cos_yaw): (f64, f64),
+    (sin_pitch, cos_pitch): (f64, f64),
+) -> [f64; 3] {
+    [-cos_pitch * sin_yaw, -sin_pitch, cos_pitch * cos_yaw]
 }
 
 impl<E: PartialEq> PartialEq for Location<E> {
