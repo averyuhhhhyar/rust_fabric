@@ -2,6 +2,7 @@
   "schemaVersion": 1,
   "id": "rustfabric-play-test",
   "version": "1.0.0",
+  "mixins": ["play-test.mixins.json"],
   "entrypoints": {
     "main": ["dev.rustfabric.tests.PlayTest"],
     "fabric-client-gametest": ["dev.rustfabric.tests.ClientPlayTest"],

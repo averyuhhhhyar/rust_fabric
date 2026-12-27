@@ -15,7 +15,6 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
-import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.Connection;
 import net.minecraft.network.DisconnectionDetails;
@@ -76,8 +75,8 @@ public final class PlayTest implements ModInitializer {
                 if (PeerReplies.reply(null) || PeerReplies.reply(level) || PeerReplies.reply(bystander.player)) {
                     throw new AssertionError("Wrong player in Java reply");
                 }
-                bystander.substitute = first.player;
-                if (PeerReplies.reply(bystander.player) || bystander.substitute != null) {
+                bystander.source.rustfabric$swapSource(first.player);
+                if (PeerReplies.reply(bystander.player) || bystander.source.rustfabric$swapSource(null) != null) {
                     throw new AssertionError("Command source changed players");
                 }
                 if (!PeerReplies.reply(first.player)) throw new AssertionError("Missing Java reply");
@@ -101,22 +100,20 @@ public final class PlayTest implements ModInitializer {
         test.succeed();
     }
 
+    // Implemented on real server players by the test mod. The override is consumed exactly once.
+    public interface SourceOverride {
+        ServerPlayer rustfabric$swapSource(ServerPlayer next);
+    }
+
     private static final class Peer implements AutoCloseable {
         private final ServerPlayer player;
         private final EmbeddedChannel channel;
-        private ServerPlayer substitute;
+        private final SourceOverride source;
 
         Peer(ServerLevel level, GameProfile profile) {
             var cookie = CommonListenerCookie.createInitial(profile, false);
-            player = new ServerPlayer(level.getServer(), level, profile, cookie.clientInformation()) {
-                @Override
-                public CommandSourceStack createCommandSourceStack() {
-                    if (substitute == null) return super.createCommandSourceStack();
-                    var other = substitute;
-                    substitute = null;
-                    return other.createCommandSourceStack();
-                }
-            };
+            player = new ServerPlayer(level.getServer(), level, profile, cookie.clientInformation());
+            source = (SourceOverride) player;
             var wire = new Connection(PacketFlow.SERVERBOUND);
             channel = new EmbeddedChannel(wire);
             try {
@@ -165,9 +162,9 @@ public final class PlayTest implements ModInitializer {
         // A mod can change the source after Fabric has accepted the sender.
         // Never expose another player's command privileges to this packet.
         void rejectDifferentActor(Peer other, byte[] request) {
-            substitute = other.player;
+            source.rustfabric$swapSource(other.player);
             decode(PEER, request).handle(player.connection);
-            if (substitute != null) throw new AssertionError("Source replacement was not exercised");
+            if (source.rustfabric$swapSource(null) != null) throw new AssertionError("Source replacement was not exercised");
             checkReplies(PEER, null);
             other.checkReplies(PEER, null);
         }

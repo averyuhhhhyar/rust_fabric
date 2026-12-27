@@ -1,5 +1,6 @@
 //! Exercise scoped PLAY replies with two in-memory server connections.
 mod mirror;
+mod negotiation;
 use fabric::{
     ModInitializer,
     java::{JObject, Java},
@@ -34,6 +35,9 @@ pub struct PlayTest;
 
 impl ModInitializer for PlayTest {
     fn on_initialize() {
+        if negotiation::common() {
+            return;
+        }
         OWNED
             .register(|_, _, _| panic!("foreign channel reached Rust"))
             .unwrap();

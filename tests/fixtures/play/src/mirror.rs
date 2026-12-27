@@ -57,6 +57,9 @@ pub(super) fn common() {
 
 impl ClientModInitializer for PlayTest {
     fn on_initialize_client() {
+        if crate::negotiation::client() {
+            return;
+        }
         assert!(
             !OWNED
                 .register_client(|_, _| panic!("skipped channel"))

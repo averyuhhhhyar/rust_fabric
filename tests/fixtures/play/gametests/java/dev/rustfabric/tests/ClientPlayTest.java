@@ -11,6 +11,11 @@ import net.minecraft.resources.Identifier;
 public final class ClientPlayTest implements FabricClientGameTest {
     @Override
     public void runTest(ClientGameTestContext context) {
+        String mode = System.getenv("RUST_FABRIC_PROTOCOL_TEST");
+        if (mode != null) {
+            ProtocolTest.run(context, mode);
+            return;
+        }
         context.runOnClient(client -> {
             var channels = ClientPlayNetworking.getGlobalReceivers();
             if (!channels.contains(Identifier.parse("playtest:mirror"))
