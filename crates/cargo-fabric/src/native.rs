@@ -179,7 +179,10 @@ fn check_elf_library(file: &object::read::elf::ElfFile64<'_>) -> Result<()> {
 /// Ignore source paths, debug sections and symbol names. Match only marker
 /// literals retained in a native library or a linked Rust test executable.
 pub(crate) fn binding_keys(bytes: &[u8]) -> Result<BTreeSet<String>> {
-    let obj = object::File::parse(bytes)?;
+    linked_keys(&object::File::parse(bytes)?)
+}
+
+fn linked_keys(obj: &object::File<'_>) -> Result<BTreeSet<String>> {
     let mut used = BTreeSet::new();
     for section in obj.sections() {
         if matches!(
@@ -224,11 +227,27 @@ fn elf_entry(obj: &object::File<'_>, export: &object::Export<'_>) -> bool {
 }
 
 impl Library {
-    fn usage(&self) -> Result<BTreeSet<String>> {
-        binding_keys(&self.bytes)
+    /// Imported and packaged libraries must already be ready for execution.
+    pub fn inspect(platform: &str, bytes: Vec<u8>) -> Result<Self> {
+        let (lib, guards) = Self::inspect_compilation(platform, bytes)?;
+        lib.finish(&guards)
     }
 
-    pub fn inspect(platform: &str, bytes: Vec<u8>) -> Result<Self> {
+    fn finish(self, guards: &BTreeSet<String>) -> Result<Self> {
+        ensure!(
+            self.metadata.selection()?.mode != Mode::Probe,
+            "cannot load a discovery library"
+        );
+        ensure!(
+            guards.is_empty(),
+            "unresolved binding guards in final {} library: {guards:?}",
+            self.platform
+        );
+        Ok(self)
+    }
+
+    // Only the compiler may resolve linked guards with a subsequent build.
+    fn inspect_compilation(platform: &str, bytes: Vec<u8>) -> Result<(Self, BTreeSet<String>)> {
         let obj = object::File::parse(bytes.as_slice())?;
         let (format, cpu) = match platform {
             "linux-x86_64" => (BinaryFormat::Elf, Architecture::X86_64),
@@ -341,12 +360,16 @@ impl Library {
                 "incorrect export set for {symbol} for {platform}"
             );
         }
-        Ok(Self {
-            platform: platform.into(),
-            compilation: None,
-            metadata,
-            bytes,
-        })
+        let guards = linked_keys(&obj)?;
+        Ok((
+            Self {
+                platform: platform.into(),
+                compilation: None,
+                metadata,
+                bytes,
+            },
+            guards,
+        ))
     }
     pub fn filename(&self) -> String {
         let id = &self.metadata.id;
@@ -508,11 +531,10 @@ impl Project {
         let compile = |selection: &Selection| {
             self.compile(tools, platform, release, portable_target, inputs, selection)
         };
-        let mut selection = if self.full_api {
+        let selection = if self.full_api {
             Selection::new(Mode::Full, BTreeSet::from(["full-api".to_owned()]))
         } else {
-            let probe = compile(&Selection::new(Mode::Probe, BTreeSet::new()))?;
-            let calls = probe.usage()?;
+            let (_, calls) = compile(&Selection::new(Mode::Probe, BTreeSet::new()))?;
             let mode = if calls.contains("all") {
                 Mode::Full
             } else {
@@ -520,8 +542,14 @@ impl Project {
             };
             Selection::new(mode, calls)
         };
-        let mut lib = compile(&selection)?;
-        let mut remaining = lib.usage()?;
+        Self::resolve_selection(selection, compile)
+    }
+
+    fn resolve_selection(
+        mut selection: Selection,
+        compile: impl Fn(&Selection) -> Result<(Library, BTreeSet<String>)>,
+    ) -> Result<Library> {
+        let (mut lib, mut remaining) = compile(&selection)?;
         if !remaining.is_empty()
             && remaining
                 .iter()
@@ -530,8 +558,7 @@ impl Project {
             // Full builds skip discovery. Filters and opt-in services
             // are discovered in that build and enabled only for linked uses.
             selection.calls.append(&mut remaining);
-            lib = compile(&selection)?;
-            remaining = lib.usage()?;
+            (lib, remaining) = compile(&selection)?;
         }
         if !remaining.is_empty() && selection.mode != Mode::Full {
             // Optimization can differ with a real method body. A reachable
@@ -539,14 +566,9 @@ impl Project {
             eprintln!("Keeping the full Fabric API for unresolved calls {remaining:?}");
             selection.mode = Mode::Full;
             selection.calls.append(&mut remaining);
-            lib = compile(&selection)?;
-            remaining = lib.usage()?;
+            (lib, remaining) = compile(&selection)?;
         }
-        ensure!(
-            remaining.is_empty(),
-            "unresolved binding guards in final {platform} library: {remaining:?}"
-        );
-        Ok(lib)
+        lib.finish(&remaining)
     }
 
     fn compile(
@@ -557,7 +579,7 @@ impl Project {
         portable_target: Option<&str>,
         inputs: &inputs::Inputs<'_>,
         selection: &Selection,
-    ) -> Result<Library> {
+    ) -> Result<(Library, BTreeSet<String>)> {
         let native = portable_target.is_none();
         let generated = usage::prepare(&self.target.join("bindings/generated"), selection)?;
         let mut build = tools::rust_command("cargo", tools.offline);
@@ -644,7 +666,7 @@ impl Project {
             "Building {} for {platform} ({:?})",
             self.package.name, selection.mode
         );
-        let _slot = inputs.lock(&target, platform)?;
+        let slot = inputs.lock(&target, platform)?;
         let (status, path) = tools::run_piped(&mut build, |reader| {
             let mut path = None;
             for message in Message::parse_stream(reader) {
@@ -665,13 +687,16 @@ impl Project {
         })?;
         ensure!(status.success(), "native build failed for {platform}");
         let path = path.context("Cargo produced no shared library")?;
-        let mut lib = Library::inspect(platform, fs::read(path)?)?;
+        let bytes = fs::read(path)?;
+        // Inspection only reads our copy. Let the next build replace Cargo's output.
+        drop(slot);
+        let (mut lib, guards) = Library::inspect_compilation(platform, bytes)?;
         lib.compilation = Some(compilation);
         ensure!(
             lib.metadata.selection()? == selection,
             "Cargo compiled a stale binding selection for {platform}"
         );
-        Ok(lib)
+        Ok((lib, guards))
     }
 
     fn provenance(&self, lib: &Library) -> Result<String> {
@@ -845,6 +870,53 @@ mod tests {
         assert!(altered(|e| e.st_shndx.set(LittleEndian, elf::SHN_UNDEF)).is_err());
         assert!(altered(|e| e.st_shndx.set(LittleEndian, elf::SHN_ABS)).is_err());
         assert!(altered(|e| e.st_value.set(LittleEndian, u64::MAX)).is_err());
+        Ok(())
+    }
+
+    // TODO: Exercise restored Windows and macOS outputs once portable checks
+    // resume. This control only uses the Linux fixture toolchain.
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[test]
+    #[ignore = "builds portable Linux usage-fixture libraries"]
+    fn checked_linux_binding_guards() -> Result<()> {
+        let platform = "linux-x86_64";
+        let tools = Tools::new(false)?;
+        let mut project = Project::find(Some("usage-fixture"), None)?;
+        project.features.push("tick".into());
+        let selected = project.build(&tools, platform, true, false)?;
+        assert_eq!(selected.metadata.selection()?.mode, Mode::Selected);
+
+        // Exercise a real selection miss. The compiler needs the omitted event
+        // to drive fallback, but a consumer cannot repair this same artifact.
+        let inputs = inputs::Inputs::read(&project)?;
+        let empty = Selection::new(Mode::Selected, BTreeSet::new());
+        let full = Project::resolve_selection(empty, |selection| {
+            let (lib, guards) = project.compile(
+                &tools,
+                platform,
+                true,
+                Some("x86_64-unknown-linux-gnu"),
+                &inputs,
+                selection,
+            )?;
+            if selection.mode == Mode::Selected {
+                let event = "event.ClientTickEvents.END_CLIENT_TICK";
+                assert!(guards.contains(event));
+                let error = Library::inspect(platform, lib.bytes.clone())
+                    .err()
+                    .context("accepted an unresolved event guard")?;
+                assert!(error.to_string().contains(event), "{error}");
+            }
+            Ok((lib, guards))
+        })?;
+        assert_eq!(full.metadata.selection()?.mode, Mode::Full);
+        let dir = tempfile::tempdir()?;
+        for lib in [selected, full] {
+            project.export(&lib, dir.path())?;
+            let imported = project.import(platform, dir.path())?;
+            assert_eq!(imported.metadata, lib.metadata);
+            assert_eq!(imported.bytes, lib.bytes);
+        }
         Ok(())
     }
 
