@@ -65,6 +65,33 @@ pub(super) fn complete(
     };
     while let Handler::Group(children) = spec.handler {
         let Some((child, rest)) = preceding.split_first() else {
+            if spec.literals[0] == "brush" {
+                // Piston lists canonical names only. An exact spelling,
+                // including an alias, progresses to the first argument and
+                // inserts a space without replacing what the player typed.
+                if let Some(brush) = children
+                    .iter()
+                    .find(|s| s.literals.contains(&last.text.as_ref()))
+                {
+                    if !brush.permitted(source)? {
+                        return Ok(empty());
+                    }
+                    let mut words = choices(source, brush, &[], "")?;
+                    for word in &mut words {
+                        word.insert(0, ' ');
+                    }
+                    return Ok(Suggestions::replace(input.len(), words));
+                }
+                let prefix = last.text.to_ascii_lowercase();
+                let mut words = Vec::new();
+                for brush in children {
+                    let name = brush.literals[0];
+                    if name.starts_with(&prefix) && brush.permitted(source)? {
+                        words.push(name.to_owned());
+                    }
+                }
+                return Ok(ranged(input, last, words));
+            }
             if spec.literals[0] == "worldedit" && last.text == "ver" {
                 return Ok(empty());
             }
