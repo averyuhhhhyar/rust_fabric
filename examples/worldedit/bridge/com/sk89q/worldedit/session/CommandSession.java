@@ -25,15 +25,21 @@ import com.sk89q.worldedit.util.SideEffect;
 import com.sk89q.worldedit.util.SideEffectSet;
 import com.sk89q.worldedit.world.World;
 import com.sk89q.worldedit.world.item.ItemType;
+import com.sk89q.worldedit.world.snapshot.experimental.SnapshotInfo;
 import dev.rustfabric.worldedit.LiveEdits;
 import dev.rustfabric.worldedit.LiveMask;
 import dev.rustfabric.worldedit.PlayerSelection;
 import dev.rustfabric.worldedit.SessionMasks;
 import dev.rustfabric.worldedit.SessionPolicy;
+import dev.rustfabric.worldedit.SessionSnapshots;
 import dev.rustfabric.worldedit.SessionZone;
+import dev.rustfabric.worldedit.SnapshotFiles;
 import dev.rustfabric.worldedit.ToolBindings;
 import dev.rustfabric.worldedit.ToolInput;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.lang.ref.WeakReference;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.time.ZoneId;
 import java.util.Arrays;
@@ -345,6 +351,56 @@ final class CommandSession extends LocalSession implements ToolInput.Owner, Live
 
     @Override public Mask maskForCommand(long binding) {
         return bindingId == binding && liveServer() != null ? super.getMask() : null;
+    }
+
+    private long snapshotVersion;
+
+    @Override public SnapshotInfo getSnapshotExperimental() {
+        if (bindingId == 0 || liveServer() == null) return super.getSnapshotExperimental();
+        long status = SessionSnapshots.current(identity, snapshotVersion, EMPTY);
+        if (status == 0) {
+            snapshotVersion = 0;
+            super.setSnapshotExperimental(null);
+        } else if (status < -1) {
+            // One native record with a 17-byte header and a bounded UTF-8 name.
+            if (status > -18 || status < -(65536 + 17)) {
+                throw new IllegalStateException("Invalid session snapshot");
+            }
+            byte[] data = new byte[(int) -status];
+            long version = SessionSnapshots.current(identity, snapshotVersion, data);
+            if (version <= 0 || version == snapshotVersion) {
+                throw new IllegalStateException("Session snapshot changed while reading");
+            }
+            try {
+                super.setSnapshotExperimental(SnapshotFiles.readInfo(ByteBuffer.wrap(data)));
+            } catch (IOException cause) {
+                throw new UncheckedIOException(cause);
+            }
+            snapshotVersion = version;
+        }
+        // The JVM retains plugin-supplied objects and unchanged command records.
+        return super.getSnapshotExperimental();
+    }
+
+    @Override public void setSnapshotExperimental(SnapshotInfo snapshot) {
+        if (bindingId != 0 && liveServer() != null) {
+            byte[] name = EMPTY;
+            var uri = snapshot == null ? null : snapshot.getName();
+            if (uri != null && "snapfs".equals(uri.getScheme()) && uri.isOpaque()
+                    && uri.getRawFragment() == null && uri.getRawSchemeSpecificPart().length() <= 3 * 65536) {
+                String decoded = uri.getSchemeSpecificPart();
+                if (decoded.length() <= 65536 && StandardCharsets.UTF_8.newEncoder().canEncode(decoded)) {
+                    byte[] encoded = decoded.getBytes(StandardCharsets.UTF_8);
+                    if (encoded.length <= 65536) name = encoded;
+                }
+            }
+            // A plugin may retain a foreign URI. Only null selects the latest backup.
+            if (!SessionSnapshots.assign(identity, snapshot == null, name)) {
+                throw new IllegalStateException("Cannot change a snapshot during a live edit");
+            }
+            snapshotVersion = 0;
+        }
+        super.setSnapshotExperimental(snapshot);
     }
 
     @Override public ZoneId getTimeZone() {

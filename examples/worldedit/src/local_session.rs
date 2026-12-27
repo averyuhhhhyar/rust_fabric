@@ -5,7 +5,7 @@ pub(crate) mod expiry;
 mod order;
 pub(crate) use order::{
     EffectOrigin, SessionLimit, mask, set_command_effects, set_command_order,
-    set_command_placement, zone,
+    set_command_placement, snapshot, zone,
 };
 mod placement;
 mod preference;
@@ -33,7 +33,6 @@ pub struct LocalSession {
     pub(crate) blocks: BlockCatalog,
     pub(crate) distribution: Option<std::sync::Arc<[crate::command::distribution::Count]>>,
     pub(crate) mask: Option<Mask>,
-    pub(crate) snapshot: Option<String>,
     pub(crate) change_limit: Option<i32>,
     pub(crate) timeout: Option<i32>,
     pub(crate) trace: crate::command::trace::Trace,

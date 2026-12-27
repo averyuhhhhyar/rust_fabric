@@ -3,6 +3,7 @@
 //! A nested JVM edit may inspect the current mode while Rust owns the undo
 //! cursor. It must never change the buffering policy midway through an edit.
 pub(crate) mod mask;
+pub(crate) mod snapshot;
 pub(crate) mod zone;
 
 use super::{Actor, Placement, PlacementType, SESSIONS};
@@ -17,6 +18,7 @@ use std::{
 pub(super) struct Policy {
     mode: Cell<Reorder>,
     zone: RefCell<String>,
+    snapshot: RefCell<snapshot::Selection>,
     mask: mask::Scope,
     effects: Cell<SideEffectSet>,
     pending_effects: Cell<Option<EffectOrigin>>,
@@ -124,6 +126,7 @@ fn reorder(identity: &[u8], action: i32) -> i32 {
             if action == -1 {
                 entry.policy.mode.set(Reorder::Fast);
                 entry.policy.zone.borrow_mut().clear();
+                *entry.policy.snapshot.borrow_mut() = snapshot::Selection::default();
                 entry.policy.mask.retire();
                 entry.policy.effects.set(SideEffectSet::defaults());
                 entry.policy.pending_effects.set(None);

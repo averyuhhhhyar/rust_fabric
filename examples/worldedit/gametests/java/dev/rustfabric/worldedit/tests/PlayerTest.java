@@ -120,6 +120,9 @@ public final class PlayerTest {
                 sessionSelection(test, actor, player);
                 polygonSelection(test, actor, player);
                 BrushHistoryLive.run(test, actor, player);
+                if (Boolean.getBoolean("rustfabric.worldedit.snapshotChoice")) {
+                    SnapshotChoiceLive.run(test, actor, player);
+                }
                 HistoryRejoin.run(test, player);
             } finally {
                 sessions.remove(actor);

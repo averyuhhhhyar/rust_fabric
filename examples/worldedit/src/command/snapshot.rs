@@ -15,7 +15,7 @@ use crate::{
     Error, Result,
     internal::command::escape,
     settings,
-    world::snapshot::experimental::fs::{FileSystemSnapshotDatabase, Snapshot},
+    world::snapshot::experimental::fs::{FileSystemSnapshotDatabase, Snapshot, SnapshotInfo},
 };
 use fabric::server::chat::Click;
 use time::Timestamp;
@@ -64,7 +64,7 @@ impl Repository {
         Ok(Self { database, world })
     }
 
-    fn all(&self, call: &mut Call) -> Result<Vec<(Timestamp, String)>> {
+    fn all(&self, call: &mut Call) -> Result<Vec<(Timestamp, SnapshotInfo)>> {
         let entries = self
             .database
             .get_snapshot_infos(&self.world)
@@ -101,7 +101,7 @@ pub(super) fn list(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let selected = page
         .range()
         .map(|index| {
-            let name = entries[index].1.as_str();
+            let name = entries[index].1.id.as_str();
             (
                 format!("{}. ", index + 1),
                 name,
@@ -125,10 +125,13 @@ pub(super) fn list(call: &mut Call, args: &mut Arguments) -> Result<()> {
     )
 }
 
-fn choose(call: &mut Call, id: String) -> Result<()> {
-    call.info(format!("Snapshot set to: {id}"))?;
-    call.state.snapshot = Some(id);
-    Ok(())
+fn remember(call: &mut Call, info: Option<SnapshotInfo>) -> Result<()> {
+    let identity = call.source.player_id()?.unwrap_or_default();
+    crate::local_session::snapshot::choose(&identity, info)
+}
+fn choose(call: &mut Call, info: SnapshotInfo) -> Result<()> {
+    call.info(format!("Snapshot set to: {}", info.id))?;
+    remember(call, Some(info))
 }
 
 /// The filesystem database accepts unqualified names and its own scheme
@@ -156,12 +159,12 @@ pub(super) fn use_name(call: &mut Call, args: &mut Arguments) -> Result<()> {
         {
             return Err(Error::message("No snapshots were found for this world."));
         }
-        call.state.snapshot = None;
+        remember(call, None)?;
         call.info("Now using newest snapshot.")
     } else {
         let id = database_id(name)?;
         let snapshot = repo.read(id)?;
-        call.state.snapshot = Some(snapshot.info().id.clone());
+        remember(call, Some(snapshot.info().clone()))?;
         call.info(format!("Snapshot set to: {name}"))
     }
 }
@@ -212,15 +215,17 @@ pub(super) fn restore(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let region = call.selection()?;
     let mut snapshot = if let Some(name) = request {
         repo.read(database_id(name)?)?
-    } else if let Some(current) = &call.state.snapshot {
-        repo.read(current)?
+    } else if let Some(current) =
+        crate::local_session::snapshot::id(&call.source.player_id()?.unwrap_or_default())
+    {
+        repo.read(&current)?
     } else {
         let newest = repo
             .all(call)?
             .into_iter()
             .next()
             .ok_or_else(|| repo.none())?;
-        repo.read(&newest.1)?
+        repo.read(&newest.1.id)?
     };
     call.info(format!(
         "Snapshot '{}' loaded; now restoring...",

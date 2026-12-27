@@ -15,6 +15,8 @@ import com.sk89q.worldedit.util.SideEffect;
 import com.sk89q.worldedit.util.SideEffectSet;
 import com.sk89q.worldedit.world.block.BlockTypes;
 import com.sk89q.worldedit.world.item.ItemTypes;
+import com.sk89q.worldedit.world.snapshot.experimental.SnapshotInfo;
+import com.sk89q.worldedit.world.snapshot.experimental.fs.FileSystemSnapshotDatabase;
 import dev.rustfabric.worldedit.SessionZone;
 import dev.rustfabric.worldedit.SnapshotTime;
 import java.time.Instant;
@@ -102,6 +104,14 @@ final class BrushHistoryLive {
                     throw new AssertionError("Reentrant change altered an active queue");
                 } catch (IllegalStateException guarded) {
                     // The current write policy must remain stable throughout this replay.
+                }
+                var snapshot = session.getSnapshotExperimental();
+                try {
+                    session.setSnapshotExperimental(null);
+                    throw new AssertionError("Changed a snapshot in a live replay");
+                } catch (IllegalStateException guarded) {
+                    test.assertTrue(snapshot != null && session.getSnapshotExperimental() == snapshot,
+                            "Reentrant snapshot selection leaked");
                 }
                 var zone = session.getTimeZone();
                 try {
@@ -196,6 +206,9 @@ final class BrushHistoryLive {
         server.getCommands().performPrefixedCommand(player.createCommandSourceStack(), "/worldedit tz Invalid/Zone");
         test.assertTrue(session.getTimeZone().equals(ZoneId.of("Asia/Kathmandu")), "Command time zone lost");
         session.setTimezone(customZone);
+        var snapshot = SnapshotInfo.create(FileSystemSnapshotDatabase.createUri("backup/雪%2F"),
+                Instant.EPOCH.atZone(customZone));
+        session.setSnapshotExperimental(snapshot);
         int version = session.getCUIVersion();
         boolean cui = session.hasCUISupport();
         try {
@@ -231,6 +244,7 @@ final class BrushHistoryLive {
             test.assertTrue(before != null && session.getMask() == before, "Dimension changed the global mask");
             server.getCommands().performPrefixedCommand(player.createCommandSourceStack(), "//gmask");
             String zone = SessionZone.read(player.getUUID().toString());
+            test.assertTrue(session.getSnapshotExperimental() == snapshot, "Dimension lost the selected snapshot");
             test.assertTrue(session.getTimeZone() == customZone && zone.equals(customZone.getId()),
                     "Dimension changed the snapshot time zone");
             long expected = Instant.parse("2024-03-10T07:30:00Z").getEpochSecond();
@@ -363,6 +377,7 @@ final class BrushHistoryLive {
             sessions.remove(actor);
             test.assertTrue(sessions.get(actor).getMask() == null && MaskLive.rejected(detached, point),
                     "Retired command mask still active");
+            test.assertTrue(sessions.get(actor).getSnapshotExperimental() == null, "Stale snapshot choice");
             test.assertTrue(sessions.get(actor).getTimeZone().equals(ZoneId.systemDefault())
                     && SessionZone.read(player.getUUID().toString()).isEmpty(), "Stale snapshot time zone");
             test.assertTrue(!sessions.get(actor).isPlaceAtPos1(), "Stale placement");
@@ -379,6 +394,7 @@ final class BrushHistoryLive {
             level.setBlockAndUpdate(at, previous);
         }
         System.out.println("RF_MASK API constants, callback order, dimensions, stale and off-thread views OK");
+        System.out.println("RF_SNAPSHOT_POLICY snapshot identity, dimensions, busy guard and retirement OK");
         System.out.println("RF_TIMEZONE command, API, daylight saving, dimensions and retirement OK");
         System.out.println("RF_LIMITS command, API, permission cap, dimensions and reset OK");
         System.out.println("RF_EFFECTS fast, perf, brush and CUI across dimensions OK");

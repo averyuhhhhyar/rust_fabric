@@ -4,6 +4,7 @@
 //! IDs refer to folders or ZIP members under an explicitly opened database.
 //! Snapshots own their readers and can outlive the database independently.
 mod bridge;
+pub(crate) use bridge::{MAX_PATH, write_info};
 mod chunk;
 mod date;
 mod folder;

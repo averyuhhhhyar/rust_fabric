@@ -62,7 +62,7 @@ pub(super) fn parse(source: &mut Context, raw: &str, label: &str) -> Result<(Tim
 pub(super) fn newest_first(
     source: &mut Context,
     entries: Vec<SnapshotInfo>,
-) -> Result<Vec<(Timestamp, String)>> {
+) -> Result<Vec<(Timestamp, SnapshotInfo)>> {
     sorted(entries, |fields| {
         Ok(source.with_java(|java| to_epoch(java, fields))?)
     })
@@ -71,7 +71,7 @@ pub(super) fn newest_first(
 fn sorted(
     entries: Vec<SnapshotInfo>,
     resolve: impl FnOnce(&str) -> Result<String>,
-) -> Result<Vec<(Timestamp, String)>> {
+) -> Result<Vec<(Timestamp, SnapshotInfo)>> {
     // Dates embedded in directory names come from an already validated
     // calendar. Resolve the whole listing through a single Java call.
     let mut fields = String::new();
@@ -94,7 +94,7 @@ fn sorted(
             SnapshotDate::Modified(time) => Timestamp::from_file(time),
             SnapshotDate::Local(_) => Timestamp::parse(local.next().ok_or_else(malformed)?)?,
         };
-        times.push((at, info.id));
+        times.push((at, info));
     }
     if local.next().is_some() {
         return Err(malformed());
@@ -135,7 +135,7 @@ mod tests {
         })
         .unwrap();
         assert_eq!(
-            output.iter().map(|v| v.1.as_str()).collect::<Vec<_>>(),
+            output.iter().map(|v| v.1.id.as_str()).collect::<Vec<_>>(),
             ["after", "a", "b", "before"]
         );
     }

@@ -25,7 +25,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.Optional;
@@ -93,7 +92,7 @@ public class FileSystemSnapshotDatabase implements SnapshotDatabase {
         if (!name.getScheme().equals(SCHEME)) return Optional.empty();
         ByteBuffer result = metadata(name.getSchemeSpecificPart(), false);
         if (!result.hasRemaining()) return Optional.empty();
-        SnapshotInfo info = next(result);
+        SnapshotInfo info = SnapshotFiles.readInfo(result);
         if (result.hasRemaining()) throw new IOException("Multiple records for a single snapshot");
         return Optional.of(new StoredSnapshot(directory, info));
     }
@@ -102,7 +101,7 @@ public class FileSystemSnapshotDatabase implements SnapshotDatabase {
     public Stream<SnapshotInfo> getSnapshotInfos(String worldName) throws IOException {
         ByteBuffer result = metadata(worldName, true);
         var infos = Stream.<SnapshotInfo>builder();
-        while (result.hasRemaining()) infos.add(next(result));
+        while (result.hasRemaining()) infos.add(SnapshotFiles.readInfo(result));
         return infos.build();
     }
 
@@ -128,22 +127,6 @@ public class FileSystemSnapshotDatabase implements SnapshotDatabase {
         }
         if (size < 0 || size > bytes.length) throw new IOException("Invalid or changing snapshot data");
         return ByteBuffer.wrap(bytes, 0, size);
-    }
-
-    private static SnapshotInfo next(ByteBuffer data) throws IOException {
-        if (data.remaining() < 17) throw new IOException("Incomplete snapshot record");
-        int size = data.getInt();
-        if (size < 1 || size > data.remaining() - 13) throw new IOException("Invalid snapshot identifier");
-        String id = new String(data.array(), data.position(), size, StandardCharsets.UTF_8);
-        data.position(data.position() + size);
-        ZoneId zone = ZoneId.systemDefault();
-        ZonedDateTime time = switch (data.get()) {
-            case 0 -> ZonedDateTime.of(data.getChar(), data.getChar(), data.getChar(),
-                data.getChar(), data.getChar(), data.getChar(), 0, zone);
-            case 1 -> Instant.ofEpochSecond(data.getLong(), data.getInt()).atZone(zone);
-            default -> throw new IOException("Unknown snapshot timestamp format");
-        };
-        return SnapshotInfo.create(createUri(id), time);
     }
 
     static LinCompoundTag chunk(byte[] directory, byte[] key, BlockVector3 position)

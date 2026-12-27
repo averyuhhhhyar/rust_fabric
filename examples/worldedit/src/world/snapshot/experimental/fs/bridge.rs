@@ -12,7 +12,7 @@ use std::{
 };
 
 const INDEX_LIMIT: usize = 16 << 20;
-const MAX_PATH: usize = 1 << 16;
+pub(crate) const MAX_PATH: usize = 1 << 16;
 
 fn text(bytes: &[u8]) -> io::Result<&str> {
     if bytes.is_empty() || bytes.len() > MAX_PATH || bytes.contains(&0) {
@@ -36,7 +36,7 @@ fn database(root: &[u8]) -> io::Result<FileSystemSnapshotDatabase> {
 // Each record is big-endian: u32 identifier length, UTF-8 bytes, then
 // a one-byte tag and twelve date bytes. Local dates preserve civil time
 // until the JVM applies its ZoneId. File timestamps keep nanoseconds.
-fn write_info(info: &SnapshotInfo, out: &mut &mut [u8]) -> io::Result<()> {
+pub(crate) fn write_info(info: &SnapshotInfo, out: &mut &mut [u8]) -> io::Result<()> {
     out.write_all(&(info.id.len() as u32).to_be_bytes())?;
     out.write_all(info.id.as_bytes())?;
     match info.date {
