@@ -7,7 +7,9 @@ import java.nio.file.Path;
 import javax.imageio.ImageIO;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
+import net.minecraft.client.GraphicsPreset;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.Options;
 import net.minecraft.client.gui.components.AbstractSliderButton;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.TitleScreen;
@@ -17,6 +19,28 @@ import net.minecraft.client.input.MouseButtonInfo;
 
 public final class RaytraceTest implements FabricClientGameTest {
     private static final MouseButtonInfo LEFT = new MouseButtonInfo(0, 0);
+
+    private static void configureVideo(Minecraft client) {
+        // Fabric's GameTest defaults override options.txt, including the
+        // render distance. Reapply the normal preset even if already selected.
+        var settings = client.options;
+        if (settings.graphicsPreset().get() == GraphicsPreset.FANCY)
+            settings.applyGraphicsPreset(GraphicsPreset.FANCY);
+        else
+            settings.graphicsPreset().set(GraphicsPreset.FANCY);
+        settings.enableVsync().set(false);
+        settings.framerateLimit().set(Options.UNLIMITED_FRAMERATE_CUTOFF);
+    }
+
+    private static void verifyVideo(Minecraft client) {
+        var settings = client.options;
+        if (settings.enableVsync().get()
+            || settings.framerateLimit().get() != Options.UNLIMITED_FRAMERATE_CUTOFF
+            || settings.graphicsPreset().get() != GraphicsPreset.FANCY
+            || settings.renderDistance().get() != 16 || settings.simulationDistance().get() != 12)
+            throw new AssertionError("GameTest changed video settings");
+        System.out.println("RT_VIDEO preset=fancy vsync=false fps=unlimited render=16 simulation=12");
+    }
 
     // The validation-only export packs world entries in the high word
     // and demo entries in the low word. Regular release JARs omit the export.
@@ -65,12 +89,7 @@ public final class RaytraceTest implements FabricClientGameTest {
         context.clickScreenButton("gui.done");
     }
 
-    private static void exerciseSettings(ClientGameTestContext context) {
-        options(context);
-        press(context, "Defaults");
-        context.waitTicks(2);
-        context.takeScreenshot("rt-settings");
-        press(context, "Rays per pixel");
+    private static void zeroBounces(ClientGameTestContext context) {
         context.runOnClient(client -> {
             var slider = client.gui.screen().children().stream()
                 .filter(AbstractSliderButton.class::isInstance).map(AbstractSliderButton.class::cast)
@@ -78,6 +97,15 @@ public final class RaytraceTest implements FabricClientGameTest {
             slider.onClick(new MouseButtonEvent(slider.getX()+4, slider.getY()+5, LEFT), false);
             if (!slider.getMessage().getString().endsWith("0")) throw new AssertionError("bounce control");
         });
+    }
+
+    private static void exerciseSettings(ClientGameTestContext context) {
+        options(context);
+        press(context, "Defaults");
+        context.waitTicks(2);
+        context.takeScreenshot("rt-settings");
+        press(context, "Rays per pixel");
+        zeroBounces(context);
         closeOptions(context);
         options(context);
         context.runOnClient(client -> {
@@ -131,6 +159,19 @@ public final class RaytraceTest implements FabricClientGameTest {
         if (pixels < 64) throw new AssertionError("No visible " + effect + " response");
     }
 
+    private static void checkBounces(ClientGameTestContext context, Path lit) {
+        options(context);
+        press(context, "Defaults");
+        zeroBounces(context);
+        closeOptions(context);
+        context.waitTicks(8);
+        var zero = context.takeScreenshot("rt-no-bounces");
+        // The left side contains the glass wall, away from animated water.
+        int pixels = changed(lit, zero, 8, 0, 48);
+        System.out.println("RT_BOUNCES changed=" + pixels);
+        if (pixels < 64) throw new AssertionError("Bounce slider had no visible effect");
+    }
+
     @Override
     public void runTest(ClientGameTestContext context) {
         boolean available = context.computeOnClient(c ->
@@ -145,6 +186,7 @@ public final class RaytraceTest implements FabricClientGameTest {
             press(context,"Continue");
         }
         context.waitForScreen(TitleScreen.class);
+        context.runOnClient(RaytraceTest::configureVideo);
         if (available) {
             exerciseSettings(context);
         } else {
@@ -159,6 +201,7 @@ public final class RaytraceTest implements FabricClientGameTest {
 
         try (var world = context.worldBuilder().create()) {
             world.getConnection().waitForChunksRender();
+            context.runOnClient(RaytraceTest::verifyVideo);
             if (available) {
                 var server = world.getServer();
                 for (String cmd : new String[] {
@@ -205,6 +248,7 @@ public final class RaytraceTest implements FabricClientGameTest {
                 checkEffect(context, lit, "Glass", 8, 0, 48);
                 checkEffect(context, lit, "Water", 12, 54, 100);
                 checkEffect(context, lit, "Sun shafts", 0, 0, 48);
+                checkBounces(context, lit);
                 capture(context, "native", 36, "Resolution", "Resolution");
                 capture(context, "economy", 36, "Resolution", "Rays per pixel", "Rays per pixel", "Rays per pixel");
                 Path off = capture(context, "off", 10, "Ray tracing  ");
@@ -229,12 +273,16 @@ public final class RaytraceTest implements FabricClientGameTest {
                 var dark = context.takeScreenshot("rt-lamps-removed");
                 if (changed(night, dark, 10, 0, 48) < 80) throw new AssertionError("Lamp edits were invisible");
                 server.runCommand("time set 12000");
+                // A glass pool divider touches water on both sides. The pane
+                // behind it crosses the vertical section boundary at y=64.
+                server.runCommand("fill -8 60 3 -3 62 3 glass");
+                server.runCommand("fill -7 62 5 -4 64 5 light_blue_stained_glass_pane");
                 server.runCommand("tp @a 2.5 62.15 -3.5 63 4");
                 context.waitTicks(18);
                 context.takeScreenshot("rt-waterline");
                 // Dirty a section, cross the water surface, and resize on
                 // consecutive frames. The renderer has two frames in flight.
-                server.runCommand("fill -4 60 0 -3 60 4 sea_lantern");
+                server.runCommand("fill -4 60 0 -3 60 2 sea_lantern");
                 server.runCommand("tp @a -4.5 59.95 -2.5 8 -17");
                 context.runOnClient(c -> c.getWindow().setWindowed(1003, 593));
                 context.waitTicks(24);

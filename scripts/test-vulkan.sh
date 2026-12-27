@@ -33,6 +33,7 @@ test_client() {
         exit 1
     fi
     grep -q 'RF_RAYTRACE_TEST_COMPLETE' "$log"
+    grep -q 'RT_VIDEO preset=fancy vsync=false fps=unlimited render=16 simulation=12' "$log"
     grep -q 'RT_IDLE transitions=0' "$log"
     case "$mode" in
         vulkan|sync)
@@ -43,6 +44,7 @@ test_client() {
             [[ $(grep -c '^RUST_RAYTRACE_RELEASED$' "$log") == 1 ]]
             grep -Eq '^RUST_RAYTRACE_MEMORY dedicated_peak_bytes=[1-9][0-9]* dedicated_live_bytes=0$' "$log"
             [[ $(grep -c 'RT_EFFECT .* changed=' "$log") == 6 ]]
+            grep -q 'RT_BOUNCES changed=' "$log"
             grep -q 'RT_IMAGE changed=' "$log"
             if [[ $mode == sync ]]; then
                 grep -q 'RT_TEST_CONTROL no AMD checkpoints' "$log"
