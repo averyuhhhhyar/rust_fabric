@@ -15,13 +15,15 @@ import com.sk89q.worldedit.util.formatting.text.Component;
 import com.sk89q.worldedit.util.formatting.text.TextComponent;
 import com.sk89q.worldedit.util.formatting.text.TranslatableComponent;
 import com.sk89q.worldedit.util.formatting.text.format.Style;
+import com.sk89q.worldedit.util.formatting.text.serializer.ComponentSerializer;
 import java.lang.reflect.Type;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
 /** Bind WorldEdit's text and translation envelopes to the Gson supplied by Minecraft. */
-public class GsonComponentSerializer implements JsonSerializer<Component>, JsonDeserializer<Component> {
+public class GsonComponentSerializer implements ComponentSerializer<Component, Component, String>,
+        JsonDeserializer<Component>, JsonSerializer<Component> {
     public static final GsonComponentSerializer INSTANCE = new GsonComponentSerializer();
     private static final Gson GSON = populate(new GsonBuilder()).create();
 
@@ -30,10 +32,12 @@ public class GsonComponentSerializer implements JsonSerializer<Component>, JsonD
             .registerTypeAdapter(Style.class, StyleSerializer.INSTANCE);
     }
 
+    @Override
     public Component deserialize(String json) {
         return Objects.requireNonNull(GSON.fromJson(json, Component.class), "component");
     }
 
+    @Override
     public String serialize(Component value) {
         return GSON.toJson(Objects.requireNonNull(value), Component.class);
     }
