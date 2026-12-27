@@ -18,10 +18,8 @@ public final class TraceOrder {
             new Long2ObjectOpenHashMap<>(4, 0.75f);
 
         void add(int[] rows, int offset) {
-            int x = rows[offset], y = rows[offset + 1], z = rows[offset + 2];
-            long group = ((x >>> 6) & 0xfffffL)
-                | (((z >>> 6) & 0xfffffL) << 20) | ((long) (y >>> 8) << 40);
-            int cell = (x & 63) | ((z & 63) << 6) | ((y & 255) << 12);
+            long group = Integer.toUnsignedLong(rows[offset]) | ((long) rows[offset + 1] << 32);
+            int cell = rows[offset + 2];
             var cells = groups.get(group);
             if (cells == null) {
                 cells = new Int2IntOpenHashMap(64, 0.9f);
@@ -39,6 +37,7 @@ public final class TraceOrder {
         }
     }
 
+    /** Four words per attempt: low group, high group, inner key and rejected flag. */
     public static int witness(int[] rows) {
         if (rows.length % 4 != 0 || rows.length > 4 * 65536) {
             throw new IllegalArgumentException("Invalid trace rows");

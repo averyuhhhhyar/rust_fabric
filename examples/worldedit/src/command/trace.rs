@@ -5,7 +5,7 @@ use super::{
     Arguments, Call, Point,
     feedback::{GRAY, span},
 };
-use crate::{Error, Expected, Result};
+use crate::{Error, Expected, Result, util::collection};
 use fabric::{
     java::{JObject, Java},
     server::commands::Context,
@@ -28,6 +28,31 @@ pub(crate) struct Trace {
     descriptor = "([I)I"
 )]
 fn witness(java: &mut Java, attempts: &JObject<'_>) -> fabric::Result<i32> {}
+
+// Use the same partition as BlockMap without reconstructing a selected
+// coordinate from a key that discards the top six bits of X and Z.
+fn packed_rows<E>(
+    attempts: &[[i32; 4]],
+    mut write: impl FnMut(i32, &[i32]) -> std::result::Result<(), E>,
+) -> std::result::Result<(), E> {
+    let mut page = [[0; 4]; 1024];
+    let mut offset = 0;
+    for chunk in attempts.chunks(page.len()) {
+        let rows = &mut page[..chunk.len()];
+        for (row, &[x, y, z, rejected]) in rows.iter_mut().zip(chunk) {
+            let key = collection::group(x, y, z);
+            *row = [
+                key as i32,
+                (key >> 32) as i32,
+                collection::inner(x, y, z),
+                rejected,
+            ];
+        }
+        write(offset, rows.as_flattened())?;
+        offset += rows.as_flattened().len() as i32;
+    }
+    Ok(())
+}
 
 impl Trace {
     pub(crate) fn record(&mut self, at: Point, rejected: bool) {
@@ -57,9 +82,10 @@ impl Trace {
         // the first observed rejection if a full ordering would exceed it.
         if attempts.len() > 1 && !truncated {
             let index = source.with_java(|java| {
-                let rows = attempts.as_flattened();
-                let values = java.env.new_int_array(rows.len())?;
-                values.set_region(java.env, 0, rows)?;
+                let values = java.env.new_int_array(attempts.as_flattened().len())?;
+                packed_rows(&attempts, |offset, data| {
+                    values.set_region(java.env, offset, data)
+                })?;
                 witness(java, &values)
             })?;
             if let Some(&[x, y, z, 1]) = attempts.get(index as usize) {
@@ -115,6 +141,28 @@ pub(super) fn toggle(call: &mut Call, args: &mut Arguments) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn trace_keys_keep_group_halves_and_partial_pages_in_order() {
+        let mut attempts = vec![[-1, -1, -1, 1]; 1025];
+        attempts[1024] = [64, 256, 128, 0];
+        let mut received = Vec::new();
+        packed_rows(&attempts, |offset, data| {
+            assert_eq!(offset as usize, received.len());
+            received.extend_from_slice(data);
+            Ok::<_, ()>(())
+        })
+        .unwrap();
+        assert!(
+            received[..4096]
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .all(|row| *row == [-1, -1, 0xfffff, 1])
+        );
+        assert_eq!(received[4096..], [1 | (2 << 20), 256, 0, 0]);
+        assert_eq!(packed_rows(&attempts, |_, _| Err(7)), Err(7));
+    }
+
     #[test]
     fn trace_modes_are_not_boolean_switches() {
         assert!(parse("AcTiVe").unwrap());
