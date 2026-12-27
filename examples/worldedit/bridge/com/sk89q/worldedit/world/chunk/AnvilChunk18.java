@@ -9,7 +9,6 @@ import com.sk89q.worldedit.world.block.BaseBlock;
 import com.sk89q.worldedit.world.block.BlockState;
 import com.sk89q.worldedit.world.block.BlockTypes;
 import com.sk89q.worldedit.world.storage.InvalidFormatException;
-import dev.rustfabric.worldedit.NativeNbt;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.NoSuchElementException;
@@ -30,9 +29,8 @@ public class AnvilChunk18 implements Chunk {
 
     @SuppressWarnings("this-escape")
     public AnvilChunk18(LinCompoundTag input) throws DataException {
-        var tag = NativeNbt.toMinecraft(input);
-        tags = new ChunkTags(tag, ChunkTags.Format.MODERN);
-        for (var element : tag.getList("sections").orElseThrow()) {
+        tags = new ChunkTags(input, ChunkTags.Format.MODERN);
+        for (var element : tags.sections(input)) {
             if (!(element instanceof CompoundTag section)) throw new InvalidFormatException("Expected section compound");
             var level = section.get("Y");
             if (!(level instanceof NumericTag y)) {

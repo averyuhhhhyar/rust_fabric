@@ -77,6 +77,14 @@ public final class JnbtTagChecks {
 
         var tree = LinCompoundTag.readFrom(LinStringIO.readFromString("{names:[one,two]}"));
         var list = tree.getListTag("names", LinTagType.stringTag());
+        assert tree.getTag("names", LinTagType.listTag()).asTypeChecked(LinTagType.stringTag()) == list;
+        assert tree.findListTag("names", LinTagType.stringTag()) == list;
+        assert tree.findListTag("names", LinTagType.intTag()) == null;
+        assert tree.findListTag("missing", LinTagType.stringTag()) == null;
+        fails(java.util.NoSuchElementException.class, () -> tree.getTag("missing", LinTagType.intTag()));
+        fails(IllegalStateException.class, () -> tree.getTag("names", LinTagType.intTag()));
+        fails(IllegalStateException.class, () -> tree.getListTag("names", LinTagType.intTag()));
+        fails(IllegalStateException.class, () -> list.asTypeChecked(LinTagType.compoundTag()));
         var names = new ListTag<>(list);
         assert names.toLinTag() == list;
         assert names.getValue().get(1).getValue().equals("two");

@@ -8,25 +8,41 @@ import com.sk89q.worldedit.math.BlockVector3;
 import dev.rustfabric.worldedit.NativeNbt;
 import java.util.HashMap;
 import java.util.Map;
-import net.minecraft.nbt.CompoundTag;
-import net.minecraft.nbt.IntTag;
+import java.util.NoSuchElementException;
+import net.minecraft.nbt.ListTag;
 import org.enginehub.linbus.tree.LinCompoundTag;
+import org.enginehub.linbus.tree.LinIntTag;
+import org.enginehub.linbus.tree.LinListTag;
+import org.enginehub.linbus.tree.LinTag;
+import org.enginehub.linbus.tree.LinTagType;
 
-/** Keep tags lazy. Each disk version has its own duplicate and missing-key rules. */
+/** A decoded chunk needs only its coordinates and immutable block entities. */
 final class ChunkTags {
     enum Format { LEGACY, FLATTENED, MODERN }
 
     final int x;
     final int z;
-    private final CompoundTag root;
+    private final LinTag<?> entities;
     private final Format format;
     private volatile Map<BlockVector3, LinCompoundTag> index;
 
-    ChunkTags(CompoundTag root, Format format) {
-        this.root = root;
+    ChunkTags(LinCompoundTag root, Format format) {
         this.format = format;
         x = integer(root, "xPos");
         z = integer(root, "zPos");
+        // Legacy versions validate TileEntities lazily. Later versions ignore a mismatched tag.
+        entities = switch (format) {
+            case LEGACY -> root.value().get("TileEntities");
+            case FLATTENED -> root.findListTag("TileEntities", LinTagType.compoundTag());
+            case MODERN -> root.findListTag("block_entities", LinTagType.compoundTag());
+        };
+    }
+
+    ListTag sections(LinCompoundTag root) {
+        var list = format == Format.MODERN
+            ? root.getListTag("sections", LinTagType.compoundTag())
+            : root.getTag("Sections", LinTagType.listTag());
+        return (ListTag) NativeNbt.unwrap(list);
     }
 
     LinCompoundTag at(BlockVector3 pos) {
@@ -40,27 +56,33 @@ final class ChunkTags {
         return entries.get(pos);
     }
 
-    private static int integer(CompoundTag data, String key) {
-        if (data.get(key) instanceof IntTag n) return n.intValue();
-        throw new IllegalArgumentException("Missing integer tag: " + key);
+    private static int integer(LinCompoundTag data, String key) {
+        return data.getTag(key, LinTagType.intTag()).value();
     }
 
-    private int coordinate(CompoundTag tag, String key) {
-        if (format == Format.LEGACY) return tag.get(key) instanceof IntTag n ? n.intValue() : 0;
+    private int coordinate(LinCompoundTag tag, String key) {
+        if (format == Format.LEGACY) return tag.value().get(key) instanceof LinIntTag n ? n.value() : 0;
         return integer(tag, key);
     }
 
     private Map<BlockVector3, LinCompoundTag> collect() {
-        var list = root.getList(format == Format.MODERN ? "block_entities" : "TileEntities");
-        if (format != Format.LEGACY && list.isEmpty()) return Map.of();
-        var strict = format == Format.FLATTENED ? ImmutableMap.<BlockVector3, LinCompoundTag>builder() : null;
-        var result = new HashMap<BlockVector3, LinCompoundTag>();
-        for (var element : list.orElseThrow()) {
-            if (!(element instanceof CompoundTag tag)) throw new IllegalArgumentException("Expected block entity");
+        if (entities == null) {
+            if (format == Format.LEGACY) throw new NoSuchElementException("No value present");
+            return Map.of();
+        }
+        if (!(entities instanceof LinListTag<?> list)) {
+            throw new IllegalStateException("TileEntities must be a list");
+        }
+        var items = list.asTypeChecked(LinTagType.compoundTag()).value();
+        if (items.isEmpty()) return Map.of();
+        var strict = format == Format.FLATTENED
+            ? ImmutableMap.<BlockVector3, LinCompoundTag>builderWithExpectedSize(items.size()) : null;
+        var result = strict == null ? HashMap.<BlockVector3, LinCompoundTag>newHashMap(items.size()) : null;
+        for (var tag : items) {
             var pos = BlockVector3.at(coordinate(tag, "x"), coordinate(tag, "y"), coordinate(tag, "z"));
-            var value = NativeNbt.fromMinecraft(format == Format.LEGACY ? tag.copy() : tag);
-            if (strict != null) strict.put(pos, value);
-            else result.put(pos, value);
+            // Legacy chunks rebuild the compound, while modern callers observe the original tag instance.
+            if (strict != null) strict.put(pos, tag);
+            else result.put(pos, format == Format.LEGACY ? LinCompoundTag.of(tag.value()) : tag);
         }
         return strict == null ? result : strict.build();
     }

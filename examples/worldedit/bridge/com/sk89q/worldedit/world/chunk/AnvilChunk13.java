@@ -10,7 +10,6 @@ import com.sk89q.worldedit.world.block.BlockState;
 import com.sk89q.worldedit.world.block.BlockTypes;
 import com.sk89q.worldedit.world.storage.InvalidFormatException;
 import dev.rustfabric.worldedit.EarlierSections;
-import dev.rustfabric.worldedit.NativeNbt;
 import net.minecraft.nbt.ByteTag;
 import net.minecraft.nbt.CompoundTag;
 import org.enginehub.linbus.tree.LinCompoundTag;
@@ -24,9 +23,8 @@ public class AnvilChunk13 implements Chunk {
 
     @SuppressWarnings("this-escape")
     public AnvilChunk13(LinCompoundTag input) throws DataException {
-        var tag = NativeNbt.toMinecraft(input);
-        tags = new ChunkTags(tag, ChunkTags.Format.FLATTENED);
-        for (var section : tag.getList("Sections").orElseThrow()) {
+        tags = new ChunkTags(input, ChunkTags.Format.FLATTENED);
+        for (var section : tags.sections(input)) {
             if (!(section instanceof CompoundTag data)) continue;
             if (!(data.get("Y") instanceof ByteTag level)
                     || level.byteValue() < 0 || level.byteValue() >= sections.length) continue;

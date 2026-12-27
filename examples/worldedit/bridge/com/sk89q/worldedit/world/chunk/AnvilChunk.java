@@ -6,7 +6,6 @@ package com.sk89q.worldedit.world.chunk;
 import com.sk89q.worldedit.math.BlockVector3;
 import com.sk89q.worldedit.world.DataException;
 import com.sk89q.worldedit.world.block.BaseBlock;
-import dev.rustfabric.worldedit.NativeNbt;
 import net.minecraft.nbt.ByteTag;
 import net.minecraft.nbt.CompoundTag;
 import org.enginehub.linbus.tree.LinCompoundTag;
@@ -21,12 +20,11 @@ public class AnvilChunk implements Chunk {
     public AnvilChunk(com.sk89q.jnbt.CompoundTag tag) throws DataException { this(tag.toLinTag()); }
 
     public AnvilChunk(LinCompoundTag input) throws DataException {
-        var tag = NativeNbt.toMinecraft(input);
-        tags = new ChunkTags(tag, ChunkTags.Format.LEGACY);
+        tags = new ChunkTags(input, ChunkTags.Format.LEGACY);
         byte[][] blocks = new byte[16][];
         byte[][] data = new byte[16][];
         byte[][] add = new byte[16][];
-        for (var section : tag.getList("Sections").orElseThrow()) {
+        for (var section : tags.sections(input)) {
             if (!(section instanceof CompoundTag values)) continue;
             if (!(values.get("Y") instanceof ByteTag level)
                     || level.byteValue() < 0 || level.byteValue() >= sections.length) continue;

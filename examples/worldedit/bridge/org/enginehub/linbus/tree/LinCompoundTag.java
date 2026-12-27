@@ -5,6 +5,7 @@ import java.io.IOException;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.NoSuchElementException;
 import java.util.Objects;
 import net.minecraft.nbt.CompoundTag;
 import org.enginehub.linbus.stream.LinStream;
@@ -48,11 +49,28 @@ public final class LinCompoundTag extends LinTag<Map<String, ? extends LinTag<?>
     }
 
     @SuppressWarnings("unchecked")
-    public <T extends LinTag<?>> LinListTag<T> getListTag(String key, LinTagType<T> type) {
-        if (fields.get(key) instanceof LinListTag<?> list && list.elementType() == type) {
-            return (LinListTag<T>) list;
+    public <T extends LinTag<?>> T getTag(String key, LinTagType<T> type) {
+        var child = fields.get(key);
+        if (child == null) throw new NoSuchElementException("No tag under the name '" + key + "' exists");
+        if (child.type() != type) {
+            throw new IllegalStateException("Tag under '" + key + "' exists, but is a "
+                + child.type().id() + " instead of " + type.id());
         }
-        throw new IllegalArgumentException("Missing or incompatible list " + key);
+        return (T) child;
+    }
+
+    public <T extends LinTag<?>> LinListTag<T> findListTag(String key, LinTagType<T> type) {
+        return fields.get(key) instanceof LinListTag<?> list && list.elementType() == type
+            ? list.asTypeChecked(type) : null;
+    }
+
+    public <T extends LinTag<?>> LinListTag<T> getListTag(String key, LinTagType<T> type) {
+        var list = getTag(key, LinTagType.listTag());
+        if (list.elementType() != type) {
+            throw new IllegalStateException("Tag under '" + key + "' exists, but is a "
+                + list.elementType().id() + " list instead of a " + type.id() + " list");
+        }
+        return list.asTypeChecked(type);
     }
 
     public static Builder builder() {

@@ -43,6 +43,15 @@ public final class LinListTag<T extends LinTag<?>> extends LinTag<List<T>> {
         return elements;
     }
 
+    @SuppressWarnings("unchecked")
+    public <U extends LinTag<?>> LinListTag<U> asTypeChecked(LinTagType<U> type) {
+        if (elementType != type) {
+            throw new IllegalStateException("List is of type " + elementType.id() + ", not " + type.id());
+        }
+        // Construction validates each element and the list is immutable.
+        return (LinListTag<U>) this;
+    }
+
     public T get(int index) {
         return elements.get(index);
     }

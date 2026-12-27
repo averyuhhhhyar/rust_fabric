@@ -7,8 +7,8 @@ import com.sk89q.worldedit.math.BlockVector3;
 import com.sk89q.worldedit.world.DataException;
 import com.sk89q.worldedit.world.block.BaseBlock;
 import com.sk89q.worldedit.world.block.BlockTypes;
-import dev.rustfabric.worldedit.NativeNbt;
 import org.enginehub.linbus.tree.LinCompoundTag;
+import org.enginehub.linbus.tree.LinTagType;
 
 public class OldChunk implements Chunk {
     private final ChunkTags tags;
@@ -18,10 +18,9 @@ public class OldChunk implements Chunk {
     public OldChunk(com.sk89q.jnbt.CompoundTag tag) throws DataException { this(tag.toLinTag()); }
 
     public OldChunk(LinCompoundTag input) throws DataException {
-        var tag = NativeNbt.toMinecraft(input);
-        byte[] blocks = tag.getByteArray("Blocks").orElseThrow();
-        byte[] data = tag.getByteArray("Data").orElseThrow();
-        tags = new ChunkTags(tag, ChunkTags.Format.LEGACY);
+        byte[] blocks = input.getTag("Blocks", LinTagType.byteArrayTag()).value();
+        byte[] data = input.getTag("Data", LinTagType.byteArrayTag()).value();
+        tags = new ChunkTags(input, ChunkTags.Format.LEGACY);
         LegacyBlocks.check(32768, blocks, false);
         LegacyBlocks.check(32768, data, true);
         values = LegacyBlocks.decode(blocks, data, new byte[0]);
