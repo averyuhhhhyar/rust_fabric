@@ -129,12 +129,11 @@ fn cleanup(root: &Path, remove: bool) -> Result<Cleanup> {
             Err(TryLockError::Error(e)) => return Err(e.into()),
         };
         for child in fs::read_dir(&path)? {
-            let child = child?;
-            if staging::owned(&child)? {
-                let dir = child.path();
+            let dir = child?.path();
+            if staging::owned(&dir)? {
                 summary.abandoned.add(&dir)?;
                 if remove {
-                    fs::remove_dir_all(&dir)
+                    staging::remove_stage(&dir)
                         .with_context(|| format!("cleaning {}", dir.display()))?;
                 }
             }

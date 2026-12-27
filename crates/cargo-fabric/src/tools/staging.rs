@@ -10,7 +10,7 @@ use std::{
     fs, io,
     path::{Path, PathBuf},
 };
-use tempfile::{Builder, TempDir};
+use tempfile::Builder;
 
 pub(super) const AREA: &str = "staging-v1";
 const OWNER: &str = ".cargo-fabric-stage-v1";
@@ -46,37 +46,91 @@ impl Entry {
     // installer exits during download or extraction. Never remove the lock.
     fn recover(&self) -> Result<()> {
         for child in fs::read_dir(&self.dir)? {
-            let child = child?;
-            if owned(&child)? {
-                fs::remove_dir_all(child.path())?;
-            }
+            remove_stage(&child?.path())?;
         }
         Ok(())
     }
 
-    pub(super) fn stage(&self) -> Result<TempDir> {
+    pub(super) fn stage(&self) -> Result<Stage<'_>> {
         let tmp = Builder::new().prefix("partial-").tempdir_in(&self.dir)?;
         fs::write(tmp.path().join(OWNER), b"v1\n")?;
-        Ok(tmp)
+        Ok(Stage {
+            _entry: self,
+            path: Some(tmp.keep()),
+        })
     }
 }
 
-pub(super) fn owned(entry: &fs::DirEntry) -> Result<bool> {
-    if !entry.file_type()?.is_dir()
-        || !entry
-            .file_name()
-            .as_encoded_bytes()
-            .starts_with(b"partial-")
+// Keep the slot lock alive through cleanup. A published download or installation
+// has already been renamed out of the stage before this guard is dropped.
+pub(super) struct Stage<'a> {
+    _entry: &'a Entry,
+    path: Option<PathBuf>,
+}
+
+impl Stage<'_> {
+    pub(super) fn path(&self) -> &Path {
+        self.path.as_deref().expect("live stage")
+    }
+
+    #[cfg(test)]
+    pub(super) fn keep(mut self) -> PathBuf {
+        self.path.take().expect("live stage")
+    }
+}
+
+impl Drop for Stage<'_> {
+    fn drop(&mut self) {
+        if let Some(path) = &self.path {
+            // A failed payload cleanup is retried by the next lock owner.
+            let _ = remove_stage(path);
+        }
+    }
+}
+
+pub(super) fn owned(dir: &Path) -> Result<bool> {
+    if !dir
+        .file_name()
+        .is_some_and(|name| name.as_encoded_bytes().starts_with(b"partial-"))
+        || !dir.symlink_metadata()?.is_dir()
     {
         return Ok(false);
     }
-    let marker = entry.path().join(OWNER);
+    let marker = dir.join(OWNER);
     match marker.symlink_metadata() {
         Ok(m) if m.is_file() && m.len() == 3 => Ok(fs::read(marker)? == b"v1\n"),
         Ok(_) => Ok(false),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
         Err(e) => Err(e.into()),
     }
+}
+
+pub(super) fn remove_stage(dir: &Path) -> Result<()> {
+    remove_with(dir, |child| {
+        if child.file_type()?.is_dir() {
+            fs::remove_dir_all(child.path())
+        } else {
+            fs::remove_file(child.path())
+        }
+    })
+}
+
+// Call only while holding this slot's lock. Never remove the marker until all
+// payloads are gone. A crash after unlinking it can leave only an empty,
+// unmarked directory, which future passes deliberately skip.
+fn remove_with(dir: &Path, mut remove: impl FnMut(fs::DirEntry) -> io::Result<()>) -> Result<()> {
+    if !owned(dir)? {
+        return Ok(());
+    }
+    for child in fs::read_dir(dir)? {
+        let child = child?;
+        if child.file_name() != OWNER {
+            remove(child)?;
+        }
+    }
+    fs::remove_file(dir.join(OWNER))?;
+    fs::remove_dir(dir)?;
+    Ok(())
 }
 
 /// Check the paths consumed by the launcher or linker, including legacy

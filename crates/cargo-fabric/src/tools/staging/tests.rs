@@ -95,6 +95,69 @@ fn next_lock_owner_removes_only_interrupted_work() -> Result<()> {
 }
 
 #[test]
+fn interrupted_payload_cleanup_can_be_retried() -> Result<()> {
+    let temp = tempdir()?;
+    let lock = Entry::acquire(temp.path(), "jdk")?;
+    let stage = lock.stage()?.keep();
+    let payload = build(&stage.join("payload"))?;
+    let error = remove_with(&stage, |child| {
+        assert_eq!(child.path(), payload);
+        fs::remove_file(payload.join(INPUTS[0]))?;
+        Err(io::ErrorKind::Interrupted.into())
+    })
+    .unwrap_err();
+    assert_eq!(
+        error.downcast::<io::Error>()?.kind(),
+        io::ErrorKind::Interrupted
+    );
+    assert!(owned(&stage)?);
+    assert!(payload.join(INPUTS[1]).is_file());
+
+    // Losing the process after the marker is removed leaves at most an
+    // empty directory. It cannot be distinguished from unrelated data.
+    let empty = lock.stage()?.keep();
+    fs::remove_file(empty.join(OWNER))?;
+    drop(lock);
+    let _next = Entry::acquire(temp.path(), "jdk")?;
+    assert!(!stage.exists());
+    assert!(empty.is_dir());
+    Ok(())
+}
+
+#[test]
+fn stage_drop_removes_only_unpublished_files() -> Result<()> {
+    let temp = tempdir()?;
+    let lock = Entry::acquire(temp.path(), "example")?;
+    let stage = lock.stage()?;
+    let dir = stage.path().to_owned();
+    let published = temp.path().join("installed");
+    fs::rename(build(&dir.join("payload"))?, &published)?;
+    fs::write(dir.join("scratch"), b"temporary")?;
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&published, dir.join("link"))?;
+    drop(stage);
+    assert!(!dir.exists());
+    assert_eq!(fs::read(published.join(INPUTS[0]))?, b"tool");
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn stage_drop_skips_a_redirected_root() -> Result<()> {
+    let temp = tempdir()?;
+    let lock = Entry::acquire(temp.path(), "example")?;
+    let stage = lock.stage()?;
+    let target = temp.path().join("external");
+    fs::rename(stage.path(), &target)?;
+    fs::write(target.join("local"), b"keep")?;
+    std::os::unix::fs::symlink(&target, stage.path())?;
+    drop(stage);
+    assert_eq!(fs::read(target.join("local"))?, b"keep");
+    assert!(target.join(OWNER).is_file());
+    Ok(())
+}
+
+#[test]
 fn concurrent_verified_downloads_do_not_need_a_writer() -> Result<()> {
     let temp = tempdir()?;
     let tools = Tools::in_directory(temp.path(), true)?;
