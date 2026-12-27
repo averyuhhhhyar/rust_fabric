@@ -1,7 +1,9 @@
 // SPDX-FileCopyrightText: sk89q, WorldEdit team and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
+mod state;
 use super::{BlockCatalog, BlockInfo, parts, split_state};
 use crate::{Error, Result};
+use fabric::java::Java;
 use fabric::server::{blocks::StateId, commands::Context};
 
 pub(crate) fn tail(input: &str) -> (&str, &str) {
@@ -24,32 +26,58 @@ pub fn suggestions(input: &str, complete: impl Fn(&str) -> Vec<String>) -> Vec<S
     suggestions
 }
 
+#[fabric::java_method(class = "dev.rustfabric.worldedit.MaterialMasks", name = "solid")]
+fn solid(java: &mut Java, state: i32) -> fabric::Result<bool> {}
+
+#[fabric::java_method(class = "dev.rustfabric.worldedit.MaterialMasks", name = "fullCube")]
+fn full_cube(java: &mut Java, state: i32) -> fabric::Result<bool> {}
+
 #[derive(Debug)]
 enum Predicate {
-    Any,
     Existing,
-    Type { id: String, properties: Vec<String> },
+    Air,
+    Solid,
+    FullCube,
+    State(Box<state::StateMask>),
+    Blocks(Vec<BlockMatch>),
+}
+
+#[derive(Debug)]
+struct BlockMatch {
+    id: String,
+    properties: Vec<String>,
 }
 
 impl Predicate {
-    fn matches(&self, info: &BlockInfo) -> bool {
-        match self {
-            Self::Any => true,
+    fn matches(&mut self, info: &BlockInfo, source: &mut Context, state: StateId) -> Result<bool> {
+        Ok(match self {
             Self::Existing => !info.traits.air,
-            Self::Type { id, properties } => {
-                let (block, values) = split_state(&info.name);
-                block == id
-                    && properties
-                        .iter()
-                        .all(|expected| values.split(',').any(|v| v == expected))
-            }
-        }
+            Self::Air => info.traits.air,
+            // StateTraits::legacy_solid describes the placed state. These two
+            // predicates use the type's default state, even for double slabs.
+            Self::Solid => source.with_java(|java| solid(java, state.raw()))?,
+            Self::FullCube => source.with_java(|java| full_cube(java, state.raw()))?,
+            Self::State(mask) => mask.matches(info, source, state)?,
+            Self::Blocks(blocks) => blocks
+                .iter()
+                .any(|b| matches_type(info, &b.id, &b.properties)),
+        })
     }
+}
+
+fn matches_type(info: &BlockInfo, id: &str, properties: &[String]) -> bool {
+    let (block, values) = split_state(&info.name);
+    block == id
+        && properties
+            .iter()
+            .all(|expected| values.split(',').any(|v| v == expected))
 }
 
 #[derive(Debug)]
 pub(crate) struct Mask {
-    alternatives: Vec<(bool, Predicate)>,
+    // Intersect space-separated terms. Negation applies to the whole
+    // comma-separated block list inside a term, never just the first block.
+    terms: Vec<(bool, Predicate)>,
     // -1 is unobserved. Only the first encounter with a state needs metadata.
     cache: Vec<i8>,
 }
@@ -61,42 +89,70 @@ impl Mask {
         input: &str,
         arg: &str,
     ) -> Result<Self> {
-        let mut alternatives = Vec::new();
-        for part in parts(input) {
-            let spec = part.trim_start_matches('!');
-            let negate = (part.len() - spec.len()) % 2 == 1;
+        Self::parse_with(input, arg, |spec| {
+            let state = blocks.state(source, spec, arg)?;
+            Ok(split_state(&blocks.info(source, state)?.name).0.to_owned())
+        })
+    }
+
+    fn parse_with(
+        input: &str,
+        arg: &str,
+        mut resolve: impl FnMut(&str) -> Result<String>,
+    ) -> Result<Self> {
+        let no_match =
+            |name: &str| Error::bad_value(arg, format!("No match for '{name}'."), "any mask");
+        let mut terms = Vec::new();
+        for term in input.split(' ').filter(|s| !s.is_empty()) {
+            let spec = term.trim_start_matches('!');
+            let negate = (term.len() - spec.len()) % 2 == 1;
             let predicate = match spec {
-                "#existing" | "#ex" => Predicate::Existing,
-                "#all" => Predicate::Any,
+                "" => return Err(Error::bad_value(arg, "Cannot negate nothing!", "any mask")),
+                "#existing" => Predicate::Existing,
+                "#air" => Predicate::Air,
+                "#solid" => Predicate::Solid,
+                "#fullcube" => Predicate::FullCube,
+                _ if (spec.starts_with("^[") || spec.starts_with("^=[")) && spec.ends_with(']') => {
+                    let strict = spec.starts_with("^=");
+                    let body = &spec[2 + usize::from(strict)..spec.len() - 1];
+                    Predicate::State(Box::new(state::StateMask::parse(body, strict, arg)?))
+                }
                 _ => {
-                    let id = blocks
-                        .state(source, spec, arg)
-                        .map_err(|error| match error {
-                            // BlocksMaskParser lets MaskFactory report an unmatched component.
-                            Error::Invalid { .. } => {
-                                Error::bad_value(arg, format!("No match for '{spec}'."), "any mask")
-                            }
+                    let mut blocks = Vec::new();
+                    for block in parts(spec) {
+                        let id = resolve(block).map_err(|error| match error {
+                            Error::Invalid { .. } => no_match(spec),
                             error => error,
                         })?;
-                    let info = blocks.info(source, id)?;
-                    let (_, values) = split_state(super::block_spec(spec));
-                    let properties = values
-                        .split(',')
-                        .filter(|s| !s.is_empty())
-                        .map(str::to_lowercase)
-                        .collect();
-                    Predicate::Type {
-                        id: split_state(&info.name).0.to_owned(),
-                        properties,
+                        let (_, values) = split_state(super::block_spec(block));
+                        let properties = values
+                            .split(',')
+                            .filter(|s| !s.is_empty())
+                            .map(str::to_lowercase)
+                            .collect();
+                        blocks.push(BlockMatch { id, properties });
                     }
+                    Predicate::Blocks(blocks)
                 }
             };
-            alternatives.push((negate, predicate));
+            terms.push((negate, predicate));
+        }
+        if terms.is_empty() {
+            return Err(no_match(input));
         }
         Ok(Self {
-            alternatives,
+            terms,
             cache: Vec::new(),
         })
+    }
+
+    fn evaluate(&mut self, mut test: impl FnMut(&mut Predicate) -> Result<bool>) -> Result<bool> {
+        for (negate, predicate) in &mut self.terms {
+            if test(predicate)? == *negate {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 
     pub fn test(
@@ -112,10 +168,7 @@ impl Mask {
             return Ok(cached != 0);
         }
         let info = blocks.info(source, state)?;
-        let accepted = self
-            .alternatives
-            .iter()
-            .any(|(negate, predicate)| predicate.matches(info) != *negate);
+        let accepted = self.evaluate(|predicate| predicate.matches(info, source, state))?;
         if self.cache.len() <= index {
             self.cache.resize(index + 1, -1);
         }
@@ -128,6 +181,61 @@ impl Mask {
 mod tests {
     use super::*;
     use fabric::server::blocks::StateTraits;
+    fn parse(input: &str) -> Result<Mask> {
+        Mask::parse_with(input, "<mask>", |name| match split_state(name).0 {
+            "stone" | "glass" | "oak_slab" => Ok(format!("minecraft:{}", split_state(name).0)),
+            _ => Err(Error::bad_value("<mask>", "unknown block", "any pattern")),
+        })
+    }
+
+    #[test]
+    fn material_terms_are_exact_and_short_circuit() {
+        let mut mask = parse("  #air  !#solid !!#fullcube #existing  ").unwrap();
+        assert!(matches!(
+            mask.terms.as_slice(),
+            [
+                (false, Predicate::Air),
+                (true, Predicate::Solid),
+                (false, Predicate::FullCube),
+                (false, Predicate::Existing)
+            ]
+        ));
+        let mut calls = 0;
+        assert!(
+            !mask
+                .evaluate(|_| {
+                    calls += 1;
+                    Ok(false)
+                })
+                .unwrap()
+        );
+        assert_eq!(calls, 1);
+        for bad in ["#AIR", "#air,#solid", "#ex", "#all", " ", "!"] {
+            assert!(parse(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn negation_wraps_the_whole_block_list_inside_one_term() {
+        let mut mask = parse("!stone,glass oak_slab[type=double,waterlogged=false]").unwrap();
+        let [
+            (true, Predicate::Blocks(first)),
+            (false, Predicate::Blocks(second)),
+        ] = mask.terms.as_slice()
+        else {
+            panic!("expected negated list and slab");
+        };
+        assert_eq!(first.len(), 2);
+        assert_eq!(second[0].properties, ["type=double", "waterlogged=false"]);
+        let mut values = [false, true].into_iter();
+        assert!(mask.evaluate(|_| Ok(values.next().unwrap())).unwrap());
+        assert!(!mask.evaluate(|_| Ok(true)).unwrap());
+        let Error::Invalid { reason, .. } = parse("!stone,bad").unwrap_err() else {
+            panic!("expected invalid block list")
+        };
+        assert_eq!(reason, "No match for 'stone,bad'.");
+    }
+
     #[test]
     fn mask_suggestions_keep_negation_properties_and_nbt() {
         for prefix in [
@@ -156,13 +264,7 @@ mod tests {
                 block_entity: false,
             },
         };
-        let matching = |prop: &str| {
-            Predicate::Type {
-                id: "minecraft:oak_stairs".to_owned(),
-                properties: vec![prop.to_owned()],
-            }
-            .matches(&info)
-        };
+        let matching = |prop: &str| matches_type(&info, "minecraft:oak_stairs", &[prop.to_owned()]);
         assert!(matching("half=top"));
         assert!(!matching("facing=north"));
     }
