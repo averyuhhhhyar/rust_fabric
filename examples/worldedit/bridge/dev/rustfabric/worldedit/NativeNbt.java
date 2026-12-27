@@ -157,6 +157,14 @@ public final class NativeNbt {
                 values.add(LinCompoundTag.of(Map.of("", wrap(entry))));
             }
         }
-        return LinListTag.of(LinTagType.compoundTag(), values);
+        var view = LinListTag.of(LinTagType.compoundTag(), values);
+        // The wire view stays homogeneous. Restore the actual game elements in
+        // its detached backing list before exposing it, even inside compounds.
+        var backing = (ListTag) view.handle;
+        for (int i = 0; i < backing.size(); i++) {
+            var encoded = (CompoundTag) backing.get(i);
+            if (encoded.size() == 1 && encoded.contains("")) backing.set(i, encoded.get(""));
+        }
+        return view;
     }
 }
