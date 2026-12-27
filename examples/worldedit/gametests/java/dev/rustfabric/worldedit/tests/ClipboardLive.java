@@ -142,7 +142,18 @@ final class ClipboardLive {
                     && restored.getItem(4).getCount() == 3, "Block entity was not preserved");
             restored.clearContent();
             level.setBlockAndUpdate(at, Blocks.AIR.defaultBlockState());
-            ClipboardEntityLive.run(test, session, point, run, id);
+            // Mining at the original position can leave item drops in the same tick.
+            // Keep unrelated entities intact and select an unused cell for the strict copy check.
+            var isolated = test.absolutePos(new BlockPos(4, 3, 4));
+            test.assertTrue(level.getBlockState(isolated).isAir(), "Clipboard entity cell requires air");
+            for (var other : level.getAllEntities()) {
+                test.assertTrue(!other.blockPosition().equals(isolated),
+                        "Clipboard entity cell occupied by " + other.getType());
+            }
+            var entityPos = isolated.getX() + "," + isolated.getY() + "," + isolated.getZ();
+            run.accept("//pos1 " + entityPos);
+            run.accept("//pos2 " + entityPos);
+            ClipboardEntityLive.run(test, session, FabricAdapter.get().adapt(isolated), run, id);
             if (Boolean.getBoolean("rustfabric.worldedit.clipboardArchive")) {
                 archive(test, session, run, id);
             }
