@@ -25,18 +25,27 @@ fn ior(medium: u32) -> f32 {
     return 1.0;
 }
 
-fn fresnel(cosine: f32, ratio: f32) -> f32 {
-    let r = (1.0 - ratio) / (1.0 + ratio);
-    let c = 1.0 - clamp(cosine, 0.0, 1.0);
-    return r * r + (1.0 - r * r) * c * c * c * c * c;
+// Average the two polarizations. The transmitted angle matters most near
+// the critical angle when looking up through the surface from underwater.
+fn fresnel(incident: f32, transmitted: f32, ratio: f32) -> f32 {
+    let a = vec2f(ratio * incident, incident);
+    let b = vec2f(transmitted, ratio * transmitted);
+    let r = (a - b) / max(a + b, vec2f(1e-6));
+    return 0.5 * dot(r, r);
 }
 
-fn transmission(material: u32, path: f32) -> vec3f {
-    if kind(material) == LIQUID {
+fn transmission(medium: u32, material: u32, path: f32) -> vec3f {
+    if medium == AIR { return vec3f(1); }
+    if medium == LIQUID {
         return exp(-vec3f(0.27, 0.124, 0.072) * path);
     }
     let absorption = vec3f(0.015) + (vec3f(1) - tint(material)) * 1.45;
     return exp(-absorption * path);
+}
+
+fn inscatter(medium: u32) -> vec3f {
+    if medium != LIQUID { return vec3f(0); }
+    return vec3f(0.034, 0.24, 0.40) * (0.18 + 0.82 * view.sun.w);
 }
 
 // Approximate the area of a narrow bundle of sun rays refracted through
@@ -56,7 +65,6 @@ fn caustic(surface: vec3f, path: f32) -> f32 {
 fn visible_light(p: vec3f, direction: vec3f, reach: f32) -> vec3f {
     var origin = p;
     var light = vec3f(1);
-    var previous = 0u;
     var remaining = reach;
     for (var i = 0; i < 5; i++) {
         if remaining <= EPS { return light; }
@@ -67,17 +75,12 @@ fn visible_light(p: vec3f, direction: vec3f, reach: f32) -> vec3f {
         let distance = bitcast<f32>(h.x);
         origin += direction * (distance + EPS);
         remaining -= distance + EPS;
-        if k == LIQUID && enabled(WATER) {
-            if dot(normal(h.y), direction) > 0.0 {
-                light *= caustic(origin, distance) * transmission(h.y, distance);
-            }
+        let n = normal(h.y);
+        let incoming = select(exterior(h.y), interior(h.y), dot(n, direction) > 0.0);
+        light *= transmission(incoming, h.y, distance);
+        if k == LIQUID && incoming == LIQUID && n.y > 0.5 {
+            light *= caustic(origin, distance);
         }
-        if k == WINDOW && enabled(GLASS) {
-            if dot(normal(h.y), direction) > 0.0 {
-                light *= transmission(h.y, select(0.25, distance, previous == WINDOW));
-            }
-        }
-        previous = k;
     }
     return light;
 }
@@ -159,36 +162,46 @@ fn dielectric(point: vec3f, incident: vec3f, material: u32, original: vec3f) -> 
     var ray = incident;
     var p = point;
     var face = material;
-    var medium = select(AIR, kind(face), dot(ray, normal(face)) > 0.0);
-    var weight = vec3f(1);
-    var color = vec3f(0);
+    var medium = select(exterior(face), interior(face), dot(ray, normal(face)) > 0.0);
+    // The first segment may already be underwater, including when looking
+    // through the glass wall of a pool from below the waterline.
+    var weight = transmission(medium, face, length(point - view.eye.xyz));
+    var color = (vec3f(1) - weight) * inscatter(medium);
     for (var i = 0u; i < view.options.y; i++) {
-        let n0 = optical_normal(p, face);
-        let entering = dot(ray, normal(face)) < 0.0;
-        let n = select(-n0, n0, entering);
-        let next = select(AIR, kind(face), entering);
-        let ratio = ior(medium) / ior(next);
-        let transmitted = refract(ray, n, ratio);
-        let reflected = reflect(ray, n);
-        if dot(transmitted, transmitted) < 0.00001 {
-            // Total internal reflection. Remain inside the current medium.
-            ray = reflected;
-        } else {
-            let f = fresnel(dot(-ray, n), ratio);
-            let r = trace(p, reflected, 42.0);
-            color += weight * f * radiance(p, reflected, r);
-            weight *= 1.0 - f;
-            ray = transmitted;
-            medium = next;
+        let geometric = normal(face);
+        let entering = dot(ray, geometric) < 0.0;
+        let next = select(exterior(face), interior(face), entering);
+        if medium != next {
+            let outward = select(-geometric, geometric, entering);
+            let wave = optical_normal(p, face);
+            var n = select(-wave, wave, entering);
+            let ratio = ior(medium) / ior(next);
+            var transmitted = refract(ray, n, ratio);
+            var reflected = reflect(ray, n);
+            // The wave is a shading normal. At a grazing angle keep both
+            // rays on the correct side of the actual triangle.
+            if dot(reflected, outward) <= 0.0 || dot(transmitted, outward) > 0.0 {
+                n = outward;
+                reflected = reflect(ray, n);
+                transmitted = refract(ray, n, ratio);
+            }
+            if dot(transmitted, transmitted) < 0.00001 {
+                // Total internal reflection. Remain inside the current medium.
+                ray = reflected;
+            } else {
+                let f = fresnel(dot(-ray, n), dot(-transmitted, n), ratio);
+                let r = trace(p, reflected, 42.0);
+                color += weight * f * radiance(p, reflected, r);
+                weight *= 1.0 - f;
+                ray = transmitted;
+                medium = next;
+            }
         }
         let hit = trace(p, ray, 42.0);
         let path = bitcast<f32>(hit.x);
         if medium != AIR {
-            let absorb = transmission(face, path);
-            if medium == LIQUID {
-                let inscatter = vec3f(0.034, 0.24, 0.40) * (0.18 + 0.82 * view.sun.w);
-                color += weight * (vec3f(1) - absorb) * inscatter;
-            }
+            let absorb = transmission(medium, face, path);
+            color += weight * (vec3f(1) - absorb) * inscatter(medium);
             weight *= absorb;
         }
         let k = kind(hit.y);

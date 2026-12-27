@@ -52,7 +52,10 @@ impl Region {
             self.cells.remove(&at);
         }
         self.dirty.insert(at);
-        for step in AXES {
+        // A side touching water also reads the cell above that water. At
+        // the corner of two sections the dependent mesh is one level down.
+        let below = [[-1, -1, 0], [1, -1, 0], [0, -1, -1], [0, -1, 1]];
+        for step in AXES.into_iter().chain(below) {
             let neighbor = std::array::from_fn(|i| at[i] + step[i]);
             if self.cells.contains_key(&neighbor) {
                 self.dirty.insert(neighbor);
@@ -68,18 +71,11 @@ impl Region {
         }
     }
 
-    fn adjacent(&self, at: Pos, cell: Pos, face: usize) -> u32 {
-        let mut local = cell;
-        let axis = face / 2;
-        local[axis] += AXES[face][axis];
-        let mut section = at;
-        if !(0..16).contains(&local[axis]) {
-            section[axis] += AXES[face][axis];
-            local[axis] &= 15;
-        }
+    fn sample(&self, at: Pos, local: Pos) -> u32 {
+        let section = std::array::from_fn(|i| at[i] + (local[i] >> 4));
         self.cells
             .get(&section)
-            .map_or(0, |cells| cells[offset(local)])
+            .map_or(0, |cells| cells[offset(local.map(|v| v & 15))])
     }
 }
 
