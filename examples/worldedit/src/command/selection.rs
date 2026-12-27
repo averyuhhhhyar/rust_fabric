@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! SelectionCommands, ExpandCommands and the actor's placement settings.
 pub(super) mod positions;
+pub(super) mod visitor;
 use super::{
     Arguments, Call,
     arguments::{chunk_coordinates, coordinates, direction, integer},
@@ -9,7 +10,7 @@ use super::{
 };
 use crate::local_session::{Placement, PlacementType};
 use crate::regions::{Selection, SelectionMode, round::Kind};
-use crate::{Error, Result, edit_session, math::BlockVector3 as Point, regions::CuboidRegion};
+use crate::{Error, Result, math::BlockVector3 as Point, regions::CuboidRegion};
 use fabric::server::{
     chat::{Click, RichSpan},
     commands::Position,
@@ -297,23 +298,15 @@ pub(super) fn trim(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let mut mask = call.mask(args.next().unwrap_or("#existing"), "[mask]")?;
     args.finish()?;
     let selection = call.selection()?;
-    let region = selection.bounds;
-    region.checked_len()?;
     let mut bounds = None;
-    for tile in region.tiles() {
-        let batch = CuboidRegion::new(tile.min.into(), tile.max.into());
-        for (point, raw) in batch.points().zip(call.source.snapshot(tile)?) {
-            if !selection.contains(point) {
-                continue;
-            }
-            let Some(state) = super::StateId::from_raw(raw) else {
-                continue;
-            };
-            if mask.test(&mut call.state.blocks, call.source, state)? {
-                include(&mut bounds, point);
-            }
+    visitor::states(call, &selection, |call, at, state| {
+        if let Some(state) = state
+            && mask.test(&mut call.state.blocks, call.source, state)?
+        {
+            include(&mut bounds, at);
         }
-    }
+        Ok(())
+    })?;
     let Some(bounds) = bounds else {
         return Err(Error::message("No blocks matched the trim mask."));
     };
@@ -343,17 +336,12 @@ pub(super) fn count(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let mut mask = call.mask(args.required("<mask>")?, "<mask>")?;
     args.finish()?;
     let selection = call.selection()?;
-    let region = selection.bounds;
     let mut count = 0usize;
-    for (point, state) in region
-        .points()
-        .zip(edit_session::read(call.source, region)?)
-    {
-        if !selection.contains(point) {
-            continue;
-        }
+    visitor::states(call, &selection, |call, _, state| {
+        let state = state.ok_or_else(|| Error::message("Outside the world."))?;
         count += usize::from(mask.test(&mut call.state.blocks, call.source, state)?);
-    }
+        Ok(())
+    })?;
     call.info(format!("Counted: {count}"))
 }
 

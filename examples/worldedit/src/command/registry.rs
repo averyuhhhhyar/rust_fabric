@@ -25,7 +25,7 @@ fn keys(java: &mut Java, level: &JObject<'_>, name: &str) -> fabric::Result<Stri
     class = "dev.rustfabric.worldedit.RegistryEntries",
     name = "descriptions"
 )]
-fn descriptions(java: &mut Java, ids: &str) -> fabric::Result<String> {}
+pub(super) fn descriptions(java: &mut Java, ids: &str) -> fabric::Result<String> {}
 
 pub(super) const NAMES: &[&str] = &[
     "biome_tag",

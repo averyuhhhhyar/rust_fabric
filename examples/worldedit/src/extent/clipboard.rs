@@ -283,11 +283,7 @@ impl BlockArrayClipboard {
     }
 
     pub fn selected_states(&self) -> impl Iterator<Item = StateId> {
-        self.selection
-            .bounds
-            .points()
-            .zip(&self.states)
-            .filter_map(|(point, &state)| self.selection.contains(point).then_some(state))
+        self.selected_points().map(|(index, _)| self.states[index])
     }
 
     /// ForwardExtentCopy visits the original region for blocks and biomes.
@@ -400,6 +396,28 @@ mod tests {
                 .map(|(i, _, state)| (i, state.raw()))
                 .collect::<Vec<_>>(),
             [(1, 0), (2, 8)]
+        );
+    }
+
+    #[test]
+    fn clipboard_distribution_ties_visit_whole_columns_first() {
+        let mut selector = Selector::default();
+        selector.switch(SelectionMode::Polygon { extend: false });
+        selector.set(false, Point::ZERO).unwrap();
+        selector.set(true, Point::new(2, 1, 0)).unwrap();
+        selector.set(true, Point::SOUTH * 2).unwrap();
+        let clip = BlockArrayClipboard {
+            occupants: Vec::new(),
+            stored: Vec::new(),
+            selection: selector.selection().unwrap(),
+            origin: Point::ZERO,
+            states: (0..18).map(state).collect(),
+            biomes: None,
+            entities: BTreeMap::new(),
+        };
+        assert_eq!(
+            clip.selected_states().map(StateId::raw).collect::<Vec<_>>(),
+            [0, 9, 1, 10, 2, 11, 3, 12, 4, 13, 6, 15]
         );
     }
 

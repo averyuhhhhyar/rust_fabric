@@ -78,11 +78,6 @@ fn count(
 ) -> Result<Arc<[Count]>> {
     let mut counter = Counter::default();
     let mut add = |call: &mut Call, state: StateId| {
-        if let Some(filter) = &mut mask
-            && !filter.test(&mut call.state.blocks, call.source, state)?
-        {
-            return Ok(());
-        }
         counter.add(state, |state| {
             if separate {
                 return Ok(Some(state));
@@ -96,33 +91,46 @@ fn count(
             call.block(&key).map(Some)
         })
     };
-    if clipboard {
-        let holder = clipboard::holder(call)?;
-        for state in holder.data.selected_states() {
+
+    let data = clipboard
+        .then(|| clipboard::holder(call))
+        .transpose()?
+        .map(|holder| holder.data);
+    if let Some(clipboard) = &data
+        && mask.is_none()
+    {
+        for state in clipboard.selected_states() {
             add(call, state)?;
         }
     } else {
-        let selection = call.selection()?;
-        let region = selection.bounds;
-        region.checked_len()?;
-        let mut states = Vec::new();
-        for tile in region.tiles() {
-            let len = tile
-                .size()
-                .ok_or_else(|| Error::message("Outside the world."))?;
-            states.resize(len, 0);
-            call.source.snapshot_into(tile, &mut states)?;
-            let tile_bounds = crate::regions::CuboidRegion::new(tile.min.into(), tile.max.into());
-            for (point, &raw) in tile_bounds.points().zip(&states) {
-                if !selection.contains(point) {
-                    continue;
-                }
-                add(
-                    call,
-                    StateId::from_raw(raw).ok_or_else(|| Error::message("Outside the world."))?,
-                )?;
+        // The argument mask is bound to the command world. With -c it
+        // tests the original coordinates there, but the counted state
+        // still comes from the clipboard, before any paste transform.
+        let world;
+        let selection = if let Some(data) = &data {
+            &data.selection
+        } else {
+            world = call.selection()?;
+            &world
+        };
+        super::selection::visitor::states(call, selection, |call, point, state| {
+            let live = state.ok_or_else(|| Error::message("Outside the world."))?;
+            if let Some(filter) = &mut mask
+                && !filter.test(&mut call.state.blocks, call.source, live)?
+            {
+                return Ok(());
             }
-        }
+            let state = if let Some(clipboard) = &data {
+                let index = selection
+                    .bounds
+                    .index(point)
+                    .expect("region point inside clipboard");
+                clipboard.states[index]
+            } else {
+                live
+            };
+            add(call, state)
+        })?;
     }
     Ok(counter.sorted())
 }
@@ -148,9 +156,8 @@ fn columns(amount: usize, total: usize) -> (String, String) {
 struct Line {
     percent: String,
     amount: String,
-    translation: String,
-    tooltip: String,
-    non_default: bool,
+    block: String,
+    state: Option<String>,
 }
 
 impl Line {
@@ -160,32 +167,31 @@ impl Line {
         let key = key.to_owned();
         let has_properties = !properties.is_empty();
         let non_default = separate && has_properties && call.block(&key)? != row.state;
-        let translation = format!("block.{}", key.replace([':', '/'], "."));
-        let tooltip = if non_default {
-            call.state.blocks.info(call.source, row.state)?.name.clone()
+        let state = if non_default {
+            Some(call.state.blocks.info(call.source, row.state)?.name.clone())
         } else {
-            key
+            None
         };
         let (percent, amount) = columns(row.amount, total);
         Ok(Self {
             percent,
             amount,
-            translation,
-            tooltip,
-            non_default,
+            block: key,
+            state,
         })
     }
 
-    fn spans(&self) -> Vec<RichSpan<'_>> {
+    fn spans<'a>(&'a self, translation: &'a str) -> Vec<RichSpan<'a>> {
+        let tooltip = self.state.as_deref().unwrap_or(&self.block);
         let mut parts = vec![
             rich(&self.percent, GOLD),
             rich(&self.amount, YELLOW),
-            RichSpan::translatable(&self.translation)
+            RichSpan::translatable(translation)
                 .color(PURPLE)
-                .hover(&self.tooltip, Some(GRAY)),
+                .hover(tooltip, Some(GRAY)),
         ];
-        if self.non_default {
-            parts.push(rich("*", PURPLE).hover(&self.tooltip, Some(GRAY)));
+        if self.state.is_some() {
+            parts.push(rich("*", PURPLE).hover(tooltip, Some(GRAY)));
         }
         parts
     }
@@ -223,6 +229,21 @@ pub(super) fn run(call: &mut Call, args: &mut Arguments) -> Result<()> {
         .iter()
         .map(|&entry| Line::new(call, entry, total, separate))
         .collect::<Result<Vec<_>>>()?;
+    // CoreMcBlockRegistry uses Block.getDescriptionId(). Wall signs,
+    // wall torches and other variants can share the name of another block.
+    // Resolve only this page, in one call, just like //registry.
+    let ids = lines
+        .iter()
+        .map(|line| line.block.as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
+    let translations = call
+        .source
+        .with_java(|java| super::registry::descriptions(java, &ids))?;
+    let names = translations.lines();
+    if names.clone().count() != lines.len() {
+        return Err(Error::message("Invalid block description count."));
+    }
     let total = total.to_string();
     let header = vec![rich("Total Block Count: ", GRAY), rich(&total, GRAY)];
     let command = if separate {
@@ -234,7 +255,7 @@ pub(super) fn run(call: &mut Call, args: &mut Arguments) -> Result<()> {
         call,
         "Block Distribution",
         command,
-        std::iter::once(header).chain(lines.iter().map(Line::spans)),
+        std::iter::once(header).chain(lines.iter().zip(names).map(|(line, name)| line.spans(name))),
     )
 }
 
