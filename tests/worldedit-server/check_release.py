@@ -19,6 +19,17 @@ MAPPINGS = {
 # Sorted LF-separated class paths from the 83-class Text API, no final LF.
 # Cargo Fabric checks the relocated bytecode itself when validating a launch.
 KYORI_PATHS = "056170023fbd785305ba8a63e22dd9356a2ade2c3cca2884c84038e9dcdcc9a1"
+SERIALIZER = "kyori-text-serializer-gson-3.0.4"
+STYLE = (
+    MAPPINGS["net.kyori.text"].replace(".", "/")
+    + "/serializer/gson/StyleSerializer.class"
+)
+LINBUS = "lin-bus-0.2.0"
+NOTICES = ROOT / "crates/cargo-fabric/src/bridge/relocated"
+# Sorted LF-separated path:sha256 pairs, no final LF. Derived from the 113
+# original LinBus classes and 83 + 6 relocated Kyori classes respectively.
+LINBUS_DIGEST = "23fda44687833334770d885df6e7444c75d6ca46f6d578213a1d2f53d63a6d0d"
+SERIALIZER_DIGEST = "aaf091694127b585896a0110e255cf1a5108ae341cda837203d670b8489a5f1d"
 PLATFORM = "linux-x86_64"
 NATIVE = f"natives/{PLATFORM}/libworldedit.so"
 CHECKSUM = f"META-INF/rust-fabric/worldedit/{PLATFORM}.sha256"
@@ -42,18 +53,61 @@ def members(archive):
     return names
 
 
-def kyori(names, settings):
+def check_bytes(archive, classes, expected):
+    entries = []
+    for name in sorted(classes):
+        with archive.open(name) as source:
+            digest = hashlib.file_digest(source, "sha256").hexdigest()
+        entries.append(f"{name}:{digest}")
+    if hashlib.sha256("\n".join(entries).encode()).hexdigest() != expected:
+        raise ValueError("Changed dependency class set or bytecode")
+
+
+def libraries(archive, names, settings, resources):
     roots = tuple(package.replace(".", "/") + "/" for package in MAPPINGS.values())
     classes = {n for n in names if n.startswith(roots) and n.endswith(".class")}
+    bundled = {
+        n
+        for n in names
+        if n.startswith("org/enginehub/linbus/") and n.endswith(".class")
+    }
+    if bundled or "java-bundled" in settings:
+        if settings.get("java-bundled") != [LINBUS]:
+            raise ValueError("Unexpected LinBus selection")
+        check_bytes(archive, bundled, LINBUS_DIGEST)
+        resources[f"META-INF/licenses/{LINBUS}.txt"] = (
+            NOTICES / "linbus/NOTICE.txt"
+        ).read_bytes()
+
     selected = settings.get("java-relocated", [])
     if not selected and not classes:
-        return set()
-    if selected != [{"library": KYORI, "packages": MAPPINGS}]:
+        return bundled
+    base = {"library": KYORI, "packages": MAPPINGS}
+    if selected == [base | {"gson": "custom-style"}]:
+        provided = settings.get("java-provided", [])
+        if (
+            STYLE not in classes
+            or not isinstance(provided, list)
+            or provided.count("gson") != 1
+            or settings.get("java-sources") != "bridge"
+        ):
+            raise ValueError("Expected custom StyleSerializer and provided Gson")
+        # The replacement must be generated from a local source like any other adapter.
+        classes.remove(STYLE)
+        check_bytes(archive, classes, SERIALIZER_DIGEST)
+        resources[f"META-INF/licenses/{SERIALIZER}.txt"] = (
+            NOTICES / f"{SERIALIZER}.txt"
+        ).read_bytes()
+    elif selected == [base]:
+        owners = "\n".join(sorted(classes)).encode()
+        if hashlib.sha256(owners).hexdigest() != KYORI_PATHS:
+            raise ValueError("Unexpected Kyori class set")
+    else:
         raise ValueError("Unexpected Kyori selection")
-    owners = "\n".join(sorted(classes)).encode()
-    if hashlib.sha256(owners).hexdigest() != KYORI_PATHS:
-        raise ValueError("Unexpected Kyori class set")
-    return classes
+    resources[f"META-INF/licenses/{KYORI}.txt"] = (
+        NOTICES / f"{KYORI}.txt"
+    ).read_bytes()
+    return classes | bundled
 
 
 def check(jar):
@@ -83,7 +137,11 @@ def check(jar):
 
 def verify(archive, generated, package):
     names = members(archive)
-    relocated = kyori(names, package["metadata"]["fabric"])
+    resources = {
+        name: (EXAMPLE / "resources" / name).read_bytes()
+        for name in ("LICENSE.txt", "NOTICE.txt")
+    }
+    relocated = libraries(archive, names, package["metadata"]["fabric"], resources)
     classes = set()
     for owner in generated:
         if not re.fullmatch(
@@ -111,14 +169,7 @@ def verify(archive, generated, package):
     ):
         raise ValueError("WorldEdit classes do not match the local adapter sources")
 
-    resources = {
-        name: (EXAMPLE / "resources" / name).read_bytes()
-        for name in ("LICENSE.txt", "NOTICE.txt")
-    }
     resources["META-INF/MANIFEST.MF"] = b"Manifest-Version: 1.0\r\n\r\n"
-    if relocated:
-        notice = ROOT / "crates/cargo-fabric/src/bridge/relocated" / f"{KYORI}.txt"
-        resources[f"META-INF/licenses/{KYORI}.txt"] = notice.read_bytes()
     expected = (
         classes | relocated | resources.keys() | {NATIVE, CHECKSUM, "fabric.mod.json"}
     )

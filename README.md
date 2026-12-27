@@ -183,6 +183,7 @@ java-provided = ["authlib"]
 | Group | Libraries supplied by Minecraft 26.4.1 |
 | --- | --- |
 | `authlib` | Mojang Authlib 13.0.85 |
+| `gson` | Gson 2.15.0 |
 | `guava` | Guava 33.8.0-jre and failureaccess 1.0.3 |
 | `log4j-api` | Log4j API 2.26.0 |
 
@@ -228,6 +229,9 @@ inside the same relocation table. Include `"gson"` in the mod's
 Gson 2.15.0 at compile time and adds six relocated classes from
 `net.kyori:text-serializer-gson:3.0.4` plus their MIT notice to the mod.
 Minecraft supplies Gson at runtime.
+The serializer adds its own MIT notice in
+`META-INF/licenses/kyori-text-serializer-gson-3.0.4.txt` beside the
+Text API notice.
 
 For the package mapping above, provide
 `org.example.mod.text.serializer.gson.StyleSerializer` in your Java sources.

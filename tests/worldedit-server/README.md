@@ -6,6 +6,17 @@ Run the same player commands on two fresh Minecraft 26.4.1 installations. The re
 
 For a local Rust candidate built with `cargo fabric build -p worldedit --target linux-x86_64`, keep the adjacent `.bindings.json` receipt and run `python3 tests/worldedit-server/check_release.py "$candidate"` from the same checkout. This offline check prints the verified JAR SHA-256. It compares notices, native checksum, Java class owners and archive contents with the sources and receipt. Use only trusted builds. A matching receipt cannot authenticate an externally supplied pair. The launch checks and upstream replay still apply.
 
+The [WorldEdit manifest](../../examples/worldedit/Cargo.toml) selects
+the optional Java libraries used by its adapters. When LinBus is enabled,
+the check verifies all 113 original class names and bytes plus the GPL notice.
+When the custom style serializer is enabled, it checks the 83 relocated
+Text API classes, the six relocated serializer classes and both MIT notices.
+The local Java source and the build receipt must account for
+`StyleSerializer.class`. Minecraft supplies Gson. The mod must not contain
+a copy. See [packaging](../../README.md#relocated-java-libraries) for the
+metadata options and [LinBus](../../README.md#bundling-linbus) for source
+and licensing details.
+
 ## Build a local Java reference
 
 To compare against unmodified upstream source, use [the pinned checkout](upstream/README.md) and the managed JDK. The following example assumes a prepared checkout and dependencies. The build invokes the upstream Gradle wrapper and its Fabric `shadowJar` task. Use fresh output directories outside the checkout. Keep the JAR, build log and `source.json` together. Only use your own trusted build directory. Its hashes detect changes after the build and cannot authenticate files supplied by others.
