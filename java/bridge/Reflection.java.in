@@ -34,6 +34,12 @@
                 }
                 default -> throw new IllegalArgumentException(kind);
             };
+            // A JObject in the descriptor's final array slot carries the array itself.
+            // Otherwise asType collects it as one element (or tries to unbox it).
+            if (resolved.isVarargsCollector() && bridge.lastParameterType() == Object.class
+                    && resolved.type().parameterCount() == bridge.parameterCount()) {
+                resolved = resolved.asFixedArity();
+            }
             return resolved.asType(bridge);
         } catch (ReflectiveOperationException failure) {
             throw new LinkageError("Cannot bind " + owner + "." + name + signature, failure);

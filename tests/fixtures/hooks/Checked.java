@@ -2,7 +2,23 @@ import dev.example.Calculator;
 import java.util.concurrent.CompletableFuture;
 
 final class Checked {
+    private static void checkVarargs() {
+        String[] names = {"first", null};
+        var view = (java.util.List<?>) Calculator.listView(names);
+        names[0] = "changed";
+        if (view.size() != 2 || view.get(0) != names[0] || view.get(1) != null
+                || !((java.util.List<?>) Calculator.listView(new Object[0])).isEmpty()) {
+            throw new AssertionError("Arrays.asList must retain the supplied array");
+        }
+        int[] numbers = {5, 0, -2};
+        var stream = (java.util.stream.IntStream) Calculator.stream(numbers);
+        if (!java.util.Arrays.equals(stream.toArray(), numbers)) {
+            throw new AssertionError("IntStream.of(int...) must receive the array");
+        }
+    }
+
     public static void main(String[] args) {
+        checkVarargs();
         try {
             Calculator.panicTest();
             throw new AssertionError("missing Java exception");

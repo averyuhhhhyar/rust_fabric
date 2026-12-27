@@ -47,7 +47,14 @@ java_hook!(
 java_hook!(
     java_method,
     "reflect",
-    "Bind a Java method, field or constructor with a typed Rust signature."
+    r#"Bind a Java method, field or constructor with a typed Rust signature.
+
+Use `descriptor` to select an overload when a `JObject` erases its Java type.
+For a varargs target with one argument per declared parameter, the final
+`JObject` must hold the whole array. For example, pass an `int[]` for
+`IntStream.of` with `descriptor = "([I)Ljava/util/stream/IntStream;"`.
+For a single object in an `Object...` slot, pass a one-element `Object[]`.
+An array reference preserves its identity and a null reference stays null."#
 );
 
 /// Declare the mod's root type. All metadata is optional.

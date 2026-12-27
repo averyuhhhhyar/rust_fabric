@@ -35,6 +35,30 @@ fn echo(value: String) -> String {
     format!("Rust {value}")
 }
 
+#[fabric::java_method(
+    class = "java.util.Arrays",
+    name = "asList",
+    descriptor = "([Ljava/lang/Object;)Ljava/util/List;"
+)]
+fn as_list<'a>(java: &mut Java<'_, 'a>, values: &JObject<'a>) -> Result<JObject<'a>> {}
+
+#[fabric::java_export(class = "dev.example.Calculator", name = "listView")]
+fn list_view<'a>(java: &mut Java<'_, 'a>, values: JObject<'a>) -> Result<JObject<'a>> {
+    as_list(java, &values)
+}
+
+#[fabric::java_method(
+    class = "java.util.stream.IntStream",
+    name = "of",
+    descriptor = "([I)Ljava/util/stream/IntStream;"
+)]
+fn int_stream<'a>(java: &mut Java<'_, 'a>, values: &JObject<'a>) -> Result<JObject<'a>> {}
+
+#[fabric::java_export(class = "dev.example.Calculator", name = "stream")]
+fn stream<'a>(java: &mut Java<'_, 'a>, values: JObject<'a>) -> Result<JObject<'a>> {
+    int_stream(java, &values)
+}
+
 #[fabric::java_method(class = "java.lang.Math", name = "abs")]
 fn abs(java: &mut Java, value: i32) -> Result<i32> {}
 #[fabric::java_method(class = "java.awt.Point", kind = "constructor")]
