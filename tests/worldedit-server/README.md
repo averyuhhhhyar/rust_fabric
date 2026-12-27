@@ -36,6 +36,8 @@ The command script preserves each slash. Each section clears blocks and restores
 
 The stock parser reads an invalid escape as one UTF-16 code unit. A supplementary character after a backslash can therefore leave an isolated high surrogate in the error message. The recorder writes isolated surrogates as JSON escapes, preserving the exact message and style spans in the UTF-8 trace. Valid character pairs stay intact.
 
+Use [reorder-multi.txt](reorder-multi.txt) on a dedicated server to check reported counts and the resulting blocks separately. In multi-stage mode, stock WorldEdit counts 54 face writes and 36 wall writes on a 3 × 3 × 3 stone cuboid built from air, including repeated visits. Repeating either command over stone reports zero. The bed cases check that undo restores both halves before and after redo. The final three groups check partial edits at limits of 65,536 and 65,537 and an unrestricted edit of 68,921 blocks, each followed by undo.
+
 Use [paging.txt](paging.txt) on a dedicated server to verify biome restoration between sections and compare console pagination of biome names and a selection with 23 different blocks.
 
 Use [placement.txt](placement.txt) on a dedicated server to compare player and console placement, world selection, reversed corners, arithmetic overflow, permissions and completions. The remote positions are selection inputs only. Keep block edits near the origin.
