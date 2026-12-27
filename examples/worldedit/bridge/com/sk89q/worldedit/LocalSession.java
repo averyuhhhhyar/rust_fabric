@@ -8,6 +8,7 @@ import com.sk89q.worldedit.math.BlockVector3;
 import com.sk89q.worldedit.regions.Region;
 import com.sk89q.worldedit.regions.RegionSelector;
 import com.sk89q.worldedit.regions.selector.CuboidRegionSelector;
+import com.sk89q.worldedit.session.ClipboardHolder;
 import com.sk89q.worldedit.session.Placement;
 import com.sk89q.worldedit.session.PlacementType;
 import com.sk89q.worldedit.world.World;
@@ -18,8 +19,16 @@ public class LocalSession {
     private transient RegionSelector selector = new CuboidRegionSelector();
     private transient Placement placement = new Placement(PlacementType.PLAYER, BlockVector3.ZERO);
     private transient World worldOverride;
+    private transient ClipboardHolder clipboard;
     private transient int maxBlocksChanged = -1;
     private transient int maxTimeoutTime;
+
+    public ClipboardHolder getClipboard() throws EmptyClipboardException {
+        if (clipboard == null) throw new EmptyClipboardException();
+        return clipboard;
+    }
+
+    public void setClipboard(ClipboardHolder clipboard) { this.clipboard = clipboard; }
 
     public int getBlockChangeLimit() { return maxBlocksChanged; }
     public void setBlockChangeLimit(int limit) { maxBlocksChanged = limit; }
