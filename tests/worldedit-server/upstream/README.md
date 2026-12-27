@@ -75,6 +75,13 @@ Use the same optional `--shared-server-cache PATH` as the core replay. The manag
 
 ## Check compatibility overrides
 
+Use the same inputs as the caller replay below. Add `--supplemental --check-native`
+and choose a fresh output directory to run only the three checks in this section.
+The runner checks the loaded class origins, compares 84 lines against the release,
+recompiles the builder caller against the candidate and runs it against stock.
+It also blocks native extraction for each chat caller and checks the failing export.
+The normal caller suite remains a separate run.
+
 [ChatChecks.java](ChatChecks.java) tests the text API calls used by command help and pagination, including nested styles on translated messages and clickable arguments.
 Compile it once against the pinned stock release and its core replay dependencies.
 Run that unchanged caller against stock and against the candidate in separate JVMs.

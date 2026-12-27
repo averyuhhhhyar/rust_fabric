@@ -18,7 +18,12 @@ from upstream.game import game_classpath
 from upstream.results import origins
 from upstream.source import REVISION, checkout
 
+SUPPLEMENTAL = ("OverrideChecks", "ChatChecks", "BuilderChecks")
+
 OBSERVATIONS = {
+    "OverrideChecks": 5,
+    "ChatChecks": 20,
+    "BuilderChecks": 59,
     "EditSessionChecks": 9,
     "LegacyBlockChecks": 17,
     "EntityCopyChecks": 7,
@@ -41,6 +46,32 @@ OBSERVATIONS = {
     "SorterChecks": 16,
 }
 CHECKS = {
+    "OverrideChecks": [
+        "com.sk89q.worldedit.internal.util.DeprecationUtil",
+        "com.sk89q.worldedit.internal.util.NonAbstractForCompatibility",
+    ],
+    "ChatChecks": [
+        "com.sk89q.worldedit.util.formatting.text.TextComponent",
+        "com.sk89q.worldedit.util.formatting.text.TranslatableComponent",
+        "com.sk89q.worldedit.util.formatting.text.serializer.gson.GsonComponentSerializer",
+        "com.sk89q.worldedit.util.formatting.text.serializer.gson.StyleSerializer",
+    ],
+    "BuilderChecks": [
+        "com.sk89q.worldedit.util.formatting.component.TextComponentProducer",
+        "com.sk89q.worldedit.util.formatting.component.TextUtils",
+        "com.sk89q.worldedit.util.formatting.text.TextComponent",
+        "com.sk89q.worldedit.util.formatting.text.TextComponent$Builder",
+        "com.sk89q.worldedit.util.formatting.text.TranslatableComponent",
+        "com.sk89q.worldedit.util.formatting.text.TranslatableComponent$Builder",
+        "com.sk89q.worldedit.util.formatting.text.BuildableComponent",
+        "com.sk89q.worldedit.util.formatting.text.ScopedComponent",
+        "com.sk89q.worldedit.util.formatting.text.ComponentBuilder",
+        "com.sk89q.worldedit.util.formatting.text.format.Style$Builder",
+        "com.sk89q.worldedit.util.formatting.text.format.Style$Merge",
+        "com.sk89q.worldedit.util.formatting.text.format.Style$Merge$Strategy",
+        "com.sk89q.worldedit.util.formatting.text.serializer.gson.GsonComponentSerializer",
+        "com.sk89q.worldedit.util.formatting.text.serializer.gson.StyleSerializer",
+    ],
     "EditSessionChecks": [
         "com.sk89q.worldedit." + name
         for name in (
@@ -290,6 +321,16 @@ def windows_jvm(java):
 
 # Check origins for partially implemented owners without claiming their entire public surface.
 ORIGINS_ONLY = {
+    "ChatChecks": [
+        "com.sk89q.worldedit.util.formatting.text.Component",
+        "com.sk89q.worldedit.util.formatting.text.format.Style",
+    ],
+    "BuilderChecks": [
+        "com.sk89q.worldedit.util.formatting.text.Component",
+        "com.sk89q.worldedit.util.formatting.text.ComponentBuilders",
+        "com.sk89q.worldedit.util.formatting.text.format.Style",
+        "com.sk89q.worldedit.util.formatting.text.renderer.TranslatableComponentRenderer",
+    ],
     "EditSessionChecks": [
         "com.sk89q.worldedit.EditSession",
         "com.sk89q.worldedit.LocalSession",
@@ -316,6 +357,8 @@ def check_declarations(name, original, candidate):
 # Only API owners whose exercised implementation must delegate to Rust.
 # Ordinary record and JNBT view classes may be equivalent JVM bytecode.
 EXPORTS = {
+    "ChatChecks": ("StyleFormat", "StyleSerializer"),
+    "BuilderChecks": ("StyleFormat", "StyleSerializer"),
     "EditSessionChecks": ("RestoreOrder", "experimental.SnapshotRestore"),
     "JnbtTagChecks": ("NbtText", "CompoundTag"),
     "EntityCopyChecks": ("EntityValues", "ExtentEntityCopy"),
@@ -451,6 +494,37 @@ def launch(
     return process.returncode, text, loaded
 
 
+def selection(check, supplemental):
+    if supplemental:
+        return SUPPLEMENTAL
+    return list(
+        dict.fromkeys(check or (name for name in CHECKS if name not in SUPPLEMENTAL))
+    )
+
+
+def compile_callers(java, classes, names, paths):
+    root = Path(__file__).resolve().parent / "upstream"
+    sources = [
+        (root if name in SUPPLEMENTAL else root / "callers") / (name + ".java")
+        for name in names
+    ]
+    subprocess.run(
+        [
+            java / "bin/javac",
+            "-proc:none",
+            "-Xlint:all,-path",
+            "-Werror",
+            "-cp",
+            classpath(paths),
+            "-d",
+            classes,
+            *sources,
+        ],
+        check=True,
+    )
+    return directory_manifest(classes)
+
+
 def execute(args):
     source = checkout(args.source, args.offline)
     _, pristine = source_inventory(args.baseline)
@@ -471,27 +545,9 @@ def execute(args):
     windows = windows_jvm(java)
     output = args.out.resolve()
     output.mkdir(parents=True, exist_ok=False)
+    selected = selection(args.check, args.supplemental)
     classes = output / "callers"
-    selected = list(dict.fromkeys(args.check or CHECKS))
-    sources = [
-        Path(__file__).resolve().parent / "upstream/callers" / (name + ".java")
-        for name in selected
-    ]
-    subprocess.run(
-        [
-            java / "bin/javac",
-            "-proc:none",
-            "-Xlint:all,-path",
-            "-Werror",
-            "-cp",
-            classpath([stock[0], *dependencies]),
-            "-d",
-            classes,
-            *sources,
-        ],
-        check=True,
-    )
-    compiled = directory_manifest(classes)
+    compiled = compile_callers(java, classes, selected, [stock[0], *dependencies])
     results = {}
     for name in selected:
         check_declarations(name, stock[2], candidate[2])
@@ -532,6 +588,27 @@ def execute(args):
                 if compiled != directory_manifest(classes):
                     raise ValueError("Caller bytecode changed")
                 pair["candidate"]["blocked_native"] = True
+        if name == "BuilderChecks":
+            # Stock callers prove one direction. A new overload or covariant return
+            # can also cause the candidate compiler to emit a stock-incompatible call.
+            reverse = output / "reverse-callers"
+            bytecode = compile_callers(java, reverse, [name], [candidate[0], *game])
+            back = run(
+                java,
+                output / name / "reverse",
+                reverse,
+                dependencies,
+                stock,
+                name,
+                windows,
+                cache=output / "natives" / "stock",
+            )
+            if (
+                bytecode != directory_manifest(reverse)
+                or back["lines"] != pair["stock"]["lines"]
+            ):
+                raise ValueError(f"Reverse replay differs for {name}")
+            pair["reverse"] = {**back, "callers": bytecode}
         results[name] = pair
         print(name, "matched", len(pair["stock"]["lines"]), "observations")
     verify(paths, pristine)
@@ -558,7 +635,13 @@ def main():
         type=Path,
         help="Use a prepared private server cache for candidate game libraries",
     )
-    parser.add_argument("--check", action="append", choices=CHECKS)
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--check", action="append", choices=CHECKS)
+    group.add_argument(
+        "--supplemental",
+        action="store_true",
+        help="Run the separate override, chat and builder compatibility checks",
+    )
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument(
         "--check-native",

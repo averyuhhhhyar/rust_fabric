@@ -12,16 +12,39 @@ from caller_replay import (
     FIRST_EXPORT,
     OBSERVATIONS,
     ORIGINS_ONLY,
+    SUPPLEMENTAL,
     check_blocked,
     check_declarations,
     check_native_owners,
     check_output,
     check_runtime,
+    selection,
     verify_manifest,
 )
 
 
 class Replay(unittest.TestCase):
+    def test_explicit_supplemental_selection_preserves_the_default(self):
+        other = selection(None, False)
+        extra = selection(None, True)
+        self.assertTrue(other)
+        self.assertEqual(extra, SUPPLEMENTAL)
+        self.assertTrue(set(extra).isdisjoint(other))
+        self.assertEqual(set(CHECKS), set(extra).union(other))
+        self.assertEqual(sum(OBSERVATIONS[name] for name in extra), 84)
+        self.assertEqual(selection(["BuilderChecks"] * 2, False), ["BuilderChecks"])
+
+    def test_supplemental_owners_must_each_be_observed(self):
+        for name in SUPPLEMENTAL:
+            owners = {*CHECKS[name], *ORIGINS_ONLY.get(name, ())}
+            lines = ["result"] * OBSERVATIONS[name]
+            for owner in owners:
+                with (
+                    self.subTest(name=name, owner=owner),
+                    self.assertRaises(ValueError),
+                ):
+                    check_output(name, lines, owners - {owner}, windows=False)
+
     def test_candidate_runtime_is_direct_and_ordered(self):
         engine = ["junit-platform-launcher.jar", "test"]
         game = [["server.jar", "game"], ["gson.jar", "digest"]]
