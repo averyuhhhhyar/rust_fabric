@@ -216,6 +216,16 @@ impl History {
         self.remember_with_budget(change, Self::RETAINED_BYTES);
     }
 
+    // A redo interrupted during the final entity phase can still be retried
+    // in place. Its confirmed writes must also survive a change of direction.
+    fn has_partial_redo(&self) -> bool {
+        self.future.last().is_some_and(|edit| {
+            edit.occupants
+                .iter()
+                .any(crate::extent::entities::Changes::is_recorded)
+        })
+    }
+
     fn remember_with_budget(&mut self, change: ChangeSet, budget: usize) {
         // ChangeSetExtent records an edit even if every request returns false.
         if change.affected == 0
@@ -224,6 +234,11 @@ impl History {
             && change.occupants.is_empty()
         {
             return;
+        }
+        if self.has_partial_redo()
+            && let Some(applied) = self.future.pop()
+        {
+            self.past.push_back(applied);
         }
         self.future.clear();
         self.past.push_back(change);
@@ -256,7 +271,8 @@ impl History {
         redo: bool,
         replay: impl FnOnce(&mut ChangeSet) -> Result<()>,
     ) -> Result<bool> {
-        let next = if redo {
+        let reverse_partial = !redo && self.has_partial_redo();
+        let next = if redo || reverse_partial {
             self.future.last_mut()
         } else {
             self.past.back_mut()
@@ -264,6 +280,15 @@ impl History {
         let Some(change) = next else { return Ok(false) };
         // Move the cursor only after all batches completed successfully.
         replay(change)?;
+        if !redo {
+            for changes in &mut change.occupants {
+                changes.finish_undo();
+            }
+            if reverse_partial {
+                // This edit is already next in line for a complete redo.
+                return Ok(true);
+            }
+        }
         if redo {
             if let Some(change) = self.future.pop() {
                 self.past.push_back(change);
@@ -379,6 +404,44 @@ mod tests {
         );
         history.remember(edit(1));
         assert!(history.future.is_empty());
+    }
+
+    #[test]
+    fn interrupted_entity_redo_survives_undo_and_branching() {
+        for branch in [false, true] {
+            let mut history = History::default();
+            history.remember(edit(1));
+            history.future.push(edit(3));
+            history.future.push(edit(2));
+            let failed = history.step_with(true, |change| {
+                change
+                    .occupants
+                    .push(crate::extent::entities::Changes::interrupted_redo());
+                Err(unavailable())
+            });
+            assert!(failed.is_err());
+            history.remember(edit(0));
+            assert!(history.has_partial_redo());
+            if branch {
+                history.remember(edit(4));
+                assert!(history.future.is_empty());
+                assert_eq!(history.past.pop_back().unwrap().affected, 4);
+            }
+            assert!(history.step_with(false, |_| Err(unavailable())).is_err());
+            assert!(
+                history
+                    .step_with(false, |row| {
+                        assert_eq!(row.affected, 2);
+                        assert!(row.occupants[0].is_recorded());
+                        Ok(())
+                    })
+                    .unwrap()
+            );
+            assert!(!history.has_partial_redo());
+            assert_eq!(history.past.back().unwrap().affected, 1);
+            assert_eq!(history.future.last().unwrap().affected, 2);
+            assert_eq!(history.future.len(), if branch { 1 } else { 2 });
+        }
     }
 
     #[test]

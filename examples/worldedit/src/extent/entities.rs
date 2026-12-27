@@ -295,6 +295,8 @@ impl Stored {
 pub(crate) struct Changes {
     spawn: bool,
     rows: Vec<Snapshot>,
+    // A confirmed mutation since the last completed undo, including the
+    // committed prefix of a redo interrupted by a game-side callback.
     recorded: bool,
 }
 
@@ -334,6 +336,10 @@ impl Changes {
 
     pub(crate) fn is_recorded(&self) -> bool {
         self.recorded
+    }
+
+    pub(crate) fn finish_undo(&mut self) {
+        self.recorded = false;
     }
 
     pub(crate) fn commit(&mut self, source: &mut Context) -> Result<usize> {
@@ -419,7 +425,6 @@ impl Changes {
         if initial {
             // Keep confirmed writes in history even if the last reply was incomplete.
             self.rows.retain(|entry| entry.key.is_some() == create);
-            self.recorded = !self.rows.is_empty();
         }
         result.map(|()| self.rows.len())
     }
@@ -456,6 +461,7 @@ impl Changes {
                         .collect::<Result<Box<[_]>>>()?;
                     row.key = Some(live);
                     row.riders = riders;
+                    self.recorded = true;
                     row.incomplete = status == 2;
                     if row.incomplete {
                         return Err(Error::message(
@@ -469,6 +475,7 @@ impl Changes {
                     }
                     row.key = None;
                     row.riders = Box::default();
+                    self.recorded = true;
                     row.incomplete = false;
                     if status == 2 {
                         return Err(Error::message("Clipboard entity removal interrupted."));
@@ -691,6 +698,17 @@ mod tests {
                 changes.request(false, false, false).unwrap().0,
                 [[0, 0].as_slice(), &[1; 20]].concat()
             );
+        }
+    }
+
+    impl Changes {
+        pub(crate) fn interrupted_redo() -> Self {
+            let mut cut = Self::cut(&[sample(0.5), sample(0.75)]);
+            let mut reply = vec![1];
+            reply.extend([1; 20]);
+            assert!(cut.accept(&reply, &[0, 1], false, false).is_err());
+            assert_eq!(cut.request(false, false, false).unwrap().1, [1]);
+            cut
         }
     }
 
