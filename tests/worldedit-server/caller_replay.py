@@ -20,7 +20,13 @@ from upstream.source import REVISION, checkout
 
 SUPPLEMENTAL = ("OverrideChecks", "ChatChecks", "BuilderChecks")
 
+ACTORS = ("LifecycleChecks", "ProxyChecks", "ToolChecks", "SelectorChecks")
+
 OBSERVATIONS = {
+    "LifecycleChecks": 4,
+    "ProxyChecks": 9,
+    "ToolChecks": 5,
+    "SelectorChecks": 5,
     "OverrideChecks": 5,
     "ChatChecks": 20,
     "BuilderChecks": 59,
@@ -48,6 +54,44 @@ OBSERVATIONS = {
     "SorterChecks": 16,
 }
 CHECKS = {
+    "LifecycleChecks": [
+        "com.sk89q.worldedit.util." + name
+        for name in (
+            "concurrency.EvenMoreExecutors",
+            "lifecycle.ConstantLifecycled",
+            "lifecycle.Lifecycled",
+            "lifecycle.LifecycledCallbackHandler",
+            "lifecycle.SimpleLifecycled",
+        )
+    ],
+    "ProxyChecks": ["com.sk89q.worldedit.util.eventbus.EventBus"],
+    "ToolChecks": [
+        "com.sk89q.worldedit." + name
+        for name in (
+            "command.tool.BlockTool",
+            "command.tool.DoubleActionBlockTool",
+            "command.tool.DoubleActionTraceTool",
+            "command.tool.InvalidToolBindException",
+            "command.tool.NavigationWand",
+            "command.tool.SelectionWand",
+            "command.tool.SinglePickaxe",
+            "command.tool.Tool",
+            "command.tool.TraceTool",
+            "event.Cancellable",
+            "event.platform.BlockInteractEvent",
+            "event.platform.InputType",
+            "event.platform.Interaction",
+            "event.platform.PlayerInputEvent",
+        )
+    ],
+    "SelectorChecks": [
+        "com.sk89q.worldedit.regions.selector." + name
+        for name in (
+            "ExtendingCuboidRegionSelector",
+            "ExtendingPolygonal2DRegionSelector",
+            "Polygonal2DRegionSelector",
+        )
+    ],
     "OverrideChecks": [
         "com.sk89q.worldedit.internal.util.DeprecationUtil",
         "com.sk89q.worldedit.internal.util.NonAbstractForCompatibility",
@@ -363,6 +407,17 @@ def windows_jvm(java):
 
 # Check origins for partially implemented owners without claiming their entire public surface.
 ORIGINS_ONLY = {
+    "LifecycleChecks": ["com.sk89q.worldedit.extension.platform.PlatformManager"],
+    "ProxyChecks": [
+        "com.sk89q.worldedit.extension.platform.PlatformManager",
+        "com.sk89q.worldedit.extension.platform.PlayerProxy",
+        "com.sk89q.worldedit.session.SessionManager",
+    ],
+    "ToolChecks": [
+        "com.sk89q.worldedit.LocalSession",
+        "com.sk89q.worldedit.WorldEdit",
+        "com.sk89q.worldedit.extension.platform.PlatformManager",
+    ],
     "HelpChecks": ["com.sk89q.worldedit.util.formatting.WorldEditText"],
     "ChatChecks": [
         "com.sk89q.worldedit.util.formatting.text.Component",
@@ -400,6 +455,10 @@ def check_declarations(name, original, candidate):
 # Only API owners whose exercised implementation must delegate to Rust.
 # Ordinary record and JNBT view classes may be equivalent JVM bytecode.
 EXPORTS = {
+    "LifecycleChecks": ("PlatformSelection", "PlatformManager"),
+    "ProxyChecks": ("PlatformSelection", "PlatformManager"),
+    "ToolChecks": ("EventDispatch", "PlatformManager"),
+    "SelectorChecks": ("SelectionEdges", "ExtendingPolygonal2DRegionSelector"),
     "ChatChecks": ("StyleFormat", "StyleSerializer"),
     "BuilderChecks": ("StyleFormat", "StyleSerializer"),
     "EditSessionChecks": ("RestoreOrder", "experimental.SnapshotRestore"),
@@ -421,7 +480,13 @@ EXPORTS = {
     "PackedChunkChecks": ("PackedSections", "PackedIntArrayReader"),
 }
 # The first native call can precede the operation whose export we require.
-FIRST_EXPORT = {"EditSessionChecks": "SideEffects", "EntityCopyChecks": "AffineValues"}
+FIRST_EXPORT = {
+    "ProxyChecks": "EventDispatch",
+    "ToolChecks": "PlatformSelection",
+    "SelectorChecks": "RegionGeometry",
+    "EditSessionChecks": "SideEffects",
+    "EntityCopyChecks": "AffineValues",
+}
 BRIDGE = "dev.rustfabric.examples.worldedit.NativeBridge"
 
 
@@ -439,7 +504,8 @@ def check_native_owners(name, pair, stock, candidate):
         pair["candidate"]["loaded"]
     ):
         raise ValueError(f"Expected candidate-only native export for {name}")
-    (owner,) = [cls for cls in CHECKS[name] if cls.endswith("." + adapter)]
+    owners = [*CHECKS[name], *ORIGINS_ONLY.get(name, ())]
+    (owner,) = [cls for cls in owners if cls.endswith("." + adapter)]
     path = owner.replace(".", "/") + ".class"
     with zipfile.ZipFile(stock) as old, zipfile.ZipFile(candidate) as new:
         if old.read(path) == new.read(path):
@@ -451,7 +517,13 @@ def check_blocked(name, status, output, marker):
     """A broken classpath, unrelated exception or successful fallback must fail."""
     export = "dev.rustfabric.worldedit." + FIRST_EXPORT.get(name, EXPORTS[name][0])
     check_rejection(
-        f"dev.rustfabric.worldedit.replay.{name}", export, status, output, marker
+        f"dev.rustfabric.worldedit.replay.{name}",
+        export,
+        status,
+        output,
+        marker,
+        # These two first call Rust inside a platform event handler.
+        wrapped=name in ("LifecycleChecks", "ToolChecks"),
     )
 
 
@@ -555,7 +627,8 @@ def selection(check, supplemental):
 def compile_callers(java, classes, names, paths):
     root = Path(__file__).resolve().parent / "upstream"
     sources = [
-        (root if name in SUPPLEMENTAL else root / "callers") / (name + ".java")
+        (root if name in SUPPLEMENTAL or name in ACTORS else root / "callers")
+        / (name + ".java")
         for name in names
     ]
     subprocess.run(

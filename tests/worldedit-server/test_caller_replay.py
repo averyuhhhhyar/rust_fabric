@@ -6,6 +6,7 @@ import zipfile
 from pathlib import Path
 
 from caller_replay import (
+    ACTORS,
     BRIDGE,
     CHECKS,
     EXPORTS,
@@ -159,7 +160,8 @@ class Replay(unittest.TestCase):
             stock, candidate = root / "old.jar", root / "new.jar"
             for name, (export, adapter) in EXPORTS.items():
                 with self.subTest(name=name):
-                    (owner,) = [c for c in CHECKS[name] if c.endswith("." + adapter)]
+                    owners = [*CHECKS[name], *ORIGINS_ONLY.get(name, ())]
+                    (owner,) = [c for c in owners if c.endswith("." + adapter)]
                     member = owner.replace(".", "/") + ".class"
                     for jar, data in ((stock, b"stock"), (candidate, b"adapter")):
                         with zipfile.ZipFile(jar, "w") as archive:
@@ -191,6 +193,29 @@ class Replay(unittest.TestCase):
                             }
                             with self.assertRaisesRegex(ValueError, "candidate-only"):
                                 check_native_owners(name, pair, stock, candidate)
+
+    def test_platform_callbacks_require_their_actual_first_export(self):
+        for name in ACTORS:
+            marker = Path("blocked") / "worldedit"
+            wrapper = name in ("LifecycleChecks", "ToolChecks")
+            prefix = "Caused by: " if wrapper else 'Exception in thread "main" '
+            export = FIRST_EXPORT.get(name, EXPORTS[name][0])
+            lines = [
+                prefix + "java.lang.LinkageError: Cannot load worldedit for test",
+                f"\tat {BRIDGE}.load(Unknown Source)",
+                f"\tat dev.rustfabric.worldedit.{export}.invoke(Unknown Source)",
+                f"\tat dev.rustfabric.worldedit.replay.{name}.main(Unknown Source)",
+                f"Caused by: java.nio.file.FileAlreadyExistsException: {marker}",
+                f"\tat {BRIDGE}$Library.extract(Unknown Source)",
+            ]
+            output = "\n".join(lines)
+            check_blocked(name, 1, output, marker)
+            for missing in lines:
+                with (
+                    self.subTest(name=name, missing=missing),
+                    self.assertRaises(ValueError),
+                ):
+                    check_blocked(name, 1, output.replace(missing, ""), marker)
 
     def test_blocked_native_proof_rejects_success_and_unrelated_failures(self):
         name = "StringChecks"
