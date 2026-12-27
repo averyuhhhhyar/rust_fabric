@@ -14,6 +14,7 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.border.WorldBorder;
 import net.minecraft.world.level.chunk.ChunkSource;
+import net.minecraft.world.level.chunk.ProtoChunk;
 import net.minecraft.world.level.lighting.LevelLightEngine;
 import net.minecraft.world.level.storage.LevelData;
 
@@ -24,10 +25,11 @@ import net.minecraft.world.level.storage.LevelData;
  */
 final class FeatureRegion extends WorldGenRegion {
     private final long deadline;
-    private int remaining = 1 << 20;
+    private final TerrainGrid grid;
 
-    FeatureRegion(ServerLevel source, TerrainGrid grid, long deadline) {
-        super(source, grid.holders, TerrainGrid.FEATURES, grid.result());
+    FeatureRegion(ServerLevel source, TerrainGrid grid, ProtoChunk center, long deadline) {
+        super(source, grid.holders, TerrainGrid.FEATURES, center);
+        this.grid = grid;
         this.deadline = deadline;
     }
 
@@ -51,9 +53,7 @@ final class FeatureRegion extends WorldGenRegion {
         // WorldGenRegion.setBlock forwards POI changes to its ServerLevel,
         // so use only the protochunk write and pending tag here. POI and
         // neighbor updates belong to the final real-world edit.
-        if (--remaining < 0 || (remaining % 1024 == 0 && deadline - System.nanoTime() <= 0)) {
-            throw new UnsupportedOperationException("Decoration budget exhausted");
-        }
+        grid.checkWrite(deadline);
         if (!ensureCanWrite(pos)) return false;
         var chunk = getChunk(pos);
         var old = chunk.setBlockState(pos, next, flags);

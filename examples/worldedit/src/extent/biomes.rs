@@ -80,6 +80,7 @@ impl BiomeVolume {
         self.palette = palette;
     }
 
+    #[cfg(test)]
     pub fn iter(&self) -> impl ExactSizeIterator<Item = &Biome> {
         self.cells.iter().map(|&id| &self.palette[id as usize])
     }

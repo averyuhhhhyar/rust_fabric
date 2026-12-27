@@ -61,11 +61,25 @@ fn expand(rows: &[i32], count: usize) -> Result<Vec<StateId>> {
     Ok(states)
 }
 
+// The dense array is x/z/y. The actual extent receives cells in
+// region order (e.g. y/x/z columns for a cylinder), including the
+// accepted prefix of a limited edit.
+fn selected_rows(selection: &Selection) -> impl Iterator<Item = (usize, Point)> + '_ {
+    selection.points().map(|p| {
+        let index = selection
+            .bounds
+            .index(p)
+            .expect("region iterates its own bounds");
+        (index, p)
+    })
+}
+
 fn capture(
     source: &mut Context,
     selection: Selection,
     origin: Point,
     biomes: bool,
+    to_clipboard: bool,
 ) -> Result<BlockArrayClipboard> {
     let region = selection.bounds;
     let count = bounds(region)?;
@@ -83,7 +97,7 @@ fn capture(
         biomes: mut data,
         mut entities,
     } = if key.is_empty() {
-        noise::capture(source, region, count, biomes)?
+        noise::capture(source, &selection, count, biomes)?
     } else {
         let biome =
             Biome::from_key(&key).ok_or_else(|| Error::message("Invalid generated biome."))?;
@@ -96,14 +110,22 @@ fn capture(
             entities: Default::default(),
         }
     };
-    if !selection.is_cuboid() {
+    if to_clipboard && !selection.is_cuboid() {
         let air = source
             .block_state("minecraft:air")?
             .ok_or_else(|| Error::message("Missing air state."))?;
-        let skipped = region
-            .points()
+        // BlockArrayClipboard clones the region before the source
+        // traversal. Its initial convex clipping face may reject a
+        // cell even if the source iterator reaches it.
+        let visible = selection.copy_constraint();
+        let mut selected = vec![false; count];
+        for (index, point) in selected_rows(&selection) {
+            selected[index] = visible(point);
+        }
+        let skipped = selected
+            .into_iter()
             .enumerate()
-            .filter(|(_, p)| !selection.contains(*p))
+            .filter(|(_, keep)| !keep)
             .map(|(index, _)| {
                 states[index] = air;
                 entities.remove(&index);
@@ -149,44 +171,11 @@ pub(super) fn run(call: &mut Call, args: &mut Arguments) -> Result<()> {
             "26.1+ worldgen does not support overriding the seed for regen",
         );
     }
-    let data = capture(call.source, selection, origin, args.flag('b'))?;
+    let data = capture(call.source, selection, origin, args.flag('b'), to_clipboard)?;
     if to_clipboard {
         call.state.clipboard = Some(data.into());
     } else {
-        call.edit(|edit| {
-            // CoreMcWorld.regenForWorld submits the biome immediately
-            // after each block. A change limit flushes the accepted block
-            // prefix, so also commit its biome rows before reporting it.
-            let bounds = data.selection.bounds;
-            let mut end = data.states.len();
-            let mut result = Ok(());
-            for (index, point) in bounds.points().enumerate() {
-                if !data.selection.contains(point) {
-                    continue;
-                }
-                match edit.set_full(point, data.states[index], None, data.entities.get(&index)) {
-                    Ok(()) => {}
-                    Err(error @ Error::ChangeLimit(_)) => {
-                        end = index;
-                        result = Err(error);
-                        break;
-                    }
-                    Err(error) => return Err(error),
-                }
-            }
-            if end != 0
-                && let Some(biomes) = &data.biomes
-            {
-                edit.paste_biomes(
-                    bounds
-                        .points()
-                        .zip(biomes.iter())
-                        .take(end)
-                        .filter(|(p, _)| data.selection.contains(*p)),
-                )?;
-            }
-            result
-        })?;
+        call.edit(|edit| edit.regenerate(&data, selected_rows(&data.selection)))?;
     }
     call.info("Region regenerated.")
 }
@@ -239,5 +228,26 @@ mod tests {
         assert_eq!(long("-９223372036854775808"), Some(i64::MIN));
         assert_eq!(long("9223372036854775808"), None);
         assert_eq!(long("+１９"), Some(19));
+    }
+
+    #[test]
+    fn shaped_edits_visit_column_prefixes_instead_of_snapshot_indices() {
+        use crate::regions::{SelectionMode, Selector};
+        let mut selector = Selector::default();
+        selector.switch(SelectionMode::parse("cyl").unwrap());
+        selector.set(false, Point::new(31, 60, 31)).unwrap();
+        selector.set(true, Point::new(33, 62, 33)).unwrap();
+        let selection = selector.selection().unwrap();
+        let shape = selection.bounds;
+        let plane = (shape.size().x * shape.size().z) as usize;
+        let first = selected_rows(&selection).take(4).collect::<Vec<_>>();
+        assert_eq!(first.len(), 4);
+        assert_eq!(first[1].0, first[0].0 + plane);
+        assert_eq!(first[2].0, first[1].0 + plane);
+        assert!(first[3].0 < plane);
+        assert_eq!(first[1].1.y, first[0].1.y + 1);
+        for (i, p) in selected_rows(&selection) {
+            assert_eq!(shape.point_at(i), p);
+        }
     }
 }

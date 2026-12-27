@@ -19,31 +19,40 @@ import net.minecraft.world.level.chunk.status.ChunkPyramid;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.chunk.status.ChunkStep;
 
-/** Chunk storage for one FEATURES request, including every dependency.
+/** Chunk storage for ordered FEATURES requests, including every dependency.
  * This object and all its chunks are independent of the live level.
  */
 final class TerrainGrid {
     static final ChunkStep FEATURES = ChunkPyramid.GENERATION_PYRAMID.getStepTo(ChunkStatus.FEATURES);
-    private final ChunkPos center;
+    private int remaining = 1 << 20;
     final StaticCache2D<GenerationChunkHolder> holders;
 
-    TerrainGrid(ChunkPos center, LevelHeightAccessor height, PalettedContainerFactory factory) {
-        this.center = center;
+    TerrainGrid(int[] box, LevelHeightAccessor height, PalettedContainerFactory factory) {
+        // Keep one dependency grid for the operation. A neighbor that
+        // already received decorations must never be regenerated.
+        int x = box[0] >> 4, z = box[2] >> 4;
+        int spanX = ((box[0] + box[3] - 1) >> 4) - x;
+        int spanZ = ((box[2] + box[5] - 1) >> 4) - z;
+        int padding = (Math.max(spanX, spanZ) + 1) / 2;
         int border = FEATURES.getAccumulatedRadiusOf(ChunkStatus.EMPTY);
         if (border > 10 || FEATURES.getAccumulatedRadiusOf(ChunkStatus.TERRAIN) > 1
                 || FEATURES.getAccumulatedRadiusOf(ChunkStatus.NOISE_BIOMES) > 2) {
             throw new UnsupportedOperationException("Unexpected generation radii");
         }
-        holders = StaticCache2D.create(center.x(), center.z(), border,
-            (x, z) -> new Slot(new ProtoChunk(new ChunkPos(x, z), UpgradeData.EMPTY, height, factory, null)));
+        holders = StaticCache2D.create(x + spanX / 2, z + spanZ / 2, border + padding,
+            (cx, cz) -> new Slot(new ProtoChunk(new ChunkPos(cx, cz), UpgradeData.EMPTY, height, factory, null)));
     }
 
     ProtoChunk chunk(int x, int z) {
         return ((Slot) holders.get(x, z)).chunk;
     }
 
-    ProtoChunk result() {
-        return chunk(center.x(), center.z());
+    // Decoration runs only on the invoking server thread. The write
+    // budget and deadline apply to all features across all target chunks.
+    void checkWrite(long deadline) {
+        if (--remaining < 0 || (remaining % 1024 == 0 && deadline - System.nanoTime() <= 0)) {
+            throw new UnsupportedOperationException("Decoration budget exhausted");
+        }
     }
 
     @FunctionalInterface
@@ -51,11 +60,12 @@ final class TerrainGrid {
         void run(ProtoChunk chunk) throws Exception;
     }
 
-    void visit(ChunkStatus stage, Visitor visitor) throws Exception {
+    void visit(ChunkPos center, ChunkStatus stage, Visitor visitor) throws Exception {
         int radius = FEATURES.getAccumulatedRadiusOf(stage);
         for (int x = center.x() - radius; x <= center.x() + radius; x++) {
             for (int z = center.z() - radius; z <= center.z() + radius; z++) {
-                visitor.run(chunk(x, z));
+                var next = chunk(x, z);
+                if (!next.getPersistedStatus().isOrAfter(stage)) visitor.run(next);
             }
         }
     }

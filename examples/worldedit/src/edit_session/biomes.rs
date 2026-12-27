@@ -182,3 +182,153 @@ impl EditSession<'_, '_, '_> {
         Ok(changed)
     }
 }
+
+// CoreMcWorld.regenForWorld calls setBlock then setBiome for each
+// position. BatchingExtent holds blocks until commit, so both mask
+// attempts observe the old state. Only the block consumes the allowance.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TerrainMask {
+    None,
+    State,
+    Positioned,
+}
+impl TerrainMask {
+    fn lookahead(self, remaining: usize) -> usize {
+        match self {
+            Self::State => remaining.min(BATCH),
+            Self::Positioned | Self::None => 0,
+        }
+    }
+
+    fn accepts_biome(self, accepted: bool, retest: impl FnOnce() -> Result<bool>) -> Result<bool> {
+        // Random, expression and neighbor predicates have an independent
+        // second call even when the preceding block was rejected.
+        if self == Self::Positioned {
+            retest()
+        } else {
+            Ok(accepted)
+        }
+    }
+}
+
+impl EditSession<'_, '_, '_> {
+    pub(crate) fn regenerate(
+        &mut self,
+        terrain: &crate::extent::clipboard::BlockArrayClipboard,
+        rows: impl Iterator<Item = (usize, Point)>,
+    ) -> Result<()> {
+        if terrain.states.len() > BATCH {
+            return Err(crate::Error::message("Invalid terrain dimensions."));
+        }
+        let mask = match &self.state.mask {
+            None => TerrainMask::None,
+            Some(m) if m.filter.is_none() => TerrainMask::State,
+            Some(_) => TerrainMask::Positioned,
+        };
+        // The caller has already bounded the entire dense snapshot to one
+        // transfer. Never load a chunk just to test the over-limit point.
+        let remaining = self
+            .limit
+            .as_ref()
+            .map_or(BATCH, |limit| limit.remaining as usize);
+        let pos = self.pos;
+        let mut rows = rows.filter(move |(_, p)| p.in_world(pos));
+        let prefix: Vec<_> = rows.by_ref().take(mask.lookahead(remaining)).collect();
+        let mut old = vec![-1; prefix.len()];
+        if !old.is_empty() {
+            let points: Vec<_> = prefix.iter().map(|(_, p)| [p.x, p.y, p.z]).collect();
+            self.source.snapshot_points_into(&points, &mut old)?;
+        }
+        let mut old = old.into_iter();
+        let mut biomes = terrain
+            .biomes
+            .as_ref()
+            .map(|_| BiomeEdits::with_capacity(terrain.states.len().min(remaining)));
+        let mut result = Ok(());
+        for (ordinal, (index, point)) in prefix.into_iter().chain(rows).enumerate() {
+            let before = if ordinal >= remaining || mask == TerrainMask::None {
+                None
+            } else {
+                let raw = if mask == TerrainMask::Positioned {
+                    let mut value = [-1];
+                    self.source
+                        .snapshot_points_into(&[[point.x, point.y, point.z]], &mut value)?;
+                    value[0]
+                } else {
+                    old.next()
+                        .expect("captured states cover the admissible prefix")
+                };
+                Some(
+                    StateId::from_raw(raw)
+                        .ok_or_else(|| crate::Error::message("Outside the world."))?,
+                )
+            };
+            let block = match self.admit(point, before, None) {
+                Ok(accepted) => accepted,
+                Err(e @ crate::Error::ChangeLimit(_)) => {
+                    result = Err(e);
+                    break;
+                }
+                Err(error) => return Err(error),
+            };
+            if let (Some(data), Some(edits)) = (&terrain.biomes, &mut biomes) {
+                let allowed = mask.accepts_biome(block, || {
+                    self.accepts(
+                        point,
+                        before.expect("positioned masks snapshot the current point"),
+                        None,
+                    )
+                })?;
+                self.state.trace.record_biome(point, !allowed);
+                if allowed {
+                    edits.push(point.into(), &data.palette[data.cells[index] as usize])?;
+                }
+            }
+            if block {
+                self.enqueue(point, terrain.states[index], terrain.entities.get(&index))?;
+            }
+        }
+        if let Some(edits) = biomes {
+            self.history.write_biomes(self.source, edits)?;
+        }
+        result
+    }
+}
+
+#[cfg(test)]
+mod terrain_tests {
+    use super::*;
+    #[test]
+    fn only_state_masks_read_the_admissible_prefix() {
+        for remaining in [0, 1, 2, 65_535, 65_536, usize::MAX] {
+            assert_eq!(
+                TerrainMask::State.lookahead(remaining),
+                remaining.min(65_536)
+            );
+            assert_eq!(TerrainMask::Positioned.lookahead(remaining), 0);
+            assert_eq!(TerrainMask::None.lookahead(remaining), 0);
+        }
+    }
+    #[test]
+    fn biome_predicate_is_independent_for_positioned_masks() {
+        for accepted in [false, true] {
+            assert_eq!(
+                TerrainMask::State
+                    .accepts_biome(accepted, || panic!())
+                    .unwrap(),
+                accepted
+            );
+            assert_eq!(
+                TerrainMask::Positioned
+                    .accepts_biome(accepted, || Ok(!accepted))
+                    .unwrap(),
+                !accepted
+            );
+            assert!(
+                TerrainMask::Positioned
+                    .accepts_biome(accepted, || Err(crate::Error::ChangeLimit(7)))
+                    .is_err()
+            );
+        }
+    }
+}

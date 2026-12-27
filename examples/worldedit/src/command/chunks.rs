@@ -79,7 +79,7 @@ pub(super) fn info(call: &mut Call, args: &mut Arguments) -> Result<()> {
 
 // Putting a zero before (x,z) gives the same Java record hash as BlockVector2.
 // Preserve insertion order before passing distinct chunks to the set ordering code.
-fn chunks(selection: &Selection) -> Result<Vec<Point>> {
+pub(super) fn chunks(selection: &Selection) -> Result<Vec<Point>> {
     let min = selection.bounds.min();
     let max = selection.bounds.max();
     let mut chunks = Vec::new();

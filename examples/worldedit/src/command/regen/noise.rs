@@ -3,8 +3,8 @@
 
 //! Decode a complete detached FEATURES snapshot before opening the edit.
 //! The game supplies block states, optional biome palette indices, and
-//! sparse block-entity NBT from the exact same generated chunk.
-use super::{Biome, BiomeVolume, Context, CuboidRegion, Error, JObject, Java, Result, StateId};
+//! sparse block-entity NBT from the same generation pass.
+use super::{Biome, BiomeVolume, Context, Error, JObject, Java, Point, Result, Selection, StateId};
 use crate::extent::schematic::nbt;
 use fabric::java::JByteArray;
 use std::{collections::BTreeMap, sync::Arc};
@@ -29,16 +29,72 @@ pub(super) struct Terrain {
     pub entities: BTreeMap<usize, Arc<[u8]>>,
 }
 
+// CoreMcWorld submits one FEATURES request per Region.getChunks() entry.
+// The server thread waits for each before the next request, so earlier
+// decoration can change the neighbors a later request observes.
+fn request(
+    selection: &Selection,
+    order: impl FnOnce(&mut [Point]) -> Result<()>,
+) -> Result<Vec<i32>> {
+    let region = selection.bounds;
+    let (lo, size, hi) = (region.min(), region.size(), region.max());
+    let mut message = vec![lo.x, lo.y, lo.z, size.x, size.y, size.z];
+    let min_x = lo.x >> 4;
+    let min_z = lo.z >> 4;
+    let width = (hi.x >> 4) - min_x + 1;
+    let depth = (hi.z >> 4) - min_z + 1;
+    // Never enumerate a large extent. With no list the generator accepts
+    // only a single target and reports its own error for unsupported worlds.
+    if width > 4 || depth > 4 || (width == 1 && depth == 1) {
+        return Ok(message);
+    }
+    let mut chunks = super::super::chunks::chunks(selection)?;
+    if chunks.is_empty() || chunks.len() > 16 {
+        return Err(invalid());
+    }
+    order(&mut chunks)?;
+    let mut covered = 0u16;
+    for chunk in chunks {
+        let (x, z) = (chunk.y - min_x, chunk.z - min_z);
+        if !(0..width).contains(&x) || !(0..depth).contains(&z) {
+            return Err(invalid());
+        }
+        let bit = 1u16 << (4 * z + x);
+        if covered & bit != 0 {
+            return Err(invalid());
+        }
+        covered |= bit;
+        message.extend([chunk.y, chunk.z]);
+    }
+    // Some non-flat region implementations enumerate only a plane.
+    // Never write placeholder cells to selected coordinates, or publish
+    // a clipboard with a missing chunk as air.
+    if covered.count_ones() as i32 != width * depth
+        && selection.points().any(|p| {
+            let x = (p.x >> 4) - min_x;
+            let z = (p.z >> 4) - min_z;
+            covered & (1u16 << (4 * z + x)) == 0
+        })
+    {
+        return Err(Error::message(
+            "The region's chunk list does not cover the selection.",
+        ));
+    }
+    Ok(message)
+}
+
 pub(super) fn capture(
     source: &mut Context,
-    region: CuboidRegion,
+    selection: &Selection,
     count: usize,
     biomes: bool,
 ) -> Result<Terrain> {
-    let (lo, size) = (region.min(), region.size());
+    let request = request(selection, |points| {
+        super::super::region::order::visit(source, points)
+    })?;
     let data = source.with_level_java(|java, level| {
-        let bounds = java.env.new_int_array(6)?;
-        bounds.set_region(java.env, 0, &[lo.x, lo.y, lo.z, size.x, size.y, size.z])?;
+        let bounds = java.env.new_int_array(request.len())?;
+        bounds.set_region(java.env, 0, &request)?;
         let result = generate(java, level, &bounds, biomes)?;
         let array = java.env.cast_local::<JByteArray>(result)?;
         java.env.convert_byte_array(&array)
@@ -52,13 +108,9 @@ fn invalid() -> Error {
 fn failure(code: u8) -> Error {
     Error::message(match code {
         1 => "Cannot regenerate an inactive world.",
-        // Preserve the original flat generator's refusal for unsupported
-        // layers, structures, features and block entities.
-        2 => {
-            "Regeneration requires an undecorated flat world without structures or block entities."
-        }
+        2 => "Unsupported terrain generator or flat-world layers.",
         3 => {
-            "Noise terrain regeneration requires one in-world chunk and at most 512 levels of world height."
+            "Terrain generation requires in-world bounds spanning at most 4 by 4 chunks and 512 levels of world height."
         }
         4 => "Another regeneration is still finishing.",
         5 => "Regeneration timed out or the server is stopping.",
@@ -215,5 +267,74 @@ mod tests {
             row(&mut invalid, 0, bytes);
             assert!(decode(&invalid, 3, true).is_err())
         }
+    }
+
+    fn box_at(x: i32, z: i32, end_x: i32, end_z: i32) -> Selection {
+        crate::regions::CuboidRegion::new(Point::new(x, 13, z), Point::new(end_x, 16, end_z)).into()
+    }
+    #[test]
+    fn ordered_targets_keep_signed_coordinates_and_observed_iteration_order() {
+        let selection = box_at(-1, -1, 0, 0);
+        let data = request(&selection, |items| {
+            assert_eq!(items.len(), 4);
+            items.reverse();
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(data, [-1, 13, -1, 2, 4, 2, 0, 0, 0, -1, -1, 0, -1, -1]);
+        let max = box_at(-32, -32, 31, 31);
+        assert_eq!(request(&max, |_| Ok(())).unwrap().len(), 38);
+        let one = box_at(-16, -16, -1, -1);
+        assert_eq!(
+            request(&one, |_| panic!()).unwrap(),
+            [-16, 13, -16, 16, 4, 16]
+        );
+        let over = box_at(-32, -32, 32, 31);
+        assert_eq!(request(&over, |_| panic!()).unwrap().len(), 6);
+    }
+    #[test]
+    fn invalid_target_sets_never_reach_generation() {
+        let selection = box_at(31, 31, 32, 32);
+        assert!(
+            request(&selection, |items| {
+                items[0] = items[1];
+                Ok(())
+            })
+            .is_err()
+        );
+        assert!(
+            request(&selection, |items| {
+                items[0] = Point::new(0, 3, 2);
+                Ok(())
+            })
+            .is_err()
+        );
+        assert!(request(&selection, |_| Err(invalid())).is_err());
+    }
+
+    #[test]
+    fn skip_only_chunks_outside_the_actual_footprint() {
+        use crate::regions::{SelectionMode, Selector};
+        let mut selector = Selector::default();
+        selector.switch(SelectionMode::Polygon { extend: false });
+        selector.set(false, Point::new(0, 5, 0)).unwrap();
+        selector.set(true, Point::new(31, 5, 0)).unwrap();
+        selector.set(true, Point::new(0, 5, 31)).unwrap();
+        let triangle = selector.selection().unwrap();
+        let data = request(&triangle, |_| Ok(())).unwrap();
+        assert_eq!(&data[6..], &[0, 0, 0, 1, 1, 0]);
+
+        // A tetrahedron whose bottom plane fits in one chunk but
+        // whose apex occupies another. The Java projection sees only
+        // that first chunk. Do not emit a placeholder at the apex.
+        selector.switch(SelectionMode::Convex);
+        selector.set(false, Point::new(0, 5, 0)).unwrap();
+        selector.set(true, Point::new(3, 5, 0)).unwrap();
+        selector.set(true, Point::new(0, 5, 3)).unwrap();
+        let apex = Point::new(17, 9, 3);
+        selector.set(true, apex).unwrap();
+        let tetrahedron = selector.selection().unwrap();
+        assert!(tetrahedron.points().any(|p| p == apex));
+        assert!(request(&tetrahedron, |_| Ok(())).is_err());
     }
 }
