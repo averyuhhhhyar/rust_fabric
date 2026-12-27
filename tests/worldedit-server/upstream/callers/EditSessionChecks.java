@@ -38,6 +38,7 @@ import com.sk89q.worldedit.extent.world.SideEffectExtent;
 import com.sk89q.worldedit.function.LayerFunction;
 import com.sk89q.worldedit.function.biome.BiomeReplace;
 import com.sk89q.worldedit.function.block.BlockDistributionCounter;
+import com.sk89q.worldedit.function.block.SnowSimulator;
 import com.sk89q.worldedit.function.block.Naturalizer;
 import com.sk89q.worldedit.function.mask.Mask;
 import com.sk89q.worldedit.function.mask.MaskIntersection;
@@ -63,6 +64,7 @@ import com.sk89q.worldedit.regions.selector.CuboidRegionSelector;
 import com.sk89q.worldedit.regions.shape.ArbitraryShape;
 import com.sk89q.worldedit.regions.shape.RegionShape;
 import com.sk89q.worldedit.registry.state.BooleanProperty;
+import com.sk89q.worldedit.registry.state.IntegerProperty;
 import com.sk89q.worldedit.registry.state.Property;
 import com.sk89q.worldedit.session.ClipboardHolder;
 import com.sk89q.worldedit.session.request.Request;
@@ -85,6 +87,7 @@ import com.sk89q.worldedit.world.block.BaseBlock;
 import com.sk89q.worldedit.world.block.BlockState;
 import com.sk89q.worldedit.world.block.BlockStateHolder;
 import com.sk89q.worldedit.world.block.BlockType;
+import com.sk89q.worldedit.world.block.BlockTypes;
 import com.sk89q.worldedit.world.item.ItemType;
 import com.sk89q.worldedit.world.chunk.Chunk;
 import com.sk89q.worldedit.world.generation.ConfiguredFeatureType;
@@ -880,6 +883,131 @@ public final class EditSessionChecks {
             assert selection.getChunkCubes().equals(cube.getChunkCubes());
         });
         System.out.println("RF_RESULT sections " + cube.getChunks() + " " + cube.getChunkCubes());
+    }
+
+    private static void weatherBlocks() {
+        for (var name : List.of("ice", "snow_block", "coarse_dirt", "lava")) {
+            BlockType.REGISTRY.register("minecraft:" + name, new BlockType("minecraft:" + name));
+        }
+        var layers = new IntegerProperty("layers", List.of(1, 2, 3, 4, 5, 6, 7, 8));
+        var level = new IntegerProperty("level", List.of(0, 1, 2));
+        BlockType.REGISTRY.register("minecraft:snow", new BlockType("minecraft:snow") {
+            @Override public Map<String, ? extends Property<?>> getPropertyMap() { return Map.of("layers", layers); }
+        });
+        BlockType.REGISTRY.register("minecraft:water", new BlockType("minecraft:water") {
+            @Override public Map<String, ? extends Property<?>> getPropertyMap() { return Map.of("level", level); }
+        });
+    }
+
+    @SuppressWarnings("deprecation")
+    private static void weather(WorldEdit api) throws Exception {
+        var sky = foliage("weather-air", true, false);
+        var stone = foliage("weather-base", false, false);
+        var plant = foliage("weather-plant", false, true);
+        var ice = BlockTypes.ICE.getDefaultState();
+        var water = BlockTypes.WATER.getDefaultState();
+        var snow = BlockTypes.SNOW.getDefaultState();
+        Property<Integer> layers = BlockTypes.SNOW.getProperty("layers");
+        Property<Integer> level = BlockTypes.WATER.getProperty("level");
+        var center = BlockVector3.ZERO;
+        var above = BlockVector3.UNIT_Y;
+        var east = BlockVector3.UNIT_X;
+        var west = BlockVector3.UNIT_MINUS_X;
+        class Climate extends NullWorld {
+            final Map<BlockVector3, BlockState> values = new HashMap<>();
+            final List<BlockVector3> placements = new ArrayList<>();
+            int visits;
+            int order;
+
+            @Override public int getMinY() { return -4; }
+            @Override public int getMaxY() { return 4; }
+            @Override public BlockState getBlock(BlockVector3 p) {
+                visits++;
+                order = order * 31 + p.x() * 149 + p.z() * 11 + p.y();
+                return values.getOrDefault(p, sky);
+            }
+            @Override public BaseBlock getFullBlock(BlockVector3 p) { return getBlock(p).toBaseBlock(); }
+            @Override public boolean canPlaceAt(BlockVector3 p, BlockState state) {
+                placements.add(p);
+                return p.x() != 1;
+            }
+            @Override public <T extends BlockStateHolder<T>> boolean setBlock(BlockVector3 p, T value,
+                    SideEffectSet effects) {
+                values.put(p, value.toImmutableState());
+                return true;
+            }
+        }
+        for (boolean normal : List.of(true, false)) {
+            var land = new Climate();
+            land.values.put(center, BlockTypes.DIRT.getDefaultState());
+            land.values.put(above, plant);
+            land.values.put(west, BlockTypes.COARSE_DIRT.getDefaultState());
+            land.values.put(east, BlockTypes.DIRT.getDefaultState());
+            land.values.put(east.add(above), water);
+            try (var edit = api.newEditSession(land)) {
+                int count = edit.green(center, 1, 2, normal);
+                assert count == (normal ? 1 : 2) : count;
+                System.out.println("RF_RESULT weather-green " + normal + " " + count);
+            }
+            assert land.values.get(center).getBlockType() == BlockTypes.GRASS_BLOCK;
+            assert land.values.get(east).getBlockType() == BlockTypes.DIRT;
+        }
+        var lake = new Climate();
+        lake.values.put(center, snow);
+        lake.values.put(west, ice);
+        lake.values.put(east, ice);
+        lake.values.put(east.add(above), plant);
+        lake.values.put(BlockVector3.at(0, -2, 1), ice);
+        try (var edit = api.newEditSession(lake)) {
+            int count = edit.thaw(center, 1, 2);
+            assert count == 2 : count;
+            System.out.println("RF_RESULT weather-thaw " + count);
+        }
+        assert lake.values.get(center).getBlockType() == BlockTypes.AIR;
+        assert lake.values.get(west).getBlockType() == BlockTypes.WATER;
+        assert lake.values.get(east) == ice;
+        var pages = new Climate();
+        try (var edit = api.newEditSession(pages)) {
+            assert edit.thaw(center.withY(-70), 17.75, 1) == 0;
+            assert pages.visits > 512;
+            System.out.println("RF_RESULT weather-pages " + pages.visits + " " + pages.order);
+        }
+        var pile = new Climate();
+        var cover = new SnowSimulator(pile, true);
+        pile.values.put(center, stone);
+        for (int size : List.of(2, 7, 8)) {
+            pile.values.put(above, snow.with(layers, size));
+            assert !cover.isGround(above) && cover.isGround(center);
+            assert !cover.apply(center, 0);
+            var result = pile.values.get(above);
+            if (size == 2) assert result.getState(layers) == 3;
+            else assert result.getBlockType() == BlockTypes.SNOW_BLOCK;
+        }
+        assert cover.getAffected() == 3 && pile.placements.isEmpty();
+        System.out.println("RF_RESULT weather-pile " + cover.getAffected());
+        var pond = new Climate();
+        pond.values.put(center, water.with(level, 0));
+        pond.values.put(east, water.with(level, 2));
+        try (var edit = api.newEditSession(pond)) {
+            assert edit.simulateSnow(new CuboidRegion(center, east), true) == 1;
+        }
+        assert pond.values.get(center) == ice && pond.values.get(east).getState(level) == 2;
+        System.out.println("RF_RESULT weather-level " + pond.values.get(east).getState(level));
+        var field = new Climate();
+        field.values.put(center, stone);
+        field.values.put(east, stone);
+        try (var edit = api.newEditSession(field)) {
+            assert edit.simulateSnow(center, 1, 2) == 1;
+        }
+        assert field.placements.size() == 2 && field.values.get(above) == snow;
+        System.out.println("RF_RESULT weather-placement " + field.placements);
+        var empty = new Climate();
+        try (var edit = api.newEditSession(empty)) {
+            assert edit.green(center, 0, false) == 0;
+            assert edit.thaw(center, 0) == 0;
+            assert edit.simulateSnow(center, 0) == 0;
+        }
+        System.out.println("RF_RESULT weather-legacy " + empty.visits);
     }
 
     private static void flow(WorldEdit api) throws Exception {
@@ -1945,11 +2073,12 @@ public final class EditSessionChecks {
                 case "equals" -> self == params[0];
                 default -> throw new AssertionError(method);
             });
-        if (args.length == 0 || args[0].equals("flow") || args[0].equals("garden") || args[0].equals("terrain") || args[0].equals("layers") || args[0].equals("reorder")
+        if (args.length == 0 || args[0].equals("weather") || args[0].equals("flow") || args[0].equals("garden") || args[0].equals("terrain") || args[0].equals("layers") || args[0].equals("reorder")
                 || args[0].equals("generation") || args[0].equals("forest") || args[0].equals("masked-forest")) {
             BlockType.REGISTRY.register("minecraft:air", new BlockType("minecraft:air"));
         }
-        if (args.length == 0 || args[0].equals("garden") || args[0].equals("reorder") || args[0].equals("layers") || args[0].equals("generation")) {
+        if (args.length == 0 || args[0].equals("weather") || args[0].equals("garden") || args[0].equals("reorder") || args[0].equals("layers") || args[0].equals("generation")) {
+            if (args.length == 0 || args[0].equals("weather")) weatherBlocks();
             var persistent = new BooleanProperty("persistent", List.of(false, true));
             BlockType.REGISTRY.register("minecraft:oak_leaves", new BlockType("minecraft:oak_leaves") {
                 @Override public Map<String, ? extends Property<?>> getPropertyMap() {
@@ -1992,6 +2121,10 @@ public final class EditSessionChecks {
                 resizing();
                 surfaces(api);
                 chunks();
+            }
+            if (args.length == 0 || args[0].equals("weather")) {
+                trace.clear();
+                weather(api);
             }
             if (args.length == 0 || args[0].equals("flow")) {
                 trace.clear();

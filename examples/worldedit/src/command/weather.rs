@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! UtilityCommands.green and thaw sample each column from the top down,
 //! stopping before the lower endpoint. Snow uses a different footprint.
+mod columns;
 pub(super) mod snow;
 use super::{
     Arguments, Call,
@@ -86,7 +87,7 @@ fn scan_columns(
     let stride = size.x as usize * size.z as usize;
     for x in min.x..=max.x {
         for z in min.z..=max.z {
-            if (Point::new(x, center.y, z) - center).squared_length() > radius * radius {
+            if !columns::inside(x - center.x, z - center.z, radius) {
                 continue;
             }
             let column = ((z - min.z) as usize) * size.x as usize + (x - min.x) as usize;

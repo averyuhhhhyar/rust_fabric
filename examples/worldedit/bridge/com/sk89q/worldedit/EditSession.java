@@ -34,6 +34,7 @@ import com.sk89q.worldedit.function.block.BlockDistributionCounter;
 import com.sk89q.worldedit.function.block.BlockReplace;
 import com.sk89q.worldedit.function.block.Counter;
 import com.sk89q.worldedit.function.block.Naturalizer;
+import com.sk89q.worldedit.function.block.SnowSimulator;
 import com.sk89q.worldedit.function.mask.BlockMask;
 import com.sk89q.worldedit.function.mask.BlockStateMask;
 import com.sk89q.worldedit.function.mask.BlockTypeMask;
@@ -62,10 +63,12 @@ import com.sk89q.worldedit.history.UndoContext;
 import com.sk89q.worldedit.history.changeset.BlockOptimizedHistory;
 import com.sk89q.worldedit.history.changeset.ChangeSet;
 import com.sk89q.worldedit.math.BlockVector3;
+import com.sk89q.worldedit.math.Vector2;
 import com.sk89q.worldedit.math.Vector3;
 import com.sk89q.worldedit.math.noise.RandomNoise;
 import com.sk89q.worldedit.math.transform.AffineTransform;
 import com.sk89q.worldedit.regions.CuboidRegion;
+import com.sk89q.worldedit.regions.CylinderRegion;
 import com.sk89q.worldedit.regions.EllipsoidRegion;
 import com.sk89q.worldedit.regions.FlatRegion;
 import com.sk89q.worldedit.regions.Region;
@@ -92,6 +95,7 @@ import dev.rustfabric.worldedit.EditPaths;
 import dev.rustfabric.worldedit.FloodTraversal;
 import dev.rustfabric.worldedit.HollowRegion;
 import dev.rustfabric.worldedit.ShapePages;
+import dev.rustfabric.worldedit.WeatherColumns;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -724,6 +728,94 @@ public class EditSession implements Extent, AutoCloseable {
         Operations.completeLegacy(new LayerVisitor(Regions.asFlatRegion(region),
                 Regions.minimumBlockY(region), Regions.maximumBlockY(region), ground));
         return ground.getAffected();
+    }
+
+    @Deprecated
+    public final int thaw(BlockVector3 position, double radius) throws MaxChangedBlocksException {
+        return thaw(position, radius, WorldEdit.getInstance().getConfiguration().defaultVerticalHeight);
+    }
+
+    public int thaw(BlockVector3 position, double radius, int height) throws MaxChangedBlocksException {
+        return weather(position, radius, height, false, false);
+    }
+
+    @Deprecated
+    public final int green(BlockVector3 position, double radius, boolean onlyNormalDirt)
+            throws MaxChangedBlocksException {
+        return green(position, radius, WorldEdit.getInstance().getConfiguration().defaultVerticalHeight,
+                onlyNormalDirt);
+    }
+
+    public int green(BlockVector3 position, double radius, int height, boolean onlyNormalDirt)
+            throws MaxChangedBlocksException {
+        return weather(position, radius, height, true, onlyNormalDirt);
+    }
+
+    private int weather(BlockVector3 position, double radius, int height, boolean grass, boolean normal)
+            throws MaxChangedBlocksException {
+        Objects.requireNonNull(position);
+        var primary = grass ? BlockTypes.GRASS_BLOCK.getDefaultState() : BlockTypes.AIR.getDefaultState();
+        var water = grass ? null : BlockTypes.WATER.getDefaultState();
+
+        // Both pairs of live height reads are observable on a custom world.
+        // Rust emits the next X/Z page and exclusive lower bound. Read only
+        // the current material, since a write callback can change later cells.
+        int[] page = new int[7 + 2 * 512];
+        page[0] = getWorld().getMinY();
+        page[1] = getWorld().getMaxY();
+        page[2] = getWorld().getMinY();
+        page[3] = getWorld().getMaxY();
+        int changed = 0;
+        do {
+            int count = WeatherColumns.page(page, position.x(), position.y(), position.z(), radius, height);
+            if (count < 0) throw new IllegalArgumentException("Weather footprint exceeds integer bounds");
+            for (int i = 0; i < count; i++) {
+                for (int y = page[6]; y > page[5]; y--) {
+                    var cell = BlockVector3.at(page[7 + i * 2], y, page[8 + i * 2]);
+                    var type = getBlock(cell).getBlockType();
+                    BlockState target;
+                    if (grass) {
+                        if (type == BlockTypes.DIRT || (!normal && type == BlockTypes.COARSE_DIRT)) {
+                            target = primary;
+                        } else if (type == BlockTypes.WATER || type == BlockTypes.LAVA
+                                || type.getMaterial().isSolid()) {
+                            break;
+                        } else {
+                            continue;
+                        }
+                    } else if (type == BlockTypes.ICE) {
+                        target = water;
+                    } else if (type == BlockTypes.SNOW) {
+                        target = primary;
+                    } else if (type.getMaterial().isAir()) {
+                        continue;
+                    } else {
+                        break;
+                    }
+                    if (setBlock(cell, target)) changed++;
+                    break;
+                }
+            }
+        } while (page[4] >= 0);
+        return changed;
+    }
+
+    @Deprecated
+    public final int simulateSnow(BlockVector3 position, double radius) throws MaxChangedBlocksException {
+        return simulateSnow(position, radius, WorldEdit.getInstance().getConfiguration().defaultVerticalHeight);
+    }
+
+    public int simulateSnow(BlockVector3 position, double radius, int height) throws MaxChangedBlocksException {
+        // The public overload treats height as the upper Y. The snow command
+        // constructs its own cylinder around the player's placement point.
+        return simulateSnow(new CylinderRegion(position, Vector2.at(radius, radius), position.y(), height), false);
+    }
+
+    public int simulateSnow(FlatRegion region, boolean stack) throws MaxChangedBlocksException {
+        Objects.requireNonNull(region);
+        var snow = new SnowSimulator(this, stack);
+        Operations.completeLegacy(new LayerVisitor(region, region.getMinimumY(), region.getMaximumY(), snow));
+        return snow.getAffected();
     }
 
     public int naturalizeCuboidBlocks(Region region) throws MaxChangedBlocksException {

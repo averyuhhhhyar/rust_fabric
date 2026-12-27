@@ -50,6 +50,24 @@ impl Block {
     }
 }
 
+// A layer is replaced by a full block when there is no level two
+// steps above it. Java properties supply the actual set of valid levels.
+fn layer_step(level: i32) -> [i32; 2] {
+    [level.wrapping_add(1), level.wrapping_add(2)]
+}
+
+#[fabric::java_export(class = "dev.rustfabric.worldedit.WeatherColumns", abi = "panama")]
+fn layers(rows: &mut [i32], first: i32) -> bool {
+    let (pairs, tail) = rows.as_chunks_mut::<2>();
+    if !tail.is_empty() {
+        return false;
+    }
+    for (index, row) in pairs.iter_mut().enumerate() {
+        *row = layer_step(first.wrapping_add(index as i32));
+    }
+    true
+}
+
 struct Change {
     at: Point,
     current: StateId,
@@ -154,10 +172,11 @@ pub(in crate::command) fn cover(
     let mut higher = [snow; 9];
     if stack {
         for (i, state) in higher.iter_mut().enumerate().skip(1) {
-            *state = if i >= 7 {
+            let [next, probe] = layer_step(i as i32);
+            *state = if probe > 8 {
                 call.block("snow_block")?
             } else {
-                call.block(&format!("snow[layers={}]", i + 1))?
+                call.block(&format!("snow[layers={next}]"))?
             };
         }
     }
@@ -209,6 +228,16 @@ pub(in crate::command) fn cover(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn snow_steps_include_the_first_full_block_and_custom_integer_properties() {
+        let mut rows = [0; 6];
+        assert!(layers(&mut rows, 6));
+        assert_eq!(rows, [7, 8, 8, 9, 9, 10]);
+        assert!(layers(&mut rows[..2], i32::MAX));
+        assert_eq!(&rows[..2], &[i32::MIN, i32::MIN + 1]);
+        assert!(!layers(&mut rows[..1], 0));
+    }
+
     #[test]
     fn fractional_cylinder_floors_both_faces_before_membership() {
         let origin = Point::new(-3, 100, -2);
