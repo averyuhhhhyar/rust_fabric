@@ -77,6 +77,38 @@ fn result(api: &Projection, member: &Member) -> Result<String> {
     })
 }
 
+/// A direct generated binding, keyed by the JVM declaration that owns it.
+/// Overloads and inherited methods cannot be identified by Rust name alone.
+pub struct ProjectedMember {
+    pub owner: String,
+    pub name: String,
+    pub descriptor: String,
+    pub key: String,
+}
+
+fn method_key(view: &str, method: &str) -> String {
+    format!("method.{view}.{method}")
+}
+
+/// Report the selected instance methods and fields without parsing display
+/// names. Events and translated static calls have their own catalogs.
+pub fn projected_members() -> Vec<ProjectedMember> {
+    let api = projection();
+    let mut projected = Vec::new();
+    for (name, members) in catalog().generated {
+        let class = &api.classes[&name];
+        for member in &members {
+            projected.push(ProjectedMember {
+                owner: member.owner.replace('/', "."),
+                name: member.name.clone(),
+                descriptor: member.descriptor.clone(),
+                key: method_key(&name, &method_name(class, member, &members)),
+            });
+        }
+    }
+    projected
+}
+
 /// Return Rust signatures, Fabric behavior and the corresponding Java declarations.
 pub fn lookup(query: &str) -> Result<Vec<ApiEntry>> {
     let api = projection();
@@ -192,7 +224,7 @@ pub fn lookup(query: &str) -> Result<Vec<ApiEntry>> {
             let result = result(&api, member)?;
             let mode = if member.write { "  [write]" } else { "" };
             add(ApiEntry {
-                key: format!("method.{name}.{method}"),
+                key: method_key(name, &method),
                 rust: format!("{name}::{method}({args}) -> Result<{result}>{mode}"),
                 java: format!(
                     "{}.{} {}",
@@ -295,6 +327,24 @@ pub fn lookup(query: &str) -> Result<Vec<ApiEntry>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn every_projected_key_is_searchable_by_jvm_declaration() -> Result<()> {
+        let entries = lookup("")?;
+        let selected = projected_members();
+        assert!(!selected.is_empty());
+        for member in selected {
+            let label = format!("{}.{} {}", member.owner, member.name, member.descriptor);
+            assert!(
+                entries
+                    .iter()
+                    .any(|entry| entry.key == member.key && entry.java == label),
+                "missing {label} as {}",
+                member.key
+            );
+        }
+        Ok(())
+    }
+
     #[test]
     fn lookup_uses_rust_types_and_java_names() -> Result<()> {
         assert_eq!(lookup("ItemKey::register")?[0].key, "content.items");

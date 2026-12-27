@@ -141,11 +141,14 @@ enum Action {
         #[arg(long)]
         json: bool,
     },
-    /// Report native static translation or Fabric event coverage.
+    /// Inspect native static translations, event bindings or the public Fabric API.
     Coverage {
         /// Compare generated registrations with the pinned Fabric API bundle.
         #[arg(long)]
         events: bool,
+        /// List public Fabric declarations and their direct generated Rust bindings.
+        #[arg(long, conflicts_with = "events")]
+        fabric: bool,
         /// Emit individual fields and methods, including missing bindings.
         #[arg(long)]
         json: bool,
@@ -225,10 +228,16 @@ fn main() -> Result<()> {
             true,
             cli.offline,
         ),
-        Action::Coverage { events, json } => {
+        Action::Coverage {
+            events,
+            fabric,
+            json,
+        } => {
             let tools = Tools::new(cli.offline)?;
-            if events {
-                coverage::events::report(&tools, json)
+            if fabric {
+                coverage::fabric::members::report(&tools, json)
+            } else if events {
+                coverage::fabric::report(&tools, json)
             } else {
                 coverage::report(&tools, None, json)
             }

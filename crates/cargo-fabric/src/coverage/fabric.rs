@@ -1,5 +1,6 @@
 //! Compare the generated catalog with Fabric's declared modules. Event-valued
 //! methods need a receiver or arguments, so never count them as static fields.
+pub(crate) mod members;
 use crate::tools::Tools;
 use anyhow::{Context, Result, ensure};
 use cafebabe::{
@@ -44,12 +45,21 @@ struct Surface {
     /// The event ID comes from this version's Rust catalog. None denotes a gap.
     fields: BTreeMap<String, Option<i32>>,
     methods: BTreeMap<String, Receiver>,
+    // The event report stays small and keeps its original JSON schema.
+    #[serde(skip)]
+    declarations: Option<members::Declarations>,
 }
 
 type Classes = BTreeMap<String, Surface>;
 type Modules = BTreeMap<String, Classes>;
 
-fn inspect(bytes: &[u8], classes: &mut Classes) -> Result<()> {
+#[derive(Clone, Copy)]
+enum Scope {
+    Events,
+    Public,
+}
+
+fn inspect(bytes: &[u8], classes: &mut Classes, scope: Scope) -> Result<()> {
     let info =
         cafebabe::parse_class_with_options(bytes, ParseOptions::default().parse_bytecode(false))?;
     if !info.access_flags.contains(Class::PUBLIC) {
@@ -71,6 +81,12 @@ fn inspect(bytes: &[u8], classes: &mut Classes) -> Result<()> {
             }
             surface.enclosing = Some(parent.replace('/', "."));
         }
+    }
+    if matches!(scope, Scope::Public) {
+        surface.declarations = Some(members::Declarations::read(
+            &info,
+            surface.enclosing.clone(),
+        ));
     }
     for field in info.fields {
         if field.access_flags.contains(Field::PUBLIC | Field::STATIC)
@@ -130,7 +146,7 @@ fn manifest(archive: &mut ZipArchive<impl Read + Seek>) -> Result<Manifest> {
     )?)
 }
 
-fn read_bundle(reader: impl Read + Seek) -> Result<(String, Modules)> {
+fn read_bundle(reader: impl Read + Seek, scope: Scope) -> Result<(String, Modules)> {
     let mut bundle = ZipArchive::new(reader)?;
     let root = manifest(&mut bundle)?;
     ensure!(
@@ -157,7 +173,7 @@ fn read_bundle(reader: impl Read + Seek) -> Result<(String, Modules)> {
             }
             class.clear();
             file.read_to_end(&mut class)?;
-            inspect(&class, &mut classes)
+            inspect(&class, &mut classes, scope)
                 .with_context(|| format!("reading {id} in {}", jar.file))?;
         }
         visible_types(&mut classes);
@@ -170,7 +186,7 @@ fn read_bundle(reader: impl Read + Seek) -> Result<(String, Modules)> {
     Ok((root.version, modules))
 }
 
-fn match_catalog(modules: &mut Modules, events: Vec<fabric_codegen::Event>) -> Result<()> {
+fn match_catalog(modules: &mut Modules, events: &[fabric_codegen::Event]) -> Result<()> {
     for event in events {
         let slot = modules
             .get_mut(&event.module)
@@ -220,8 +236,8 @@ impl Counts {
 }
 
 pub(crate) fn report(tools: &Tools, json: bool) -> Result<()> {
-    let (version, mut modules) = read_bundle(File::open(tools.fabric_bundle()?)?)?;
-    match_catalog(&mut modules, fabric_codegen::events())?;
+    let (version, mut modules) = read_bundle(File::open(tools.fabric_bundle()?)?, Scope::Events)?;
+    match_catalog(&mut modules, &fabric_codegen::events())?;
     let summary = Counts::from_classes(modules.values().flat_map(|m| m.values()));
     let mut out = io::BufWriter::new(io::stdout().lock());
     if json {
@@ -296,23 +312,24 @@ mod tests {
         )]);
         let mut wrong = event.clone();
         wrong.module += "-other";
-        assert!(match_catalog(&mut modules, vec![wrong]).is_err());
-        match_catalog(&mut modules, vec![event.clone()]).unwrap();
+        assert!(match_catalog(&mut modules, &[wrong]).is_err());
+        match_catalog(&mut modules, std::slice::from_ref(&event)).unwrap();
         let counts = Counts::from_classes(modules[&event.module].values());
         assert_eq!((counts.generated, counts.fields), (1, 2));
-        assert!(match_catalog(&mut modules, vec![event]).is_err());
+        assert!(match_catalog(&mut modules, &[event]).is_err());
     }
 
     #[test]
     #[ignore = "requires the pinned Fabric API bundle in the managed cache"]
     fn pinned_event_inventory_matches_the_embedded_catalog() -> Result<()> {
         let tools = Tools::new(true)?;
-        let (version, mut modules) = read_bundle(File::open(tools.fabric_bundle()?)?)?;
+        let (version, mut modules) =
+            read_bundle(File::open(tools.fabric_bundle()?)?, Scope::Events)?;
         assert_eq!(version, "0.170.1+26.4.1");
         assert_eq!(modules.len(), 45);
         let events = fabric_codegen::events();
         let selected = events.len();
-        match_catalog(&mut modules, events)?;
+        match_catalog(&mut modules, &events)?;
         let counts = Counts::from_classes(modules.values().flat_map(|m| m.values()));
         assert_eq!((counts.top_level, counts.nested), (391, 322));
         assert_eq!((counts.fields, counts.event_methods), (200, 47));

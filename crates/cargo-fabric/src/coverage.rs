@@ -1,5 +1,5 @@
 //! Local static analysis of the same version-pinned inputs used for packaging.
-pub(crate) mod events;
+pub(crate) mod fabric;
 
 use crate::tools::{Tools, digest};
 use anyhow::Result;

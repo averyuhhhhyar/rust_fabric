@@ -4,7 +4,7 @@ mod emit;
 mod events;
 pub mod filters;
 mod index;
-pub use index::{ApiEntry, lookup};
+pub use index::{ApiEntry, ProjectedMember, lookup, projected_members};
 mod parse;
 pub mod statics;
 pub mod usage;
