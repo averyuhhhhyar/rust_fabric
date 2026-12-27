@@ -30,7 +30,9 @@ Target Rust-authored ports of any Fabric mod. Track the public surface of
 **every** module in the pinned distribution and the Minecraft and Loader
 contracts needed to use it. The [module inventory](docs/fabric-coverage.md)
 separates generated events, other typed APIs and remaining work. Reconcile
-it on every version bump with `cargo fabric coverage --events --json`.
+it on every version bump with `cargo fabric coverage --fabric --json` for
+individual declarations and `cargo fabric coverage --events --json` for
+listener bindings. A class with one binding can still lack other methods.
 Keep [dependency findings](DEFECTS.md) separate.
 
 ### First end-to-end content mod
@@ -39,18 +41,20 @@ Keep [dependency findings](DEFECTS.md) separate.
   keys, factories, component defaults, behavior, creative tabs, translations,
   item models and generated resources. Verify give, use, save and reload.
   The [item fixture](tests/fixtures/lifecycle/src/content.rs) exercises the
-  typed registration path. Track asset generation and saved-world behavior
-  separately from catalog selection.
+  typed registration path, generated models and translations. Track saved
+  stacks and client behavior separately from catalog selection.
 - [ ] Register new mob types through typed Rust APIs. Supply a Rust-backed
   entity factory, dimensions, category, tracking, persistence and spawn egg.
-  Prove spawn, summon, save, load and client tracking.
+  Exercise the [mob builder](crates/fabric/src/content/mob.rs) on summon,
+  save, reload and a client tracking the same server entity.
 - [ ] Define custom mob attributes and AI goals in Rust. Cover defaults,
-  modifiers, target selection, goal priorities, conflicting controls and
-  start, tick and stop behavior on the logical server.
+  [modifiers](crates/fabric/src/content/mob/attributes.rs), target selection,
+  [goal priorities](crates/fabric/src/content/mob/goals.rs), conflicting
+  controls and start, tick and stop behavior on the logical server.
 - [ ] Configure natural spawning with typed biome selectors, weights, group
-  sizes, placement rules and spawn predicates. Test allowed and excluded
+  sizes, [placement rules](crates/fabric/src/content/mob/spawn.rs) and spawn predicates. Test allowed and excluded
   biomes independently of manual spawning.
-- [ ] Register custom entity renderers from Rust. Cover models, layers,
+- [ ] Register [custom entity renderers](crates/fabric/src/content/mob/render.rs) from Rust. Cover models, layers,
   textures, animation, render state extraction and resource reload. Verify
   the renderer on a client and load the same JAR on a dedicated server
   without resolving client classes.

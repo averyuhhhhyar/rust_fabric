@@ -1,6 +1,6 @@
 ---
 name: cargo-fabric
-description: "Create, edit, build, test, and package Rust Minecraft Fabric mods with cargo fabric. Use for #[fabric::init] entrypoints, generated Minecraft bindings, event listeners, mixins, typed Java interop, Vulkan frame hooks, and universal native JARs."
+description: "Create, edit, build, test, and package Rust Minecraft Fabric mods with cargo fabric. Use for #[fabric::init] entrypoints, typed item and mob registration, generated Minecraft bindings, event listeners, mixins, typed Java interop, Vulkan frame hooks, and universal native JARs."
 ---
 
 # Cargo Fabric
@@ -44,20 +44,48 @@ Import client events from `fabric::client::event` and common or server events fr
 
 Run `cargo fabric coverage --events --json` to distinguish generated public event fields from gaps in the pinned Fabric API. Under a module and class, a numeric field ID (including zero) means the registration exists. A null value means it is missing from the generated catalog. Check for a specialized API before adding glue. Methods returning an event have separate receiver and lifetime requirements.
 
-## Register new items
+Use `cargo fabric coverage --fabric --json` to check a specific public field, constructor or overloaded method. Find the declaring class, member name and JVM descriptor together. `bindings` lists direct event, view and translated static keys. An empty list can also mean a specialized adapter covers the operation. Check `cargo fabric api` and the mod's selected binding report before writing glue. Test inherited contracts, callback ordering and lifecycle behavior in Minecraft.
 
-Use `fabric::content::{ItemKey, Item, CreativeTab}` in the common initializer. Match the namespace to the mod ID and register each key once. For a mod with `#[fabric::init(id = "amber")]`, put this inside `ModInitializer::on_initialize`.
+## Register items and mobs
+
+Register content inside `ModInitializer::on_initialize`. Use the mod ID as the namespace and register each key once. The following examples assume `#[fabric::init(id = "amber")]`. The macros attach resources to literal keys. Call `.register` to create the content.
 
 ```rust
-use fabric::content::{CreativeTab, Item, ItemKey};
+use fabric::content::{CreativeTab, Item, item};
 
-ItemKey::parse("amber:gem")
+item!("amber:gem", texture = "minecraft:item/amethyst_shard",
+      en_us = "Amber", fr_fr = "Ambre")
     .expect("valid item key")
     .register(|| Item::new().stacks_to(16).creative_tab(CreativeTab::INGREDIENTS))
     .expect("register gem");
 ```
 
-Add `.on_use(handler)` to override right-click behavior. The handler receives a player, level and hand. It runs synchronously on both sides. Perform authoritative changes only on the server. Keep localization and model assets under `resources/assets/<namespace>/`. Check creative tab placement, interaction, save and reload on a real game installation.
+For a custom asset, supply a resource identifier and put the source texture under `resources/assets/<namespace>/textures/`. Use `ItemKey::parse` with hand-authored resources. Add `.on_use(handler)` for right-click behavior. The handler receives a player, level and hand synchronously on both sides. Make authoritative changes on the server and resolve runtime IDs after registration.
+
+```rust
+use fabric::content::mob::{Attribute, Biomes, Cuboid, GroundSpawn, MobCategory,
+                           MobData, MobType, Renderer};
+
+const BODY: &[Cuboid] = &[Cuboid::new([-4, 0, -4], [8, 14, 8], [0, 0])];
+const STATS: &[Attribute] = &[Attribute::existing("minecraft:max_health", 24.0)];
+let glider = fabric::content::mob!("amber:glider", en_us = "Glider")
+    .expect("valid mob key");
+glider.register(
+    MobType::new(MobCategory::Creature, |_| MobData::new(0))
+        .dimensions(0.5, 0.875)
+        .tracking(8, 4)
+        .persistent()
+        .attributes(STATS)
+        .natural_spawn(GroundSpawn::new(Biomes::Key("minecraft:plains"), 7, 1, 3))
+        .renderer(Renderer::new(
+            "minecraft:textures/entity/slime/slime.png", [64, 32], BODY,
+        )),
+).expect("register glider");
+```
+
+The server factory provides initial data. Saved state overrides it on load. Keep renderer declarations in the common registration and let the packager isolate client classes. Pass a registered mob key to `Item::new().spawn_egg(glider)` when registering an egg.
+
+Use `Attribute::ranged` for custom attributes. Attach `.goals(GOALS)` with a static slice of `Goal` values. A `Goal::custom` check sees an owned snapshot. Its action returns a `GoalAction` for synchronous application on the server. Claim the controls the goal uses and test competing priorities, target loss and stop transitions. Exercise both allowed and excluded spawn sites independently of `/summon`. Verify give, use, save, reload, client tracking, models and resource reload on a real installation.
 
 ## Choose an event API
 
