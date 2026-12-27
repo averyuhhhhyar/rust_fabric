@@ -229,6 +229,45 @@ fn checked_held_interactions() -> Result<()> {
     )
 }
 
+// Instrument the statement inside its original exception handler. The result
+// declaration can move independently of the transition into native code.
+fn count_transitions(source: &str) -> Result<String> {
+    let mut calls = source.lines().filter(|line| line.contains("= dispatch("));
+    let Some(call) = calls.next() else {
+        anyhow::bail!("missing dispatch assignment in NativeBridge");
+    };
+    ensure!(
+        calls.next().is_none() && call.matches("= dispatch(").count() == 1,
+        "ambiguous dispatch assignment in NativeBridge"
+    );
+    let indent = &call[..call.len() - call.trim_start().len()];
+    Ok(source.replacen(
+        call,
+        &format!("{indent}Check.transitions.incrementAndGet();\n{call}"),
+        1,
+    ))
+}
+
+#[test]
+fn transition_counter_tracks_the_production_dispatch_site() -> Result<()> {
+    let template = include_str!("../../../../java/bridge/Events.java.in");
+    let counter = "Check.transitions.incrementAndGet();";
+    let instrumented = count_transitions(template)?;
+    ensure!(instrumented.matches(counter).count() == 1);
+    ensure!(
+        instrumented
+            .split_once(counter)
+            .is_some_and(|(_, after)| after.trim_start().starts_with("result = dispatch("))
+    );
+    ensure!(
+        count_transitions("int result = dispatch(1);")?
+            == format!("{counter}\nint result = dispatch(1);")
+    );
+    ensure!(count_transitions("private static native int dispatch();").is_err());
+    ensure!(count_transitions(&template.repeat(2)).is_err());
+    Ok(())
+}
+
 fn execute(
     tools: &Tools,
     project: &Project,
@@ -273,14 +312,7 @@ fn execute(
     );
     match adapter {
         Adapter::Instrumented => {
-            ensure!(
-                source_text.matches("int result = dispatch(").count() == 1,
-                "changed dispatch site requires updating test instrumentation"
-            );
-            let instrumented = source_text.replace(
-                "int result = dispatch(",
-                "Check.transitions.incrementAndGet(); int result = dispatch(",
-            );
+            let instrumented = count_transitions(&source_text)?;
             let instrumented = if modes.contains(&"held") {
                 let scan = "for (Rule rule : rules)";
                 let scratch = "ThreadLocal.withInitial(Mask::new)";
