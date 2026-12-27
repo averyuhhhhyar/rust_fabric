@@ -28,7 +28,7 @@ pub(super) fn undo_redo(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let done = call.source.with_block_updates(policy, |source| {
         let mut done = 0;
         for _ in 0..times {
-            match call.state.history.step(source, redo) {
+            match call.state.history.step(source, redo, call.state.reorder) {
                 Ok(true) => done += 1,
                 Ok(false) => break,
                 Err(error) => return Ok(Err(error)),

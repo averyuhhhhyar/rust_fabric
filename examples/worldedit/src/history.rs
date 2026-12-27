@@ -4,11 +4,14 @@
 //! densely and block-entity payloads sparsely. Both undo and redo replay the
 //! original write order, reversing it for undo to handle overlapping moves.
 mod biomes;
-use crate::Result;
+use crate::{
+    Result,
+    edit_session::reorder::{self, Reorder},
+};
 use biomes::BiomeChanges;
 use fabric::server::{
     biomes::BiomeEdits,
-    blocks::{BlockEntities, BlockPos, Edits, MAX_ENTITY_BYTES, StateId},
+    blocks::{BlockBatch, BlockEntities, BlockPos, Edits, MAX_ENTITY_BYTES, StateId},
     commands::Context,
 };
 use std::{
@@ -38,6 +41,31 @@ pub(crate) struct ChangeSet {
 }
 
 impl ChangeSet {
+    /// Record only completed writes from an interrupted multi-stage operation.
+    /// Neighbor updates can already have replaced the state at a later row,
+    /// so the first write per position needs the pre-stage snapshot.
+    pub(crate) fn record_partial_stages(
+        &mut self,
+        before: &BlockBatch,
+        edits: &Edits,
+        writes: &Edits,
+        tags: &BlockEntities,
+        completed: usize,
+    ) {
+        let mut seen = std::collections::HashMap::with_capacity(edits.len());
+        for (i, (at, _)) in edits.iter().enumerate() {
+            if let Some(state) = StateId::from_raw(before.states[i]) {
+                seen.insert(at, (state, before.entities.get(i)));
+            }
+        }
+        for (i, (at, after)) in writes.iter().take(completed).enumerate() {
+            if let Some((old, tag)) = seen.insert(at, (after, tags.get(i))) {
+                self.affected += usize::from(old != after);
+                self.record(at, old, after, tag, tags.get(i));
+            }
+        }
+    }
+
     pub fn record(
         &mut self,
         at: BlockPos,
@@ -75,13 +103,20 @@ impl ChangeSet {
             + (self.before.len() + self.after.len()) * 64
     }
 
-    fn replay(&self, source: &mut Context, redo: bool) -> Result<()> {
+    fn replay(&self, source: &mut Context, redo: bool, mode: Reorder) -> Result<()> {
         if !redo {
             for changes in self.biomes.iter().rev() {
                 changes.undo(source)?;
             }
         }
         let tags = if redo { &self.after } else { &self.before };
+        let mut write = |edits: &Edits, entities: &BlockEntities| {
+            if mode == Reorder::Multi {
+                reorder::write(source, edits, entities, None)
+            } else {
+                write_batches(source, edits, entities, |_, _| {})
+            }
+        };
         let mut edits = Edits::with_capacity(BATCH.min(self.blocks.len()));
         let mut entities = BlockEntities::default();
         let mut add = |(i, change): (usize, &BlockChange)| -> Result<()> {
@@ -89,7 +124,7 @@ impl ChangeSet {
             if edits.len() == BATCH
                 || tag.is_some_and(|t| entities.encoded_len() + 8 + t.len() > MAX_ENTITY_BYTES)
             {
-                write_batches(source, &edits, &entities, |_, _| {})?;
+                write(&edits, &entities)?;
                 edits.clear();
                 entities.clear();
             }
@@ -108,7 +143,7 @@ impl ChangeSet {
                 .rev()
                 .try_for_each(&mut add)?;
         }
-        write_batches(source, &edits, &entities, |_, _| {})?;
+        write(&edits, &entities)?;
         if redo {
             for changes in &self.biomes {
                 changes.redo(source)?;
@@ -135,7 +170,8 @@ impl History {
     }
 
     fn remember_with_budget(&mut self, change: ChangeSet, budget: usize) {
-        if change.affected == 0 && change.biomes.is_empty() {
+        // ChangeSetExtent records an edit even if every request returns false.
+        if change.affected == 0 && change.blocks.is_empty() && change.biomes.is_empty() {
             return;
         }
         self.future.clear();
@@ -148,7 +184,7 @@ impl History {
         }
     }
 
-    pub fn step(&mut self, source: &mut Context, redo: bool) -> Result<bool> {
+    pub fn step(&mut self, source: &mut Context, redo: bool, mode: Reorder) -> Result<bool> {
         let next = if redo {
             self.future.last()
         } else {
@@ -156,7 +192,7 @@ impl History {
         };
         let Some(change) = next else { return Ok(false) };
         // Move the cursor only after all batches completed successfully.
-        change.replay(source, redo)?;
+        change.replay(source, redo, mode)?;
         if redo {
             if let Some(change) = self.future.pop() {
                 self.past.push_back(change);
@@ -195,6 +231,41 @@ pub(crate) fn write_batches(
 mod tests {
     use super::*;
 
+    #[test]
+    fn incomplete_stages_record_only_finished_rows_even_if_only_a_clear() {
+        let id = |n| StateId::from_raw(n).unwrap();
+        let a = BlockPos::new(1, 2, 3);
+        let b = BlockPos::new(4, 5, 6);
+        let mut edits = Edits::default();
+        edits.push(a, id(7));
+        edits.push(b, id(8));
+        let mut before = BlockBatch {
+            states: vec![4, 5],
+            ..BlockBatch::default()
+        };
+        let tag: Arc<[u8]> = Arc::new([10, 0, 0, 0]);
+        before.entities.insert(1, Arc::clone(&tag)).unwrap();
+        let mut physical = Edits::default();
+        physical.push(b, id(0));
+        physical.push(a, id(7));
+        physical.push(b, id(8));
+        for n in 0..=2 {
+            let mut history = ChangeSet::default();
+            history.record_partial_stages(&before, &edits, &physical, &BlockEntities::default(), n);
+            assert_eq!(history.affected, n);
+            assert_eq!(history.blocks.len(), n);
+            if n > 0 {
+                let clear = &history.blocks[0];
+                assert_eq!((clear.at, clear.before, clear.after), (b, id(5), id(0)));
+                assert_eq!(history.before.get(&0), Some(&tag));
+                assert!(history.after.is_empty());
+            }
+            if n > 1 {
+                let place = &history.blocks[1];
+                assert_eq!((place.at, place.before, place.after), (a, id(4), id(7)));
+            }
+        }
+    }
     fn edit(count: usize) -> ChangeSet {
         ChangeSet {
             affected: count,

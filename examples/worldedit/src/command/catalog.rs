@@ -385,6 +385,12 @@ pub(super) const COMMANDS: &[Spec] = &[
         "[-p <page>]",
         super::chunks::list
     ),
+    command!(
+        ["/reorder"],
+        "reorder",
+        "[reorderMode]",
+        super::performance::reorder
+    ),
     command!(["/fast"], "fast", "[fastMode]", super::performance::fast),
     command!(
         ["/perf"],

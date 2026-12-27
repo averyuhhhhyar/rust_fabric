@@ -5,6 +5,7 @@
 //! separately from actual world changes.
 pub(crate) mod biomes;
 pub(crate) mod mining;
+pub(crate) mod reorder;
 use crate::{
     Error, Result,
     function::{BlockCatalog, Mask, Pattern},
@@ -104,22 +105,36 @@ impl<'a, 'env, 'local> EditSession<'a, 'env, 'local> {
         if self.pending.is_empty() {
             return Ok(());
         }
-        crate::history::write_batches(self.source, &self.pending, &self.entities, |start, old| {
-            self.history.affected += old.states.len();
-            for (row, ((at, after), raw)) in
-                self.pending.iter().skip(start).zip(old.states).enumerate()
-            {
-                if let Some(before) = StateId::from_raw(raw) {
-                    self.history.record(
-                        at,
-                        before,
-                        after,
-                        old.entities.get(row),
-                        self.entities.get(start + row),
-                    );
-                }
-            }
-        })?;
+        if self.state.reorder == reorder::Reorder::Multi {
+            reorder::write(
+                self.source,
+                &self.pending,
+                &self.entities,
+                Some(&mut self.history),
+            )?;
+        } else {
+            crate::history::write_batches(
+                self.source,
+                &self.pending,
+                &self.entities,
+                |start, old| {
+                    self.history.affected += old.states.len();
+                    for (row, ((at, after), raw)) in
+                        self.pending.iter().skip(start).zip(old.states).enumerate()
+                    {
+                        if let Some(before) = StateId::from_raw(raw) {
+                            self.history.record(
+                                at,
+                                before,
+                                after,
+                                old.entities.get(row),
+                                self.entities.get(start + row),
+                            );
+                        }
+                    }
+                },
+            )?;
+        }
         self.entities.clear();
         self.pending.clear();
         Ok(())

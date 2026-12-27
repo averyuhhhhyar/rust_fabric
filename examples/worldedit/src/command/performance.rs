@@ -148,6 +148,25 @@ fn deprecate(call: &mut Call, arg: Option<&str>) -> Result<()> {
     Ok(())
 }
 
+pub(super) fn reorder(call: &mut Call, args: &mut Arguments) -> Result<()> {
+    let requested = args
+        .next()
+        .map(crate::edit_session::reorder::Reorder::parse)
+        .transpose()?;
+    args.finish()?;
+    let message = if let Some(mode) = requested {
+        call.state.reorder = mode;
+        "The reorder mode is now "
+    } else {
+        "The reorder mode is "
+    };
+    call.source.reply_styled(&[
+        span(message, PURPLE),
+        span(call.state.reorder.name(), PURPLE),
+    ])?;
+    Ok(())
+}
+
 pub(super) fn fast(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let input = args.next();
     let requested = input.map(|word| boolean(word, "[fastMode]")).transpose()?;
