@@ -79,7 +79,8 @@ impl Batch {
             flags
                 | (u8::from(item.use_item.is_some()) << 4)
                 | (u8::from(tab.is_some()) << 5)
-                | (u8::from(egg.is_some()) << 6),
+                | (u8::from(egg.is_some()) << 6)
+                | (u8::from(item.block_item) << 7),
         );
         if let Some(handler) = item.use_item {
             self.handlers.push(handler);

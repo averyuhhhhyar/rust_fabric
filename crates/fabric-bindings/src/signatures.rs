@@ -1,5 +1,5 @@
 // Generated Rust signatures for the complete validated API.
-const SIGNATURES_API: u64 = 5036665491180333337u64;
+const SIGNATURES_API: u64 = 7018717594687235636u64;
 #[cfg(rf_facade)]
 mod signatures {
     #[cfg(not(rf_live = "type.Block"))]

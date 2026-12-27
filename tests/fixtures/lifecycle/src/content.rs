@@ -1,9 +1,9 @@
 //! No Java source in the mod. The GameTest observes the installed items.
 use fabric::content::mob::{
-    Biomes, Cuboid, GroundSpawn, MobCategory, MobData, MobKey, MobType, Renderer,
+    Biomes, Cuboid, GroundSpawn, MobCategory, MobData, MobKey, MobType, Renderer, Surface,
 };
 use fabric::{
-    content::{CreativeTab, Item, ItemKey, Rarity, RegistrationError},
+    content::{Block, BlockSound, CreativeTab, Item, ItemKey, Rarity, RegistrationError},
     minecraft::{
         InteractionHand, InteractionResult, ItemId, Level, Player, Registry, cached_items,
     },
@@ -55,6 +55,12 @@ const GOALS: &[Goal] = &[
     ),
 ];
 
+const GLIDER_LAYERS: &[fabric::content::mob::ModelLayer] =
+    &[fabric::content::mob::ModelLayer::new(
+        "minecraft:textures/entity/slime/magmacube.png",
+        &[Cuboid::new([-6, 14, -6], [12, 2, 12], [0, 0])],
+    )
+    .when_bits(2)];
 const GLIDER_BODY: &[Cuboid] = &[Cuboid::new([-4, 0, -4], [8, 14, 8], [0, 0])];
 const GEM: &str = "rustfabric_lifecycle:gem";
 
@@ -77,12 +83,43 @@ pub(super) fn register() -> Result<(), RegistrationError> {
     assert!(cached_items().is_none());
     // A dead expression must not leave resource data in the linked library.
     if false {
+        fabric::content::block!(
+            "rustfabric_lifecycle:unreachable_block",
+            model = "minecraft:block/coal_block",
+        )?
+        .register(Block::new())?;
         fabric::content::item!(
             "rustfabric_lifecycle:unreachable",
             model = "minecraft:item/coal"
         )?
         .register(Item::new)?;
     }
+    let brick = fabric::content::block!(
+        "rustfabric_lifecycle:beacon_brick",
+        texture = "minecraft:block/gold_block",
+        item = true,
+        en_us = "Beacon Brick",
+        fr_fr = "Brique phare",
+    )?
+    .register(
+        Block::new()
+            .strength(3.0, 7.0)
+            .light(12)
+            .on_use(|player, level, position| {
+                if player.is_spectator()? || level.block_state(position)?.is_air()? {
+                    return Ok(InteractionResult::Pass);
+                }
+                let health = player.health()?;
+                let max = player.max_health()?;
+                if health >= max {
+                    return Ok(InteractionResult::Fail);
+                }
+                player.set_health((health + 1.0).min(max))?;
+                Ok(InteractionResult::SuccessServer)
+            })
+            .sound(BlockSound::Glass),
+    )?;
+    brick.register_item(|| Item::new().creative_tab(CreativeTab::BUILDING_BLOCKS))?;
     MobKey::parse("rustfabric_lifecycle:sentinel")
         .unwrap()
         .register(
@@ -112,13 +149,21 @@ pub(super) fn register() -> Result<(), RegistrationError> {
             .dimensions(0.5, 0.875)
             .tracking(8, 4)
             .persistent()
-            .natural_spawn(GroundSpawn::new(Biomes::Key("minecraft:plains"), 7, 1, 3))
+            .natural_spawn(
+                GroundSpawn::new(Biomes::Key("minecraft:plains"), 7, 1, 3)
+                    .height(-64, 255)
+                    .on(Surface::Tag("minecraft:dirt"))
+                    .predicate(|site| !site.chunk_generation && site.x % 2 == 0),
+            )
             .renderer(
                 Renderer::new(
                     "minecraft:textures/entity/slime/slime.png",
                     [64, 32],
                     GLIDER_BODY,
                 )
+                .layers(GLIDER_LAYERS)
+                .bob(4, 20)
+                .walk_sway(15)
                 .shadow(0.25)
                 .variant(1, "minecraft:textures/entity/slime/magmacube.png"),
             ),

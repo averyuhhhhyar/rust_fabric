@@ -1,9 +1,20 @@
 package dev.rustfabric.tests;
 
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
 import java.util.ArrayList;
 import net.fabricmc.fabric.api.creativetab.v1.CreativeModeTabEvents;
 import net.fabricmc.fabric.api.creativetab.v1.FabricCreativeModeTabOutput;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.context.UseOnContext;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.sounds.BlockSoundSets;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.item.CreativeModeTab;
@@ -22,6 +33,60 @@ public final class ContentTest {
     private static Item item(String path) {
         var id = Identifier.parse("rustfabric_lifecycle:" + path);
         return BuiltInRegistries.ITEM.getOptional(id).orElseThrow();
+    }
+
+    @GameTest
+    public void declaredBlocks(GameTestHelper test) throws Exception {
+        var id = Identifier.parse("rustfabric_lifecycle:beacon_brick");
+        var block = BuiltInRegistries.BLOCK.getOptional(id).orElseThrow();
+        var item = BuiltInRegistries.ITEM.getOptional(id).orElseThrow();
+        test.assertTrue(item instanceof BlockItem placed && placed.getBlock() == block
+            && block.asItem() == item && Item.BY_BLOCK.get(block) == item, "Both block-item directions");
+        test.assertTrue(block.getDescriptionId().equals("block.rustfabric_lifecycle.beacon_brick")
+            && item.getDescriptionId().equals(block.getDescriptionId()), "Shared block language key");
+
+        var level = test.getLevel();
+        var support = new BlockPos(1, 0, 1);
+        test.setBlock(support, Blocks.STONE);
+        var player = test.makeMockServerPlayer(GameType.SURVIVAL);
+        var stack = new ItemStack(item, 2);
+        player.setItemInHand(InteractionHand.MAIN_HAND, stack);
+        var target = test.absolutePos(support);
+        var hit = new BlockHitResult(Vec3.atCenterOf(target), Direction.UP, target, false);
+        var result = item.useOn(new UseOnContext(player, InteractionHand.MAIN_HAND, hit));
+        var state = test.getBlockState(support.above());
+        test.assertTrue(result.consumesAction() && stack.getCount() == 1 && state.is(block),
+            "Placement consumes one block item");
+        test.assertTrue(Block.stateById(Block.getId(state)) == state, "Registered state ID round trip");
+        test.assertTrue(state.getLightEmission() == 12 && state.getDestroySpeed(level, target.above()) == 3
+            && block.getExplosionResistance() == 7 && state.getSounds().orElseThrow().equals(BlockSoundSets.GLASS),
+            "Block properties survive placement");
+        var use = hit.withPosition(target.above());
+        player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+        player.setHealth(7);
+        var worker = new FutureTask<>(() -> state.useWithoutItem(level, player, use));
+        Thread.startVirtualThread(worker);
+        test.assertTrue(worker.get(2, TimeUnit.SECONDS) == InteractionResult.FAIL && player.getHealth() == 7,
+            "Worker rejected before touching live player state");
+        test.assertTrue(state.useWithoutItem(level, player, use) == InteractionResult.SUCCESS_SERVER
+            && player.getHealth() == 8, "Owner thread enters Rust and changes health once");
+        player.setHealth(player.getMaxHealth());
+        test.assertTrue(state.useWithoutItem(level, player, use) == InteractionResult.FAIL,
+            "Rust can reject the default action");
+        test.setBlock(support.above(), Blocks.AIR);
+        player.setHealth(7);
+        test.assertTrue(state.useWithoutItem(level, player, use) == InteractionResult.FAIL
+            && player.getHealth() == 7, "Stale action rejected after removal");
+
+        var params = new CreativeModeTab.ItemDisplayParameters(level.enabledFeatures(), false, level.registryAccess());
+        var display = new ArrayList<ItemStack>();
+        var search = new ArrayList<ItemStack>();
+        var output = new FabricCreativeModeTabOutput(params, display, search);
+        var tab = ResourceKey.create(Registries.CREATIVE_MODE_TAB, Identifier.parse("minecraft:building_blocks"));
+        CreativeModeTabEvents.modifyOutputEvent(tab).invoker().modifyOutput(output);
+        test.assertTrue(display.stream().filter(s -> s.is(item)).count() == 1
+            && search.stream().anyMatch(s -> s.is(item)), "Block item appears in its creative tab");
+        test.succeed();
     }
 
     @GameTest

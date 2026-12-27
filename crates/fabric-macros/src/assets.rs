@@ -14,6 +14,14 @@ pub fn item(input: ParseStream<'_>) -> syn::Result<TokenStream> {
     }))
 }
 
+pub fn block(input: ParseStream<'_>) -> syn::Result<TokenStream> {
+    let (id, record) = record(input, "block")?;
+    Ok(quote!({
+        ::fabric::__private::if_content_blocks! { ::core::hint::black_box(#record); }
+        ::fabric::content::BlockKey::parse(#id)
+    }))
+}
+
 pub fn mob(input: ParseStream<'_>) -> syn::Result<TokenStream> {
     let (id, record) = record(input, "entity")?;
     Ok(quote!({
@@ -32,15 +40,19 @@ fn record(input: ParseStream<'_>, kind: &str) -> syn::Result<(LitStr, String)> {
         }
         let field: Ident = input.parse()?;
         input.parse::<Token![=]>()?;
-        let value: LitStr = input.parse()?;
-        if fields.insert(field.to_string(), value.value()).is_some() {
+        let value = if kind == "block" && field == "item" {
+            input.parse::<syn::LitBool>()?.value.to_string()
+        } else {
+            input.parse::<LitStr>()?.value()
+        };
+        if fields.insert(field.to_string(), value).is_some() {
             return Err(syn::Error::new(
                 field.span(),
                 format!("duplicate asset option {field}"),
             ));
         }
     }
-    if fields.is_empty() {
+    if fields.keys().all(|name| name == "item") {
         return Err(syn::Error::new(
             id.span(),
             "expected a model, texture or translation",
@@ -63,6 +75,22 @@ fn record(input: ParseStream<'_>, kind: &str) -> syn::Result<(LitStr, String)> {
 mod tests {
     use super::*;
     use syn::parse::Parser;
+
+    #[test]
+    fn block_item_is_an_explicit_boolean() {
+        assert!(
+            block
+                .parse_str(r#""m:cube", texture="m:block/cube", item=true"#)
+                .is_ok()
+        );
+        assert!(
+            block
+                .parse_str(r#""m:cube", model="m:block/cube", item="yes""#)
+                .is_err()
+        );
+        assert!(block.parse_str(r#""m:cube", item=true"#).is_err());
+        assert!(item.parse_str(r#""m:cube", item=true"#).is_err());
+    }
 
     #[test]
     fn canonical_literals() {

@@ -5,7 +5,17 @@ import net.minecraft.resources.Identifier;
 
 // Common declarations cannot resolve client model or rendering classes.
 record ContentAppearance(Identifier texture, int mask, Identifier alternate, float shadow,
-                         int width, int height, List<Cube> cubes) {
+                         int width, int height,
+                         // @if content.mob_animation
+                         int heightDelta, int period, int sway,
+                         // @end
+                         // @if content.mob_layers
+                         List<Layer> layers,
+                         // @end
+                         List<Cube> cubes) {
+    // @if content.mob_layers
+    record Layer(int mask, Identifier texture, List<Cube> cubes) {}
+    // @end
     record Cube(int x, int y, int z, int w, int h, int d, int u, int v) {}
 
     static ContentAppearance read(ByteBuffer data) {
@@ -17,10 +27,38 @@ record ContentAppearance(Identifier texture, int mask, Identifier alternate, flo
         float shadow = data.getFloat();
         int width = Short.toUnsignedInt(data.getShort());
         int height = Short.toUnsignedInt(data.getShort());
-        int count = Byte.toUnsignedInt(data.get());
-        if (!Float.isFinite(shadow) || shadow < 0 || count == 0 || data.remaining() < 13 * count) {
-            throw ContentMobs.invalid();
+        if (!Float.isFinite(shadow) || shadow < 0) throw ContentMobs.invalid();
+        var base = geometry(data, width, height);
+        // @if content.mob_animation
+        if (data.remaining() < 4) throw ContentMobs.invalid();
+        int heightDelta = Byte.toUnsignedInt(data.get());
+        int period = Short.toUnsignedInt(data.getShort());
+        int sway = Byte.toUnsignedInt(data.get());
+        if ((heightDelta == 0) != (period == 0) || sway > 180) throw ContentMobs.invalid();
+        // @end
+        // @if content.mob_layers
+        if (!data.hasRemaining()) throw ContentMobs.invalid();
+        int size = Byte.toUnsignedInt(data.get());
+        var layers = new ArrayList<Layer>(size);
+        for (int i = 0; i < size; ++i) {
+            if (data.remaining() < 4) throw ContentMobs.invalid();
+            layers.add(new Layer(data.getInt(), ContentMobs.key(data), geometry(data, width, height)));
         }
+        // @end
+        return new ContentAppearance(texture, mask, alternate, shadow, width, height,
+            // @if content.mob_animation
+            heightDelta, period, sway,
+            // @end
+            // @if content.mob_layers
+            List.copyOf(layers),
+            // @end
+            base);
+    }
+
+    private static List<Cube> geometry(ByteBuffer data, int width, int height) {
+        if (!data.hasRemaining()) throw ContentMobs.invalid();
+        int count = Byte.toUnsignedInt(data.get());
+        if (count == 0 || data.remaining() < 13 * count) throw ContentMobs.invalid();
         var cubes = new ArrayList<Cube>(count);
         for (int i = 0; i < count; ++i) {
             int x = data.getShort(), y = data.getShort(), z = data.getShort();
@@ -31,6 +69,6 @@ record ContentAppearance(Identifier texture, int mask, Identifier alternate, flo
             }
             cubes.add(new Cube(x, y, z, w, h, d, u, v));
         }
-        return new ContentAppearance(texture, mask, alternate, shadow, width, height, List.copyOf(cubes));
+        return List.copyOf(cubes);
     }
 }

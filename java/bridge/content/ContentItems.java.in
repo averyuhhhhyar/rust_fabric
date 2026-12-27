@@ -1,6 +1,10 @@
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
+// @if content.block_item
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.level.block.Block;
+// @end
 // @if content.spawn_egg
 import net.minecraft.core.dispenser.DispenseBehaviorIds;
 import net.minecraft.world.item.SpawnEggItem;
@@ -85,6 +89,10 @@ final class ContentItems {
         allowed |= 64;
         var eggs = new java.util.HashSet<ResourceKey<Item>>();
         // @end
+        // @if content.block_item
+        allowed |= 128;
+        var blocks = new LinkedHashMap<ResourceKey<Item>, Block>();
+        // @end
         while (data.hasRemaining()) {
             var id = identifier(data);
             if (!id.getNamespace().equals("@ID@") || data.remaining() < 6) throw invalid();
@@ -121,6 +129,15 @@ final class ContentItems {
                 eggs.add(key);
             }
             // @end
+            // @if content.block_item
+            if ((flags & 128) != 0) {
+                if ((flags & (16 | 64)) != 0) throw invalid();
+                var block = BuiltInRegistries.BLOCK.getOptional(id).orElseThrow(ContentItems::invalid);
+                if (Item.BY_BLOCK.containsKey(block)) throw new IllegalStateException("Duplicate block item " + id);
+                properties.useBlockDescriptionPrefix();
+                blocks.put(key, block);
+            }
+            // @end
             entries.put(key, properties);
         }
         // @if content.item_use
@@ -139,7 +156,14 @@ final class ContentItems {
                 // @if content.spawn_egg
                 eggs.contains(entry.getKey()) ? new SpawnEggItem(properties) :
                 // @end
+                // @if content.block_item
+                blocks.containsKey(entry.getKey()) ? new BlockItem(blocks.get(entry.getKey()), properties) :
+                // @end
                 new Item(properties);
+            // @if content.block_item
+            // Mirror vanilla item registration, including Block.asItem().
+            if (item instanceof BlockItem blockItem) blockItem.registerBlocks(Item.BY_BLOCK, item);
+            // @end
             Registry.register(BuiltInRegistries.ITEM, entry.getKey(), item);
             // @if content.creative
             var tab = tabs.get(entry.getKey());

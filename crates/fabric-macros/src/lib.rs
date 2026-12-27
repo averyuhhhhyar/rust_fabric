@@ -20,6 +20,17 @@ pub fn item(input: TokenStream) -> TokenStream {
         .into()
 }
 
+/// Declare a typed block key. A texture generates a uniform cube and a
+/// blockstate. A model references an existing block model. Add `item = true`
+/// to generate the matching item definition for a registered block item.
+#[proc_macro]
+pub fn block(input: TokenStream) -> TokenStream {
+    assets::block
+        .parse(input)
+        .unwrap_or_else(Error::into_compile_error)
+        .into()
+}
+
 /// Declare a typed mob key with language entries for its display name.
 #[proc_macro]
 pub fn mob(input: TokenStream) -> TokenStream {
@@ -212,6 +223,12 @@ fn expand(args: Tokens, item: ItemStruct) -> syn::Result<Tokens> {
             rf::export_dispatch!(rf, #dispatch, #command, #play);
             // Compile these adapters only when the linked mod uses the
             // corresponding API. The regular export macro owns both ABIs.
+            rf::if_content_mob_predicate! {
+                #[::fabric::java_export(class = #mob_api, abi = "panama", name = "canSpawn")]
+                fn __rf_can_spawn(slot: i32, x: i32, y: i32, z: i32, sea_level: i32, brightness: i32, generation: i32) -> i32 {
+                    rf::mob_predicate(slot, x, y, z, sea_level, brightness, generation)
+                }
+            }
             rf::if_content_mob_goals! {
                 #[::fabric::java_export(class = #mob_api, abi = "panama", name = "goal")]
                 fn __rf_mob_goal(slot: i32, opcode: i32, id: i32, tick: i32, health: f32, data: i32, target: i64) -> i64 {
@@ -228,10 +245,28 @@ fn expand(args: Tokens, item: ItemStruct) -> syn::Result<Tokens> {
                     rf::create_mob(slot, id)
                 }
             }
+            rf::if_content_blocks! {
+                #[::fabric::java_export(class = #content_api, abi = "panama", name = "blocks")]
+                fn __rf_blocks(out: &mut [u8]) -> i32 {
+                    rf::content_blocks(out)
+                }
+            }
             rf::if_content_items! {
                 #[::fabric::java_export(class = #content_api, abi = "panama", name = "items")]
                 fn __rf_items(out: &mut [u8]) -> i32 {
                     rf::content_items(out)
+                }
+            }
+            rf::if_content_block_use! {
+                #[::fabric::java_export(class = #content_api, name = "useBlock")]
+                fn __rf_use_block<'a>(
+                    java: &mut ::fabric::java::Java<'_, 'a>,
+                    slot: i32,
+                    player: rf::JObject<'a>,
+                    level: rf::JObject<'a>,
+                    position: rf::JObject<'a>,
+                ) -> ::fabric::Result<i32> {
+                    rf::use_block(java, slot, player, level, position)
                 }
             }
             rf::if_content_item_use! {

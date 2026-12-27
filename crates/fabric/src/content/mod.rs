@@ -1,4 +1,4 @@
-//! Register items and [mobs](mob) from the common mod initializer.
+//! Register blocks, items and [mobs](mob) from the common mod initializer.
 //!
 //! ```no_run
 //! use fabric::content::{Item, Rarity, item};
@@ -30,13 +30,26 @@
 //! reference existing ones by identifier. `mob!("amber:pet", en_us = "Pet")`
 //! creates a [mob::MobKey] with a localized name.
 //!
+//! `block!` accepts `texture = "amber:block/brick"` for a uniform cube
+//! or `model = "minecraft:block/stone"` for an existing block model. Both
+//! generate a single-variant blockstate. Add `item = true` for a matching
+//! item definition and register the item with [BlockKey::register_item].
+//! For custom states and multipart variants, supply your own blockstate
+//! and use the macro only for translations.
+//!
 //! Use the macros at registration sites. Cargo Fabric packages declarations
 //! retained in linked code, even behind runtime conditions. A declaration
 //! alone does not select registration support. Translation keys merge with
 //! authored language files. Conflicting keys and model files are errors.
 
-pub use fabric_macros::{item, mob};
+pub use block::{Block, BlockKey, BlockSound, BlockUse};
+fabric_bindings::if_content_block_use! {
+    #[doc(hidden)]
+    pub use block::use_block;
+}
+pub use fabric_macros::{block, item, mob};
 
+mod block;
 pub mod mob;
 mod phase;
 #[cfg(test)]
@@ -59,6 +72,7 @@ pub type Use = for<'frame, 'local> fn(
 pub struct CreativeTab(&'static str);
 
 impl CreativeTab {
+    pub const BUILDING_BLOCKS: Self = Self("minecraft:building_blocks");
     pub const INGREDIENTS: Self = Self("minecraft:ingredients");
     pub const TOOLS_AND_UTILITIES: Self = Self("minecraft:tools_and_utilities");
     pub const COMBAT: Self = Self("minecraft:combat");
@@ -137,6 +151,7 @@ pub struct Item {
     fire_resistant: bool,
     use_item: Option<Use>,
     tab: Option<CreativeTab>,
+    block_item: bool,
     egg: Option<mob::MobKey<'static>>,
 }
 
@@ -155,6 +170,7 @@ impl Item {
             fire_resistant: false,
             use_item: None,
             tab: None,
+            block_item: false,
             egg: None,
         }
     }
@@ -215,6 +231,9 @@ impl Item {
     }
 
     fn validate(self) -> Result<(), RegistrationError> {
+        if self.block_item && (self.use_item.is_some() || self.egg.is_some()) {
+            return Err(RegistrationError::IncompatibleBlockItem);
+        }
         if let Some(key) = self.egg {
             if self.use_item.is_some() {
                 return Err(RegistrationError::IncompatibleSpawnEgg);
@@ -250,6 +269,9 @@ pub enum RegistrationError {
     InvalidDurability,
     StackableDamageable,
     DescriptorFull,
+    IncompatibleBlockItem,
+    UnregisteredBlock,
+    InvalidBlockSettings,
     IncompatibleSpawnEgg,
     UnregisteredMob,
 }
@@ -258,16 +280,19 @@ impl fmt::Display for RegistrationError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         use RegistrationError::*;
         f.write_str(match self {
-            InvalidKey => "expected a lowercase namespaced item identifier",
+            InvalidKey => "expected a lowercase namespaced identifier",
             OutsideInitializer => "register items on the common initializer thread",
-            ForeignNamespace => "the item's namespace must match the mod ID",
-            Duplicate => "the item is already registered by this mod",
+            ForeignNamespace => "the namespace must match the mod ID",
+            Duplicate => "duplicate registration in this registry",
             InvalidStackSize => "expected an item stack size from 1 to 99",
             InvalidDurability => "expected positive item durability",
             StackableDamageable => "a damageable item must have a stack size of one",
+            IncompatibleBlockItem => "a block item cannot override use or act as a spawn egg",
+            UnregisteredBlock => "register this block before its item",
+            InvalidBlockSettings => "invalid block strength, blast resistance or light level",
             IncompatibleSpawnEgg => "a spawn egg cannot override item use",
             UnregisteredMob => "register this mob before its spawn egg",
-            DescriptorFull => "item definitions exceed the 64 KiB limit",
+            DescriptorFull => "registration data exceed the 64 KiB limit",
         })
     }
 }
@@ -276,7 +301,11 @@ impl std::error::Error for RegistrationError {}
 
 #[doc(hidden)]
 pub fn initialize(entries: &fabric_runtime::Entries, kind: i32, id: &'static str) -> i32 {
-    if kind != 1 || !(fabric_bindings::CONTENT_ITEMS || fabric_bindings::CONTENT_MOBS) {
+    if kind != 1
+        || !(fabric_bindings::CONTENT_ITEMS
+            || fabric_bindings::CONTENT_MOBS
+            || fabric_bindings::CONTENT_BLOCKS)
+    {
         return fabric_runtime::initialize(entries, kind);
     }
     fabric_runtime::contain_unwind(|| {
@@ -288,13 +317,25 @@ pub fn initialize(entries: &fabric_runtime::Entries, kind: i32, id: &'static str
                 run()
             }
         };
-        if fabric_bindings::CONTENT_MOBS {
-            mob::initialize(id, items)
+        let mobs = || {
+            if fabric_bindings::CONTENT_MOBS {
+                mob::initialize(id, items)
+            } else {
+                items()
+            }
+        };
+        if fabric_bindings::CONTENT_BLOCKS {
+            block::initialize(id, mobs)
         } else {
-            items()
+            mobs()
         }
     })
     .unwrap_or(-2)
+}
+
+#[doc(hidden)]
+pub fn blocks(out: &mut [u8]) -> i32 {
+    block::take(out)
 }
 
 #[doc(hidden)]

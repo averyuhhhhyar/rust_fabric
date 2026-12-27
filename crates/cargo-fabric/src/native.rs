@@ -383,11 +383,15 @@ impl Library {
                 "incorrect export set for {symbol} for {platform}"
             );
         }
-        let items = plan.includes("content.items");
-        let mobs = plan.includes("content.mobs");
+        let resources = !plan.probing()
+            && ["content.items", "content.mobs", "content.blocks"]
+                .iter()
+                .any(|key| plan.includes(key));
         let guards = linked_keys(&obj, |section| {
-            if !plan.probing() && (items || mobs) {
-                metadata.assets.scan(section, &metadata.id, items, mobs)?;
+            if resources {
+                metadata
+                    .assets
+                    .scan(section, &metadata.id, |key| plan.includes(key))?;
             }
             Ok(())
         })?;

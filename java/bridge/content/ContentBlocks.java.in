@@ -1,0 +1,123 @@
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
+// @if content.block_use
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.BlockHitResult;
+// @end
+import net.minecraft.core.Registry;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.sounds.BlockSoundSets;
+import net.minecraft.world.level.block.state.BlockBehaviour;
+
+/** Common registration before block items or event callbacks can observe a block. */
+final class ContentBlocks {
+    private ContentBlocks() {}
+
+    static void install() {
+        byte[] bytes = new byte[65536];
+        int length = ContentApi.blocks(bytes);
+        if (length < 4 || length > bytes.length) throw invalid();
+        register(ByteBuffer.wrap(bytes, 0, length));
+    }
+
+    private static IllegalStateException invalid() {
+        return new IllegalStateException("Invalid @ID@ block definitions");
+    }
+
+    // @if content.block_use
+    private static final class Active extends Block {
+        private final int slot;
+
+        private Active(BlockBehaviour.Properties properties, int slot) {
+            super(properties);
+            this.slot = slot;
+        }
+
+        @Override
+        protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos,
+                Player player, BlockHitResult hit) {
+            if (!(level instanceof ServerLevel server)) return super.useWithoutItem(state, level, pos, player, hit);
+            if (!server.getServer().isSameThread() || player.level() != server
+                    || server.getBlockState(pos).getBlock() != this) return InteractionResult.FAIL;
+            return NativeBridge.Interactions.result(ContentApi.useBlock(slot, player, level, pos));
+        }
+    }
+    // @end
+
+    static void register(ByteBuffer data) {
+        if (data.remaining() < 4 || data.getInt() != 0x52464231) throw invalid();
+        var entries = new LinkedHashMap<ResourceKey<Block>, BlockBehaviour.Properties>();
+        int allowed = 15;
+        // @if content.block_use
+        allowed |= 16;
+        var active = new LinkedHashMap<ResourceKey<Block>, Integer>();
+        // @end
+        while (data.hasRemaining()) {
+            if (data.remaining() < 2) throw invalid();
+            int length = Short.toUnsignedInt(data.getShort());
+            if (length == 0 || data.remaining() < length + 3) throw invalid();
+            byte[] name = new byte[length];
+            data.get(name);
+            String value = new String(name, StandardCharsets.US_ASCII);
+            var id = Identifier.parse(value);
+            if (value.indexOf(':') <= 0 || id.getPath().isEmpty() || !id.getNamespace().equals("@ID@")) {
+                throw invalid();
+            }
+            var key = ResourceKey.create(Registries.BLOCK, id);
+            if (entries.containsKey(key) || BuiltInRegistries.BLOCK.containsKey(key)) {
+                throw new IllegalStateException("Duplicate block " + id);
+            }
+            int flags = Byte.toUnsignedInt(data.get());
+            int light = Byte.toUnsignedInt(data.get());
+            int sound = Byte.toUnsignedInt(data.get());
+            if ((flags & ~allowed) != 0 || light > 15) throw invalid();
+            // @if content.block_use
+            if ((flags & 16) != 0) active.put(key, active.size());
+            // @end
+            var properties = BlockBehaviour.Properties.of().setId(key);
+            if ((flags & 1) != 0) {
+                if (data.remaining() < 8) throw invalid();
+                float time = data.getFloat();
+                float resistance = data.getFloat();
+                if (!Float.isFinite(time) || (time < 0 && time != -1)
+                    || !Float.isFinite(resistance) || resistance < 0) throw invalid();
+                properties.strength(time, resistance);
+            }
+            if ((flags & 2) != 0) properties.requiresCorrectToolForDrops();
+            if ((flags & 4) != 0) properties.noCollision();
+            if ((flags & 8) != 0) properties.noOcclusion();
+            if (light != 0) properties.lightLevel(state -> light);
+            if (sound != 0) properties.sound(switch (sound) {
+                case 1 -> BlockSoundSets.STONE;
+                case 2 -> BlockSoundSets.WOOD;
+                case 3 -> BlockSoundSets.GRAVEL;
+                case 4 -> BlockSoundSets.GRASS;
+                case 5 -> BlockSoundSets.METAL;
+                case 6 -> BlockSoundSets.GLASS;
+                case 7 -> BlockSoundSets.WOOL;
+                case 8 -> BlockSoundSets.SAND;
+                default -> throw invalid();
+            });
+            entries.put(key, properties);
+        }
+        // Construct intrusive holders only after validating every record.
+        entries.forEach((key, properties) -> {
+            Block block =
+                // @if content.block_use
+                active.containsKey(key) ? new Active(properties, active.get(key)) :
+                // @end
+                new Block(properties);
+            Registry.register(BuiltInRegistries.BLOCK, key, block);
+        });
+    }
+}

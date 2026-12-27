@@ -279,8 +279,7 @@ fn checked_java_reuse() -> Result<()> {
         assets.scan(
             format!("__rustfabric_asset_v1[{data}]__").as_bytes(),
             "amber",
-            true,
-            false,
+            |key| key == "content.items",
         )?;
         assets.package(&mut updated)?;
         let hash = package_classes(&jar, updated, compiled.previous)?;

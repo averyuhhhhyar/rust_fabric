@@ -112,7 +112,7 @@ public final class ContentMobs {
                 || range <= 0 || range > Integer.MAX_VALUE / 16 || interval <= 0) throw invalid();
             int slot = pending.size();
             // @if content.mob_spawn
-            if ((flags & 32) != 0) rules.put(id, ContentSpawn.read(data, category));
+            if ((flags & 32) != 0) rules.put(id, ContentSpawn.read(data, category, slot));
             // @end
             // @if content.mob_render
             if ((flags & 64) != 0) models.put(id, ContentAppearance.read(data));
@@ -136,7 +136,7 @@ public final class ContentMobs {
             };
             var builder =
                 // @if content.mob_spawn
-                rules.containsKey(id) ? ContentSpawn.builder(factory, category) :
+                rules.containsKey(id) ? rules.get(id).builder(factory, category) :
                 // @end
                 EntityType.Builder.of(factory, category);
             pending.put(key, builder.sized(width, height).clientTrackingRange(range).updateInterval(interval));

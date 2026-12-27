@@ -7,6 +7,7 @@ import net.minecraft.world.attribute.EnvironmentAttributes;
 import net.minecraft.world.entity.SpawnPlacements;
 import net.minecraft.world.entity.SpawnPlacementTypes;
 import net.minecraft.world.level.biome.Biomes;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -35,6 +36,33 @@ public final class MobTest {
         return output.buildResult();
     }
 
+    // GameTestServer chooses a random horizontal origin. Test an even
+    // and odd absolute X within the same three-block structure.
+    private static void placement(GameTestHelper test, EntityType<?> type) {
+        var level = test.getLevel();
+        var left = new BlockPos(0, 1, 1);
+        boolean first = test.absolutePos(left).getX() % 2 == 0;
+        var even = first ? left : left.east();
+        var odd = first ? left.east() : left;
+        var site = test.absolutePos(even);
+        var neighbor = test.absolutePos(odd);
+        test.setBlock(even.below(), Blocks.STONE);
+        test.assertTrue(!SpawnPlacements.checkSpawnRules(type, level, EntitySpawnReason.NATURAL, site, level.getRandom()),
+            "Valid solid ground outside the dirt tag");
+        test.setBlock(even.below(), Blocks.DIRT);
+        test.setBlock(odd.below(), Blocks.DIRT);
+        test.assertTrue(SpawnPlacements.isSpawnPositionOk(type, level, site)
+            && SpawnPlacements.checkSpawnRules(type, level, EntitySpawnReason.NATURAL, site, level.getRandom()),
+            "Ground, height and Rust predicate permit this spawn");
+        test.assertTrue(!SpawnPlacements.checkSpawnRules(type, level, EntitySpawnReason.NATURAL, neighbor, level.getRandom())
+            && !SpawnPlacements.checkSpawnRules(type, level, EntitySpawnReason.CHUNK_GENERATION, site, level.getRandom()),
+            "Rust predicate rejects the other column and generation phase");
+        test.assertTrue(SpawnPlacements.checkSpawnRules(type, level, EntitySpawnReason.SPAWNER, neighbor, level.getRandom()),
+            "Natural spawn predicate does not change spawner behavior");
+        test.setBlock(even.below(), Blocks.AIR);
+        test.setBlock(odd.below(), Blocks.AIR);
+    }
+
     @GameTest
     public void declaredMob(GameTestHelper test) {
         var type = BuiltInRegistries.ENTITY_TYPE.getOptional(Identifier.parse(ID)).orElseThrow();
@@ -57,6 +85,7 @@ public final class MobTest {
         var desert = biomes.getOrThrow(Biomes.DESERT).value().getAttributes()
             .applyModifier(natural, natural.defaultValue()).getMobsInCategory(MobCategory.CREATURE).unwrap();
         test.assertTrue(desert.stream().noneMatch(entry -> entry.value().type() == type), "Selector isolation");
+        placement(test, type);
         var entity = test.spawn(type, pos);
         test.assertTrue(entity instanceof Mob mob && mob.isPersistenceRequired()
             && mob.getBbWidth() == 0.5f && mob.getBbHeight() == 0.875f, "Persistent mob dimensions");

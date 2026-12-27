@@ -161,12 +161,32 @@ pub const SERVER_APPLY_INTO: bool = cfg!(rf_server_apply_into) || FULL;
 #[doc(hidden)]
 pub const CONTENT_MOB_RENDER: bool = cfg!(rf_content_mob_render);
 #[doc(hidden)]
+pub const CONTENT_MOB_ANIMATION: bool = cfg!(rf_content_mob_animation);
+#[doc(hidden)]
+pub const CONTENT_MOB_LAYERS: bool = cfg!(rf_content_mob_layers);
+#[doc(hidden)]
 pub const CONTENT_MOB_SPAWN: bool = cfg!(rf_content_mob_spawn);
 
 #[doc(hidden)]
 pub const CONTENT_MOBS: bool = cfg!(rf_content_mobs);
 #[doc(hidden)]
 pub const CONTENT_MOB_ATTRIBUTES: bool = cfg!(rf_content_mob_attributes);
+#[doc(hidden)]
+pub const CONTENT_MOB_PREDICATE: bool = cfg!(rf_content_mob_predicate);
+
+#[cfg(rf_content_mob_predicate)]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! if_content_mob_predicate {
+    ($($body:tt)*) => { $($body)* };
+}
+#[cfg(not(rf_content_mob_predicate))]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! if_content_mob_predicate {
+    ($($body:tt)*) => {};
+}
+
 #[doc(hidden)]
 pub const CONTENT_MOB_GOALS: bool = cfg!(rf_content_mob_goals);
 
@@ -200,6 +220,25 @@ macro_rules! if_content_mobs {
 pub const CONTENT_SPAWN_EGG: bool = cfg!(rf_content_spawn_egg);
 
 #[doc(hidden)]
+pub const CONTENT_BLOCKS: bool = cfg!(rf_content_blocks);
+
+#[cfg(rf_content_blocks)]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! if_content_blocks {
+    ($($body:tt)*) => { $($body)* };
+}
+#[cfg(not(rf_content_blocks))]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! if_content_blocks {
+    ($($body:tt)*) => {};
+}
+
+#[doc(hidden)]
+pub const CONTENT_BLOCK_ITEM: bool = cfg!(rf_content_block_item);
+
+#[doc(hidden)]
 pub const CONTENT_ITEMS: bool = cfg!(rf_content_items);
 
 #[cfg(rf_content_items)]
@@ -212,6 +251,22 @@ macro_rules! if_content_items {
 #[doc(hidden)]
 #[macro_export]
 macro_rules! if_content_items {
+    ($($body:tt)*) => {};
+}
+
+#[doc(hidden)]
+pub const CONTENT_BLOCK_USE: bool = cfg!(rf_content_block_use);
+
+#[cfg(rf_content_block_use)]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! if_content_block_use {
+    ($($body:tt)*) => { $($body)* };
+}
+#[cfg(not(rf_content_block_use))]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! if_content_block_use {
     ($($body:tt)*) => {};
 }
 

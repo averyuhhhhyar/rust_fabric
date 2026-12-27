@@ -247,12 +247,36 @@ pub fn lookup(query: &str) -> Result<Vec<ApiEntry>> {
             "fabric::content::Item::spawn_egg(MobKey<'static>) -> Item",
         ),
         (
+            "content.mob_predicate",
+            "fabric::content::mob::GroundSpawn::predicate(fn(SpawnSite) -> bool) -> GroundSpawn",
+        ),
+        (
+            "content.mob_goals",
+            "fabric::content::mob::MobType::goals(&'static [Goal]) -> MobType",
+        ),
+        (
+            "content.mob_attributes",
+            "fabric::content::mob::MobType::attributes(&'static [Attribute]) -> MobType",
+        ),
+        (
             "content.mob_spawn",
             "fabric::content::mob::MobType::natural_spawn(GroundSpawn) -> MobType",
         ),
         (
             "content.mob_render",
             "fabric::content::mob::MobType::renderer(Renderer) -> MobType",
+        ),
+        (
+            "content.blocks",
+            "fabric::content::BlockKey::register(Block) -> Result<BlockKey, RegistrationError>",
+        ),
+        (
+            "content.block_use",
+            "fabric::content::Block::on_use(BlockUse) -> Block",
+        ),
+        (
+            "content.block_item",
+            "fabric::content::BlockKey::register_item(impl FnOnce() -> Item) -> Result<ItemKey, RegistrationError>",
         ),
         (
             "content.items",
@@ -347,6 +371,14 @@ mod tests {
 
     #[test]
     fn lookup_uses_rust_types_and_java_names() -> Result<()> {
+        assert_eq!(
+            lookup("BlockKey::register_item")?[0].key,
+            "content.block_item"
+        );
+        assert_eq!(
+            lookup("BlockKey::register(Block)")?[0].key,
+            "content.blocks"
+        );
         assert_eq!(lookup("ItemKey::register")?[0].key, "content.items");
         assert_eq!(lookup("Item::on_use")?[0].key, "content.item_use");
         assert_eq!(lookup("Item::creative_tab")?[0].key, "content.creative");

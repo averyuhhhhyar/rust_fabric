@@ -227,13 +227,15 @@ pub(super) fn schema_fingerprint(catalog: &str, statics: &str) -> String {
     digest.update(b":tick-session-v3:optional-i64:client-slot32:play-generation31:join");
     digest.update(b":interaction-held-v2:actor-identity:command-level:slot-u16");
     digest.update(b":server-play-v2:bounded-bytes:session-i64:optional-owner");
-    digest.update(b":content-items-v1:RFI1:be-u16-ascii:u8-count:i32-uses:u8-rarity-fire8-use16-tab32:tab-u16-ascii:egg64-u16-ascii");
+    digest.update(b":content-blocks-v1:RFB1:be-u16-ascii:u8-strength1-tool2-noCollision4-noOcclusion8-use16:light8:sound8:strength-f32x2");
+    digest.update(b":content-items-v1:RFI1:be-u16-ascii:u8-count:i32-uses:u8-rarity-fire8-use16-tab32:tab-u16-ascii:egg64-u16-ascii:block128");
     digest.update(b":mob-attributes2:n8:key16:f64:flags8:range64x2:mod8:key16:f64:op8");
     digest.update(b":mob-goals4:n8:priority8:flags8:target16:dispatch-iiiifij-j");
-    digest.update(b":mob-spawn32:weight16:min8:max8:selector8:key16");
+    digest.update(b":mob-spawn32:weight16:min8:max8:selector8:key16:mask8:surface16:y32x2:light8x2:predicate-iiiiiii-i");
     digest.update(
         b":mob-render64:mask32:texture16:variant16:shadow32:atlas16x2:count8:xyz16:whd8:uv16",
     );
+    digest.update(b":mob-animation:bob8:period16:sway8:mob-layers:count8:mask32:texture16:cubes8:xyz16:whd8:uv16");
     digest.update(b":content-mobs-v1:RFM1:be-u16-ascii:category8:persistent8:width32:height32:range32:interval32:factory-ii-j");
     digest.update(b":network-delivery-v2:shared-local:off-owner-sign-bit");
     digest.update(b":server-events-v1:command-i32-revision32:play-revision32");
@@ -273,11 +275,17 @@ pub fn linked_registration(key: &str) -> bool {
         "content.items"
             | "content.item_use"
             | "content.creative"
+            | "content.blocks"
+            | "content.block_use"
+            | "content.block_item"
             | "content.mobs"
             | "content.mob_attributes"
             | "content.mob_goals"
+            | "content.mob_predicate"
             | "content.mob_spawn"
             | "content.mob_render"
+            | "content.mob_animation"
+            | "content.mob_layers"
             | "content.spawn_egg"
             | "server.held_filters"
             | "server.play"
@@ -491,12 +499,36 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
     for helper in ["nearby_blocks", "options", "startup"] {
         graph.insert(format!("client.{helper}"), vec![]);
     }
+    graph.insert("content.blocks".into(), vec![]);
+    graph.insert(
+        "content.block_use".into(),
+        [
+            "content.blocks",
+            "type.Player",
+            "type.Level",
+            "type.BlockPos",
+            "type.InteractionResult",
+        ]
+        .map(String::from)
+        .to_vec(),
+    );
+    graph.insert(
+        "content.block_item".into(),
+        vec!["content.blocks".into(), "content.items".into()],
+    );
     graph.insert("content.items".into(), vec![]);
     graph.insert("content.mobs".into(), vec![]);
     graph.insert("content.mob_attributes".into(), vec!["content.mobs".into()]);
     graph.insert("content.mob_goals".into(), vec!["content.mobs".into()]);
+    graph.insert(
+        "content.mob_predicate".into(),
+        vec!["content.mob_spawn".into()],
+    );
     graph.insert("content.mob_spawn".into(), vec!["content.mobs".into()]);
     graph.insert("content.mob_render".into(), vec!["content.mobs".into()]);
+    for option in ["content.mob_animation", "content.mob_layers"] {
+        graph.insert(option.into(), vec!["content.mob_render".into()]);
+    }
     graph.insert(
         "content.spawn_egg".into(),
         vec!["content.items".into(), "content.mobs".into()],
@@ -707,6 +739,9 @@ pub fn prepare(dir: &Path, selection: &Selection) -> Result<PathBuf> {
         ("subset", true),
         ("content_item_use", plan.includes("content.item_use")),
         ("content_creative", plan.includes("content.creative")),
+        ("content_blocks", plan.includes("content.blocks")),
+        ("content_block_use", plan.includes("content.block_use")),
+        ("content_block_item", plan.includes("content.block_item")),
         ("content_items", plan.includes("content.items")),
         ("content_mobs", plan.includes("content.mobs")),
         (
@@ -714,8 +749,17 @@ pub fn prepare(dir: &Path, selection: &Selection) -> Result<PathBuf> {
             plan.includes("content.mob_attributes"),
         ),
         ("content_mob_goals", plan.includes("content.mob_goals")),
+        (
+            "content_mob_predicate",
+            plan.includes("content.mob_predicate"),
+        ),
         ("content_mob_spawn", plan.includes("content.mob_spawn")),
         ("content_mob_render", plan.includes("content.mob_render")),
+        (
+            "content_mob_animation",
+            plan.includes("content.mob_animation"),
+        ),
+        ("content_mob_layers", plan.includes("content.mob_layers")),
         ("content_spawn_egg", plan.includes("content.spawn_egg")),
         ("client_options", plan.includes("client.options")),
         ("client_startup", plan.includes("client.startup")),
@@ -944,12 +988,27 @@ mod tests {
     }
 
     #[test]
+    fn custom_spawn_rules_only_select_the_spawn_bridge() -> Result<()> {
+        let plan = select(&["content.mob_predicate"])?;
+        assert!(plan.includes("content.mob_spawn") && plan.includes("content.mobs"));
+        assert!(!plan.includes("content.mob_goals") && !plan.includes("content.mob_render"));
+        assert!(!select(&["content.mob_spawn"])?.includes("content.mob_predicate"));
+        Ok(())
+    }
+
+    #[test]
     fn spawning_and_rendering_only_depend_on_the_mob_registration() -> Result<()> {
+        for option in ["content.mob_animation", "content.mob_layers"] {
+            assert!(select(&[option])?.includes("content.mob_render"));
+            assert!(!select(&["content.mob_render"])?.includes(option));
+        }
         for (root, unrelated) in [
             ("content.mob_spawn", "content.mob_render"),
             ("content.mob_goals", "content.mob_attributes"),
             ("content.mob_attributes", "content.mob_goals"),
             ("content.mob_render", "content.mob_spawn"),
+            ("content.mob_animation", "content.mob_layers"),
+            ("content.mob_layers", "content.mob_animation"),
         ] {
             let selected = select(&[root])?;
             assert!(selected.includes("content.mobs"));
@@ -962,6 +1021,46 @@ mod tests {
                     .includes(root)
             );
         }
+        Ok(())
+    }
+
+    #[test]
+    fn block_use_selects_live_arguments_without_items() -> Result<()> {
+        let linked = select(&["content.block_use"])?;
+        for key in [
+            "content.blocks",
+            "type.Player",
+            "type.Level",
+            "type.BlockPos",
+            "type.InteractionResult",
+        ] {
+            assert!(linked.includes(key));
+        }
+        assert!(!linked.includes("content.items") && !linked.includes("content.item_use"));
+        assert!(!select(&["content.blocks"])?.includes("content.block_use"));
+        assert!(!select(&["content.block_item"])?.includes("content.block_use"));
+        Ok(())
+    }
+
+    #[test]
+    fn block_items_link_both_registries_but_plain_blocks_do_not() -> Result<()> {
+        let blocks = select(&["content.blocks"])?;
+        assert!(blocks.includes("content.blocks"));
+        for unrelated in [
+            "content.block_item",
+            "content.items",
+            "content.mobs",
+            "table.blocks",
+            "content.creative",
+        ] {
+            assert!(!blocks.includes(unrelated));
+        }
+        let pair = select(&["content.block_item"])?;
+        assert!(pair.includes("content.items") && pair.includes("content.blocks"));
+        assert!(!pair.includes("content.item_use") && !pair.includes("content.mobs"));
+        assert!(!select(&["content.items"])?.includes("content.blocks"));
+        let full = Selection::new(Mode::Full, Default::default()).plan()?;
+        assert!(!full.includes("content.blocks") && !full.includes("content.block_item"));
         Ok(())
     }
 

@@ -1,0 +1,473 @@
+use super::{Item, ItemKey, RegistrationError};
+use std::{cell::RefCell, collections::BTreeSet};
+
+use crate::minecraft::{BlockPos, InteractionResult, Level, Player};
+
+/// Server-only default block interaction. All three live views are confined
+/// to the game thread and expire before the handler returns.
+pub type BlockUse = for<'frame, 'local> fn(
+    &Player<'frame, 'local>,
+    &Level<'frame, 'local>,
+    &BlockPos<'frame, 'local>,
+) -> crate::Result<InteractionResult>;
+
+/// A namespaced block ID, independent of the item registry.
+///
+/// ```no_run
+/// use fabric::content::{Block, BlockKey, BlockSound, CreativeTab, Item, RegistrationError};
+///
+/// fn register() -> Result<(), RegistrationError> {
+///     let brick = BlockKey::parse("amber:brick")?.register(
+///         Block::new().strength(2.0, 6.0).light(8).sound(BlockSound::Stone),
+///     )?;
+///     brick.register_item(|| Item::new().creative_tab(CreativeTab::BUILDING_BLOCKS))?;
+///     Ok(())
+/// }
+/// ```
+///
+/// Register from the common initializer. Supply blockstate and model resources,
+/// an optional item definition and any desired loot table in your mod.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct BlockKey<'a>(ItemKey<'a>);
+
+impl<'a> BlockKey<'a> {
+    pub fn parse(id: &'a str) -> Result<Self, RegistrationError> {
+        ItemKey::parse(id).map(Self)
+    }
+
+    pub const fn as_str(self) -> &'a str {
+        self.0.as_str()
+    }
+
+    /// Register the block without implicitly creating an item or a creative entry.
+    pub fn register(self, block: Block) -> Result<Self, RegistrationError> {
+        if !fabric_bindings::CONTENT_BLOCKS {
+            let _: crate::Result<()> =
+                fabric_bindings::omitted("__rustfabric_use_v2[content.blocks]__");
+            return std::hint::black_box(Err(RegistrationError::OutsideInitializer));
+        }
+        register(self, block)?;
+        Ok(self)
+    }
+
+    /// Register a vanilla BlockItem using this key in the item registry.
+    /// The block must already be declared by the current common initializer.
+    /// The item's name comes from the block. The game owns its placement logic.
+    pub fn register_item(
+        self,
+        factory: impl FnOnce() -> Item,
+    ) -> Result<ItemKey<'a>, RegistrationError> {
+        if !fabric_bindings::CONTENT_BLOCK_ITEM {
+            let _: crate::Result<()> =
+                fabric_bindings::omitted("__rustfabric_use_v2[content.block_item]__");
+            std::hint::black_box(&factory as &dyn FnOnce() -> Item);
+            return std::hint::black_box(Err(RegistrationError::OutsideInitializer));
+        }
+        register_item(self, factory)
+    }
+}
+
+/// Vanilla sound sets used by placement, footsteps, breaking and landing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum BlockSound {
+    Stone = 1,
+    Wood = 2,
+    Gravel = 3,
+    Grass = 4,
+    Metal = 5,
+    Glass = 6,
+    Wool = 7,
+    Sand = 8,
+}
+
+/// A plain, single-state Minecraft block. Omitted properties preserve vanilla defaults.
+#[derive(Clone, Copy, Debug, Default)]
+#[must_use]
+pub struct Block {
+    on_use: Option<BlockUse>,
+    strength: Option<(f32, f32)>,
+    light: u8,
+    sound: Option<BlockSound>,
+    requires_tool: bool,
+    no_collision: bool,
+    no_occlusion: bool,
+}
+
+impl Block {
+    pub const fn new() -> Self {
+        Self {
+            on_use: None,
+            strength: None,
+            light: 0,
+            sound: None,
+            requires_tool: false,
+            no_collision: false,
+            no_occlusion: false,
+        }
+    }
+
+    /// Nonnegative destroy time and blast resistance. A destroy time of -1 is unbreakable.
+    pub const fn strength(mut self, destroy_time: f32, blast_resistance: f32) -> Self {
+        self.strength = Some((destroy_time, blast_resistance));
+        self
+    }
+
+    /// Fixed light emission in 0..=15.
+    pub const fn light(mut self, level: u8) -> Self {
+        self.light = level;
+        self
+    }
+
+    pub const fn sound(mut self, sound: BlockSound) -> Self {
+        self.sound = Some(sound);
+        self
+    }
+
+    /// Tool tags and loot tables remain mod resources.
+    pub const fn requires_correct_tool(mut self) -> Self {
+        self.requires_tool = true;
+        self
+    }
+
+    /// Remove collision and occlusion together, matching Minecraft's noCollision.
+    pub const fn no_collision(mut self) -> Self {
+        self.no_collision = true;
+        self
+    }
+
+    /// Disable occlusion without changing the collision shape.
+    pub const fn no_occlusion(mut self) -> Self {
+        self.no_occlusion = true;
+        self
+    }
+
+    /// Handle vanilla block use without an item (`useWithoutItem`), including
+    /// when held-item interaction requests the default action. The client
+    /// keeps vanilla prediction. Only the owning server thread enters Rust.
+    pub fn on_use(mut self, handler: BlockUse) -> Self {
+        if !fabric_bindings::CONTENT_BLOCK_USE {
+            let _: crate::Result<()> =
+                fabric_bindings::omitted("__rustfabric_use_v2[content.block_use]__");
+            std::hint::black_box(handler);
+        }
+        self.on_use = Some(handler);
+        self
+    }
+
+    fn validate(self) -> Result<(), RegistrationError> {
+        if self.light > 15
+            || self.strength.is_some_and(|(time, resistance)| {
+                !time.is_finite()
+                    || (time < 0.0 && time != -1.0)
+                    || !resistance.is_finite()
+                    || resistance < 0.0
+            })
+        {
+            return Err(RegistrationError::InvalidBlockSettings);
+        }
+        Ok(())
+    }
+}
+
+// One process-lifetime function pointer per active block. No game handles.
+static USES: std::sync::OnceLock<Vec<BlockUse>> = std::sync::OnceLock::new();
+
+fabric_bindings::if_content_block_use! {
+    #[doc(hidden)]
+    pub fn use_block<'local>(
+        java:&mut crate::java::Java<'_, 'local>,
+        slot:i32,
+        player:crate::java::JObject<'local>,
+        level:crate::java::JObject<'local>,
+        position:crate::java::JObject<'local>,
+    )->crate::Result<i32>{
+        use fabric_bindings::{Context,raw};
+        let action=USES.get().and_then(|table|table.get(slot as usize))
+            .ok_or(crate::FabricError::WrongObjectType)?;
+        if player.is_null() || level.is_null() || position.is_null() {
+            return Err(crate::FabricError::NullPtr("block use"));
+        }
+        let player=java.env.cast_local::<raw::Player>(player)?;
+        let level=java.env.cast_local::<raw::Level>(level)?;
+        let position=java.env.cast_local::<raw::BlockPos>(position)?;
+        let bridge=java.env.new_local_ref(java.bridge)?;
+        let frame=Context::new(java.env,bridge,false);
+        let player=Player::new(&frame,player);
+        let level=Level::new(&frame,level);
+        let position=BlockPos::new(&frame,position);
+        Ok(action(&player,&level,&position)? as i32)
+    }
+}
+
+struct Batch {
+    handlers: Vec<BlockUse>,
+    owner: &'static str,
+    names: BTreeSet<Box<str>>,
+    bytes: Vec<u8>,
+}
+
+enum Phase {
+    Closed,
+    Registering(Batch),
+    Ready(Batch),
+}
+
+thread_local! {
+    static PHASE:RefCell<Phase>=const {RefCell::new(Phase::Closed)};
+}
+
+pub(super) fn initialize(owner: &'static str, run: impl FnOnce() -> i32) -> i32 {
+    if !PHASE.with_borrow(|phase| matches!(phase, Phase::Closed)) {
+        return -2;
+    }
+    PHASE.set(Phase::Registering(Batch {
+        handlers: Vec::new(),
+        owner,
+        names: BTreeSet::new(),
+        bytes: b"RFB1".to_vec(),
+    }));
+    let status = run();
+    let Phase::Registering(batch) = PHASE.replace(Phase::Closed) else {
+        return -2;
+    };
+    if status >= 0 {
+        PHASE.set(Phase::Ready(batch));
+    }
+    status
+}
+
+fn register(key: BlockKey<'_>, block: Block) -> Result<(), RegistrationError> {
+    PHASE.with_borrow_mut(|phase| {
+        let Phase::Registering(batch) = phase else {
+            return Err(RegistrationError::OutsideInitializer);
+        };
+        let name = key.as_str();
+        if !name
+            .strip_prefix(batch.owner)
+            .is_some_and(|s| s.starts_with(':'))
+        {
+            return Err(RegistrationError::ForeignNamespace);
+        }
+        block.validate()?;
+        // u16 key length, ASCII key, flags, light, sound and optional strength pair.
+        let fixed = if block.strength.is_some() { 13 } else { 5 };
+        if name.len() > (1_usize << 16).saturating_sub(batch.bytes.len() + fixed) {
+            return Err(RegistrationError::DescriptorFull);
+        }
+        if !batch.names.insert(name.into()) {
+            return Err(RegistrationError::Duplicate);
+        }
+        batch.bytes.extend((name.len() as u16).to_be_bytes());
+        batch.bytes.extend_from_slice(name.as_bytes());
+        let flags = u8::from(block.strength.is_some())
+            | (u8::from(block.requires_tool) << 1)
+            | (u8::from(block.no_collision) << 2)
+            | (u8::from(block.no_occlusion) << 3)
+            | (u8::from(block.on_use.is_some()) << 4);
+        if let Some(handler) = block.on_use {
+            batch.handlers.push(handler);
+        }
+        batch
+            .bytes
+            .extend([flags, block.light, block.sound.map_or(0, |s| s as u8)]);
+        if let Some((time, resistance)) = block.strength {
+            batch.bytes.extend(time.to_be_bytes());
+            batch.bytes.extend(resistance.to_be_bytes());
+        }
+        Ok(())
+    })
+}
+
+fn register_item<'a>(
+    key: BlockKey<'a>,
+    factory: impl FnOnce() -> Item,
+) -> Result<ItemKey<'a>, RegistrationError> {
+    PHASE.with_borrow(|phase| match phase {
+        Phase::Registering(batch) if batch.names.contains(key.as_str()) => Ok(()),
+        Phase::Registering(_) => Err(RegistrationError::UnregisteredBlock),
+        _ => Err(RegistrationError::OutsideInitializer),
+    })?;
+    // Release the block borrow before running the user's item factory.
+    super::phase::register(key.0, || Item {
+        block_item: true,
+        ..factory()
+    })?;
+    Ok(key.0)
+}
+
+pub(super) fn take(out: &mut [u8]) -> i32 {
+    PHASE.with_borrow_mut(|phase| {
+        let Phase::Ready(batch) = phase else {
+            return -1;
+        };
+        let len = batch.bytes.len();
+        let Some(dst) = out.get_mut(..len) else {
+            return -1;
+        };
+        if !batch.handlers.is_empty() && USES.set(std::mem::take(&mut batch.handlers)).is_err() {
+            *phase = Phase::Closed;
+            return -1;
+        }
+        dst.copy_from_slice(&batch.bytes);
+        *phase = Phase::Closed;
+        len as i32
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{CreativeTab, phase};
+    use super::*;
+
+    #[test]
+    fn invalid_settings_leave_both_registries_untouched() {
+        assert_eq!(
+            BlockKey::parse("a:../x"),
+            Err(RegistrationError::InvalidKey)
+        );
+        let key = BlockKey::parse("a:b").unwrap();
+        assert_eq!(
+            register(key, Block::new()),
+            Err(RegistrationError::OutsideInitializer)
+        );
+        assert_eq!(
+            initialize("a", || {
+                assert_eq!(initialize("a", || 0), -2);
+                assert_eq!(
+                    register_item(key, || unreachable!()),
+                    Err(RegistrationError::UnregisteredBlock)
+                );
+                assert_eq!(
+                    register(BlockKey::parse("aa:b").unwrap(), Block::new()),
+                    Err(RegistrationError::ForeignNamespace)
+                );
+                for bad in [
+                    Block::new().light(16),
+                    Block::new().strength(f32::NAN, 0.),
+                    Block::new().strength(-0.5, 0.),
+                    Block::new().strength(1., -0.1),
+                    Block::new().strength(0., f32::INFINITY),
+                ] {
+                    assert_eq!(
+                        register(key, bad),
+                        Err(RegistrationError::InvalidBlockSettings)
+                    );
+                }
+                register(key, Block::new()).unwrap();
+                assert_eq!(
+                    register(key, Block::new()),
+                    Err(RegistrationError::Duplicate)
+                );
+                assert_eq!(
+                    std::thread::spawn(move || register(key, Block::new()))
+                        .join()
+                        .unwrap(),
+                    Err(RegistrationError::OutsideInitializer)
+                );
+                -2
+            }),
+            -2
+        );
+        assert_eq!(take(&mut [0; 32]), -1);
+    }
+
+    #[test]
+    fn block_items_share_item_ordering_and_cannot_shadow_use() {
+        let key = BlockKey::parse("a:b").unwrap();
+        assert_eq!(
+            initialize("a", || phase::initialize("a", || {
+                register(
+                    key,
+                    Block::new()
+                        .sound(BlockSound::Glass)
+                        .light(15)
+                        .strength(-1., 0.)
+                        .no_collision()
+                        .requires_correct_tool(),
+                )
+                .unwrap();
+                assert_eq!(
+                    register_item(key, || Item::new().on_use(|_, _, _| unreachable!())),
+                    Err(RegistrationError::IncompatibleBlockItem)
+                );
+                let item = register_item(key, || {
+                    register(BlockKey::parse("a:c").unwrap(), Block::new().no_occlusion()).unwrap();
+                    Item::new().creative_tab(CreativeTab::BUILDING_BLOCKS)
+                })
+                .unwrap();
+                assert_eq!(item.as_str(), key.as_str());
+                assert_eq!(
+                    phase::register(item, || unreachable!()),
+                    Err(RegistrationError::Duplicate)
+                );
+                0
+            })),
+            0
+        );
+        let mut out = [0; 64];
+        assert_eq!(take(&mut out[..27]), -1);
+        assert_eq!(take(&mut out), 28);
+        assert_eq!(&out[..12], b"RFB1\0\x03a:b\x07\x0f\x06");
+        assert_eq!(&out[20..28], b"\0\x03a:c\x08\0\0");
+        assert_eq!(take(&mut out), -1);
+        let tab = b"minecraft:building_blocks";
+        let length = phase::take(&mut out);
+        assert_eq!(&out[..15], b"RFI1\0\x03a:b\0\0\0\0\0\xa0");
+        assert_eq!(&out[17..length as usize], tab);
+    }
+
+    #[test]
+    fn active_slots_preserve_registration_order_across_plain_blocks() {
+        fn first(
+            _: &Player<'_, '_>,
+            _: &Level<'_, '_>,
+            _: &BlockPos<'_, '_>,
+        ) -> crate::Result<InteractionResult> {
+            Ok(InteractionResult::SuccessServer)
+        }
+        fn second(
+            _: &Player<'_, '_>,
+            _: &Level<'_, '_>,
+            _: &BlockPos<'_, '_>,
+        ) -> crate::Result<InteractionResult> {
+            Ok(InteractionResult::Fail)
+        }
+        assert_eq!(
+            initialize("a", || {
+                register(BlockKey::parse("a:b").unwrap(), Block::new().on_use(first)).unwrap();
+                register(BlockKey::parse("a:c").unwrap(), Block::new()).unwrap();
+                register(BlockKey::parse("a:d").unwrap(), Block::new().on_use(second)).unwrap();
+                0
+            }),
+            0
+        );
+        let mut payload = [0; 28];
+        assert_eq!(take(&mut payload[..27]), -1);
+        assert_eq!(take(&mut payload), 28);
+        assert_eq!([payload[9], payload[17], payload[25]], [16, 0, 16]);
+        let callbacks = USES.get().unwrap();
+        assert_eq!(callbacks.len(), 2);
+        assert!(std::ptr::fn_addr_eq(callbacks[0], first as BlockUse));
+        assert!(std::ptr::fn_addr_eq(callbacks[1], second as BlockUse));
+    }
+
+    #[test]
+    fn maximum_definition_fits_without_wrapping_the_key_length() {
+        let name = format!("a:{}", "z".repeat(65525));
+        let mut out = vec![0; 65536];
+        assert_eq!(
+            initialize("a", || {
+                register(BlockKey::parse(&name).unwrap(), Block::new()).unwrap();
+                assert_eq!(
+                    register(BlockKey::parse("a:z").unwrap(), Block::new()),
+                    Err(RegistrationError::DescriptorFull)
+                );
+                0
+            }),
+            0
+        );
+        assert_eq!(take(&mut out), 65536);
+        assert_eq!(&out[4..6], &65527_u16.to_be_bytes());
+    }
+}

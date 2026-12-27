@@ -424,6 +424,10 @@ fn bridge(m: &Mod, libs: &[Library], plan: &Plan) -> Result<String> {
     if plan.includes("content.items") {
         install.insert_str(0, "if (kind == 1) ContentItems.install();\n            ");
     }
+    if plan.includes("content.blocks") {
+        // Block items resolve their same-ID block before creating the item.
+        install.insert_str(0, "if (kind == 1) ContentBlocks.install();\n            ");
+    }
     if plan.includes("content.mobs") {
         // Spawn eggs need an installed entity type when their properties are built.
         install.insert_str(0, "if (kind == 1) ContentMobs.install();\n            ");

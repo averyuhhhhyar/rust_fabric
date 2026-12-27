@@ -1,3 +1,9 @@
+import java.util.List;
+// @if content.mob_layers
+import com.mojang.blaze3d.vertex.PoseStack;
+import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.entity.layers.RenderLayer;
+// @end
 import net.minecraft.client.core.registries.BuiltInClientRegistries;
 import net.minecraft.client.model.EntityModel;
 import net.minecraft.client.model.geom.ModelPart;
@@ -28,7 +34,11 @@ final class ContentRenderers extends MobRenderer<ContentMobs.Actor, ContentRende
     }
 
     static final class State extends LivingEntityRenderState {
-        private boolean alternate;
+        private int data;
+        // @if content.mob_animation
+        private float rise;
+        private float sway;
+        // @end
     }
 
     static final class Geometry extends EntityModel<State> {
@@ -36,20 +46,57 @@ final class ContentRenderers extends MobRenderer<ContentMobs.Actor, ContentRende
             super(root);
         }
 
-        static Geometry bake(ContentAppearance appearance) {
+        // @if content.mob_animation
+        @Override
+        public void setupAnim(State state) {
+            super.setupAnim(state);
+            var body = root().getChild("body");
+            body.y -= state.rise;
+            body.zRot = state.sway;
+        }
+        // @end
+
+        static Geometry bake(ContentAppearance appearance, List<ContentAppearance.Cube> cubes) {
             var mesh = new MeshDefinition();
             var boxes = CubeListBuilder.create();
-            for (var c : appearance.cubes()) {
-                boxes.texOffs(c.u(), c.v()).addBox(c.x(), c.y(), c.z(), c.w(), c.h(), c.d());
+            for (var c : cubes) {
+                boxes.texOffs(c.u(), c.v()).addBox(c.x(), c.y() - 24, c.z(), c.w(), c.h(), c.d());
             }
-            mesh.getRoot().addOrReplaceChild("body", boxes, PartPose.ZERO);
+            mesh.getRoot().addOrReplaceChild("body", boxes, PartPose.offset(0, 24, 0));
             return new Geometry(LayerDefinition.create(mesh, appearance.width(), appearance.height()).bakeRoot());
         }
     }
 
+    // @if content.mob_layers
+    private static final class Overlay extends RenderLayer<State, Geometry> {
+        private final ContentAppearance.Layer layer;
+        private final Geometry model;
+        private final int order;
+
+        Overlay(ContentRenderers parent, ContentAppearance.Layer layer, int order) {
+            super(parent);
+            this.layer = layer;
+            this.model = Geometry.bake(parent.appearance, layer.cubes());
+            this.order = order;
+        }
+
+        @Override
+        public void submit(PoseStack pose, SubmitNodeCollector collector, int light, State state,
+                           float yaw, float pitch) {
+            if (layer.mask() == 0 || (state.data & layer.mask()) != 0) {
+                coloredCutoutModelCopyLayerRender(model, layer.texture(), pose, collector, light, state, -1, order);
+            }
+        }
+    }
+    // @end
+
     private ContentRenderers(EntityRendererProvider.Context context, ContentAppearance appearance) {
-        super(context, Geometry.bake(appearance), appearance.shadow());
+        super(context, Geometry.bake(appearance, appearance.cubes()), appearance.shadow());
         this.appearance = appearance;
+        // @if content.mob_layers
+        int order = 0;
+        for (var layer : appearance.layers()) addLayer(new Overlay(this, layer, ++order));
+        // @end
     }
 
     @Override
@@ -60,11 +107,19 @@ final class ContentRenderers extends MobRenderer<ContentMobs.Actor, ContentRende
     @Override
     public void extractRenderState(ContentMobs.Actor actor, State state, float partialTick) {
         super.extractRenderState(actor, state, partialTick);
-        state.alternate = (actor.getRustData() & appearance.mask()) != 0;
+        state.data = actor.getRustData();
+        // @if content.mob_animation
+        // Evaluate once for the body and all its layers. Model instances and
+        // render states are reused, so always overwrite both pose channels.
+        state.rise = appearance.period() == 0 ? 0 : (float) (0.5 * appearance.heightDelta()
+            * (1 - Math.cos(Math.TAU * state.ageInTicks / appearance.period())));
+        state.sway = appearance.sway() == 0 ? 0 : (float) (Math.toRadians(appearance.sway())
+            * Math.sin(state.walkAnimationPos) * Math.min(state.walkAnimationSpeed, 1));
+        // @end
     }
 
     @Override
     public Identifier getTextureLocation(State state) {
-        return state.alternate ? appearance.alternate() : appearance.texture();
+        return (state.data & appearance.mask()) != 0 ? appearance.alternate() : appearance.texture();
     }
 }

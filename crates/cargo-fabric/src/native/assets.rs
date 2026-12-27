@@ -19,7 +19,12 @@ pub(crate) struct Assets {
 }
 
 impl Assets {
-    pub fn scan(&mut self, mut section: &[u8], owner: &str, items: bool, mobs: bool) -> Result<()> {
+    pub fn scan(
+        &mut self,
+        mut section: &[u8],
+        owner: &str,
+        selected: impl Fn(&str) -> bool,
+    ) -> Result<()> {
         while let Some(i) = section.iter().position(|&b| b == b'_') {
             let Some(bytes) = section[i..].strip_prefix(PREFIX) else {
                 section = &section[i + 1..];
@@ -39,16 +44,21 @@ impl Assets {
             let record: Record =
                 serde_json::from_slice(&data).context("invalid content asset fields")?;
             ensure!(
-                (record.0 == "item" && items) || (record.0 == "entity" && mobs),
+                match record.0.as_str() {
+                    "item" => selected("content.items"),
+                    "entity" => selected("content.mobs"),
+                    "block" => selected("content.blocks"),
+                    _ => false,
+                },
                 "unexpected {} asset without selected adapter",
                 record.0
             );
-            self.declare(owner, record)?;
+            self.declare(owner, record, selected("content.block_item"))?;
         }
         Ok(())
     }
 
-    fn declare(&mut self, owner: &str, (kind, id, fields): Record) -> Result<()> {
+    fn declare(&mut self, owner: &str, (kind, id, fields): Record, paired: bool) -> Result<()> {
         let (namespace, path) = identifier(&id)?;
         ensure!(namespace == owner, "asset {id} does not belong to {owner}");
         ensure!(!fields.is_empty(), "empty {kind} asset for {id}");
@@ -61,9 +71,20 @@ impl Assets {
         let translation = format!("{kind}.{owner}.{}", path.replace('/', "."));
         ensure!(fields.len() <= 256, "too many asset fields for {id}");
         let mut model = None;
+        let mut item = None;
         for (name, value) in &fields {
-            if matches!(name.as_str(), "texture" | "handheld" | "model") {
-                ensure!(kind == "item", "{name} requires an item, found {id}");
+            if name == "item" && kind == "block" {
+                ensure!(item.is_none(), "duplicate item option for {id}");
+                item = Some(
+                    value
+                        .parse::<bool>()
+                        .context("expected item=true or item=false")?,
+                );
+            } else if matches!(name.as_str(), "texture" | "handheld" | "model") {
+                ensure!(
+                    kind == "item" || (kind == "block" && name != "handheld"),
+                    "invalid {name} for {kind} {id}"
+                );
                 ensure!(model.is_none(), "multiple models for {id}");
                 identifier(value)?;
                 ensure!(
@@ -73,17 +94,18 @@ impl Assets {
                 model = Some(if name == "model" {
                     value.clone()
                 } else {
-                    let parent = if name == "texture" {
-                        "minecraft:item/generated"
+                    let data = if kind == "block" {
+                        json!({"parent":"minecraft:block/cube_all","textures":{"all":value}})
                     } else {
-                        "minecraft:item/handheld"
+                        let parent = if name == "texture" {
+                            "minecraft:item/generated"
+                        } else {
+                            "minecraft:item/handheld"
+                        };
+                        json!({"parent":parent,"textures":{"layer0":value}})
                     };
-                    let data = json!({"parent":parent,"textures":{"layer0":value}});
-                    self.models.insert(
-                        format!("assets/{owner}/models/item/{path}.json"),
-                        serde_json::to_vec(&data)?,
-                    );
-                    format!("{owner}:item/{path}")
+                    self.add_model(format!("assets/{owner}/models/{kind}/{path}.json"), data)?;
+                    format!("{owner}:{kind}/{path}")
                 });
             } else {
                 ensure!(
@@ -105,14 +127,40 @@ impl Assets {
                 );
             }
         }
-        if let Some(model) = model {
-            let definition = json!({"model":{"type":"minecraft:model","model":model}});
-            self.models.insert(
-                format!("assets/{owner}/items/{path}.json"),
-                serde_json::to_vec(&definition)?,
+        if item.is_some() {
+            ensure!(
+                model.is_some(),
+                "block item option requires a model or texture for {id}"
+            );
+            ensure!(
+                item != Some(true) || paired,
+                "item=true requires a registered block item for {id}"
             );
         }
+        if let Some(model) = model {
+            if kind == "block" {
+                self.add_model(
+                    format!("assets/{owner}/blockstates/{path}.json"),
+                    json!({"variants":{"":{"model":model}}}),
+                )?;
+            }
+            if kind == "item" || item == Some(true) {
+                self.add_model(
+                    format!("assets/{owner}/items/{path}.json"),
+                    json!({"model":{"type":"minecraft:model","model":model}}),
+                )?;
+            }
+        }
         self.declarations.insert(key, fields);
+        Ok(())
+    }
+
+    fn add_model(&mut self, path: String, data: serde_json::Value) -> Result<()> {
+        ensure!(
+            !self.models.contains_key(&path),
+            "duplicate generated asset {path}"
+        );
+        self.models.insert(path, serde_json::to_vec(&data)?);
         Ok(())
     }
 

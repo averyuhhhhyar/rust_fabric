@@ -35,14 +35,13 @@ fn deterministic_models_and_translations_preserve_custom_assets() -> Result<()> 
     assets.scan(
         &[b"unrelated_".as_slice(), &pet, &gem, &gem].concat(),
         "amber",
-        true,
-        true,
+        |_| true,
     )?;
     assert_eq!(assets.paths().len(), 4);
     assets.package(&mut merged)?;
     let mut reordered = Assets::default();
-    reordered.scan(&gem, "amber", true, false)?;
-    reordered.scan(&pet, "amber", false, true)?;
+    reordered.scan(&gem, "amber", |key| key == "content.items")?;
+    reordered.scan(&pet, "amber", |key| key == "content.mobs")?;
     let mut second = base.clone();
     reordered.package(&mut second)?;
     assert_eq!(merged, second);
@@ -76,14 +75,12 @@ fn reference_and_handheld_model_choices() -> Result<()> {
     assets.scan(
         &item(&[("model", "minecraft:item/diamond")]),
         "amber",
-        true,
-        false,
+        |key| key == "content.items",
     )?;
     assets.scan(
         &record("item", "amber:tool", &[("handheld", "amber:item/axe")]),
         "amber",
-        true,
-        false,
+        |key| key == "content.items",
     )?;
     assert_eq!(assets.models.len(), 3);
     let model =
@@ -114,7 +111,7 @@ fn reject_invalid_records() {
     ] {
         let bad = record("item", id, &[("en_us", "Name")]);
         assert!(
-            Assets::default().scan(&bad, "amber", true, true).is_err(),
+            Assets::default().scan(&bad, "amber", |_| true).is_err(),
             "{id}"
         );
     }
@@ -130,7 +127,7 @@ fn reject_invalid_records() {
         item(&[("fr_fr", " ")]),
         item(&[("en_us", "X"), ("en_us", "Y")]),
         record("entity", "amber:pet", &[("model", "minecraft:item/stick")]),
-        record("block", "amber:a", &[("en_us", "A")]),
+        record("invalid", "amber:a", &[("en_us", "A")]),
         [item(&[("en_us", "A")]), item(&[("en_us", "B")])].concat(),
         [
             record("item", "amber:x/a", &[("en_us", "A")]),
@@ -138,11 +135,12 @@ fn reject_invalid_records() {
         ]
         .concat(),
     ] {
-        assert!(Assets::default().scan(&bad, "amber", true, true).is_err());
+        assert!(Assets::default().scan(&bad, "amber", |_| true).is_err());
     }
     assert!(
         Assets::default()
-            .scan(&item(&[("en_us", "A")]), "amber", false, true)
+            .scan(&item(&[("en_us", "A")]), "amber", |key| key
+                == "content.mobs")
             .is_err()
     );
 }
@@ -153,8 +151,7 @@ fn reject_overwriting_authored_assets() -> Result<()> {
     assets.scan(
         &item(&[("en_us", "Gem"), ("texture", "amber:item/gem")]),
         "amber",
-        true,
-        false,
+        |key| key == "content.items",
     )?;
     for file in ["items/gem.json", "models/item/gem.json"] {
         let mut files = BTreeMap::from([(
@@ -177,4 +174,106 @@ fn reject_overwriting_authored_assets() -> Result<()> {
         assert!(assets.package(&mut files).is_err(), "{data}");
     }
     Ok(())
+}
+
+#[test]
+fn generated_cube_has_blockstate_model_item_and_names() -> Result<()> {
+    let mut assets = Assets::default();
+    let cube = record(
+        "block",
+        "amber:lamp/bright",
+        &[
+            ("en_us", "Bright lamp"),
+            ("fr_fr", "Lampe vive"),
+            ("item", "true"),
+            ("texture", "amber:block/bright"),
+        ],
+    );
+    assets.scan(&cube, "amber", |key| {
+        matches!(key, "content.blocks" | "content.block_item")
+    })?;
+    let mut files = BTreeMap::new();
+    assets.package(&mut files)?;
+    assert_eq!(files.len(), 5);
+    let json = |path: &str| serde_json::from_slice::<serde_json::Value>(&files[path]).unwrap();
+    assert_eq!(
+        json("assets/amber/models/block/lamp/bright.json"),
+        json!({"parent":"minecraft:block/cube_all","textures":{"all":"amber:block/bright"}})
+    );
+    assert_eq!(
+        json("assets/amber/blockstates/lamp/bright.json"),
+        json!({"variants":{"":{"model":"amber:block/lamp/bright"}}})
+    );
+    assert_eq!(
+        json("assets/amber/items/lamp/bright.json"),
+        json!({"model":{"type":"minecraft:model","model":"amber:block/lamp/bright"}})
+    );
+    assert_eq!(
+        json("assets/amber/lang/fr_fr.json"),
+        json!({"block.amber.lamp.bright":"Lampe vive"})
+    );
+    assets.verify(|path| Ok(files[path].to_vec()))?;
+    assert!(
+        Assets::default()
+            .scan(&cube, "amber", |key| key == "content.blocks")
+            .is_err()
+    );
+    Ok(())
+}
+
+#[test]
+fn block_model_reference_does_not_imply_an_item() -> Result<()> {
+    let cube = record(
+        "block",
+        "amber:plain",
+        &[("model", "minecraft:block/stone")],
+    );
+    let mut assets = Assets::default();
+    assets.scan(&cube, "amber", |key| key == "content.blocks")?;
+    let state = "assets/amber/blockstates/plain.json";
+    assert_eq!(assets.paths(), [state]);
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&assets.models[state])?,
+        json!({"variants":{"":{"model":"minecraft:block/stone"}}})
+    );
+    let mut authored = BTreeMap::from([(state.into(), Cow::Borrowed(b"{}".as_slice()))]);
+    assert!(assets.package(&mut authored).is_err());
+    assert!(
+        Assets::default()
+            .scan(&cube, "amber", |key| key == "content.items")
+            .is_err()
+    );
+    Ok(())
+}
+
+#[test]
+fn reject_duplicate_block_item_assets() {
+    let gem = item(&[("texture", "amber:item/gem")]);
+    let cube = record(
+        "block",
+        "amber:gem",
+        &[("item", "true"), ("texture", "amber:block/gem")],
+    );
+    for bad in [
+        [&gem[..], &cube[..]].concat(),
+        [&cube[..], &gem[..]].concat(),
+        record("block", "amber:gem", &[("item", "true"), ("en_us", "Gem")]),
+        record("block", "amber:gem", &[("handheld", "amber:item/gem")]),
+        record(
+            "block",
+            "amber:gem",
+            &[("texture", "amber:block/gem"), ("item", "yes")],
+        ),
+        record(
+            "block",
+            "amber:gem",
+            &[
+                ("texture", "amber:block/gem"),
+                ("item", "false"),
+                ("item", "true"),
+            ],
+        ),
+    ] {
+        assert!(Assets::default().scan(&bad, "amber", |_| true).is_err());
+    }
 }

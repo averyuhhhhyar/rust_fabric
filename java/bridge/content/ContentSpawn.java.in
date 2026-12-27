@@ -8,15 +8,18 @@ import net.fabricmc.fabric.api.object.builder.v1.entity.FabricEntityType;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.tags.TagKey;
+import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.entity.SpawnPlacementTypes;
+import net.minecraft.world.entity.SpawnPlacements;
 import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.level.levelgen.Heightmap;
 
-record ContentSpawn(Predicate<BiomeSelectionContext> selector, int weight, int min, int max) {
-    static ContentSpawn read(ByteBuffer data, MobCategory category) {
+record ContentSpawn(Predicate<BiomeSelectionContext> selector, int weight, int min, int max,
+        SpawnPlacements.SpawnPredicate<ContentMobs.Actor> predicate) {
+    static ContentSpawn read(ByteBuffer data, MobCategory category, int slot) {
         if (data.remaining() < 5 || (category != MobCategory.CREATURE && category != MobCategory.MONSTER)) {
             throw ContentMobs.invalid();
         }
@@ -32,14 +35,59 @@ record ContentSpawn(Predicate<BiomeSelectionContext> selector, int weight, int m
             case 4 -> BiomeSelectors.tag(TagKey.create(Registries.BIOME, ContentMobs.key(data)));
             default -> throw ContentMobs.invalid();
         };
-        return new ContentSpawn(selector, weight, min, max);
+        return new ContentSpawn(selector, weight, min, max, placement(data, category, slot));
     }
 
-    static EntityType.Builder<ContentMobs.Actor> builder(
+    private static SpawnPlacements.SpawnPredicate<ContentMobs.Actor> placement(
+            ByteBuffer data, MobCategory category, int slot) {
+        SpawnPlacements.SpawnPredicate<ContentMobs.Actor> vanilla =
+            category == MobCategory.MONSTER ? Monster::checkMonsterSpawnRules : Mob::checkMobSpawnRules;
+        if (!data.hasRemaining()) throw ContentMobs.invalid();
+        int flags = Byte.toUnsignedInt(data.get());
+        if (flags == 0) return vanilla;
+        int allowed = 15;
+        // @if content.mob_predicate
+        allowed |= 16;
+        // @end
+        if ((flags & ~allowed) != 0 || (flags & 3) == 3) throw ContentMobs.invalid();
+        var block = (flags & 1) != 0 ? ResourceKey.create(Registries.BLOCK, ContentMobs.key(data)) : null;
+        var tag = (flags & 2) != 0 ? TagKey.create(Registries.BLOCK, ContentMobs.key(data)) : null;
+        boolean height = (flags & 4) != 0;
+        boolean light = (flags & 8) != 0;
+        if (data.remaining() < (height ? 8 : 0) + (light ? 2 : 0)) throw ContentMobs.invalid();
+        int minY = height ? data.getInt() : Integer.MIN_VALUE;
+        int maxY = height ? data.getInt() : Integer.MAX_VALUE;
+        int minLight = light ? Byte.toUnsignedInt(data.get()) : 0;
+        int maxLight = light ? Byte.toUnsignedInt(data.get()) : 15;
+        if (minY > maxY || minLight > maxLight || maxLight > 15) throw ContentMobs.invalid();
+
+        return (type, level, reason, pos, random) -> {
+            if (!vanilla.test(type, level, reason, pos, random)) return false;
+            boolean generating = reason == EntitySpawnReason.CHUNK_GENERATION;
+            if (!generating && reason != EntitySpawnReason.NATURAL) return true;
+            if (pos.getY() < minY || pos.getY() > maxY) return false;
+            if (block != null && !level.getBlockState(pos.below()).is(block)) return false;
+            if (tag != null && !level.getBlockState(pos.below()).is(tag)) return false;
+            if ((flags & 24) == 0) return true;
+            int brightness = level.getMaxLocalRawBrightness(pos);
+            if (brightness < minLight || brightness > maxLight) return false;
+            // @if content.mob_predicate
+            if ((flags & 16) != 0) {
+                int result = ContentMobApi.canSpawn(slot, pos.getX(), pos.getY(), pos.getZ(),
+                    level.getSeaLevel(), brightness, generating ? 1 : 0);
+                if (result != 0 && result != 1) throw ContentMobs.invalid();
+                return result == 1;
+            }
+            // @end
+            return true;
+        };
+    }
+
+    EntityType.Builder<ContentMobs.Actor> builder(
             EntityType.EntityFactory<ContentMobs.Actor> factory, MobCategory category) {
         return FabricEntityType.Builder.createMob(factory, category,
             mob -> mob.spawnPlacement(SpawnPlacementTypes.ON_GROUND, Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
-                category == MobCategory.MONSTER ? Monster::checkMonsterSpawnRules : Mob::checkMobSpawnRules));
+                predicate));
     }
 
     void install(EntityType<ContentMobs.Actor> type) {

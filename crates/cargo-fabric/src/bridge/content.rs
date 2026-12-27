@@ -17,13 +17,19 @@ pub(super) fn compile(m: &Mod, plan: &Plan, tmp: &Path, javac: &mut Command) -> 
         hooks::source(
             tmp,
             &format!("{}.ContentAppearance", m.namespace),
-            include_str!("../../../../java/bridge/content/ContentAppearance.java.in"),
+            &super::selected(
+                include_str!("../../../../java/bridge/content/ContentAppearance.java.in"),
+                |key| plan.includes(key),
+            ),
             javac,
         )?;
         hooks::source(
             tmp,
             &format!("{}.ContentRenderers", m.namespace),
-            include_str!("../../../../java/bridge/content/ContentRenderers.java.in"),
+            &super::selected(
+                include_str!("../../../../java/bridge/content/ContentRenderers.java.in"),
+                |key| plan.includes(key),
+            ),
             javac,
         )?;
     }
@@ -48,7 +54,10 @@ pub(super) fn compile(m: &Mod, plan: &Plan, tmp: &Path, javac: &mut Command) -> 
         hooks::source(
             tmp,
             &format!("{}.ContentSpawn", m.namespace),
-            include_str!("../../../../java/bridge/content/ContentSpawn.java.in"),
+            &super::selected(
+                include_str!("../../../../java/bridge/content/ContentSpawn.java.in"),
+                |key| plan.includes(key),
+            ),
             javac,
         )?;
     }
@@ -57,6 +66,18 @@ pub(super) fn compile(m: &Mod, plan: &Plan, tmp: &Path, javac: &mut Command) -> 
             tmp,
             &format!("{}.ContentMobs", m.namespace),
             &super::selected(MOBS, |key| plan.includes(key)).replace("@ID@", &m.id),
+            javac,
+        )?;
+    }
+    if plan.includes("content.blocks") {
+        hooks::source(
+            tmp,
+            &format!("{}.ContentBlocks", m.namespace),
+            &super::selected(
+                include_str!("../../../../java/bridge/content/ContentBlocks.java.in"),
+                |key| plan.includes(key),
+            )
+            .replace("@ID@", &m.id),
             javac,
         )?;
     }
@@ -85,6 +106,14 @@ pub(super) fn inspect(archive: &mut ZipArchive<File>, prefix: &str, plan: &Plan)
         ("ContentGoals$Rule", plan.includes("content.mob_goals")),
         ("ContentSpawn", plan.includes("content.mob_spawn")),
         ("ContentAppearance", render),
+        (
+            "ContentAppearance$Layer",
+            plan.includes("content.mob_layers"),
+        ),
+        (
+            "ContentRenderers$Overlay",
+            plan.includes("content.mob_layers"),
+        ),
         ("ContentAppearance$Cube", render),
         ("ContentRenderers$State", render),
         ("ContentRenderers$Geometry", render),
@@ -105,6 +134,19 @@ pub(super) fn inspect(archive: &mut ZipArchive<File>, prefix: &str, plan: &Plan)
             == mobs,
         "missing or unexpected mob implementation"
     );
+    ensure!(
+        archive
+            .index_for_name(&format!("{prefix}/ContentBlocks$Active.class"))
+            .is_some()
+            == plan.includes("content.block_use"),
+        "missing or unexpected active block implementation"
+    );
+    inspect_writer(
+        archive,
+        prefix,
+        "ContentBlocks",
+        plan.includes("content.blocks"),
+    )?;
     inspect_writer(
         archive,
         prefix,
@@ -166,8 +208,11 @@ mod tests {
             "namespace": "dev.example", "symbol": "sample_initialize"
         }))?;
         for (mode, calls, selected) in [
+            (Mode::Selected, vec!["content.mob_predicate"], false),
             (Mode::Selected, vec!["content.mob_spawn"], false),
             (Mode::Selected, vec!["content.mob_render"], false),
+            (Mode::Selected, vec!["content.mob_animation"], false),
+            (Mode::Selected, vec!["content.mob_layers"], false),
             (Mode::Selected, vec!["content.mobs"], false),
             (Mode::Selected, vec!["content.mob_attributes"], false),
             (Mode::Selected, vec!["content.mob_goals"], false),
@@ -177,6 +222,19 @@ mod tests {
                 false,
             ),
             (Mode::Selected, vec!["content.spawn_egg"], true),
+            (Mode::Selected, vec!["content.blocks"], false),
+            (Mode::Selected, vec!["content.block_use"], false),
+            (
+                Mode::Selected,
+                vec!["content.block_use", "content.block_item"],
+                true,
+            ),
+            (Mode::Selected, vec!["content.block_item"], true),
+            (
+                Mode::Selected,
+                vec!["content.blocks", "content.items"],
+                true,
+            ),
             (Mode::Selected, vec!["content.items"], true),
             (Mode::Selected, vec!["content.item_use"], true),
             (Mode::Selected, vec!["content.creative"], true),
@@ -200,11 +258,40 @@ mod tests {
             let pkg = tmp.path().join("dev/example");
             assert_eq!(pkg.join("ContentRenderers.java").exists(), render);
             assert_eq!(pkg.join("ContentAppearance.java").exists(), render);
+            if render {
+                let java = std::fs::read_to_string(pkg.join("ContentRenderers.java"))?;
+                assert_eq!(
+                    java.contains("class Overlay"),
+                    plan.includes("content.mob_layers")
+                );
+                assert_eq!(
+                    java.contains("void setupAnim"),
+                    plan.includes("content.mob_animation")
+                );
+            }
+            if spawn {
+                let source = std::fs::read_to_string(pkg.join("ContentSpawn.java"))?;
+                assert_eq!(
+                    source.contains("ContentMobApi.canSpawn("),
+                    plan.includes("content.mob_predicate")
+                );
+            }
             assert_eq!(pkg.join("ContentSpawn.java").exists(), spawn);
             let attributes = plan.includes("content.mob_attributes");
             let goals = plan.includes("content.mob_goals");
             assert_eq!(pkg.join("ContentAttributes.java").exists(), attributes);
             assert_eq!(pkg.join("ContentGoals.java").exists(), goals);
+            let blocks = plan.includes("content.blocks");
+            assert_eq!(pkg.join("ContentBlocks.java").exists(), blocks);
+            if blocks {
+                let source = std::fs::read_to_string(pkg.join("ContentBlocks.java"))?;
+                assert_eq!(
+                    source.contains("ContentApi.useBlock("),
+                    plan.includes("content.block_use")
+                );
+                assert!(source.contains("ContentApi.blocks("));
+                assert!(!source.contains("@ID@") && !source.contains("net.minecraft.client."));
+            }
             let file = tmp.path().join("dev/example/ContentItems.java");
             assert_eq!(file.exists(), selected);
             let mobs = plan.includes("content.mobs");
@@ -213,6 +300,7 @@ mod tests {
             assert_eq!(
                 javac.get_args().count(),
                 usize::from(selected)
+                    + usize::from(blocks)
                     + usize::from(mobs)
                     + usize::from(attributes)
                     + usize::from(goals)
@@ -226,6 +314,10 @@ mod tests {
             }
             if selected {
                 let source = std::fs::read_to_string(file)?;
+                assert_eq!(
+                    source.contains("BlockItem"),
+                    plan.includes("content.block_item")
+                );
                 assert!(source.contains("ContentApi.items("));
                 assert_eq!(
                     source.contains("SpawnEggItem"),

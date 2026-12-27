@@ -31,8 +31,10 @@ pub use goals::dispatch;
 pub use goals::{Controls, Goal, GoalAction, GoalCheck, GoalContext, GoalEvent};
 mod render;
 mod spawn;
-pub use render::{Cuboid, Renderer};
-pub use spawn::{Biomes, GroundSpawn};
+pub use render::{Cuboid, ModelLayer, Renderer};
+#[doc(hidden)]
+pub use spawn::check as check_spawn;
+pub use spawn::{Biomes, GroundSpawn, SpawnSite, Surface};
 
 #[cfg(test)]
 mod tests;
@@ -188,7 +190,7 @@ impl fmt::Display for RegistrationError {
             Self::ForeignNamespace => "mob namespace must match the mod ID",
             Self::Duplicate => "duplicate mob registration",
             Self::InvalidDimensions => "mob dimensions must be finite and positive",
-            Self::InvalidGroundSpawn => "expected a monster or creature with positive weight and ordered group sizes",
+            Self::InvalidGroundSpawn => "expected positive ground spawn weights and groups, ordered height and light bounds (0..=15 light) for a monster or creature",
             Self::InvalidAttribute => "expected distinct, finite attributes and owned modifier IDs with ordered bounds",
             Self::InvalidRenderer => "expected a finite shadow, valid texture and 1 to 255 cuboids inside the texture",
             Self::InvalidTracking => "mob tracking requires a positive range in representable blocks and a positive interval",
@@ -202,6 +204,7 @@ impl std::error::Error for RegistrationError {}
 // Keep the bootstrap data on the single initializer thread. Only the immutable
 // dispatch table outlives installation. No per-entity native handles or locks.
 struct Handlers {
+    predicate: Option<fn(SpawnSite) -> bool>,
     create: Factory,
     goals: &'static [Goal],
 }
@@ -318,6 +321,7 @@ fn register(key: MobKey<'_>, mob: MobType) -> Result<(), RegistrationError> {
         batch.bytes.extend(mob.interval.to_be_bytes());
         batch.bytes.extend(extra);
         batch.factories.push(Handlers {
+            predicate: mob.spawn.and_then(|rule| rule.predicate),
             create: mob.factory,
             goals: mob.goals,
         });

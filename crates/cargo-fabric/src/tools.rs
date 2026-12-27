@@ -347,6 +347,7 @@ impl Tools {
         let commands = plan.includes("server.commands");
         let permissions = plan.includes("server.permissions");
         let game = plan.includes("content.items")
+            || plan.includes("content.blocks")
             || plan.includes("content.mobs")
             || plan.includes("server.context")
             || plan.includes("section.read")
