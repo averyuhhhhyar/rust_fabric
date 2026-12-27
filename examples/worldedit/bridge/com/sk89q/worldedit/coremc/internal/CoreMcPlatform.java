@@ -61,7 +61,7 @@ public abstract class CoreMcPlatform implements MultiUserPlatform {
         attached = server;
     }
 
-    protected final void enableStateIds() { BlockStateIdAccess.bind(new CoreMcStateIds(states)); }
+    protected final void enableStateIds() { BlockStateIdAccess.Resolver.bind(new CoreMcStateIds(states)); }
 
     protected final boolean owns(MinecraftServer server) { return attached == server && server.isSameThread(); }
 

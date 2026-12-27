@@ -19,9 +19,9 @@ public final class RegistryChecks {
             @Override public int id(BlockState state) { throw new AssertionError(); }
             @Override public BlockState state(int id) { calls.incrementAndGet(); return null; }
         };
-        BlockStateIdAccess.bind(ids);
+        BlockStateIdAccess.Resolver.bind(ids);
         try {
-            BlockStateIdAccess.bind(ids);
+            BlockStateIdAccess.Resolver.bind(ids);
             throw new AssertionError("Rebound active IDs");
         } catch (IllegalStateException expected) {
             assert expected.getMessage().contains("already");
@@ -35,7 +35,7 @@ public final class RegistryChecks {
         BlockStateIdAccess.clear();
         assert BlockStateIdAccess.getBlockStateById(0) == null;
         assert calls.get() == 1;
-        BlockStateIdAccess.bind(ids);
+        BlockStateIdAccess.Resolver.bind(ids);
         BlockStateIdAccess.clear();
         System.out.println("RF_STATE resolver confinement, rebind and clear OK");
 

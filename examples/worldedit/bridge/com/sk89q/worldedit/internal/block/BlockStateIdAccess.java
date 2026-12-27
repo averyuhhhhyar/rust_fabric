@@ -19,11 +19,11 @@ public final class BlockStateIdAccess {
     public interface Resolver {
         int id(BlockState state);
         BlockState state(int id);
-    }
 
-    public static void bind(Resolver resolver) {
-        if (LIVE.get() != null || !STATES.isEmpty()) throw new IllegalStateException("State ids already bound");
-        LIVE.set(java.util.Objects.requireNonNull(resolver));
+        static void bind(Resolver resolver) {
+            if (LIVE.get() != null || !STATES.isEmpty()) throw new IllegalStateException("State ids already bound");
+            LIVE.set(java.util.Objects.requireNonNull(resolver));
+        }
     }
 
     private BlockStateIdAccess() {}
