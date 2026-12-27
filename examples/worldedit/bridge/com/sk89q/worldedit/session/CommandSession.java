@@ -9,8 +9,10 @@ import com.sk89q.worldedit.IncompleteRegionException;
 import com.sk89q.worldedit.LocalSession;
 import com.sk89q.worldedit.command.tool.AreaPickaxe;
 import com.sk89q.worldedit.command.tool.BlockTool;
+import com.sk89q.worldedit.command.tool.FloatingTreeRemover;
 import com.sk89q.worldedit.command.tool.InvalidToolBindException;
 import com.sk89q.worldedit.command.tool.NavigationWand;
+import com.sk89q.worldedit.command.tool.QueryTool;
 import com.sk89q.worldedit.command.tool.RecursivePickaxe;
 import com.sk89q.worldedit.command.tool.SelectionWand;
 import com.sk89q.worldedit.command.tool.SinglePickaxe;
@@ -306,6 +308,8 @@ final class CommandSession extends LocalSession implements ToolInput.Owner, Live
             case 0 -> null;
             case 1 -> tool != null && tool.getClass() == SelectionWand.class ? tool : new SelectionWand();
             case 2 -> tool != null && tool.getClass() == NavigationWand.class ? tool : new NavigationWand();
+            case 9 -> tool != null && tool.getClass() == FloatingTreeRemover.class ? tool : new FloatingTreeRemover();
+            case 10 -> tool != null && tool.getClass() == QueryTool.class ? tool : new QueryTool();
             default -> tool;
         };
     }

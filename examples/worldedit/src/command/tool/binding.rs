@@ -20,6 +20,9 @@ const PICK_CUSTOM: i32 = 6;
 // A read-only projection. Only command installation may create this binding.
 const PLANT: i32 = 7;
 const PICK_ON: i32 = 8;
+// Stateless command bindings, also read-only.
+const DELTREE: i32 = 9;
+const QUERY: i32 = 10;
 
 impl Wands {
     fn install_binding(&mut self, item: String, action: i32, owner: i64) {
@@ -52,9 +55,14 @@ impl Wands {
             Some(Wand::Navigation) => NAVIGATE,
             None if self.external.get(item) == Some(&owner) => CUSTOM,
             None => match self.tools.get(item).map(|tool| tool.try_borrow()) {
-                Some(Ok(tool)) if matches!(*tool, Tool::Plant(_)) => PLANT,
+                Some(Ok(tool)) => match *tool {
+                    Tool::Plant(_) => PLANT,
+                    Tool::RemoveTree => DELTREE,
+                    Tool::Info => QUERY,
+                    _ => REMOVE,
+                },
                 Some(Err(_)) => -1, // Preserve the observed binding during a nested click.
-                _ => REMOVE,
+                None => REMOVE,
             },
         }
     }
@@ -252,6 +260,19 @@ mod tests {
         assert_eq!(tools.public_binding(item, 24), NAVIGATE);
         assert!(tools.unbind(item));
         assert_eq!(tools.public_binding(item, 24), REMOVE);
+    }
+
+    #[test]
+    fn stateless_projections_follow_replacements_and_do_not_own_items() {
+        let mut tools = Wands::default();
+        let item = "minecraft:stick";
+        for (tool, action) in [(Tool::Info, QUERY), (Tool::RemoveTree, DELTREE)] {
+            tools.tools.insert(item.into(), Rc::new(RefCell::new(tool)));
+            tools.retire(1);
+            assert_eq!(tools.public_binding(item, 2), action);
+        }
+        assert!(tools.unbind(item));
+        assert_eq!(tools.public_binding(item, 2), REMOVE);
     }
 
     #[test]

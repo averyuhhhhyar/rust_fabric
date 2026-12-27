@@ -57,6 +57,33 @@ impl Kind {
     }
 }
 
+const RANGE_SQUARED: i32 = 100 * 100;
+
+fn directions() -> [Point; 6] {
+    [
+        -Point::SOUTH,
+        Point::EAST,
+        Point::SOUTH,
+        -Point::EAST,
+        Point::UP,
+        -Point::UP,
+    ]
+}
+
+// Public worlds may compute a block differently on each read. Publish the
+// geometry once so they can run callbacks in the same order without a
+// native crossing for every neighbor.
+#[fabric::java_export(class = "dev.rustfabric.worldedit.TreeWalk", abi = "panama")]
+fn layout(steps: &mut [i32]) -> i32 {
+    if steps.len() != 18 {
+        return 0;
+    }
+    for (output, point) in steps.as_chunks_mut::<3>().0.iter_mut().zip(directions()) {
+        *output = [point.x, point.y, point.z];
+    }
+    RANGE_SQUARED
+}
+
 // One row per newly visited neighbor. A wall touching a leaf or vine
 // does not support the tree; a wall touching a trunk or mushroom does.
 fn connected<S>(
@@ -101,16 +128,11 @@ fn connected<S>(
                     continue;
                 }
                 trees.insert(point, id);
-                for d in [
-                    -Point::SOUTH,
-                    Point::EAST,
-                    Point::SOUTH,
-                    -Point::EAST,
-                    Point::UP,
-                    -Point::UP,
-                ] {
+                for d in directions() {
                     let n = point + d;
-                    if (n - origin).squared_length() <= 10_000. && visited.insert(n) {
+                    if (n - origin).squared_length() <= f64::from(RANGE_SQUARED)
+                        && visited.insert(n)
+                    {
                         encounter.push(n);
                         next.push(([n.x, n.y, n.z], kind == Kind::Wood));
                     }
@@ -157,6 +179,18 @@ pub(super) fn remove(call: &mut Call, at: Point) -> Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn public_world_layout_has_the_same_first_encounters() {
+        let mut data = [9; 18];
+        assert_eq!(layout(&mut data[..17]), 0);
+        assert_eq!(data, [9; 18]);
+        assert_eq!(layout(&mut data), 10_000);
+        assert_eq!(
+            data,
+            [0, 0, -1, 1, 0, 0, 0, 0, 1, -1, 0, 0, 0, 1, 0, 0, -1, 0]
+        );
+    }
 
     #[test]
     fn leaves_can_border_a_wall_but_logs_must_not_touch_it() {

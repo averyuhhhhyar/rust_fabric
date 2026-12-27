@@ -18,6 +18,7 @@ import com.sk89q.worldedit.util.formatting.text.TextComponent;
 import com.sk89q.worldedit.util.formatting.text.TranslatableComponent;
 import com.sk89q.worldedit.util.formatting.text.event.ClickEvent;
 import com.sk89q.worldedit.command.tool.FloodFillTool;
+import com.sk89q.worldedit.command.tool.FloatingTreeRemover;
 import com.sk89q.worldedit.command.tool.RecursivePickaxe;
 import com.sk89q.worldedit.command.tool.StackTool;
 import com.sk89q.worldedit.command.tool.DistanceWand;
@@ -292,9 +293,11 @@ public final class ToolChecks {
             @Override public void addSourcePosition(Location p) { throw new AssertionError(); }
             @Override public void addSingleSourcePosition(Location p) { throw new AssertionError(); }
         };
+        var branches = new java.util.HashMap<BlockVector3, BlockState>();
         var level = new NullWorld() {
             @Override public int getMaxY() { return 320; }
             @Override public BlockState getBlock(BlockVector3 p) {
+                if (p.y() >= 40) return branches.getOrDefault(p, air);
                 if (p.y() == 22) return BlockType.REGISTRY.get("oak_log").getDefaultState();
                 if (p.y() == 18) return BlockType.REGISTRY.get("bedrock").getDefaultState();
                 return p.y() == 11 ? stone : air;
@@ -466,6 +469,36 @@ public final class ToolChecks {
         assert cycle.actPrimary(platform, config, player, editor, target, null);
         assert trace.contains("worldedit.tool.max-block-changes") && trace.contains("remember 0") : trace;
         record("cycle-limit");
+        var remover = new FloatingTreeRemover();
+        var stem = BlockType.REGISTRY.get("mushroom_stem").getDefaultState();
+        var vine = BlockType.REGISTRY.get("vine").getDefaultState();
+        var origin = BlockVector3.at(-5, 48, 9);
+        var tree = new Location(level, -5, 48, 9);
+        editor.setBlockChangeLimit(100);
+        assert remover.canUse(player);
+        assert remover.actPrimary(platform, config, player, editor, tree, null);
+        assert trace.equals(List.of("worldedit.tool.deltree.not-tree")) : trace;
+        record("tree-empty");
+
+        branches.put(origin, stem);
+        branches.put(origin.add(0, -1, 0), stone);
+        assert remover.actPrimary(platform, config, player, editor, tree, null);
+        assert trace.contains("worldedit.tool.deltree.not-floating") && trace.contains("remember 0") : trace;
+        record("tree-rooted");
+
+        branches.remove(origin.add(0, -1, 0));
+        branches.put(origin.add(-1, 0, 0), BlockType.REGISTRY.get("snow").getDefaultState());
+        branches.put(origin.add(1, 0, 0), vine);
+        branches.put(origin.add(2, 0, 0), stone);
+        branches.put(origin.add(0, 1, 0), stem);
+        assert remover.actPrimary(platform, config, player, editor, tree, null);
+        assert trace.contains("remember 3") : trace;
+        record("tree-floating");
+
+        editor.setBlockChangeLimit(1);
+        assert remover.actPrimary(platform, config, player, editor, tree, null);
+        assert trace.contains("worldedit.tool.max-block-changes") && trace.contains("remember 1") : trace;
+        record("tree-limit");
         inspect = false;
         overrideCycle = false;
         config.allowedDataCycleBlocks.clear();
@@ -767,6 +800,10 @@ public final class ToolChecks {
                     return fields;
                 }
             });
+            for (String name : List.of("mushroom_stem", "vine", "snow")) {
+                var id = "minecraft:" + name;
+                BlockType.REGISTRY.register(id, new BlockType(id));
+            }
             api.getEventBus().post(new PlatformsRegisteredEvent());
             var pick = item("minecraft:iron_pickaxe");
             var wand = item(config.wandItem);

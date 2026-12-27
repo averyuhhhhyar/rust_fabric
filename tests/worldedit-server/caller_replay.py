@@ -27,7 +27,7 @@ OBSERVATIONS = {
     "BundledChecks": 7,
     "LifecycleChecks": 4,
     "ProxyChecks": 9,
-    "ToolChecks": 28,
+    "ToolChecks": 32,
     "SelectorChecks": 5,
     "RoundChecks": 7,
     "ConvexChecks": 8,
@@ -124,6 +124,7 @@ CHECKS = {
             "command.tool.QueryTool",
             "command.tool.AreaPickaxe",
             "command.tool.FloodFillTool",
+            "command.tool.FloatingTreeRemover",
             "command.tool.RecursivePickaxe",
             "command.tool.StackTool",
             "command.tool.BlockReplacer",
@@ -865,6 +866,7 @@ def check_native_owners(name, pair, stock, candidate):
     if name == "ToolChecks":
         required.add("dev.rustfabric.worldedit.MiningPlan")
         required.add("dev.rustfabric.worldedit.CycleChoice")
+        required.add("dev.rustfabric.worldedit.TreeWalk")
     if name == "AssetChecks":
         required.add("dev.rustfabric.worldedit.FileNames")
         required.add("dev.rustfabric.worldedit.PlatformSelection")

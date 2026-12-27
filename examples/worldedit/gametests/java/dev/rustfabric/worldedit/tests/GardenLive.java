@@ -4,6 +4,8 @@ package dev.rustfabric.worldedit.tests;
 
 import com.sk89q.worldedit.LocalSession;
 import com.sk89q.worldedit.WorldEdit;
+import com.sk89q.worldedit.command.tool.FloatingTreeRemover;
+import com.sk89q.worldedit.command.tool.QueryTool;
 import com.sk89q.worldedit.command.tool.TreePlanter;
 import com.sk89q.worldedit.coremc.internal.CoreMcPlayer;
 import com.sk89q.worldedit.extension.platform.Capability;
@@ -31,6 +33,13 @@ final class GardenLive {
         var tool = session.getTool(item);
         test.assertTrue(tool instanceof TreePlanter && tool != oak && tool == session.getTool(item),
             "Tree command did not replace oak with pine");
+        run.accept("/tool deltree");
+        var remover = session.getTool(item);
+        test.assertTrue(remover instanceof FloatingTreeRemover && remover == session.getTool(item),
+            "Missing or unstable tree remover");
+        run.accept("/tool info");
+        var query = session.getTool(item);
+        test.assertTrue(query instanceof QueryTool && query == session.getTool(item), "Missing or unstable query");
         run.accept("/tool unbind");
         test.assertTrue(session.getTool(item) == null, "Tree command binding remained after removal");
         session.setTool(item, oak);

@@ -170,6 +170,7 @@ class Replay(unittest.TestCase):
                     if name == "ToolChecks":
                         required.append("dev.rustfabric.worldedit.MiningPlan")
                         required.append("dev.rustfabric.worldedit.CycleChoice")
+                        required.append("dev.rustfabric.worldedit.TreeWalk")
                     if name == "AssetChecks":
                         required.append("dev.rustfabric.worldedit.FileNames")
                         required.append("dev.rustfabric.worldedit.PlatformSelection")
