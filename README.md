@@ -14,14 +14,14 @@ Build Minecraft Fabric mods in Rust 2024. Cargo Fabric generates a Java entrypoi
 
 ## Build HelloWorld
 
-Install a current stable Rust toolchain through rustup, the normal host linker for Rust, and Git. Run the following commands from the repository root. The first build needs internet access. The CLI provisions the matching JDK, compile-time libraries, missing Rust targets and cross-linker inputs. Packaging requires no system JDK, Gradle or shell wrapper.
+Install a current stable Rust toolchain through rustup, the normal host linker for Rust, and Git. Run the following commands from the repository root. The first build needs internet access. Start with a host-only debug build. The CLI provisions the matching JDK and compile-time libraries. Packaging requires no system JDK, Gradle or shell wrapper.
 
 ```sh
-cargo fabric package
-cargo fabric test --jar target/fabric/hello-world-0.1.0.jar
+cargo fabric build --debug
+cargo fabric test --jar target/fabric/hello-world-0.1.0-dev.jar
 ```
 
-The workspace alias runs the CLI from source. `cargo run -- package` works too. Copy **`target/fabric/hello-world-0.1.0.jar`** into the profile's `mods/` directory alongside [Fabric API](https://modrinth.com/mod/fabric-api). Use [Fabric Loader](https://fabricmc.net/use/) 0.20.1 or newer, Fabric API 0.170.1+26.4.1 or newer for the same game, and Java 25 or newer. The game launcher supplies the game JVM. Launchers that restrict native access can use `--enable-native-access=ALL-UNNAMED`.
+The workspace alias runs the CLI from source. `cargo run -- build --debug` works too. The `-dev.jar` targets the CPU of the build machine. To try it locally, copy **`target/fabric/hello-world-0.1.0-dev.jar`** into the profile's `mods/` directory alongside [Fabric API](https://modrinth.com/mod/fabric-api). Use [Fabric Loader](https://fabricmc.net/use/) 0.20.1 or newer, Fabric API 0.170.1+26.4.1 or newer for the same game, and Java 25 or newer. The game launcher supplies the game JVM. Launchers that restrict native access can use `--enable-native-access=ALL-UNNAMED`.
 
 ## Make a mod
 
@@ -33,12 +33,14 @@ cd ..
 cargo fabric new my-mod
 cd my-mod
 cargo fabric build --debug
-cargo fabric package
+cargo fabric test --jar target/fabric/my-mod-0.1.0-dev.jar
 ```
+
+The starter implements `ClientModInitializer`. Run `cargo fabric run client` and look for `my-mod loaded` in the log.
 
 Use `cargo fabric init` inside an existing crate. It preserves existing Rust source and adds the library target, Fabric dependency and selected Minecraft feature. Add a mod root yourself if the source already exists. New projects include local CPU optimization, a warnings policy and Git setup.
 
-Both commands install a mod-author [Agent Skill](https://agentskills.io/specification) at `.agents/skills/cargo-fabric/SKILL.md`. Run `cargo fabric skill [path]` to install just the skill. It preserves local edits unless you use `--force`. No Node.js installation is required.
+Both commands install a mod-author [Agent Skill](https://agentskills.io/specification) under `.agents/skills/cargo-fabric/`. Run `cargo fabric skill [path]` to install just the skill. Each command fills in missing files and preserves edits to `SKILL.md` and `agents/openai.yaml`. Use `cargo fabric skill --force` to replace both with the templates from the installed CLI. No Node.js installation is required.
 
 For example, this client initializer asks the generated Java adapter to check the screen before collecting an inventory snapshot. The closure receives owned Rust data.
 
@@ -75,6 +77,7 @@ Implement any nonempty combination of the following traits. The compiler discove
 
 | Trait | Method | Generated Fabric entrypoint |
 | --- | --- | --- |
+| `PreLaunchEntrypoint` | `on_pre_launch()` | `preLaunch` before normal initialization. Avoid game classes and event registration |
 | `ModInitializer` | `on_initialize()` | `main` on both sides |
 | `ClientModInitializer` | `on_initialize_client()` | `client` on the physical client |
 | `DedicatedServerModInitializer` | `on_initialize_server()` | `server` on the dedicated server |
@@ -144,6 +147,8 @@ Call `client.items()?`, `client.blocks()?` or their server equivalents to initia
 
 For a client renderer, [subscribe to loaded sections](docs/section-light.md) with `fabric::client::sections::Stream` for mapped blocks or `LitStream` for blocks with raw block and sky light. The [raytracing example](examples/raytrace/src/lib.rs) uses the block stream and receives Vulkan frames through Panama.
 
+For server PLAY packets, register a static [`PlayChannel`](crates/fabric/src/server/play.rs) in `ModInitializer::on_initialize`. Limit incoming and outgoing payloads separately. Replies use the current player's connection token, which expires on reconnect. The [PLAY fixture](tests/fixtures/play/src/lib.rs) exercises replies, stale sessions and sharing a modpack with another codec owner.
+
 ## Optional Java launcher
 
 A mod with a desktop helper can set these Cargo keys to support `java -jar`
@@ -196,7 +201,7 @@ an adapter, exercise cached offline packaging and check the JAR contents.
 
 Repeated builds automatically reuse compiled Java when the generated and supplied Java inputs stay the same. Keep the JAR and its `.bindings.json` side by side in `target/fabric`. For a Rust-only edit, the packager copies unchanged compressed entries into a new archive and replaces just the changed native libraries and their checksums. The JAR is published atomically. An identical build leaves it untouched. [Check Java reuse](docs/testing.md#checking-java-adapter-reuse) to see what invalidates the cache.
 
-For HelloWorld, inspect `target/fabric/hello-world-0.1.0.bindings.json` and the adjacent `.java` file. The report lists the direct calls, why dependencies were retained, the path to generated Rust, the dispatcher arguments, the platforms and the JAR digest. HelloWorld reads slot presence, count and display name. Its Java bridge skips both registries and the damage and stackability getters. A mod without listeners has no JNI event dispatcher or event adapter.
+For the HelloWorld debug build, inspect `target/fabric/hello-world-0.1.0-dev.bindings.json` and the adjacent `.java` file. The report lists the direct calls, why dependencies were retained, the path to generated Rust, the dispatcher arguments, the platforms and the JAR digest. HelloWorld reads slot presence, count and display name. Its Java bridge skips both registries and the damage and stackability getters. A mod without listeners has no JNI event dispatcher or event adapter.
 
 Use `--features a,b` and `--no-default-features` to control mod features. For reflection or externally selected callbacks, use `--full-api`, set `full-api = true` under `[package.metadata.fabric]`, or call `fabric::retain_all()` in reachable Rust. The CLI also rebuilds with all bindings if it finds an unresolved call after selection. All targets in one JAR must agree on the selected bindings. Use `--full-api` on each builder if target-specific code requires different binding sets. Lookup tables still initialize on first use.
 
@@ -212,20 +217,20 @@ Use `--features a,b` and `--no-default-features` to control mod features. For re
 | `cargo fabric build --debug` | Host-only debug JAR with local CPU settings |
 | `cargo fabric build` or `cargo fabric package` | Portable release for Linux and Windows x86-64, Intel Mac and Apple Silicon |
 | `cargo fabric package --native` | CPU-specific release for this host |
-| `cargo fabric package --target windows-x86_64` | One portable library and JAR |
-| `cargo fabric native --out native` | Export the host library with revision, lockfile and digest information. Add `--target windows-x86_64` to export another platform |
+| `cargo fabric package --target linux-x86_64` | Optimized JAR with one portable Linux x86-64 library |
+| `cargo fabric native --out native` | Export the host library with revision, lockfile and digest information. Use `--target` to select a platform explicitly |
 | `cargo fabric package --from-dir native` | Assemble artifacts from matching native runners |
 | `cargo fabric test` | Run Rust tests and load the host library in a clean JVM |
-| `cargo fabric test --production --client` | Build a universal JAR and run the Fabric client GameTest |
+| `cargo fabric test --client` | Run the client GameTest using the host debug build. Add `--production` to test a universal release |
 | `cargo fabric run client` or `run server` | Launch an isolated game using the development JAR |
 | `cargo fabric generate --check` | Validate the binding snapshot against source and bytecode |
 
-Use `-p <package>` or `--manifest-path <path>` to select a mod. Game runs and binding generation provision a pinned Gradle distribution and use Fabric Loom. They need a network connection on first use. A client run needs a display and graphics support. A normal server launch leaves Minecraft's EULA decision to the operator.
+For `build`, `native`, `run` and `test`, use `-p <package>` or `--manifest-path <path>` to select a mod. Game runs and binding generation provision a pinned Gradle distribution and use Fabric Loom. They need a network connection on first use. A client run needs a display and graphics support. A normal server launch leaves Minecraft's EULA decision to the operator.
 
 Worktrees can share one cache. Cargo Fabric locks each download and tool installation separately and publishes it after verification. If a process exits during extraction, the next installer removes its unfinished work. A damaged legacy tool directory is preserved under `recovered-*` before repair.
 
-The cache commands never fetch dependencies. Status reports logical file lengths. Verification covers published downloads, including optional dependencies already cached, and does not require unused downloads or audit extracted files. Preview cleanup with `cargo fabric cache clean --dry-run`. Cleanup skips active installers, unrecognized files, completed entries and recovered copies. A completed version may still be in use by another project.
+The cache commands never fetch dependencies. Status reports logical file lengths. Verification checks cached downloads and, on Linux x86-64, [selected files in the installed managed JDK](docs/testing.md#managed-jdk-verification). Unused downloads are optional. Preview cleanup with `cargo fabric cache clean --dry-run`. Cleanup skips active installers, unrecognized files, completed entries and recovered copies. A completed version may still be in use by another project.
 
-Set `RUST_FABRIC_HOME` to relocate the CLI cache or `RUST_FABRIC_JDK` to use an existing JDK 25. Run `cargo fabric --offline package` after warming all Cargo, target and tool caches. Game launches also depend on Gradle, Loom and game assets. The managed tooling does not change the system Java configuration.
+Set `RUST_FABRIC_HOME` to relocate the CLI cache or `RUST_FABRIC_JDK` to use an existing JDK 25. Repeat `cargo fabric --offline build --debug` after warming the Cargo and managed tool caches. A universal release also needs the Rust targets and cross-linker inputs for every platform. Game launches also depend on Gradle, Loom and game assets. The managed tooling does not change the system Java configuration.
 
 For development, run `bash scripts/check.sh --install` once to install the local pre-commit hook. See [AGENTS.md](AGENTS.md), [tests and platform limits](docs/testing.md) and [binding selection checklist](TODO.md).

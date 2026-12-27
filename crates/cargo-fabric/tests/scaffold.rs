@@ -31,3 +31,43 @@ fn creating_a_mod_from_a_hook_cannot_reinitialize_the_parent_repository() {
     assert!(target.join(".git/HEAD").is_file());
     assert!(target.join(".git/objects").is_dir());
 }
+
+#[test]
+fn new_init_and_skill_preserve_each_skill_file_independently() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    fs::create_dir(root.join(".git")).unwrap();
+    let run = |args: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_cargo-fabric"))
+            .current_dir(root)
+            .args(["fabric", "--offline"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+    };
+    let dir = root.join("my-mod/.agents/skills/cargo-fabric");
+    let guide = dir.join("SKILL.md");
+    let ui = dir.join("agents/openai.yaml");
+    let expected_guide = include_str!("../templates/SKILL.md.in");
+    let expected_ui = include_str!("../templates/openai.yaml.in");
+
+    run(&["new", "my-mod"]);
+    assert_eq!(fs::read_to_string(&guide).unwrap(), expected_guide);
+    assert_eq!(fs::read_to_string(&ui).unwrap(), expected_ui);
+
+    fs::write(&ui, "custom metadata").unwrap();
+    fs::remove_file(&guide).unwrap();
+    run(&["init", "my-mod"]);
+    assert_eq!(fs::read_to_string(&guide).unwrap(), expected_guide);
+    assert_eq!(fs::read_to_string(&ui).unwrap(), "custom metadata");
+
+    fs::write(&guide, "custom guide").unwrap();
+    run(&["skill", "my-mod"]);
+    assert_eq!(fs::read_to_string(&guide).unwrap(), "custom guide");
+    assert_eq!(fs::read_to_string(&ui).unwrap(), "custom metadata");
+
+    run(&["skill", "my-mod", "--force"]);
+    assert_eq!(fs::read_to_string(guide).unwrap(), expected_guide);
+    assert_eq!(fs::read_to_string(ui).unwrap(), expected_ui);
+}

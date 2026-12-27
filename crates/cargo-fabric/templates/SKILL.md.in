@@ -5,14 +5,14 @@ description: "Create, edit, build, test, and package Rust Minecraft Fabric mods 
 
 # Cargo Fabric
 
-Work from the mod crate. In a Cargo workspace pass `-p <package>` to select a mod. Use `cargo fabric --help` for the installed command set and `cargo fabric doctor` to check tools and cache paths.
+Work from the mod crate. In a workspace, use `-p <package>` on `build`, `native`, `run` and `test`. Pass a directory to `new`, `init` and `skill`. Use `cargo fabric --help` for the installed command set and `cargo fabric doctor` to check tools and cache paths.
 
 ## Author a mod
 
-- `cargo fabric init` prepares the current crate. `cargo fabric new my-mod` creates one. Both install this skill. `cargo fabric skill` installs the guide independently and preserves local edits. Use `cargo fabric skill --force` only when replacing an edited skill is intended.
+- `cargo fabric new my-mod` creates a client starter. `cargo fabric init` preserves existing source, so add the mod root yourself if needed. Both install this skill. `cargo fabric skill` installs it independently. All three commands preserve edited files. Use `cargo fabric skill --force` to replace both the guide and its UI metadata.
 - Keep a Rust 2024 `cdylib` with exactly one Minecraft feature on the `fabric` dependency. This release targets `mc-26-4-1`.
 - Mark one concrete struct with `#[fabric::init]`. Cargo supplies the defaults. An optional attribute such as `#[fabric::init(id = "inventory-log", group = "com.example")]` overrides metadata.
-- Implement any combination of `ModInitializer::on_initialize`, `ClientModInitializer::on_initialize_client`, and `DedicatedServerModInitializer::on_initialize_server`. The methods take no receiver. Rust infers Fabric entrypoints, even across modules. Keep client code in client initialization. For work that must precede game initialization, implement `PreLaunchEntrypoint::on_pre_launch`. Keep early setup independent of game classes.
+- Implement at least one of `ModInitializer::on_initialize`, `ClientModInitializer::on_initialize_client`, `DedicatedServerModInitializer::on_initialize_server` or `PreLaunchEntrypoint::on_pre_launch`. Each method takes no receiver. Rust infers the entrypoints even across modules. Keep client code in client initialization. Pre-launch runs before normal initialization. Keep event registration and access to game classes out of pre-launch.
 - Write gameplay logic in Rust. Treat generated Java, native metadata and fabric.mod.json as build outputs.
 
 ```rust
@@ -88,6 +88,27 @@ ClientTickEvents::END_CLIENT_TICK
 - Read event views before entering `commands::with_player`, `commands::with_server_player` or `view.with_java`. For example, save `let face = hit.direction()?;` first. Use that value and the supplied context inside the closure. Calling a sibling view on the same frame during this exclusive borrow returns `FabricError::TryLock`.
 - For CPU work, pass owned data to `fabric::tasks::BoundedTasks::try_submit_cpu` on Rayon. Use `try_submit_async` for an owned I/O future on Tokio. They share the queue's capacity. Handle rejection. Pair `queue.notify(&READY)` with `ServerTickEvents::END_SERVER_TICK.when_ready(&READY).register_local(...)`, using one static `fabric::tasks::Ready` signal. Drain the owner queue, recheck identity and permissions, then apply the results. Use `try_for_each_ready` to keep later results queued if delivery fails. Cancel outstanding work on shutdown.
 
+## Handle a server PLAY packet
+
+Use one static channel per namespaced identifier. Call `register_ping()` in `ModInitializer::on_initialize` and handle registration errors there. The limits count incoming and outgoing bytes, in that order. The peer must agree on the raw byte format.
+
+```rust
+use fabric::server::play::{PlayChannel, RegistrationError};
+
+static PING: PlayChannel = PlayChannel::new("example:ping", 4, 4);
+
+fn register_ping() -> Result<(), RegistrationError> {
+    PING.register(|ctx, peer, bytes| {
+        if bytes == b"ping" {
+            PING.send(ctx, peer, b"pong")?;
+        }
+        Ok(())
+    })
+}
+```
+
+Validate requests and permissions on the server thread. Copy any bytes you need after the callback. A reconnect invalidates `peer`. Treat `Ok(false)` from `send` as an undelivered reply. Use `send_unannounced` only after explicit negotiation. If another mod owns the codec, add `.unless_mod_loaded("other_mod")` to the static channel constructor.
+
 ## Check the selected bindings
 
 Packaging discovers reachable Rust calls, including calls in other crates and macros. Forward the intended mod features with `--features` and `--no-default-features`. Inspect the `.bindings.json` report next to the JAR to see retained methods, events, helpers, reasons and generated source paths. Keep runtime tables lazy. For dynamic selection of generated bindings or a target-specific mismatch, use `--full-api` consistently on every target. Keep Java hooks and entrypoints identical across targets. Ordinary mods need no binding annotations or manual code generation.
@@ -109,6 +130,10 @@ Install one `fabric::client::sections::Stream` in the client initializer for non
 Enable the `vulkan` feature on the `fabric` dependency. During client initialization call `fabric::client::vulkan::register(|frame| { ... })`. The callback runs after world post-processing and before the HUD. `with_frame` returns `None` outside that render-thread scope and on OpenGL. Panama passes Minecraft's Vulkan handles directly.
 
 Record commands only on the borrowed command buffer. Leave submission and device lifetime to Minecraft. Restore the image layout, synchronize memory accesses, check format and extent, and keep render resources per device using `frame.with_resource`. Test both renderer paths and check Vulkan validation output.
+
+## Measure performance
+
+Use an optimized JAR for timing. On Linux x86-64, build it with `cargo fabric package --target linux-x86_64` and install it in an isolated profile. `cargo fabric run client` uses a debug build. Compare equivalent behavior, worlds, camera paths and graphics settings with VSync off and unlimited FPS. Warm up each run. Repeat in independent JVMs and report frame times, FPS, CPU and memory with run-to-run variation. Keep profiling and competing builds out of timed comparisons.
 
 ## Verify and distribute
 
