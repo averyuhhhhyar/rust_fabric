@@ -109,6 +109,37 @@ fn native_directories_cannot_hide_files_or_links() -> Result<()> {
 }
 
 #[test]
+fn vulkan_lookups_preserve_the_full_mod_namespace() -> Result<()> {
+    for (group, id, prefix) in [
+        ("dev.example", "demo", "dev_example_demo"),
+        ("dev.example", "initialize", "dev_example_initialize"),
+        (
+            "dev.ex_mod.initialize",
+            "initialize",
+            "dev_ex_1mod_initialize_initialize",
+        ),
+    ] {
+        let namespace = format!("{group}.{id}");
+        let mut m: Mod = serde_json::from_value(json!({
+            "package": "demo", "id": id, "class": "Demo", "namespace": namespace,
+            "symbol": format!("rustfabric_{prefix}_initialize")
+        }))?;
+        m.vulkan = true;
+        let expected = format!("rustfabric_{prefix}_vulkan_v4");
+        assert_eq!(m.vulkan_symbol(), expected);
+
+        let root = tempfile::tempdir()?;
+        let mut compiler = std::process::Command::new("javac");
+        hooks::compile(&m, root.path(), &mut compiler, &[])?;
+        let package = root.path().join(namespace.replace('.', "/"));
+        let source = fs::read_to_string(package.join("VulkanBridge.java"))?;
+        assert!(source.contains(&format!(r#"link("{expected}","#)));
+        assert!(source.contains(&format!(r#"link("{expected}_device","#)));
+    }
+    Ok(())
+}
+
+#[test]
 fn declared_java_entrypoints_can_use_inactive_initializer_names() -> Result<()> {
     let mut m: Mod = serde_json::from_value(json!({
         "package":"foo", "id":"foo", "class":"Foo", "namespace":"dev.example.foo",

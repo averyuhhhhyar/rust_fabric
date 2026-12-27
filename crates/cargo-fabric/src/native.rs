@@ -89,7 +89,12 @@ impl Mod {
     }
 
     pub fn vulkan_symbol(&self) -> String {
-        format!("{}_vulkan_v4", self.symbol.trim_end_matches("_initialize"))
+        // The namespace itself may end in `_initialize`. Remove only the ABI suffix.
+        let base = self
+            .symbol
+            .strip_suffix("_initialize")
+            .unwrap_or(&self.symbol);
+        format!("{base}_vulkan_v4")
     }
 
     pub fn selection(&self) -> Result<&Selection> {
