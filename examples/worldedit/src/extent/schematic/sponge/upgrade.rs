@@ -3,7 +3,7 @@
 
 //! ReaderUtil upgrades each palette entry or inert tag once, before the
 //! new clipboard can become visible. Never send a cell volume across JNI.
-use super::{Biome, Compound, Schematic, Value, invalid, nbt};
+use super::{Biome, Compound, Schematic, Target, Value, invalid, nbt};
 use crate::{
     Result,
     extent::entities::{BUDGET, Stored},
@@ -33,13 +33,14 @@ pub(super) enum Kind {
 #[fabric::java_method(
     class = "dev.rustfabric.worldedit.SchematicUpgrade",
     name = "apply",
-    descriptor = "(II[B)[B"
+    descriptor = "(II[BLjava/lang/Object;)[B"
 )]
 fn upgrade<'a>(
     java: &mut Java<'_, 'a>,
     version: i32,
     kind: i32,
     rows: &JObject<'a>,
+    supplied: &JObject<'a>,
 ) -> fabric::Result<JObject<'a>> {
 }
 
@@ -67,7 +68,7 @@ pub(super) fn alpha_using(
 
 fn send(source: &mut Context, version: i32, kind: Kind, bytes: &[u8]) -> Result<Vec<u8>> {
     // Give each page its own local-reference frame on the command thread.
-    Ok(source.with_level_java(|java, _| invoke(java, version, kind, bytes))?)
+    Ok(source.with_level_java(|java, _| invoke(java, version, kind, bytes, &JObject::null()))?)
 }
 
 pub(super) fn invoke(
@@ -75,9 +76,11 @@ pub(super) fn invoke(
     version: i32,
     kind: Kind,
     bytes: &[u8],
+    supplied: &JObject,
 ) -> fabric::Result<Vec<u8>> {
     let rows = java.env.byte_array_from_slice(bytes)?;
-    let fixed = upgrade(java, version, kind as i32, &rows)?;
+    let fixer = java.env.new_local_ref(supplied)?;
+    let fixed = upgrade(java, version, kind as i32, &rows, &fixer)?;
     let output = java.env.cast_local::<JByteArray>(fixed)?;
     java.env.convert_byte_array(&output)
 }
@@ -98,7 +101,12 @@ fn tag(raw: &[u8]) -> Result<Compound> {
     Ok(data)
 }
 
-pub(super) fn convert(
+fn convert(s: &mut Schematic, send: impl FnMut(Kind, &[u8]) -> Result<Vec<u8>>) -> Result<()> {
+    convert_for(Target::Command, s, send)
+}
+
+pub(super) fn convert_for(
+    target: Target,
     s: &mut Schematic,
     send: impl FnMut(Kind, &[u8]) -> Result<Vec<u8>>,
 ) -> Result<()> {
@@ -112,6 +120,11 @@ pub(super) fn convert(
             Ok(())
         },
     )?;
+    if target == Target::Clipboard {
+        // Both Sponge readers visit tiles before biomes. The detached
+        // result retains the exact coordinates returned by the fixer.
+        transfer.tiles(s, Some(super::Point::ZERO))?;
+    }
     if let Some(b) = &mut s.biomes {
         let volume = Arc::make_mut(b);
         transfer.page(
@@ -139,7 +152,9 @@ pub(super) fn convert(
             }
         }
     }
-    transfer.tiles(s, None)?;
+    if target == Target::Command {
+        transfer.tiles(s, None)?;
+    }
     transfer.entities(s, false)
 }
 
@@ -186,8 +201,8 @@ impl<F: FnMut(Kind, &[u8]) -> Result<Vec<u8>>> Transfer<F> {
             },
             |(_, raw), bytes| {
                 let mut data = tag(bytes)?;
-                // MCEdit tags preserve their relative coordinates when
-                // saved to Sponge v3. Strip these before live use in holder().
+                // Strip coordinates only for live Sponge commands. Alpha
+                // preserves its relative coordinates until holder().
                 if origin.is_none() {
                     for key in ["x", "y", "z"] {
                         data.remove(key);

@@ -339,7 +339,16 @@ fn decode_biomes(
     Ok(Some(BiomeVolume { palette, cells }))
 }
 
+// A detached clipboard exposes absolute tile coordinates and accepts
+// the viewer's data version. Live pastes strip positions until placement.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Target {
+    Command,
+    Clipboard,
+}
+
 fn decode_entities(
+    target: Target,
     tags: Option<Value>,
     region: CuboidRegion,
     version: i32,
@@ -376,8 +385,12 @@ fn decode_entities(
         } else {
             entity
         };
-        for key in ["x", "y", "z"] {
-            data.remove(key);
+        for (key, n) in [("x", at.x), ("y", at.y), ("z", at.z)] {
+            if target == Target::Command {
+                data.remove(key);
+            } else {
+                data.insert(key.into(), Value::Int(n));
+            }
         }
         data.insert("id".into(), Value::String(id));
         let bytes = fastnbt::to_bytes(&data).map_err(|_| invalid())?;
@@ -404,7 +417,9 @@ pub(super) fn load(
     if named && root.contains_key("Materials") {
         return alpha::load(source, root);
     }
-    read_sponge(root, |version, clip| upgrade::run(source, version, clip))
+    read_sponge(Target::Command, root, |version, clip| {
+        upgrade::run(source, version, clip)
+    })
 }
 
 #[cfg(test)]
@@ -413,7 +428,7 @@ fn read_with(
     convert: impl FnOnce(i32, &mut Schematic) -> Result<()>,
 ) -> Result<Schematic> {
     let (_, root) = read_root(input)?;
-    read_sponge(root, convert)
+    read_sponge(Target::Command, root, convert)
 }
 
 fn read_root(input: impl Read) -> Result<(bool, Compound)> {
@@ -429,6 +444,7 @@ fn read_root(input: impl Read) -> Result<(bool, Compound)> {
 }
 
 fn read_sponge(
+    target: Target,
     mut root: Compound,
     convert: impl FnOnce(i32, &mut Schematic) -> Result<()>,
 ) -> Result<Schematic> {
@@ -448,7 +464,7 @@ fn read_sponge(
         // SpongeSchematicV1Reader uses 1.13.2 for its unversioned palette and tiles.
         upgrade::MC_1_13_2
     };
-    if schema > DATA_VERSION {
+    if target == Target::Command && schema > DATA_VERSION {
         return Err(Error::message(
             "Schematic data is newer than this Minecraft version.",
         ));
@@ -475,7 +491,7 @@ fn read_sponge(
     let tags = blocks
         .remove("BlockEntities")
         .or_else(|| blocks.remove("TileEntities"));
-    let entities = decode_entities(tags, region, version)?;
+    let entities = decode_entities(target, tags, region, version)?;
     let mut clip = Schematic {
         occupants,
         biomes,
@@ -485,7 +501,8 @@ fn read_sponge(
         cells,
         entities,
     };
-    if (0..DATA_VERSION).contains(&schema) {
+    // The stream adapter selects its own fixer for an older schema.
+    if target == Target::Clipboard || (0..DATA_VERSION).contains(&schema) {
         // Validate the complete input before invoking the platform. On
         // failure drop the temporary clipboard, including upgraded pages.
         convert(schema, &mut clip)?;

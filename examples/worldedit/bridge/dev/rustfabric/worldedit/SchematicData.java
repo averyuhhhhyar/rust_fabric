@@ -27,6 +27,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.enginehub.linbus.tree.LinCompoundTag;
+import org.enginehub.linbus.tree.LinTagType;
 
 /**
  * Resolve each palette key once against the active JVM registry. Rust owns
@@ -54,11 +55,16 @@ public final class SchematicData {
             bytes.write(data, offset, length);
         }
 
-        byte[] convert(int format, boolean write) throws IOException {
+        byte[] convert(int format, LinCompoundTag input) throws IOException {
             var platform = WorldEdit.getInstance().getPlatformManager().queryCapability(Capability.WORLD_EDITING);
-            int version = platform.getDataVersion();
-            var converted = (byte[]) SchematicStreams.convert(bytes.toByteArray(), format, version, write,
-                    !write && platform.getDataFixer() != null);
+            int version = format >= 2 ? platform.getDataVersion() : 0;
+            // Select one fixer per input. A plugin may replace its platform
+            // during a page callback or start a nested read.
+            int schema = input != null && format >= 2
+                    ? input.getTag("DataVersion", LinTagType.intTag()).value() : -1;
+            var fixer = input != null && (format < 2 || (schema >= 0 && schema < version))
+                    ? platform.getDataFixer() : null;
+            var converted = (byte[]) SchematicStreams.convert(bytes.toByteArray(), format, version, input == null, fixer);
             if (converted.length == 0) throw new IOException("Invalid or oversized schematic");
             return converted;
         }
@@ -160,7 +166,7 @@ public final class SchematicData {
         int length = records.entities(clipboard.getEntities().isEmpty() ? java.util.List.of() : clipboard.getEntities());
         out.writeInt(length);
         records.writeTo(out);
-        stream.write(packet.convert(format, true));
+        stream.write(packet.convert(format, null));
     }
 
     private static int size(DataInputStream in) throws IOException {
@@ -213,7 +219,7 @@ public final class SchematicData {
         var source = new Payload();
         var root = format == 3 ? LinCompoundTag.of(Map.of("Schematic", tag)) : tag;
         NativeNbt.writeRoot(source.output, format == 3 ? "" : "Schematic", root);
-        byte[] raw = source.convert(format, false);
+        byte[] raw = source.convert(format, tag);
         var input = new DataInputStream(new ByteArrayInputStream(raw));
         var min = vector(input);
         var max = vector(input);

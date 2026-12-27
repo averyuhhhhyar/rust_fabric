@@ -6,7 +6,7 @@
 //! precede XZY u16 slots. Sparse block tags and detached entities follow.
 use super::{
     Biome, BiomeVolume, Compound, CuboidRegion, PALETTE_LIMIT, Point, Result, Schematic, Sponge,
-    Value, alpha, extent, integer, invalid, nbt, read_sponge, upgrade, v2, write_root,
+    Target, Value, alpha, extent, integer, invalid, nbt, read_sponge, upgrade, v2, write_root,
 };
 use crate::{
     Error,
@@ -198,14 +198,14 @@ fn scoped<T>(java: &mut Java, run: impl FnOnce(&mut Java) -> fabric::Result<T>) 
     })?)
 }
 
-fn decode(java: &mut Java, bytes: &[u8], format: i32, fix: bool) -> Result<Vec<u8>> {
+fn decode(java: &mut Java, bytes: &[u8], format: i32, fixer: &JObject) -> Result<Vec<u8>> {
     let tags: Compound = nbt::read(bytes)?;
     if format == 0 {
         volume(alpha::bounds(&tags)?.0)?;
         let mut clip = alpha::read(tags, |pairs| scoped(java, |j| alpha::names(j, pairs)))?;
-        if fix {
+        if !fixer.is_null() {
             upgrade::alpha_using(&mut clip, |version, kind, page| {
-                scoped(java, |j| upgrade::invoke(j, version, kind, page))
+                scoped(java, |j| upgrade::invoke(j, version, kind, page, fixer))
             })?;
         }
         return pack(&clip);
@@ -219,12 +219,12 @@ fn decode(java: &mut Java, bytes: &[u8], format: i32, fix: bool) -> Result<Vec<u
         return Err(invalid());
     }
     volume(extent(body, format)?.0)?;
-    let clip = read_sponge(tags, |version, clip| {
-        if !fix {
+    let clip = read_sponge(Target::Clipboard, tags, |version, clip| {
+        if fixer.is_null() {
             return Ok(());
         }
-        upgrade::convert(clip, |kind, page| {
-            scoped(java, |j| upgrade::invoke(j, version, kind, page))
+        upgrade::convert_for(Target::Clipboard, clip, |kind, page| {
+            scoped(java, |j| upgrade::invoke(j, version, kind, page, fixer))
         })
     })?;
     pack(&clip)
@@ -237,7 +237,7 @@ fn convert<'a>(
     format: i32,
     version: i32,
     write: bool,
-    fix: bool,
+    fixer: JObject<'a>,
 ) -> fabric::Result<JObject<'a>> {
     let input = java.env.cast_local::<JByteArray>(input)?;
     let result = if input.len(java.env)? <= LIMIT {
@@ -245,7 +245,7 @@ fn convert<'a>(
         if write {
             encode(&bytes, format, version)
         } else {
-            decode(java, &bytes, format, fix)
+            decode(java, &bytes, format, &fixer)
         }
     } else {
         Err(invalid())
@@ -283,9 +283,44 @@ mod tests {
         assert_eq!(pack(&unpack(&data).unwrap()).unwrap(), data);
         for version in [2, 3] {
             let bytes = encode(&data, version, super::super::DATA_VERSION).unwrap();
-            let copy =
-                read_sponge(nbt::read(&bytes).unwrap(), |_, _| panic!("current version")).unwrap();
+            let copy = read_sponge(Target::Command, nbt::read(&bytes).unwrap(), |_, _| {
+                panic!("current version")
+            })
+            .unwrap();
             assert_eq!(pack(&copy).unwrap(), data);
+        }
+    }
+
+    #[test]
+    fn detached_tiles_keep_positions_and_the_viewers_version_policy() {
+        let mut clip = clip();
+        let tag = Compound::from([
+            ("id".into(), Value::String("minecraft:chest".into())),
+            ("x".into(), Value::Int(999)),
+        ]);
+        clip.entities
+            .insert(5, fastnbt::to_bytes(&tag).unwrap().into());
+        let expected = clip.region.point_at(5);
+        let data = pack(&clip).unwrap();
+        for version in [2, 3] {
+            let schema = super::super::DATA_VERSION + 1;
+            let bytes = encode(&data, version, schema).unwrap();
+            let tags: Compound = nbt::read(&bytes).unwrap();
+            assert!(
+                read_sponge(Target::Command, tags.clone(), |_, _| panic!(
+                    "future version"
+                ))
+                .is_err()
+            );
+            let copy = read_sponge(Target::Clipboard, tags, |v, _| {
+                assert_eq!(v, schema);
+                Ok(())
+            })
+            .unwrap();
+            let raw: Compound = nbt::read(&copy.entities[&5]).unwrap();
+            assert_eq!(raw["x"], Value::Int(expected.x));
+            assert_eq!(raw["y"], Value::Int(expected.y));
+            assert_eq!(raw["z"], Value::Int(expected.z));
         }
     }
 

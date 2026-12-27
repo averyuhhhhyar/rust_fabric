@@ -126,6 +126,7 @@ public final class FileClipboardChecks {
         }
         record(name + "-cells", copy.getOrigin() + " " + copy.getBiome(MAX).id() + " " + copy.getBlock(MAX));
         assert "box".equals(copy.getFullBlock(MIN).getNbt().value().get("marker").value());
+        position(copy.getFullBlock(MIN).getNbt());
         record(name + "-tags", copy.getFullBlock(MIN).getNbt().value().get("id").value());
         record(name + "-ownership", sink.closed + ":" + source.closed);
         try (var reader = format.getReader(new Source(sink.toByteArray()))) {
@@ -216,6 +217,33 @@ public final class FileClipboardChecks {
         record("legacy-ownership", source.closed + ":" + sink.closed);
     }
 
+    private static void position(LinCompoundTag tag) {
+        assert tag.value().get("x").value().equals(MIN.x());
+        assert tag.value().get("y").value().equals(MIN.y());
+        assert tag.value().get("z").value().equals(MIN.z());
+    }
+
+    private static final class OrderedFixer implements DataFixer {
+        private final StringBuilder stages = new StringBuilder();
+
+        @Override
+        @SuppressWarnings("unchecked")
+        public <T> T fixUp(FixType<T> type, T value, int version) {
+            assert version == 5141;
+            if (type == FixTypes.BLOCK_STATE) stages.append('s');
+            else if (type == FixTypes.BLOCK_ENTITY) {
+                stages.append('t');
+                var tag = (LinCompoundTag) value;
+                position(tag);
+                var fields = new java.util.LinkedHashMap<String, org.enginehub.linbus.tree.LinTag<?>>(tag.value());
+                fields.put("x", org.enginehub.linbus.tree.LinIntTag.of(-43));
+                return (T) LinCompoundTag.of(fields);
+            } else if (type == FixTypes.BIOME) stages.append('b');
+            else throw new AssertionError(type);
+            return value;
+        }
+    }
+
     private static final class PaletteFixer implements DataFixer {
         private int calls;
 
@@ -234,13 +262,14 @@ public final class FileClipboardChecks {
             @Override public void load() {}
         };
         var fixer = new java.util.concurrent.atomic.AtomicReference<DataFixer>();
+        int[] dataVersion = {5141};
         var platform = (Platform) Proxy.newProxyInstance(Platform.class.getClassLoader(),
                 new Class<?>[]{Platform.class}, (self, method, params) -> switch (method.getName()) {
                     case "getVersion", "getPlatformVersion" -> "1";
                     case "getPlatformName", "id", "toString" -> "test:archives";
                     case "getConfiguration" -> config;
-                    case "getDataVersion" -> 5141;
-                    case "getDataFixer" -> fixer.get();
+                    case "getDataVersion" -> dataVersion[0];
+                    case "getDataFixer" -> fixer.getAndSet(null);
                     case "setGameHooksEnabled" -> null;
                     case "getResourceLoader" -> (ResourceLoader) Path.of("registry")::resolve;
                     case "getCapabilities" -> Map.of(Capability.CONFIGURATION, Preference.NORMAL,
@@ -269,6 +298,29 @@ public final class FileClipboardChecks {
             try (var reader = BuiltInClipboardFormat.SPONGE_V1_SCHEMATIC.getReader(new Source(legacy(false)))) {
                 var state = reader.read().getBlock(BlockVector3.ZERO);
                 assert state.getBlockType().id().equals("minecraft:dirt") && palette.calls == 1;
+            }
+            for (var format : List.of(SECOND, BuiltInClipboardFormat.SPONGE_V3_SCHEMATIC)) {
+                dataVersion[0] = 5141;
+                var sink = new Sink();
+                try (var writer = format.getWriter(sink)) {
+                    writer.write(source);
+                }
+                var ordered = new OrderedFixer();
+                fixer.set(ordered);
+                for (int version : new int[] {5141, 5140, 5142}) {
+                    dataVersion[0] = version;
+                    try (var reader = format.getReader(new Source(sink.toByteArray()))) {
+                        var tag = reader.read().getFullBlock(MIN).getNbt();
+                        if (version <= 5141) {
+                            position(tag);
+                            assert fixer.get() == ordered;
+                        } else {
+                            assert tag.value().get("x").value().equals(-43);
+                            assert ordered.stages.toString().equals(format == SECOND ? "sstb" : "sstbb")
+                                    : ordered.stages;
+                        }
+                    }
+                }
             }
         } finally {
             api.getPlatformManager().unregister(platform);
