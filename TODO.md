@@ -76,17 +76,23 @@ Keep [dependency findings](DEFECTS.md) separate.
   separate from this live tick test.
 - [x] Map all 200 public static event fields in the pinned API to 198
   callback registrations. Preserve both deprecated rendering aliases.
-- [ ] Trigger the [108 outstanding static callbacks](docs/fabric-coverage.md#what-the-game-tests-exercise)
-  from the `7f3728d` Linux run. Identify unobserved hooks by side, test
-  the right lifecycle stage and record new coverage by callback ID.
+- [ ] Trigger the [remaining callbacks](docs/fabric-coverage.md#what-the-game-tests-exercise)
+  on Linux. Keep a per-ID record of normal gameplay and explicit invoker
+  probes. The 226-event baseline reached 97 callbacks. Include later
+  model and per-item callbacks and test both sides where applicable.
 - [ ] Verify every event's behavior with real inputs and compare results
   with Java listeners. Exercise mutable data, replacement values, callback
   ordering, cancellation, exception paths, reload and thread affinity.
+- [x] Provide catalog registrations for the 28 methods on screen
+  instances, seven model-loading stages and the item-specific fluid
+  provider. Verify the [descriptor and receiver](crates/cargo-fabric/src/coverage/fabric.rs)
+  of each against the pinned bundle.
 - [ ] Complete the [47 event-returning methods](docs/fabric-coverage.md#methods-returning-events).
-  Cover all 28 screen callbacks and seven model hooks. Separate each
-  receiver or key for attachments, registries, game rules, creative tabs
-  and fluid containers. Expose the six event factory overloads with phase
-  ordering, empty invokers and custom callback interfaces.
+  Verify per-receiver isolation and repeated initialization. Cover all
+  six [custom event factories](docs/custom-events.md), attachment updates,
+  registry remapping, creative tab output and game rule changes. Require
+  a Java consumer and correct empty, single and multiple invoker behavior
+  where applicable.
 - [ ] Extend [typed block registration](tests/fixtures/lifecycle/src/content.rs)
   and block entities with more properties, interaction, block rendering,
   fluids, content registries and block lookups.
@@ -102,8 +108,8 @@ Keep [dependency findings](DEFECTS.md) separate.
 - [ ] Track Loader entrypoints, optional mod integrations, public JVM
   extension points and version-specific mixin needs. Verify a Java mod
   consuming each new Rust-backed interface.
-- [ ] Classify the [3,052 public declarations without a direct binding](docs/fabric-coverage.md#check-a-method-field-or-constructor)
-  from the `7f3728d` inventory. Identify existing adapters, aliases and
+- [ ] Classify the [2,350 public declarations without a direct binding](docs/fabric-coverage.md#check-a-method-field-or-constructor)
+  from the `48312e3` inventory. Identify existing adapters, aliases and
   compiler-generated bridges before adding missing Rust bindings. Include
   constructors, declared constants, inherited methods and callbacks that
   require a Rust implementation of a Java interface.
@@ -116,6 +122,35 @@ Keep [dependency findings](DEFECTS.md) separate.
   negative and omitted-feature cases, and the relevant Linux client,
   integrated and dedicated server paths. Verify cross-mod interoperability,
   resource reload, disconnect and reconnect where applicable.
+
+### Ports that need more than event registration
+
+- [ ] **Machines and storage**. Extend `BlockApiLookup`, `ItemApiLookup`
+  and `EntityApiLookup` with typed third-party providers, fallbacks and
+  cache invalidation. Exercise sided access, simulated operations,
+  nested transactions, rollback and concurrent viewers across chunk reload.
+- [ ] **Vanilla behavior**. Cover flammability, oxidation and waxing,
+  static and dynamic path types, villager interactions and vibration
+  frequencies. Verify the result in vanilla AI, crafting and block updates.
+- [ ] **Multiplayer**. Complete protocol and feature IDs, optional peers,
+  remote version queries, login and configuration handlers, payload
+  codecs, tracking and reconnect. Use clients with and without the mod.
+- [ ] **Rendering and resources**. Cover custom model resolution, emitted
+  quads and transforms, fluid rendering, particle providers, streaming
+  sounds, debug rendering and reload listener ordering. Validate resource
+  replacement while a world is open and a server without client classes.
+- [ ] **Data and tools**. Implement the Fabric data generator entrypoint
+  and provider dependencies, overlay and resource conditions, registry-aware
+  codecs, attachment updates and custom resource stores. Exercise two
+  clean runs, pack replacement and rejection of malformed input.
+- [ ] **Extension contracts**. Check public callback interfaces and
+  injected Minecraft methods in addition to ordinary public declarations.
+  Include access wideners, crash reports, Loader integration and the
+  separate client and server test modules.
+
+Use the [module table](docs/fabric-coverage.md#module-backlog) to locate
+the declaring API. Capture a Rust mod and a Java consumer exercising the
+same operation before marking a group complete.
 
 ## Java bridge and templates
 

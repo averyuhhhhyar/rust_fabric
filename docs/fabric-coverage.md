@@ -12,21 +12,25 @@ modules. Of these, 42 expose public types under `net.fabricmc.fabric.api`.
 The scan found **391 public top-level types and 322 public nested types**.
 It includes only nested types with public enclosing types.
 
-The two [coverage reports](#inspect-the-current-bindings) measure different
-things. At `7f3728d` the results are as follows.
+The [coverage reports](#inspect-the-current-bindings) distinguish
+registration, member lookup and behavior. The pinned inventory has
+**200 public static event fields**, all with bindings. The fields belong to
+74 declaring types and yield **198 distinct callbacks** because two
+deprecated rendering fields share listener lists with their replacements.
 
-- **200 of 200 static event fields** have a registration. There are **198
-  distinct callbacks** on 74 declaring types. Two deprecated rendering
-  fields share a listener list with their replacements. Registering for
-  an event does not imply full access to its arguments or result types.
-- **47 methods return events**. Their receiver or arguments choose the
-  event. The [method inventory](#methods-returning-events) lists them
-  separately, including 28 per-screen callbacks.
-- **216 of 3,268 public declarations** have an exact binding key, including
-  those 200 fields. The keys reach 84 types in 22 modules. The other
-  declarations include callback interfaces, constants, specialized
-  adapters and missing bindings. Check [the full report](#check-a-method-field-or-constructor)
-  before choosing which API to add.
+**36 of 47 methods returning events** have numbered catalog registrations.
+They add 28 per-screen callbacks, seven model stages and the per-item fluid
+provider. Together with the field bindings that gives **234 callback IDs**.
+The [remaining methods](#methods-returning-events) include factories and
+callbacks tied to a particular registry, rule, creative tab or attachment.
+A registration does not establish that all arguments and results are
+available as typed Rust values.
+
+At `48312e3`, **918 of 3,268 public declarations** have an exact
+binding key. They reach 98 declaring types in 24 modules. The other
+2,350 include callback interfaces, constants, specialized adapters and
+missing bindings. Use [the member report](#check-a-method-field-or-constructor)
+to check an overload.
 
 Some operations use generated adapters instead of individual public
 members. Examples include [server commands](../java/bridge/ServerCommands.java.in),
@@ -101,71 +105,79 @@ inspect the world independently of the Rust bindings.
   checks the corresponding screen. [Key mapping checks](../tests/fixtures/lifecycle/gametests/java/dev/rustfabric/tests/ClientKeyChecks.java)
   cover overlapping keys in different input contexts.
 
-On Linux the dedicated lifecycle mod at `7f3728d` passed 16 GameTests,
-including permission requests and game rule changes. Across the client
-and dedicated [all-events fixture](../tests/fixtures/all-events) runs
-we registered 198 distinct callbacks. Of those, **90 were invoked**. The
-client observed 88 and the dedicated server 33, including 31 common to
-both. The remaining 108 need live triggers. These numbers count a first
-invocation, not every return path or side. In a separate instrumented
-client run, 153 invocations of the two aliased rendering events produced
-153 native calls and 306 Rust listener calls.
+The dedicated lifecycle fixture at `4b6968f` passed 18 Linux GameTests,
+including loot drops and advancement replacement. The client ran across
+two sessions. With instrumentation enabled, 226 invocations of the two
+aliased rendering events produced 226 native calls and 452 Rust listener
+calls. This alias check counts calls across frames, independently of the
+number of distinct event types.
+
+The [all-events fixture](../tests/fixtures/all-events) registered 226
+distinct callbacks in the preceding catalog. Its client observed 95 and
+its dedicated server 33, with 31 in common. That gives **97 distinct
+callbacks invoked** and 129 without a live trigger in that run.
+Seven of the 28 method-based screen callbacks ran. The seven model
+modifiers and per-item provider were added later. Count each callback ID
+once per scenario and keep first invocation, deliberate test invocations
+and natural gameplay observations separate.
 
 ## Module backlog
 
 Module names omit the `fabric-` prefix. **Types** separates top-level and
 nested types. **Direct** counts public declarations with an exact binding
-key over all declared fields, methods and constructors. **Events** is the
-static event field subset. A dash means the denominator is zero. The
-three modules with no public types still need compatibility tests.
+key over all declared fields, methods and constructors. **Event fields**
+and **Event methods** count exact catalog matches over public static
+event fields and methods returning events, respectively. A dash means
+the denominator is zero. Modules without public types still need
+integration checks.
 
-| Module | Types (top + nested) | Direct | Events | Remaining work or integration test |
-| --- | ---: | ---: | ---: | --- |
-| `advancement-api-v1` | 3 + 3 | 3/24 | 3/3 | Build criteria and rewards, test replacement order and reload |
-| `api-base` | 7 + 2 | 1/81 | — | Event factories, phases, invokers, tri-state results and custom callbacks |
-| `api-lookup-api-v1` | 6 + 6 | 0/50 | — | Extend typed block lookups to item and entity providers, handle invalidation |
-| `biome-api-v1` | 10 + 5 | 0/128 | — | Feature placement, spawn costs and ordering across biome modifiers |
-| `block-api-v1` | 7 + 3 | 1/33 | 1/1 | Exercise fluid vetoes with multiple mods and inherited block state |
-| `block-getter-api-v2` | 2 + 0 | 0/4 | — | Block render data and safe read-only world views |
-| `command-api-v2` | 6 + 0 | 2/22 | 2/2 | Exercise client and server registration, add typed suggestions, redirects and forks |
-| `content-registries-v0` | 7 + 4 | 0/37 | — | Flammability, oxidation, path types, vibrations and other vanilla behavior tables |
-| `convention-tags-v2` | 11 + 0 | 0/668 | — | Typed conventional tag keys and membership |
-| `crash-report-info-v1` | 0 + 0 | — | — | Check crash-report integration and provider visibility on a failing test mod |
-| `creative-tab-api-v1` | 4 + 2 | 6/44 | 1/1 | Custom tabs, visibility, display order and reload |
-| `data-attachment-api-v1` | 6 + 2 | 0/35 | — | Extend attachment codecs, cross-player sync and per-target updates |
-| `data-generation-api-v1` | 24 + 14 | 0/153 | — | Data generator entrypoint, providers, dependency ordering and reproducible packs |
-| `debug-api-v1` | 5 + 0 | 0/11 | — | Debug renderers, values, subscriptions and lifecycle |
-| `dimensions-v1` | 1 + 1 | 1/3 | 1/1 | Change dimension attributes and verify arrival state across travel |
-| `entity-events-v1` | 9 + 32 | 32/68 | 31/31 | Finish sleep callbacks and verify nullable direction and wake-up positions |
-| `events-interaction-v0` | 14 + 13 | 19/53 | 19/19 | Test player pick, fake player interactions and result ordering |
-| `game-rule-api-v1` | 3 + 6 | 0/67 | — | Custom rule types, visitors, serialization and cross-mod callbacks |
-| `item-api-v1` | 16 + 8 | 8/114 | 7/7 | Verify damage and tooltip decisions, expose component builders and use on blocks |
-| `key-mapping-api-v1` | 2 + 0 | 0/13 | — | Exercise rebinding, modifier chords and runtime input context changes |
-| `lifecycle-events-v1` | 14 + 39 | 39/80 | 39/39 | Exercise all fields in-game, including chunk generation and independent world lifetimes |
-| `loot-api-v3` | 4 + 4 | 4/28 | 4/4 | Build pools, edit live drops and verify reload and replacement order |
-| `menu-api-v1` | 3 + 1 | 0/7 | — | Expand menu payloads, slot policies, synchronization and third-party factories |
-| `message-api-v1` | 4 + 30 | 31/63 | 31/31 | Exercise chained server decorators, signed messages and cross-mod cancellation |
-| `mod-protocol-api-v1` | 4 + 0 | 0/18 | — | Declare protocols and check optional peer support and versions |
-| `model-loading-api-v1` | 16 + 19 | 0/89 | — | Model resolvers, extra models, baking, reload and model modifiers |
-| `networking-api-v1` | 25 + 43 | 31/210 | 30/30 | Typed login and configuration protocols, client payload codecs and tracking |
-| `object-builder-api-v1` | 9 + 7 | 1/57 | 1/1 | Expand builder options, block entity synchronization and interaction with other mods |
-| `particles-v1` | 6 + 2 | 1/23 | 1/1 | Particle types, payloads, factories, sprites and render phases |
-| `permission-api-v1` | 6 + 4 | 2/57 | 2/2 | Check custom codecs, provider precedence and offline resolution across mods |
-| `recipe-api-v1` | 9 + 0 | 1/35 | 1/1 | Custom ingredients, displays, manager extensions and resynchronization |
-| `registry-sync-v0` | 10 + 2 | 2/47 | 1/1 | Dynamic entries, per-registry events, remapping and client sync |
-| `renderer-api-v1` | 29 + 0 | 1/252 | — | Renderer interoperability, mesh builders, quad transforms, materials and lighting |
-| `renderer-indigo` | 0 + 0 | — | — | Exercise a custom model with the default renderer and a compatible alternate renderer |
-| `rendering-fluids-v1` | 3 + 1 | 0/9 | — | Fluid render handlers, colors, sprites and reload |
-| `rendering-v1` | 38 + 29 | 26/189 | 22/22 | Verify pass ordering, overlays, additional entity and block renderers |
-| `resource-conditions-api-v1` | 4 + 1 | 0/38 | — | Typed pack conditions, overlay metadata and conditional content |
-| `resource-loader-v0` | 7 + 0 | 0/28 | — | Legacy pack registration, identifiable reload listeners and dependencies |
-| `resource-loader-v1` | 8 + 4 | 0/47 | — | Modern client and data pack loading, resource stores and ordered reload |
-| `screen-api-v1` | 4 + 30 | 2/63 | 2/2 | Per-screen input and render callbacks, screen consumers and widget lifecycle |
-| `serialization-api-v1` | 3 + 0 | 0/8 | — | Typed codecs, registry-aware value input and output and error handling |
-| `sound-api-v1` | 1 + 0 | 0/2 | — | Sound registration, playback and instance behavior |
-| `tag-api-v1` | 2 + 0 | 0/5 | — | Tag creation, client resolution and reload invalidation |
-| `transfer-api-v1` | 39 + 5 | 2/305 | 1/1 | Mixed-item storage, nested transactions, rollback and third-party handlers |
-| `transitive-access-wideners-v1` | 0 + 0 | — | — | Check widened Minecraft members on the packaged classpath, including dedicated servers |
+| Module | Types (top + nested) | Direct | Event fields | Event methods | Remaining work or integration test |
+| --- | ---: | ---: | ---: | ---: | --- |
+| `advancement-api-v1` | 3 + 3 | 6/24 | 3/3 | — | Extend replacement checks to typed criteria, display objects, rewards and multi-mod reloads |
+| `api-base` | 7 + 2 | 1/81 | — | 0/6 | Java consumer compatibility, custom invokers, phase constraints and tri-state conversions |
+| `api-lookup-api-v1` | 6 + 6 | 0/50 | — | — | Item and entity providers, cached lookup invalidation, third-party fallbacks |
+| `biome-api-v1` | 10 + 5 | 0/128 | — | — | Configured and placed features, spawn costs and ordering across biome modifiers |
+| `block-api-v1` | 7 + 3 | 1/33 | 1/1 | — | Cross-mod fluid decisions, block state inheritance and support checks |
+| `block-getter-api-v2` | 2 + 0 | 0/4 | — | — | Block render data and safe read-only world views |
+| `command-api-v2` | 6 + 0 | 2/22 | 2/2 | — | Exercise client and server registration, add typed suggestions, redirects and forks |
+| `content-registries-v0` | 7 + 4 | 0/37 | — | — | Flammability, oxidation, path types, vibrations and other vanilla behavior tables |
+| `convention-tags-v2` | 11 + 0 | 662/668 | — | — | Test typed tag lookups across registries, translations and invalidation after reload |
+| `crash-report-info-v1` | 0 + 0 | — | — | — | Check crash-report integration and provider visibility on a failing test mod |
+| `creative-tab-api-v1` | 4 + 2 | 6/44 | 1/1 | 0/1 | Custom tabs, visibility, display order and reload |
+| `data-attachment-api-v1` | 6 + 2 | 0/35 | — | 0/1 | Per-target callbacks, codec replacement, copy on death and synchronization to other players |
+| `data-generation-api-v1` | 24 + 14 | 0/153 | — | — | Data generator entrypoint, providers, dependency ordering and reproducible packs |
+| `debug-api-v1` | 5 + 0 | 0/11 | — | — | Debug renderers, values, subscriptions and lifecycle |
+| `dimensions-v1` | 1 + 1 | 1/3 | 1/1 | — | Change dimension attributes and verify arrival state across travel |
+| `entity-events-v1` | 9 + 32 | 32/68 | 31/31 | — | Finish sleep callbacks and verify nullable direction and wake-up positions |
+| `events-interaction-v0` | 14 + 13 | 19/53 | 19/19 | — | Test player pick, fake player interactions and result ordering |
+| `game-rule-api-v1` | 3 + 6 | 0/67 | — | 0/1 | Custom rule types, visitors, serialization and cross-mod callbacks |
+| `item-api-v1` | 16 + 8 | 8/114 | 7/7 | — | Custom component types and codecs, tooltip order and use on blocks |
+| `key-mapping-api-v1` | 2 + 0 | 0/13 | — | — | Exercise rebinding, modifier chords and runtime input context changes |
+| `lifecycle-events-v1` | 14 + 39 | 39/80 | 39/39 | — | Exercise all fields in-game, including chunk generation and independent world lifetimes |
+| `loot-api-v3` | 4 + 4 | 5/28 | 4/4 | — | Build pools and conditions and compare modded table replacement across reload |
+| `menu-api-v1` | 3 + 1 | 0/7 | — | — | Expand menu payloads, slot policies, synchronization and third-party factories |
+| `message-api-v1` | 4 + 30 | 31/63 | 31/31 | — | Exercise chained server decorators, signed messages and cross-mod cancellation |
+| `mod-protocol-api-v1` | 4 + 0 | 0/18 | — | — | Declare protocols and check optional peer support and versions |
+| `model-loading-api-v1` | 16 + 19 | 7/89 | — | 7/7 | Model resolvers, extra models, replacing arbitrary geometry, modifier phases and bake contexts |
+| `networking-api-v1` | 25 + 43 | 31/210 | 30/30 | — | Typed login and configuration protocols, client payload codecs and tracking |
+| `object-builder-api-v1` | 9 + 7 | 1/57 | 1/1 | — | Expand builder options, block entity synchronization and interaction with other mods |
+| `particles-v1` | 6 + 2 | 1/23 | 1/1 | — | Particle types, payloads, factories, sprites and render phases |
+| `permission-api-v1` | 6 + 4 | 2/57 | 2/2 | — | Check custom codecs, provider precedence and offline resolution across mods |
+| `recipe-api-v1` | 9 + 0 | 1/35 | 1/1 | — | Custom ingredients, displays, manager extensions and resynchronization |
+| `registry-sync-v0` | 10 + 2 | 2/47 | 1/1 | 0/2 | Remap remote numeric IDs, invalidate cached lookups and test other mods’ dynamic entries |
+| `renderer-api-v1` | 29 + 0 | 1/252 | — | — | Renderer interoperability, mesh builders, quad transforms, materials and lighting |
+| `renderer-indigo` | 0 + 0 | — | — | — | Exercise a custom model with the default renderer and a compatible alternate renderer |
+| `rendering-fluids-v1` | 3 + 1 | 0/9 | — | — | Fluid render handlers, colors, sprites and reload |
+| `rendering-v1` | 38 + 29 | 26/189 | 22/22 | — | Verify pass ordering, overlays, additional entity and block renderers |
+| `resource-conditions-api-v1` | 4 + 1 | 0/38 | — | — | Typed pack conditions, overlay metadata and conditional content |
+| `resource-loader-v0` | 7 + 0 | 0/28 | — | — | Legacy pack registration, identifiable reload listeners and dependencies |
+| `resource-loader-v1` | 8 + 4 | 0/47 | — | — | Modern client and data pack loading, resource stores and ordered reload |
+| `screen-api-v1` | 4 + 30 | 30/63 | 2/2 | 28/28 | Exercise every input callback on multiple screens and check resize, cancellation and removal |
+| `serialization-api-v1` | 3 + 0 | 0/8 | — | — | Typed codecs, registry-aware value input and output and error handling |
+| `sound-api-v1` | 1 + 0 | 0/2 | — | — | Sound registration, playback and instance behavior |
+| `tag-api-v1` | 2 + 0 | 0/5 | — | — | Tag creation, client resolution and reload invalidation |
+| `transfer-api-v1` | 39 + 5 | 3/305 | 1/1 | 1/1 | Transactions across items, fluids and custom resources, nested rollback and third-party handlers |
+| `transitive-access-wideners-v1` | 0 + 0 | — | — | — | Check widened Minecraft members on the packaged classpath, including dedicated servers |
 
 ## Methods returning events
 
@@ -187,18 +199,22 @@ callbacks. Counts include overloads. The JSON preserves JVM descriptors.
 | `screen-api-v1` | `ScreenMouseEvents` | static | 12 | `afterMouseClick`, `afterMouseDrag`, `afterMouseRelease`, `afterMouseScroll`, `allowMouseClick`, `allowMouseDrag`, `allowMouseRelease`, `allowMouseScroll`, `beforeMouseClick`, `beforeMouseDrag`, `beforeMouseRelease`, `beforeMouseScroll` |
 | `transfer-api-v1` | `FluidStorage` | static | 1 | `combinedItemApiProvider` |
 
-Two paths already use these methods for a specific operation.
-[Creative tabs](../java/bridge/content/ContentItems.java.in) group items
-by tab before registering the output modifier. [Game rules](../java/bridge/content/ContentRules.java.in)
-register change callbacks for declared rules. Those operations do not
-expose an arbitrary event factory to Rust.
+The [screen callbacks](../README.md#events-and-data) attach to individual
+screen instances and follow reinitialization. The model-loading adapters
+run on each reload. A per-item fluid handler is independent of the global
+provider. These three groups account for all 36 numbered method bindings.
 
-For screens, test initial attachment, resizing, reinitialization, removal,
-keyboard focus, consumption and cancellation. For model modifiers, verify
-the pre-bake and post-bake contexts on every reload. For registry,
-attachment and fluid providers, test distinct keys, object replacement
-and server isolation. For custom events, verify empty invokers, listener
-order and phases with a Java consumer.
+Several other methods have operation-specific adapters. The
+[custom event macro](custom-events.md) selects among the six public
+event factory overloads. [Creative tabs](../java/bridge/content/ContentItems.java.in)
+target a tab by key and [game rules](../java/bridge/content/ContentRules.java.in)
+call back for a declared rule. The [registry fixture](../tests/fixtures/lifecycle/src/registry_sync.rs)
+uses entry-added and remap callbacks on selected registries. Raw registry
+IDs are temporary. Test remapping with genuinely different remote assignments.
+The [attachment fixture](../tests/fixtures/lifecycle/src/attachments.rs)
+subscribes to `onAttachedSet` for a specific entity and attachment type.
+It tests replacement, removal and watching another instance. Cover other
+attachment targets and synchronization lifetimes separately.
 
 ## Inspect the current bindings
 
@@ -211,10 +227,12 @@ game download, JDK or Gradle.
 Under each type, `fields` maps a static event name to its generated numeric
 identifier or `null` for a missing binding. Zero is a valid identifier.
 `methods` distinguishes static and instance methods by full JVM signature.
-An event method may return a different event for each target. It requires
-separate adapter and lifetime tests. Public type counts establish the scope
-of this inventory. They say nothing about constructor, callback, method or
-in-game behavior coverage on their own.
+The `generated_methods` map associates each catalog-backed method with a
+numeric callback ID. Compare by the entire signature, including static
+versus instance receiver. For a type without a catalog method the map is
+absent. Check its specialized adapters separately. A method that returns
+an event for a key or instance needs adapter and lifetime tests for more
+than one value. Class counts describe scope only.
 
 ### Check a method, field or constructor
 
@@ -225,11 +243,12 @@ verified Fabric bundle, Minecraft client and Loader. Neither coverage
 mode starts a JVM or runs mod code.
 
 The distribution declares 1,100 public fields, 52 constructors and 2,116
-methods, including 82 compiler-generated bridges. The 216 exact matches
-comprise 200 event fields, 13 view methods and three translated static
-functions. Seventeen view keys match those 13 methods because five views
-expose the same `AbstractLevelRenderContext.levelState` declaration.
-Treat the remaining 3,052 declarations as a work list. A method count
+methods, including 82 compiler-generated bridges. The 918 exact matches
+comprise 200 event fields, 36 event methods, 662 typed tag constants,
+17 view methods and three translated statics. The 21 view keys
+include declarations reachable through multiple typed views, such as
+`AbstractLevelRenderContext.levelState`.
+Treat the remaining 2,350 declarations as a work list. A method count
 cannot predict compatibility with any particular mod.
 
 In the JSON, look up the module and binary class name under `modules`.
@@ -246,9 +265,18 @@ several keys contributes once to the bound count.
 
 | Key prefix | Generated access |
 | --- | --- |
-| `event.` | Registration for a static event field |
+| `event.` | Registration for an event field or factory method |
 | `method.` | A selected method or field on a typed view |
+| `tag.` | A typed convention constant from a public static final tag field |
 | `static.` | A translated static function callable from Rust |
+
+For tags, the report covers declared constants, including 16-color
+collections and block–item pairs. Check the name with
+`cargo fabric --offline api ConventionalBlockItemTags::SKULLS`.
+This pair intentionally maps to `c:skulls` for blocks and `minecraft:skulls`
+for items. A tag name has a stable Rust representation. The current
+[membership](../crates/fabric/src/content/tags.rs) comes from a live
+registry and can change with a data pack.
 
 For instance, look up `PacketSender` under `fabric-networking-api-v1`.
 Its `disconnect` method takes a Minecraft `Component` and returns void.
@@ -264,7 +292,7 @@ Minecraft itself require their own inventories and integration tests.
 
 ## How to refresh the inventory
 
-The baseline is `7f3728d` and Fabric API `0.170.1+26.4.1`. Changes after this
+The catalog baseline is `48312e3` and Fabric API `0.170.1+26.4.1`. Changes after this
 revision need their own evidence. The [managed manifest](../versions/26.4.1-tools.json)
 pins the [bundle](https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-api/0.170.1+26.4.1/fabric-api-0.170.1+26.4.1.jar)
 with SHA-256 `f12968c58ba86ada3840f3cab59db7e695974498b7aa85f7b8c759201a1f977b`.
