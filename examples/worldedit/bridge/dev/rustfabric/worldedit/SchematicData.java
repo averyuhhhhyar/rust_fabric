@@ -21,6 +21,8 @@ import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.nio.ByteBuffer;
+import java.nio.CharBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -91,7 +93,7 @@ public final class SchematicData {
         return BlockVector3.at(in.readInt(), in.readInt(), in.readInt());
     }
 
-    private static final class Palette {
+    static final class Palette {
         private final LinkedHashMap<String, Integer> keys = new LinkedHashMap<>();
         private int remaining = 4 << 20;
 
@@ -109,13 +111,17 @@ public final class SchematicData {
             return slot;
         }
 
-        void emit(DataOutputStream target, int[] slots, int n) throws IOException {
+        void emit(DataOutputStream target, ByteBuffer slots) throws IOException {
             target.writeInt(keys.size());
             for (String key : keys.keySet()) {
                 target.writeShort(key.length());
                 target.writeBytes(key);
             }
-            for (int i = 0; i < slots.length; i++) target.writeShort(slots[i % n]);
+            // IDs are unsigned big-endian words, exactly as read by Rust.
+            // V2 stores one layer and repeats it without more biome callbacks.
+            int length = slots.position();
+            if (length == 0 || slots.capacity() % length != 0) throw new IOException("Invalid palette extent");
+            for (int pos = 0; pos < slots.capacity(); pos += length) target.write(slots.array(), 0, length);
         }
     }
 
@@ -130,27 +136,30 @@ public final class SchematicData {
         vector(out, min);
         vector(out, max);
         vector(out, origin);
-        int[] slots = new int[box.size];
+        var slots = ByteBuffer.allocate(box.size * Short.BYTES);
         var blocks = new Palette();
         var records = new TransferWriter();
-        for (int i = 0; i < slots.length; i++) {
+        for (int i = 0; i < box.size; i++) {
             var block = clipboard.getFullBlock(box.point(i));
-            slots[i] = blocks.intern(block.toImmutableState().getAsString());
+            slots.putShort((short) blocks.intern(block.toImmutableState().getAsString()));
             records.block(i, block);
         }
-        blocks.emit(out, slots, slots.length);
+        blocks.emit(out, slots);
         if (clipboard.hasBiomes()) {
             var biomes = new Palette();
             // V2 requests only the bottom layer. Preserve callback count.
             int count = format == 2 ? box.layer : box.size;
-            for (int i = 0; i < count; i++) slots[i] = biomes.intern(clipboard.getBiome(box.point(i)).id());
-            biomes.emit(out, slots, count);
+            slots.clear();
+            for (int i = 0; i < count; i++) {
+                slots.putShort((short) biomes.intern(clipboard.getBiome(box.point(i)).id()));
+            }
+            biomes.emit(out, slots);
         } else {
             out.writeInt(0);
         }
         int length = records.entities(clipboard.getEntities().isEmpty() ? java.util.List.of() : clipboard.getEntities());
         out.writeInt(length);
-        out.write(records.finish());
+        records.writeTo(out);
         stream.write(packet.convert(format, true));
     }
 
@@ -186,10 +195,18 @@ public final class SchematicData {
         return values;
     }
 
-    private static int slot(DataInputStream in, int size) throws IOException {
-        int id = in.readUnsignedShort();
-        if (id >= size) throw new IOException("Invalid schematic palette slot");
-        return id;
+    // Keep a bounded view of the two-byte IDs in this call's input. The
+    // clipboard retains canonical objects, never the frame or the view.
+    static CharBuffer blockSlots(DataInputStream input, byte[] raw, int count, int palette) throws IOException {
+        int remaining = input.available();
+        if (count < 0 || count > remaining / Short.BYTES) throw new IOException("Truncated schematic block slots");
+        int length = count * Short.BYTES;
+        var cells = ByteBuffer.wrap(raw, raw.length - remaining, length).asCharBuffer();
+        for (int i = 0; i < count; i++) {
+            if (cells.get(i) >= palette) throw new IOException("Invalid schematic palette slot");
+        }
+        input.skipNBytes(length);
+        return cells;
     }
 
     public static BlockArrayClipboard decode(LinCompoundTag tag, int format) throws IOException {
@@ -204,22 +221,24 @@ public final class SchematicData {
         var copy = new BlockArrayClipboard(new CuboidRegion(min, max));
         copy.setOrigin(vector(input));
         var blocks = states(input);
-        var cells = new int[box.size];
-        for (int i = 0; i < cells.length; i++) cells[i] = slot(input, blocks.length);
+        var cells = blockSlots(input, raw, box.size, blocks.length);
         var biomes = new BiomeType[size(input)];
         if (biomes.length != 0) {
             for (int i = 0; i < biomes.length; i++) biomes[i] = BiomeTypes.get(key(input));
-            for (int i = 0; i < cells.length; i++) {
-                var biome = biomes[slot(input, biomes.length)];
+            for (int i = 0; i < box.size; i++) {
+                int slot = input.readUnsignedShort();
+                if (slot >= biomes.length) throw new IOException("Invalid schematic palette slot");
+                var biome = biomes[slot];
                 if (biome != null) copy.setBiome(box.point(i), biome);
             }
         }
         int length = input.readInt();
         if (length < 0 || length > 4 << 20 || length > input.available()) throw new IOException("Invalid tag size");
-        var tags = new TransferTags(input.readNBytes(length));
-        for (int i = 0; i < cells.length; i++) copy.setBlock(box.point(i), tags.block(i, blocks[cells[i]]));
+        int start = raw.length - input.available();
+        var tags = new TransferTags(raw, start, start + length);
+        for (int i = 0; i < box.size; i++) copy.setBlock(box.point(i), tags.block(i, blocks[cells.get(i)]));
         tags.finish();
-        ClipboardRecords.read(copy, raw, raw.length - input.available());
+        ClipboardRecords.read(copy, raw, start + length);
         return copy;
     }
 }

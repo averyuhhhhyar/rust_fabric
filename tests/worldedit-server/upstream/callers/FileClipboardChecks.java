@@ -24,6 +24,7 @@ import com.sk89q.worldedit.regions.CuboidRegion;
 import com.sk89q.worldedit.util.concurrency.LazyReference;
 import com.sk89q.worldedit.util.formatting.text.TextComponent;
 import com.sk89q.worldedit.util.io.ResourceLoader;
+import com.sk89q.worldedit.world.DataFixer;
 import com.sk89q.worldedit.world.biome.BiomeType;
 import com.sk89q.worldedit.world.block.BlockType;
 import com.sk89q.worldedit.world.registry.BundledRegistries;
@@ -215,18 +216,32 @@ public final class FileClipboardChecks {
         record("legacy-ownership", source.closed + ":" + sink.closed);
     }
 
+    private static final class PaletteFixer implements DataFixer {
+        private int calls;
+
+        @Override
+        @SuppressWarnings("unchecked")
+        public <T> T fixUp(FixType<T> type, T value, int version) {
+            assert type == FixTypes.BLOCK_STATE && version == 1631 && value.equals("minecraft:stone");
+            calls++;
+            return (T) "minecraft:dirt";
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         var api = WorldEdit.getInstance();
         var config = new LocalConfiguration() {
             @Override public void load() {}
         };
+        var fixer = new java.util.concurrent.atomic.AtomicReference<DataFixer>();
         var platform = (Platform) Proxy.newProxyInstance(Platform.class.getClassLoader(),
                 new Class<?>[]{Platform.class}, (self, method, params) -> switch (method.getName()) {
                     case "getVersion", "getPlatformVersion" -> "1";
                     case "getPlatformName", "id", "toString" -> "test:archives";
                     case "getConfiguration" -> config;
                     case "getDataVersion" -> 5141;
-                    case "getDataFixer", "setGameHooksEnabled" -> null;
+                    case "getDataFixer" -> fixer.get();
+                    case "setGameHooksEnabled" -> null;
                     case "getResourceLoader" -> (ResourceLoader) Path.of("registry")::resolve;
                     case "getCapabilities" -> Map.of(Capability.CONFIGURATION, Preference.NORMAL,
                             Capability.GAME_HOOKS, Preference.NORMAL, Capability.WORLD_EDITING, Preference.NORMAL);
@@ -249,6 +264,12 @@ public final class FileClipboardChecks {
             roundtrip(source, SECOND, "v2");
             roundtrip(source, BuiltInClipboardFormat.SPONGE_V3_SCHEMATIC, "v3");
             legacyReaders();
+            var palette = new PaletteFixer();
+            fixer.set(palette);
+            try (var reader = BuiltInClipboardFormat.SPONGE_V1_SCHEMATIC.getReader(new Source(legacy(false)))) {
+                var state = reader.read().getBlock(BlockVector3.ZERO);
+                assert state.getBlockType().id().equals("minecraft:dirt") && palette.calls == 1;
+            }
         } finally {
             api.getPlatformManager().unregister(platform);
         }

@@ -8,9 +8,8 @@ import com.sk89q.worldedit.extent.clipboard.BlockArrayClipboard;
 import com.sk89q.worldedit.util.Location;
 import com.sk89q.worldedit.util.concurrency.LazyReference;
 import com.sk89q.worldedit.world.entity.EntityTypes;
-import java.io.ByteArrayInputStream;
-import java.io.DataInputStream;
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import org.enginehub.linbus.tree.LinStringTag;
 
 /** Hydrate detached snapshots only. A clipboard has no live world or runtime entity ids. */
@@ -18,17 +17,19 @@ final class ClipboardRecords {
     private ClipboardRecords() {}
 
     static void read(BlockArrayClipboard copy, byte[] payload, int offset) throws IOException {
-        var input = new DataInputStream(new ByteArrayInputStream(payload, offset, payload.length - offset));
+        if (offset < 0 || offset > payload.length || payload.length - offset > (4 << 20)) {
+            throw new IOException("Invalid clipboard entity bounds");
+        }
+        var input = ByteBuffer.wrap(payload, offset, payload.length - offset);
         int count = 0;
-        while (input.available() != 0) {
+        while (input.hasRemaining()) {
             if (++count > 1024) throw new IOException("Too many clipboard entities");
-            var location = new Location(copy, input.readDouble(), input.readDouble(), input.readDouble(),
-                    input.readFloat(), input.readFloat());
-            int size = input.readInt();
-            int remaining = input.available();
-            if (size <= 0 || size > remaining) throw new IOException("Invalid clipboard entity length");
-            var root = NativeNbt.readRoot(input).value();
-            if (remaining - input.available() != size || !(root.value().get("id") instanceof LinStringTag id)) {
+            if (input.remaining() < 36) throw new IOException("Truncated clipboard entity header");
+            var location = new Location(copy, input.getDouble(), input.getDouble(), input.getDouble(),
+                    input.getFloat(), input.getFloat());
+            int size = input.getInt();
+            var root = TransferTags.readTag(input, size);
+            if (!(root.value().get("id") instanceof LinStringTag id)) {
                 throw new IOException("Malformed clipboard entity");
             }
             var type = EntityTypes.get(id.value());

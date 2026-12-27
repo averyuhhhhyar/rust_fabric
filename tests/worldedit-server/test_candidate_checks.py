@@ -20,7 +20,7 @@ from run import digest
 
 class CandidateTests(unittest.TestCase):
     def test_missing_owner_or_trace_is_an_incomplete_check(self):
-        self.assertEqual(len(OWNERS), 6)
+        self.assertEqual(len(OWNERS), 7)
         self.assertEqual(len(EXPORTS), 4)
         for name, owner in OWNERS.items():
             required = {owner}

@@ -130,10 +130,16 @@ fn palette_batches_are_bounded_and_malformed_replies_are_rejected() {
 #[test]
 fn only_older_known_versions_invoke_conversion_after_validation() {
     use super::super::{Compression, DATA_VERSION, GzEncoder, Write, read_with};
-    for version in [2586, -1, DATA_VERSION, DATA_VERSION + 1] {
-        let data = Compound::from([
-            ("Version".into(), Value::Int(2)),
-            ("DataVersion".into(), Value::Int(version)),
+    for (format, version, expected) in [
+        (1, None, Some(1631)),
+        (1, Some(DATA_VERSION), Some(1631)),
+        (2, Some(2586), Some(2586)),
+        (2, Some(-1), None),
+        (2, Some(DATA_VERSION), None),
+        (2, Some(DATA_VERSION + 1), None),
+    ] {
+        let mut data = Compound::from([
+            ("Version".into(), Value::Int(format)),
             ("Width".into(), Value::Short(1)),
             ("Length".into(), Value::Short(1)),
             ("Height".into(), Value::Short(1)),
@@ -146,6 +152,9 @@ fn only_older_known_versions_invoke_conversion_after_validation() {
                 Value::ByteArray(fastnbt::ByteArray::new(vec![0])),
             ),
         ]);
+        if let Some(value) = version {
+            data.insert("DataVersion".into(), Value::Int(value));
+        }
         let mut gz = GzEncoder::new(Vec::new(), Compression::default());
         gz.write_all(&fastnbt::to_bytes(&data).unwrap()).unwrap();
         let data = gz.finish().unwrap();
@@ -154,9 +163,9 @@ fn only_older_known_versions_invoke_conversion_after_validation() {
             fixed = Some(v);
             Ok(())
         });
-        assert_eq!(result.is_ok(), version <= DATA_VERSION);
-        assert_eq!(fixed, (version == 2586).then_some(2586));
-        if version == 2586 {
+        assert_eq!(result.is_ok(), version.is_none_or(|v| v <= DATA_VERSION));
+        assert_eq!(fixed, expected);
+        if expected.is_some() {
             assert!(read_with(&*data, |_, _| Err(invalid())).is_err());
         }
     }

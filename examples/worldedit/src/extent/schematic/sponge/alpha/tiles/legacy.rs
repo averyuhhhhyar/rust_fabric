@@ -71,14 +71,26 @@ fn sign(tag: &mut Compound) -> Result<Change> {
     Ok(Change::Keep)
 }
 
+fn plant_id(name: &str) -> i32 {
+    match name {
+        "minecraft:red_flower" => 38,
+        "minecraft:yellow_flower" => 37,
+        "minecraft:sapling" => 6,
+        "minecraft:deadbush" | "minecraft:tallgrass" => 31,
+        _ => 0,
+    }
+}
+
+#[fabric::java_export(class = "dev.rustfabric.worldedit.LegacyBlocks", name = "plant")]
+fn pot_id(name: String) -> i32 {
+    plant_id(&name)
+}
+
 pub(super) fn plant(tag: &Compound) -> Result<Option<[i32; 2]>> {
-    let id = match tag.get("Item").and_then(Value::as_str) {
-        Some("minecraft:red_flower") => 38,
-        Some("minecraft:yellow_flower") => 37,
-        Some("minecraft:sapling") => 6,
-        Some("minecraft:deadbush" | "minecraft:tallgrass") => 31,
-        _ => return Ok(None),
-    };
+    let id = tag.get("Item").and_then(Value::as_str).map_or(0, plant_id);
+    if id == 0 {
+        return Ok(None);
+    }
     let data = match tag.get("Data") {
         Some(Value::Int(n @ 0..=15)) => *n,
         Some(Value::Int(_)) => return Err(invalid()),
@@ -138,10 +150,7 @@ fn note(tag: &Compound, props: &str) -> Result<Change> {
     Ok(Change::Replace(fields))
 }
 
-fn skull(tag: &mut Compound, props: &str, wall: bool) -> Result<Change> {
-    let Some(Value::Byte(kind)) = tag.get("SkullType") else {
-        return Ok(Change::Keep);
-    };
+fn head(kind: i32, wall: bool) -> Option<String> {
     let (name, suffix) = match kind {
         0 => ("skeleton", "skull"),
         1 => ("wither_skeleton", "skull"),
@@ -149,18 +158,65 @@ fn skull(tag: &mut Compound, props: &str, wall: bool) -> Result<Change> {
         3 => ("player", "head"),
         4 => ("creeper", "head"),
         5 => ("dragon", "head"),
-        _ => return Ok(Change::Keep),
+        _ => return None,
+    };
+    let mount = if wall { "_wall" } else { "" };
+    Some(format!("minecraft:{name}{mount}_{suffix}"))
+}
+
+fn banner_name(value: i32, wall: bool) -> Option<String> {
+    let color = COLORS.get(invert(value) as usize)?;
+    let mount = if wall { "_wall" } else { "" };
+    Some(format!("minecraft:{color}{mount}_banner"))
+}
+
+fn bed_name(value: i32) -> Option<String> {
+    COLORS
+        .get(value as usize)
+        .map(|color| format!("minecraft:{color}_bed"))
+}
+
+// Share numeric IDs with the detached public handlers. Property objects and
+// the identity of an unchanged BaseBlock remain entirely on the JVM.
+#[fabric::java_export(class = "dev.rustfabric.worldedit.LegacyBlocks")]
+fn material(kind: i32, value: i32, wall: bool) -> String {
+    match kind {
+        0 => bed_name(value),
+        1 => banner_name(value, wall),
+        2 => head(value, wall),
+        _ => None,
+    }
+    .unwrap_or_default()
+}
+
+fn invert(value: i32) -> i32 {
+    15i32.wrapping_sub(value)
+}
+
+#[fabric::java_export(class = "dev.rustfabric.worldedit.LegacyBlocks", abi = "panama")]
+fn colors(values: &mut [i32]) {
+    for color in values {
+        *color = invert(*color);
+    }
+}
+
+fn skull(tag: &mut Compound, props: &str, wall: bool) -> Result<Change> {
+    let Some(Value::Byte(kind)) = tag.get("SkullType") else {
+        return Ok(Change::Keep);
+    };
+    let Some(name) = head(i32::from(*kind), wall) else {
+        return Ok(Change::Keep);
     };
     let block = if wall {
         let facing = property(props, "facing")?;
-        format!("minecraft:{name}_wall_{suffix}[facing={facing}]")
+        format!("{name}[facing={facing}]")
     } else {
         let rot = match tag.get("Rot") {
             Some(Value::Byte(n @ 0..=15)) => *n,
             Some(Value::Byte(_)) => return Err(invalid()),
             _ => 0,
         };
-        format!("minecraft:{name}_{suffix}[rotation={rot}]")
+        format!("{name}[rotation={rot}]")
     };
     tag.remove("SkullType");
     tag.remove("Rot");
@@ -171,13 +227,13 @@ fn banner(tag: &mut Compound, props: &str, wall: bool) -> Result<Change> {
     let Some(Value::Int(old @ 0..=15)) = tag.get("Base") else {
         return Ok(Change::Keep);
     };
-    let color = COLORS[15 - *old as usize];
+    let name = banner_name(*old, wall).ok_or_else(invalid)?;
     let block = if wall {
         let facing = property(props, "facing")?;
-        format!("minecraft:{color}_wall_banner[facing={facing}]")
+        format!("{name}[facing={facing}]")
     } else {
         let rotation = property(props, "rotation")?;
-        format!("minecraft:{color}_banner[rotation={rotation}]")
+        format!("{name}[rotation={rotation}]")
     };
     tag.remove("Base");
     if let Some(Value::List(patterns)) = tag.get_mut("Patterns") {
@@ -185,7 +241,7 @@ fn banner(tag: &mut Compound, props: &str, wall: bool) -> Result<Change> {
             if let Value::Compound(data) = pattern
                 && let Some(Value::Int(dye)) = data.get_mut("Color")
             {
-                *dye = 15i32.wrapping_sub(*dye);
+                *dye = invert(*dye);
             }
         }
     }
@@ -196,12 +252,12 @@ fn bed(tag: &mut Compound, props: &str) -> Result<Change> {
     let Some(Value::Int(c @ 0..=15)) = tag.get("color") else {
         return Ok(Change::Keep);
     };
-    let color = COLORS[*c as usize];
+    let name = bed_name(*c).ok_or_else(invalid)?;
     let facing = property(props, "facing")?;
     let part = property(props, "part")?;
     tag.remove("color");
     Ok(Change::Replace(format!(
-        "minecraft:{color}_bed[facing={facing},occupied=false,part={part}]"
+        "{name}[facing={facing},occupied=false,part={part}]"
     )))
 }
 
@@ -231,5 +287,34 @@ pub(super) fn convert(
         "red_bed" => bed(tag, props),
         name if name.ends_with("_sign") => sign(tag),
         _ => Ok(Change::Keep),
+    }
+}
+
+#[cfg(test)]
+mod handler_tests {
+    use super::*;
+
+    #[test]
+    fn plugin_colors_share_command_order_and_java_overflow() {
+        for (i, color) in COLORS.iter().enumerate() {
+            let id = i as i32;
+            assert_eq!(material(0, id, false), format!("minecraft:{color}_bed"));
+            assert_eq!(
+                material(1, 15 - id, true),
+                format!("minecraft:{color}_wall_banner")
+            );
+        }
+        for invalid in [i32::MIN, -1, 16, i32::MAX] {
+            for kind in 0..3 {
+                assert!(material(kind, invalid, true).is_empty());
+            }
+        }
+        let mut old = [0, 15, -2, i32::MIN, i32::MAX];
+        colors(&mut old);
+        assert_eq!(old, [15, 0, 17, i32::MIN + 15, i32::MIN + 16]);
+        assert_eq!(material(2, 3, false), "minecraft:player_head");
+        assert_eq!(material(2, 1, true), "minecraft:wither_skeleton_wall_skull");
+        assert_eq!(pot_id("minecraft:red_flower".to_owned()), 38);
+        assert_eq!(pot_id("minecraft:unknown".to_owned()), 0);
     }
 }

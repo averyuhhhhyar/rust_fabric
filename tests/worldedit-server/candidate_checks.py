@@ -15,6 +15,7 @@ from upstream.source import REVISION
 
 # The native export reached first is also the one expected in a failed load.
 OWNERS = {
+    "ShareBoundaryChecks": "com.sk89q.worldedit.extent.clipboard.io.share.ClipboardShareDestinations",
     "ManifestChecks": "com.sk89q.worldedit.WorldEditManifest",
     "NativeNbtChecks": "dev.rustfabric.worldedit.NativeNbt",
     "ActorChecks": "com.sk89q.worldedit.extension.platform.AbstractPlayerActor",

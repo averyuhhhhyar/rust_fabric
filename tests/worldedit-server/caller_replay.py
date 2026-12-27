@@ -53,6 +53,8 @@ OBSERVATIONS = {
     "MaskChecks": 20,
     "ConfigurationChecks": 18,
     "AssetChecks": 16,
+    "ShareChecks": 7,
+    "LegacyClipboardChecks": 14,
     "FileClipboardChecks": 21,
     "SchematicChecks": 12,
     "TranslationChecks": 12,
@@ -404,6 +406,32 @@ CHECKS = {
         "com.sk89q.worldedit.util.asset.AssetLoadTask",
         "com.sk89q.worldedit.util.asset.ImageHeightmapLoader",
         "com.sk89q.worldedit.util.asset.holder.ImageHeightmap",
+    ],
+    "ShareChecks": [
+        "com.sk89q.worldedit.extent.clipboard.io.share." + name
+        for name in (
+            "BuiltInClipboardShareDestinations",
+            "ClipboardShareDestination",
+            "ClipboardShareDestinations",
+            "ClipboardShareMetadata",
+            "ShareOutputProvider",
+        )
+    ],
+    "LegacyClipboardChecks": [
+        "com.sk89q.worldedit.extent.clipboard.io.legacycompat."
+        + name
+        + "CompatibilityHandler"
+        for name in (
+            "NBT",
+            "EntityNBT",
+            "Pre13Hanging",
+            "BannerBlock",
+            "BedBlock",
+            "SkullBlock",
+            "NoteBlock",
+            "FlowerPot",
+            "Sign",
+        )
     ],
     "FileClipboardChecks": [
         "com.sk89q.worldedit.extent.clipboard.io." + name
@@ -830,6 +858,7 @@ def check_declarations(name, original, candidate):
 EXPORTS = {
     "PlatformChecks": ("PlatformSelection", "PlatformManager"),
     "MaskChecks": ("Splatter", "SplatterMask"),
+    "LegacyClipboardChecks": ("LegacyBlocks", "BedBlockCompatibilityHandler"),
     "FileClipboardChecks": ("SchematicStreams", "SpongeSchematicV3Writer"),
     "SchematicChecks": ("SchematicPaths", "SchematicsManager"),
     "AssetChecks": ("AssetColors", "ImageHeightmap"),
@@ -873,6 +902,7 @@ EXPORTS = {
 }
 # The first native call can precede the operation whose export we require.
 FIRST_EXPORT = {
+    "LegacyClipboardChecks": "PlatformSelection",
     "FileClipboardChecks": "PlatformSelection",
     "SchematicChecks": "PlatformSelection",
     "BundledChecks": "SideEffects",
@@ -956,6 +986,7 @@ def check_blocked(name, status, output, marker):
             "ToolChecks",
             "TranslationChecks",
             "PlatformChecks",
+            "LegacyClipboardChecks",
             "FileClipboardChecks",
             "SchematicChecks",
         ),

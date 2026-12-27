@@ -14,6 +14,8 @@ use fabric::{
 };
 use std::sync::Arc;
 
+pub(super) const MC_1_13_2: i32 = 1631;
+
 const ROWS: usize = 512;
 const TARGET: usize = 512 << 10;
 const MAX_PAGE: usize = 16 << 20;
@@ -58,7 +60,6 @@ pub(super) fn alpha_using(
     clip: &mut Schematic,
     mut page: impl FnMut(i32, Kind, &[u8]) -> Result<Vec<u8>>,
 ) -> Result<()> {
-    const MC_1_13_2: i32 = 1631;
     let min = clip.region.min();
     Transfer::new(|kind, bytes: &[u8]| page(MC_1_13_2, kind, bytes)).tiles(clip, Some(min))?;
     Transfer::new(|kind, bytes: &[u8]| page(-1, kind, bytes)).entities(clip, true)

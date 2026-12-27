@@ -48,6 +48,7 @@ final class ClipboardEntityLive {
         var state = new BaseEntity(EntityTypes.ARMOR_STAND, LazyReference.computed(NativeNbt.fromMinecraft(root)));
         var at = new Location(copy, point.x() + 0.5, point.y(), point.z() + 0.5, 45f, 0f);
         copy.createEntity(at, state);
+        dev.rustfabric.worldedit.TransferBounds.run(BlockTypes.STONE.getDefaultState(), copy);
         try {
             var holder = new ClipboardHolder(copy);
             session.setClipboard(holder);

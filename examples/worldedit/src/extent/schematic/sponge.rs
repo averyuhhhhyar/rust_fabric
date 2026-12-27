@@ -445,7 +445,8 @@ fn read_sponge(
     let schema = if version >= 2 {
         integer(&s, "DataVersion")?
     } else {
-        -1
+        // SpongeSchematicV1Reader uses 1.13.2 for its unversioned palette and tiles.
+        upgrade::MC_1_13_2
     };
     if schema > DATA_VERSION {
         return Err(Error::message(

@@ -91,6 +91,10 @@ public final class TransferWriter {
         return offset;
     }
 
+    // Stream into an existing payload when the receiver doesn't require a
+    // standalone array. Clipboard uploads still use an owned snapshot.
+    void writeTo(DataOutputStream target) throws IOException { records.writeTo(target); }
+
     public byte[] finish() { return records.toByteArray(); }
 
     private static final class TagBuffer extends OutputStream {

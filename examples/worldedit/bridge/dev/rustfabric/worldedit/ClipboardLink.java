@@ -116,7 +116,7 @@ public final class ClipboardLink {
         var copy = new BlockArrayClipboard(region);
         copy.setOrigin(point(header, 6));
         try {
-            var entities = new TransferTags(header[12] == 0 ? tags : Arrays.copyOf(tags, header[11]));
+            var entities = new TransferTags(tags, 0, header[11]);
             var data = states.apply(copy);
             var state = BlockStateIdAccess.getBlockStateById(ids[0]);
             for (int i = 0; i < data.length; i++) {
