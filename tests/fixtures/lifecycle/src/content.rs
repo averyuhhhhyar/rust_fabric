@@ -118,6 +118,32 @@ fn use_gem(
     })
 }
 
+// Only the logical server transfers the item. The split returns a fresh
+// Java stack. Adding it back consumes one part and changes the old alias.
+fn use_tool(
+    player: &Player<'_, '_>,
+    level: &Level<'_, '_>,
+    hand: InteractionHand,
+) -> fabric::Result<InteractionResult> {
+    if hand == InteractionHand::OffHand && !level.is_client_side()? {
+        let inventory = player.inventory()?;
+        let source = inventory.stack(1)?;
+        let slot = inventory.free_slot()?;
+        let before = source.count()?;
+        if before > 2 && slot >= 0 {
+            let moved = source.split(2)?;
+            assert_eq!(source.count()?, before - 2);
+            let single = moved.split(1)?;
+            assert_eq!(moved.count()?, 1);
+            assert!(player.add_item(&single)?);
+            assert!(single.is_empty()?);
+            assert_eq!(source.count()?, before - 1);
+            inventory.set_item(slot, &moved)?;
+        }
+    }
+    Ok(InteractionResult::Consume)
+}
+
 pub(super) fn register() -> Result<(), RegistrationError> {
     assert!(cached_items().is_none());
     // A dead expression must not leave resource data in the linked library.
@@ -234,7 +260,7 @@ pub(super) fn register() -> Result<(), RegistrationError> {
         Item::new()
             .durability(300)
             .creative_tab(CreativeTab::TOOLS_AND_UTILITIES)
-            .on_use(|_, _, _| Ok(InteractionResult::Consume))
+            .on_use(use_tool)
     })?;
     assert!(cached_items().is_none());
     Ok(())

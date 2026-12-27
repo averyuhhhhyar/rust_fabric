@@ -149,9 +149,13 @@ public final class ContentTest {
             == InteractionResult.SUCCESS_SERVER, "Live Rust use callback");
         test.assertTrue(gem.use(test.getLevel(), player, InteractionHand.OFF_HAND)
             == InteractionResult.FAIL, "Hand-specific denial");
-        player.setItemInHand(InteractionHand.MAIN_HAND, stack);
-        test.assertTrue(tool.use(test.getLevel(), player, InteractionHand.MAIN_HAND)
+        player.setItemInHand(InteractionHand.OFF_HAND, stack);
+        var remainder = inventory.getItem(1);
+        test.assertTrue(tool.use(test.getLevel(), player, InteractionHand.OFF_HAND)
             == InteractionResult.CONSUME, "Second callback");
+        test.assertTrue(inventory.getItem(1) == remainder && remainder.getCount() == 6
+            && inventory.getItem(2).is(gem) && inventory.getItem(2).getCount() == 1,
+            "Rust split two items and restored one to the same stack");
         var params = new CreativeModeTab.ItemDisplayParameters(
             test.getLevel().enabledFeatures(), false, test.getLevel().registryAccess());
         var display = new ArrayList<ItemStack>();

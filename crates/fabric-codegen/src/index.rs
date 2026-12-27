@@ -412,6 +412,18 @@ pub fn lookup(query: &str) -> Result<Vec<ApiEntry>> {
 mod tests {
     use super::*;
     #[test]
+    fn a_mutator_with_a_result_is_still_a_write() -> Result<()> {
+        for method in ["ItemStack::split(", "Player::add_item(", "Slot::remove("] {
+            let entry = lookup(method)?
+                .into_iter()
+                .find(|m| m.rust.contains(method))
+                .unwrap();
+            assert!(entry.rust.contains("[write]"), "{}", entry.rust);
+        }
+        Ok(())
+    }
+
+    #[test]
     fn every_projected_key_is_searchable_by_jvm_declaration() -> Result<()> {
         let entries = lookup("")?;
         let selected = projected_members();

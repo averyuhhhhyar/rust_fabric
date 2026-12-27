@@ -127,8 +127,12 @@ pub fn bindings(
                 .context("missing descriptor")?;
             let is_reference = desc.starts_with(['L', '[']);
             ensure!(
-                m.write == (desc == "V"),
-                "mark void mutators under writes and only read-only getters under members: {class}.{name}"
+                m.write || desc != "V",
+                "void method {class}.{name} must be marked under writes"
+            );
+            ensure!(
+                !m.write || m.is_method,
+                "field {class}.{name} cannot be called as a mutator"
             );
             let Mapping {
                 raw,
@@ -136,7 +140,7 @@ pub fn bindings(
                 mut convert,
             } = mapping(projection, m, desc, used_types, class)
                 .with_context(|| format!("binding {class}.{name}"))?;
-            if m.write {
+            if desc == "V" {
                 convert = quote! {raw.#func(&env, #(#arg_names),*)};
             } else if m.nullable {
                 ensure!(is_reference, "invalid nullable primitive in {class}.{name}");
@@ -192,7 +196,7 @@ pub fn bindings(
             };
             let remote = routed_call(projection, m, desc, &ty, &func)?;
             let read =
-                (!m.write).then(|| quote!(let value = raw.#func(#receiver, #(#arg_names),*)?;));
+                (desc != "V").then(|| quote!(let value = raw.#func(#receiver, #(#arg_names),*)?;));
             wrappers.push(quote! {
                 #[doc = #doc]
                 #[inline]
@@ -443,7 +447,7 @@ fn mapping(
     }
 }
 
-/// Generate the worker half of a read. The calling thread receives plain
+/// Generate the worker half of a call. The calling thread receives plain
 /// values or table indices. Java references never enter a channel.
 fn routed_call(
     projection: &Projection,
@@ -493,18 +497,6 @@ fn routed_call(
             }
         }
     }
-    if member.write {
-        return Ok(quote! {
-            #(#prepare)*
-            return reader.write(move |objects, id| {
-                let Stored::#owner(source) = &objects[id] else {
-                    return Err(jni::errors::Error::WrongObjectType);
-                };
-                #(#resolve)*
-                source.#func(#(#args),*)
-            });
-        });
-    }
     let (store, restore) = if desc == "Ljava/util/List;" {
         let element = member
             .java_type
@@ -550,16 +542,31 @@ fn routed_call(
     } else {
         (quote!(Ok(value)), TokenStream::new())
     };
-    let method = format!("{owner}.{func}");
+    // A return value says nothing about purity. A mutator must run every
+    // time, even if consecutive arguments and results happen to be equal.
+    let (route, cache_key) = if member.write {
+        (quote!(write), TokenStream::new())
+    } else {
+        let method = format!("{owner}.{func}");
+        (quote!(read), quote!(#method, vec![#(#keys),*],))
+    };
+    let call = quote!(source.#func(#(#args),*));
+    let invoke = if desc == "V" {
+        call
+    } else {
+        quote! {
+            let value = #call?;
+            #store
+        }
+    };
     Ok(quote! {
         #(#prepare)*
-        return reader.read(#method, vec![#(#keys),*], move |objects, id| {
+        return reader.#route(#cache_key move |objects, id| {
             let Stored::#owner(source) = &objects[id] else {
                 return Err(jni::errors::Error::WrongObjectType);
             };
             #(#resolve)*
-            let value = source.#func(#(#args),*)?;
-            #store
+            #invoke
         }) #restore;
     })
 }

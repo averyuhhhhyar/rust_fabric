@@ -22,7 +22,7 @@ macro_rules! export_dispatch {
     };
 }
 const _: () = assert!(
-    SIGNATURES_API == 141320442601185121u64,
+    SIGNATURES_API == 16876745780682291422u64,
     "Cargo Fabric and the mod use different binding catalogs"
 );
 pub mod raw {
@@ -418,9 +418,16 @@ pub mod raw {
         selected_slot { name = "getSelectedSlot", sig = () -> jint, }, fn
         set_selected_slot { name = "setSelectedSlot", sig = (arg0 : jint) -> void, }, fn
         selected_item { name = "getSelectedItem", sig = () -> ItemStack, non_null = true,
-        }, fn size { name = "getContainerSize", sig = () -> jint, }, fn is_empty { name =
-        "isEmpty", sig = () -> jboolean, }, fn stack { name = "getItem", sig = (arg0 :
-        jint) -> ItemStack, non_null = true, }, fn times_changed { name =
+        }, fn free_slot { name = "getFreeSlot", sig = () -> jint, }, fn
+        add_with_item_stack { name = "add", sig = (arg0 : ItemStack) -> jboolean, }, fn
+        add_with_int_item_stack { name = "add", sig = (arg0 : jint, arg1 : ItemStack) ->
+        jboolean, }, fn remove_item_with_int_int { name = "removeItem", sig = (arg0 :
+        jint, arg1 : jint) -> ItemStack, non_null = true, }, fn
+        remove_item_with_item_stack { name = "removeItem", sig = (arg0 : ItemStack) ->
+        void, }, fn set_item { name = "setItem", sig = (arg0 : jint, arg1 : ItemStack) ->
+        void, }, fn size { name = "getContainerSize", sig = () -> jint, }, fn is_empty {
+        name = "isEmpty", sig = () -> jboolean, }, fn stack { name = "getItem", sig =
+        (arg0 : jint) -> ItemStack, non_null = true, }, fn times_changed { name =
         "getTimesChanged", sig = () -> jint, }, },
     }
     jni::bind_java_type! {
@@ -445,6 +452,7 @@ pub mod raw {
         pub ItemStack => "net.minecraft.world.item.ItemStack", type_map = { Component =>
         "net.minecraft.network.chat.Component", Item => "net.minecraft.world.item.Item",
         }, fields {}, methods { fn is_empty { name = "isEmpty", sig = () -> jboolean, },
+        fn split { name = "split", sig = (arg0 : jint) -> ItemStack, non_null = true, },
         fn item { name = "getItem", sig = () -> Item, non_null = true, }, fn is_stackable
         { name = "isStackable", sig = () -> jboolean, }, fn is_damageable_item { name =
         "isDamageableItem", sig = () -> jboolean, }, fn is_damaged { name = "isDamaged",
@@ -719,7 +727,8 @@ pub mod raw {
         methods { fn score { name = "getScore", sig = () -> jint, }, fn inventory { name
         = "getInventory", sig = () -> Inventory, non_null = true, }, fn food_data { name
         = "getFoodData", sig = () -> FoodData, non_null = true, }, fn name { name =
-        "getName", sig = () -> Component, non_null = true, }, fn is_spectator { name =
+        "getName", sig = () -> Component, non_null = true, }, fn add_item { name =
+        "addItem", sig = (arg0 : ItemStack) -> jboolean, }, fn is_spectator { name =
         "isSpectator", sig = () -> jboolean, }, fn is_creative { name = "isCreative", sig
         = () -> jboolean, }, fn absorption_amount { name = "getAbsorptionAmount", sig =
         () -> jfloat, }, fn attack_strength_scale { name = "getAttackStrengthScale", sig
@@ -956,8 +965,9 @@ pub mod raw {
         "hasItem", sig = () -> jboolean, }, fn set { name = "set", sig = (arg0 :
         ItemStack) -> void, }, fn max_stack_size { name = "getMaxStackSize", sig = () ->
         jint, }, fn max_stack_size_with_item_stack { name = "getMaxStackSize", sig =
-        (arg0 : ItemStack) -> jint, }, fn container_slot { name = "getContainerSlot", sig
-        = () -> jint, }, },
+        (arg0 : ItemStack) -> jint, }, fn remove { name = "remove", sig = (arg0 : jint)
+        -> ItemStack, non_null = true, }, fn container_slot { name = "getContainerSlot",
+        sig = () -> jint, }, },
     }
     jni::bind_java_type! {
         pub SlotAccess => "net.minecraft.world.entity.SlotAccess", type_map = { ItemStack
@@ -5198,6 +5208,156 @@ impl<'frame, 'local> Inventory<'frame, 'local> {
         let value = raw.selected_item(&mut env)?;
         Ok(View::new(frame, value))
     }
+    ///Java net.minecraft.world.entity.player.Inventory.getFreeSlot ()I
+    #[inline]
+    pub fn free_slot(&self) -> Result<i32> {
+        #[cfg(feature = "parallel")]
+        if let Backing::Shared(reader) = &self.inner {
+            return reader
+                .read(
+                    "Inventory.free_slot",
+                    vec![],
+                    move |objects, id| {
+                        let Stored::Inventory(source) = &objects[id] else {
+                            return Err(jni::errors::Error::WrongObjectType);
+                        };
+                        let value = source.free_slot()?;
+                        Ok(value)
+                    },
+                );
+        }
+        let (frame, raw) = self.local()?;
+        let env = frame.env()?;
+        let value = raw.free_slot(&env)?;
+        Ok(value)
+    }
+    ///Java net.minecraft.world.entity.player.Inventory.add (Lnet/minecraft/world/item/ItemStack;)Z
+    #[inline]
+    pub fn add_with_item_stack(&self, arg0: &ItemStack<'frame, 'local>) -> Result<bool> {
+        #[cfg(feature = "parallel")]
+        if let Backing::Shared(reader) = &self.inner {
+            let arg0 = arg0.slot(*reader)?;
+            return reader
+                .write(move |objects, id| {
+                    let Stored::Inventory(source) = &objects[id] else {
+                        return Err(jni::errors::Error::WrongObjectType);
+                    };
+                    let Stored::ItemStack(arg0) = &objects[arg0] else {
+                        return Err(jni::errors::Error::WrongObjectType)
+                    };
+                    let value = source.add_with_item_stack(arg0)?;
+                    Ok(value)
+                });
+        }
+        let (frame, raw) = self.local()?;
+        let env = frame.env()?;
+        let arg0 = arg0.local()?.1;
+        let value = raw.add_with_item_stack(&env, arg0)?;
+        Ok(value)
+    }
+    ///Java net.minecraft.world.entity.player.Inventory.add (ILnet/minecraft/world/item/ItemStack;)Z
+    #[inline]
+    pub fn add_with_int_item_stack(
+        &self,
+        arg0: i32,
+        arg1: &ItemStack<'frame, 'local>,
+    ) -> Result<bool> {
+        #[cfg(feature = "parallel")]
+        if let Backing::Shared(reader) = &self.inner {
+            let arg1 = arg1.slot(*reader)?;
+            return reader
+                .write(move |objects, id| {
+                    let Stored::Inventory(source) = &objects[id] else {
+                        return Err(jni::errors::Error::WrongObjectType);
+                    };
+                    let Stored::ItemStack(arg1) = &objects[arg1] else {
+                        return Err(jni::errors::Error::WrongObjectType)
+                    };
+                    let value = source.add_with_int_item_stack(arg0, arg1)?;
+                    Ok(value)
+                });
+        }
+        let (frame, raw) = self.local()?;
+        let env = frame.env()?;
+        let arg1 = arg1.local()?.1;
+        let value = raw.add_with_int_item_stack(&env, arg0, arg1)?;
+        Ok(value)
+    }
+    ///Java net.minecraft.world.entity.player.Inventory.removeItem (II)Lnet/minecraft/world/item/ItemStack;
+    #[inline]
+    pub fn remove_item_with_int_int(
+        &self,
+        arg0: i32,
+        arg1: i32,
+    ) -> Result<ItemStack<'frame, 'local>> {
+        #[cfg(feature = "parallel")]
+        if let Backing::Shared(reader) = &self.inner {
+            return reader
+                .write(move |objects, id| {
+                    let Stored::Inventory(source) = &objects[id] else {
+                        return Err(jni::errors::Error::WrongObjectType);
+                    };
+                    let value = source.remove_item_with_int_int(arg0, arg1)?;
+                    Ok({
+                        let slot = objects.len();
+                        objects.push(Stored::ItemStack(value));
+                        slot
+                    })
+                })
+                .map(|id| View::remote(reader.child(id)));
+        }
+        let (frame, raw) = self.local()?;
+        let mut env = frame.env_mut()?;
+        let value = raw.remove_item_with_int_int(&mut env, arg0, arg1)?;
+        Ok(View::new(frame, value))
+    }
+    ///Java net.minecraft.world.entity.player.Inventory.removeItem (Lnet/minecraft/world/item/ItemStack;)V
+    #[inline]
+    pub fn remove_item_with_item_stack(
+        &self,
+        arg0: &ItemStack<'frame, 'local>,
+    ) -> Result<()> {
+        #[cfg(feature = "parallel")]
+        if let Backing::Shared(reader) = &self.inner {
+            let arg0 = arg0.slot(*reader)?;
+            return reader
+                .write(move |objects, id| {
+                    let Stored::Inventory(source) = &objects[id] else {
+                        return Err(jni::errors::Error::WrongObjectType);
+                    };
+                    let Stored::ItemStack(arg0) = &objects[arg0] else {
+                        return Err(jni::errors::Error::WrongObjectType)
+                    };
+                    source.remove_item_with_item_stack(arg0)
+                });
+        }
+        let (frame, raw) = self.local()?;
+        let env = frame.env()?;
+        let arg0 = arg0.local()?.1;
+        raw.remove_item_with_item_stack(&env, arg0)
+    }
+    ///Java net.minecraft.world.entity.player.Inventory.setItem (ILnet/minecraft/world/item/ItemStack;)V
+    #[inline]
+    pub fn set_item(&self, arg0: i32, arg1: &ItemStack<'frame, 'local>) -> Result<()> {
+        #[cfg(feature = "parallel")]
+        if let Backing::Shared(reader) = &self.inner {
+            let arg1 = arg1.slot(*reader)?;
+            return reader
+                .write(move |objects, id| {
+                    let Stored::Inventory(source) = &objects[id] else {
+                        return Err(jni::errors::Error::WrongObjectType);
+                    };
+                    let Stored::ItemStack(arg1) = &objects[arg1] else {
+                        return Err(jni::errors::Error::WrongObjectType)
+                    };
+                    source.set_item(arg0, arg1)
+                });
+        }
+        let (frame, raw) = self.local()?;
+        let env = frame.env()?;
+        let arg1 = arg1.local()?.1;
+        raw.set_item(&env, arg0, arg1)
+    }
     ///Java net.minecraft.world.entity.player.Inventory.getContainerSize ()I
     #[inline]
     pub fn size(&self) -> Result<i32> {
@@ -5404,6 +5564,30 @@ impl<'frame, 'local> ItemStack<'frame, 'local> {
         let env = frame.env()?;
         let value = raw.is_empty(&env)?;
         Ok(value)
+    }
+    ///Java net.minecraft.world.item.ItemStack.split (I)Lnet/minecraft/world/item/ItemStack;
+    #[inline]
+    pub fn split(&self, arg0: i32) -> Result<ItemStack<'frame, 'local>> {
+        #[cfg(feature = "parallel")]
+        if let Backing::Shared(reader) = &self.inner {
+            return reader
+                .write(move |objects, id| {
+                    let Stored::ItemStack(source) = &objects[id] else {
+                        return Err(jni::errors::Error::WrongObjectType);
+                    };
+                    let value = source.split(arg0)?;
+                    Ok({
+                        let slot = objects.len();
+                        objects.push(Stored::ItemStack(value));
+                        slot
+                    })
+                })
+                .map(|id| View::remote(reader.child(id)));
+        }
+        let (frame, raw) = self.local()?;
+        let mut env = frame.env_mut()?;
+        let value = raw.split(&mut env, arg0)?;
+        Ok(View::new(frame, value))
     }
     ///Java net.minecraft.world.item.ItemStack.getItem ()Lnet/minecraft/world/item/Item;
     #[inline]
@@ -10364,6 +10548,30 @@ impl<'frame, 'local> Player<'frame, 'local> {
         let value = raw.name(&mut env)?;
         Ok(View::new(frame, value))
     }
+    ///Java net.minecraft.world.entity.player.Player.addItem (Lnet/minecraft/world/item/ItemStack;)Z
+    #[inline]
+    pub fn add_item(&self, arg0: &ItemStack<'frame, 'local>) -> Result<bool> {
+        #[cfg(feature = "parallel")]
+        if let Backing::Shared(reader) = &self.inner {
+            let arg0 = arg0.slot(*reader)?;
+            return reader
+                .write(move |objects, id| {
+                    let Stored::Player(source) = &objects[id] else {
+                        return Err(jni::errors::Error::WrongObjectType);
+                    };
+                    let Stored::ItemStack(arg0) = &objects[arg0] else {
+                        return Err(jni::errors::Error::WrongObjectType)
+                    };
+                    let value = source.add_item(arg0)?;
+                    Ok(value)
+                });
+        }
+        let (frame, raw) = self.local()?;
+        let env = frame.env()?;
+        let arg0 = arg0.local()?.1;
+        let value = raw.add_item(&env, arg0)?;
+        Ok(value)
+    }
     ///Java net.minecraft.world.entity.player.Player.isSpectator ()Z
     #[inline]
     pub fn is_spectator(&self) -> Result<bool> {
@@ -14365,6 +14573,30 @@ impl<'frame, 'local> Slot<'frame, 'local> {
         let arg0 = arg0.local()?.1;
         let value = raw.max_stack_size_with_item_stack(&env, arg0)?;
         Ok(value)
+    }
+    ///Java net.minecraft.world.inventory.Slot.remove (I)Lnet/minecraft/world/item/ItemStack;
+    #[inline]
+    pub fn remove(&self, arg0: i32) -> Result<ItemStack<'frame, 'local>> {
+        #[cfg(feature = "parallel")]
+        if let Backing::Shared(reader) = &self.inner {
+            return reader
+                .write(move |objects, id| {
+                    let Stored::Slot(source) = &objects[id] else {
+                        return Err(jni::errors::Error::WrongObjectType);
+                    };
+                    let value = source.remove(arg0)?;
+                    Ok({
+                        let slot = objects.len();
+                        objects.push(Stored::ItemStack(value));
+                        slot
+                    })
+                })
+                .map(|id| View::remote(reader.child(id)));
+        }
+        let (frame, raw) = self.local()?;
+        let mut env = frame.env_mut()?;
+        let value = raw.remove(&mut env, arg0)?;
+        Ok(View::new(frame, value))
     }
     ///Java net.minecraft.world.inventory.Slot.getContainerSlot ()I
     #[inline]

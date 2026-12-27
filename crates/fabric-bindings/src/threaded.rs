@@ -102,10 +102,12 @@ impl<'frame> Proxy<'frame> {
 
     /// Mutators can affect related objects. Invalidate all cached getters,
     /// including aliases, before issuing the write on the game thread.
-    pub(crate) fn write(
+    /// Only owned values or frame-table indices return to the worker.
+    /// A failed write can still mutate Java state, so never restore old reads.
+    pub(crate) fn write<T: Send + 'static>(
         self,
-        write: impl for<'f, 'j> FnOnce(&mut Vec<Stored<'f, 'j>>, usize) -> Result<()> + Send + 'static,
-    ) -> Result<()> {
+        write: impl for<'f, 'j> FnOnce(&mut Vec<Stored<'f, 'j>>, usize) -> Result<T> + Send + 'static,
+    ) -> Result<T> {
         let mut cache = self
             .reader
             .cache
@@ -262,15 +264,55 @@ mod tests {
     }
 
     #[test]
+    fn returning_writes_run_once_per_request_even_after_cached_reads() {
+        let pool = ThreadPoolBuilder::new().num_threads(4).build().unwrap();
+        let owner = std::thread::current().id();
+        let state = Arc::new(AtomicUsize::new(0));
+        drive(empty(), &pool, |reader| {
+            let proxy = Proxy { reader, slot: 0 };
+            let read = |slot| {
+                let state = state.clone();
+                proxy.child(slot).read("count", vec![], move |_, _| {
+                    Ok(state.load(Ordering::Relaxed))
+                })
+            };
+            assert_eq!(read(1)?, 0);
+            let mut results = (0..128)
+                .into_par_iter()
+                .map(|_| {
+                    let state = state.clone();
+                    proxy.write(move |_, _| {
+                        assert_eq!(owner, std::thread::current().id());
+                        Ok(state.fetch_add(1, Ordering::Relaxed))
+                    })
+                })
+                .collect::<Result<Vec<_>>>()?;
+            results.sort_unstable();
+            assert_eq!(results, (0..128).collect::<Vec<_>>());
+            assert_eq!(read(1)?, 128);
+            let pending = state.clone();
+            let failed = proxy.write::<bool>(move |_, _| {
+                pending.store(129, Ordering::Relaxed);
+                Err(Error::WrongObjectType)
+            });
+            assert!(matches!(failed, Err(Error::WrongObjectType)));
+            assert_eq!(read(1)?, 129);
+            Ok(())
+        })
+        .unwrap();
+    }
+
+    #[test]
     fn a_pending_java_exception_stops_further_live_calls() {
         let pool = ThreadPoolBuilder::new().num_threads(2).build().unwrap();
         let result = drive(empty(), &pool, |reader| {
             let proxy = Proxy { reader, slot: 0 };
             assert!(matches!(
-                proxy.write(|_, _| Err(Error::JavaException)),
+                proxy.write::<()>(|_, _| Err(Error::JavaException)),
                 Err(Error::JavaException)
             ));
-            proxy.write(|_, _| panic!("attempted a second JNI call with an exception pending"))
+            proxy
+                .write::<()>(|_, _| panic!("attempted a second JNI call with an exception pending"))
         });
         assert!(matches!(result, Err(Error::JavaException)));
         assert!(!serving());

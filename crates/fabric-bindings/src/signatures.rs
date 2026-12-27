@@ -1,5 +1,5 @@
 // Generated Rust signatures for the complete validated API.
-const SIGNATURES_API: u64 = 141320442601185121u64;
+const SIGNATURES_API: u64 = 16876745780682291422u64;
 #[cfg(rf_facade)]
 mod signatures {
     #[cfg(not(rf_live = "type.Block"))]
@@ -1845,6 +1845,53 @@ impl<'frame, 'local> Inventory<'frame, 'local> {
         let _ = ();
         omitted("__rustfabric_use_v2[method.Inventory.selected_item]__")
     }
+    #[cfg(not(rf_live = "method.Inventory.free_slot"))]
+    #[inline]
+    pub fn free_slot(&self) -> Result<i32> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.Inventory.free_slot]__")
+    }
+    #[cfg(not(rf_live = "method.Inventory.add_with_item_stack"))]
+    #[inline]
+    pub fn add_with_item_stack(&self, arg0: &ItemStack<'frame, 'local>) -> Result<bool> {
+        let _ = (arg0,);
+        omitted("__rustfabric_use_v2[method.Inventory.add_with_item_stack]__")
+    }
+    #[cfg(not(rf_live = "method.Inventory.add_with_int_item_stack"))]
+    #[inline]
+    pub fn add_with_int_item_stack(
+        &self,
+        arg0: i32,
+        arg1: &ItemStack<'frame, 'local>,
+    ) -> Result<bool> {
+        let _ = (arg0, arg1);
+        omitted("__rustfabric_use_v2[method.Inventory.add_with_int_item_stack]__")
+    }
+    #[cfg(not(rf_live = "method.Inventory.remove_item_with_int_int"))]
+    #[inline]
+    pub fn remove_item_with_int_int(
+        &self,
+        arg0: i32,
+        arg1: i32,
+    ) -> Result<ItemStack<'frame, 'local>> {
+        let _ = (arg0, arg1);
+        omitted("__rustfabric_use_v2[method.Inventory.remove_item_with_int_int]__")
+    }
+    #[cfg(not(rf_live = "method.Inventory.remove_item_with_item_stack"))]
+    #[inline]
+    pub fn remove_item_with_item_stack(
+        &self,
+        arg0: &ItemStack<'frame, 'local>,
+    ) -> Result<()> {
+        let _ = (arg0,);
+        omitted("__rustfabric_use_v2[method.Inventory.remove_item_with_item_stack]__")
+    }
+    #[cfg(not(rf_live = "method.Inventory.set_item"))]
+    #[inline]
+    pub fn set_item(&self, arg0: i32, arg1: &ItemStack<'frame, 'local>) -> Result<()> {
+        let _ = (arg0, arg1);
+        omitted("__rustfabric_use_v2[method.Inventory.set_item]__")
+    }
     #[cfg(not(rf_live = "method.Inventory.size"))]
     #[inline]
     pub fn size(&self) -> Result<i32> {
@@ -1921,6 +1968,12 @@ impl<'frame, 'local> ItemStack<'frame, 'local> {
     pub fn is_empty(&self) -> Result<bool> {
         let _ = ();
         omitted("__rustfabric_use_v2[method.ItemStack.is_empty]__")
+    }
+    #[cfg(not(rf_live = "method.ItemStack.split"))]
+    #[inline]
+    pub fn split(&self, arg0: i32) -> Result<ItemStack<'frame, 'local>> {
+        let _ = (arg0,);
+        omitted("__rustfabric_use_v2[method.ItemStack.split]__")
     }
     #[cfg(not(rf_live = "method.ItemStack.item"))]
     #[inline]
@@ -3252,6 +3305,12 @@ impl<'frame, 'local> Player<'frame, 'local> {
         let _ = ();
         omitted("__rustfabric_use_v2[method.Player.name]__")
     }
+    #[cfg(not(rf_live = "method.Player.add_item"))]
+    #[inline]
+    pub fn add_item(&self, arg0: &ItemStack<'frame, 'local>) -> Result<bool> {
+        let _ = (arg0,);
+        omitted("__rustfabric_use_v2[method.Player.add_item]__")
+    }
     #[cfg(not(rf_live = "method.Player.is_spectator"))]
     #[inline]
     pub fn is_spectator(&self) -> Result<bool> {
@@ -4424,6 +4483,12 @@ impl<'frame, 'local> Slot<'frame, 'local> {
     ) -> Result<i32> {
         let _ = (arg0,);
         omitted("__rustfabric_use_v2[method.Slot.max_stack_size_with_item_stack]__")
+    }
+    #[cfg(not(rf_live = "method.Slot.remove"))]
+    #[inline]
+    pub fn remove(&self, arg0: i32) -> Result<ItemStack<'frame, 'local>> {
+        let _ = (arg0,);
+        omitted("__rustfabric_use_v2[method.Slot.remove]__")
     }
     #[cfg(not(rf_live = "method.Slot.container_slot"))]
     #[inline]
