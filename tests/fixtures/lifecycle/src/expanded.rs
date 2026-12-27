@@ -345,7 +345,8 @@ pub fn common() {
         mark(PLAYER);
         Ok(())
     });
-    ServerPlayConnectionEvents::JOIN.register(|listener, _sender, server| {
+    ServerPlayConnectionEvents::JOIN.register_local(|listener, _sender, server| {
+        crate::protocol::check_peer(listener)?;
         assert!(!listener.player()?.name()?.string()?.is_empty());
         assert_eq!(server.server_version()?, "26.4.1");
         mark(SERVER_JOIN);
@@ -465,7 +466,8 @@ pub fn client() {
         }
         Ok(())
     });
-    ClientPlayConnectionEvents::JOIN.register(|_handler, _sender, client| {
+    ClientPlayConnectionEvents::JOIN.register_local(|handler, _sender, client| {
+        crate::protocol::check_peer(handler)?;
         assert!(client.has_singleplayer_server()?);
         mark(CLIENT_JOIN);
         Ok(())

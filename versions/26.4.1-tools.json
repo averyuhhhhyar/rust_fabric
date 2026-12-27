@@ -191,6 +191,10 @@
       "9755aaeabece9ec5bc2b7b7d1a93d8a582aacde56be54b3357bebe5682b53641"
     ],
     [
+      "https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-mod-protocol-api-v1/1.0.7+d014d2f6ed/fabric-mod-protocol-api-v1-1.0.7+d014d2f6ed.jar",
+      "baa7727c62c68d504ef9eb63a36f731d7583bdbacf0d4ab55f957e5ca28abf6f"
+    ],
+    [
       "https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-model-loading-api-v1/8.1.7+d014d2f6ed/fabric-model-loading-api-v1-8.1.7+d014d2f6ed.jar",
       "ddf074842411aadcecfa0d567ba1f79024d912d5256ce95c367b6e266d7528af"
     ],

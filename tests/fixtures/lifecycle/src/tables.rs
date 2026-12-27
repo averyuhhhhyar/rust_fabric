@@ -4,6 +4,10 @@ use fabric::content::{
 };
 
 pub fn register() -> Result<(), RegistrationError> {
+    use fabric::content::tags::{TagKey, registry};
+    let tag = TagKey::<registry::Block>::parse("rustfabric_lifecycle:flash")?;
+    tag.flammable(7, 33)?;
+    assert_eq!(tag.flammable(7, 33), Err(RegistrationError::Duplicate));
     register_ring()?;
     BlockKey::parse("rustfabric_lifecycle:dial")?.dynamic_land_path(|q| {
         match (q.light_emission, q.neighbor) {
@@ -32,6 +36,17 @@ pub fn register() -> Result<(), RegistrationError> {
         model = "minecraft:block/copper_block"
     )?
     .register(Block::new())?;
+    let flame = block!(
+        "rustfabric_lifecycle:frostfire",
+        model = "minecraft:block/fire_floor0"
+    )?
+    .register_fire(Block::new().light(9))?;
+    flame.set_tag(&tag, 12, 42)?;
+    flame.set_block(sealed, 0, 0)?;
+    assert_eq!(
+        flame.set_block(sealed, 1, 2),
+        Err(RegistrationError::Duplicate)
+    );
     bright.oxidizes_to(patina)?.waxable_as(sealed)?;
     assert_eq!(
         patina.oxidizes_to(bright),

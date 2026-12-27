@@ -23,6 +23,20 @@ final class RecipeBookChecks {
         player.inventoryMenu.broadcastChanges();
     }
 
+    private static void fireOdds(GameTestHelper test, boolean priority) {
+        var fire = net.fabricmc.fabric.api.registry.FlammableBlockRegistry.getDefaultInstance();
+        var bright = BuiltInRegistries.BLOCK.getOptional(id("bright")).orElseThrow();
+        var patina = BuiltInRegistries.BLOCK.getOptional(id("patina")).orElseThrow();
+        var sealed = BuiltInRegistries.BLOCK.getOptional(id("sealed")).orElseThrow();
+        var active = fire.get(priority ? patina : bright);
+        var inactive = fire.get(priority ? bright : patina);
+        test.assertTrue(active.getIgniteOdds() == 7 && active.getBurnOdds() == 33
+                && inactive.getIgniteOdds() == 0 && inactive.getBurnOdds() == 0,
+            "Fire odds follow the current block tag");
+        test.assertTrue(fire.get(sealed).getIgniteOdds() == 9 && fire.get(sealed).getBurnOdds() == 40,
+            "Direct block odds override the tag in both packs");
+    }
+
     private static void expectReload(GameTestHelper test, int code) {
         var signal = BuiltInRegistries.GAME_RULE.getOptional(id("reload_probe")).orElseThrow();
         Object value = test.getLevel().getServer().getGameRules().get(signal);
@@ -41,6 +55,7 @@ final class RecipeBookChecks {
         var server = level.getServer();
         var old = server.getAdvancements().get(id("collector"));
         expectReload(test, 18);
+        fireOdds(test, true);
         var packs = List.copyOf(server.getPackRepository().getSelectedIds());
         var lowerOnly = packs.stream().filter(id -> !id.equals("file/rf-priority")).toList();
         var reload = server.reloadResources(packs);
@@ -69,8 +84,10 @@ final class RecipeBookChecks {
                 next.set(server.reloadResources(lowerOnly));
             })
             .thenWaitUntil(() -> completed(test, next.get(), -28))
+            .thenExecute(() -> fireOdds(test, false))
             .thenExecute(() -> next.set(server.reloadResources(packs)))
             .thenWaitUntil(() -> completed(test, next.get(), 38))
+            .thenExecute(() -> fireOdds(test, true))
             .thenExecute(() -> DropChecks.priority(test))
             .thenSucceed();
     }

@@ -62,9 +62,24 @@ final class ContentBlocks {
     }
     // @end
 
+    // Bit 7 is legal only when the fire factory is linked. Bits 4–6 are reserved.
+    static int soundId(int encoded, int flags) {
+        // @if content.fire_block
+        if ((encoded & 128) != 0) {
+            if ((flags & ~15) != 0) throw invalid();
+            encoded &= 127;
+        }
+        // @end
+        if (encoded > 8) throw invalid();
+        return encoded;
+    }
+
     static void register(ByteBuffer data) {
         if (data.remaining() < 4 || data.getInt() != 0x52464231) throw invalid();
         var entries = new LinkedHashMap<ResourceKey<Block>, BlockBehaviour.Properties>();
+        // @if content.fire_block
+        var fires = new java.util.HashSet<ResourceKey<Block>>();
+        // @end
         int allowed = 15;
         // @if content.block_use
         allowed |= 16;
@@ -114,12 +129,19 @@ final class ContentBlocks {
             int lighting = Byte.toUnsignedInt(data.get());
             int light = lighting & 15;
             flags |= (lighting >>> 4) << 8;
-            int sound = Byte.toUnsignedInt(data.get());
+            int encodedSound = Byte.toUnsignedInt(data.get());
+            int sound = soundId(encodedSound, flags);
+            // @if content.fire_block
+            if ((encodedSound & 128) != 0) fires.add(key);
+            // @end
             if ((flags & ~allowed) != 0) throw invalid();
             // @if content.block_use
             if ((flags & 16) != 0) active.put(key, active.size());
             // @end
             var properties = BlockBehaviour.Properties.of().setId(key);
+            // @if content.fire_block
+            if (fires.contains(key)) properties.replaceable().noCollision().instabreak().noLootTable();
+            // @end
             // @if content.weathering
             if ((flags & 2048) != 0) {
                 if ((flags & (16 | 32 | 1024)) != 0 || !data.hasRemaining()) throw invalid();
@@ -242,6 +264,9 @@ final class ContentBlocks {
             }
             // @end
             Block block =
+                // @if content.fire_block
+                fires.contains(key) ? new net.minecraft.world.level.block.FireBlock(properties) :
+                // @end
                 // @if content.weathering
                 ages.containsKey(key) ? new WeatheringCopperFullBlock(ages.get(key), properties) :
                 // @end

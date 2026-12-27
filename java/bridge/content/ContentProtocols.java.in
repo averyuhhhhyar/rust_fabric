@@ -1,0 +1,61 @@
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import net.fabricmc.fabric.api.modprotocol.v1.ModProtocolRegistry;
+// @if protocol.register
+import net.minecraft.resources.Identifier;
+// @end
+
+/** Consume the mod's complete RFQ1 batch once, before Fabric freezes registrations. */
+final class ContentProtocols {
+    private ContentProtocols() {}
+
+    static void install() {
+        byte[] bytes = new byte[65536];
+        int length = ContentApi.protocols(bytes);
+        if (length < 4 || length > bytes.length) throw malformed();
+        var data = ByteBuffer.wrap(bytes, 0, length);
+        if (data.getInt() != 0x52465131) throw malformed();
+        while (data.hasRemaining()) {
+            String key = field(data);
+            if (!data.hasRemaining()) throw malformed();
+            switch (data.get()) {
+                // @if protocol.register
+                case 1 -> {
+                    var id = Identifier.parse(key);
+                    String name = field(data);
+                    String version = field(data);
+                    String client = field(data);
+                    String server = field(data);
+                    if (client.equals(server)) {
+                        ModProtocolRegistry.register(id, name, version, client);
+                    } else {
+                        ModProtocolRegistry.register(id, name, version, client, server);
+                    }
+                }
+                // @end
+                // @if protocol.order
+                case 2 -> {
+                    String after = field(data);
+                    if (!ModProtocolRegistry.addDisplayOrdering(key, after)) {
+                        throw new IllegalArgumentException("Conflicting protocol order " + key + " before " + after);
+                    }
+                }
+                // @end
+                default -> throw malformed();
+            }
+        }
+    }
+
+    private static String field(ByteBuffer data) {
+        if (data.remaining() < 2) throw malformed();
+        int length = Short.toUnsignedInt(data.getShort());
+        if (data.remaining() < length) throw malformed();
+        String value = new String(data.array(), data.position(), length, StandardCharsets.UTF_8);
+        data.position(data.position() + length);
+        return value;
+    }
+
+    private static IllegalStateException malformed() {
+        return new IllegalStateException("Invalid RFQ1 protocol declarations");
+    }
+}

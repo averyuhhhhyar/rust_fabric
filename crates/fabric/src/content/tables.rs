@@ -86,8 +86,9 @@ type Classifier = fn(LandPathQuery) -> Option<LandPath>;
 struct Rules {
     owner: &'static str,
     paths: Vec<Classifier>,
+    fires: BTreeSet<(Box<str>, u8, Box<str>)>,
     gifts: BTreeSet<Box<str>>,
-    links: [Links; 7],
+    links: [Links; FIRE_TAG as usize + 1],
 }
 
 #[derive(Default)]
@@ -156,6 +157,7 @@ fabric_bindings::if_content_dynamic_path! {
 
 const FIRE: u8 = 1;
 const PATH: u8 = 2;
+const FIRE_TAG: u8 = 9;
 const DYNAMIC: u8 = 8;
 const NEXT: u8 = 3;
 const WAX: u8 = 4;
@@ -268,6 +270,89 @@ impl BlockKey<'_> {
         record(self.as_str(), DYNAMIC, &[], None)?;
         RULES.with_borrow_mut(|state| state.as_mut().unwrap().paths.push(classify));
         Ok(self)
+    }
+}
+
+impl super::tags::TagKey<super::tags::registry::Block> {
+    /// Set default fire odds for the blocks in a tag in this mod's namespace.
+    /// The game re-resolves the tag on every data pack reload. A direct
+    /// declaration on a block takes priority over its tags.
+    pub fn flammable(&self, ignite_odds: u8, burn_odds: u8) -> Result<(), RegistrationError> {
+        select!(CONTENT_FIRE_TAG, "fire_tag");
+        record(self.as_str(), FIRE_TAG, &[ignite_odds, burn_odds], None)
+    }
+}
+
+/// A fire block and its own Fabric flammability table. Each returned key
+/// names a FireBlock constructed by this mod during common initialization.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct FireKey<'a>(BlockKey<'a>);
+
+impl<'a> BlockKey<'a> {
+    /// Register a vanilla FireBlock with replaceable material, no collision,
+    /// instant breaking and no loot table. Supply light and sound explicitly.
+    /// As with [Self::register], supply blockstate and model assets.
+    pub fn register_fire(self, settings: super::Block) -> Result<FireKey<'a>, RegistrationError> {
+        select!(CONTENT_FIRE_BLOCK, "fire_block");
+        self.register(settings.fire()).map(FireKey)
+    }
+}
+
+const CUSTOM_BLOCK: u8 = 10;
+const CUSTOM_TAG: u8 = 11;
+
+impl<'a> FireKey<'a> {
+    pub const fn block(self) -> BlockKey<'a> {
+        self.0
+    }
+
+    /// Set this fire's ignition and burning odds for a block in the mod.
+    /// Zero for both odds disables burning even if a tag also applies.
+    pub fn set_block(
+        self,
+        block: BlockKey<'_>,
+        ignite: u8,
+        burn: u8,
+    ) -> Result<(), RegistrationError> {
+        select!(CONTENT_FLAME_BLOCK, "flame_block");
+        self.set(block.as_str(), CUSTOM_BLOCK, ignite, burn)
+    }
+
+    /// Set odds for a block tag in the mod. Fabric resolves its members
+    /// after each data pack reload. Explicit block odds take priority.
+    pub fn set_tag(
+        self,
+        tag: &super::tags::TagKey<super::tags::registry::Block>,
+        ignite: u8,
+        burn: u8,
+    ) -> Result<(), RegistrationError> {
+        select!(CONTENT_FLAME_TAG, "flame_tag");
+        self.set(tag.as_str(), CUSTOM_TAG, ignite, burn)
+    }
+
+    fn set(self, target: &str, op: u8, ignite: u8, burn: u8) -> Result<(), RegistrationError> {
+        use RegistrationError::*;
+        RULES.with_borrow_mut(|rules| {
+            let r = rules.as_mut().ok_or(OutsideInitializer)?;
+            let fire = self.0.as_str();
+            if [fire, target]
+                .iter()
+                .any(|id| id.split_once(':').map(|(ns, _)| ns) != Some(r.owner))
+            {
+                return Err(ForeignNamespace);
+            }
+            let key = (fire.into(), op, target.into());
+            if r.fires.contains(&key) {
+                return Err(Duplicate);
+            }
+            let n = u16::try_from(fire.len()).map_err(|_| DescriptorFull)?;
+            let mut buf = n.to_be_bytes().to_vec();
+            buf.extend_from_slice(fire.as_bytes());
+            buf.extend([ignite, burn]);
+            BATCH.with(|batch| batch.append_action(target, op, &buf))?;
+            r.fires.insert(key);
+            Ok(())
+        })
     }
 }
 
@@ -483,6 +568,66 @@ impl ItemKey<'_> {
 mod tests {
     use super::*;
     use RegistrationError::*;
+
+    #[test]
+    fn custom_fire_scopes_targets_and_defaults_independently() {
+        let a = FireKey(BlockKey::parse("rf:a").unwrap());
+        let b = FireKey(BlockKey::parse("rf:b").unwrap());
+        let foreign = FireKey(BlockKey::parse("other:a").unwrap());
+        assert_eq!(
+            a.set("rf:x", CUSTOM_TAG, 3, 9),
+            Err(RegistrationError::OutsideInitializer)
+        );
+        assert_eq!(
+            initialize("rf", || {
+                assert_eq!(
+                    foreign.set("rf:x", CUSTOM_TAG, 3, 9),
+                    Err(RegistrationError::ForeignNamespace)
+                );
+                assert_eq!(
+                    a.set("other:x", CUSTOM_BLOCK, 3, 9),
+                    Err(RegistrationError::ForeignNamespace)
+                );
+                record("rf:x", FIRE, &[1, 2], None).unwrap();
+                a.set("rf:x", CUSTOM_BLOCK, 0, 0).unwrap();
+                a.set("rf:x", CUSTOM_TAG, 3, 9).unwrap();
+                b.set("rf:x", CUSTOM_BLOCK, 4, 10).unwrap();
+                assert_eq!(
+                    a.set("rf:x", CUSTOM_BLOCK, 3, 9),
+                    Err(RegistrationError::Duplicate)
+                );
+                0
+            }),
+            0
+        );
+        assert_eq!(take(&mut [0; 64]), 58);
+    }
+
+    #[test]
+    fn blocks_and_tags_do_not_alias() {
+        assert_eq!(
+            initialize("rf", || {
+                record("rf:a", FIRE_TAG, &[1, 2], None).unwrap();
+                assert_eq!(
+                    record("rf:a", FIRE_TAG, &[1, 2], None),
+                    Err(RegistrationError::Duplicate)
+                );
+                assert_eq!(
+                    record("other:a", FIRE_TAG, &[1, 2], None),
+                    Err(RegistrationError::ForeignNamespace)
+                );
+                record("rf:a", FIRE, &[3, 4], None).unwrap();
+                0
+            }),
+            0
+        );
+        let mut out = [0; 64];
+        let n = take(&mut out);
+        assert_eq!(
+            &out[..n as usize],
+            b"RFC2\0\x04rf:a\x09\x01\x02\0\x04rf:a\x01\x03\x04"
+        );
+    }
 
     #[test]
     fn dynamic_and_fixed_paths_share_one_slot_per_block() {

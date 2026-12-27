@@ -350,7 +350,9 @@ impl Tools {
     ) -> Result<Vec<PathBuf>> {
         let commands = plan.includes("server.commands");
         let permissions = plan.includes("server.permissions");
+        let protocol = plan.includes("protocol.api");
         let game = custom_events
+            || protocol
             || plan.includes("content.datagen")
             || plan.includes("content.items")
             || plan.includes("content.custom_fluids")
@@ -416,7 +418,10 @@ impl Tools {
                             || plan.includes("client.keys")
                                 && url.contains("/fabric-key-mapping-api-v1/")
                             || commands && url.contains("/fabric-command-api-v2/")
-                            || plan.includes("server.play")
+                            || protocol && url.contains("/fabric-mod-protocol-api-v1/")
+                            || (plan.includes("server.play")
+                                || plan.includes("protocol.version")
+                                || plan.includes("protocol.remote"))
                                 && url.contains("/fabric-networking-api-v1/")
                             || permissions && url.contains("/fabric-permission-api-v1/")
                             || plan

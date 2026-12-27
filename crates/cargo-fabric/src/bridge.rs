@@ -549,6 +549,16 @@ fn bridge(m: &Mod, libs: &[Library], plan: &Plan) -> Result<String> {
         include_str!("../../../java/bridge/content/TagMethods.java.in"),
         |key| plan.includes(key),
     );
+    if plan.includes("protocol.install") {
+        install.insert_str(
+            0,
+            "if (kind == 1) ContentProtocols.install();\n            ",
+        );
+    }
+    let protocols = selected(
+        include_str!("../../../java/bridge/content/ProtocolMethods.java.in"),
+        |key| plan.includes(key),
+    );
     let data = selected(
         include_str!("../../../java/bridge/content/ServerData.java.in"),
         |key| plan.includes(key),
@@ -601,7 +611,7 @@ fn bridge(m: &Mod, libs: &[Library], plan: &Plan) -> Result<String> {
         .replace(
             "@HELPERS@",
             &format!(
-                "{}{storage}{lookups}{components}{attachments}{tags}{data}{rules}{menus}{held}{decorators}",
+                "{}{storage}{lookups}{components}{attachments}{tags}{protocols}{data}{rules}{menus}{held}{decorators}",
                 game_data(plan)
             ),
         )
@@ -1191,6 +1201,22 @@ fn check_native_resources(
             "matchesTag",
             plan.includes("content.tag_access"),
             "(Lnet/minecraft/core/Registry;Lnet/minecraft/resources/Identifier;Lnet/minecraft/resources/Identifier;)Z",
+        ),
+        (
+            "remoteVersion",
+            plan.includes("protocol.version"),
+            "(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/String;",
+        ),
+        (
+            "remoteProtocols",
+            plan.includes("protocol.remote"),
+            "(Ljava/lang/Object;)[B",
+        ),
+        ("localProtocols", plan.includes("protocol.all"), "()[B"),
+        (
+            "localProtocol",
+            plan.includes("protocol.get"),
+            "(Ljava/lang/String;)[B",
         ),
         (
             "serverData",

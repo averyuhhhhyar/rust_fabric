@@ -1,8 +1,8 @@
 # Registering content behavior
 
 Declare keys in the common initializer. Registrations resolve after the initializer
-has declared its blocks and items. The keys in these tables must belong to your
-mod. Write the blockstate and model files yourself or use the `block!` macro
+has declared its blocks and items. Use your namespace for blocks, items, tags, game events and loot
+tables. The target profession for a gift can belong to another mod. Write the blockstate and model files yourself or use the `block!` macro
 at each declaration.
 
 ```rust
@@ -43,6 +43,45 @@ your data pack.
   planks use 5 and 20. These numbers are weights in the fire simulation.
 - `land_path` sets the path type of the block and the effect on neighboring
   paths. Use `None` in one position for vanilla behavior there.
+
+## Fire odds by block tag
+
+```rust
+use fabric::content::{RegistrationError, tags::{TagKey, registry}};
+
+fn register_fire() -> Result<(), RegistrationError> {
+    TagKey::<registry::Block>::parse("amber:kindling")?.flammable(7, 33)
+}
+```
+
+Declare `amber:kindling` in `resources/data/amber/tags/block/kindling.json`.
+Fabric resolves membership on each data pack reload. Direct block settings
+take precedence. Avoid conflicting odds on overlapping tags. A missing tag
+has no members.
+
+## Separate fire blocks
+
+```rust
+use fabric::content::{Block, BlockKey, RegistrationError, tags::{TagKey, registry}};
+
+fn register_flame() -> Result<(), RegistrationError> {
+    let flame = BlockKey::parse("amber:flame")?.register_fire(Block::new().light(9))?;
+    let tag = TagKey::<registry::Block>::parse("amber:kindling")?;
+    flame.set_tag(&tag, 12, 42)?;
+    flame.set_block(BlockKey::parse("amber:sealed")?, 0, 0)?;
+    Ok(())
+}
+```
+
+This constructs Minecraft's `FireBlock` with its own Fabric table. Supply
+the fire's blockstate and model assets. The block is replaceable,
+collisionless and drops no loot. Its own table starts without the burn
+odds that vanilla sets up for `minecraft:fire`. Both the fire and its block
+or tag targets must belong to your mod. A block override of zero for both
+odds disables burning even when that block belongs to a flammable tag.
+This registration leaves the vanilla ignition item and fire spread rules
+unchanged. A fire block cannot also have a block entity, use callback,
+switch or weathering.
 
 ## Hero of the Village gifts
 

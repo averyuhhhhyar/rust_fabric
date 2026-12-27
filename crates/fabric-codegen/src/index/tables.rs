@@ -14,6 +14,21 @@ pub(super) fn append(mut add: impl FnMut(ApiEntry)) {
             "VibrationFrequencyRegistry.register",
         ),
         (
+            "content.flame_block",
+            "FireKey::set_block(BlockKey, u8, u8) -> Result<(), RegistrationError>",
+            "FlammableBlockRegistry.getInstance",
+        ),
+        (
+            "content.flame_tag",
+            "FireKey::set_tag(&tags::TagKey<registry::Block>, u8, u8) -> Result<(), RegistrationError>",
+            "FlammableBlockRegistry.getInstance",
+        ),
+        (
+            "content.fire_tag",
+            "tags::TagKey<registry::Block>::flammable(u8, u8) -> Result<(), RegistrationError>",
+            "FlammableBlockRegistry.add",
+        ),
+        (
             "content.fire_odds",
             "BlockKey::flammable(u8, u8) -> Result<BlockKey, RegistrationError>",
             "FlammableBlockRegistry.add",
@@ -58,6 +73,15 @@ pub(super) fn append(mut add: impl FnMut(ApiEntry)) {
         java:"net.minecraft.world.level.LevelAccessor.gameEvent".into(),
         module:"minecraft".into(),
         behavior:None,
+    });
+    add(ApiEntry {
+        key: "content.fire_block".into(),
+        rust:
+            "fabric::content::BlockKey::register_fire(Block) -> Result<FireKey, RegistrationError>"
+                .into(),
+        java: "net.minecraft.world.level.block.FireBlock".into(),
+        module: "minecraft".into(),
+        behavior: None,
     });
     add(ApiEntry {
         key: "content.weathering".into(),
@@ -116,6 +140,22 @@ mod tests {
                 "GameEventKey::emit",
                 "content.game_event.emit.v1",
                 "LevelAccessor.gameEvent",
+            ),
+            ("BlockKey::register_fire", "content.fire_block", "FireBlock"),
+            (
+                "FireKey::set_block",
+                "content.flame_block",
+                "FlammableBlockRegistry.getInstance",
+            ),
+            (
+                "FireKey::set_tag",
+                "content.flame_tag",
+                "FlammableBlockRegistry.getInstance",
+            ),
+            (
+                "TagKey<registry::Block>::flammable",
+                "content.fire_tag",
+                "FlammableBlockRegistry.add",
             ),
             (
                 "BlockKey::flammable",

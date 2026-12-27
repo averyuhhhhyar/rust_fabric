@@ -33,6 +33,37 @@ final class ContentTables {
         while (data.hasRemaining()) {
             var id = key(data);
             switch (u8(data)) {
+                // @if content.flame_block
+                case 10 -> {
+                    var target = BuiltInRegistries.BLOCK.getOptional(id).orElseThrow();
+                    var fire = BuiltInRegistries.BLOCK.getOptional(key(data)).orElseThrow();
+                    if (!(fire instanceof net.minecraft.world.level.block.FireBlock)) throw invalid();
+                    var table = net.fabricmc.fabric.api.registry.FlammableBlockRegistry.getInstance(fire);
+                    int ignite = u8(data);
+                    int burn = u8(data);
+                    changes.add(() -> table.add(target, ignite, burn));
+                }
+                // @end
+                // @if content.flame_tag
+                case 11 -> {
+                    var group = net.minecraft.tags.TagKey.create(net.minecraft.core.registries.Registries.BLOCK, id);
+                    var fire = BuiltInRegistries.BLOCK.getOptional(key(data)).orElseThrow();
+                    if (!(fire instanceof net.minecraft.world.level.block.FireBlock)) throw invalid();
+                    var table = net.fabricmc.fabric.api.registry.FlammableBlockRegistry.getInstance(fire);
+                    int ignite = u8(data);
+                    int burn = u8(data);
+                    changes.add(() -> table.add(group, ignite, burn));
+                }
+                // @end
+                // @if content.fire_tag
+                case 9 -> {
+                    var tag = net.minecraft.tags.TagKey.create(net.minecraft.core.registries.Registries.BLOCK, id);
+                    int ignite = u8(data);
+                    int burn = u8(data);
+                    changes.add(() -> net.fabricmc.fabric.api.registry.FlammableBlockRegistry
+                        .getDefaultInstance().add(tag, ignite, burn));
+                }
+                // @end
                 // @if content.fire_odds
                 case 1 -> {
                     var block = BuiltInRegistries.BLOCK.getOptional(id).orElseThrow();

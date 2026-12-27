@@ -57,6 +57,19 @@ public final class ContentTest {
     }
 
     @GameTest
+    public void modProtocol(GameTestHelper test) {
+        var id = net.fabricmc.fabric.api.modprotocol.v1.ModProtocolIds.feature("rustfabric_lifecycle/notice");
+        var protocol = net.fabricmc.fabric.api.modprotocol.v1.ModProtocolRegistry.get(id);
+        if (protocol == null || !protocol.id().equals(id) || !protocol.name().equals("Lifecycle ✓🦀")
+                || !protocol.version().equals("1.0.0") || !protocol.requireOnClient().isEmpty()
+                || !protocol.requireOnServer().isEmpty()
+                || !net.fabricmc.fabric.api.modprotocol.v1.ModProtocolRegistry.getAll().contains(protocol)) {
+            throw new AssertionError("Rust feature protocol missing or unexpectedly required");
+        }
+        test.succeed();
+    }
+
+    @GameTest
     public void typedComponents(GameTestHelper test) {
         var registry = BuiltInRegistries.DATA_COMPONENT_TYPE;
         var count = registry.getOptional(Identifier.parse("rustfabric_lifecycle:counter")).orElseThrow();

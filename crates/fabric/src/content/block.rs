@@ -107,6 +107,7 @@ pub enum BlockSound {
 #[derive(Clone, Copy, Debug, Default)]
 #[must_use]
 pub struct Block {
+    fire: bool,
     entity: Option<super::BlockEntity>,
     age: Option<super::tables::CopperAge>,
     switch: Option<BlockSwitch>,
@@ -122,6 +123,7 @@ pub struct Block {
 impl Block {
     pub const fn new() -> Self {
         Self {
+            fire: false,
             entity: None,
             age: None,
             switch: None,
@@ -234,7 +236,20 @@ impl Block {
         self
     }
 
+    pub(super) fn fire(mut self) -> Self {
+        self.fire = true;
+        self
+    }
+
     fn validate(self) -> Result<(), RegistrationError> {
+        if self.fire
+            && (self.entity.is_some()
+                || self.age.is_some()
+                || self.switch.is_some()
+                || self.on_use.is_some())
+        {
+            return Err(RegistrationError::IncompatibleFireBlock);
+        }
         if self.age.is_some()
             && (self.switch.is_some() || self.on_use.is_some() || self.entity.is_some())
         {
@@ -445,9 +460,9 @@ fn register(key: BlockKey<'_>, block: Block) -> Result<(), RegistrationError> {
             | (u8::from(store.is_some()) << 5)
             | (u8::from(block.switch.is_some()) << 6)
             | (u8::from(block.age.is_some()) << 7);
-        batch
-            .bytes
-            .extend([flags, light, block.sound.map_or(0, |s| s as u8)]);
+        // RFB1 uses bit 7 of sound for the fire factory and reserves bits 4..6.
+        let sound = block.sound.map_or(0, |s| s as u8) | (u8::from(block.fire) << 7);
+        batch.bytes.extend([flags, light, sound]);
         if let Some(age) = block.age {
             batch.bytes.push(age as u8);
         }
@@ -745,6 +760,33 @@ mod tests {
             -2
         );
         assert_eq!(take(&mut [0; 28]), -1);
+    }
+
+    #[test]
+    fn fire_has_a_single_block_factory_and_preserves_sound() {
+        let flame = Block::new().sound(BlockSound::Wood).light(8).fire();
+        for conflict in [
+            flame.switchable(|_| None),
+            flame.block_entity(super::super::BlockEntity::new(3)),
+            flame.on_use(|_, _, _| Ok(InteractionResult::Pass)),
+            flame.weathering(super::super::tables::CopperAge::Weathered),
+        ] {
+            assert_eq!(
+                conflict.validate(),
+                Err(RegistrationError::IncompatibleFireBlock)
+            );
+        }
+        let key = BlockKey::parse("rf:a").unwrap();
+        assert_eq!(
+            initialize("rf", || {
+                register(key, flame).unwrap();
+                0
+            }),
+            0
+        );
+        let mut bytes = [0; 13];
+        assert_eq!(take(&mut bytes), 13);
+        assert_eq!(&bytes, b"RFB1\0\x04rf:a\0\x08\x82");
     }
 
     #[test]

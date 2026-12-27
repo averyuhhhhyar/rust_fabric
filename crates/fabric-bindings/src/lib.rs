@@ -505,6 +505,34 @@ pub const TAG_POTION: bool = cfg!(rf_content_tag_potion);
 #[doc(hidden)]
 pub const TAG_STRUCTURE: bool = cfg!(rf_content_tag_structure);
 #[doc(hidden)]
+pub const PROTOCOL_INSTALL: bool = cfg!(rf_protocol_install);
+#[doc(hidden)]
+pub const PROTOCOL_REGISTER: bool = cfg!(rf_protocol_register);
+#[doc(hidden)]
+pub const PROTOCOL_ORDER: bool = cfg!(rf_protocol_order);
+#[doc(hidden)]
+pub const PROTOCOL_VERSION: bool = cfg!(rf_protocol_version);
+#[doc(hidden)]
+pub const PROTOCOL_REMOTE: bool = cfg!(rf_protocol_remote);
+#[doc(hidden)]
+pub const PROTOCOL_GET: bool = cfg!(rf_protocol_get);
+#[doc(hidden)]
+pub const PROTOCOL_ALL: bool = cfg!(rf_protocol_all);
+
+#[cfg(rf_protocol_install)]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! if_protocol_install {
+    ($($body:tt)*) => { $($body)* };
+}
+#[cfg(not(rf_protocol_install))]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! if_protocol_install {
+    ($($body:tt)*) => {};
+}
+
+#[doc(hidden)]
 pub const CONTENT_SERVER_DATA: bool = cfg!(rf_content_server_data);
 #[doc(hidden)]
 pub const CONTENT_RULES: bool = cfg!(rf_content_rules);
@@ -699,6 +727,14 @@ pub const CONTENT_HERO_GIFT: bool = cfg!(rf_content_hero_gift);
 pub const CONTENT_GAME_EVENT: bool = cfg!(rf_content_game_event);
 #[doc(hidden)]
 pub const CONTENT_GAME_EVENT_EMIT: bool = cfg!(rf_content_game_event_emit);
+#[doc(hidden)]
+pub const CONTENT_FIRE_BLOCK: bool = cfg!(rf_content_fire_block);
+#[doc(hidden)]
+pub const CONTENT_FLAME_BLOCK: bool = cfg!(rf_content_flame_block);
+#[doc(hidden)]
+pub const CONTENT_FLAME_TAG: bool = cfg!(rf_content_flame_tag);
+#[doc(hidden)]
+pub const CONTENT_FIRE_TAG: bool = cfg!(rf_content_fire_tag);
 #[doc(hidden)]
 pub const CONTENT_FIRE_ODDS: bool = cfg!(rf_content_fire_odds);
 #[doc(hidden)]

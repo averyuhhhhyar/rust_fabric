@@ -377,6 +377,12 @@ fn expand(args: Tokens, item: ItemStruct) -> syn::Result<Tokens> {
                     rf::content_components(out)
                 }
             }
+            rf::if_protocol_install! {
+                #[::fabric::java_export(class = #content_api, abi = "panama", name = "protocols")]
+                fn __rf_protocols(out: &mut [u8]) -> i32 {
+                    rf::content_protocols(out)
+                }
+            }
             rf::if_content_biome_features! {
                 #[::fabric::java_export(class = #content_api, abi = "panama", name = "biomeFeatures")]
                 fn __rf_biome_features(out: &mut [u8]) -> i32 {

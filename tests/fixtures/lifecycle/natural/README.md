@@ -33,4 +33,8 @@ the priority pack and reveals an invalid lower file. The previous Rust value
 and revision must remain published. Restoring the pack must publish a new
 revision. The test observes all four states through the mod's reload probe rule.
 
+The same reloads change the `flash` block tag. Check that Fabric updates
+fire odds when a block joins or leaves the tag and keeps explicit block
+odds for the shared member.
+
 This directly exercises the position routine. It does not measure ambient spawn rates or the frequency of natural ticks. Retain the test report, then discard the disposable copy and test world.

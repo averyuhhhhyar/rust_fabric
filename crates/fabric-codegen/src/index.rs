@@ -679,6 +679,30 @@ pub fn lookup(query: &str) -> Result<Vec<ApiEntry>> {
             "fabric::content::Block::on_use(BlockUse) -> Block",
         ),
         (
+            "protocol.register",
+            "fabric::networking::ModProtocol::register(self) -> Result<(), RegistrationError>",
+        ),
+        (
+            "protocol.order",
+            "fabric::networking::ModProtocol::display_before(first, second) -> Result<(), RegistrationError>",
+        ),
+        (
+            "protocol.version",
+            "fabric::networking::ProtocolPeer::remote_version(&self, &ProtocolId) -> Result<Option<String>>",
+        ),
+        (
+            "protocol.remote",
+            "fabric::networking::ProtocolPeer::remote_protocols(&self) -> Result<Vec<RemoteProtocol>>",
+        ),
+        (
+            "protocol.get",
+            "fabric::networking::ModProtocol::get(&mut Java, &ProtocolId) -> Result<Option<ModProtocol>>",
+        ),
+        (
+            "protocol.all",
+            "fabric::networking::ModProtocol::all(&mut Java) -> Result<Vec<ModProtocol>>",
+        ),
+        (
             "content.block_item",
             "fabric::content::BlockKey::register_item(impl FnOnce() -> Item) -> Result<ItemKey, RegistrationError>",
         ),

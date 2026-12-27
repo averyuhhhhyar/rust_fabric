@@ -178,7 +178,7 @@ pub mod attachment;
 pub mod creative;
 pub mod tables;
 pub use creative::{TabPlacement, TabVisibility};
-pub use tables::{GameEventKey, LootTableKey, VillagerProfessionKey};
+pub use tables::{FireKey, GameEventKey, LootTableKey, VillagerProfessionKey};
 pub mod component;
 pub use component::{ComponentOwner, ComponentValue, ItemComponent};
 mod dimension;
@@ -198,6 +198,7 @@ pub use attachment::{
 };
 pub use tags::{EntryKey, TagKey};
 mod batch;
+pub mod protocol;
 pub mod reload;
 pub use reload::{DataError, DataLayer, DataSnapshot, ServerData};
 
@@ -440,6 +441,7 @@ impl Item {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RegistrationError {
     InvalidKey,
+    InvalidProtocol,
     OutsideInitializer,
     ForeignNamespace,
     Duplicate,
@@ -455,6 +457,7 @@ pub enum RegistrationError {
     InvalidTabTitle,
     InvalidGameEvent,
     InvalidTableRule,
+    IncompatibleFireBlock,
     IncompatibleWeathering,
     InvalidTabItems,
     InvalidRuleRange { default: i32, min: i32, max: i32 },
@@ -473,6 +476,7 @@ impl fmt::Display for RegistrationError {
             InvalidBiomeSpawn => "use a creature probability in 0..=0.9999999 or finite nonnegative charge and energy budget",
             InvalidBiomePatch => "supply a nonempty biome change with a finite temperature and downfall in 0..=1",
             InvalidKey => "expected a lowercase namespaced identifier",
+            InvalidProtocol => "expected a protocol name and version or an ordering anchored at a built-in namespace",
             OutsideInitializer => "register content on the common initializer thread",
             ForeignNamespace => "the namespace must match the mod ID",
             Duplicate => "duplicate registration in this registry",
@@ -488,6 +492,7 @@ impl fmt::Display for RegistrationError {
             InvalidTabTitle => "expected a nonempty creative title key without whitespace or control characters, up to 1024 UTF-8 bytes",
             InvalidGameEvent => "expected a positive event radius and optional vibration frequency in 1..=15",
             InvalidTableRule => "expected a distinct, acyclic conversion or a path override",
+            IncompatibleFireBlock => "a fire block cannot also have a switch, use callback, weathering or block entity",
             IncompatibleWeathering => "a weathering block cannot also have a switch, use callback or block entity",
             InvalidTabItems => "expected a nonempty list of distinct creative tab items",
             InvalidMenu => {
@@ -529,6 +534,7 @@ pub fn initialize(entries: &fabric_runtime::Entries, kind: i32, id: &'static str
             || fabric_bindings::CONTENT_ITEM_FLUIDS
             || fabric_bindings::CONTENT_PROVIDERS
             || fabric_bindings::CONTENT_COMPONENTS
+            || fabric_bindings::PROTOCOL_INSTALL
             || fabric_bindings::CONTENT_BIOME_FEATURES
             || fabric_bindings::CONTENT_ATTACHMENTS
             || fabric_bindings::CONTENT_CREATIVE_TABS
@@ -605,11 +611,18 @@ pub fn initialize(entries: &fabric_runtime::Entries, kind: i32, id: &'static str
                 menus()
             }
         };
-        let features = || {
-            if fabric_bindings::CONTENT_BIOME_FEATURES {
-                worldgen::initialize(id, components)
+        let protocols = || {
+            if fabric_bindings::PROTOCOL_INSTALL {
+                protocol::initialize(id, components)
             } else {
                 components()
+            }
+        };
+        let features = || {
+            if fabric_bindings::CONTENT_BIOME_FEATURES {
+                worldgen::initialize(id, protocols)
+            } else {
+                protocols()
             }
         };
         let attachments = || {

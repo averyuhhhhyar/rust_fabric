@@ -10,6 +10,7 @@ mod data;
 mod expanded;
 mod interaction;
 mod permissions;
+mod protocol;
 mod registry_sync;
 mod reload;
 mod rendering;
@@ -47,6 +48,7 @@ impl ModInitializer for Lifecycle {
         creative::register().expect("lifecycle tabs");
         tables::register().expect("lifecycle registry tables");
         permissions::register();
+        protocol::register();
         rules::register();
         registry_sync::register();
         reload::register();

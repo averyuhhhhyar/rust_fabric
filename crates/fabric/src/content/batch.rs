@@ -130,12 +130,36 @@ impl Batch {
         op: u8,
         tail: &[u8],
     ) -> Result<(), RegistrationError> {
+        self.append(target, op, tail, false)
+    }
+
+    // Protocols can advertise a shared capability in a reserved namespace.
+    // Unlike an edit, each declaration still owns its key in this batch.
+    pub(super) fn append_declaration(
+        &self,
+        target: &str,
+        op: u8,
+        tail: &[u8],
+    ) -> Result<(), RegistrationError> {
+        self.append(target, op, tail, true)
+    }
+
+    fn append(
+        &self,
+        target: &str,
+        op: u8,
+        tail: &[u8],
+        unique: bool,
+    ) -> Result<(), RegistrationError> {
         let mut phase = self.0.borrow_mut();
-        let Phase::Registering { bytes, .. } = &mut *phase else {
+        let Phase::Registering { bytes, names, .. } = &mut *phase else {
             return Err(RegistrationError::OutsideInitializer);
         };
         if target.len() + 3 + tail.len() > (1 << 16) - bytes.len() {
             return Err(RegistrationError::DescriptorFull);
+        }
+        if unique && !names.insert(target.into()) {
+            return Err(RegistrationError::Duplicate);
         }
         bytes.extend((target.len() as u16).to_be_bytes());
         bytes.extend(target.as_bytes());

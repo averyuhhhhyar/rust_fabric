@@ -93,6 +93,17 @@ pub(super) fn compile(m: &Mod, plan: &Plan, tmp: &Path, javac: &mut Command) -> 
             javac,
         )?;
     }
+    if plan.includes("protocol.install") {
+        hooks::source(
+            tmp,
+            &format!("{}.ContentProtocols", m.namespace),
+            &super::selected(
+                include_str!("../../../../java/bridge/content/ContentProtocols.java.in"),
+                |key| plan.includes(key),
+            ),
+            javac,
+        )?;
+    }
     if plan.includes("content.biome_features") {
         hooks::source(
             tmp,
@@ -355,6 +366,12 @@ pub(super) fn inspect(archive: &mut ZipArchive<File>, prefix: &str, plan: &Plan)
     inspect_writer(archive, prefix, "ContentItemFluids", containers)?;
     let components = plan.includes("content.components");
     inspect_writer(archive, prefix, "ContentComponents", components)?;
+    inspect_writer(
+        archive,
+        prefix,
+        "ContentProtocols",
+        plan.includes("protocol.install"),
+    )?;
     inspect_writer(
         archive,
         prefix,
@@ -650,6 +667,12 @@ mod tests {
             ),
             (Mode::Selected, vec!["content.tag_item"], false),
             (Mode::Selected, vec!["content.tag_structure"], false),
+            (Mode::Selected, vec!["protocol.register"], false),
+            (Mode::Selected, vec!["protocol.order"], false),
+            (Mode::Selected, vec!["protocol.version"], false),
+            (Mode::Selected, vec!["protocol.remote"], false),
+            (Mode::Selected, vec!["protocol.get"], false),
+            (Mode::Selected, vec!["protocol.all"], false),
             (Mode::Selected, vec!["content.server_data"], false),
             (Mode::Selected, vec!["content.rules"], false),
             (Mode::Selected, vec!["content.rule_read"], false),
@@ -677,6 +700,10 @@ mod tests {
             (Mode::Selected, vec!["content.item_use"], true),
             (Mode::Selected, vec!["content.creative"], true),
             (Mode::Selected, vec!["content.weathering"], false),
+            (Mode::Selected, vec!["content.fire_block"], false),
+            (Mode::Selected, vec!["content.flame_block"], false),
+            (Mode::Selected, vec!["content.flame_tag"], false),
+            (Mode::Selected, vec!["content.fire_tag"], false),
             (Mode::Selected, vec!["content.fire_odds"], false),
             (Mode::Selected, vec!["content.dynamic_path"], false),
             (Mode::Selected, vec!["content.land_path"], false),
@@ -686,6 +713,9 @@ mod tests {
             (
                 Mode::Selected,
                 vec![
+                    "content.flame_tag",
+                    "content.flame_block",
+                    "content.fire_tag",
                     "content.fire_odds",
                     "content.dynamic_path",
                     "content.land_path",
@@ -832,6 +862,34 @@ mod tests {
                     assert_eq!(native.contains(exposed), plan.includes(key));
                 }
             }
+            let installer = pkg.join("ContentProtocols.java");
+            let protocols = plan.includes("protocol.install");
+            assert_eq!(installer.exists(), protocols);
+            assert_eq!(native.contains("ContentProtocols.install()"), protocols);
+            if protocols {
+                let source = std::fs::read_to_string(installer)?;
+                assert_eq!(
+                    source.contains("ModProtocolRegistry.register("),
+                    plan.includes("protocol.register")
+                );
+                assert_eq!(
+                    source.contains("addDisplayOrdering("),
+                    plan.includes("protocol.order")
+                );
+            }
+            for (key, method) in [
+                ("version", "String remoteVersion("),
+                ("remote", "byte[] remoteProtocols("),
+                ("all", "byte[] localProtocols("),
+                ("get", "byte[] localProtocol("),
+                ("rows", "void protocolField("),
+                ("local", "void protocolEntry("),
+            ] {
+                assert_eq!(
+                    native.contains(method),
+                    plan.includes(&format!("protocol.{key}"))
+                );
+            }
             let features = plan.includes("content.biome_features");
             let feature_source = pkg.join("ContentFeatures.java");
             assert_eq!(feature_source.exists(), features);
@@ -909,7 +967,10 @@ mod tests {
                         "VillagerInteractionRegistries.registerGiftLootTable",
                     ),
                     ("content.game_event", "VibrationFrequencyRegistry.register"),
-                    ("content.fire_odds", "FlammableBlockRegistry"),
+                    ("content.flame_block", "table.add(target, ignite, burn)"),
+                    ("content.flame_tag", "table.add(group, ignite, burn)"),
+                    ("content.fire_odds", ".add(block, ignite, burn)"),
+                    ("content.fire_tag", ".add(tag, ignite, burn)"),
                     ("content.land_path", "LandPathTypeRegistry.register("),
                     (
                         "content.dynamic_path",
@@ -927,6 +988,10 @@ mod tests {
             }
             if plan.includes("content.blocks") {
                 let src = std::fs::read_to_string(pkg.join("ContentBlocks.java"))?;
+                assert_eq!(
+                    src.contains("new net.minecraft.world.level.block.FireBlock("),
+                    plan.includes("content.fire_block")
+                );
                 assert_eq!(
                     src.contains("WeatheringCopperFullBlock"),
                     plan.includes("content.weathering")
@@ -1148,6 +1213,7 @@ mod tests {
                     + usize::from(plan.includes("content.providers"))
                     + usize::from(components)
                     + usize::from(features)
+                    + usize::from(protocols)
                     + usize::from(attachments)
                     + usize::from(rules)
                     + usize::from(plan.includes("content.registry_sync"))

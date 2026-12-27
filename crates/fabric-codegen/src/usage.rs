@@ -278,6 +278,9 @@ pub(super) fn schema_fingerprint(catalog: &str, statics: &str) -> String {
     digest.update(
         b":attachments-v2:RFA1:u16-key:flags-bool1-persistent2-copy4-watch8:slot32:present32+value32:observe-slot32-uuid128-before64-after64",
     );
+    digest
+        .update(b":fire-block-v1:RFB1:sound128:RFC2:target16-op10block11tag-fire16-ignite8-burn8");
+    digest.update(b":fire-tag-v1:RFC2:tag16-op9-ignite8-burn8");
     digest.update(b":dynamic-path-v1:RFC2:op8:slot-xyz-min-height-light4-neighbor1-path32");
     digest.update(b":hero-gift-v1:RFC2:table16-op7-profession16");
     digest.update(b":game-event-v1:RFC2:6-radius8-frequency8:emit-id-xyz32-status32");
@@ -289,6 +292,9 @@ pub(super) fn schema_fingerprint(catalog: &str, statics: &str) -> String {
     );
     digest.update(b":registry-sync-v1:mask:add-remap:item-block-fluid-entity_type:raw-id-identifier-object:state-i32-pairs");
     digest.update(b":tag-key-v1:server-or-level:i32-item-block-fluid-entity_type-biome-enchantment-potion-structure:tag:entry:bool");
+    digest.update(
+        b":mod-protocol-v1:RFQ1:be16-key,op1+4|op2+1:64k:RFQ2:5:RFQ3:2:be16-utf8:4096:1mib",
+    );
     digest.update(b":server-data-v1:RFD1:u16-utf8-pack:u32-bytes:64-layers:1mib");
     digest.update(
         b":rules-v1:RFR1:u16-key:u8-bool1-category2-watch16:i32-default-min-max:i32-slot-value",
@@ -382,6 +388,10 @@ pub fn linked_registration(key: &str) -> bool {
             | "content.hero_gift"
             | "content.game_event"
             | "content.game_event.emit.v1"
+            | "content.fire_block"
+            | "content.flame_block"
+            | "content.flame_tag"
+            | "content.fire_tag"
             | "content.fire_odds"
             | "content.dynamic_path"
             | "content.path_kinds"
@@ -479,6 +489,16 @@ pub fn linked_registration(key: &str) -> bool {
             | "content.tag_enchantment"
             | "content.tag_potion"
             | "content.tag_structure"
+            | "protocol.install"
+            | "protocol.register"
+            | "protocol.order"
+            | "protocol.version"
+            | "protocol.remote"
+            | "protocol.get"
+            | "protocol.all"
+            | "protocol.api"
+            | "protocol.rows"
+            | "protocol.local"
             | "content.server_data"
             | "content.rules"
             | "content.rule_access"
@@ -941,6 +961,20 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
     for key in TAG_KEYS {
         graph.insert(key.into(), vec!["content.tag_access".into()]);
     }
+    graph.insert("protocol.api".into(), vec![]);
+    for (helper, parts) in [
+        ("api", ["install", "version", "rows"].as_slice()),
+        ("install", &["register", "order"]),
+        ("rows", &["local", "remote"]),
+        ("local", &["get", "all"]),
+    ] {
+        for part in parts {
+            graph.insert(
+                format!("protocol.{part}"),
+                vec![format!("protocol.{helper}")],
+            );
+        }
+    }
     graph.insert(
         "content.server_data".into(),
         ["SERVER_STARTING", "END_DATA_PACK_RELOAD", "SERVER_STOPPED"]
@@ -1046,6 +1080,16 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
         vec!["content.items".into(), "content.mobs".into()],
     );
     graph.insert("content.creative".into(), vec!["content.items".into()]);
+    graph.insert("content.fire_block".into(), vec!["content.blocks".into()]);
+    for key in ["content.flame_block", "content.flame_tag"] {
+        graph.insert(
+            key.into(),
+            vec![
+                "content.fire_block".into(),
+                "content.registry_tables".into(),
+            ],
+        );
+    }
     graph.insert("content.weathering".into(), vec!["content.blocks".into()]);
     ensure!(
         api.private_writes
@@ -1057,6 +1101,7 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
     for key in [
         "content.hero_gift",
         "content.game_event",
+        "content.fire_tag",
         "content.fire_odds",
         "content.path_kinds",
         "content.oxidation",
@@ -1323,6 +1368,10 @@ pub fn prepare(dir: &Path, selection: &Selection) -> Result<PathBuf> {
             "content_game_event_emit",
             plan.includes("content.game_event.emit.v1"),
         ),
+        ("content_fire_block", plan.includes("content.fire_block")),
+        ("content_flame_block", plan.includes("content.flame_block")),
+        ("content_flame_tag", plan.includes("content.flame_tag")),
+        ("content_fire_tag", plan.includes("content.fire_tag")),
         ("content_fire_odds", plan.includes("content.fire_odds")),
         (
             "content_dynamic_path",
@@ -1522,6 +1571,13 @@ pub fn prepare(dir: &Path, selection: &Selection) -> Result<PathBuf> {
             "content_tag_structure",
             plan.includes("content.tag_structure"),
         ),
+        ("protocol_install", plan.includes("protocol.install")),
+        ("protocol_register", plan.includes("protocol.register")),
+        ("protocol_order", plan.includes("protocol.order")),
+        ("protocol_version", plan.includes("protocol.version")),
+        ("protocol_remote", plan.includes("protocol.remote")),
+        ("protocol_get", plan.includes("protocol.get")),
+        ("protocol_all", plan.includes("protocol.all")),
         ("content_server_data", plan.includes("content.server_data")),
         ("content_rules", plan.includes("content.rules")),
         ("content_rule_read", plan.includes("content.rule_read")),
@@ -2114,8 +2170,35 @@ mod tests {
     }
 
     #[test]
+    fn custom_fire_is_distinct_from_default_and_uses_only_selected_targets() -> Result<()> {
+        let fire = select(&["content.fire_block"])?;
+        assert!(fire.includes("content.blocks") && !fire.includes("content.registry_tables"));
+        for feature in ["content.flame_block", "content.flame_tag"] {
+            let plan = select(&[feature])?;
+            for key in [
+                "content.fire_block",
+                "content.registry_tables",
+                "content.blocks",
+            ] {
+                assert!(plan.includes(key));
+            }
+            for key in [
+                "content.fire_tag",
+                "content.fire_odds",
+                "content.flame_block",
+                "content.flame_tag",
+                "content.tag_block",
+            ] {
+                assert_eq!(plan.includes(key), key == feature);
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
     fn registry_tables_select_only_the_requested_operations() -> Result<()> {
         let features = [
+            "content.fire_tag",
             "content.fire_odds",
             "content.hero_gift",
             "content.game_event",
@@ -2228,6 +2311,41 @@ mod tests {
                 "content.rules",
             ] {
                 assert!(!plan.includes(unused));
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn protocol_calls_keep_only_their_own_connection_accessors() -> Result<()> {
+        for mode in [Mode::Selected, Mode::Full] {
+            let project = |keys: &[&str]| {
+                Selection::new(mode, keys.iter().map(|key| (*key).to_owned()).collect()).plan()
+            };
+            assert!(!project(&[])?.includes("protocol.api"));
+            for (key, deps) in [
+                ("version", vec![]),
+                ("get", vec!["local", "rows"]),
+                ("all", vec!["local", "rows"]),
+                ("remote", vec!["rows"]),
+                ("register", vec!["install"]),
+                ("order", vec!["install"]),
+            ] {
+                let plan = project(&[&format!("protocol.{key}")])?;
+                assert!(plan.includes("protocol.api"));
+                for other in [
+                    "version", "register", "order", "get", "all", "remote", "rows", "local",
+                    "install",
+                ] {
+                    assert_eq!(
+                        plan.includes(&format!("protocol.{other}")),
+                        key == other || deps.contains(&other),
+                        "{key} should select its own helpers, checking {other}"
+                    );
+                }
+                if mode == Mode::Selected {
+                    assert!(plan.events.is_empty());
+                }
             }
         }
         Ok(())

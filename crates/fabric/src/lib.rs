@@ -264,6 +264,7 @@ pub mod data {
     };
 }
 pub mod networking {
+    pub use crate::content::protocol::{ModProtocol, ProtocolId, ProtocolPeer, RemoteProtocol};
     pub use fabric_bindings::{
         ChannelList, GameProfile, Instant, LoginPacketSender, LoginSynchronizer, PacketSender,
     };
@@ -302,6 +303,7 @@ pub mod __private {
         check_spawn as mob_predicate, create as create_mob, definitions as content_mobs,
         dispatch as mob_goal,
     };
+    pub use crate::content::protocol::take as content_protocols;
     pub use crate::content::{
         attachments as content_attachments, biome_features as content_biome_features,
         blocks as content_blocks, components as content_components, initialize,
@@ -322,6 +324,7 @@ pub mod __private {
     pub use fabric_bindings::if_content_item_fluids;
     pub use fabric_bindings::if_content_providers;
     pub use fabric_bindings::if_content_registry_tables;
+    pub use fabric_bindings::if_protocol_install;
     pub use fabric_bindings::{
         SELECTION, export_dispatch, omitted, package_data, retains_reflection,
     };

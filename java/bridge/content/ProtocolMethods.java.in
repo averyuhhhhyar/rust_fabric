@@ -1,0 +1,72 @@
+    // @if protocol.version
+    private static String remoteVersion(Object listener, String key) {
+        var context = (net.fabricmc.fabric.api.networking.v1.context.PacketContextProvider) listener;
+        return net.fabricmc.fabric.api.modprotocol.v1.RemoteModVersionLookup.getRemoteVersion(
+            context, net.minecraft.resources.Identifier.parse(key));
+    }
+    // @end
+    // @if protocol.remote
+    private static byte[] remoteProtocols(Object listener) {
+        var context = (net.fabricmc.fabric.api.networking.v1.context.PacketContextProvider) listener;
+        var ids = net.fabricmc.fabric.api.modprotocol.v1.RemoteModVersionLookup.getRemoteMods(context);
+        if (ids.size() > 4096) throw new IllegalStateException("Too many remote protocols");
+        var bytes = protocolHeader('3');
+        for (var id : ids) {
+            String version = net.fabricmc.fabric.api.modprotocol.v1.RemoteModVersionLookup.getRemoteVersion(context, id);
+            if (version == null) throw new IllegalStateException("Remote protocols changed during snapshot");
+            protocolField(bytes, id.toString());
+            protocolField(bytes, version);
+        }
+        return bytes.toByteArray();
+    }
+    // @end
+    // @if protocol.get
+    private static byte[] localProtocol(String key) {
+        var value = net.fabricmc.fabric.api.modprotocol.v1.ModProtocolRegistry.get(
+            net.minecraft.resources.Identifier.parse(key));
+        if (value == null) return null;
+        var bytes = protocolHeader('2');
+        protocolEntry(bytes, value);
+        return bytes.toByteArray();
+    }
+    // @end
+    // @if protocol.all
+    private static byte[] localProtocols() {
+        var values = net.fabricmc.fabric.api.modprotocol.v1.ModProtocolRegistry.getAll();
+        if (values.size() > 4096) throw new IllegalStateException("Too many local protocols");
+        var bytes = protocolHeader('2');
+        for (var value : values) protocolEntry(bytes, value);
+        return bytes.toByteArray();
+    }
+    // @end
+    // @if protocol.local
+    private static void protocolEntry(java.io.ByteArrayOutputStream bytes,
+                                      net.fabricmc.fabric.api.modprotocol.v1.ModProtocol value) {
+        protocolField(bytes, value.id().toString());
+        protocolField(bytes, value.name());
+        protocolField(bytes, value.version());
+        protocolField(bytes, value.requireOnClient());
+        protocolField(bytes, value.requireOnServer());
+    }
+    // @end
+    // @if protocol.rows
+    private static java.io.ByteArrayOutputStream protocolHeader(char kind) {
+        var bytes = new java.io.ByteArrayOutputStream(256);
+        bytes.write('R');
+        bytes.write('F');
+        bytes.write('Q');
+        bytes.write(kind);
+        return bytes;
+    }
+
+    private static void protocolField(java.io.ByteArrayOutputStream bytes, String field) {
+        if (field.length() > 65535) throw new IllegalStateException("Oversized protocol field");
+        byte[] utf8 = field.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        if (utf8.length > 65535 || bytes.size() + 2 + utf8.length > (1 << 20)) {
+            throw new IllegalStateException("Oversized protocol snapshot");
+        }
+        bytes.write(utf8.length >>> 8);
+        bytes.write(utf8.length);
+        bytes.writeBytes(utf8);
+    }
+    // @end

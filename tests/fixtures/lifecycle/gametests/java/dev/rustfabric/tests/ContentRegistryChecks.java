@@ -57,9 +57,35 @@ final class ContentRegistryChecks {
         check(HoneycombItem.getWaxed(bright.defaultBlockState()).orElseThrow().is(sealed)
                 && HoneycombItem.getWaxed(sealed.defaultBlockState()).isEmpty(), "Honeycomb mapping");
         var fire = FlammableBlockRegistry.getDefaultInstance();
+        var frostfire = block("frostfire");
+        check(frostfire instanceof net.minecraft.world.level.block.FireBlock
+                && frostfire.defaultBlockState().getLightEmission() == 9, "Custom fire block factory");
+        var custom = FlammableBlockRegistry.getInstance(frostfire);
+        check(custom != fire && custom.get(bright).getIgniteOdds() == 12 && custom.get(bright).getBurnOdds() == 42
+                && custom.get(sealed).getIgniteOdds() == 0 && custom.get(sealed).getBurnOdds() == 0
+                && custom.get(Blocks.OAK_PLANKS).getIgniteOdds() == 0,
+            "Custom fire table and explicit zero override have independent defaults");
+        check(fire.get(bright).getIgniteOdds() == 7 && fire.get(bright).getBurnOdds() == 33
+                && fire.get(patina).getIgniteOdds() == 0, "Tag members and control block");
         check(fire.get(Blocks.OAK_PLANKS).getIgniteOdds() == 5 && fire.get(Blocks.OAK_PLANKS).getBurnOdds() == 20,
             "Vanilla fire odds");
         check(fire.get(sealed).getIgniteOdds() == 9 && fire.get(sealed).getBurnOdds() == 40, "Fire odds");
+        // Query real survival without ever igniting a block or scheduling fire spread.
+        var support = pos.above();
+        var adjacent = support.east();
+        var before = level.getBlockState(support);
+        check(before.isAir() && level.getBlockState(adjacent.below()).isAir(), "Empty fire control column");
+        try {
+            level.setBlockAndUpdate(support, bright.defaultBlockState());
+            check(frostfire.defaultBlockState().canSurvive(level, adjacent),
+                "A flammable neighbor supports the second fire through its tag");
+            level.setBlockAndUpdate(support, sealed.defaultBlockState());
+            check(!frostfire.defaultBlockState().canSurvive(level, adjacent)
+                    && Blocks.FIRE.defaultBlockState().canSurvive(level, adjacent),
+                "Only vanilla fire accepts the sealed neighbor");
+        } finally {
+            level.setBlockAndUpdate(support, before);
+        }
         var farmer = FarmerCompostAccess.rustfabric$getCompostables();
         check(farmer.contains(Items.WHEAT_SEEDS) && farmer.contains(
             BuiltInRegistries.ITEM.getOptional(Identifier.parse("rustfabric_lifecycle:plain")).orElseThrow()),
