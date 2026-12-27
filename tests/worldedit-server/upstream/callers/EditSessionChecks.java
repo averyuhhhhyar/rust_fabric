@@ -16,17 +16,21 @@ import com.sk89q.worldedit.extension.platform.Platform;
 import com.sk89q.worldedit.extension.platform.Preference;
 import com.sk89q.worldedit.extension.platform.Watchdog;
 import com.sk89q.worldedit.extent.AbstractDelegateExtent;
+import com.sk89q.worldedit.extent.buffer.ForgetfulExtentBuffer;
 import com.sk89q.worldedit.extent.buffer.internal.BatchingExtent;
 import com.sk89q.worldedit.extent.inventory.BlockBag;
 import com.sk89q.worldedit.extent.validation.BlockChangeLimiter;
 import com.sk89q.worldedit.extent.world.SideEffectExtent;
+import com.sk89q.worldedit.function.biome.BiomeReplace;
 import com.sk89q.worldedit.function.mask.Mask;
 import com.sk89q.worldedit.function.operation.Operations;
 import com.sk89q.worldedit.function.operation.RunContext;
 import com.sk89q.worldedit.math.BlockVector2;
 import com.sk89q.worldedit.math.BlockVector3;
 import com.sk89q.worldedit.regions.CuboidRegion;
+import com.sk89q.worldedit.regions.FlatRegion;
 import com.sk89q.worldedit.regions.NullRegion;
+import com.sk89q.worldedit.regions.RegionOperationException;
 import com.sk89q.worldedit.registry.state.Property;
 import com.sk89q.worldedit.session.request.Request;
 import com.sk89q.worldedit.util.Location;
@@ -34,9 +38,12 @@ import com.sk89q.worldedit.util.SideEffect;
 import com.sk89q.worldedit.util.SideEffectSet;
 import com.sk89q.worldedit.util.eventbus.EventHandler;
 import com.sk89q.worldedit.util.eventbus.Subscribe;
+import com.sk89q.worldedit.util.io.file.ArchiveUnpacker;
+import com.sk89q.worldedit.util.translation.TranslationManager;
 import com.sk89q.worldedit.world.DataException;
 import com.sk89q.worldedit.world.NullWorld;
 import com.sk89q.worldedit.world.World;
+import com.sk89q.worldedit.world.biome.BiomeType;
 import com.sk89q.worldedit.world.block.BaseBlock;
 import com.sk89q.worldedit.world.block.BlockState;
 import com.sk89q.worldedit.world.block.BlockStateHolder;
@@ -52,6 +59,7 @@ import com.sk89q.worldedit.world.storage.MissingChunkException;
 import java.io.IOException;
 import java.lang.reflect.Proxy;
 import java.net.URI;
+import java.nio.file.Path;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
@@ -85,6 +93,18 @@ public final class EditSessionChecks {
         private final BaseBlock initial = state("before").toBaseBlock();
         private final Failure failure = new Failure();
         private boolean fail;
+        private final Map<BlockVector3, BiomeType> biomes = new HashMap<>();
+        private final BiomeType fallback = new BiomeType("test:default");
+
+        @Override public BiomeType getBiome(BlockVector3 p) { return biomes.getOrDefault(p, fallback); }
+        @Override public boolean setBiome(BlockVector3 p, BiomeType biome) {
+            biomes.put(p, biome);
+            return true;
+        }
+        @Override public void sendBiomeUpdates(Iterable<BlockVector2> chunks) {
+            for (var chunk : chunks) trace.add("biomes:" + chunk);
+        }
+
 
         @Override public int getMinY() { return -64; }
         @Override public int getMaxY() { return 319; }
@@ -479,6 +499,145 @@ public final class EditSessionChecks {
         }
     }
 
+    private static void filters(WorldEdit api) throws Exception {
+        var store = new Storage();
+        var region = new CuboidRegion(A, A.add(3, 0, 0));
+        var first = state("filter");
+        try (var edit = api.newEditSession(store)) {
+            var search = Set.of(store.initial);
+            assert edit.countBlocks(region, search) == 4;
+            assert edit.countBlocks(region, A::equals) == 1;
+            assert edit.replaceBlocks(region, search, first) == 4;
+            assert edit.countBlocks(region, search) == 4;
+            Operations.complete(edit.commit());
+            assert edit.countBlocks(region, search) == 0;
+            assert edit.replaceBlocks(region, A::equals, store.initial) == 1;
+        }
+        assert store.getFullBlock(A) == store.initial;
+        assert store.getBlock(A.add(1, 0, 0)) == first;
+        assert store.values.size() == 4;
+        try (var edit = api.newEditSessionBuilder().world(store).maxBlocks(1).build()) {
+            try {
+                edit.replaceBlocks(region, point -> true, state("limited"));
+                throw new AssertionError("Missing replacement limit");
+            } catch (MaxChangedBlocksException limit) {
+                assert limit.getBlockLimit() == 1 && edit.size() == 1;
+            }
+        }
+        System.out.println("RF_RESULT filter " + trace);
+        trace.clear();
+
+        var centered = new Storage();
+        try (var edit = api.newEditSession(centered)) {
+            assert edit.center(new CuboidRegion(BlockVector3.at(-4, -2, 4), BlockVector3.at(-1, 1, 7)), first) == 8;
+            assert edit.center(new CuboidRegion(BlockVector3.at(1, 400, 5), BlockVector3.at(3, 402, 7)), first) == 1;
+        }
+        assert centered.values.size() == 9;
+        assert centered.getBlock(BlockVector3.at(-3, -1, 6)) == first;
+        assert centered.getBlock(BlockVector3.at(-2, 0, 5)) == first;
+        assert centered.getBlock(BlockVector3.at(2, 319, 6)) == first;
+        System.out.println("RF_RESULT center " + trace);
+        trace.clear();
+    }
+
+    private static void stacking(WorldEdit api) throws Exception {
+        var store = new Storage();
+        var one = state("one");
+        var two = state("two");
+        var next = A.add(1, 0, 0);
+        store.values.put(A, one.toBaseBlock());
+        store.values.put(next, two.toBaseBlock());
+        var region = new CuboidRegion(next, A);
+        try (var edit = api.newEditSession(store)) {
+            assert edit.stackCuboidRegion(region, BlockVector3.UNIT_X, 2, true) == 4;
+            assert edit.stackRegionBlockUnits(region, BlockVector3.at(-2, 0, 0), 1, false, false, A::equals) == 1;
+            for (var delta : List.of(BlockVector3.ZERO, BlockVector3.UNIT_X, BlockVector3.at(Integer.MIN_VALUE, 0, 0))) {
+                try {
+                    edit.stackRegionBlockUnits(region, delta, 1, false, false, null);
+                    throw new AssertionError("Missing overlap failure");
+                } catch (RegionOperationException expected) {
+                    assert expected.getRichMessage() != null;
+                    trace.add(expected.getMessage());
+                }
+            }
+            try {
+                edit.stackCuboidRegion(region, BlockVector3.ZERO, 1, false, false, null);
+                throw new AssertionError("Missing cuboid overlap failure");
+            } catch (AssertionError error) {
+                assert error.getCause() instanceof RegionOperationException : error;
+            }
+            try {
+                edit.stackRegionBlockUnits(region, next, 0, true, true, null);
+                throw new AssertionError("Missing invalid count");
+            } catch (IllegalArgumentException expected) {
+                assert expected.getMessage().equals("count >= 1 required");
+            }
+        }
+        assert store.values.size() == 7;
+        assert store.getBlock(A.add(4, 0, 0)) == one && store.getBlock(A.add(5, 0, 0)) == two;
+        assert store.getBlock(A.add(-2, 0, 0)) == one;
+        System.out.println("RF_RESULT stack " + trace);
+        trace.clear();
+    }
+
+    private static void movement(WorldEdit api) throws Exception {
+        var first = state("first");
+        var second = state("second");
+        var replacement = state("empty");
+        var next = A.add(1, 0, 0);
+        var after = A.add(2, 0, 0);
+        var cold = new BiomeType("test:cold");
+        var warm = new BiomeType("test:warm");
+        var store = new Storage();
+        var view = new ForgetfulExtentBuffer(store, point -> !B.equals(point));
+        var buffered = (FlatRegion) view.asRegion();
+        assert buffered.getMinimumPoint().equals(BlockVector3.ZERO);
+        assert view.setBlock(next, first) && view.setBlock(A, second) && view.setBlock(next, second);
+        assert view.setBlock(B, replacement) && !buffered.contains(B);
+        assert buffered.getMinimumPoint().equals(A) && buffered.getMaximumPoint().equals(B);
+        assert buffered.iterator().next() == next && view.applyBlock(next).toImmutableState() == second;
+        assert view.getFullBlock(next) == store.initial && store.getBlock(B) == replacement;
+        assert view.setBiome(A, cold) && view.setBiome(A.add(0, 2, 0), warm);
+        var columns = buffered.asFlatRegion().iterator();
+        assert columns.next().equals(A.toBlockVector2()) && !columns.hasNext();
+        assert new BiomeReplace(store, view).apply(A) && store.getBiome(A) == cold;
+
+        store.values.put(A, first.toBaseBlock());
+        store.values.put(next, second.toBaseBlock());
+        store.biomes.put(next, warm);
+        try (var edit = api.newEditSession(store)) {
+            var region = new CuboidRegion(A, next);
+            int count = edit.moveRegion(region, BlockVector3.UNIT_X, 1, false, true, null, replacement);
+            assert count == 4 : count;
+            try {
+                edit.moveRegion(new NullRegion(), A, 1, false, true, null, replacement);
+                throw new AssertionError("Missing non-flat check");
+            } catch (IllegalArgumentException expected) {
+                assert expected.getMessage().contains("non-flat");
+            }
+        }
+        assert store.getBlock(A) == replacement && store.getBlock(next) == first && store.getBlock(after) == second;
+        assert store.getBiome(next) == cold && store.getBiome(after) == warm;
+        try (var edit = api.newEditSession(store)) {
+            assert edit.moveRegion(new CuboidRegion(next, next), BlockVector3.UNIT_X, 3, false, replacement) == 1;
+        }
+        assert store.getBlock(next) == replacement && store.getBlock(next.add(3, 0, 0)) == first;
+        System.out.println("RF_RESULT move " + trace);
+        trace.clear();
+    }
+
+    private static final class Messages {
+        private static TranslationManager manager;
+
+        static Object get() throws java.io.IOException {
+            if (manager == null) {
+                Path root = Path.of("translations");
+                manager = new TranslationManager(new ArchiveUnpacker(root.resolve("archives")), root::resolve);
+            }
+            return manager;
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         // Initialize this native dependency outside EventBus, which wraps and reports failures.
         assert SideEffectSet.defaults().doesApplyAny();
@@ -491,6 +650,7 @@ public final class EditSessionChecks {
                 case "getVersion", "getPlatformVersion" -> "1";
                 case "getPlatformName", "id", "toString" -> "test:edits";
                 case "getConfiguration" -> config;
+                case "getTranslationManager" -> Messages.get();
                 case "getCapabilities" -> Map.of(Capability.CONFIGURATION, Preference.NORMAL,
                     Capability.GAME_HOOKS, Preference.NORMAL);
                 case "getRegistries" -> BundledRegistries.getInstance();
@@ -515,7 +675,15 @@ public final class EditSessionChecks {
                 restore(api.newEditSessionBuilder().world(new Storage()), state("snapshot").toBaseBlock());
                 trace.clear();
             }
-            if (args.length == 0 || args[0].equals("session")) sessions();
+            if (args.length == 0 || args[0].equals("session")) {
+                sessions();
+                trace.clear();
+            }
+            if (args.length == 0 || args[0].equals("regions")) {
+                filters(api);
+                stacking(api);
+                movement(api);
+            }
         } finally {
             api.getEventBus().unregister(listener);
             api.getPlatformManager().unregister(platform);

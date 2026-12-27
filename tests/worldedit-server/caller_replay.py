@@ -24,7 +24,7 @@ OBSERVATIONS = {
     "OverrideChecks": 5,
     "ChatChecks": 20,
     "BuilderChecks": 59,
-    "EditSessionChecks": 9,
+    "EditSessionChecks": 13,
     "LegacyBlockChecks": 17,
     "EntityCopyChecks": 7,
     "AffineChecks": 19,
@@ -75,10 +75,15 @@ CHECKS = {
     "EditSessionChecks": [
         "com.sk89q.worldedit." + name
         for name in (
+            "extent.buffer.ForgetfulExtentBuffer",
             "extent.buffer.internal.BatchingExtent",
             "extent.validation.BlockChangeLimiter",
             "extent.world.SideEffectExtent",
+            "function.biome.BiomeReplace",
+            "function.block.Counter",
             "function.operation.ChangeSetExecutor",
+            "regions.AbstractFlatRegion",
+            "regions.RegionOperationException",
             "session.request.Request",
             "util.SideEffectSet",
             "world.snapshot.SnapshotRestore",
@@ -383,6 +388,8 @@ BRIDGE = "dev.rustfabric.examples.worldedit.NativeBridge"
 def check_native_owners(name, pair, stock, candidate):
     export, adapter = EXPORTS[name]
     required = {BRIDGE, f"dev.rustfabric.worldedit.{export}"}
+    if name == "EditSessionChecks":
+        required.add("dev.rustfabric.worldedit.EditGeometry")
     if name in FIRST_EXPORT:
         required.add(f"dev.rustfabric.worldedit.{FIRST_EXPORT[name]}")
     if required.intersection(pair["stock"]["loaded"]) or not required.issubset(

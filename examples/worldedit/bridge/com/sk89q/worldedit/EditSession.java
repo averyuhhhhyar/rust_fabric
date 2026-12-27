@@ -13,6 +13,7 @@ import com.sk89q.worldedit.extent.ChangeSetExtent;
 import com.sk89q.worldedit.extent.Extent;
 import com.sk89q.worldedit.extent.MaskingExtent;
 import com.sk89q.worldedit.extent.NullExtent;
+import com.sk89q.worldedit.extent.buffer.ForgetfulExtentBuffer;
 import com.sk89q.worldedit.extent.buffer.internal.BatchingExtent;
 import com.sk89q.worldedit.extent.cache.LastAccessExtentCache;
 import com.sk89q.worldedit.extent.inventory.BlockBag;
@@ -23,11 +24,19 @@ import com.sk89q.worldedit.extent.world.ChunkLoadingExtent;
 import com.sk89q.worldedit.extent.world.SideEffectExtent;
 import com.sk89q.worldedit.extent.world.SurvivalModeExtent;
 import com.sk89q.worldedit.extent.world.WatchdogTickingExtent;
+import com.sk89q.worldedit.function.RegionMaskingFilter;
+import com.sk89q.worldedit.function.biome.BiomeReplace;
 import com.sk89q.worldedit.function.block.BlockReplace;
+import com.sk89q.worldedit.function.block.Counter;
+import com.sk89q.worldedit.function.mask.BlockMask;
+import com.sk89q.worldedit.function.mask.ExistingBlockMask;
 import com.sk89q.worldedit.function.mask.Mask;
 import com.sk89q.worldedit.function.mask.Masks;
+import com.sk89q.worldedit.function.mask.RegionMask;
 import com.sk89q.worldedit.function.operation.ChangeSetExecutor;
+import com.sk89q.worldedit.function.operation.ForwardExtentCopy;
 import com.sk89q.worldedit.function.operation.Operation;
+import com.sk89q.worldedit.function.operation.OperationQueue;
 import com.sk89q.worldedit.function.operation.Operations;
 import com.sk89q.worldedit.function.pattern.Pattern;
 import com.sk89q.worldedit.function.visitor.RegionVisitor;
@@ -35,10 +44,15 @@ import com.sk89q.worldedit.history.UndoContext;
 import com.sk89q.worldedit.history.changeset.BlockOptimizedHistory;
 import com.sk89q.worldedit.history.changeset.ChangeSet;
 import com.sk89q.worldedit.math.BlockVector3;
+import com.sk89q.worldedit.math.transform.AffineTransform;
+import com.sk89q.worldedit.regions.CuboidRegion;
+import com.sk89q.worldedit.regions.FlatRegion;
 import com.sk89q.worldedit.regions.Region;
+import com.sk89q.worldedit.regions.RegionOperationException;
 import com.sk89q.worldedit.util.Location;
 import com.sk89q.worldedit.util.SideEffectSet;
 import com.sk89q.worldedit.util.eventbus.EventBus;
+import com.sk89q.worldedit.util.formatting.text.TranslatableComponent;
 import com.sk89q.worldedit.world.NullWorld;
 import com.sk89q.worldedit.world.World;
 import com.sk89q.worldedit.world.biome.BiomeType;
@@ -46,10 +60,13 @@ import com.sk89q.worldedit.world.block.BaseBlock;
 import com.sk89q.worldedit.world.block.BlockState;
 import com.sk89q.worldedit.world.block.BlockStateHolder;
 import com.sk89q.worldedit.world.block.BlockType;
+import com.sk89q.worldedit.world.block.BlockTypes;
+import dev.rustfabric.worldedit.EditGeometry;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * A caller-owned chain of JVM extents. Plugins can replace the destination at
@@ -230,6 +247,122 @@ public class EditSession implements Extent, AutoCloseable {
         var visitor = new RegionVisitor(Objects.requireNonNull(region), new BlockReplace(this, pattern));
         Operations.completeLegacy(visitor);
         return visitor.getAffected();
+    }
+
+    public int countBlocks(Region region, Set<BaseBlock> filter) {
+        return countBlocks(region, new BlockMask(this, filter));
+    }
+
+    public int countBlocks(Region region, Mask filter) {
+        var counter = new Counter();
+        Operations.completeBlindly(new RegionVisitor(region, new RegionMaskingFilter(filter, counter)));
+        return counter.getCount();
+    }
+
+    public <B extends BlockStateHolder<B>> int replaceBlocks(Region region, Set<BaseBlock> filter, B block)
+            throws MaxChangedBlocksException {
+        return replaceBlocks(region, filter, (Pattern) block);
+    }
+
+    public int replaceBlocks(Region region, Set<BaseBlock> filter, Pattern pattern)
+            throws MaxChangedBlocksException {
+        Mask mask = filter == null ? new ExistingBlockMask(this) : new BlockMask(this, filter);
+        return replaceBlocks(region, mask, pattern);
+    }
+
+    public int replaceBlocks(Region region, Mask mask, Pattern pattern) throws MaxChangedBlocksException {
+        Objects.requireNonNull(region);
+        Objects.requireNonNull(mask);
+        var replace = new BlockReplace(this, Objects.requireNonNull(pattern));
+        var visitor = new RegionVisitor(region, new RegionMaskingFilter(mask, replace));
+        Operations.completeLegacy(visitor);
+        return visitor.getAffected();
+    }
+
+    public int center(Region region, Pattern pattern) throws MaxChangedBlocksException {
+        Objects.requireNonNull(region);
+        Objects.requireNonNull(pattern);
+        var center = region.getCenter();
+        int[] corners = new int[6];
+        if (!EditGeometry.center(center.x(), center.y(), center.z(), corners)) {
+            throw new IllegalStateException("Invalid center bounds");
+        }
+        return setBlocks(new CuboidRegion(getWorld(),
+            BlockVector3.at(corners[0], corners[1], corners[2]),
+            BlockVector3.at(corners[3], corners[4], corners[5])), pattern);
+    }
+
+    public int stackCuboidRegion(Region region, BlockVector3 direction, int count, boolean copyAir)
+            throws MaxChangedBlocksException {
+        return stackCuboidRegion(region, direction, count, true, false, copyAir ? null : new ExistingBlockMask(this));
+    }
+
+    private static BlockVector3 sizeOf(Region region) {
+        return region.getMaximumPoint().subtract(region.getMinimumPoint()).add(1, 1, 1);
+    }
+
+    public int stackCuboidRegion(Region region, BlockVector3 offset, int count,
+            boolean entities, boolean biomes, Mask mask) throws MaxChangedBlocksException {
+        Objects.requireNonNull(region);
+        Objects.requireNonNull(offset);
+        try {
+            return stackRegionBlockUnits(region, offset.multiply(sizeOf(region)), count, entities, biomes, mask);
+        } catch (RegionOperationException overlap) {
+            throw new AssertionError(overlap);
+        }
+    }
+
+    public int stackRegionBlockUnits(Region region, BlockVector3 offset, int count,
+            boolean entities, boolean biomes, Mask mask) throws MaxChangedBlocksException, RegionOperationException {
+        Objects.requireNonNull(region);
+        Objects.requireNonNull(offset);
+        if (count < 1) throw new IllegalArgumentException("count >= 1 required");
+        var size = sizeOf(region);
+        if (EditGeometry.intersects(offset.x(), offset.y(), offset.z(), size.x(), size.y(), size.z())) {
+            throw new RegionOperationException(TranslatableComponent.of("worldedit.stack.intersecting-region"));
+        }
+        var copy = new ForwardExtentCopy(this, region, this, region.getMinimumPoint());
+        copy.setRepetitions(count);
+        copy.setTransform(new AffineTransform().translate(offset));
+        copy.setCopyingEntities(entities);
+        copy.setCopyingBiomes(biomes);
+        if (mask != null) copy.setSourceMask(mask);
+        Operations.completeLegacy(copy);
+        return copy.getAffected();
+    }
+
+    public int moveRegion(Region region, BlockVector3 offset, int multiplier, boolean copyAir, Pattern replacement)
+            throws MaxChangedBlocksException {
+        // This overload uses the opposite air-mask convention to stackCuboidRegion.
+        Mask mask = copyAir ? new ExistingBlockMask(this) : null;
+        return moveRegion(region, offset, multiplier, true, false, mask, replacement);
+    }
+
+    public int moveRegion(Region region, BlockVector3 offset, int multiplier,
+            boolean entities, boolean biomes, Mask mask, Pattern replacement) throws MaxChangedBlocksException {
+        Objects.requireNonNull(region);
+        Objects.requireNonNull(offset);
+        if (multiplier < 1) throw new IllegalArgumentException("multiplier >= 1 required");
+        if (biomes && !(region instanceof FlatRegion)) {
+            throw new IllegalArgumentException("can't copy biomes from non-flat region");
+        }
+        var origin = region.getMinimumPoint();
+        var remove = new BlockReplace(this, replacement != null ? replacement : BlockTypes.AIR.getDefaultState());
+        var overlap = new ForgetfulExtentBuffer(this, new RegionMask(region));
+        var copy = new ForwardExtentCopy(this, region, overlap, origin);
+        copy.setTransform(new AffineTransform().translate(offset.multiply(multiplier)));
+        copy.setSourceFunction(remove);
+        copy.setCopyingEntities(entities);
+        copy.setRemovingEntities(entities);
+        copy.setCopyingBiomes(biomes);
+        if (mask != null) copy.setSourceMask(mask);
+
+        // The live region only becomes populated during copy. Write overlap after all source removals.
+        var writes = new RegionVisitor(overlap.asRegion(), new BlockReplace(this, overlap));
+        var operation = new OperationQueue(copy, writes);
+        if (biomes) operation.offer(new RegionVisitor(overlap.asRegion(), new BiomeReplace(this, overlap)));
+        Operations.completeLegacy(operation);
+        return copy.getAffected();
     }
 
     public void undo(EditSession target) {

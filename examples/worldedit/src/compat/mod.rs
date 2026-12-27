@@ -8,6 +8,7 @@ mod context;
 mod convolution;
 mod datafix;
 mod direction;
+mod edit_geometry;
 mod eventbus;
 mod legacy;
 pub(crate) mod lifecycle;
