@@ -66,7 +66,14 @@ RUST_FABRIC_BINDING_INPUTS="$PWD/target/fabric/bindings/inputs.json" \
 
 ## Test matrix
 
-Run from the framework root. For a prebuilt JAR, use `--jar <file>` in place of `--production`. The plain `test` command builds a host development JAR unless given one of these options.
+Run from the framework root on Linux x86-64. Skip rows marked **Deferred** until [platform verification](../TODO.md#platform-verification) resumes. Select ignored tests by name. The plain `test` command builds a host development JAR. For release GameTests, build one Linux JAR and pass it to the same test command with `--jar`. For example, with the default Cargo target directory:
+
+```sh
+cargo fabric build -p hello-world --target linux-x86_64
+cargo fabric test -p hello-world --jar target/fabric/hello-world-0.1.0-linux-x86_64.jar --client --server
+```
+
+Use the actual output path if Cargo redirects the target directory. `test --production` and unqualified release builds select all four platforms.
 
 | Check | Command | Evidence |
 | --- | --- | --- |
@@ -87,11 +94,11 @@ Run from the framework root. For a prebuilt JAR, use `--jar <file>` in place of 
 | Client reconnect | `cargo fabric test -p samples-fixture --features reconnect --client` | Two sessions opening the same world in one JVM, ten configuration and play callbacks per connection, live Java access by owner thread, scoped cancellation and unscoped shutdown |
 | Server PLAY channels | `cargo test -p cargo-fabric checked_usage_play_channel -- --ignored --nocapture` and `cargo fabric test -p play-fixture --server` | Optional channel ownership, raw bytes at the payload limit, rejection of oversized input and output, wrong-player sends and reconnects with the same UUID |
 | Held item filters | `cargo test -p cargo-fabric checked_held_ -- --ignored --nocapture` and `cargo fabric test -p interactions-fixture --features held-game --server` | Shared entry reads, server actor publications and per-player invalidation, rejection before native delivery, command and action integration |
-| Interaction filters | `cargo fabric test -p interactions-fixture --production --client --server` | Both hands and logical sides, online subscription growth and the first non-pass decision in real Fabric |
-| HelloWorld | `cargo fabric test -p hello-world --production --client --server` | Three inventory entries including resize and reconnect, native dispatch counts, dedicated-server isolation |
-| Initializers and events | `cargo fabric test -p lifecycle-fixture --production --client --server` | All three entrypoints, 36 selected events, ordered and concurrent callbacks, async work, live reads, writes and owned snapshots |
+| Interaction filters | `cargo fabric test -p interactions-fixture --client --server` | Both hands and logical sides, online subscription growth and the first non-pass decision in real Fabric |
+| HelloWorld | `cargo fabric test -p hello-world --client --server` | Three inventory entries including resize and reconnect, native dispatch counts, dedicated-server isolation |
+| Initializers and events | `cargo fabric test -p lifecycle-fixture --client --server` | All three entrypoints, 36 selected events, ordered and concurrent callbacks, async work, live reads, writes and owned snapshots |
 | Complete catalog registration | `cargo fabric test -p all-events-fixture --client --server` | Every adapter registers in the client JVM. The dedicated server loads only shared adapters. The log lists actual invocations |
-| Reuse cached tools | `cargo fabric --offline package` | All four binaries build with warm tool, target and Cargo caches |
+| Reuse cached tools | `cargo fabric --offline package -p hello-world --target linux-x86_64` | Linux release with warm tool, target and Cargo caches |
 
 For a minimal feature check use `cargo test -p fabric --no-default-features --features mc-26-4-1`. Repeat with `,async` or `,parallel` appended to the feature. Omitting the Minecraft feature must fail compilation.
 
@@ -209,9 +216,11 @@ For the earlier unfiltered HelloWorld, the selected Rust implementation was 9,54
 | `macos-x86_64` | Mach-O x86-64 | Cross-link, architecture, exports and metadata |
 | `macos-aarch64` | Mach-O ARM64 | Cross-link, architecture, exports and metadata |
 
-The manual [compatibility workflow](../.github/workflows/compatibility.yml) builds native libraries and runs checked JNI tests on four runners, assembles a JAR from those libraries, cross-builds another, and loads both on each native host. It runs game tests on Linux. The standalone job runs `bash scripts/test-consumer.sh "$(mktemp -d)"` on Linux. It creates a mod with no Java, Gradle or Maven on `PATH`, checks the installed skill, edits a Rust message and rebuilds offline. The first rebuild must reuse Java and encode just the library and its checksum. An identical rebuild must reuse the whole JAR. The job also builds all four release targets and loads the host library offline. Check each runner's result before claiming native runtime support.
+The manual [compatibility workflow](../.github/workflows/compatibility.yml) defaults to Linux x86-64. It runs workspace, binding, managed JVM, host distribution and standalone consumer checks. Run the GameTests in the matrix separately.
 
-For Linux x86-64 development, use `bash scripts/test-consumer.sh "$(mktemp -d)" --linux-only`. Both modes need a fresh directory outside the checkout so the workspace Cargo alias cannot shadow the installed CLI. By default the script keeps the CLI build, mod targets and managed tools in that directory. Use a filesystem with room for cold builds. The shorter run selects `build --target linux-x86_64` for portable release code and passes that JAR to both release checks, including the test-only static binding. It retains the development checks and skips other platforms' toolchains and linker inputs. Run the default standalone job for four-target coverage.
+When platform verification resumes, enable `all_platforms` to run the full compatibility matrix. That run builds native libraries and runs checked JNI tests on four runners, assembles a JAR from those libraries, cross-builds another, and loads both on each native host. It runs game tests on Linux. The standalone job runs `bash scripts/test-consumer.sh "$(mktemp -d)"` on Linux. It creates a mod with no Java, Gradle or Maven on `PATH`, checks the installed skill, edits a Rust message and rebuilds offline. The first rebuild must reuse Java and encode just the library and its checksum. An identical rebuild must reuse the whole JAR. The job also builds all four release targets and loads the host library offline. Check each runner's result before claiming native runtime support.
+
+For Linux x86-64 development, use `bash scripts/test-consumer.sh "$(mktemp -d)" --linux-only`. Both modes need a fresh directory outside the checkout so the workspace Cargo alias cannot shadow the installed CLI. By default the script keeps the CLI build, mod targets and managed tools in that directory. Use a filesystem with room for cold builds. The shorter run selects `build --target linux-x86_64` for portable release code and passes that JAR to both release checks, including the test-only static binding. It retains the development checks and skips other platforms' toolchains and linker inputs. Omit `--linux-only` only for the deferred four-target check.
 
 To repeat the Linux checks with warm dependencies, set `RUST_FABRIC_HOME` to the absolute path of a populated managed cache and run `bash scripts/test-consumer.sh "$(mktemp -d)" --linux-only --offline`. Keep the shared cache outside the disposable directory. This run installs the current CLI and builds a fresh mod with Cargo and Cargo Fabric dependency resolution offline. It needs the Rust dependencies, managed JDK and Gradle distribution, Linux linker inputs and pinned static-analysis inputs already cached. Omit `--offline` to exercise first-time acquisition.
 
@@ -251,7 +260,7 @@ Cargo still tracks dependencies, build scripts, files included from elsewhere an
 
 The ABI check in `cargo fabric test` extracts its host library under a private temporary directory in `target/fabric`. It removes that directory once the verification JVM exits. The CLI inspects a private copy of the JAR, preserving its filename. The verifier and any requested client or server tests all load that same copy, even if a concurrent build replaces the original. The copy is removed when testing ends. Existing native caches stay untouched. Minecraft continues to cache loaded libraries across game launches.
 
-Run `cargo test -p cargo-fabric checked_host_distribution -- --ignored --nocapture` for the host or `cargo test -p cargo-fabric checked_distribution -- --ignored --nocapture` for a four-platform JAR. This checks the compressed bytes of every member after changing one library, compares against a clean build, loads the host binary and tests missing, malformed and mismatched checksums with a populated extraction cache.
+Run `cargo test -p cargo-fabric checked_host_distribution -- --ignored --nocapture` for the host. The deferred `checked_distribution` test exercises a four-platform JAR. This checks the compressed bytes of every member after changing one library, compares against a clean build, loads the host binary and tests missing, malformed and mismatched checksums with a populated extraction cache.
 
 The compiler key includes the managed JDK pin, ordered verified classpath, compiler options, relative source names and exact source bytes. The previous JAR supplies compiled classes only when its digest and compiler key both match the report. Cargo Fabric tries the requested variant first. For a single host platform with the default profile, it may also reuse verified class bytes between `--debug` and `--target <host>`. The sibling must have the expected platform, compilation profile and exact generated class list. Its JAR, native libraries and source archive never stand in for the requested output. The extra lookup skips receipts over 4 MiB, JARs over 64 MiB and class sets over 32 MiB unpacked. Without a verified match the CLI runs the Java compiler.
 

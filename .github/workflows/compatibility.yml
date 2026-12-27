@@ -1,6 +1,12 @@
 name: Fabric compatibility
 
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      all_platforms:
+        description: Also verify Windows, macOS and four-platform packages
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -16,6 +22,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt
+      - run: bash scripts/test-hook.sh
       - run: bash scripts/check.sh
       - run: cargo doc --workspace --no-deps --locked
         env:
@@ -27,11 +34,16 @@ jobs:
           cargo test --locked -p cargo-fabric checked_java_reuse -- --ignored --nocapture
           cargo test --locked -p cargo-fabric checked_nested -- --ignored --nocapture
           cargo test --locked -p cargo-fabric checked_usage -- --ignored --nocapture
-          cargo test --locked -p cargo-fabric checked_target_usage -- --ignored --nocapture
           cargo test --locked -p cargo-fabric checked_statics -- --ignored --nocapture
           cargo test --locked -p cargo-fabric checked_hooks -- --ignored --nocapture
           cargo test --locked -p cargo-fabric checked_adapters -- --ignored --nocapture
           cargo fabric coverage --json > target/fabric/static-coverage.json
+      - if: inputs.all_platforms
+        run: cargo test --locked -p cargo-fabric checked_target_usage -- --ignored --nocapture
+      - if: ${{ !inputs.all_platforms }}
+        run: |
+          cargo test --locked -p cargo-fabric checked_host_distribution -- --ignored --nocapture
+          cargo test --locked -p cargo-fabric checked_jni -- --ignored --nocapture
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: binding-reports
@@ -49,11 +61,15 @@ jobs:
       - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt
       - name: Check binding inputs after relocating a Cargo workspace
         run: bash scripts/test-binding-reuse.sh
-      - name: Build a new consumer with no Java or Gradle on PATH
-        shell: bash
+      - name: Check the Linux consumer without Java or Gradle on PATH
+        if: ${{ !inputs.all_platforms }}
+        run: bash scripts/test-consumer.sh "$(mktemp -d)" --linux-only
+      - name: Check the four-platform consumer without Java or Gradle on PATH
+        if: inputs.all_platforms
         run: bash scripts/test-consumer.sh "$(mktemp -d)"
 
   native:
+    if: inputs.all_platforms
     strategy:
       fail-fast: false
       matrix:
@@ -72,6 +88,7 @@ jobs:
           if-no-files-found: error
 
   package:
+    if: inputs.all_platforms
     needs: [quality, standalone, native]
     runs-on: ubuntu-24.04
     timeout-minutes: 50
@@ -126,6 +143,7 @@ jobs:
             target/fabric/loom/*/tests/*/results.xml
 
   verify:
+    if: inputs.all_platforms
     needs: package
     strategy:
       fail-fast: false
