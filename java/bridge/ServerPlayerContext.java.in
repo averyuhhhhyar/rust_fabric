@@ -1,7 +1,12 @@
     // @if server.player_context
     private static Object playerCommandSource(Object actor) {
         if (!(actor instanceof net.minecraft.server.level.ServerPlayer player)) return null;
-        if (!player.level().getServer().isSameThread()) return null;
-        return new ServerCommands(player.createCommandSourceStack());
+        var server = player.level().getServer();
+        if (!server.isSameThread()) return null;
+        var stack = player.createCommandSourceStack();
+        // A modded source factory must not silently substitute another player.
+        if (stack == null || stack.getServer() != server || stack.getPlayer() != player
+                || player.level().getServer() != server) return null;
+        return new ServerCommands(stack);
     }
     // @end

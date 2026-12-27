@@ -1,22 +1,38 @@
 //! Exercise scoped PLAY replies with two in-memory server connections.
 use fabric::{
     ModInitializer,
+    java::{JObject, Java},
     server::play::{PlayChannel, PlayConnection},
 };
 use std::sync::Mutex;
+
+// Deliberately retain a single token to probe wrong-player and stale sends.
+static SAVED: Mutex<Option<PlayConnection>> = Mutex::new(None);
+static OWNED: PlayChannel =
+    PlayChannel::new("playtest:owned", 1, 1).unless_mod_loaded("rustfabric-play-test");
+static PEER: PlayChannel =
+    PlayChannel::new("playtest:peer", 256, 256).unless_mod_loaded("playtest-absent");
+
+// A Java export may reply only to the exact peer that opened the channel.
+#[fabric::java_export(class = "dev.rustfabric.play.PeerReplies")]
+fn reply<'a>(java: &mut Java<'_, 'a>, player: JObject<'a>) -> fabric::Result<bool> {
+    let peer = *SAVED.lock().unwrap();
+    let Some(peer) = peer else {
+        return Ok(false);
+    };
+    Ok(
+        fabric::server::commands::with_java_player(java, &player, |ctx| {
+            PEER.send_unannounced(ctx, peer, b"reply")
+        })?
+        .unwrap_or(false),
+    )
+}
 
 #[fabric::init(id = "playtest")]
 pub struct PlayTest;
 
 impl ModInitializer for PlayTest {
     fn on_initialize() {
-        // Deliberately retain a single token to probe wrong-player and stale sends.
-        static SAVED: Mutex<Option<PlayConnection>> = Mutex::new(None);
-        static OWNED: PlayChannel =
-            PlayChannel::new("playtest:owned", 1, 1).unless_mod_loaded("rustfabric-play-test");
-        static PEER: PlayChannel =
-            PlayChannel::new("playtest:peer", 256, 256).unless_mod_loaded("playtest-absent");
-
         OWNED
             .register(|_, _, _| panic!("foreign channel reached Rust"))
             .unwrap();

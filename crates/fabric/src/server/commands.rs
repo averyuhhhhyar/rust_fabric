@@ -260,7 +260,7 @@ pub fn with_player<R>(
     player: &fabric_bindings::Player<'_, '_>,
     run: impl FnOnce(&mut Context<'_, '_>) -> Result<R>,
 ) -> Result<Option<R>> {
-    player.with_java(|java, player| with_actor(java, player.as_ref(), run))
+    player.with_java(|java, player| with_java_player(java, player.as_ref(), run))
 }
 
 /// As [`with_player`], for callbacks whose parameter is already a server
@@ -269,10 +269,16 @@ pub fn with_server_player<R>(
     player: &fabric_bindings::ServerPlayer<'_, '_>,
     run: impl FnOnce(&mut Context<'_, '_>) -> Result<R>,
 ) -> Result<Option<R>> {
-    player.with_java(|java, player| with_actor(java, player.as_ref(), run))
+    player.with_java(|java, player| with_java_player(java, player.as_ref(), run))
 }
 
-fn with_actor<'local, R>(
+/// Borrow a command context in a synchronous Java export that receives a player object.
+///
+/// The caller must be on the player's server thread. A null, non-player, client
+/// player or mismatched command source returns `None`. This does not authorize
+/// commands or check PLAY negotiation. Use the live channel's connection token
+/// for a reply. Neither the player nor the returned context can leave the frame.
+pub fn with_java_player<'local, R>(
     java: &mut fabric_bindings::java::Java<'_, 'local>,
     player: &JObject<'local>,
     run: impl FnOnce(&mut Context<'_, '_>) -> Result<R>,

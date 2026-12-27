@@ -1,6 +1,7 @@
 package dev.rustfabric.tests;
 
 import com.mojang.authlib.GameProfile;
+import dev.rustfabric.play.PeerReplies;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.embedded.EmbeddedChannel;
 import io.netty.util.ReferenceCountUtil;
@@ -70,13 +71,24 @@ public final class PlayTest implements ModInitializer {
                 first.exchangeOwned();
                 first.rejectOversize();
                 first.rejectDifferentActor(bystander, open);
+                if (PeerReplies.reply(first.player)) throw new AssertionError("Reply before negotiation");
                 first.exchange(open, open);
+                if (PeerReplies.reply(null) || PeerReplies.reply(level) || PeerReplies.reply(bystander.player)) {
+                    throw new AssertionError("Wrong player in Java reply");
+                }
+                bystander.substitute = first.player;
+                if (PeerReplies.reply(bystander.player) || bystander.substitute != null) {
+                    throw new AssertionError("Command source changed players");
+                }
+                if (!PeerReplies.reply(first.player)) throw new AssertionError("Missing Java reply");
+                first.checkReplies(PEER, "reply".getBytes(StandardCharsets.US_ASCII));
                 if (UseItemCallback.EVENT.invoker().interact(first.player, level, InteractionHand.MAIN_HAND)
                         != InteractionResult.CONSUME) throw new AssertionError("first listener after PLAY");
                 bystander.exchange(full, stale);
                 first.exchange(full, full);
             }
             try (var replacement = new Peer(level, profile)) {
+                if (PeerReplies.reply(replacement.player)) throw new AssertionError("Reply to reconnected player");
                 replacement.exchange(full, stale);
                 replacement.exchange(open, open);
                 replacement.exchange(full, full);
