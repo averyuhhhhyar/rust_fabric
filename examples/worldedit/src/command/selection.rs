@@ -295,13 +295,13 @@ fn include(bounds: &mut Option<CuboidRegion>, point: Point) {
 }
 
 pub(super) fn trim(call: &mut Call, args: &mut Arguments) -> Result<()> {
-    let mut mask = call.mask(args.next().unwrap_or("#existing"), "[mask]")?;
+    let mut mask = call.mask_at(args.next().unwrap_or("#existing"), "[mask]")?;
     args.finish()?;
     let selection = call.selection()?;
     let mut bounds = None;
     visitor::states(call, &selection, |call, at, state| {
         if let Some(state) = state
-            && mask.test(&mut call.state.blocks, call.source, state)?
+            && mask.at(&mut call.state.blocks, call.source, at, state)?
         {
             include(&mut bounds, at);
         }
@@ -333,20 +333,20 @@ fn trim_extrema_need_not_be_selected_points() {
 }
 
 pub(super) fn count(call: &mut Call, args: &mut Arguments) -> Result<()> {
-    let mut mask = call.mask(args.required("<mask>")?, "<mask>")?;
+    let mut mask = call.mask_at(args.required("<mask>")?, "<mask>")?;
     args.finish()?;
     let selection = call.selection()?;
     let mut count = 0usize;
-    visitor::states(call, &selection, |call, _, state| {
+    visitor::states(call, &selection, |call, at, state| {
         let state = state.ok_or_else(|| Error::message("Outside the world."))?;
-        count += usize::from(mask.test(&mut call.state.blocks, call.source, state)?);
+        count += usize::from(mask.at(&mut call.state.blocks, call.source, at, state)?);
         Ok(())
     })?;
     call.info(format!("Counted: {count}"))
 }
 
 pub(super) fn global_mask(call: &mut Call, args: &mut Arguments) -> Result<()> {
-    let mask = args.next().map(|s| call.mask(s, "[mask]")).transpose()?;
+    let mask = args.next().map(|s| call.mask_at(s, "[mask]")).transpose()?;
     args.finish()?;
     call.state.mask = mask;
     call.info(if call.state.mask.is_some() {

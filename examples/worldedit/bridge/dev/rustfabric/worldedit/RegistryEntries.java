@@ -10,6 +10,18 @@ import net.minecraft.server.level.ServerLevel;
 public final class RegistryEntries {
     private RegistryEntries() {}
 
+    /** A missing tag has no header. A bound but empty tag has a header only. */
+    public static String blockTag(ServerLevel level, String key) {
+        var id = Identifier.tryParse(key);
+        if (id == null) return "";
+        var registry = level.registryAccess().lookupOrThrow(Registries.BLOCK);
+        var tag = registry.get(net.minecraft.tags.TagKey.create(Registries.BLOCK, id));
+        if (tag.isEmpty()) return "";
+        var out = new StringBuilder("\n");
+        tag.get().forEach(holder -> out.append(registry.getKey(holder.value())).append('\n'));
+        return out.toString();
+    }
+
     public static String keys(ServerLevel level, String name) {
         var access = level.registryAccess();
         var out = new StringBuilder();

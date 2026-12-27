@@ -219,22 +219,30 @@ impl Heightmap {
         }
         let states = edit_session::read(call.source, bounds)?;
         let masked = call.state.mask.is_some() || mask.is_some();
+        let positional = call
+            .state
+            .mask
+            .as_ref()
+            .is_some_and(|mask| mask.filter.is_some())
+            || mask.as_ref().is_some_and(|mask| mask.filter.is_some());
         let mut accepted = HashMap::new();
-        for &state in &states {
-            if let Entry::Vacant(entry) = accepted.entry(state) {
-                let blocks = &mut call.state.blocks;
-                let yes = if !masked {
-                    blocks.info(call.source, state)?.traits.legacy_solid
-                } else if let Some(global) = call.state.mask.as_mut()
-                    && !global.test(blocks, call.source, state)?
-                {
-                    false
-                } else if let Some(brush) = mask.as_deref_mut() {
-                    brush.test(blocks, call.source, state)?
-                } else {
-                    true
-                };
-                entry.insert(yes);
+        if !positional {
+            for &state in &states {
+                if let Entry::Vacant(entry) = accepted.entry(state) {
+                    let blocks = &mut call.state.blocks;
+                    let yes = if !masked {
+                        blocks.info(call.source, state)?.traits.legacy_solid
+                    } else if let Some(global) = call.state.mask.as_mut()
+                        && !global.test(blocks, call.source, state)?
+                    {
+                        false
+                    } else if let Some(brush) = mask.as_deref_mut() {
+                        brush.test(blocks, call.source, state)?
+                    } else {
+                        true
+                    };
+                    entry.insert(yes);
+                }
             }
         }
         let air = call.block("air")?;
@@ -249,7 +257,22 @@ impl Heightmap {
             for x in 0..side {
                 for z in 0..side {
                     let at = |row: i32| states[row as usize * stride + (z * side + x) as usize];
-                    let found = (0..rows).rev().find(|&row| accepted[&at(row)]);
+                    let found = if positional {
+                        let mut found = None;
+                        for row in (0..rows).rev() {
+                            if edit.accepts(
+                                low + Point::new(x, row, z),
+                                at(row),
+                                mask.as_deref_mut(),
+                            )? {
+                                found = Some(row);
+                                break;
+                            }
+                        }
+                        found
+                    } else {
+                        (0..rows).rev().find(|&row| accepted[&at(row)])
+                    };
                     if found.is_none() && masked {
                         continue;
                     }

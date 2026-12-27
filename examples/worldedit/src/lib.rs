@@ -59,6 +59,7 @@ enum Error {
     ChangeLimit(i32),
     BrushRadius(i32),
     NumberExpected(String),
+    Diagnostic(&'static str, String),
     DuplicateFlag(char),
     InvalidSubcommand(String),
     InvalidFilename(String),

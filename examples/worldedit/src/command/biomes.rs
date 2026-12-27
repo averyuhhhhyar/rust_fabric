@@ -31,6 +31,9 @@ pub(super) fn resolve_argument<'a>(keys: &'a [Biome], raw: &str, arg: &str) -> R
 }
 
 fn biome_filter(keys: &[Biome], input: &str) -> Option<Result<Filter>> {
+    if input.contains(' ') {
+        return None;
+    }
     let positive = input.trim_start_matches('!');
     let invert = !(input.len() - positive.len()).is_multiple_of(2);
     let values = positive.strip_prefix('$')?;
@@ -55,7 +58,7 @@ pub(super) fn edit(call: &mut Call, args: &mut Arguments) -> Result<()> {
         if let Some(biomes) = biome_filter(&keys, from) {
             biomes?
         } else {
-            Filter::Blocks(call.mask(from, "<from>")?)
+            Filter::Blocks(call.mask_at(from, "<from>")?)
         }
     } else {
         Filter::All

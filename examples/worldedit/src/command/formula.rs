@@ -97,9 +97,38 @@ struct Formula {
 }
 
 enum Input {
+    Mask,
     Block(StateId),
     Biome,
     Deform,
+}
+
+pub(crate) struct MaskExpression(Formula);
+
+impl MaskExpression {
+    pub(super) fn compile(call: &mut Call, input: &str, arg: &str) -> Result<Self> {
+        let point = Point::ZERO;
+        let bounds = crate::regions::CuboidRegion::new(point, point);
+        let coordinates = Coordinates::new(bounds, point, true, false, false);
+        let program = Expression::compile(input, &["x", "y", "z"])
+            .map_err(|_| Error::bad_value(arg, "Invalid expression: {0}", "any mask"))?;
+        Ok(Self(Formula {
+            program,
+            coordinates,
+            timeout: calculate::timeout(call)?,
+            timed_out: 0,
+            mappings: Mappings::default(),
+        }))
+    }
+
+    pub(super) fn refresh(&mut self, timeout: i32) {
+        self.0.timeout = timeout;
+        self.0.mappings = Mappings::default();
+    }
+
+    pub(super) fn test(&mut self, source: &mut Context, current: Point) -> Result<bool> {
+        self.0.evaluate(source, current, Input::Mask)
+    }
 }
 
 impl Formula {
@@ -152,6 +181,10 @@ impl Formula {
             return Err(error);
         }
         match outcome {
+            // ExpressionMask uses a positive comparison and treats evaluation
+            // errors as a non-match. A failed world read still propagates above.
+            Ok(value) if matches!(input, Input::Mask) => Ok(value > 0.),
+            Err(_) if matches!(input, Input::Mask) => Ok(false),
             // The Java implementation rejects values <= 0, including -0.
             // NaN compares false there and must still select the point.
             Ok(value) => Ok(value > 0. || value.is_nan()),

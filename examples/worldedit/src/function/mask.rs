@@ -75,6 +75,7 @@ fn matches_type(info: &BlockInfo, id: &str, properties: &[String]) -> bool {
 
 #[derive(Debug)]
 pub(crate) struct Mask {
+    pub(crate) filter: Option<Box<crate::command::spatial::Filter>>,
     // Intersect space-separated terms. Negation applies to the whole
     // comma-separated block list inside a term, never just the first block.
     terms: Vec<(bool, Predicate)>,
@@ -83,6 +84,13 @@ pub(crate) struct Mask {
 }
 
 impl Mask {
+    pub(crate) fn positioned(filter: crate::command::spatial::Filter) -> Self {
+        Self {
+            filter: Some(Box::new(filter)),
+            terms: Vec::new(),
+            cache: Vec::new(),
+        }
+    }
     pub fn parse(
         blocks: &mut BlockCatalog,
         source: &mut Context,
@@ -141,6 +149,7 @@ impl Mask {
             return Err(no_match(input));
         }
         Ok(Self {
+            filter: None,
             terms,
             cache: Vec::new(),
         })
@@ -161,6 +170,9 @@ impl Mask {
         source: &mut Context,
         state: StateId,
     ) -> Result<bool> {
+        if self.filter.is_some() {
+            return Err(Error::message("This mask requires a position."));
+        }
         let index = state.raw() as usize;
         if let Some(&cached) = self.cache.get(index)
             && cached >= 0

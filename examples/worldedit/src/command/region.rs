@@ -32,7 +32,7 @@ pub(super) fn replacement(call: &mut Call, args: &mut Arguments) -> Result<(Mask
         .next()
         .map_or(("#existing", first), |second| (first, second));
     // Piston reinterprets a failed optional source as the required target.
-    let mask = match call.mask(from, "[from]") {
+    let mask = match call.mask_at(from, "[from]") {
         Ok(mask) => mask,
         Err(crate::Error::Invalid { .. }) => {
             call.parse_pattern(first, "<to>")?;

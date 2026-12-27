@@ -89,6 +89,10 @@ pub(super) fn illegal_argument(source: &mut Context, detail: &str) -> crate::Res
 }
 
 pub(super) fn exception(source: &mut Context, kind: &str, detail: &str) -> crate::Result<()> {
+    Ok(report_exception(source, kind, detail)?)
+}
+
+fn report_exception(source: &mut Context, kind: &str, detail: &str) -> fabric::Result<()> {
     let diagnostic = format!("java.lang.{kind}: {detail}");
     eprintln!("WorldEdit: {diagnostic}");
     source.reply("Please report this error: [See console]", RED)?;
@@ -104,6 +108,7 @@ pub(super) fn send_error(
 ) -> fabric::Result<()> {
     match error {
         Error::Game(error) => return Err(error),
+        Error::Diagnostic(kind, detail) => return report_exception(source, kind, &detail),
         Error::NumberExpected(input) => {
             return source.reply_styled(&[
                 span("Number expected; string \"", RED),

@@ -164,6 +164,25 @@ impl<'a, 'env, 'local> EditSession<'a, 'env, 'local> {
         Ok(())
     }
 
+    /// The heightmap's top-surface probe must not consume edit budget
+    /// or record a rejection. The actual write checks the mask again.
+    pub(crate) fn accepts(
+        &mut self,
+        point: Point,
+        state: StateId,
+        brush: Option<&mut Mask>,
+    ) -> Result<bool> {
+        if let Some(global) = &mut self.state.mask
+            && !global.at(&mut self.state.blocks, self.source, point, state)?
+        {
+            return Ok(false);
+        }
+        match brush {
+            Some(mask) => mask.at(&mut self.state.blocks, self.source, point, state),
+            None => Ok(true),
+        }
+    }
+
     pub fn destination(&self) -> Destination {
         if self.state.mask.is_none() {
             Destination::Any
@@ -200,7 +219,7 @@ impl<'a, 'env, 'local> EditSession<'a, 'env, 'local> {
             self.source.snapshot_points_into(&coords, &mut states)?;
             for (&[x, y, z], &raw) in coords.iter().zip(&states) {
                 if let Some(id) = StateId::from_raw(raw)
-                    && mask.test(&mut self.state.blocks, self.source, id)?
+                    && mask.at(&mut self.state.blocks, self.source, Point::new(x, y, z), id)?
                 {
                     include(Point::new(x, y, z), buffered.then_some(id));
                 }
@@ -296,17 +315,7 @@ impl<'a, 'env, 'local> EditSession<'a, 'env, 'local> {
                     value
                 }
             };
-            let rejected = if let Some(mask) = &mut self.state.mask {
-                !mask.test(&mut self.state.blocks, self.source, previous)?
-            } else {
-                false
-            };
-            let rejected = rejected
-                || if let Some(mask) = brush {
-                    !mask.test(&mut self.state.blocks, self.source, previous)?
-                } else {
-                    false
-                };
+            let rejected = !self.accepts(p, previous, brush)?;
             self.state.trace.record(p, rejected);
             if rejected {
                 return Ok(false);
@@ -395,7 +404,7 @@ impl<'a, 'env, 'local> EditSession<'a, 'env, 'local> {
                     continue;
                 };
                 if let Some(mask) = filter.as_deref_mut()
-                    && !mask.test(&mut self.state.blocks, self.source, current)?
+                    && !mask.at(&mut self.state.blocks, self.source, p, current)?
                 {
                     continue;
                 }

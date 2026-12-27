@@ -58,12 +58,12 @@ impl EditSession<'_, '_, '_> {
                         continue;
                     };
                     if let Filter::Blocks(mask) = &mut filter
-                        && !mask.test(&mut self.state.blocks, self.source, state)?
+                        && !mask.at(&mut self.state.blocks, self.source, p, state)?
                     {
                         continue;
                     }
                     if let Some(mask) = &mut self.state.mask
-                        && !mask.test(&mut self.state.blocks, self.source, state)?
+                        && !mask.at(&mut self.state.blocks, self.source, p, state)?
                     {
                         continue;
                     }
@@ -148,12 +148,12 @@ impl EditSession<'_, '_, '_> {
                         continue;
                     };
                     if let Some(mask) = &mut self.state.mask
-                        && !mask.test(&mut self.state.blocks, self.source, state)?
+                        && !mask.at(&mut self.state.blocks, self.source, at, state)?
                     {
                         continue;
                     }
                     if let Some(mask) = &mut brush
-                        && !mask.test(&mut self.state.blocks, self.source, state)?
+                        && !mask.at(&mut self.state.blocks, self.source, at, state)?
                     {
                         continue;
                     }

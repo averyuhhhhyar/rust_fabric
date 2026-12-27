@@ -38,6 +38,7 @@ mod search;
 mod selection;
 mod smooth;
 mod snapshot;
+pub(crate) mod spatial;
 mod target_block;
 pub(crate) mod tool;
 pub(crate) mod trace;
@@ -369,6 +370,7 @@ impl Call<'_, '_, '_> {
     }
     fn edit(&mut self, action: impl FnOnce(&mut EditSession) -> Result<()>) -> Result<usize> {
         self.require_world()?;
+        self.prepare_mask()?;
         let policy = performance::policy(self.state.effects);
         self.source.with_block_updates(policy, |source| {
             Ok(EditSession::run(source, self.state, self.pos, action))

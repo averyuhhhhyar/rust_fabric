@@ -4,7 +4,7 @@
 //! Selection masks see the source before Pattern.applyBlock. The change
 //! limiter and global mask run only after that pattern has consumed a draw.
 use super::{BATCH, EditSession, Error, Mask, Pattern, Result, StateId, reorder::Reorder};
-use crate::regions::Selection;
+use crate::{math::BlockVector3 as Point, regions::Selection};
 
 impl EditSession<'_, '_, '_> {
     pub(super) fn set_masked_region(
@@ -21,7 +21,7 @@ impl EditSession<'_, '_, '_> {
             for p in shape.points() {
                 self.source
                     .snapshot_points_into(&[[p.x, p.y, p.z]], &mut state)?;
-                if let Some(id) = self.match_region(state[0], &mut filter)? {
+                if let Some(id) = self.match_region(p, state[0], &mut filter)? {
                     self.set_pattern(p, pattern, Some(id))?;
                     self.flush()?;
                 }
@@ -48,6 +48,7 @@ impl EditSession<'_, '_, '_> {
 
     fn match_region(
         &mut self,
+        point: Point,
         raw: i32,
         filter: &mut Option<&mut Mask>,
     ) -> Result<Option<StateId>> {
@@ -55,7 +56,7 @@ impl EditSession<'_, '_, '_> {
             return Ok(None);
         };
         if let Some(mask) = filter
-            && !mask.test(&mut self.state.blocks, self.source, id)?
+            && !mask.at(&mut self.state.blocks, self.source, point, id)?
         {
             return Ok(None);
         }
@@ -92,8 +93,12 @@ impl EditSession<'_, '_, '_> {
             }
             buffer.resize(coords.len(), -1);
             self.source.snapshot_points_into(&coords, &mut buffer)?;
+            let mut positions = coords.iter();
             record_inputs(&buffer, before, &mut attempts, |raw| {
-                Ok(self.match_region(raw, filter)?.is_some())
+                let &[x, y, z] = positions.next().expect("one position per snapshot row");
+                Ok(self
+                    .match_region(Point::new(x, y, z), raw, filter)?
+                    .is_some())
             })?;
         }
         Ok(())

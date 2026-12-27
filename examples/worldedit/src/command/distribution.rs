@@ -116,7 +116,7 @@ fn count(
         super::selection::visitor::states(call, selection, |call, point, state| {
             let live = state.ok_or_else(|| Error::message("Outside the world."))?;
             if let Some(filter) = &mut mask
-                && !filter.test(&mut call.state.blocks, call.source, live)?
+                && !filter.at(&mut call.state.blocks, call.source, point, live)?
             {
                 return Ok(());
             }
@@ -204,7 +204,7 @@ pub(super) fn run(call: &mut Call, args: &mut Arguments) -> Result<()> {
         .transpose()?;
     let mask = args
         .option('m')
-        .map(|s| call.mask(s, "[-m <sourceMask>]"))
+        .map(|s| call.mask_at(s, "[-m <sourceMask>]"))
         .transpose()?;
     args.finish()?;
     call.require_world()?;

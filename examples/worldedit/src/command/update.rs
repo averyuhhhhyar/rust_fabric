@@ -81,6 +81,7 @@ pub(super) fn update(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let selection = call.selection()?;
     selection.bounds.checked_len()?;
     let limit = crate::edit_session::change_limit(call.source, call.state)?;
+    call.prepare_mask()?;
     let mut points = Vec::new();
     for (visited, point) in selection.points().enumerate() {
         // The change limiter is outside the region mask.
@@ -96,7 +97,7 @@ pub(super) fn update(call: &mut Call, args: &mut Arguments) -> Result<()> {
             let Some(state) = StateId::from_raw(raw) else {
                 continue;
             };
-            if !mask.test(&mut call.state.blocks, call.source, state)? {
+            if !mask.at(&mut call.state.blocks, call.source, point, state)? {
                 continue;
             }
         }

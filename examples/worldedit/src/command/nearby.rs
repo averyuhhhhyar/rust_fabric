@@ -61,7 +61,7 @@ pub(super) fn remove(call: &mut Call, args: &mut Arguments) -> Result<()> {
     } else {
         args.required("<mask>")?
     };
-    let mut mask = call.mask(input, "<mask>")?;
+    let mut mask = call.mask_at(input, "<mask>")?;
     let config = settings::load(call.source)?;
     let size = match args.next() {
         Some(value) => integer(value, "[radius]")?.max(1),
