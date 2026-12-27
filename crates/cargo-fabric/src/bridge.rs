@@ -862,6 +862,9 @@ fn inspect(project: &Project, jar: &Path) -> Result<String> {
     let mut root = None;
     for index in 0..archive.len() {
         let mut entry = archive.by_index(index)?;
+        if natives::is_resource_directory(&mut entry)? {
+            continue;
+        }
         let entry_name = entry.name()?;
         ensure!(
             entry_name == manifest::PATH || !entry_name.eq_ignore_ascii_case(manifest::PATH),

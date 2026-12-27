@@ -13,9 +13,32 @@ use std::{
     fs::File,
     io::Read,
 };
-use zip::ZipArchive;
+use zip::{ZipArchive, read::ZipFile};
 
 const PREFIX: &str = "META-INF/rust-fabric/";
+
+// Repacking can add directory records before or after the actual files.
+// Check their contents now and their names once we know the resource list.
+pub(super) fn is_resource_directory(entry: &mut ZipFile<'_, File>) -> Result<bool> {
+    let name = entry.name_raw();
+    if !name.starts_with(b"natives/") && !name.starts_with(PREFIX.as_bytes()) {
+        return Ok(false);
+    }
+    ensure!(!entry.is_symlink(), "unexpected native resource link");
+    if !name.ends_with(b"/") {
+        return Ok(false);
+    }
+    // Java writers may omit mode bits. Where present, require S_IFDIR.
+    ensure!(
+        entry
+            .unix_mode()
+            .is_none_or(|mode| mode & 0o170_000 == 0o040_000)
+            && entry.size() == 0
+            && entry.read(&mut [0])? == 0,
+        "expected an empty native resource directory"
+    );
+    Ok(true)
+}
 
 pub(super) fn library_path(lib: &Library) -> String {
     format!("natives/{}/{}", lib.platform, lib.filename())
@@ -73,10 +96,21 @@ impl Resources {
             "native resource list disagrees with the Java bridge"
         );
         if let Some(jar) = archive {
-            let count = jar
-                .file_names_raw()
-                .filter(|name| name.starts_with(PREFIX.as_bytes()))
-                .count();
+            let mut count = 0;
+            for name in jar.file_names_raw() {
+                let digest = name.starts_with(PREFIX.as_bytes());
+                if name.ends_with(b"/") && (digest || name.starts_with(b"natives/")) {
+                    ensure!(
+                        self.libraries
+                            .iter()
+                            .chain(&checksums)
+                            .any(|path| path.as_bytes().starts_with(name)),
+                        "unexpected native resource directory"
+                    );
+                } else if digest {
+                    count += 1;
+                }
+            }
             // Older packaged mods pinned hashes in NativeBridge.class. A new
             // bridge with missing resources must never fall back to this path.
             if checksums.is_empty() && count == 0 {

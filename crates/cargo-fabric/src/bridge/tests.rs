@@ -43,6 +43,30 @@ fn reject_case_variant_manifest_resource() -> Result<()> {
     Ok(())
 }
 
+#[test]
+fn native_directories_cannot_hide_files_or_links() -> Result<()> {
+    let mut zip = ZipWriter::new(tempfile::tempfile()?);
+    let options = SimpleFileOptions::default().system(zip::System::Unix);
+    zip.add_directory("natives/", options)?;
+    zip.start_file("natives/linux-x86_64/", options)?;
+    zip.start_file("META-INF/rust-fabric/", options.external_attributes(0))?;
+    zip.write_all(b"data")?;
+    zip.add_symlink("META-INF/rust-fabric/example/", "target", options)?;
+    zip.start_file("META-INF/rust-fabric/example/linux-x86_64.sha256", options)?;
+    zip.start_file(
+        "META-INF/rust-fabric/valid/",
+        options.external_attributes(0),
+    )?;
+    let mut jar = ZipArchive::new(zip.finish()?)?;
+    assert!(natives::is_resource_directory(&mut jar.by_index(0)?)?);
+    for index in 1..=3 {
+        assert!(natives::is_resource_directory(&mut jar.by_index(index)?).is_err());
+    }
+    assert!(!natives::is_resource_directory(&mut jar.by_index(4)?)?);
+    assert!(natives::is_resource_directory(&mut jar.by_index(5)?)?);
+    Ok(())
+}
+
 /// Rebuild a valid ZIP so a bad CRC cannot be mistaken for a successful
 /// metadata, platform or native digest check.
 fn change_entry(source: &Path, dest: &Path, entry: &str, replace: Option<&[u8]>) -> Result<()> {
@@ -104,6 +128,34 @@ fn check_distribution(platforms: &[&str], suffix: &str) -> Result<()> {
             .unwrap_err()
             .to_string()
             .contains("belongs to")
+    );
+
+    // Preserve the packaged bytes, changing only explicit parent records.
+    let repacked = tmp.path().join("repacked.jar");
+    fs::copy(&jar, &repacked)?;
+    let append = || fs::File::options().read(true).write(true).open(&repacked);
+    let mut writer = ZipWriter::new_append(append()?)?;
+    let options = SimpleFileOptions::default();
+    writer.add_directory("natives/", options)?;
+    for platform in platforms {
+        writer.add_directory(format!("natives/{platform}/"), options)?;
+    }
+    writer.add_directory("META-INF/rust-fabric/", options.external_attributes(0))?;
+    writer.add_directory(
+        format!("META-INF/rust-fabric/{}/", libs[0].metadata.id),
+        options,
+    )?;
+    writer.finish()?;
+    assert_eq!(inspect(&project, &repacked)?, libs[0].metadata.namespace);
+    let mut writer = ZipWriter::new_append(append()?)?;
+    writer.add_directory("natives/unrelated/", options)?;
+    writer.finish()?;
+    let reason = inspect(&project, &repacked).unwrap_err();
+    assert!(
+        reason
+            .to_string()
+            .contains("unexpected native resource directory"),
+        "{reason}"
     );
 
     let bad = tmp.path().join("edited.jar");
