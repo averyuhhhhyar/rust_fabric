@@ -63,7 +63,29 @@
             active = rules.toArray(Rule[]::new);
         }
 
+        // A level or registry getter can reenter the mod while a publication
+        // is pending. Match by identity and scope, just as for active rules.
+        // Nothing in the interaction path needs to see pending publications.
+        private static final class Publication {
+            final Object server;
+            final net.minecraft.server.level.ServerPlayer player;
+            final Object handler;
+            final int slot;
+
+            Publication(Object server, net.minecraft.server.level.ServerPlayer player, int slot) {
+                this.server = server;
+                this.player = player;
+                this.handler = player.connection;
+                this.slot = slot;
+            }
+        }
+
+        private static final java.util.ArrayList<Publication> pending = new java.util.ArrayList<>();
+
         static synchronized void forget(Object server, Object player, int slot) {
+            if (!pending.isEmpty()) pending.removeIf(p ->
+                (server == null || p.server == server) && (player == null || p.player == player)
+                    && (slot < 0 || p.slot == slot));
             replace(server, player, null, slot, null);
         }
 
@@ -82,8 +104,25 @@
                 case @HELD_SLOTS@ -> {}
                 default -> { return false; }
             }
-            var handler = player.connection;
-            forget(server, player, slot);
+            var publication = new Publication(server, player, slot);
+            synchronized (Held.class) {
+                forget(server, player, slot);
+                pending.add(publication);
+            }
+            try {
+                return resolve(publication, level, payload);
+            } finally {
+                synchronized (Held.class) {
+                    pending.remove(publication);
+                }
+            }
+        }
+
+        private static boolean resolve(Publication publication, Object level, String payload) {
+            var server = publication.server;
+            var player = publication.player;
+            int slot = publication.slot;
+            var handler = publication.handler;
             // Commands can run in a different level from their actor. A
             // foreign list must neither replace nor preserve the old gate.
             if (handler == null || player.level() != level) return false;
@@ -103,7 +142,7 @@
                 }
             }
             synchronized (Held.class) {
-                if (handler != player.connection) return false;
+                if (!pending.contains(publication) || handler != player.connection) return false;
                 for (var ref : closed) if (ref.refersTo(handler)) return false;
                 var rule = new Rule(server, player, level, handler, slot, single, many);
                 replace(server, player, null, slot, rule);

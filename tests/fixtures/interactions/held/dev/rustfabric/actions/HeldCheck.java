@@ -91,6 +91,47 @@ public final class HeldCheck {
         check(scratches == 0, "unexpected mixed mask");
     }
 
+    private static void publishing(MinecraftServer server, MinecraftServer second,
+                                   ServerPlayer player, Level level) {
+        var sibling = new ServerPlayer();
+        sibling.world = level;
+        player.item = STICK;
+        deny(server, player, level);
+        player.onLevel = () -> {
+            use(player, level, true, false);
+            check(NativeBridge.Held.publish(server, player, level, 1, "demo:stick"), "inner rebind");
+        };
+        check(!NativeBridge.Held.publish(server, player, level, 1, "demo:axe"), "stale rebind");
+        use(player, level, true, false);
+
+        BuiltInRegistries.onResolve = () -> NativeBridge.Held.forget(server, null, 1);
+        check(!NativeBridge.Held.publish(server, player, level, 1, "demo:axe"), "stale clear");
+        use(player, level, true, false);
+
+        BuiltInRegistries.onResolve = () -> {
+            var other = new Level(false);
+            player.world = other;
+            AFTER_PLAYER_CHANGE_LEVEL.handler().change(player, level, other);
+            player.world = level;
+            AFTER_PLAYER_CHANGE_LEVEL.handler().change(player, other, level);
+        };
+        check(!NativeBridge.Held.publish(server, player, level, 1, "demo:axe"), "stale return");
+        use(player, level, true, true);
+
+        BuiltInRegistries.onResolve = () -> END_DATA_PACK_RELOAD.handler().end(server, null, true);
+        check(!NativeBridge.Held.publish(server, player, level, 1, "demo:axe"), "stale reload");
+        use(player, level, true, true);
+
+        BuiltInRegistries.onResolve = () -> {
+            deny(server, sibling, level);
+            NativeBridge.Held.forget(server, player, 2);
+            END_DATA_PACK_RELOAD.handler().end(second, null, true);
+        };
+        check(NativeBridge.Held.publish(server, player, level, 1, "demo:axe"), "unrelated changes");
+        use(player, level, false, true);
+        use(sibling, level, false, false);
+    }
+
     public static void main(String[] args) throws Exception {
         new ActionsMain().onInitialize();
         var server = new MinecraftServer();
@@ -168,7 +209,10 @@ public final class HeldCheck {
         player.onRead = () -> END_DATA_PACK_RELOAD.handler().end(server, null, true);
         use(player, level, true, true);
         deny(server, player, level);
-        SERVER_STOPPED.handler().stopped(server);
+        publishing(server, second, player, level);
+        deny(second, peer, other);
+        BuiltInRegistries.onResolve = () -> SERVER_STOPPED.handler().stopped(server);
+        check(!NativeBridge.Held.publish(server, player, level, 1, "demo:axe"), "stale stop");
         ++entries;
         check(Trace.hits(66) == 1, "stop observer");
         use(player, level, true, true);
