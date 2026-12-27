@@ -2,6 +2,7 @@ package dev.rustfabric.tests;
 
 import java.util.List;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
+import net.minecraft.advancements.AdvancementType;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -63,6 +64,20 @@ public final class RecipeTest {
         test.assertTrue(level.getServer().getAdvancements().get(unlock) != null, "Recipe unlock advancement");
         test.assertTrue(manager.byKey(ResourceKey.create(Registries.RECIPE, id("unreachable"))).isEmpty(),
             "Dead code must not generate recipes");
+        var advancements = level.getServer().getAdvancements();
+        var triggers = advancements.get(id("triggers"));
+        test.assertTrue(triggers != null && triggers.value().criteria().size() == 6,
+            "Installed criteria without a loaded optional mod");
+        var collector = advancements.get(id("collector")).value();
+        var display = collector.display().orElseThrow();
+        test.assertTrue(display.title().getString().equals("Collector")
+            && display.type() == AdvancementType.GOAL && !display.showToast() && !display.announceToChat()
+            && collector.rewards().experience() == 5, "Advancement display and reward");
+        test.assertTrue(advancements.get(id("absent")) == null
+            && advancements.get(id("recipes/misc/absent")) == null
+            && manager.byKey(ResourceKey.create(Registries.RECIPE, id("absent"))).isEmpty(),
+            "Resource conditions must apply to recipes, unlocks and advancements");
+        test.assertTrue(advancements.get(id("unreachable")) == null, "Unused advancement");
         test.succeed();
     }
 }

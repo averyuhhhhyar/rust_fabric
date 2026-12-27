@@ -80,6 +80,45 @@
 //! characters. Spaces represent empty slots. The optional `unlock` ingredient
 //! adds a recipe book advancement. Minecraft resolves ingredients on reload,
 //! so the referenced items and tags must be available in the installed packs.
+//!
+//! # Advancements and load conditions
+//!
+//! [advancement!] packages named criteria for Minecraft to evaluate. Each
+//! inner list is an alternative group. The player must satisfy all groups.
+//! Omit `requirements` to require every criterion separately.
+//!
+//! ```no_run
+//! use fabric::content::advancement;
+//!
+//! advancement!("amber:prospector",
+//!     criteria = {
+//!         mined: HasItem("amber:gem"),
+//!         traded: HasItem("minecraft:emerald"),
+//!         built: Places("amber:block"),
+//!     },
+//!     requirements = [[mined, traded], [built]],
+//!     icon = "amber:gem", title = "Prospector", description = "Collect a gem and build",
+//!     frame = Goal, recipes = ["amber:press"], experience = 5,
+//!     when = AllMods("amber"),
+//! );
+//! ```
+//!
+//! Triggers take one qualified resource ID. `HasItem`, `Consumes` and `Places`
+//! also accept tags. Use `Kills` for an entity type, `EntersDimension` for a
+//! dimension and `Unlocks` for a recipe. `Tick` and `Impossible` have no
+//! arguments. The latter is useful for command-awarded criteria.
+//!
+//! Omit the display fields for a hidden advancement or supply all three
+//! of `icon`, `title` and `description`. Optional display fields include
+//! `title_key` and `description_key` for translations with literal fallbacks,
+//! `background`, `frame` (`Task`, `Goal`, `Challenge`), and the boolean flags
+//! `toast`, `announce` and `hidden`. Use `parent` for a parent advancement ID.
+//!
+//! Both [recipe!] and [advancement!] accept `when = AllMods("mod_a", "mod_b")`,
+//! `AnyMods(...)` or `NoMods(...)`. The Fabric API resource conditions module
+//! must be installed to evaluate these on data reload. The condition also
+//! covers any generated recipe unlock. Keep referenced IDs available whenever
+//! the condition holds, including parents and rewards.
 
 pub mod attachment;
 pub use attachment::{AttachmentOptions, AttachmentTarget, AttachmentValue, EntityAttachment};
@@ -97,7 +136,7 @@ fabric_bindings::if_content_block_use! {
     #[doc(hidden)]
     pub use block::use_block;
 }
-pub use fabric_macros::{block, block_tag, item, item_tag, mob, recipe};
+pub use fabric_macros::{advancement, block, block_tag, item, item_tag, mob, recipe};
 
 mod block;
 pub mod mob;

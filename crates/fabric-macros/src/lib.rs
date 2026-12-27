@@ -58,6 +58,17 @@ pub fn recipe(input: TokenStream) -> TokenStream {
         .into()
 }
 
+/// Package a vanilla advancement. Supply a qualified ID and named criteria.
+/// Each requirement group accepts any listed criterion. All groups must pass.
+/// See the content module for supported triggers, display options and rewards.
+#[proc_macro]
+pub fn advancement(input: TokenStream) -> TokenStream {
+    data::advancement
+        .parse(input)
+        .unwrap_or_else(Error::into_compile_error)
+        .into()
+}
+
 /// Package an additive item tag. List item IDs or other tags prefixed with `#`.
 #[proc_macro]
 pub fn item_tag(input: TokenStream) -> TokenStream {

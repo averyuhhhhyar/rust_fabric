@@ -25,4 +25,6 @@ Expect one passing `NaturalSpawnTest.weightedGlider`. The control uses the loade
 
 The same connected observer must unlock the tool recipe by receiving a gem, then lose the recipe on reset. The test also checks that the supplied world data pack overrides stonecutting. The winning resource must come from `file/rf-priority` and produce three gems. The ordinary lifecycle test expects the original result without the override. A second mod vetoes one block break. Further breaks test ordinary drops, Silk Touch and creative mode using the live game mode controller.
 
+The observer also tests both alternatives for the collector advancement, the required permit, reward grants and revocation. After disconnect and biome restoration, the test reloads the selected server packs and checks conditions and the stonecutting override again.
+
 This directly exercises the position routine. It does not measure ambient spawn rates or the frequency of natural ticks. Retain the test report, then discard the disposable copy and test world.

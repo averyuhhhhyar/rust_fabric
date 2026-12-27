@@ -57,7 +57,7 @@ public final class NaturalSpawnTest {
             (mob, source) -> spawned.add(mob));
     }
 
-    @GameTest
+    @GameTest(maxTicks = 500)
     public void weightedGlider(GameTestHelper test) {
         var type = BuiltInRegistries.ENTITY_TYPE.getOptional(Identifier.parse("rustfabric_lifecycle:glider"))
             .orElseThrow();
@@ -91,7 +91,7 @@ public final class NaturalSpawnTest {
             }
             uniform(test, low, original);
         }
-        test.succeed();
+        RecipeBookChecks.reload(test);
     }
 
     private static void uniform(GameTestHelper test, BlockPos low, ResourceKey<Biome> expected) {

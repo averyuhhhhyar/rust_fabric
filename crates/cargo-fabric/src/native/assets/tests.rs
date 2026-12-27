@@ -570,3 +570,148 @@ fn mining_tags_are_scoped_sorted_and_additive() -> Result<()> {
     assert!(Assets::default().scan(&a, "amber", |_| false).is_err());
     Ok(())
 }
+
+#[test]
+fn advancements_and_conditions_are_data_only() -> Result<()> {
+    let entries = json!([
+        ["a", ["HasItem", "#amber:gem"]],
+        ["b", ["Consumes", "minecraft:apple"]],
+        ["c", ["Places", "amber:block"]],
+        ["d", ["EntersDimension", "minecraft:the_nether"]],
+        ["e", ["Kills", "minecraft:blaze"]],
+        ["f", ["Unlocks", "amber:press"]],
+        ["g", ["Tick", null]],
+        ["h", ["Impossible", null]]
+    ])
+    .to_string();
+    let adv = record(
+        "advancement",
+        "amber:collector",
+        &[
+            ("criteria", &entries),
+            (
+                "requirements",
+                r#"[["a","b"],["c","d"],["e","f"],["g","h"]]"#,
+            ),
+            ("icon", "amber:gem"),
+            ("title", "Found"),
+            ("title_key", "amber.found"),
+            ("description", "A gem"),
+            ("frame", "challenge"),
+            ("toast", "false"),
+            ("hidden", "true"),
+            ("recipes", r#"["amber:press"]"#),
+            ("experience", "4"),
+            ("when", r#"["NoMods",["other"]]"#),
+        ],
+    );
+    let recipe = record(
+        "recipe",
+        "amber:press",
+        &[
+            ("ingredients", r#"["minecraft:stick"]"#),
+            ("result", "amber:gem"),
+            ("unlock", "minecraft:stick"),
+            ("when", r#"["AllMods",["amber"]]"#),
+        ],
+    );
+    let mut assets = Assets::default();
+    assert!(assets.scan(&adv, "amber", |_| false).is_err());
+    assert!(assets.scan(&adv, "other", |_| true).is_err());
+    assets.scan(&[adv.clone(), recipe, adv].concat(), "amber", |key| {
+        key == "content.data"
+    })?;
+    let mut files = BTreeMap::new();
+    assets.package(&mut files)?;
+    assert_eq!(files.len(), 3);
+    let read = |name: &str| {
+        serde_json::from_slice::<serde_json::Value>(&files[&format!("data/amber/{name}.json")])
+            .unwrap()
+    };
+    let a = read("advancement/collector");
+    assert_eq!(
+        a["criteria"]["a"]["conditions"]["items"][0]["items"],
+        "#amber:gem"
+    );
+    assert_eq!(a["criteria"]["b"]["trigger"], "minecraft:consume_item");
+    assert_eq!(
+        a["criteria"]["c"]["conditions"]["location"]["blocks"],
+        "amber:block"
+    );
+    assert_eq!(
+        a["criteria"]["d"]["conditions"]["to"],
+        "minecraft:the_nether"
+    );
+    assert_eq!(
+        a["criteria"]["e"]["conditions"]["entity"]["predicate"]["minecraft:entity_type"],
+        "minecraft:blaze"
+    );
+    assert_eq!(a["criteria"]["f"]["conditions"]["recipes"], "amber:press");
+    assert_eq!(a["criteria"]["g"], json!({"trigger":"minecraft:tick"}));
+    assert_eq!(
+        a["criteria"]["h"],
+        json!({"trigger":"minecraft:impossible"})
+    );
+    assert_eq!(
+        a["display"]["title"],
+        json!({"translate":"amber.found","fallback":"Found"})
+    );
+    assert_eq!(a["display"]["show_toast"], false);
+    assert_eq!(
+        a["rewards"],
+        json!({"recipes":["amber:press"],"experience":4})
+    );
+    assert_eq!(
+        a["fabric:load_conditions"],
+        json!([{"condition":"fabric:not","value":{"condition":"fabric:any_mods_loaded","values":["other"]}}])
+    );
+    for path in ["advancement/recipes/misc/press", "recipe/press"] {
+        assert_eq!(
+            read(path)["fabric:load_conditions"],
+            json!([{"condition":"fabric:all_mods_loaded","values":["amber"]}])
+        );
+    }
+    let collision = record(
+        "advancement",
+        "amber:recipes/misc/press",
+        &[("criteria", &entries)],
+    );
+    assert!(assets.scan(&collision, "amber", |_| true).is_err());
+    assets.verify(|path| Ok(files[path].to_vec()))
+}
+
+#[test]
+fn reject_untrusted_advancement_records() {
+    let criteria = r#"[["a",["Tick",null]],["b",["Impossible",null]]]"#;
+    for (key, value) in [
+        ("criteria", r#"[["a",["HasItem",null]]]"#),
+        ("criteria", "[]"),
+        ("criteria", r#"[["a",["Tick","m:x"]]]"#),
+        ("criteria", r#"[["a",["Kills","a:../b"]]]"#),
+        ("criteria", r#"[["a",["Tick",null]],["a",["Tick",null]]]"#),
+        ("requirements", r#"[["a"],["unknown"]]"#),
+        ("requirements", r#"[["b"]]"#),
+        ("requirements", r#"[["a","a","b"]]"#),
+        ("requirements", "[[]]"),
+        ("parent", "amber:collector"),
+        ("experience", "-1"),
+        ("recipes", r#"["amber:x","amber:x"]"#),
+        ("icon", "amber:gem"),
+        ("hidden", "false"),
+        ("title", "No icon"),
+        ("when", r#"["AnyMods",[]]"#),
+        ("when", r#"["AllMods",["BAD"]]"#),
+        ("when", r#"["AnyMods",["amber","amber"]]"#),
+        ("when", r#"["Unknown",["other"]]"#),
+    ] {
+        let mut fields = vec![(key, value)];
+        if key != "criteria" {
+            fields.push(("criteria", criteria));
+        }
+        let bytes = record("advancement", "amber:collector", &fields);
+        assert!(
+            Assets::default().scan(&bytes, "amber", |_| true).is_err(),
+            "{key}: {value}"
+        );
+    }
+}

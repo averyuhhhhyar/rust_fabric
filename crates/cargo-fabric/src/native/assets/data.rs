@@ -5,6 +5,8 @@ use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
+mod advancements;
+
 type Fields<'a> = BTreeMap<&'a str, &'a str>;
 
 pub(super) fn tag_file(ids: &BTreeSet<String>) -> Result<Vec<u8>> {
@@ -101,7 +103,28 @@ impl Assets {
                 "duplicate option {name}"
             );
         }
-        if kind == "recipe" {
+        let condition = if matches!(kind, "advancement" | "recipe") {
+            options
+                .remove("when")
+                .map(advancements::condition)
+                .transpose()?
+        } else {
+            None
+        };
+        let conditional = |mut data: Value| {
+            if let Some(load) = &condition {
+                data["fabric:load_conditions"] = json!([load]);
+            }
+            data
+        };
+        if kind == "advancement" {
+            let data = advancements::build(id, &mut options)?;
+            ensure!(options.is_empty(), "unexpected advancement options");
+            self.add_json(
+                format!("data/{owner}/advancement/{path}.json"),
+                conditional(data),
+            )
+        } else if kind == "recipe" {
             let unlock = options.remove("unlock");
             let recipe = recipe(&mut options)?;
             ensure!(
@@ -112,10 +135,13 @@ impl Assets {
                 validate(ingredient, true)?;
                 self.add_json(
                     format!("data/{owner}/advancement/recipes/misc/{path}.json"),
-                    advancement(id, ingredient),
+                    conditional(advancement(id, ingredient)),
                 )?;
             }
-            self.add_json(format!("data/{owner}/recipe/{path}.json"), recipe)
+            self.add_json(
+                format!("data/{owner}/recipe/{path}.json"),
+                conditional(recipe),
+            )
         } else {
             let registry = kind.strip_suffix("_tag").context("unknown tag kind")?;
             let values = list(&mut options, "values", 256)?;

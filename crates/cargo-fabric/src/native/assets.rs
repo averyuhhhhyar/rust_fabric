@@ -54,7 +54,7 @@ impl Assets {
                     "item" => selected("content.items"),
                     "entity" => selected("content.mobs"),
                     "block" => selected("content.blocks"),
-                    "recipe" | "item_tag" | "block_tag" => selected("content.data"),
+                    "recipe" | "item_tag" | "block_tag" | "advancement" => selected("content.data"),
                     _ => false,
                 },
                 "unexpected {} asset without selected adapter",
@@ -77,7 +77,10 @@ impl Assets {
         }
         let translation = format!("{kind}.{owner}.{}", path.replace('/', "."));
         ensure!(fields.len() <= 256, "too many asset fields for {id}");
-        if matches!(kind.as_str(), "recipe" | "item_tag" | "block_tag") {
+        if matches!(
+            kind.as_str(),
+            "recipe" | "item_tag" | "block_tag" | "advancement"
+        ) {
             self.data(&kind, &id, &fields)
                 .with_context(|| format!("invalid {kind} {id}"))?;
             self.declarations.insert(key, fields);

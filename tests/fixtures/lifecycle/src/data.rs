@@ -1,5 +1,5 @@
 //! These declarations need only the vanilla recipe manager and data pack loader.
-use fabric::content::{block_tag, item_tag, recipe};
+use fabric::content::{advancement, block_tag, item_tag, recipe};
 
 pub fn pack() {
     item_tag!(
@@ -25,6 +25,7 @@ pub fn pack() {
     );
     recipe!(
         "rustfabric_lifecycle:smelt_gem",
+        when = AnyMods("rustfabric_missing_dependency", "rustfabric_lifecycle"),
         result = "rustfabric_lifecycle:gem",
         smelting = "rustfabric_lifecycle:plain",
         experience = 0.5,
@@ -35,7 +36,47 @@ pub fn pack() {
         result = "rustfabric_lifecycle:plain",
         stonecutting = "rustfabric_lifecycle:beacon_brick",
     );
+    advancement!(
+        "rustfabric_lifecycle:collector",
+        parent = "minecraft:story/root",
+        criteria = {
+            gem: HasItem("rustfabric_lifecycle:gem"),
+            alternative: HasItem("minecraft:apple"),
+            permit: Impossible,
+        },
+        requirements = [[gem, alternative], [permit]],
+        icon = "rustfabric_lifecycle:gem",
+        title = "Collector", description = "Find a gem or an apple and obtain a permit",
+        frame = Goal, toast = false, announce = false,
+        recipes = ["rustfabric_lifecycle:press_brick"], experience = 5,
+        when = AllMods("minecraft", "rustfabric_lifecycle"),
+    );
+    advancement!(
+        "rustfabric_lifecycle:absent",
+        criteria = { ready: Tick },
+        when = NoMods("rustfabric_lifecycle"),
+    );
+    recipe!(
+        "rustfabric_lifecycle:absent",
+        ingredients = ["rustfabric_lifecycle:plain", "minecraft:stick"],
+        result = "rustfabric_lifecycle:gem",
+        unlock = "rustfabric_lifecycle:plain",
+        when = AnyMods("rustfabric_missing_dependency"),
+    );
+    advancement!(
+        "rustfabric_lifecycle:triggers",
+        criteria = {
+            ate: Consumes("minecraft:apple"),
+            nether: EntersDimension("minecraft:the_nether"),
+            placed: Places("#rustfabric_lifecycle:bricks"),
+            defeated: Kills("rustfabric_lifecycle:glider"),
+            unlocked: Unlocks("rustfabric_lifecycle:make_tool"),
+            tick: Tick,
+        },
+        when = NoMods("rustfabric_missing_dependency"),
+    );
     if false {
+        advancement!("rustfabric_lifecycle:unreachable", criteria = { ready: Tick });
         recipe!(
             "rustfabric_lifecycle:unreachable",
             result = "rustfabric_lifecycle:plain",

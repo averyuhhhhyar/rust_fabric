@@ -369,6 +369,10 @@ pub fn lookup(query: &str) -> Result<Vec<ApiEntry>> {
         ),
         (
             "content.data",
+            "fabric::content::advancement!(id, criteria={...}, requirements=[[...]], recipes=[...])",
+        ),
+        (
+            "content.data",
             "fabric::content::item_tag!(id, values=[...])",
         ),
         (
@@ -488,7 +492,7 @@ mod tests {
             lookup("BlockKey::register(Block)")?[0].key,
             "content.blocks"
         );
-        for name in ["recipe!", "item_tag!", "block_tag!"] {
+        for name in ["recipe!", "item_tag!", "block_tag!", "advancement!"] {
             assert_eq!(lookup(name)?[0].key, "content.data");
         }
         assert_eq!(lookup("ItemKey::register")?[0].key, "content.items");
