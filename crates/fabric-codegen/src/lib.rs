@@ -22,6 +22,7 @@ use std::{
 
 const PROJECTION: &str = include_str!("../../../versions/26.4.1.json");
 const CATALOG: &str = include_str!("../../fabric-bindings/src/catalog.json");
+const STATICS: &str = include_str!("../../fabric-bindings/src/statics.rs");
 
 #[derive(Deserialize)]
 struct Projection {
@@ -299,6 +300,18 @@ pub fn generate_resolved(
     output: &Path,
     check: bool,
 ) -> Result<()> {
+    generate_with_statics(inputs, report_file, output, None, check)
+}
+
+/// Hash and publish fresh static signatures alongside the bindings they describe.
+/// With `None`, keep the embedded static API and leave `statics.rs` untouched.
+pub fn generate_with_statics(
+    inputs: BindingInputs,
+    report_file: &Path,
+    output: &Path,
+    statics: Option<&str>,
+    check: bool,
+) -> Result<()> {
     let mut game = Jars::new(&inputs.game, &inputs.game_sources)?;
     let mut jars = BTreeMap::new();
     for (name, module) in inputs.modules {
@@ -351,24 +364,7 @@ pub fn generate_resolved(
         "binding validation failed:\n{}",
         report.unsupported.join("\n")
     );
-    let schema = serde_json::to_string(&report)?;
-    let digest = usage::schema_fingerprint(&schema);
-    let all = usage::plan(
-        &api,
-        &report,
-        usage::Selection {
-            api: digest.clone(),
-            mode: usage::Mode::Full,
-            calls: BTreeSet::new(),
-        },
-    )?;
-    let generated = emit::bindings(&api, &report, &all, false)?;
-    let facade = emit::bindings(&api, &report, &all, true)?;
-    let event_api = events::api(&report.events)?;
-    write_checked(&output.with_file_name("catalog.json"), &schema, check)?;
-    write_checked(&output.with_file_name("signatures.rs"), &facade, check)?;
-    write_checked(&output.with_file_name("event_api.rs"), &event_api, check)?;
-    write_checked(output, &generated, check)?;
+    let digest = write_bindings(&api, &report, output, statics, check)?;
     println!(
         "Validated {} types, {} members and {} events in {} Fabric modules. API {}. Report at {}",
         report.generated.len(),
@@ -378,5 +374,67 @@ pub fn generate_resolved(
         digest,
         report_file.display()
     );
+    Ok(())
+}
+
+fn write_bindings(
+    api: &Projection,
+    report: &Report,
+    output: &Path,
+    statics: Option<&str>,
+    check: bool,
+) -> Result<String> {
+    let schema = serde_json::to_string(report)?;
+    let digest = usage::schema_fingerprint(&schema, statics.unwrap_or(STATICS));
+    let all = usage::plan(
+        api,
+        report,
+        usage::Selection {
+            api: digest.clone(),
+            mode: usage::Mode::Full,
+            calls: BTreeSet::new(),
+        },
+    )?;
+    let generated = emit::bindings(api, report, &all, false)?;
+    let facade = emit::bindings(api, report, &all, true)?;
+    let event_api = events::api(&report.events)?;
+    if let Some(source) = statics {
+        write_checked(&output.with_file_name("statics.rs"), source, check)?;
+    }
+    write_checked(&output.with_file_name("catalog.json"), &schema, check)?;
+    write_checked(&output.with_file_name("signatures.rs"), &facade, check)?;
+    write_checked(&output.with_file_name("event_api.rs"), &event_api, check)?;
+    write_checked(output, &generated, check)?;
+    Ok(digest)
+}
+
+#[test]
+fn regeneration_hashes_fresh_statics_in_one_pass() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let output = dir.path().join("generated.rs");
+    let path = dir.path().join("statics.rs");
+    let fresh = "// replacement for the embedded static signatures\n";
+    let api = projection();
+    let report = catalog();
+    let embedded = usage::fingerprint();
+    fs::write(&path, "stale")?;
+    let digest = write_bindings(&api, &report, &output, Some(fresh), false)?;
+    assert_ne!(digest, embedded);
+    assert_eq!(digest, usage::schema_fingerprint(CATALOG, fresh));
+    assert_eq!(fs::read_to_string(&path)?, fresh);
+    let id = u64::from_str_radix(&digest, 16)?;
+    for name in ["generated.rs", "signatures.rs"] {
+        let source = fs::read_to_string(dir.path().join(name))?;
+        assert!(source.contains(&format!("{id}u64")), "{name}");
+    }
+    write_bindings(&api, &report, &output, Some(fresh), true)?;
+    fs::write(&path, "stale")?;
+    let error = write_bindings(&api, &report, &output, Some(fresh), true).unwrap_err();
+    assert!(error.to_string().contains("statics.rs"));
+    assert_eq!(fs::read_to_string(&path)?, "stale");
+    assert_eq!(usage::fingerprint(), embedded);
+    let mut selected = usage::Selection::new(usage::Mode::Selected, BTreeSet::new());
+    selected.api = digest;
+    assert!(selected.plan().is_err());
     Ok(())
 }

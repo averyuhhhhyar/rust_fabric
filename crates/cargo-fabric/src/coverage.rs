@@ -118,17 +118,9 @@ pub fn report(tools: &Tools, query: Option<&str>, json: bool) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn signatures(tools: &Tools, path: &std::path::Path, check: bool) -> Result<()> {
+pub(crate) fn signatures(tools: &Tools) -> Result<String> {
     use fabric_codegen::usage::{Mode, Selection};
-    let source = catalog(tools)?.generate(&Selection::new(Mode::Probe, Default::default()))?;
-    if fs::read_to_string(path).is_ok_and(|v| v == source) {
-        return Ok(());
-    }
-    anyhow::ensure!(
-        !check,
-        "static signatures are outdated, run cargo fabric generate"
-    );
-    fabric_codegen::write_if_changed(path, source.as_bytes())
+    catalog(tools)?.generate(&Selection::new(Mode::Probe, Default::default()))
 }
 
 pub(crate) fn prepare(

@@ -52,13 +52,14 @@ pub fn generate(tools: &Tools, check: bool, output: Option<PathBuf>) -> Result<(
         }
     });
     let resolved = inputs::prepare(tools, &inputs)?;
-    fabric_codegen::generate_resolved(
+    let statics = crate::coverage::signatures(tools)?;
+    fabric_codegen::generate_with_statics(
         resolved,
         &inputs.with_extension("report.json"),
         &out,
+        Some(&statics),
         check,
-    )?;
-    crate::coverage::signatures(tools, &out.with_file_name("statics.rs"), check)
+    )
 }
 
 fn default_tests(root: &Path) -> Result<PathBuf> {

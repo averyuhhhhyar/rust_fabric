@@ -1,7 +1,7 @@
 //! A package carries the same compact binding selection in each native library.
 use super::{
-    Argument, CATALOG, Class, Event, Member, PROJECTION, Projection, Report, catalog, emit,
-    projection,
+    Argument, CATALOG, Class, Event, Member, PROJECTION, Projection, Report, STATICS, catalog,
+    emit, projection,
 };
 use anyhow::{Context, Result, ensure};
 use data_encoding::HEXLOWER;
@@ -174,16 +174,16 @@ pub struct Plan {
     pub layout: Layout,
 }
 
-// Only the embedded inputs are shared. Regeneration hashes its own catalog,
-// and each plan still resolves the current selection independently.
+// Only the embedded inputs are shared. Regeneration hashes its own catalog
+// and static signatures, and each plan resolves the selection independently.
 static INPUTS: LazyLock<(Projection, Report)> = LazyLock::new(|| (projection(), catalog()));
 
 pub fn fingerprint() -> String {
-    static FINGERPRINT: LazyLock<String> = LazyLock::new(|| schema_fingerprint(CATALOG));
+    static FINGERPRINT: LazyLock<String> = LazyLock::new(|| schema_fingerprint(CATALOG, STATICS));
     FINGERPRINT.clone()
 }
 
-pub(super) fn schema_fingerprint(catalog: &str) -> String {
+pub(super) fn schema_fingerprint(catalog: &str, statics: &str) -> String {
     let mut digest = Sha256::new();
     // The generated method catalog alone cannot distinguish incompatible
     // wire formats used by the hand-written Java and Rust bulk helpers.
@@ -212,7 +212,7 @@ pub(super) fn schema_fingerprint(catalog: &str) -> String {
         digest.update(key);
     }
     digest.update(PROJECTION);
-    digest.update(include_bytes!("../../fabric-bindings/src/statics.rs"));
+    digest.update(statics);
     digest.update(catalog);
     HEXLOWER.encode(&digest.finalize())[..16].to_string()
 }
@@ -1318,8 +1318,9 @@ mod tests {
     #[test]
     fn fingerprint_only_reuses_the_embedded_catalog() {
         let embedded = fingerprint();
-        assert_eq!(embedded, schema_fingerprint(CATALOG));
-        assert_ne!(embedded, schema_fingerprint("{}"));
+        assert_eq!(embedded, schema_fingerprint(CATALOG, STATICS));
+        assert_ne!(embedded, schema_fingerprint("{}", STATICS));
+        assert_ne!(embedded, schema_fingerprint(CATALOG, ""));
         assert_eq!(embedded, fingerprint());
     }
 
