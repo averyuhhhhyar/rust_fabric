@@ -164,13 +164,10 @@ impl BlockArrayClipboard {
         let Some(data) = &self.biomes else {
             return Ok(0);
         };
-        let rows = self
-            .selection
-            .bounds
-            .points()
-            .zip(data.iter())
-            .filter(|(point, _)| self.selection.contains(*point))
-            .map(|(p, key)| (to + transform.point(p - self.origin, 0.), key));
+        let rows = self.selected_points().map(|(index, p)| {
+            let key = &data.palette[data.cells[index] as usize];
+            (to + transform.point(p - self.origin, 0.), key)
+        });
         edit.paint_biomes(rows, mask)
     }
 
@@ -263,17 +260,27 @@ impl BlockArrayClipboard {
             .filter_map(|(point, &state)| self.selection.contains(point).then_some(state))
     }
 
+    /// ForwardExtentCopy visits the original region for blocks and biomes.
+    /// Storage stays in X,Z,Y order, even when a region visits whole columns.
+    fn selected_points(&self) -> impl Iterator<Item = (usize, Point)> {
+        let dense = self.selection.is_cuboid();
+        let bounds = self.selection.bounds;
+        self.selection.points().enumerate().map(move |(row, p)| {
+            let index = if dense {
+                row
+            } else {
+                bounds.index(p).expect("region point inside clipboard")
+            };
+            (index, p)
+        })
+    }
+
     pub fn selected<'a>(
         &'a self,
         palette: &'a Palette,
     ) -> impl Iterator<Item = (usize, Point, StateId)> + 'a {
-        self.selection
-            .bounds
-            .points()
-            .zip(&self.states)
-            .enumerate()
-            .filter(|(_, (p, _))| self.selection.contains(*p))
-            .filter_map(move |(index, (p, state))| Some((index, p, palette.destination(*state)?)))
+        self.selected_points()
+            .filter_map(move |(i, p)| Some((i, p, palette.destination(self.states[i])?)))
     }
 
     pub fn paste(
@@ -373,6 +380,40 @@ mod tests {
             .map(|(i, _, id)| (i, id.raw()))
             .collect::<Vec<_>>();
         assert_eq!(targets, [(0, 1), (1, 1), (2, 1), (3, 1), (4, 0), (6, 1)]);
+    }
+
+    #[test]
+    fn vertical_polygon_visits_keep_the_original_state_and_tag_indices() {
+        let mut selector = Selector::default();
+        selector.switch(SelectionMode::Polygon { extend: false });
+        let origin = Point::new(-5, -8, -2);
+        selector.set(false, origin).unwrap();
+        selector
+            .set(true, origin + Point::EAST * 2 + Point::UP)
+            .unwrap();
+        selector.set(true, origin + Point::SOUTH * 2).unwrap();
+        let clip = BlockArrayClipboard {
+            selection: selector.selection().unwrap(),
+            origin,
+            states: (0..18).map(state).collect(),
+            entities: BTreeMap::from([(9, Arc::from([9u8]))]),
+            biomes: None,
+            occupants: Vec::new(),
+            stored: Vec::new(),
+        };
+        let indices = clip
+            .selected(&Palette::SkipVoid(state(1)))
+            .map(|(i, p, id)| {
+                assert_eq!(clip.selection.bounds.index(p), Some(i));
+                assert_eq!(id.raw(), i as i32);
+                if let Some(tag) = clip.entities.get(&i) {
+                    assert_eq!(p, origin + Point::UP);
+                    assert_eq!(tag.as_ref(), &[9]);
+                }
+                i
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(indices, [0, 9, 10, 2, 11, 3, 12, 4, 13, 6, 15]);
     }
 
     #[test]
