@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Confine schematic operations to the mod's selected directory. A failed
 //! encode must leave an existing file untouched, even for a forced save.
-use super::{Schematic, sponge};
+use super::{Schematic, Sponge, sponge};
 use crate::util::io::file::more_paths::valid_relative_name;
 use crate::{Error, Result, extent::clipboard::ClipboardHolder, function::BlockCatalog};
 use cap_std::{
@@ -98,7 +98,13 @@ impl Folder {
         Ok((path, overwrite))
     }
 
-    fn store(&self, path: &Path, overwrite: bool, contents: &Schematic) -> Result<()> {
+    fn store(
+        &self,
+        path: &Path,
+        overwrite: bool,
+        format: Sponge,
+        contents: &Schematic,
+    ) -> Result<()> {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let parent = path
             .parent()
@@ -114,7 +120,7 @@ impl Folder {
             .map_err(problem)?;
         let result = (|| {
             let mut output = BufWriter::new(file);
-            sponge::write(contents, &mut output)?;
+            sponge::write(contents, format, &mut output)?;
             output.flush().map_err(problem)?;
             drop(output);
             if overwrite {
@@ -158,6 +164,7 @@ impl Folder {
         &self,
         name: &str,
         force: bool,
+        format: Sponge,
         clip: &ClipboardHolder,
         source: &mut Context,
         blocks: &mut BlockCatalog,
@@ -166,7 +173,7 @@ impl Folder {
         let data = clip.baked(source, blocks)?;
         let contents =
             Schematic::capture(&data, |state| Ok(blocks.info(source, state)?.name.clone()))?;
-        self.store(&path, overwrite, &contents)?;
+        self.store(&path, overwrite, format, &contents)?;
         Ok(overwrite)
     }
 
@@ -276,7 +283,7 @@ mod tests {
             std::os::unix::fs::symlink("../elsewhere", tmp.path().join("schematics/link")).unwrap();
             assert!(
                 folder
-                    .store(Path::new("link/escape.schem"), false, &sample())
+                    .store(Path::new("link/escape.schem"), false, Sponge::V3, &sample())
                     .is_err()
             );
             assert!(!root.exists("elsewhere/escape.schem"));
@@ -290,14 +297,14 @@ mod tests {
         let folder = Folder::within(&root, "schematics").unwrap();
         let (path, overwrite) = folder.target("folder/example", false).unwrap();
         assert!(!overwrite);
-        folder.store(&path, false, &sample()).unwrap();
+        folder.store(&path, false, Sponge::V3, &sample()).unwrap();
         assert!(folder.target("folder/example.schem", false).is_err());
-        assert!(folder.store(&path, false, &sample()).is_err());
+        assert!(folder.store(&path, false, Sponge::V3, &sample()).is_err());
         assert!(folder.target("folder/example", true).unwrap().1);
         let previous = folder.0.read(&path).unwrap();
         let mut invalid = sample();
         invalid.region.pos2 = Point::new(65_535, 0, 0);
-        assert!(folder.store(&path, true, &invalid).is_err());
+        assert!(folder.store(&path, true, Sponge::V2, &invalid).is_err());
         assert_eq!(folder.0.read(&path).unwrap(), previous);
         assert_eq!(folder.list().unwrap().len(), 1);
         assert_eq!(folder.0.read_dir("folder").unwrap().count(), 1);

@@ -1,15 +1,16 @@
 // SPDX-FileCopyrightText: sk89q, WorldEdit team and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Sponge v3 WriterUtil and ReaderUtil store entity coordinates relative to
-//! the clipboard minimum. Relative coordinates are doubles, unlike the
-//! integer offsets in the separate BlockEntities list.
+//! Sponge v2 flattens entities and keeps absolute positions. Version 3
+//! stores data separately and positions relative to the clipboard minimum.
 use super::{Compound, Point, Value, compound, invalid, nbt};
 use crate::{
     Result,
     extent::entities::{BUDGET, MAX_COUNT, Stored},
 };
 
-pub(super) fn encode(rows: &[Stored], minimum: Point) -> Result<Value> {
+pub(super) fn encode(rows: &[Stored], minimum: Option<Point>) -> Result<Value> {
+    let relative = minimum.is_some();
+    let minimum = minimum.unwrap_or(Point::ZERO);
     let mut remaining = BUDGET;
     if rows.len() > MAX_COUNT {
         return Err(invalid());
@@ -31,11 +32,15 @@ pub(super) fn encode(rows: &[Stored], minimum: Point) -> Result<Value> {
             .zip([minimum.x, minimum.y, minimum.z])
             .map(|(p, base)| Value::Double(p - f64::from(base)))
             .collect();
-        out.push(Value::Compound(Compound::from([
-            ("Id".into(), id),
-            ("Pos".into(), Value::List(pos)),
-            ("Data".into(), Value::Compound(data)),
-        ])));
+
+        let mut row = if relative {
+            Compound::from([("Data".into(), Value::Compound(data))])
+        } else {
+            data
+        };
+        row.insert("Id".into(), id);
+        row.insert("Pos".into(), Value::List(pos));
+        out.push(Value::Compound(row));
     }
     Ok(Value::List(out))
 }
@@ -51,7 +56,7 @@ fn resource(id: &str) -> bool {
         && path.bytes().all(|c| c == b'/' || valid(c))
 }
 
-pub(super) fn decode(value: Option<Value>, minimum: Point) -> Result<Vec<Stored>> {
+pub(super) fn decode(value: Option<Value>, minimum: Option<Point>) -> Result<Vec<Stored>> {
     let Some(value) = value else {
         return Ok(Vec::new());
     };
@@ -61,6 +66,8 @@ pub(super) fn decode(value: Option<Value>, minimum: Point) -> Result<Vec<Stored>
     if rows.len() > MAX_COUNT {
         return Err(invalid());
     }
+    let relative = minimum.is_some();
+    let minimum = minimum.unwrap_or(Point::ZERO);
     let mut remaining = BUDGET;
     let mut out = Vec::with_capacity(rows.len());
     if rows.is_empty() {
@@ -86,7 +93,11 @@ pub(super) fn decode(value: Option<Value>, minimum: Point) -> Result<Vec<Stored>
             y + f64::from(minimum.y),
             z + f64::from(minimum.z),
         ];
-        let mut data = compound(row.remove("Data"))?;
+        let mut data = if relative {
+            compound(row.remove("Data"))?
+        } else {
+            row
+        };
         let Some(Value::List(angle)) = data.get("Rotation") else {
             return Err(invalid());
         };
@@ -145,13 +156,25 @@ mod tests {
     fn relative_position_and_rotation_are_independent_of_private_payload() {
         let min = Point::new(-16, 62, -7);
         let encoded = Value::List(vec![sample()]);
-        let records = decode(Some(encoded.clone()), min).unwrap();
+        let records = decode(Some(encoded.clone()), Some(min)).unwrap();
         let (pos, rot, bytes) = records[0].raw();
         assert_eq!(pos, [-15.5, 63.25, -5.25]);
         assert_eq!(rot[1].to_bits(), (-0_f32).to_bits());
         let data: Compound = nbt::read(bytes).unwrap();
         assert_eq!(data["id"].as_str(), Some("minecraft:marker"));
-        assert_eq!(encode(&records, min).unwrap(), encoded);
+        assert_eq!(encode(&records, Some(min)).unwrap(), encoded);
+        let flat = encode(&records, None).unwrap();
+        let Value::List(entries) = &flat else {
+            panic!()
+        };
+        let Value::Compound(row) = &entries[0] else {
+            panic!()
+        };
+        assert!(!row.contains_key("Data") && !row.contains_key("id"));
+        assert_eq!(row["Pos"], Value::List(pos.map(Value::Double).into()));
+        assert!(row.contains_key("Rotation") && row.contains_key("Tags"));
+        let from_v2 = decode(Some(flat), None).unwrap();
+        assert_eq!(encode(&from_v2, Some(min)).unwrap(), encoded);
         let turned =
             Stored::from_clipboard(&records, &[], min, Transform::default().rotate(90., 0., 0.))
                 .unwrap();
@@ -165,11 +188,11 @@ mod tests {
         assert!(
             decode(
                 Some(Value::List(vec![sample(); MAX_COUNT + 1])),
-                Point::ZERO
+                Some(Point::ZERO)
             )
             .is_err()
         );
-        assert!(decode(None, Point::ZERO).unwrap().is_empty());
+        assert!(decode(None, Some(Point::ZERO)).unwrap().is_empty());
         for (key, value) in [
             ("Pos", Value::List(vec![Value::Double(f64::NAN); 3])),
             ("Pos", Value::List(vec![Value::Float(0.); 3])),
@@ -185,7 +208,13 @@ mod tests {
         ] {
             let mut row = compound(Some(sample())).unwrap();
             row.insert(key.into(), value);
-            assert!(decode(Some(Value::List(vec![Value::Compound(row)])), Point::ZERO).is_err());
+            assert!(
+                decode(
+                    Some(Value::List(vec![Value::Compound(row)])),
+                    Some(Point::ZERO)
+                )
+                .is_err()
+            );
         }
     }
 }

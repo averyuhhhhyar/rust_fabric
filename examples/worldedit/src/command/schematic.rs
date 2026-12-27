@@ -9,7 +9,10 @@ use super::{
     feedback::{self, rich},
     pagination::Page,
 };
-use crate::{Error, Result, extent::schematic::storage::Folder};
+use crate::{
+    Error, Result,
+    extent::schematic::{Sponge, storage::Folder},
+};
 use fabric::server::{chat::Click, commands::Context};
 
 const FORMATS: &[(&str, &[&str])] = &[
@@ -95,15 +98,25 @@ pub(super) fn save(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let name = args.required("<filename>")?;
     let format = format_name(args.next())?;
     args.finish()?;
-    if format != "SPONGE_V3_SCHEMATIC" {
-        return Err(Error::message(format!(
-            "Writing {format} is not supported."
-        )));
-    }
+    let format = match format {
+        "SPONGE_V2_SCHEMATIC" => Sponge::V2,
+        "SPONGE_V3_SCHEMATIC" => Sponge::V3,
+        _ => {
+            return Err(Error::message(format!(
+                "Writing {format} is not supported."
+            )));
+        }
+    };
     let force = args.flag('f') && call.source.has_permission("worldedit:schematic.delete")?;
     let clip = clipboard::holder(call)?;
-    let overwrite =
-        Folder::open(call.source)?.save(name, force, &clip, call.source, &mut call.state.blocks)?;
+    let overwrite = Folder::open(call.source)?.save(
+        name,
+        force,
+        format,
+        &clip,
+        call.source,
+        &mut call.state.blocks,
+    )?;
     let status = if overwrite {
         " (overwriting previous file)."
     } else {

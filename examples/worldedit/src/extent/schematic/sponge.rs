@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: sk89q, WorldEdit team and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! SpongeSchematicV3Writer and the block and biome data of the Sponge v1–v3
+//! Sponge v2/v3 writers and the block and biome data of the Sponge v1–v3
 //! readers. The encoded indices run along X, then Z, then Y.
 use super::{
-    BiomeVolume, Schematic,
+    BiomeVolume, Schematic, Sponge,
     nbt::{self, invalid},
 };
 use crate::{Error, Result, math::BlockVector3 as Point, regions::CuboidRegion};
@@ -18,6 +18,7 @@ use std::{
 };
 
 mod occupants;
+mod v2;
 type Compound = HashMap<String, Value>;
 
 // Official Minecraft 26.4.1 data version. Newer data needs a data fixer.
@@ -144,11 +145,14 @@ fn encode_palette<'a>(names: impl Iterator<Item = &'a str>, cells: &[u32]) -> Re
     ]))
 }
 
-fn encode_blocks(s: &Schematic) -> Result<Value> {
+fn encode_blocks(s: &Schematic, format: Sponge) -> Result<Compound> {
     let mut blocks = encode_palette(s.palette.iter().map(String::as_str), &s.cells)?;
     let mut entities = Vec::with_capacity(s.entities.len());
     let size = s.region.size();
     for (&i, tag) in &s.entities {
+        if i >= s.cells.len() {
+            return Err(invalid());
+        }
         let x = i % size.x as usize;
         let yz = i / size.x as usize;
         let pos = Point::new(
@@ -162,17 +166,25 @@ fn encode_blocks(s: &Schematic) -> Result<Value> {
             .and_then(Value::as_str)
             .ok_or_else(invalid)?
             .to_owned();
-        entities.push(Value::Compound(Compound::from([
-            ("Id".into(), Value::String(id)),
-            ("Pos".into(), vector(pos)),
-            ("Data".into(), Value::Compound(raw)),
-        ])));
+        let mut row = match format {
+            Sponge::V2 => {
+                let mut data = raw;
+                for key in ["id", "x", "y", "z"] {
+                    data.remove(key);
+                }
+                data
+            }
+            Sponge::V3 => Compound::from([("Data".into(), Value::Compound(raw))]),
+        };
+        row.insert("Id".into(), Value::String(id));
+        row.insert("Pos".into(), vector(pos));
+        entities.push(Value::Compound(row));
     }
     blocks.insert("BlockEntities".into(), Value::List(entities));
-    Ok(Value::Compound(blocks))
+    Ok(blocks)
 }
 
-pub(super) fn write(s: &Schematic, mut file: impl Write) -> Result<()> {
+pub(super) fn write(s: &Schematic, format: Sponge, mut file: impl Write) -> Result<()> {
     let size = s.region.size();
     let dim = |n| {
         u16::try_from(n)
@@ -183,32 +195,43 @@ pub(super) fn write(s: &Schematic, mut file: impl Write) -> Result<()> {
         return Err(invalid());
     }
     let mut schematic = Compound::from([
-        ("Version".into(), Value::Int(3)),
+        ("Version".into(), Value::Int(format as i32)),
         ("DataVersion".into(), Value::Int(DATA_VERSION)),
-        ("Metadata".into(), metadata(s.origin)),
         ("Width".into(), dim(size.x)?),
         ("Height".into(), dim(size.y)?),
         ("Length".into(), dim(size.z)?),
-        ("Offset".into(), vector(s.region.min() - s.origin)),
-        ("Blocks".into(), encode_blocks(s)?),
     ]);
-    if let Some(volume) = &s.biomes {
-        if volume.cells.len() != s.cells.len() {
-            return Err(invalid());
-        }
-        let tags = encode_palette(volume.palette.iter().map(Biome::key), &volume.cells)?;
-        schematic.insert("Biomes".into(), Value::Compound(tags));
+    if s.biomes
+        .as_ref()
+        .is_some_and(|v| v.cells.len() != s.cells.len())
+    {
+        return Err(invalid());
     }
     if !s.occupants.is_empty() {
-        schematic.insert(
-            "Entities".into(),
-            occupants::encode(&s.occupants, s.region.min())?,
-        );
+        let base = (format == Sponge::V3).then_some(s.region.min());
+        schematic.insert("Entities".into(), occupants::encode(&s.occupants, base)?);
     }
-    let root = Compound::from([("Schematic".into(), Value::Compound(schematic))]);
+    let blocks = encode_blocks(s, format)?;
     let mut encoder = GzEncoder::new(&mut file, Compression::default());
-    fastnbt::to_writer(&mut encoder, &root)
-        .map_err(|_| Error::message("Failed to save schematic."))?;
+    match format {
+        Sponge::V2 => {
+            v2::populate(s, &mut schematic, blocks)?;
+            let options = fastnbt::SerOpts::new().root_name("Schematic");
+            fastnbt::to_writer_with_opts(&mut encoder, &schematic, options)
+        }
+        Sponge::V3 => {
+            schematic.insert("Metadata".into(), metadata(s.origin));
+            schematic.insert("Offset".into(), vector(s.region.min() - s.origin));
+            schematic.insert("Blocks".into(), Value::Compound(blocks));
+            if let Some(volume) = &s.biomes {
+                let tags = encode_palette(volume.palette.iter().map(Biome::key), &volume.cells)?;
+                schematic.insert("Biomes".into(), Value::Compound(tags));
+            }
+            let root = Compound::from([("Schematic".into(), Value::Compound(schematic))]);
+            fastnbt::to_writer(&mut encoder, &root)
+        }
+    }
+    .map_err(|_| Error::message("Failed to save schematic."))?;
     encoder.finish().map_err(io_error)?;
     Ok(())
 }
@@ -239,7 +262,7 @@ fn extent(s: &Compound, version: i32) -> Result<(CuboidRegion, Point)> {
             ),
             None => Point::ZERO,
         };
-        (offset, offset - delta)
+        (offset, v2::difference(offset, delta)?)
     };
     let region = CuboidRegion::new(min, min + (size - Point::new(1, 1, 1)));
     if region.size() != size || (version == 3 && min - origin != offset) {
@@ -387,8 +410,8 @@ pub(super) fn read(input: impl Read) -> Result<Schematic> {
     let (region, origin) = extent(&s, version)?;
     let len = region.checked_len()?;
     let biomes = decode_biomes(&mut s, version, region)?.map(Arc::new);
-    let occupants = if version == 3 {
-        occupants::decode(s.remove("Entities"), region.min())?
+    let occupants = if version >= 2 {
+        occupants::decode(s.remove("Entities"), (version == 3).then_some(region.min()))?
     } else {
         Vec::new()
     };

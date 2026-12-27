@@ -22,6 +22,12 @@ use std::{
     sync::Arc,
 };
 
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub(crate) enum Sponge {
+    V2 = 2,
+    V3 = 3,
+}
+
 struct Schematic {
     region: CuboidRegion,
     origin: Point,
@@ -321,7 +327,7 @@ mod tests {
         let s = Schematic::capture(&data, |id| Ok(names[id.raw() as usize].into())).unwrap();
         assert_eq!(s.palette.len(), 3);
         let mut bytes = Vec::new();
-        sponge::write(&s, &mut bytes).unwrap();
+        sponge::write(&s, Sponge::V3, &mut bytes).unwrap();
         let result = sponge::read(bytes.as_slice())
             .unwrap()
             .clipboard(|name| Ok(state(names.iter().position(|s| *s == name).unwrap() as i32)))
