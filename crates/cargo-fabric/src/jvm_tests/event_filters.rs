@@ -10,7 +10,8 @@ fn checked_event_filters() -> Result<()> {
     let lib = project.build(&tools, &tools::platform(), true, false)?;
     let plan = lib.metadata.selection()?.plan()?;
     ensure!(!plan.full(), "selected mode silently fell back to full API");
-    ensure!(plan.events.len() == 3 && plan.filters.len() == 3);
+    ensure!(plan.events.len() == 4 && plan.filters.len() == 4);
+    ensure!(plan.filters[&62].len() == 2 && plan.filters[&63].len() == 2);
     ensure!(plan.filters[&37].len() == 1 && plan.filters[&37][0].key == "filter.37.ready");
     ensure!(!plan.includes("table.items") && !plan.includes("table.blocks"));
     let jar = bridge::package(&tools, &project, &[lib], "-checked")?;
@@ -454,6 +455,8 @@ fn checked_full_event_filters() -> Result<()> {
     let jar = bridge::package(&tools, &project, &[lib], "-checked-full")?;
     let source = std::fs::read_to_string(jar.with_extension("java"))?;
     ensure!(source.matches("Tick38::accept").count() == 1);
+    ensure!(source.matches("Tick62::accept").count() == 1);
     ensure!(source.matches("Tick63::accept").count() == 1);
+    ensure!(source.contains("Routes.compile(groups, 4, 15, 10, 12)"));
     Ok(())
 }

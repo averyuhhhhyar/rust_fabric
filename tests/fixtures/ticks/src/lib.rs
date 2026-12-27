@@ -376,14 +376,17 @@ fn server_guard() {
     });
 }
 
+// Keep phase tests on the start event. The end event then uses exactly
+// the same predicate and readiness plan as WorldEdit, including in ready()
+// where a retained predicate must not run before it is registered.
 fn servers() {
-    ServerTickEvents::END_SERVER_TICK
+    ServerTickEvents::START_SERVER_TICK
         .every::<2>()
         .register_local(|_| {
             hit(0);
             Ok(())
         });
-    ServerTickEvents::END_SERVER_TICK
+    ServerTickEvents::START_SERVER_TICK
         .once()
         .register_local(|_| {
             hit(1);

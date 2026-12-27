@@ -130,7 +130,7 @@ pub enum Change {
     Health,
 }
 
-#[derive(Debug, Default, Serialize)]
+#[derive(Debug, Default, Eq, PartialEq, Serialize)]
 pub struct Timing {
     pub every: Option<u32>,
     pub offset: Option<u32>,

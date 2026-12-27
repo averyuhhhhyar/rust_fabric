@@ -91,7 +91,7 @@ pub(super) fn inspect(archive: &mut ZipArchive<File>, prefix: &str, plan: &Plan)
             let side = if event.client { "Client" } else { "Server" };
             let name = format!("{side}Adapters$Tick{}", event.id);
             let source = filters::tick_source(event).replace('.', "/");
-            if !filters::ready_only(&plan.filters[&event.id]) {
+            if !filters::routed_tick(&plan.filters[&event.id]) {
                 required.insert(format!("{name}$Scratch"), None);
             }
             required.insert(name, Some(format!("(L{source};)V")));

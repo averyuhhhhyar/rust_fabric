@@ -526,20 +526,20 @@ public final class Check {
     }
 
     private static void servers() throws InterruptedException {
-        var tick = END_SERVER_TICK.handler();
+        var tick = START_SERVER_TICK.handler();
         var a = new MinecraftServer();
         var b = new MinecraftServer();
-        tick.onEndTick(a);
-        tick.onEndTick(b);
-        tick.onEndTick(a);
-        tick.onEndTick(b);
-        tick.onEndTick(a);
+        tick.onStartTick(a);
+        tick.onStartTick(b);
+        tick.onStartTick(a);
+        tick.onStartTick(b);
+        tick.onStartTick(a);
         counts(4, 2, 2);
         var workers = new Thread[4];
         for (int i = 0; i < workers.length; ++i) {
             workers[i] = Thread.ofPlatform().start(() -> {
                 var server = new MinecraftServer();
-                for (int n = 0; n < 1000; ++n) tick.onEndTick(server);
+                for (int n = 0; n < 1000; ++n) tick.onStartTick(server);
             });
         }
         for (var worker : workers) worker.join();
@@ -555,7 +555,8 @@ public final class Check {
         check(START_CLIENT_TICK.registered() == start, "active start event");
         boolean server = mode.equals("servers") || mode.equals("ready") || mode.equals("server_guard");
         check(END_CLIENT_TICK.registered() == (!start && !server), "active client event");
-        check(END_SERVER_TICK.registered() == server, "active server event");
+        check(START_SERVER_TICK.registered() == mode.equals("servers"), "active server start");
+        check(END_SERVER_TICK.registered() == (server && !mode.equals("servers")), "active server end");
         var client = new Minecraft();
         switch (mode) {
             case "entry" -> entry(client);

@@ -131,6 +131,10 @@
         // No references to the player, world or object registry survive.
         private Plan compile() {
             int[] groups = Registrations.read(event);
+            return new Plan(groups.length, compile(groups, variants, outcomes));
+        }
+
+        private static Mask[] compile(int[] groups, int variants, int... outcomes) {
             var masks = new Mask[variants];
             for (int slot = 0; slot < groups.length; ++slot) {
                 int group = groups[slot];
@@ -151,7 +155,7 @@
             // @if held
             for (Mask mask : masks) if (mask != null) mask.prepare();
             // @end
-            return new Plan(groups.length, masks);
+            return masks;
         }
 
         private Mask[] current() {

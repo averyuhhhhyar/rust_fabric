@@ -1,0 +1,58 @@
+        private static final class Tick@ID@ {
+            private static final int EVENT = @ID@;
+            private static volatile Tick@ID@ routes = new Tick@ID@();
+            private final int listeners;
+            private final Routes.Mask[] masks;
+            private final boolean guarded;
+            // @if ready
+            private final int readyOrder;
+            // @end
+
+            private Tick@ID@() {
+                int[] groups = Registrations.read(EVENT);
+                listeners = groups.length;
+                // Route bit 0 is the predicate, bit 1 is readiness if selected.
+                masks = Routes.compile(groups, @OUTCOMES@);
+                // Retention alone does not imply registration. Find each test's
+                // first occurrence in this immutable registration prefix.
+                int predicate = first(groups, 1);
+                guarded = predicate < listeners;
+                // @if ready
+                int ready = first(groups, 2);
+                readyOrder = ready == listeners ? 0 : Integer.compare(ready, predicate);
+                // @end
+            }
+
+            private static int first(int[] groups, int group) {
+                for (int i = 0; i < groups.length; i++) if (groups[i] == group) return i;
+                return groups.length;
+            }
+
+            private static synchronized Tick@ID@ refresh() {
+                if (Registrations.count(EVENT) != routes.listeners) routes = new Tick@ID@();
+                return routes;
+            }
+
+            private static void install() {
+                @OWNER@.@NAME@.register(Tick@ID@::accept);
+            }
+
+            private static void accept(@SOURCE@ source) {
+                var plan = routes;
+                if (Registrations.count(EVENT) != plan.listeners) plan = refresh();
+                // Never hold the publication lock while running mod code. A
+                // nested registration may replace routes but not this plan.
+                // @if ready
+                boolean ready = plan.readyOrder < 0 && Registrations.count(256 + EVENT) != 0;
+                // @end
+                int route = plan.guarded && @GUARD@(source) ? 1 : 0;
+                // @if ready
+                if (ready || (plan.readyOrder > 0 && Registrations.count(256 + EVENT) != 0)) route |= 2;
+                // @end
+                var selected = plan.masks[route];
+                if (selected == null) return;
+                long first = selected.first;
+                long[] tail = selected.tail;
+                @FIRE@;
+            }
+        }

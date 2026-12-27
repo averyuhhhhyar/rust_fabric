@@ -752,18 +752,32 @@ pub(super) fn tick_source(event: &Event) -> &'static str {
 
 // The filter parser only accepts Ready as a standalone tick operation.
 // Its sole input is one event-wide count, independent of the owner and slot.
-pub(super) fn ready_only(groups: &[Filter]) -> bool {
+fn ready_only(groups: &[Filter]) -> bool {
     matches!(groups, [group] if group.predicate == Predicate::Test(Atom::Ready))
 }
 
+// The compiler sorts guard markers before ready. Keep all temporal
+// combinations and more complex plans on the stateful implementation.
+fn routed_guard(groups: &[Filter]) -> Option<&fabric_codegen::filters::ServerGuard> {
+    let (guard, rest) = groups.split_first()?;
+    let Predicate::Test(Atom::ServerGuard(method)) = &guard.predicate else {
+        return None;
+    };
+    (guard.timing == Default::default() && (rest.is_empty() || ready_only(rest))).then_some(method)
+}
+
+pub(super) fn routed_tick(groups: &[Filter]) -> bool {
+    ready_only(groups) || routed_guard(groups).is_some()
+}
+
 pub(super) fn uses_routes(plan: &Plan) -> bool {
-    plan.filtered_interactions() || plan.filters.values().any(|groups| ready_only(groups))
+    plan.filtered_interactions() || plan.filters.values().any(|groups| routed_tick(groups))
 }
 
 pub(super) fn uses_contexts(plan: &Plan) -> bool {
     plan.filters
         .values()
-        .any(|groups| groups.iter().any(|g| g.interaction.is_none()) && !ready_only(groups))
+        .any(|groups| groups.iter().any(|g| g.interaction.is_none()) && !routed_tick(groups))
 }
 
 pub(super) fn tick(
@@ -773,9 +787,26 @@ pub(super) fn tick(
     admission: Option<usize>,
 ) -> String {
     let source = tick_source(event);
-    if ready_only(groups) {
+    if routed_tick(groups) {
         let fire = fire(event, groups, layout, &mut Invocation::default());
-        return include_str!("../../../../java/bridge/ReadyTick.java.in")
+        let template = if let Some(guard) = routed_guard(groups) {
+            let ready = groups.len() == 2;
+            super::selected(
+                include_str!("../../../../java/bridge/GuardTick.java.in"),
+                |key| {
+                    assert_eq!(key, "ready");
+                    ready
+                },
+            )
+            .replace(
+                "@OUTCOMES@",
+                if ready { "4, 15, 10, 12" } else { "2, 3, 2" },
+            )
+            .replace("@GUARD@", &format!("{}.{}", guard.class(), guard.method()))
+        } else {
+            include_str!("../../../../java/bridge/ReadyTick.java.in").to_owned()
+        };
+        return template
             .replace("@ID@", &event.id.to_string())
             .replace("@OWNER@", &event.owner)
             .replace("@NAME@", &event.name)
@@ -1041,6 +1072,32 @@ mod tests {
         assert!(!source.contains("player.blockPosition()"));
         let limited = source.split_once("if (delivered[slot] >= 2L)").unwrap().1;
         assert!(limited.contains("frame.selectedSlot(player)"));
+        Ok(())
+    }
+
+    #[test]
+    fn stateless_server_routes_preserve_guards_without_tick_contexts() -> Result<()> {
+        let guard = "filter.63.guard_org/demo/Clock#due";
+        let single = selected(&[guard])?;
+        assert!(single.contains("Routes.compile(groups, 2, 3, 2)"));
+        assert!(!single.contains("256 + EVENT"));
+        let shared = selected(&[guard, "filter.63.ready", "filter.109.server.main.held_1"])?;
+        assert!(shared.contains("Routes.compile(groups, 4, 15, 10, 12)"));
+        assert!(shared.contains("Integer.compare(ready, predicate)"));
+        for source in [&single, &shared] {
+            assert_eq!(source.matches("org.demo.Clock.due(source)").count(), 1);
+            assert_eq!(source.matches("class Routes").count(), 1);
+            assert!(!source.contains("class TickContexts") && !source.contains("class Scratch"));
+        }
+        for stateful in [
+            "filter.63.guard_org/demo/Clock#due.every_2",
+            "filter.63.guard_org/demo/Clock#due.take_1",
+            "filter.63.guard_org/demo/Clock#due.enter",
+            "filter.63.guard_org/demo/Other#due",
+        ] {
+            let full = selected(&[guard, stateful, "filter.63.ready"])?;
+            assert!(full.contains("class TickContexts") && full.contains("class Scratch"));
+        }
         Ok(())
     }
 
