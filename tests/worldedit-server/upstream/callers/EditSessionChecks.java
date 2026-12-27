@@ -61,6 +61,9 @@ import com.sk89q.worldedit.regions.Region;
 import com.sk89q.worldedit.regions.RegionIntersection;
 import com.sk89q.worldedit.regions.RegionOperationException;
 import com.sk89q.worldedit.regions.selector.CuboidRegionSelector;
+import com.sk89q.worldedit.internal.expression.Expression;
+import com.sk89q.worldedit.math.transform.ScaleAndTranslateTransform;
+import com.sk89q.worldedit.regions.shape.ArbitraryBiomeShape;
 import com.sk89q.worldedit.regions.shape.ArbitraryShape;
 import com.sk89q.worldedit.regions.shape.RegionShape;
 import com.sk89q.worldedit.registry.state.BooleanProperty;
@@ -2134,6 +2137,85 @@ public final class EditSessionChecks {
         System.out.println("RF_RESULT garden leaves " + leaves.getBlockType().id() + " persistent");
     }
 
+    @SuppressWarnings("deprecation")
+    private static void formulas(WorldEdit api) throws Exception {
+        var zero = BlockVector3.at(0, 0, 0);
+        var left = zero.add(-1, 0, 0);
+        var right = zero.add(1, 0, 0);
+        var row = new CuboidRegion(left, right);
+        var unit = Vector3.at(1, 1, 1);
+        var shift = new ScaleAndTranslateTransform(unit, unit);
+        var store = new Storage();
+        try (var edit = api.newEditSessionBuilder().world(store).build()) {
+            var samples = new Samples();
+            int count = edit.makeShape(row, shift, samples, "x<0", false, -1);
+            assert count == 2;
+            System.out.println("RF_RESULT formula-block " + count + " " + samples.points);
+            var rule = Expression.compile("type=1;data=0;1", "x", "y", "z", "type", "data");
+            count = edit.makeShape(row, Vector3.ZERO, unit, samples, rule, false, -1);
+            edit.flushSession();
+            assert "minecraft:stone".equals(store.getBlock(zero).getBlockType().id());
+            System.out.println("RF_RESULT formula-legacy " + count + " " + store.getBlock(zero).getBlockType().id());
+            var incomplete = Expression.compile("x", "x", "y", "z");
+            try {
+                edit.makeShape(row, shift, samples, incomplete, false, -1);
+                throw new AssertionError("missing type");
+            } catch (IllegalStateException expected) {
+                System.out.println("RF_RESULT formula-variable " + expected.getMessage());
+            }
+            int first = samples.points.size();
+            int empty = edit.makeShape(row, Vector3.ZERO, unit, samples, "0", true);
+            int full = edit.makeShape(row, Vector3.ZERO, unit, samples, "1", true, -1);
+            System.out.println("RF_RESULT formula-hollow " + empty + " " + full + " " + (samples.points.size() - first));
+        }
+
+        store = new Storage();
+        var a = state("left").toBaseBlock();
+        var b = state("right").toBaseBlock();
+        store.values.put(left, a);
+        store.values.put(right, b);
+        try (var edit = api.newEditSessionBuilder().world(store).build()) {
+            edit.setReorderMode(EditSession.ReorderMode.NONE);
+            int count = edit.deformRegion(row, Vector3.ZERO, unit, "x=-x");
+            edit.flushSession();
+            assert store.getBlock(left).equals(b.toImmutableState()) && store.getBlock(right).equals(a.toImmutableState());
+            System.out.println("RF_RESULT formula-alias " + count + " " + store.getBlock(left).getBlockType().id()
+                    + " " + store.getBlock(right).getBlockType().id());
+            var single = new CuboidRegion(zero, zero);
+            var move = Expression.compile("x=0.49;y=-1;z=-1", "x", "y", "z");
+            int first = edit.deformRegion(single, shift, move, -1, store, shift);
+            edit.flushSession();
+            assert store.getBlock(zero).equals(a.toImmutableState());
+            int second = edit.deformRegion(single, shift, "x=-2.5;y=-1;z=-1", -1, store, shift);
+            edit.flushSession();
+            assert store.getBlock(zero).equals(b.toImmutableState());
+            System.out.println("RF_RESULT formula-round " + first + " " + second);
+        }
+
+        var cold = new BiomeType("test:ice");
+        var warm = new BiomeType("test:dunes");
+        store = new Storage();
+        try (var edit = api.newEditSessionBuilder().world(store).build()) {
+            int count = edit.makeBiomeShape(row, shift, cold, "x<0", false, -1);
+            int none = edit.makeBiomeShape(row, Vector3.ZERO, unit, cold, "1", true);
+            int one = edit.makeBiomeShape(row, Vector3.ZERO, unit, warm, "x>0", true, -1);
+            assert count == 2 && none == 0 && one == 1;
+            System.out.println("RF_RESULT formula-biomes " + count + " " + none + " " + one);
+            var seen = new ArrayList<String>();
+            var shape = new ArbitraryBiomeShape(new CuboidRegion(zero, zero)) {
+                @Override protected BiomeType getBiome(int x, int y, int z, BiomeType fallback) {
+                    seen.add(x + "," + y + "," + z + "=" + fallback.id());
+                    return x == 1 ? null : warm;
+                }
+            };
+            edit.setMask(point -> false);
+            int first = shape.generate(edit, cold, true);
+            int second = shape.generate(edit, warm, true);
+            assert first == 1 && second == 1 && seen.size() == 2;
+            System.out.println("RF_RESULT formula-cache " + first + " " + second + " " + seen);
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         // Initialize this native dependency outside EventBus, which wraps and reports failures.
         assert SideEffectSet.defaults().doesApplyAny();
@@ -2149,7 +2231,8 @@ public final class EditSessionChecks {
                 case "getTranslationManager" -> Messages.get();
                 case "getResourceLoader" -> (ResourceLoader) Path.of("registry")::resolve;
                 case "getCapabilities" -> Map.of(Capability.CONFIGURATION, Preference.NORMAL,
-                    Capability.GAME_HOOKS, Preference.NORMAL);
+                    Capability.GAME_HOOKS, Preference.NORMAL, Capability.WORLD_EDITING, Preference.NORMAL);
+                case "getDataFixer" -> null;
                 case "getRegistries" -> BundledRegistries.getInstance();
                 case "getWatchdog" -> watchdog;
                 case "setGameHooksEnabled" -> null;
@@ -2157,11 +2240,11 @@ public final class EditSessionChecks {
                 case "equals" -> self == params[0];
                 default -> throw new AssertionError(method);
             });
-        if (args.length == 0 || args[0].equals("weather") || args[0].equals("flow") || args[0].equals("garden") || args[0].equals("terrain") || args[0].equals("layers") || args[0].equals("reorder")
+        if (args.length == 0 || args[0].equals("formula") || args[0].equals("weather") || args[0].equals("flow") || args[0].equals("garden") || args[0].equals("terrain") || args[0].equals("layers") || args[0].equals("reorder")
                 || args[0].equals("generation") || args[0].equals("forest") || args[0].equals("masked-forest")) {
             BlockType.REGISTRY.register("minecraft:air", new BlockType("minecraft:air"));
         }
-        if (args.length == 0 || args[0].equals("weather") || args[0].equals("garden") || args[0].equals("reorder") || args[0].equals("layers") || args[0].equals("generation")) {
+        if (args.length == 0 || args[0].equals("formula") || args[0].equals("weather") || args[0].equals("garden") || args[0].equals("reorder") || args[0].equals("layers") || args[0].equals("generation")) {
             if (args.length == 0 || args[0].equals("weather")) weatherBlocks();
             var persistent = new BooleanProperty("persistent", List.of(false, true));
             BlockType.REGISTRY.register("minecraft:oak_leaves", new BlockType("minecraft:oak_leaves") {
@@ -2267,6 +2350,10 @@ public final class EditSessionChecks {
             if (args.length == 0 || args[0].equals("garden")) {
                 trace.clear();
                 gardens(api, platform);
+            }
+            if (args.length == 0 || args[0].equals("formula")) {
+                trace.clear();
+                formulas(api);
             }
             if (args.length == 1 && args[0].equals("masked-forest")) replacementBoundary(api);
         } finally {

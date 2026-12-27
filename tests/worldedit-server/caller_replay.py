@@ -36,7 +36,7 @@ OBSERVATIONS = {
     "OverrideChecks": 5,
     "ChatChecks": 20,
     "BuilderChecks": 59,
-    "EditSessionChecks": 91,
+    "EditSessionChecks": 99,
     "LegacyBlockChecks": 17,
     "EntityFilterChecks": 7,
     "EntityCopyChecks": 7,
@@ -261,6 +261,7 @@ CHECKS = {
             "function.block.Naturalizer",
             "function.block.SnowSimulator",
             "function.util.RegionOffset",
+            "regions.shape.ArbitraryBiomeShape",
             "regions.shape.ArbitraryShape",
             "regions.shape.RegionShape",
             "session.request.Request",
@@ -848,6 +849,8 @@ def check_native_owners(name, pair, stock, candidate):
         required.add("dev.rustfabric.worldedit.FloodTraversal")
         required.add("dev.rustfabric.worldedit.WeatherColumns")
         required.add("dev.rustfabric.worldedit.MorphPlan")
+        required.add("dev.rustfabric.worldedit.Expressions")
+        required.add("dev.rustfabric.worldedit.LegacyKeys")
         required.add("dev.rustfabric.worldedit.GenerationRows")
         required.add("dev.rustfabric.worldedit.GardenRows")
         required.add("dev.rustfabric.worldedit.PatternSampling")

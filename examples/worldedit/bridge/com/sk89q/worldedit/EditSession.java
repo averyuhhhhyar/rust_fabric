@@ -11,6 +11,7 @@ import com.sk89q.worldedit.extension.platform.Capability;
 import com.sk89q.worldedit.extension.platform.Watchdog;
 import com.sk89q.worldedit.extent.ChangeSetExtent;
 import com.sk89q.worldedit.extent.Extent;
+import com.sk89q.worldedit.extent.InputExtent;
 import com.sk89q.worldedit.extent.MaskingExtent;
 import com.sk89q.worldedit.extent.NullExtent;
 import com.sk89q.worldedit.extent.buffer.ForgetfulExtentBuffer;
@@ -62,11 +63,15 @@ import com.sk89q.worldedit.function.visitor.RegionVisitor;
 import com.sk89q.worldedit.history.UndoContext;
 import com.sk89q.worldedit.history.changeset.BlockOptimizedHistory;
 import com.sk89q.worldedit.history.changeset.ChangeSet;
+import com.sk89q.worldedit.internal.expression.Expression;
+import com.sk89q.worldedit.internal.expression.ExpressionException;
 import com.sk89q.worldedit.math.BlockVector3;
 import com.sk89q.worldedit.math.Vector2;
 import com.sk89q.worldedit.math.Vector3;
 import com.sk89q.worldedit.math.noise.RandomNoise;
 import com.sk89q.worldedit.math.transform.AffineTransform;
+import com.sk89q.worldedit.math.transform.ScaleAndTranslateTransform;
+import com.sk89q.worldedit.math.transform.Transform;
 import com.sk89q.worldedit.regions.CuboidRegion;
 import com.sk89q.worldedit.regions.CylinderRegion;
 import com.sk89q.worldedit.regions.EllipsoidRegion;
@@ -609,6 +614,84 @@ public class EditSession implements Extent, AutoCloseable {
             if (setBlock(BlockVector3.at(path[i], path[i + 1], path[i + 2]), pattern)) affected++;
         }
         return affected;
+    }
+
+    @Deprecated
+    public final int makeShape(Region region, Vector3 zero, Vector3 unit, Pattern pattern, String code, boolean hollow)
+            throws ExpressionException, MaxChangedBlocksException {
+        return makeShape(region, new ScaleAndTranslateTransform(zero, unit), pattern, code, hollow,
+                WorldEdit.getInstance().getConfiguration().calculationTimeout);
+    }
+
+    @Deprecated
+    public final int makeShape(Region region, Vector3 zero, Vector3 unit, Pattern pattern, String code,
+            boolean hollow, int timeout) throws ExpressionException, MaxChangedBlocksException {
+        return makeShape(region, new ScaleAndTranslateTransform(zero, unit), pattern, code, hollow, timeout);
+    }
+
+    @Deprecated
+    public final int makeShape(Region region, Vector3 zero, Vector3 unit, Pattern pattern, Expression expression,
+            boolean hollow, int timeout) throws ExpressionException, MaxChangedBlocksException {
+        return makeShape(region, new ScaleAndTranslateTransform(zero, unit), pattern, expression, hollow, timeout);
+    }
+
+    public int makeShape(Region region, Transform transform, Pattern pattern, String code, boolean hollow, int timeout)
+            throws ExpressionException, MaxChangedBlocksException {
+        var expression = Expression.compile(code, "x", "y", "z", "type", "data");
+        expression.optimize();
+        return makeShape(region, transform, pattern, expression, hollow, timeout);
+    }
+
+    public int makeShape(Region region, Transform transform, Pattern pattern, Expression expression,
+            boolean hollow, int timeout) throws ExpressionException, MaxChangedBlocksException {
+        return ExpressionShapes.blocks(this, region, transform, pattern, expression, hollow, timeout);
+    }
+
+    @Deprecated
+    public final int makeBiomeShape(Region region, Vector3 zero, Vector3 unit, BiomeType biome, String code,
+            boolean hollow) throws ExpressionException {
+        return makeBiomeShape(region, new ScaleAndTranslateTransform(zero, unit), biome, code, hollow,
+                WorldEdit.getInstance().getConfiguration().calculationTimeout);
+    }
+
+    @Deprecated
+    public final int makeBiomeShape(Region region, Vector3 zero, Vector3 unit, BiomeType biome, String code,
+            boolean hollow, int timeout) throws ExpressionException {
+        return makeBiomeShape(region, new ScaleAndTranslateTransform(zero, unit), biome, code, hollow, timeout);
+    }
+
+    public int makeBiomeShape(Region region, Transform transform, BiomeType biome, String code,
+            boolean hollow, int timeout) throws ExpressionException {
+        return ExpressionShapes.biomes(this, region, transform, biome, ExpressionShapes.xyz(code), hollow, timeout);
+    }
+
+    @Deprecated
+    public int deformRegion(Region region, Vector3 zero, Vector3 unit, String code)
+            throws ExpressionException, MaxChangedBlocksException {
+        return deformRegion(region, zero, unit, code, WorldEdit.getInstance().getConfiguration().calculationTimeout);
+    }
+
+    @Deprecated
+    public int deformRegion(Region region, Vector3 zero, Vector3 unit, String code, int timeout)
+            throws ExpressionException, MaxChangedBlocksException {
+        return deformRegion(region, zero, unit, ExpressionShapes.xyz(code), timeout);
+    }
+
+    @Deprecated
+    public int deformRegion(Region region, Vector3 zero, Vector3 unit, Expression expression, int timeout)
+            throws ExpressionException, MaxChangedBlocksException {
+        var transform = new ScaleAndTranslateTransform(zero, unit);
+        return deformRegion(region, transform, expression, timeout, world, transform);
+    }
+
+    public int deformRegion(Region region, Transform target, String code, int timeout, InputExtent source,
+            Transform transform) throws ExpressionException, MaxChangedBlocksException {
+        return deformRegion(region, target, ExpressionShapes.xyz(code), timeout, source, transform);
+    }
+
+    public int deformRegion(Region region, Transform target, Expression expression, int timeout, InputExtent source,
+            Transform transform) throws ExpressionException, MaxChangedBlocksException {
+        return ExpressionShapes.deform(this, region, target, expression, timeout, source, transform);
     }
 
     public int makePyramid(BlockVector3 position, Pattern pattern, int size, boolean filled)
