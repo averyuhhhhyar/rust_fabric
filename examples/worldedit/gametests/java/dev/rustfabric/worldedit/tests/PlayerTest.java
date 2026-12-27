@@ -325,6 +325,7 @@ public final class PlayerTest {
             test.assertTrue(session.getTool(ItemTypes.WOODEN_AXE) instanceof SelectionWand
                 && session.getTool(ItemTypes.COMPASS) instanceof NavigationWand, "Default tools");
             player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.STICK));
+            GardenLive.run(test, actor, player, session);
             session.setTool(item, new SelectionWand());
             var world = actor.getWorld();
             test.assertTrue(api.handleBlockLeftClick(actor, new Location(world, 2, 160, -3), Direction.NORTH)

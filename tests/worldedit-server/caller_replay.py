@@ -36,7 +36,7 @@ OBSERVATIONS = {
     "OverrideChecks": 5,
     "ChatChecks": 20,
     "BuilderChecks": 59,
-    "EditSessionChecks": 64,
+    "EditSessionChecks": 70,
     "LegacyBlockChecks": 17,
     "EntityFilterChecks": 7,
     "EntityCopyChecks": 7,
@@ -201,6 +201,10 @@ CHECKS = {
         "com.sk89q.worldedit." + name
         for name in (
             "command.tool.BrushTool",
+            "command.tool.TreePlanter",
+            "function.generator.FeatureGenerator",
+            "function.generator.FloraGenerator",
+            "function.generator.GardenPatchGenerator",
             "command.tool.brush.Brush",
             "command.tool.brush.ClipboardBrush",
             "command.tool.brush.CylinderBrush",
@@ -760,6 +764,8 @@ def check_native_owners(name, pair, stock, candidate):
         required.add("dev.rustfabric.worldedit.ShellProbe")
         required.add("dev.rustfabric.worldedit.SoilLayers")
         required.add("dev.rustfabric.worldedit.GenerationRows")
+        required.add("dev.rustfabric.worldedit.GardenRows")
+        required.add("dev.rustfabric.worldedit.PatternSampling")
         required.add("dev.rustfabric.worldedit.RegionResize")
         required.add("dev.rustfabric.worldedit.ShapePages")
         required.add("dev.rustfabric.worldedit.PlacementOrder")

@@ -2,6 +2,10 @@
 package dev.rustfabric.worldedit.replay;
 
 import com.sk89q.worldedit.EditSession;
+import com.sk89q.worldedit.command.tool.TreePlanter;
+import com.sk89q.worldedit.function.generator.FeatureGenerator;
+import com.sk89q.worldedit.function.generator.FloraGenerator;
+import com.sk89q.worldedit.function.generator.GardenPatchGenerator;
 import com.sk89q.worldedit.EditSessionBuilder;
 import com.sk89q.worldedit.EditSessionFactory;
 import com.sk89q.worldedit.LocalConfiguration;
@@ -1728,6 +1732,82 @@ public final class EditSessionChecks {
         }
     }
 
+    private static void gardens(WorldEdit api, Platform platform) throws Exception {
+        var point = BlockVector3.at(-3, 12, 4);
+        var store = new Storage();
+        var grove = new Grove();
+        var oak = new TreeType("minecraft:oak");
+        var tool = new TreePlanter(oak);
+        var actor = player(store, null);
+        var local = new LocalSession();
+        local.setWorldOverride(store);
+        assert tool.actPrimary(platform, platform.getConfiguration(), actor, local,
+            new Location(grove, 2, 3, -5), null);
+        assert grove.calls.equals(List.of("minecraft:oak@4")) && local.getWorldOverride() == store;
+        System.out.println("RF_RESULT tree tool " + grove.calls);
+
+        var feature = new ConfiguredFeatureType("test:flower");
+        var receiver = new NullWorld() {
+            @Override public boolean generateFeature(ConfiguredFeatureType type, EditSession edit, BlockVector3 at) {
+                assert type == feature && edit.getWorld() == this && at == point;
+                return true;
+            }
+        };
+        try (var edit = api.newEditSession(receiver)) {
+            assert new FeatureGenerator(edit, feature).apply(point);
+            System.out.println("RF_RESULT feature " + feature.id());
+        }
+
+        var above = point.add(0, 1, 0);
+        var grass = BlockType.REGISTRY.get("grass_block").getDefaultState();
+        var air = foliage("sky", true, false);
+        var stone = BlockType.REGISTRY.get("stone").getDefaultState();
+        store.values.put(point, grass.toBaseBlock());
+        store.values.put(above, air.toBaseBlock());
+        for (var step : new int[][] {{1,0}, {0,1}, {-1,0}, {0,-1}}) {
+            store.values.put(above.add(step[0], 0, step[1]), stone.toBaseBlock());
+        }
+        try (var edit = api.newEditSession(store)) {
+            edit.setMask(position -> false);
+            var flowers = new FloraGenerator(edit);
+            assert !flowers.isBiomeAware();
+            flowers.setBiomeAware(false);
+            try {
+                flowers.setBiomeAware(true);
+                throw new AssertionError("Unsupported biome-aware flag accepted");
+            } catch (IllegalArgumentException expected) {
+                System.out.println("RF_RESULT flora flag " + expected.getMessage());
+            }
+            assert flowers.apply(point);
+            assert !flowers.apply(above.add(1, 0, 0));
+            var plants = new GardenPatchGenerator(edit);
+            assert plants.getPlant() == GardenPatchGenerator.getPumpkinPattern();
+            plants.setPlant(stone);
+            assert plants.getPlant() == stone && plants.apply(point);
+            assert edit.size() == 0 && plants.getAffected() == 0;
+            System.out.println("RF_RESULT garden mask " + edit.size());
+        }
+
+        try (var edit = api.newEditSessionBuilder().world(store).maxBlocks(0).build()) {
+            try {
+                new GardenPatchGenerator(edit).apply(above);
+                throw new AssertionError("Garden ignored zero limit");
+            } catch (MaxChangedBlocksException expected) {
+                System.out.println("RF_RESULT garden limit " + expected.getBlockLimit() + " " + edit.size());
+            }
+        }
+        try (var edit = api.newEditSession(store)) {
+            var plants = new GardenPatchGenerator(edit);
+            assert plants.apply(above);
+            assert plants.getAffected() == 0;
+            assert edit.makePumpkinPatches(above.add(1, 0, 0), 0) == 0;
+        }
+        var leaves = store.getBlock(above);
+        assert leaves.getBlockType().id().equals("minecraft:oak_leaves");
+        assert Boolean.TRUE.equals(leaves.getState(leaves.getBlockType().getProperty("persistent")));
+        System.out.println("RF_RESULT garden leaves " + leaves.getBlockType().id() + " persistent");
+    }
+
     public static void main(String[] args) throws Exception {
         // Initialize this native dependency outside EventBus, which wraps and reports failures.
         assert SideEffectSet.defaults().doesApplyAny();
@@ -1751,12 +1831,19 @@ public final class EditSessionChecks {
                 case "equals" -> self == params[0];
                 default -> throw new AssertionError(method);
             });
-        if (args.length == 0 || args[0].equals("terrain") || args[0].equals("layers") || args[0].equals("reorder")
+        if (args.length == 0 || args[0].equals("garden") || args[0].equals("terrain") || args[0].equals("layers") || args[0].equals("reorder")
                 || args[0].equals("generation") || args[0].equals("forest") || args[0].equals("masked-forest")) {
             BlockType.REGISTRY.register("minecraft:air", new BlockType("minecraft:air"));
         }
-        if (args.length == 0 || args[0].equals("reorder") || args[0].equals("layers") || args[0].equals("generation")) {
-            for (String id : List.of("stone", "sand", "torch", "cactus", "oak_log", "oak_leaves", "grass_block", "dirt")) {
+        if (args.length == 0 || args[0].equals("garden") || args[0].equals("reorder") || args[0].equals("layers") || args[0].equals("generation")) {
+            var persistent = new BooleanProperty("persistent", List.of(false, true));
+            BlockType.REGISTRY.register("minecraft:oak_leaves", new BlockType("minecraft:oak_leaves") {
+                @Override public Map<String, ? extends Property<?>> getPropertyMap() {
+                    return Map.of("persistent", persistent);
+                }
+            });
+            for (String id : List.of("stone", "sand", "torch", "cactus", "oak_log", "grass_block", "dirt",
+                    "pumpkin", "short_grass", "poppy", "dandelion", "dead_bush")) {
                 BlockType.REGISTRY.register("minecraft:" + id, new BlockType("minecraft:" + id));
             }
         }
@@ -1837,6 +1924,10 @@ public final class EditSessionChecks {
             if (args.length == 0 || args[0].equals("forest")) {
                 trace.clear();
                 forest(api);
+            }
+            if (args.length == 0 || args[0].equals("garden")) {
+                trace.clear();
+                gardens(api, platform);
             }
             if (args.length == 1 && args[0].equals("masked-forest")) replacementBoundary(api);
         } finally {

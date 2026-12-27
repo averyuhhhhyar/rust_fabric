@@ -3,7 +3,7 @@
 //! Public JVM tools share the actor's command bindings and held-item filter.
 //! Only a numeric session token and item names survive a callback.
 
-use super::{Point, Wand, Wands};
+use super::{Point, Tool, Wand, Wands};
 use crate::local_session::{self, Actor};
 use fabric::java::{JObject, Java};
 use fabric::minecraft::{Direction, Player};
@@ -17,6 +17,8 @@ const CUSTOM: i32 = 3;
 const PICK_OFF: i32 = 4;
 const PICK_SINGLE: i32 = 5;
 const PICK_CUSTOM: i32 = 6;
+// A read-only projection. Only command installation may create this binding.
+const PLANT: i32 = 7;
 
 impl Wands {
     fn install_binding(&mut self, item: String, action: i32, owner: i64) {
@@ -47,7 +49,11 @@ impl Wands {
             Some(Wand::Selection) => SELECT,
             Some(Wand::Navigation) => NAVIGATE,
             None if self.external.get(item) == Some(&owner) => CUSTOM,
-            None => REMOVE,
+            None => match self.tools.get(item).map(|tool| tool.try_borrow()) {
+                Some(Ok(tool)) if matches!(*tool, Tool::Plant(_)) => PLANT,
+                Some(Err(_)) => -1, // Preserve the observed binding during a nested click.
+                _ => REMOVE,
+            },
         }
     }
 
@@ -111,6 +117,21 @@ fn lookup(identity: String, item: String, owner: i64) -> i32 {
         return -1;
     }
     tools.public_binding(&item, owner)
+}
+
+/// Resolve the canonical key only on a public Java lookup of a native
+/// tree tool. Command clicks keep their original Rust dispatch path.
+#[fabric::java_export(class = "dev.rustfabric.worldedit.ToolBindings")]
+fn tree(identity: String, item: String) -> String {
+    if let Some(actor) = local_session::existing(&identity)
+        && let Ok(mut current) = actor.try_borrow_mut()
+        && let Some(binding) = current.tool_bindings().tools.get(&item)
+        && let Ok(tool) = binding.try_borrow()
+        && let Tool::Plant(key) = &*tool
+    {
+        return key.clone();
+    }
+    String::new()
 }
 
 #[fabric::java_export(class = "dev.rustfabric.worldedit.ToolBindings")]
@@ -208,6 +229,26 @@ mod tests {
         assert_eq!(tools.public_binding(item, 24), NAVIGATE);
         assert!(tools.unbind(item));
         assert_eq!(tools.public_binding(item, 24), REMOVE);
+    }
+
+    #[test]
+    fn tree_projection_survives_nesting_until_an_explicit_replacement() {
+        let mut tools = Wands::default();
+        let item = "minecraft:stick";
+        let tree = Rc::new(RefCell::new(Tool::Plant("minecraft:oak".into())));
+        tools.tools.insert(item.into(), Rc::clone(&tree));
+        assert_eq!(tools.public_binding(item, 7), PLANT);
+        {
+            let _active = tree.borrow_mut();
+            assert_eq!(tools.public_binding(item, 7), -1);
+        }
+        tools.retire(7);
+        assert_eq!(tools.public_binding(item, 9), PLANT);
+        tools.install_binding(item.into(), CUSTOM, 9);
+        assert_eq!(tools.public_binding(item, 9), CUSTOM);
+        assert!(!tools.tools.contains_key(item));
+        tools.retire(9);
+        assert_eq!(tools.public_binding(item, 9), REMOVE);
     }
 
     #[test]

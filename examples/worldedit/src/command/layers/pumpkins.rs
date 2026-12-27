@@ -17,9 +17,15 @@ struct Garden {
     noise: Noise,
 }
 
+const REACH: i32 = 4;
+
+fn starts() -> [Point; 4] {
+    [Point::SOUTH, -Point::SOUTH, Point::EAST, -Point::EAST]
+}
+
 fn in_range(base: Point, p: Point) -> bool {
     let offset = p - base;
-    offset.x * offset.x + offset.y * offset.y + offset.z * offset.z <= 16
+    offset.x * offset.x + offset.y * offset.y + offset.z * offset.z <= REACH * REACH
 }
 
 fn offsets(direction: u8, height: i32) -> [Point; 3] {
@@ -34,6 +40,28 @@ fn offsets(direction: u8, height: i32) -> [Point; 3] {
         Point::new(log_x, height, log_z),
         Point::new(fruit_x, 0, fruit_z),
     ]
+}
+
+/// Export the four starting offsets and every possible (step, log, fruit)
+/// branch once per JVM class loader. Live pattern calls can change subsequent
+/// reads, so a plugin cannot safely precompute a whole patch of edits.
+#[fabric::java_export(class = "dev.rustfabric.worldedit.GardenRows", abi = "panama")]
+fn layout(rows: &mut [i32]) -> i32 {
+    const WORDS: usize = (4 + 4 * 3 * 3) * 3;
+    if rows.len() != WORDS {
+        return 0;
+    }
+    let branches =
+        (0..4).flat_map(|direction| (-1..=1).flat_map(move |height| offsets(direction, height)));
+    for (out, point) in rows
+        .as_chunks_mut::<3>()
+        .0
+        .iter_mut()
+        .zip(starts().into_iter().chain(branches))
+    {
+        *out = [point.x, point.y, point.z];
+    }
+    REACH
 }
 
 impl Garden {
@@ -88,13 +116,8 @@ impl Garden {
 
     fn patch(&mut self, edit: &mut EditSession, point: Point) -> Result<()> {
         self.plant(edit, point, self.leaves)?;
-        for next in [
-            point + Point::SOUTH,
-            point - Point::SOUTH,
-            point + Point::EAST,
-            point - Point::EAST,
-        ] {
-            self.vine(edit, point, next)?;
+        for offset in starts() {
+            self.vine(edit, point, point + offset)?;
         }
         Ok(())
     }
@@ -159,6 +182,32 @@ pub(in crate::command) fn run(call: &mut Call, args: &mut Arguments) -> Result<(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn plugin_branch_layout_is_complete_and_checks_output_size() {
+        for size in [0, 119, 121] {
+            let mut bad = vec![7; size];
+            assert_eq!(layout(&mut bad), 0);
+            assert_eq!(bad, vec![7; size]);
+        }
+        let mut rows = [7; 120];
+        assert_eq!(layout(&mut rows), 4);
+        let mut points = rows
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .map(|&[x, y, z]| Point::new(x, y, z));
+        assert_eq!(points.by_ref().take(4).collect::<Vec<_>>(), starts());
+        for direction in 0..4 {
+            for height in -1..=1 {
+                assert_eq!(
+                    points.by_ref().take(3).collect::<Vec<_>>(),
+                    offsets(direction, height)
+                );
+            }
+        }
+        assert_eq!(points.next(), None);
+    }
+
     #[test]
     fn vines_respect_euclidean_reach_and_horizontal_fruit_offsets() {
         let p = Point::new(22, 28, -3);

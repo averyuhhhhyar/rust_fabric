@@ -13,6 +13,7 @@ import com.sk89q.worldedit.command.tool.NavigationWand;
 import com.sk89q.worldedit.command.tool.SelectionWand;
 import com.sk89q.worldedit.command.tool.SinglePickaxe;
 import com.sk89q.worldedit.command.tool.Tool;
+import com.sk89q.worldedit.command.tool.TreePlanter;
 import com.sk89q.worldedit.coremc.internal.CoreMcPlayer;
 import com.sk89q.worldedit.entity.Player;
 import com.sk89q.worldedit.extension.platform.Actor;
@@ -27,6 +28,7 @@ import com.sk89q.worldedit.regions.selector.RegionSelectorType;
 import com.sk89q.worldedit.util.SideEffect;
 import com.sk89q.worldedit.util.SideEffectSet;
 import com.sk89q.worldedit.world.World;
+import com.sk89q.worldedit.world.generation.TreeType;
 import com.sk89q.worldedit.world.item.ItemType;
 import com.sk89q.worldedit.world.snapshot.experimental.SnapshotInfo;
 import dev.rustfabric.worldedit.CuiEvents;
@@ -49,6 +51,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.ZoneId;
 import java.util.Arrays;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
 import net.minecraft.core.registries.Registries;
@@ -189,6 +192,7 @@ final class CommandSession extends LocalSession implements ToolInput.Owner, Live
             SessionPolicy.reorder(identity, -1);
         }
         bindingId = 0;
+        trees = null;
         server.clear();
         if (customBindings && previous != 0 && Thread.currentThread().threadId() == owner) {
             ToolBindings.detach(uid, previous);
@@ -244,15 +248,30 @@ final class CommandSession extends LocalSession implements ToolInput.Owner, Live
         int action = tool == null ? 0 : tool.getClass() == SelectionWand.class ? 1
             : tool.getClass() == NavigationWand.class ? 2 : 3;
         bind(item.id(), action);
+        if (trees != null) trees.remove(item);
     }
 
     @Override public void publishPickaxe(boolean enabled, BlockTool tool) {
         bind("", !enabled ? 4 : tool.getClass() == SinglePickaxe.class ? 5 : 6);
     }
 
+    // Only observed native tree bindings need a key. LocalSession already
+    // owns the corresponding tool and releases it on replacement.
+    private HashMap<ItemType, TreeType> trees;
+
     @Override public Tool resolve(ItemType item, Tool tool) {
         if (item == null || bindingId == 0 || liveServer() == null) return tool;
-        return switch (ToolBindings.lookup(uid, item.id(), bindingId)) {
+        int action = ToolBindings.lookup(uid, item.id(), bindingId);
+        if (action == 7) {
+            var key = ToolBindings.tree(uid, item.id());
+            var type = key.isEmpty() ? null : TreeType.REGISTRY.get(key);
+            if (type == null) return null;
+            if (trees == null) trees = new HashMap<>();
+            if (trees.put(item, type) == type && tool != null && tool.getClass() == TreePlanter.class) return tool;
+            return new TreePlanter(type);
+        }
+        if (action >= 0 && trees != null) trees.remove(item);
+        return switch (action) {
             case 0 -> null;
             case 1 -> tool != null && tool.getClass() == SelectionWand.class ? tool : new SelectionWand();
             case 2 -> tool != null && tool.getClass() == NavigationWand.class ? tool : new NavigationWand();

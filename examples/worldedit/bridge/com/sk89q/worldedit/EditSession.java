@@ -361,6 +361,12 @@ public class EditSession implements Extent, AutoCloseable {
         return visitor.getAffected();
     }
 
+    public int makePumpkinPatches(BlockVector3 position, int apothem) throws MaxChangedBlocksException {
+        var region = new CuboidRegion(getWorld(), position.add(-apothem, -5, -apothem),
+            position.add(apothem, 10, apothem));
+        return forest(region, 0.02, new com.sk89q.worldedit.function.generator.GardenPatchGenerator(this));
+    }
+
     @Deprecated
     public int makeForest(BlockVector3 center, int size, double density, TreeGenerator.TreeType type)
             throws MaxChangedBlocksException {

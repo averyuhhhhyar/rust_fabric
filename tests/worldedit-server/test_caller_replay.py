@@ -176,6 +176,8 @@ class Replay(unittest.TestCase):
                         required.append("dev.rustfabric.worldedit.ShellProbe")
                         required.append("dev.rustfabric.worldedit.SoilLayers")
                         required.append("dev.rustfabric.worldedit.GenerationRows")
+                        required.append("dev.rustfabric.worldedit.GardenRows")
+                        required.append("dev.rustfabric.worldedit.PatternSampling")
                         required.append("dev.rustfabric.worldedit.RegionResize")
                         required.append("dev.rustfabric.worldedit.ShapePages")
                         required.append("dev.rustfabric.worldedit.PlacementOrder")
