@@ -60,6 +60,8 @@ Each mode gets a fresh [GameTest profile](../../docs/testing.md). After a succes
 
 The [fixture](../../tests/gametests/raytrace/java/dev/rustfabric/tests/RaytraceTest.java) checks the graphics backend at startup and again inside the world. It also checks Fancy graphics, unlimited FPS and VSync off. It waits for the scene and adjacent chunks, checks the blocks the client received, and waits for lighting and rendering to finish.
 
+The [GameTest cloud control](../../tests/gametests/raytrace/java/dev/rustfabric/tests/mixin/CloudControl.java) freezes cloud motion so the same sky appears before and after a settings change. It leaves the graphics preset, cloud height and world clock unchanged.
+
 | Log markers | What they verify |
 | --- | --- |
 | `RT_VIDEO` | The game used the requested backend and video settings, including Vulkan for the run with ray queries disabled. |

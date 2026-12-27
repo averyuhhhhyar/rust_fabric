@@ -243,7 +243,17 @@ public final class RaytraceTest implements FabricClientGameTest {
             press(context, name);
         bounces(context, steps);
         closeOptions(context);
-        context.waitTicks(12);
+        if (steps == 0) {
+            // Glass is the only selected effect. Zero bounces must pause both passes.
+            verifyIdle(context);
+        } else {
+            // Stream at most 125 sections at ten per tick, then allow 12 ticks for rendering.
+            long before = calls();
+            context.waitTicks(13 + 12);
+            long after = calls();
+            if (before != -1 && ((after >>> 32) <= (before >>> 32) || (int)after != (int)before))
+                throw new AssertionError("Expected only world lighting to resume");
+        }
         return context.takeScreenshot("rt-lamp-" + level + "-" + steps);
     }
 
