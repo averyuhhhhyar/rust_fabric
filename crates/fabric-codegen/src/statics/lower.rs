@@ -1,7 +1,7 @@
 //! Translate a closed primitive JVM control-flow graph into typed Rust locals.
 //! Branch targets share stack slots, so the emitted code needs no interpreter,
 //! allocations, dynamic values, or Java references at run time.
-use super::{Method, reference};
+use super::{Method, PositionFields, reference};
 use anyhow::{Context, Result, bail, ensure};
 use cafebabe::{
     attributes::CodeData,
@@ -37,6 +37,11 @@ pub fn intrinsic(id: &str) -> Option<&'static str> {
         "java.lang.Math.sqrt(D)D"=>"@a.sqrt()",
         "java.lang.Math.signum(D)D" | "java.lang.Math.signum(F)F"=>"if @a == 0.0 { @a } else { @a.signum() }",
         "java.lang.Math.round(F)I"=>"(f64::from(@a) + 0.5).floor() as i32",
+        // Truncate first so the nearest double below 0.5 stays below the tie.
+        // The cast saturates and maps NaN to zero. Only |x| < 2^52 can
+        // have a fractional part, so the signed adjustment cannot overflow.
+        "java.lang.Math.round(D)J" =>
+            "{ let fraction = @a.fract(); @a as i64 + i64::from(fraction >= 0.5) - i64::from(fraction < -0.5) }",
         "java.lang.Math.clamp(FFF)F" | "java.lang.Math.clamp(DDD)D" =>
           "if @b.is_nan() || @c.is_nan() || @b.total_cmp(&@c).is_gt() { return Err(StaticError::InvalidBounds); }
            else if @a.is_nan() { @a } else if @a.total_cmp(&@b).is_lt() { @b }
@@ -49,6 +54,15 @@ pub fn intrinsic(id: &str) -> Option<&'static str> {
         "java.lang.Math.floorMod(II)I" | "java.lang.Math.floorMod(JJ)J" =>
           "{if @b==0 {return Err(StaticError::DivisionByZero);} let r=@a.wrapping_rem(@b);
             if (@a ^ @b)<0 && r!=0 {r.wrapping_add(@b)} else {r}}",
+        // Java 25's two whitespace sets differ on non-breaking spaces and
+        // control characters. Keep the pinned semantics independent of Rust's
+        // Unicode version. Out-of-range values and surrogates match neither.
+        "java.lang.Character.isWhitespace(I)Z" =>
+            "i32::from(matches!(@a, 0x09..=0x0d | 0x1c..=0x20 | 0x1680 | 0x2000..=0x2006 |
+                                    0x2008..=0x200a | 0x2028..=0x2029 | 0x205f | 0x3000))",
+        "java.lang.Character.isSpaceChar(I)Z" =>
+            "i32::from(matches!(@a, 0x20 | 0xa0 | 0x1680 | 0x2000..=0x200a |
+                                    0x2028..=0x2029 | 0x202f | 0x205f | 0x3000))",
         "java.lang.Float.intBitsToFloat(I)F"=>"f32::from_bits(@a as u32)",
         "java.lang.Float.floatToIntBits(F)I"=>"if @a.is_nan() {0x7fc00000} else {@a.to_bits() as i32}",
         "java.lang.Double.doubleToRawLongBits(D)J"=>"@a.to_bits() as i64",
@@ -273,7 +287,12 @@ fn call(f: &mut Function, b: &mut Block, m: &cafebabe::constant_pool::MemberRef<
     Ok(())
 }
 
-pub fn translate(entry: &Method, code: &CodeData<'_>) -> Result<String> {
+pub(super) fn translate(
+    entry: &Method,
+    code: &CodeData<'_>,
+    fields: &PositionFields<'_>,
+    invalid_size: Option<usize>,
+) -> Result<String> {
     use Opcode::*;
     let mut f = Function::default();
     let desc = entry.descriptor.as_bytes();
@@ -335,6 +354,11 @@ pub fn translate(entry: &Method, code: &CodeData<'_>) -> Result<String> {
                 Fconst2 => f.push(&mut b, Float, "2.0"),
                 Bipush(v) => f.push(&mut b, Int, v),
                 Sipush(v) => f.push(&mut b, Int, v),
+                Getstatic(field) => {
+                    let value = fields.read(field).context("unverified static field")?;
+                    let kind = Kind::from(field.name_and_type.descriptor.as_bytes()[0])?;
+                    f.push(&mut b, kind, value);
+                }
                 Ldc(v) | LdcW(v) | Ldc2W(v) => {
                     let (k, l) = literal(v)?;
                     f.push(&mut b, k, l);
@@ -387,6 +411,13 @@ pub fn translate(entry: &Method, code: &CodeData<'_>) -> Result<String> {
                     let left = b.pop(kind)?;
                     let unordered = if matches!(op, Dcmpg | Fcmpg) { 1 } else { -1 };
                     f.push(&mut b,Int,format!("if {left}<{right} {{-1}} else if {left}>{right} {{1}} else if {left}=={right} {{0}} else {{{unordered}}}"));
+                }
+                New(_) if invalid_size == Some(*pc) => {
+                    ensure!(b.types.is_empty(), "unexpected operands at size guard");
+                    b.statements
+                        .push_str("return Err(StaticError::InvalidBounds);");
+                    ended = true;
+                    break;
                 }
                 Invokestatic(m) => call(&mut f, &mut b, m)?,
                 Goto(delta) => {

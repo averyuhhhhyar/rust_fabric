@@ -1,5 +1,5 @@
 // Run the original, unmodified primitive bytecode without starting a game.
-// Class initializers and instance state are deliberately outside this test.
+// Only the position classes need the original game initializer and its fields.
 import java.io.*;
 import java.lang.classfile.*;
 import java.lang.constant.ClassDesc;
@@ -11,6 +11,11 @@ import java.util.zip.*;
 
 public final class StaticOracle extends ClassLoader {
     private final Map<String, byte[]> classes = new HashMap<>();
+
+    private StaticOracle() {
+        // Keep the other tests isolated from the game on the app class path.
+        super(ClassLoader.getPlatformClassLoader());
+    }
 
     private void read(InputStream stream, Set<String> owners) throws IOException {
         try (var zip = new ZipInputStream(stream)) {
@@ -28,6 +33,9 @@ public final class StaticOracle extends ClassLoader {
 
     @Override
     protected Class<?> findClass(String name) throws ClassNotFoundException {
+        if (name.equals("net.minecraft.core.BlockPos") || name.equals("net.minecraft.core.SectionPos")) {
+            return Class.forName(name, true, ClassLoader.getSystemClassLoader());
+        }
         var original = classes.get(name);
         if (original == null) throw new ClassNotFoundException(name);
         var cf = ClassFile.of();
@@ -82,6 +90,11 @@ public final class StaticOracle extends ClassLoader {
             methods.add(method);
         }
         var output = new PrintWriter(System.out);
+        // Compare the entire accepted set without emitting a million rows.
+        for (int c = 0; c <= Character.MAX_CODE_POINT; ++c) {
+            if (net.minecraft.util.StringUtil.isWhitespace(c)) output.print(c + " ");
+        }
+        output.println();
         for (var line : Files.readAllLines(Path.of("cases.txt"))) {
             var parts = line.split(" ");
             var method = methods.get(Integer.parseInt(parts[0]));

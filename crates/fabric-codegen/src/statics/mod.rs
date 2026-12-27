@@ -1,20 +1,23 @@
 //! Inventory every static declaration before choosing an implementation.
 //! Bytecode is the type-checked input. A virtual call, reference, heap access,
-//! class variable, monitor or unresolved dependency keeps the call on the JVM.
+//! unverified class variable, monitor or unresolved dependency keeps the call on the JVM.
 mod emit;
 mod lower;
 use anyhow::{Context, Result, ensure};
 use cafebabe::{
-    ClassAccessFlags, MethodAccessFlags as Flags, MethodInfo, attributes::AttributeData,
-    bytecode::Opcode, constant_pool::MemberRef,
+    ClassAccessFlags, FieldAccessFlags as Field, FieldInfo, MethodAccessFlags as Flags, MethodInfo,
+    attributes::AttributeData, bytecode::Opcode, constant_pool::MemberRef,
 };
+use data_encoding::HEXLOWER;
 pub use emit::rust_type;
 use heck::ToSnakeCase;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs::File,
     io::{Cursor, Read, Seek},
+    ops::Range,
     path::Path,
 };
 use zip::ZipArchive;
@@ -68,11 +71,75 @@ fn primitive(descriptor: &str) -> bool {
     descriptor.bytes().all(|c| b"()ZBCSIJFD".contains(&c))
 }
 
+// The original 26.4.1 BlockPos initializer computes its packing layout using
+// Mth.log2. Pin both class files: a final field alone need not be deterministic.
+const BLOCK_POS: &str = "net/minecraft/core/BlockPos";
+const BLOCK_POS_SHA: &str = "20bdf9264dcd2d2eca70a582fb1104ff389b0b6af02a096772350b71f6423624";
+const MTH_SHA: &str = "a18a9abace210677ac605bc540980e772547da7ce29b7fd60f1b7b3413355a56";
+
+#[derive(Default)]
+struct PositionFields<'a>(&'a [FieldInfo<'a>]);
+
+impl PositionFields<'_> {
+    fn read(&self, field: &MemberRef<'_>) -> Option<i64> {
+        if self.0.is_empty() || field.class_name != BLOCK_POS {
+            return None;
+        }
+        let name = &field.name_and_type.name;
+        let descriptor = &field.name_and_type.descriptor;
+        self.0.iter().find(|f| {
+            f.name == *name
+                && f.access_flags.contains(Field::STATIC | Field::FINAL)
+                && f.descriptor.to_string() == *descriptor
+        })?;
+        // A signed horizontal coordinate spans the 30,000,000 block border.
+        const HORIZONTAL: i64 = 26;
+        const VERTICAL: i64 = 64 - 2 * HORIZONTAL;
+        Some(match (name.as_ref(), descriptor.as_ref()) {
+            ("PACKED_HORIZONTAL_LENGTH", "I") => HORIZONTAL,
+            ("PACKED_Y_LENGTH" | "Z_OFFSET", "I") => VERTICAL,
+            ("X_OFFSET", "I") => VERTICAL + HORIZONTAL,
+            ("PACKED_X_MASK" | "PACKED_Z_MASK", "J") => (1 << HORIZONTAL) - 1,
+            ("PACKED_Y_MASK", "J") => (1 << VERTICAL) - 1,
+            _ => return None,
+        })
+    }
+}
+
+// Only the pinned size check may lower a literal IllegalArgumentException.
+// Its failure block is terminal. The success branch must skip the entire
+// allocation, including the constructor, and use the normal numeric lowering.
+fn negative_size_guard(ops: &[(usize, Opcode<'_>)]) -> Option<Range<usize>> {
+    use Opcode::*;
+    use cafebabe::constant_pool::{LiteralConstant, Loadable};
+    let [
+        (_, Iload(0)),
+        (branch, Ifge(delta)),
+        (start, New(class)),
+        (_, Dup),
+        (_, Ldc(text) | LdcW(text)),
+        (_, Invokespecial(init)),
+        (_, Athrow),
+        (next, _),
+        ..,
+    ] = ops
+    else {
+        return None;
+    };
+    (branch.checked_add_signed(*delta as isize) == Some(*next)
+        && class == "java/lang/IllegalArgumentException"
+        && matches!(text, Loadable::LiteralConstant(LiteralConstant::String(_)))
+        && reference(init) == "java.lang.IllegalArgumentException.<init>(Ljava/lang/String;)V")
+        .then_some(*start..*next)
+}
+
 // Classification is separate from emission. This prevents an unsupported
 // arithmetic opcode from silently disappearing from the coverage denominator.
 fn reject(
     method: &MethodInfo<'_>,
     code: &cafebabe::attributes::CodeData<'_>,
+    fields: &PositionFields<'_>,
+    guard: Option<&Range<usize>>,
 ) -> Option<&'static str> {
     use Opcode::*;
     if method
@@ -90,8 +157,12 @@ fn reject(
     let Some(bytecode) = &code.bytecode else {
         return Some("no bytecode");
     };
-    for (_, op) in &bytecode.opcodes {
+    for (pc, op) in &bytecode.opcodes {
+        if guard.is_some_and(|range| range.contains(pc)) {
+            continue;
+        }
         let reason = match op {
+            Getstatic(field) if fields.read(field).is_some() => continue,
             Getstatic(_) | Putstatic(_) => "class variable access",
             Monitorenter | Monitorexit => "monitor",
             Athrow => "explicit Java exception",
@@ -112,8 +183,16 @@ fn reject(
 }
 
 impl Scan {
-    fn class(&mut self, module: &str, bytes: &[u8]) -> Result<()> {
+    fn class(&mut self, module: &str, bytes: &[u8], pinned_math: bool) -> Result<()> {
         let info = cafebabe::parse_class(bytes)?;
+        let fields = if pinned_math
+            && &*info.this_class == BLOCK_POS
+            && HEXLOWER.encode(&Sha256::digest(bytes)) == BLOCK_POS_SHA
+        {
+            PositionFields(&info.fields)
+        } else {
+            PositionFields::default()
+        };
         let owner = info.this_class.replace('/', ".");
         let accessible = info.access_flags.contains(ClassAccessFlags::PUBLIC);
         let class_initializer = info.methods.iter().any(|m| m.name == "<clinit>");
@@ -150,11 +229,19 @@ impl Scan {
                         }
                     }
                 }
-                if let Some(reason) = reject(m, code) {
+                let guard = if pinned_math && id == "net.minecraft.util.Mth.smallestSquareSide(I)I"
+                {
+                    code.bytecode
+                        .as_ref()
+                        .and_then(|bc| negative_size_guard(&bc.opcodes))
+                } else {
+                    None
+                };
+                if let Some(reason) = reject(m, code, &fields, guard.as_ref()) {
                     entry.reason = Some(reason.into());
                 } else {
                     self.eligible.insert(id.clone(), entry.dependencies.clone());
-                    match lower::translate(&entry, code) {
+                    match lower::translate(&entry, code, &fields, guard.map(|r| r.start)) {
                         Ok(body) => {
                             self.compiled.insert(id.clone(), body);
                         }
@@ -182,6 +269,14 @@ impl Scan {
     fn archive(&mut self, module: &str, reader: impl Read + Seek, nested: bool) -> Result<()> {
         let mut jar = ZipArchive::new(reader)?;
         let mut bytes = Vec::new();
+        let pinned_math = if module == "minecraft"
+            && let Ok(mut file) = jar.by_name("net/minecraft/util/Mth.class")
+        {
+            file.read_to_end(&mut bytes)?;
+            HEXLOWER.encode(&Sha256::digest(&bytes)) == MTH_SHA
+        } else {
+            false
+        };
         for i in 0..jar.len() {
             let mut file = jar.by_index(i)?;
             let name = file.name()?.into_owned();
@@ -200,7 +295,7 @@ impl Scan {
             {
                 bytes.clear();
                 file.read_to_end(&mut bytes)?;
-                self.class(module, &bytes)
+                self.class(module, &bytes, pinned_math)
                     .with_context(|| format!("{module}: {name}"))?;
             }
         }
@@ -342,5 +437,97 @@ impl Catalog {
             .keys()
             .filter_map(|id| id.rsplit_once('.').map(|(owner, _)| owner))
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cafebabe::{
+        constant_pool::NameAndType,
+        descriptors::{FieldDescriptor, FieldType},
+    };
+
+    #[test]
+    fn size_guard_requires_a_literal_message_and_an_exact_exit() {
+        use Opcode::*;
+        use cafebabe::constant_pool::{LiteralConstant, Loadable};
+        let class = "java/lang/IllegalArgumentException";
+        let init = MemberRef {
+            class_name: class.into(),
+            name_and_type: NameAndType {
+                name: "<init>".into(),
+                descriptor: "(Ljava/lang/String;)V".into(),
+            },
+        };
+        let code = [
+            (0, Iload(0)),
+            (1, Ifge(13)),
+            (4, New(class.into())),
+            (7, Dup),
+            (
+                8,
+                Ldc(Loadable::LiteralConstant(LiteralConstant::String(
+                    "size".into(),
+                ))),
+            ),
+            (10, Invokespecial(init)),
+            (13, Athrow),
+            (14, Iload(0)),
+        ];
+        assert_eq!(negative_size_guard(&code), Some(4..14));
+        for (i, op) in [
+            (1, Ifge(12)),
+            (2, New("other/Error".into())),
+            (4, Iload(0)),
+            (5, Nop),
+            (6, Nop),
+        ] {
+            let mut other = code.clone();
+            other[i].1 = op;
+            assert_eq!(negative_size_guard(&other), None);
+        }
+    }
+
+    #[test]
+    fn double_rounding_matches_only_the_exact_jvm_descriptor() {
+        assert!(lower::intrinsic("java.lang.Math.round(D)J").is_some());
+        for id in [
+            "java.lang.Math.round(D)I",
+            "java.lang.Math.round(F)J",
+            "other.Math.round(D)J",
+            "java.lang.Math.pow(DD)D",
+            "java.lang.Math.sin(D)D",
+        ] {
+            assert!(lower::intrinsic(id).is_none(), "{id}");
+        }
+    }
+
+    #[test]
+    fn position_constants_require_exact_static_final_declarations() {
+        let width = |flags, owner: &'static str, descriptor: &'static str| {
+            let fields = [FieldInfo {
+                access_flags: flags,
+                name: "PACKED_HORIZONTAL_LENGTH".into(),
+                descriptor: FieldDescriptor {
+                    dimensions: 0,
+                    field_type: FieldType::Integer,
+                },
+                attributes: Vec::new(),
+            }];
+            PositionFields(&fields).read(&MemberRef {
+                class_name: owner.into(),
+                name_and_type: NameAndType {
+                    name: fields[0].name.clone(),
+                    descriptor: descriptor.into(),
+                },
+            })
+        };
+        let both = Field::STATIC | Field::FINAL;
+        assert_eq!(width(both, BLOCK_POS, "I"), Some(26));
+        assert_eq!(width(Field::STATIC, BLOCK_POS, "I"), None);
+        assert_eq!(width(Field::FINAL, BLOCK_POS, "I"), None);
+        assert_eq!(width(both, BLOCK_POS, "J"), None);
+        assert_eq!(width(both, "mod/BlockPos", "I"), None);
     }
 }

@@ -8,7 +8,58 @@ use fabric_codegen::{
     statics::rust_type,
     usage::{Mode, Selection},
 };
-use std::{collections::BTreeSet, fmt::Write, fs, process::Command};
+use std::{collections::BTreeSet, env, fmt::Write, fs, path::Path, process::Command};
+
+/// Keep the field declarations and opcodes intact while changing one class
+/// revision at a time. Both direct and transitive callers must lose eligibility.
+fn check_position_pins(dir: &Path, game: &Path) -> Result<()> {
+    use std::io::{Read, Write};
+    use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
+
+    let mut source = ZipArchive::new(fs::File::open(game)?)?;
+    let sample = dir.join("positions.jar");
+    let empty = dir.join("empty.jar");
+    ZipWriter::new(fs::File::create(&empty)?).finish()?;
+    for changed in ["BlockPos.java", "Mth.java"] {
+        let mut jar = ZipWriter::new(fs::File::create(&sample)?);
+        for class in ["core/BlockPos", "core/SectionPos", "util/Mth"] {
+            let name = format!("net/minecraft/{class}.class");
+            let mut bytes = Vec::new();
+            source.by_name(&name)?.read_to_end(&mut bytes)?;
+            if let Some(i) = bytes
+                .windows(changed.len())
+                .position(|v| v == changed.as_bytes())
+            {
+                bytes[i] = b'X';
+            }
+            jar.start_file(name, SimpleFileOptions::default())?;
+            jar.write_all(&bytes)?;
+        }
+        jar.finish()?;
+        let catalog = fabric_codegen::statics::scan(&sample, &empty, &empty)?;
+        ensure!(
+            catalog.methods.iter().any(|m| {
+                m.id() == "net.minecraft.util.Mth.smallestSquareSide(I)I"
+                    && m.rust.is_some() == (changed != "Mth.java")
+            }),
+            "unexpected size guard eligibility after changing {changed}"
+        );
+        for id in [
+            "net.minecraft.core.BlockPos.asLong(III)J",
+            "net.minecraft.core.BlockPos.offset(JIII)J",
+            "net.minecraft.core.SectionPos.blockToSection(J)J",
+        ] {
+            ensure!(
+                catalog
+                    .methods
+                    .iter()
+                    .any(|m| m.id() == id && !m.eligible && m.rust.is_none()),
+                "{id} should remain on the JVM after changing {changed}"
+            );
+        }
+    }
+    Ok(())
+}
 
 fn inputs(kind: u8, index: usize, seed: u64) -> i64 {
     let bits = seed as i64;
@@ -159,6 +210,49 @@ fn checked_statics() -> Result<()> {
             }
             cases.push('\n');
         }
+        // The codec multiplies by 4096 before Math.round. Cross ties, the
+        // point where every double is integral, and both saturation bounds.
+        if m.id() == "net.minecraft.network.protocol.game.VecDeltaCodec.encodingPrecisionLoss(D)D" {
+            for x in [
+                0.5_f64,
+                1.5,
+                2.5,
+                (1_u64 << 52) as f64,
+                (1_u64 << 63) as f64,
+            ] {
+                for edge in [x.next_down(), x, x.next_up()] {
+                    for d in [edge / 4096., -edge / 4096.] {
+                        writeln!(cases, "{index} {}", d.to_bits() as i64)?;
+                    }
+                }
+            }
+        }
+        if m.id() == "net.minecraft.util.Mth.smallestSquareSide(I)I" {
+            for side in [0, 1, 2, 3, 4096, 46_340] {
+                for count in [side * side - 1, side * side, side * side + 1] {
+                    writeln!(cases, "{index} {count}")?;
+                }
+            }
+        }
+        if m.id() == "net.minecraft.util.StringUtil.isWhitespace(I)Z" {
+            writeln!(cases, "{index} 1114112")?; // Just beyond the Unicode range.
+        }
+        // Test truncation and sign extension on either side of the position
+        // field boundaries, and carry across each packed component in offset.
+        if m.owner == "net.minecraft.core.BlockPos" || m.owner == "net.minecraft.core.SectionPos" {
+            for n in [1_i64 << 11, 1 << 12, 1 << 25, 1 << 37, 1 << 38] {
+                for edge in [n - 1, n, n + 1, -n - 1, -n, -n + 1] {
+                    match (m.name.as_str(), m.descriptor.as_str()) {
+                        ("asLong", "(III)J") => writeln!(cases, "{index} {edge} {edge} {edge}")?,
+                        ("offset", "(JIII)J") => writeln!(cases, "{index} {edge} -1 1 -1")?,
+                        ("getX" | "getY" | "getZ", "(J)I") | ("blockToSection", "(J)J") => {
+                            writeln!(cases, "{index} {edge}")?;
+                        }
+                        _ => (),
+                    }
+                }
+            }
+        }
     }
     fs::write(dir.join("methods.txt"), declarations)?;
     fs::write(
@@ -185,11 +279,18 @@ fn checked_statics() -> Result<()> {
         "native driver failed: {}",
         String::from_utf8_lossy(&rust.stderr)
     );
+    let inputs = tools.static_inputs()?;
+    check_position_pins(dir, &inputs[0])?;
+    let lock = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/statics/dependencies.json");
+    let mut classpath = tools.locked_classpath(&lock, "positions")?;
+    classpath.push(inputs[0].clone());
     let java = tools
         .java("java")?
         .current_dir(dir)
+        .arg("--class-path")
+        .arg(env::join_paths(classpath)?)
         .arg("StaticOracle.java")
-        .args(tools.static_inputs()?)
+        .args(inputs)
         .output()?;
     ensure!(
         java.status.success(),
@@ -198,13 +299,20 @@ fn checked_statics() -> Result<()> {
     );
     let answers = String::from_utf8(rust.stdout)?;
     let expected = String::from_utf8(java.stdout)?;
+    let mut answers = answers.lines();
+    let mut expected = expected.lines();
+    let whitespace = answers.next();
+    ensure!(
+        whitespace.is_some() && whitespace == expected.next(),
+        "StringUtil whitespace set differs from the pinned JVM"
+    );
     let count = cases.lines().count();
     ensure!(
-        count == answers.lines().count() && count == expected.lines().count(),
+        count == answers.clone().count() && count == expected.clone().count(),
         "truncated output"
     );
     let mut failures = BTreeSet::new();
-    for ((case, a), b) in cases.lines().zip(answers.lines()).zip(expected.lines()) {
+    for ((case, a), b) in cases.lines().zip(answers).zip(expected) {
         if a != b {
             let index = case.split_whitespace().next().unwrap().parse::<usize>()?;
             if failures.insert(index) {
@@ -217,7 +325,7 @@ fn checked_statics() -> Result<()> {
     }
     ensure!(failures.is_empty(), "{} methods differed", failures.len());
     println!(
-        "{count} JVM comparisons passed across {} native methods, {eligible} eligible",
+        "{count} JVM comparisons plus all Unicode code points passed across {} native methods, {eligible} eligible",
         methods.len()
     );
     Ok(())

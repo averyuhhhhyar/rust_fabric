@@ -280,10 +280,40 @@ pub mod blending_data_fix {
     }
 }
 pub mod block_pos {
+    ///net.minecraft.core.BlockPos.asLong(III)J
+    #[inline]
+    pub fn as_long(p0: i32, p1: i32, p2: i32) -> Result<i64, super::StaticError> {
+        super::unlinked("__rustfabric_use_v2[static.block_pos::as_long]__")
+    }
     ///net.minecraft.core.BlockPos.getFlatIndex(J)J
     #[inline]
     pub fn get_flat_index(p0: i64) -> Result<i64, super::StaticError> {
         super::unlinked("__rustfabric_use_v2[static.block_pos::get_flat_index]__")
+    }
+    ///net.minecraft.core.BlockPos.getX(J)I
+    #[inline]
+    pub fn get_x(p0: i64) -> Result<i32, super::StaticError> {
+        super::unlinked("__rustfabric_use_v2[static.block_pos::get_x]__")
+    }
+    ///net.minecraft.core.BlockPos.getY(J)I
+    #[inline]
+    pub fn get_y(p0: i64) -> Result<i32, super::StaticError> {
+        super::unlinked("__rustfabric_use_v2[static.block_pos::get_y]__")
+    }
+    ///net.minecraft.core.BlockPos.getZ(J)I
+    #[inline]
+    pub fn get_z(p0: i64) -> Result<i32, super::StaticError> {
+        super::unlinked("__rustfabric_use_v2[static.block_pos::get_z]__")
+    }
+    ///net.minecraft.core.BlockPos.offset(JIII)J
+    #[inline]
+    pub fn offset(
+        p0: i64,
+        p1: i32,
+        p2: i32,
+        p3: i32,
+    ) -> Result<i64, super::StaticError> {
+        super::unlinked("__rustfabric_use_v2[static.block_pos::offset]__")
     }
 }
 pub mod bow_item {
@@ -1364,6 +1394,11 @@ pub mod mth {
             "__rustfabric_use_v2[static.mth::smallest_encompassing_power_of_two]__",
         )
     }
+    ///net.minecraft.util.Mth.smallestSquareSide(I)I
+    #[inline]
+    pub fn smallest_square_side(p0: i32) -> Result<i32, super::StaticError> {
+        super::unlinked("__rustfabric_use_v2[static.mth::smallest_square_side]__")
+    }
     ///net.minecraft.util.Mth.smoothstep(F)F
     #[inline]
     pub fn smoothstep(p0: f32) -> Result<f32, super::StaticError> {
@@ -1597,6 +1632,11 @@ pub mod section_pos {
     pub fn as_long(p0: i32, p1: i32, p2: i32) -> Result<i64, super::StaticError> {
         super::unlinked("__rustfabric_use_v2[static.section_pos::as_long]__")
     }
+    ///net.minecraft.core.SectionPos.blockToSection(J)J
+    #[inline]
+    pub fn block_to_section(p0: i64) -> Result<i64, super::StaticError> {
+        super::unlinked("__rustfabric_use_v2[static.section_pos::block_to_section]__")
+    }
     ///net.minecraft.core.SectionPos.blockToSectionCoord(D)I
     #[inline]
     pub fn block_to_section_coord_f64(p0: f64) -> Result<i32, super::StaticError> {
@@ -1713,6 +1753,11 @@ pub mod string_util {
             "__rustfabric_use_v2[static.string_util::is_allowed_chat_character]__",
         )
     }
+    ///net.minecraft.util.StringUtil.isWhitespace(I)Z
+    #[inline]
+    pub fn is_whitespace(p0: i32) -> Result<bool, super::StaticError> {
+        super::unlinked("__rustfabric_use_v2[static.string_util::is_whitespace]__")
+    }
 }
 pub mod system_report {
     ///net.minecraft.SystemReport.sizeInMiB(J)F
@@ -1824,6 +1869,13 @@ pub mod var_long {
     }
 }
 pub mod vec_delta_codec {
+    ///net.minecraft.network.protocol.game.VecDeltaCodec.encodingPrecisionLoss(D)D
+    #[inline]
+    pub fn encoding_precision_loss(p0: f64) -> Result<f64, super::StaticError> {
+        super::unlinked(
+            "__rustfabric_use_v2[static.vec_delta_codec::encoding_precision_loss]__",
+        )
+    }
     ///net.minecraft.network.protocol.game.VecDeltaCodec.isDeltaTooBig(JJJ)Z
     #[inline]
     pub fn is_delta_too_big(

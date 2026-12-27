@@ -8,6 +8,12 @@ pub enum StaticError {
 include!("native.rs");
 include!("cases.rs");
 fn main() {
+    for code in 0..=0x10ffff {
+        if string_util::is_whitespace(code).unwrap() {
+            print!("{code} ");
+        }
+    }
+    println!();
     let mut lines=String::new();
     for line in include_str!("cases.txt").lines() {
         let mut fields=line.split_whitespace();

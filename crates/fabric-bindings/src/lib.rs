@@ -31,7 +31,7 @@ pub mod statics {
         fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
             match self {
                 Self::DivisionByZero => f.write_str("integer division by zero"),
-                Self::InvalidBounds => f.write_str("invalid clamp bounds"),
+                Self::InvalidBounds => f.write_str("invalid argument bounds"),
                 Self::Unlinked(key) => write!(
                     f,
                     "run cargo fabric build or cargo fabric test to link {key}"

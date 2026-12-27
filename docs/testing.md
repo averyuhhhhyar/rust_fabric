@@ -74,6 +74,7 @@ Run from the framework root. For a prebuilt JAR, use `--jar <file>` in place of 
 | Local hook | `bash scripts/test-hook.sh` | Isolated Git fixtures exercise installation, existing hooks, forced local configuration, partial commits and staging during validation |
 | Offline catalog | `cargo fabric --offline api UseItemCallback --json` | Rust parameter types, game names, continuation policy and binding key |
 | Projection | `cargo test -p fabric-codegen` | Each validated event selected independently, dependency closure, enum conversion and an empty projection |
+| Static translation | `cargo test -p cargo-fabric checked_statics -- --ignored --nocapture` | Compare every native method with the pinned Java bytecode. Packed coordinates use the original `BlockPos` and `SectionPos` initializers. Run `cargo fabric test -p statics-fixture --server` to exercise the selected Rust methods. Explicit Rust calls use the pinned original layout, so use Java when a mod changes that behavior. |
 | Mod-specific generation | `cargo test -p cargo-fabric checked_usage -- --ignored --nocapture` | Generated sources, packaged classes, JVM first-use counts, feature variants and full-API controls |
 | Deferred target mismatch | `cargo test -p cargo-fabric checked_target_usage -- --ignored --nocapture` | Reject differing Windows and Linux binding selections |
 | Code generation | `cargo fabric generate --check` | The checked-in API matches the pinned source and class descriptors |

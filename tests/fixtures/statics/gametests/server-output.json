@@ -1,0 +1,4 @@
+{
+  "prefixes": ["RUST_FABRIC_STATICS_"],
+  "lines": ["RUST_FABRIC_STATICS_OK"]
+}

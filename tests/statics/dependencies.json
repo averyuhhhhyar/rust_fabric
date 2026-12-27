@@ -1,0 +1,89 @@
+{
+  "schema": 1,
+  "minecraft": "26.4.1",
+  "groups": {
+    "positions": [
+      "com.mojang:authlib:13.0.85",
+      "com.mojang:datafixerupper:11.0.22",
+      "org.joml:joml:1.10.9",
+      "com.mojang:logging:1.7.12",
+      "io.netty:netty-codec-base:4.2.19.Final"
+    ]
+  },
+  "artifacts": [
+    {
+      "coordinate": "com.mojang:authlib:13.0.85",
+      "license": "Mojang (test runtime only, no redistribution)",
+      "repository": "managed"
+    },
+    {
+      "coordinate": "com.mojang:datafixerupper:11.0.22",
+      "license": "MIT",
+      "repository": "managed",
+      "requires": [
+        "it.unimi.dsi:fastutil:8.5.19",
+        "com.google.guava:guava:33.8.0-jre"
+      ]
+    },
+    {
+      "coordinate": "it.unimi.dsi:fastutil:8.5.19",
+      "license": "Apache-2.0",
+      "repository": "managed"
+    },
+    {
+      "coordinate": "com.google.guava:guava:33.8.0-jre",
+      "license": "Apache-2.0",
+      "repository": "managed",
+      "requires": [
+        "com.google.guava:failureaccess:1.0.3"
+      ]
+    },
+    {
+      "coordinate": "com.google.guava:failureaccess:1.0.3",
+      "license": "Apache-2.0",
+      "repository": "managed"
+    },
+    {
+      "coordinate": "org.joml:joml:1.10.9",
+      "license": "MIT",
+      "repository": "managed"
+    },
+    {
+      "coordinate": "com.mojang:logging:1.7.12",
+      "license": "Mojang (test runtime only, no redistribution)",
+      "repository": "minecraft",
+      "sha256": "3c7ac9742fa98c773275379eb1046c048b5d2ee989152a8c69e7ba696c3f8538",
+      "requires": [
+        "org.slf4j:slf4j-api:2.0.20"
+      ]
+    },
+    {
+      "coordinate": "org.slf4j:slf4j-api:2.0.20",
+      "license": "MIT",
+      "repository": "minecraft",
+      "sha256": "7e1446499b359675d8aabe6af2de86b85e72ae8a2a932c0b40d0e5ba57097439"
+    },
+    {
+      "coordinate": "io.netty:netty-codec-base:4.2.19.Final",
+      "license": "Apache-2.0",
+      "repository": "minecraft",
+      "sha256": "5702c8097cc81e939dd12e5b39ac2e81f83737c320f6f4d88553577842f9ceb6",
+      "requires": [
+        "io.netty:netty-buffer:4.2.19.Final"
+      ]
+    },
+    {
+      "coordinate": "io.netty:netty-buffer:4.2.19.Final",
+      "license": "Apache-2.0",
+      "repository": "managed",
+      "requires": [
+        "io.netty:netty-common:4.2.19.Final"
+      ]
+    },
+    {
+      "coordinate": "io.netty:netty-common:4.2.19.Final",
+      "license": "Apache-2.0",
+      "repository": "managed"
+    }
+  ]
+}
