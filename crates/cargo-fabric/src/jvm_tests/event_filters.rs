@@ -188,6 +188,7 @@ fn checked_async_admission() -> Result<()> {
             "scopes",
             "network",
             "replacement",
+            "peer_history",
         ],
         Adapter::Instrumented,
     )
