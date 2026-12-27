@@ -24,6 +24,59 @@ remains the regression suite for selection and lazy data.
 - [x] Compare the compute raytracer with a deterministic reference and test resource lifetime.
 - [x] Run [the standalone test](scripts/test-consumer.sh) on Linux. Verify skill installation, offline Rust-only rebuilds, all four release binaries and host loading.
 
+## Full Fabric API coverage
+
+Target Rust-authored ports of any Fabric mod. Track the public surface of
+**every** module in the pinned distribution and the Minecraft and Loader
+contracts needed to use it. The [module inventory](docs/fabric-coverage.md)
+separates generated events, other typed APIs and remaining work. Reconcile
+it on every version bump. Keep [dependency findings](DEFECTS.md) separate.
+
+### First end-to-end content mod
+
+- [ ] Register entirely new items through typed Rust APIs. Support registry
+  keys, factories, component defaults, behavior, creative tabs, translations,
+  item models and generated resources. Verify give, use, save and reload.
+- [ ] Register new mob types through typed Rust APIs. Supply a Rust-backed
+  entity factory, dimensions, category, tracking, persistence and spawn egg.
+  Prove spawn, summon, save, load and client tracking.
+- [ ] Define custom mob attributes and AI goals in Rust. Cover defaults,
+  modifiers, target selection, goal priorities, conflicting controls and
+  start, tick and stop behavior on the logical server.
+- [ ] Configure natural spawning with typed biome selectors, weights, group
+  sizes, placement rules and spawn predicates. Test allowed and excluded
+  biomes independently of manual spawning.
+- [ ] Register custom entity renderers from Rust. Cover models, layers,
+  textures, animation, render state extraction and resource reload. Verify
+  the renderer on a client and load the same JAR on a dedicated server
+  without resolving client classes.
+
+### Complete the remaining public surface
+
+- [ ] Add typed block and block entity registration, properties, ticking,
+  interaction, block rendering, fluids, content registries and block lookups.
+- [ ] Add registry sync, tags, components, attachments, serialization,
+  persistent data and transactional item, fluid and custom resource storage.
+- [ ] Cover recipes, loot, advancements, game rules, world generation,
+  dimensions, biome changes, packs, load conditions, reload and data generation.
+- [ ] Complete event factories, phases, custom invokers, commands,
+  permissions, chat, mod protocol negotiation and both directions of
+  configuration and play networking.
+- [ ] Complete screens, menus, client input, HUD, model loading, render
+  passes, meshes, sound, particles, debugging and crash reporting.
+- [ ] Track Loader entrypoints, optional mod integrations, public JVM
+  extension points and version-specific mixin needs. Verify a Java mod
+  consuming each new Rust-backed interface.
+- [ ] Compare public classes, fields, overloads, callback contracts and
+  injected extensions against the exact pinned modules. Record supported,
+  partial, missing and explicitly inapplicable entries with evidence.
+  Do not count raw JNI access, custom Java in a port, a translated utility
+  method or a successful catalog scan as a complete typed API.
+- [ ] For each group, exercise a Rust-only consumer, generated adapters,
+  negative and omitted-feature cases, and the relevant Linux client,
+  integrated and dedicated server paths. Verify cross-mod interoperability,
+  resource reload, disconnect and reconnect where applicable.
+
 ## Java bridge and templates
 
 - [ ] Audit `java/` and its generated output. Document which code needs JVM
