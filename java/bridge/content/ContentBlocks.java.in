@@ -47,10 +47,14 @@ final class ContentBlocks {
         protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos,
                 Player player, BlockHitResult hit) {
             if (!(level instanceof ServerLevel server)) return super.useWithoutItem(state, level, pos, player, hit);
-            if (!server.getServer().isSameThread() || player.level() != server
-                    || server.getBlockState(pos).getBlock() != this) return InteractionResult.FAIL;
-            return NativeBridge.Interactions.result(ContentApi.useBlock(slot, player, level, pos));
+            return interact(this, slot, server, pos, player);
         }
+    }
+
+    static InteractionResult interact(Block block, int slot, ServerLevel server, BlockPos pos, Player player) {
+        if (!server.getServer().isSameThread() || player.level() != server
+                || server.getBlockState(pos).getBlock() != block) return InteractionResult.FAIL;
+        return NativeBridge.Interactions.result(ContentApi.useBlock(slot, player, server, pos));
     }
     // @end
 
@@ -61,6 +65,14 @@ final class ContentBlocks {
         // @if content.block_use
         allowed |= 16;
         var active = new LinkedHashMap<ResourceKey<Block>, Integer>();
+        // @end
+        // @if content.block_entity
+        allowed |= 32;
+        var entities = new LinkedHashMap<ResourceKey<Block>, ContentBlockEntity.Settings>();
+        int tickSlot = 0;
+        // @end
+        // @if content.block_tick
+        allowed |= 64;
         // @end
         while (data.hasRemaining()) {
             if (data.remaining() < 2) throw invalid();
@@ -108,10 +120,31 @@ final class ContentBlocks {
                 case 8 -> BlockSoundSets.SAND;
                 default -> throw invalid();
             });
+            // @if content.block_entity
+            if ((flags & 32) != 0) {
+                if (data.remaining() < 4) throw invalid();
+                if (BuiltInRegistries.BLOCK_ENTITY_TYPE.containsKey(id)) {
+                    throw new IllegalStateException("Duplicate block entity " + id);
+                }
+                int tick = (flags & 64) != 0 ? tickSlot++ : -1;
+                entities.put(key, new ContentBlockEntity.Settings(data.getInt(), tick));
+            } else if ((flags & 64) != 0) throw invalid();
+            // @end
             entries.put(key, properties);
         }
         // Construct intrusive holders only after validating every record.
         entries.forEach((key, properties) -> {
+            // @if content.block_entity
+            var settings = entities.get(key);
+            if (settings != null) {
+                int action = -1;
+                // @if content.block_use
+                action = active.getOrDefault(key, -1);
+                // @end
+                new ContentBlockEntity(properties, settings, action).register(key);
+                return;
+            }
+            // @end
             Block block =
                 // @if content.block_use
                 active.containsKey(key) ? new Active(properties, active.get(key)) :

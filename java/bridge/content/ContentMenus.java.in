@@ -1,0 +1,176 @@
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Set;
+import net.fabricmc.fabric.api.menu.v1.ExtendedMenuType;
+// @if content.menus.open.v1
+import net.fabricmc.fabric.api.menu.v1.ExtendedMenuProvider;
+// @end
+import net.minecraft.core.Registry;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.codec.ByteBufCodecs;
+import net.minecraft.resources.Identifier;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.SimpleContainer;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.ChestMenu;
+import net.minecraft.world.item.ItemStack;
+
+/** Registered types are common to both sides. Opening state belongs to an individual menu. */
+public final class ContentMenus {
+    private static Map<Identifier, Definition> definitions = Map.of();
+
+    private ContentMenus() {}
+
+    private static final class Definition {
+        final int rows;
+        final Component title;
+        final ExtendedMenuType<Tray, Integer> type;
+
+        Definition(int rows, String title) {
+            this.rows = rows;
+            this.title = Component.literal(title);
+            type = new ExtendedMenuType<>((id, inventory, data) -> new Tray(this, id, inventory, data),
+                ByteBufCodecs.INT);
+        }
+    }
+
+    public static final class Tray extends ChestMenu {
+        private final Player owner;
+        private final int payload;
+        private boolean closed;
+
+        private Tray(Definition definition, int id, Inventory inventory, int payload) {
+            super(definition.type, id, inventory, new SimpleContainer(definition.rows * 9), definition.rows);
+            this.payload = payload;
+            owner = inventory.player;
+        }
+
+        public int payload() {
+            return payload;
+        }
+
+        @Override
+        public boolean stillValid(Player player) {
+            return !closed && player == owner && player.isAlive()
+                && (!(player instanceof ServerPlayer server) || !server.hasDisconnected())
+                && super.stillValid(player);
+        }
+
+        @Override
+        public ItemStack quickMoveStack(Player player, int slot) {
+            if (!stillValid(player) || slot < 0 || slot >= slots.size()) return ItemStack.EMPTY;
+            return super.quickMoveStack(player, slot);
+        }
+
+        @Override
+        public void removed(Player player) {
+            if (player != owner || closed) return;
+            closed = true;
+            // Vanilla handles the cursor separately from container contents.
+            // Both paths return or drop items, including during disconnect.
+            super.removed(player);
+            if (player instanceof ServerPlayer) clearContainer(player, getContainer());
+        }
+    }
+
+    // @if content.menus.open.v1
+    private record Opening(Definition definition, int data) implements ExtendedMenuProvider<Integer> {
+        @Override
+        public Integer getScreenOpeningData(ServerPlayer player) {
+            return data;
+        }
+
+        @Override
+        public Component getDisplayName() {
+            return definition.title.copy();
+        }
+
+        @Override
+        public Tray createMenu(int id, Inventory inventory, Player player) {
+            return new Tray(definition, id, inventory, data);
+        }
+    }
+
+    static boolean open(Object viewer, String name, int payload) {
+        if (!(viewer instanceof ServerPlayer player) || !player.level().getServer().isSameThread()
+                || player.connection == null || player.hasDisconnected() || !player.isAlive()
+                || player.isSpectator()) return false;
+        var definition = definitions.get(Identifier.parse(name));
+        return definition != null && player.openMenu(new Opening(definition, payload)).isPresent();
+    }
+    // @end
+
+    // @if content.menu_current
+    private static Tray current(Object viewer, String name) {
+        if (!(viewer instanceof Player player)
+                || (player instanceof ServerPlayer server && !server.level().getServer().isSameThread())
+                || !(player.containerMenu instanceof Tray tray) || !tray.stillValid(player)) return null;
+        var definition = definitions.get(Identifier.parse(name));
+        return definition != null && tray.getType() == definition.type ? tray : null;
+    }
+    // @end
+
+    // @if content.menu_payload
+    static long payload(Object viewer, String name) {
+        var tray = current(viewer, name);
+        return tray == null ? 0 : (1L << 32) | Integer.toUnsignedLong(tray.payload);
+    }
+    // @end
+
+    // @if content.menu_slot
+    static ItemStack stack(Object viewer, String name, int slot) {
+        var tray = current(viewer, name);
+        if (tray == null || slot < 0 || slot >= tray.getContainer().getContainerSize()) return null;
+        return tray.getContainer().getItem(slot);
+    }
+    // @end
+
+    static Set<Identifier> ids() {
+        return definitions.keySet();
+    }
+
+    public static ExtendedMenuType<Tray, Integer> type(Identifier id) {
+        var definition = definitions.get(id);
+        if (definition == null) throw new IllegalArgumentException("Unknown menu " + id);
+        return definition.type;
+    }
+
+    private static IllegalStateException invalid() {
+        return new IllegalStateException("Invalid @ID@ menu definitions");
+    }
+
+    private static String read(ByteBuffer bytes, int limit) {
+        if (bytes.remaining() < 2) throw invalid();
+        int length = Short.toUnsignedInt(bytes.getShort());
+        if (length == 0 || length > limit || length > bytes.remaining()) throw invalid();
+        var text = new String(bytes.array(), bytes.position(), length, StandardCharsets.UTF_8);
+        bytes.position(bytes.position() + length);
+        return text;
+    }
+
+    static void install() {
+        var bytes = new byte[65536];
+        int length = ContentApi.menus(bytes);
+        if (length < 4 || length > bytes.length) throw invalid();
+        var data = ByteBuffer.wrap(bytes, 0, length);
+        if (data.getInt() != 0x52464d4e) throw invalid();
+        var pending = new LinkedHashMap<Identifier, Definition>();
+        while (data.hasRemaining()) {
+            var id = Identifier.parse(read(data, 65535));
+            var title = read(data, 1024);
+            if (!id.getNamespace().equals("@ID@") || id.getPath().isEmpty() || !data.hasRemaining()) throw invalid();
+            int rows = Byte.toUnsignedInt(data.get());
+            if (rows < 1 || rows > 6) throw invalid();
+            if (pending.containsKey(id) || BuiltInRegistries.MENU.containsKey(id)) {
+                throw new IllegalStateException("Duplicate menu " + id);
+            }
+            pending.put(id, new Definition(rows, title));
+        }
+        pending.forEach((id, definition) -> Registry.register(BuiltInRegistries.MENU, id, definition.type));
+        definitions = java.util.Collections.unmodifiableMap(pending);
+    }
+}

@@ -184,9 +184,11 @@ public final class FabricEventsTest implements FabricClientGameTest {
                 expect(BlockEvents.USE_WITHOUT_ITEM.invoker().useWithoutItem(state, level, pos, player, hit),
                     InteractionResult.PASS);
             });
+            ClientKeyChecks.run(context);
             ItemClientChecks.run(context, world);
             MobRendererChecks.trackAndReload(context, world);
             context.runOnClient(ItemClientChecks::afterReload);
+            MenuClientChecks.run(context, world);
             context.runOnClient(BlockAssetChecks::afterReload);
         }
     }

@@ -116,6 +116,7 @@ pub mod minecraft {
     }
 }
 pub mod client {
+    pub mod keys;
     pub mod sections;
     pub mod ui;
 
@@ -237,25 +238,31 @@ macro_rules! export_vulkan {
 
 #[doc(hidden)]
 pub mod __private {
+    pub use crate::client::keys as client_keys;
     pub use crate::client::{sections as client_sections, ui as client_ui};
+    fabric_bindings::if_content_block_tick! { pub use crate::content::tick_block; }
     fabric_bindings::if_content_block_use! { pub use crate::content::use_block; }
     fabric_bindings::if_content_item_use! { pub use crate::content::use_item; }
     pub use crate::content::mob::{
         check_spawn as mob_predicate, create as create_mob, definitions as content_mobs,
         dispatch as mob_goal,
     };
-    pub use crate::content::{blocks as content_blocks, initialize, items as content_items};
+    pub use crate::content::{
+        blocks as content_blocks, initialize, items as content_items, menus as content_menus,
+    };
     pub use crate::events::dispatch;
     pub use crate::events::eligibility::{counts, groups};
     #[cfg(not(feature = "vulkan"))]
     pub use crate::export_vulkan;
     pub use crate::server::commands::dispatch as dispatch_command;
     pub use crate::server::play::dispatch as dispatch_play;
+    pub use fabric_bindings::if_client_keys;
     pub use fabric_bindings::{SELECTION, export_dispatch, omitted, retains_reflection};
     pub use fabric_bindings::{
-        if_client_options, if_client_sections, if_client_startup, if_content_block_use,
-        if_content_blocks, if_content_item_use, if_content_items, if_content_mob_goals,
-        if_content_mob_predicate, if_content_mobs, if_vulkan,
+        if_client_options, if_client_sections, if_client_startup, if_content_block_tick,
+        if_content_block_use, if_content_blocks, if_content_item_use, if_content_items,
+        if_content_menus, if_content_mob_goals, if_content_mob_predicate, if_content_mobs,
+        if_vulkan,
     };
     pub use fabric_runtime::jni;
     pub use fabric_runtime::{

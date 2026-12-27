@@ -25,7 +25,15 @@ const CATALOG: &str = include_str!("../../fabric-bindings/src/catalog.json");
 const STATICS: &str = include_str!("../../fabric-bindings/src/statics.rs");
 
 #[derive(Deserialize)]
+struct PrivateWrite {
+    java: String,
+    member: String,
+    descriptor: String,
+}
+
+#[derive(Deserialize)]
 struct Projection {
+    private_writes: BTreeMap<String, PrivateWrite>,
     classes: BTreeMap<String, Class>,
     events: Vec<Family>,
 }
@@ -420,6 +428,19 @@ pub fn generate_with_statics(
     }
     let api = projection();
     let mut report = Report::default();
+    // Private hot paths must still match the versioned Java source and bytecode.
+    // They deliberately do not expose cacheable public view methods.
+    for (key, write) in &api.private_writes {
+        let methods =
+            game.inspect()
+                .members(&write.java, std::slice::from_ref(&write.member), false)?;
+        ensure!(
+            matches!(methods.as_slice(), [m] if m.is_method
+                && m.owner == write.java.replace('.', "/")
+                && m.descriptor == write.descriptor),
+            "invalid private write {key}"
+        );
+    }
     for (name, class) in &api.classes {
         if class.callback_only {
             continue;

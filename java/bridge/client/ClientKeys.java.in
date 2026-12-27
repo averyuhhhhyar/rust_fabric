@@ -1,0 +1,100 @@
+import com.mojang.blaze3d.platform.InputConstants;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.util.HashSet;
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingContext;
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
+import net.minecraft.resources.Identifier;
+
+/** Loaded by the client entrypoint only. All mappings remain owned by Minecraft. */
+final class ClientKeys {
+    private static KeyMapping[] mappings;
+
+    static void install() {
+        if (mappings != null || Minecraft.getInstance().options != null) {
+            throw new IllegalStateException("Key mapping registration closed");
+        }
+        var bytes = new byte[65536];
+        int length = ClientApi.keys(bytes);
+        if (length < 4 || length > bytes.length) throw invalid();
+        var data = ByteBuffer.wrap(bytes, 0, length);
+        if (data.getInt() != 0x52464b31) throw invalid();
+        // KeyMapping's constructor mutates global name and physical-key tables.
+        // Check the full batch before constructing any mapping.
+        var names = new HashSet<String>();
+        boolean modCategory = false;
+        while (data.hasRemaining()) {
+            String name = name(data);
+            if (!names.add(name) || KeyMapping.get(name) != null) {
+                throw new IllegalStateException("Duplicate key mapping " + name);
+            }
+            input(data);
+            if (data.remaining() < 2) throw invalid();
+            int category = data.get();
+            int context = data.get();
+            if (category < 0 || category > 5 || context < 0 || context > 2) throw invalid();
+            modCategory |= category == 0;
+        }
+        var custom = modCategory ? KeyMapping.Category.register(Identifier.parse("@ID@:controls")) : null;
+        var categories = new KeyMapping.Category[]{custom, KeyMapping.Category.GAMEPLAY,
+            KeyMapping.Category.MOVEMENT, KeyMapping.Category.INVENTORY, KeyMapping.Category.MULTIPLAYER,
+            KeyMapping.Category.MISC};
+        var contexts = new KeyMappingContext[]{KeyMappingContext.IN_GAME, KeyMappingContext.IN_SCREEN,
+            KeyMappingContext.ALL};
+        var installed = new KeyMapping[names.size()];
+        data.position(4);
+        for (int slot = 0; slot < installed.length; ++slot) {
+            String name = name(data);
+            var input = input(data);
+            var key = new KeyMapping(name, input.getType(), input.getValue(), categories[data.get()]);
+            installed[slot] = KeyMappingHelper.registerKeyMapping(key, contexts[data.get()]);
+        }
+        mappings = installed;
+    }
+
+    private static String ascii(ByteBuffer data) {
+        if (!data.hasRemaining()) throw invalid();
+        int size = Byte.toUnsignedInt(data.get());
+        if (size == 0 || size > data.remaining()) throw invalid();
+        byte[] path = new byte[size];
+        data.get(path);
+        return new String(path, StandardCharsets.US_ASCII);
+    }
+
+    private static InputConstants.Key input(ByteBuffer data) {
+        String name = ascii(data);
+        var key = InputConstants.getKey(name);
+        if (!key.getName().equals(name)) throw invalid();
+        return key;
+    }
+
+    private static String name(ByteBuffer data) {
+        String id = ascii(data);
+        if (!id.matches("[a-z0-9_-]+")) throw invalid();
+        return "key.@ID@." + id;
+    }
+
+    private static IllegalArgumentException invalid() {
+        return new IllegalArgumentException("Invalid key mappings for @ID@");
+    }
+
+    static boolean query(Object client, int slot, int op, int other) {
+        var game = Minecraft.getInstance();
+        if (client != game || !game.isSameThread()) throw new IllegalStateException("Off client thread");
+        KeyMapping key = mappings[slot];
+        return switch (op) {
+            // @if client.keys.consume_click.v1
+            case 0 -> key.consumeClick();
+            // @end
+            case 1 -> key.isDown();
+            case 2 -> key.isUnbound();
+            case 3 -> key.isDefault();
+            case 4 -> KeyMappingContext.of(key).isActive(game);
+            case 5 -> slot != other && !key.isUnbound() && key.same(mappings[other])
+                && KeyMappingContext.conflicts(KeyMappingContext.of(key), KeyMappingContext.of(mappings[other]));
+            default -> throw invalid();
+        };
+    }
+}

@@ -62,6 +62,45 @@ const GLIDER_LAYERS: &[fabric::content::mob::ModelLayer] =
     )
     .when_bits(2)];
 const GLIDER_BODY: &[Cuboid] = &[Cuboid::new([-4, 0, -4], [8, 14, 8], [0, 0])];
+use fabric::content::{MenuKey, MenuPayload, MenuSlot, SimpleMenu};
+
+const TRAY: &str = "rustfabric_lifecycle:tray";
+
+fn use_menu(
+    player: &Player<'_, '_>,
+    level: &Level<'_, '_>,
+    hand: InteractionHand,
+) -> fabric::Result<InteractionResult> {
+    let key = MenuKey::parse(TRAY).expect("fixed menu identifier");
+    if hand == InteractionHand::MainHand {
+        if level.is_client_side()? {
+            return Ok(InteractionResult::Success);
+        }
+        return Ok(if key.open(player, MenuPayload(i32::MIN))? {
+            InteractionResult::SuccessServer
+        } else {
+            InteractionResult::Fail
+        });
+    }
+    let first = MenuSlot::at(0, 0).unwrap();
+    let past_end = MenuSlot::at(2, 0).unwrap();
+    let payload = key.payload(player)?;
+    let slot = key.slot(player, first)?;
+    Ok(match (payload, slot) {
+        (None, None) => InteractionResult::Pass,
+        (Some(MenuPayload(i32::MIN)), Some(stack)) if key.slot(player, past_end)?.is_none() => {
+            if stack.is_empty() {
+                InteractionResult::Success
+            } else if stack.count() == 7 {
+                InteractionResult::Consume
+            } else {
+                InteractionResult::Fail
+            }
+        }
+        _ => InteractionResult::Fail,
+    })
+}
+
 const GEM: &str = "rustfabric_lifecycle:gem";
 
 fn use_gem(
@@ -105,6 +144,9 @@ pub(super) fn register() -> Result<(), RegistrationError> {
         Block::new()
             .strength(3.0, 7.0)
             .light(12)
+            .block_entity(
+                fabric::content::BlockEntity::new(-1).server_tick(|tick| tick.data.wrapping_add(1)),
+            )
             .on_use(|player, level, position| {
                 if player.is_spectator()? || level.block_state(position)?.is_air()? {
                     return Ok(InteractionResult::Pass);
@@ -171,7 +213,8 @@ pub(super) fn register() -> Result<(), RegistrationError> {
         .expect("register glider");
     ItemKey::parse("rustfabric_lifecycle:glider_spawn_egg")?
         .register(|| Item::new().spawn_egg(glider))?;
-    ItemKey::parse("rustfabric_lifecycle:plain")?.register(Item::new)?;
+    MenuKey::parse(TRAY)?.register(SimpleMenu::new(2, "Rust tray"))?;
+    ItemKey::parse("rustfabric_lifecycle:plain")?.register(|| Item::new().on_use(use_menu))?;
     let gem = fabric::content::item!(
         "rustfabric_lifecycle:gem",
         texture = "minecraft:item/amethyst_shard",

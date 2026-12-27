@@ -42,6 +42,14 @@
 //! alone does not select registration support. Translation keys merge with
 //! authored language files. Conflicting keys and model files are errors.
 
+mod menu;
+pub use menu::{MenuKey, MenuPayload, MenuSlot, MenuViewer, SimpleMenu};
+mod block_entity;
+pub use block_entity::{BlockEntity, BlockTick};
+fabric_bindings::if_content_block_tick! {
+    #[doc(hidden)]
+    pub use block_entity::tick_block;
+}
 pub use block::{Block, BlockKey, BlockSound, BlockUse};
 fabric_bindings::if_content_block_use! {
     #[doc(hidden)]
@@ -271,6 +279,7 @@ pub enum RegistrationError {
     DescriptorFull,
     IncompatibleBlockItem,
     UnregisteredBlock,
+    InvalidMenu,
     InvalidBlockSettings,
     IncompatibleSpawnEgg,
     UnregisteredMob,
@@ -281,7 +290,7 @@ impl fmt::Display for RegistrationError {
         use RegistrationError::*;
         f.write_str(match self {
             InvalidKey => "expected a lowercase namespaced identifier",
-            OutsideInitializer => "register items on the common initializer thread",
+            OutsideInitializer => "register content on the common initializer thread",
             ForeignNamespace => "the namespace must match the mod ID",
             Duplicate => "duplicate registration in this registry",
             InvalidStackSize => "expected an item stack size from 1 to 99",
@@ -289,6 +298,9 @@ impl fmt::Display for RegistrationError {
             StackableDamageable => "a damageable item must have a stack size of one",
             IncompatibleBlockItem => "a block item cannot override use or act as a spawn egg",
             UnregisteredBlock => "register this block before its item",
+            InvalidMenu => {
+                "menus require one to six rows and a nonempty title of at most 1024 UTF-8 bytes"
+            }
             InvalidBlockSettings => "invalid block strength, blast resistance or light level",
             IncompatibleSpawnEgg => "a spawn egg cannot override item use",
             UnregisteredMob => "register this mob before its spawn egg",
@@ -301,9 +313,13 @@ impl std::error::Error for RegistrationError {}
 
 #[doc(hidden)]
 pub fn initialize(entries: &fabric_runtime::Entries, kind: i32, id: &'static str) -> i32 {
+    if kind == 2 && fabric_bindings::CLIENT_KEYS {
+        return crate::client::keys::initialize(id, || fabric_runtime::initialize(entries, kind));
+    }
     if kind != 1
         || !(fabric_bindings::CONTENT_ITEMS
             || fabric_bindings::CONTENT_MOBS
+            || fabric_bindings::CONTENT_MENUS
             || fabric_bindings::CONTENT_BLOCKS)
     {
         return fabric_runtime::initialize(entries, kind);
@@ -324,13 +340,25 @@ pub fn initialize(entries: &fabric_runtime::Entries, kind: i32, id: &'static str
                 items()
             }
         };
-        if fabric_bindings::CONTENT_BLOCKS {
-            block::initialize(id, mobs)
+        let blocks = || {
+            if fabric_bindings::CONTENT_BLOCKS {
+                block::initialize(id, mobs)
+            } else {
+                mobs()
+            }
+        };
+        if fabric_bindings::CONTENT_MENUS {
+            menu::initialize(id, blocks)
         } else {
-            mobs()
+            blocks()
         }
     })
     .unwrap_or(-2)
+}
+
+#[doc(hidden)]
+pub fn menus(out: &mut [u8]) -> i32 {
+    menu::take(out)
 }
 
 #[doc(hidden)]

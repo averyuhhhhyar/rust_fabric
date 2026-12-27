@@ -9,6 +9,28 @@ const MOBS: &str = include_str!("../../../../java/bridge/content/ContentMobs.jav
 const ITEMS: &str = include_str!("../../../../java/bridge/content/ContentItems.java.in");
 
 pub(super) fn compile(m: &Mod, plan: &Plan, tmp: &Path, javac: &mut Command) -> Result<()> {
+    if plan.includes("content.menus") {
+        ensure!(
+            m.flags & 2 != 0,
+            "menus require a ClientModInitializer for the inventory screen"
+        );
+        hooks::source(
+            tmp,
+            &format!("{}.ContentMenus", m.namespace),
+            &super::selected(
+                include_str!("../../../../java/bridge/content/ContentMenus.java.in"),
+                |key| plan.includes(key),
+            )
+            .replace("@ID@", &m.id),
+            javac,
+        )?;
+        hooks::source(
+            tmp,
+            &format!("{}.ContentMenuScreens", m.namespace),
+            include_str!("../../../../java/bridge/content/ContentMenuScreens.java.in"),
+            javac,
+        )?;
+    }
     if plan.includes("content.mob_render") {
         ensure!(
             m.flags & 2 != 0,
@@ -69,6 +91,17 @@ pub(super) fn compile(m: &Mod, plan: &Plan, tmp: &Path, javac: &mut Command) -> 
             javac,
         )?;
     }
+    if plan.includes("content.block_entity") {
+        hooks::source(
+            tmp,
+            &format!("{}.ContentBlockEntity", m.namespace),
+            &super::selected(
+                include_str!("../../../../java/bridge/content/ContentBlockEntity.java.in"),
+                |key| plan.includes(key),
+            ),
+            javac,
+        )?;
+    }
     if plan.includes("content.blocks") {
         hooks::source(
             tmp,
@@ -93,10 +126,33 @@ pub(super) fn compile(m: &Mod, plan: &Plan, tmp: &Path, javac: &mut Command) -> 
 }
 
 pub(super) fn inspect(archive: &mut ZipArchive<File>, prefix: &str, plan: &Plan) -> Result<()> {
+    for name in [
+        "ContentBlockEntity",
+        "ContentBlockEntity$Settings",
+        "ContentBlockEntity$Data",
+    ] {
+        ensure!(
+            archive
+                .index_for_name(&format!("{prefix}/{name}.class"))
+                .is_some()
+                == plan.includes("content.block_entity"),
+            "missing or unexpected block entity adapter {name}"
+        );
+    }
+
     let mobs = plan.includes("content.mobs");
+    let menus = plan.includes("content.menus");
+    inspect_writer(archive, prefix, "ContentMenus", menus)?;
+    inspect_writer(archive, prefix, "ContentMenuScreens", menus)?;
     let render = plan.includes("content.mob_render");
     inspect_writer(archive, prefix, "ContentRenderers", render)?;
     for (name, selected) in [
+        ("ContentMenus$Definition", menus),
+        ("ContentMenus$Tray", menus),
+        (
+            "ContentMenus$Opening",
+            plan.includes("content.menus.open.v1"),
+        ),
         ("ContentAttributes", plan.includes("content.mob_attributes")),
         (
             "ContentAttributes$Entry",
@@ -123,7 +179,7 @@ pub(super) fn inspect(archive: &mut ZipArchive<File>, prefix: &str, plan: &Plan)
                 .index_for_name(&format!("{prefix}/{name}.class"))
                 .is_some()
                 == selected,
-            "missing or unexpected mob adapter {name}"
+            "missing or unexpected content adapter {name}"
         );
     }
     inspect_writer(archive, prefix, "ContentMobs", mobs)?;
@@ -222,6 +278,17 @@ mod tests {
                 false,
             ),
             (Mode::Selected, vec!["content.spawn_egg"], true),
+            (Mode::Selected, vec!["content.block_entity"], false),
+            (Mode::Selected, vec!["content.block_tick"], false),
+            (
+                Mode::Selected,
+                vec!["content.block_tick", "content.block_use"],
+                false,
+            ),
+            (Mode::Selected, vec!["content.menus"], false),
+            (Mode::Selected, vec!["content.menus.open.v1"], false),
+            (Mode::Selected, vec!["content.menu_payload"], false),
+            (Mode::Selected, vec!["content.menu_slot"], false),
             (Mode::Selected, vec!["content.blocks"], false),
             (Mode::Selected, vec!["content.block_use"], false),
             (
@@ -249,13 +316,51 @@ mod tests {
             let mut javac = Command::new("javac");
             let render = plan.includes("content.mob_render");
             let spawn = plan.includes("content.mob_spawn");
-            if render {
+            let menus = plan.includes("content.menus");
+            if render || menus {
                 m.flags = 1;
                 assert!(compile(&m, &plan, tmp.path(), &mut javac).is_err());
             }
             m.flags = 3;
             compile(&m, &plan, tmp.path(), &mut javac)?;
             let pkg = tmp.path().join("dev/example");
+            let definitions = pkg.join("ContentMenus.java");
+            assert_eq!(definitions.exists(), menus);
+            assert_eq!(pkg.join("ContentMenuScreens.java").exists(), menus);
+            if menus {
+                assert!(super::super::needs_netty(&plan));
+                let source = std::fs::read_to_string(definitions)?;
+                assert!(!source.contains("net.minecraft.client.") && !source.contains("@ID@"));
+                assert_eq!(
+                    source.contains("player.openMenu("),
+                    plan.includes("content.menus.open.v1")
+                );
+                assert_eq!(
+                    source.contains("static long payload("),
+                    plan.includes("content.menu_payload")
+                );
+                assert_eq!(
+                    source.contains("static ItemStack stack("),
+                    plan.includes("content.menu_slot")
+                );
+                let native = super::super::bridge(&m, &[], &plan)?;
+                assert_eq!(
+                    native.contains("stackData(stack)"),
+                    plan.includes("content.menu_slot")
+                );
+                assert_eq!(
+                    native.contains("ContentMenus.open("),
+                    plan.includes("content.menus.open.v1")
+                );
+                assert_eq!(
+                    native.contains("ContentMenus.payload("),
+                    plan.includes("content.menu_payload")
+                );
+                assert_eq!(
+                    native.contains("ContentMenus.stack("),
+                    plan.includes("content.menu_slot")
+                );
+            }
             assert_eq!(pkg.join("ContentRenderers.java").exists(), render);
             assert_eq!(pkg.join("ContentAppearance.java").exists(), render);
             if render {
@@ -281,6 +386,19 @@ mod tests {
             let goals = plan.includes("content.mob_goals");
             assert_eq!(pkg.join("ContentAttributes.java").exists(), attributes);
             assert_eq!(pkg.join("ContentGoals.java").exists(), goals);
+            let data = pkg.join("ContentBlockEntity.java");
+            assert_eq!(data.exists(), plan.includes("content.block_entity"));
+            if data.exists() {
+                let source = std::fs::read_to_string(data)?;
+                assert_eq!(
+                    source.contains("ContentApi.tickBlock("),
+                    plan.includes("content.block_tick")
+                );
+                assert_eq!(
+                    source.contains("ContentBlocks.interact("),
+                    plan.includes("content.block_use")
+                );
+            }
             let blocks = plan.includes("content.blocks");
             assert_eq!(pkg.join("ContentBlocks.java").exists(), blocks);
             if blocks {
@@ -300,7 +418,9 @@ mod tests {
             assert_eq!(
                 javac.get_args().count(),
                 usize::from(selected)
+                    + 2 * usize::from(menus)
                     + usize::from(blocks)
+                    + usize::from(plan.includes("content.block_entity"))
                     + usize::from(mobs)
                     + usize::from(attributes)
                     + usize::from(goals)

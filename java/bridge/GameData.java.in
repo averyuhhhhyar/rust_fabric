@@ -1,3 +1,9 @@
+    // @if keys
+    // No client classes in the descriptor of the shared server bridge.
+    private static boolean queryKey(Object client, int slot, int op, int other) {
+        return ClientKeys.query(client, slot, op, other);
+    }
+    // @end
     // @if blocks
     private static byte[] blockKeys() {
         var data = new StringBuilder();

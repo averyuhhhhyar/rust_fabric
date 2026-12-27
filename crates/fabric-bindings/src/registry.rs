@@ -517,6 +517,47 @@ impl Inventory<'_, '_> {
     }
 }
 
+// Query and encode a slot in one JNI call on the live owner frame. A
+// missing menu or invalid cell has no payload. The actual empty stack is
+// still encoded as one slot, with the presence bit clear.
+pub fn menu_slot<'local, T>(
+    viewer: &super::View<'_, 'local, T>,
+    key: &str,
+    slot: u8,
+) -> Result<Option<StackSnapshot>>
+where
+    T: Into<JObject<'local>> + AsRef<JObject<'local>>,
+{
+    #[cfg(not(rf_content_menu_slot))]
+    {
+        let _ = (viewer, key, slot);
+        super::omitted("__rustfabric_use_v2[content.menu_slot]__")
+    }
+    #[cfg(rf_content_menu_slot)]
+    {
+        let (frame, raw) = viewer.local()?;
+        let data = {
+            let mut env = frame.env_mut()?;
+            let name = Auto::new(env.new_string(key)?);
+            env.call_static_method(
+                &frame.bridge,
+                jni_str!("menuSlot"),
+                jni_sig!("(Ljava/lang/Object;Ljava/lang/String;I)[B"),
+                &[
+                    JValue::Object(raw.as_ref()),
+                    JValue::Object(&name),
+                    JValue::Int(slot.into()),
+                ],
+            )?
+            .l()?
+        };
+        if data.is_null() {
+            return Ok(None);
+        }
+        read_payload(frame, data, true, |reader| reader.single()).map(Some)
+    }
+}
+
 impl ItemStack<'_, '_> {
     #[cfg(not(rf_stack))]
     pub fn snapshot(&self) -> Result<StackSnapshot> {

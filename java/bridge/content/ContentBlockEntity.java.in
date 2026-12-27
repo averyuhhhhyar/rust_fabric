@@ -1,0 +1,106 @@
+import net.fabricmc.fabric.api.object.builder.v1.block.entity.FabricBlockEntityTypeBuilder;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Registry;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.EntityBlock;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.entity.BlockEntityType;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.storage.ValueInput;
+import net.minecraft.world.level.storage.ValueOutput;
+// @if content.block_use
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.phys.BlockHitResult;
+// @end
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.Level;
+// @if content.block_tick
+import net.minecraft.world.level.block.entity.BlockEntityTicker;
+// @end
+
+/** One registered block and block-entity type for each retained definition. */
+final class ContentBlockEntity extends Block implements EntityBlock {
+    record Settings(int initial, int tickSlot) {}
+
+    private final Settings settings;
+    private BlockEntityType<Data> type;
+    // @if content.block_use
+    private final int action;
+    // @end
+
+    ContentBlockEntity(Properties properties, Settings settings, int action) {
+        super(properties);
+        this.settings = settings;
+        // @if content.block_use
+        this.action = action;
+        // @end
+    }
+
+    void register(ResourceKey<Block> key) {
+        Registry.register(BuiltInRegistries.BLOCK, key, this);
+        type = Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, key.identifier(),
+            FabricBlockEntityTypeBuilder.create(this::newBlockEntity, this).build());
+    }
+
+    @Override
+    public Data newBlockEntity(BlockPos pos, BlockState state) {
+        return new Data(type, pos, state, settings.initial());
+    }
+
+    // @if content.block_use
+    @Override
+    protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos,
+            Player player, BlockHitResult hit) {
+        if (action < 0 || !(level instanceof ServerLevel server)) {
+            return super.useWithoutItem(state, level, pos, player, hit);
+        }
+        return ContentBlocks.interact(this, action, server, pos, player);
+    }
+    // @end
+
+    // @if content.block_tick
+    @Override
+    public <T extends BlockEntity> BlockEntityTicker<T> getTicker(Level level, BlockState state,
+            BlockEntityType<T> requested) {
+        if (settings.tickSlot() < 0 || requested != type || !(level instanceof ServerLevel server)) return null;
+        return (world, pos, current, blockEntity) -> {
+            if (world != server || !server.getServer().isSameThread() || !(blockEntity instanceof Data data)
+                    || current.getBlock() != this || data.getType() != type || data.isRemoved()
+                    || data.getLevel() != server || !pos.equals(data.getBlockPos())) return;
+            long next = ContentApi.tickBlock(settings.tickSlot(), pos.getX(), pos.getY(), pos.getZ(),
+                server.getGameTime(), data.value);
+            if (next >>> 32 != 1) throw new LinkageError("Missing Rust block tick handler");
+            if (data.value != (int) next) {
+                data.value = (int) next;
+                data.setChanged();
+            }
+        };
+    }
+    // @end
+
+    static final class Data extends BlockEntity {
+        private final int initial;
+        private int value;
+
+        private Data(BlockEntityType<Data> type, BlockPos pos, BlockState state, int initial) {
+            super(type, pos, state);
+            this.initial = initial;
+            this.value = initial;
+        }
+
+        @Override
+        protected void saveAdditional(ValueOutput output) {
+            super.saveAdditional(output);
+            output.putInt("RustFabricData", value);
+        }
+
+        @Override
+        protected void loadAdditional(ValueInput input) {
+            super.loadAdditional(input);
+            value = input.getIntOr("RustFabricData", initial);
+        }
+    }
+}

@@ -245,6 +245,12 @@ fn expand(args: Tokens, item: ItemStruct) -> syn::Result<Tokens> {
                     rf::create_mob(slot, id)
                 }
             }
+            rf::if_content_menus! {
+                #[::fabric::java_export(class = #content_api, abi = "panama", name = "menus")]
+                fn __rf_menus(out: &mut [u8]) -> i32 {
+                    rf::content_menus(out)
+                }
+            }
             rf::if_content_blocks! {
                 #[::fabric::java_export(class = #content_api, abi = "panama", name = "blocks")]
                 fn __rf_blocks(out: &mut [u8]) -> i32 {
@@ -255,6 +261,12 @@ fn expand(args: Tokens, item: ItemStruct) -> syn::Result<Tokens> {
                 #[::fabric::java_export(class = #content_api, abi = "panama", name = "items")]
                 fn __rf_items(out: &mut [u8]) -> i32 {
                     rf::content_items(out)
+                }
+            }
+            rf::if_content_block_tick! {
+                #[::fabric::java_export(class = #content_api, abi = "panama", name = "tickBlock")]
+                fn __rf_tick_block(slot: i32, x: i32, y: i32, z: i32, game_time: i64, data: i32) -> i64 {
+                    rf::tick_block(slot, x, y, z, game_time, data)
                 }
             }
             rf::if_content_block_use! {
@@ -279,6 +291,12 @@ fn expand(args: Tokens, item: ItemStruct) -> syn::Result<Tokens> {
                     hand: i32,
                 ) -> ::fabric::Result<i32> {
                     rf::use_item(java, slot, player, level, hand)
+                }
+            }
+            rf::if_client_keys! {
+                #[::fabric::java_export(class = #client_api, abi = "panama", name = "keys")]
+                fn __rf_keys(out: &mut [u8]) -> i32 {
+                    rf::client_keys::definitions(out)
                 }
             }
             rf::if_client_options! {

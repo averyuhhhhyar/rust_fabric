@@ -186,6 +186,7 @@ fn game_data(plan: &Plan) -> String {
     selected(
         include_str!("../../../java/bridge/GameData.java.in"),
         |key| match key {
+            "keys" => plan.includes("client.keys"),
             "items" => plan.includes("table.items"),
             "blocks" => plan.includes("table.blocks"),
             "snapshots" => plan.snapshots(),
@@ -424,6 +425,15 @@ fn bridge(m: &Mod, libs: &[Library], plan: &Plan) -> Result<String> {
     if plan.includes("content.items") {
         install.insert_str(0, "if (kind == 1) ContentItems.install();\n            ");
     }
+    let menus = if plan.includes("content.menus") {
+        install.insert_str(0, "if (kind == 1) ContentMenus.install();\n            ");
+        selected(
+            include_str!("../../../java/bridge/content/MenuMethods.java.in"),
+            |key| plan.includes(key),
+        )
+    } else {
+        String::new()
+    };
     if plan.includes("content.blocks") {
         // Block items resolve their same-ID block before creating the item.
         install.insert_str(0, "if (kind == 1) ContentBlocks.install();\n            ");
@@ -447,7 +457,7 @@ fn bridge(m: &Mod, libs: &[Library], plan: &Plan) -> Result<String> {
         .replace("@INSTALL@", &install)
         .replace("@COMMANDS@", &format!("{callbacks}\n{player_context}"))
         .replace("@EVENTS@", &adapters(plan))
-        .replace("@HELPERS@", &format!("{}{held}", game_data(plan)))
+        .replace("@HELPERS@", &format!("{}{menus}{held}", game_data(plan)))
         .replace("@REFLECTION@", &hooks::reflection(m, plan)?))
 }
 
@@ -524,8 +534,18 @@ fn prepare_java(
             continue;
         }
         let class = format!("{}{suffix}", m.class);
+        let menu_setup = if kind == 2 && plan.includes("content.menus") {
+            " ContentMenuScreens.install();"
+        } else {
+            ""
+        };
         let renderer_setup = if kind == 2 && plan.includes("content.mob_render") {
             " ContentRenderers.install();"
+        } else {
+            ""
+        };
+        let key_setup = if kind == 2 && plan.includes("client.keys") {
+            " ClientKeys.install();"
         } else {
             ""
         };
@@ -538,7 +558,7 @@ fn prepare_java(
         fs::write(
             &path,
             format!(
-                "package {};\npublic final class {class} implements {interface} {{\n    @Override public void {method}() {{ NativeBridge.initialize({kind});{renderer_setup}{client_setup} }}\n}}\n",
+                "package {};\npublic final class {class} implements {interface} {{\n    @Override public void {method}() {{ NativeBridge.initialize({kind});{key_setup}{menu_setup}{renderer_setup}{client_setup} }}\n}}\n",
                 m.namespace
             ),
         )?;
@@ -592,10 +612,12 @@ fn authlib_is_only_needed_for_profile_bearing_adapters() -> Result<()> {
     Ok(())
 }
 
-// Play payloads and biome invalidations reference subclasses of ByteBuf.
+// Menu payloads, play payloads and biome invalidations reference subclasses of ByteBuf.
 // Minecraft provides these Netty libraries at runtime.
 fn needs_netty(plan: &Plan) -> bool {
-    plan.includes("server.play") || plan.includes("client.neighborhood")
+    plan.includes("content.menus")
+        || plan.includes("server.play")
+        || plan.includes("client.neighborhood")
 }
 
 fn resources(root: &Path, dir: &Path, files: &mut BTreeMap<String, Cow<'_, [u8]>>) -> Result<()> {
@@ -919,8 +941,28 @@ fn check_native_resources(
             plan.includes("server.player_context"),
             "(Ljava/lang/Object;)Ljava/lang/Object;",
         ),
+        (
+            "queryKey",
+            plan.includes("client.keys"),
+            "(Ljava/lang/Object;III)Z",
+        ),
         ("itemKeys", plan.includes("table.items"), "()[B"),
         ("blockKeys", plan.includes("table.blocks"), "()[B"),
+        (
+            "openMenu",
+            plan.includes("content.menus.open.v1"),
+            "(Ljava/lang/Object;Ljava/lang/String;I)Z",
+        ),
+        (
+            "menuPayload",
+            plan.includes("content.menu_payload"),
+            "(Ljava/lang/Object;Ljava/lang/String;)J",
+        ),
+        (
+            "menuSlot",
+            plan.includes("content.menu_slot"),
+            "(Ljava/lang/Object;Ljava/lang/String;I)[B",
+        ),
         ("stackData", plan.snapshots(), "(Ljava/lang/Object;)[B"),
     ] {
         use cafebabe::MethodAccessFlags as Method;

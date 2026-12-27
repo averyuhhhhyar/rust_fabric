@@ -11,6 +11,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.sounds.BlockSoundSets;
 import net.minecraft.world.phys.BlockHitResult;
@@ -87,6 +88,42 @@ public final class ContentTest {
         test.assertTrue(display.stream().filter(s -> s.is(item)).count() == 1
             && search.stream().anyMatch(s -> s.is(item)), "Block item appears in its creative tab");
         test.succeed();
+    }
+
+    @GameTest(maxTicks = 60)
+    public void blockEntity(GameTestHelper test) {
+        var level = test.getLevel();
+        var registries = level.registryAccess();
+        var local = new BlockPos(1, 1, 1);
+        var pos = test.absolutePos(local);
+        var id = Identifier.parse("rustfabric_lifecycle:beacon_brick");
+        var block = BuiltInRegistries.BLOCK.getOptional(id).orElseThrow();
+        var type = BuiltInRegistries.BLOCK_ENTITY_TYPE.getOptional(id).orElseThrow();
+        test.setBlock(local, block);
+        var state = level.getBlockState(pos);
+        var placed = level.getBlockEntity(pos);
+        test.assertTrue(placed != null && placed.getType() == type && type.isValid(state)
+            && !type.isValid(Blocks.STONE.defaultBlockState()), "One block per entity type");
+        var initial = placed.saveWithFullMetadata(registries);
+        test.assertTrue(initial.getInt("RustFabricData").orElseThrow() == -1, "Initial Rust block data");
+        test.runAfterDelay(5, () -> {
+            var saved = placed.saveWithFullMetadata(registries);
+            int advanced = saved.getInt("RustFabricData").orElseThrow();
+            test.assertTrue(advanced >= 0 && advanced <= 4, "Rust advances data on real server ticks");
+            var loaded = BlockEntity.loadStatic(pos, state, saved, registries);
+            test.assertTrue(loaded != null && loaded != placed && loaded.getType() == type
+                && loaded.getBlockPos().equals(pos)
+                && loaded.saveWithFullMetadata(registries).getInt("RustFabricData").orElseThrow() == advanced,
+                "Reload with full metadata restores Rust block data");
+            test.setBlock(local, Blocks.AIR);
+            test.assertTrue(placed.isRemoved() && level.getBlockEntity(pos) == null, "Removed block stops ticking");
+            test.setBlock(local, block);
+            var fresh = level.getBlockEntity(pos);
+            test.assertTrue(fresh != null && fresh != placed
+                && fresh.saveWithFullMetadata(registries).getInt("RustFabricData").orElseThrow() == -1,
+                "Replacement receives independent initial data");
+            test.succeed();
+        });
     }
 
     @GameTest

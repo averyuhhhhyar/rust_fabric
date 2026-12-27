@@ -219,6 +219,7 @@ pub(super) fn schema_fingerprint(catalog: &str, statics: &str) -> String {
     digest.update(b":player-context-v1:sparse-snapshot-v1:flight-time-v1");
     digest.update(b":tick-filters-v1:mask64:captures");
     digest.update(b":vulkan-v4:client-ui-v1:sections-v1:explicit-services");
+    digest.update(b":client-keys-v1:RFK1:action8:input8:category8:context8:query-object-iii-z");
     digest.update(b":sections-v2:entity-flag:light-flag:block-and-sky-nibbles");
     digest.update(b":neighborhood-v1:52464e01:xyz-sky:20x20x20:27-xzy:kind-quarts-planes");
     digest.update(b":tick-ready-v1:512-publication-words");
@@ -239,7 +240,8 @@ pub(super) fn schema_fingerprint(catalog: &str, statics: &str) -> String {
     digest.update(b":tick-session-v3:optional-i64:client-slot32:play-generation31:join");
     digest.update(b":interaction-held-v2:actor-identity:command-level:slot-u16");
     digest.update(b":server-play-v2:bounded-bytes:session-i64:optional-owner");
-    digest.update(b":content-blocks-v1:RFB1:be-u16-ascii:u8-strength1-tool2-noCollision4-noOcclusion8-use16:light8:sound8:strength-f32x2");
+    digest.update(b":content-menus-v1:RFMN:u16-key:u16-title-utf8:u8-rows:int32-payload:slots-v2");
+    digest.update(b":content-blocks-v1:RFB1:be-u16-ascii:u8-strength1-tool2-noCollision4-noOcclusion8-use16-entity32-tick64:light8:sound8:strength-f32x2:initial-i32");
     digest.update(b":content-items-v1:RFI1:be-u16-ascii:u8-count:i32-uses:u8-rarity-fire8-use16-tab32:tab-u16-ascii:egg64-u16-ascii:block128");
     digest.update(b":mob-attributes2:n8:key16:f64:flags8:range64x2:mod8:key16:f64:op8");
     digest.update(b":mob-goals4:n8:priority8:flags8:target16:dispatch-iiiifij-j");
@@ -269,7 +271,9 @@ pub(super) fn schema_fingerprint(catalog: &str, statics: &str) -> String {
 pub fn client_registration(key: &str) -> bool {
     matches!(
         key,
-        "client.options"
+        "client.keys"
+            | "client.keys.consume_click.v1"
+            | "client.options"
             | "client.startup"
             | "client.sections"
             | "client.light"
@@ -289,7 +293,14 @@ pub fn linked_registration(key: &str) -> bool {
         "content.items"
             | "content.item_use"
             | "content.creative"
+            | "content.menus"
+            | "content.menus.open.v1"
+            | "content.menu_current"
+            | "content.menu_payload"
+            | "content.menu_slot"
             | "content.blocks"
+            | "content.block_entity"
+            | "content.block_tick"
             | "content.block_use"
             | "content.block_item"
             | "content.mobs"
@@ -516,6 +527,38 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
     for helper in ["nearby_blocks", "options", "startup"] {
         graph.insert(format!("client.{helper}"), vec![]);
     }
+    ensure!(
+        api.private_writes.contains_key("content.menus.open.v1"),
+        "missing menu open write"
+    );
+    graph.insert("content.menus".into(), vec![]);
+    for key in ["content.menus.open.v1", "content.menu_current"] {
+        graph.insert(
+            key.into(),
+            ["content.menus", "type.Player", "type.ServerPlayer"]
+                .map(String::from)
+                .to_vec(),
+        );
+    }
+    graph.insert(
+        "content.menu_payload".into(),
+        vec!["content.menu_current".into()],
+    );
+    graph.insert(
+        "content.menu_slot".into(),
+        [
+            "content.menu_current",
+            "snapshot.ItemStack",
+            "type.ItemStack",
+        ]
+        .map(String::from)
+        .to_vec(),
+    );
+    graph.insert("content.block_entity".into(), vec!["content.blocks".into()]);
+    graph.insert(
+        "content.block_tick".into(),
+        vec!["content.block_entity".into()],
+    );
     graph.insert("content.blocks".into(), vec![]);
     graph.insert(
         "content.block_use".into(),
@@ -567,6 +610,16 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
     graph.insert("section.light".into(), vec!["section.read".into()]);
     graph.insert("section.stream".into(), vec!["section.read".into()]);
     graph.insert("section.clip".into(), vec!["section.read".into()]);
+    ensure!(
+        api.private_writes
+            .contains_key("client.keys.consume_click.v1"),
+        "missing key consumption write"
+    );
+    graph.insert(
+        "client.keys.consume_click.v1".into(),
+        vec!["client.keys".into()],
+    );
+    graph.insert("client.keys".into(), vec!["type.Minecraft".into()]);
     graph.insert("client.sections".into(), vec!["section.stream".into()]);
     graph.insert(
         "client.neighborhood".into(),
@@ -757,7 +810,19 @@ pub fn prepare(dir: &Path, selection: &Selection) -> Result<PathBuf> {
         ("subset", true),
         ("content_item_use", plan.includes("content.item_use")),
         ("content_creative", plan.includes("content.creative")),
+        ("content_menus", plan.includes("content.menus")),
+        ("content_menu_open", plan.includes("content.menus.open.v1")),
+        (
+            "content_menu_payload",
+            plan.includes("content.menu_payload"),
+        ),
+        ("content_menu_slot", plan.includes("content.menu_slot")),
         ("content_blocks", plan.includes("content.blocks")),
+        (
+            "content_block_entity",
+            plan.includes("content.block_entity"),
+        ),
+        ("content_block_tick", plan.includes("content.block_tick")),
         ("content_block_use", plan.includes("content.block_use")),
         ("content_block_item", plan.includes("content.block_item")),
         ("content_items", plan.includes("content.items")),
@@ -779,6 +844,11 @@ pub fn prepare(dir: &Path, selection: &Selection) -> Result<PathBuf> {
         ),
         ("content_mob_layers", plan.includes("content.mob_layers")),
         ("content_spawn_egg", plan.includes("content.spawn_egg")),
+        (
+            "client_key_click",
+            plan.includes("client.keys.consume_click.v1"),
+        ),
+        ("client_keys", plan.includes("client.keys")),
         ("client_options", plan.includes("client.options")),
         ("client_startup", plan.includes("client.startup")),
         ("client_sections", plan.includes("client.sections")),
@@ -1040,6 +1110,66 @@ mod tests {
                     .includes(root)
             );
         }
+        Ok(())
+    }
+
+    #[test]
+    fn menus_only_select_owned_mutations_and_stack_readers_on_demand() -> Result<()> {
+        let register = select(&["content.menus"])?;
+        for key in [
+            "content.items",
+            "content.menus.open.v1",
+            "content.menu_current",
+            "snapshot.ItemStack",
+            "table.items",
+        ] {
+            assert!(!register.includes(key));
+        }
+        let open = select(&["content.menus.open.v1"])?;
+        assert!(
+            open.includes("content.menus")
+                && open.has_type("ServerPlayer")
+                && open.has_type("Player")
+        );
+        assert!(!open.includes("content.menu_current") && !open.includes("table.items"));
+        let payload = select(&["content.menu_payload"])?;
+        assert!(
+            payload.includes("content.menu_current")
+                && !payload.includes("content.menus.open.v1")
+                && !payload.snapshots()
+        );
+        let slots = select(&["content.menu_slot", "field.count"])?;
+        assert!(
+            slots.includes("content.menus")
+                && slots.includes("content.menu_current")
+                && slots.has_type("ItemStack")
+                && slots.snapshots()
+        );
+        assert!(
+            !slots.includes("content.menus.open.v1")
+                && !slots.includes("table.items")
+                && !slots.includes("snapshot.Inventory")
+        );
+        let full = Selection::new(Mode::Full, Default::default()).plan()?;
+        assert!(!full.includes("content.menus"));
+        Ok(())
+    }
+
+    #[test]
+    fn block_entity_and_ticker_are_selected_separately() -> Result<()> {
+        let linked = select(&["content.block_tick"])?;
+        assert!(linked.includes("content.blocks") && linked.includes("content.block_entity"));
+        for key in [
+            "content.items",
+            "content.block_use",
+            "content.mobs",
+            "table.blocks",
+            "type.Player",
+        ] {
+            assert!(!linked.includes(key));
+        }
+        assert!(!select(&["content.blocks"])?.includes("content.block_entity"));
+        assert!(!select(&["content.block_entity"])?.includes("content.block_tick"));
         Ok(())
     }
 
@@ -1450,6 +1580,32 @@ mod tests {
         assert_eq!(plan.retained.len(), 1);
         assert!(plan.events.is_empty());
         assert!(!select(&[])?.includes("client.nearby_blocks"));
+        Ok(())
+    }
+
+    #[test]
+    fn key_registration_needs_only_the_client_view() -> Result<()> {
+        for mode in [Mode::Selected, Mode::Full] {
+            let mut selection = Selection::new(mode, BTreeSet::new());
+            assert!(!selection.plan()?.includes("client.keys"));
+            selection.calls.insert("client.keys".to_owned());
+            let plan = selection.plan()?;
+            assert!(plan.includes("client.keys") && plan.has_type("Minecraft"));
+            assert!(!plan.includes("client.options") && !plan.includes("client.startup"));
+            assert!(!plan.includes("client.keys.consume_click.v1"));
+            selection.calls.clear();
+            selection
+                .calls
+                .insert("client.keys.consume_click.v1".into());
+            let clicks = selection.plan()?;
+            assert!(
+                clicks.includes("client.keys") && clicks.includes("client.keys.consume_click.v1")
+            );
+        }
+        let keys = select(&["client.keys"])?;
+        assert!(keys.events.is_empty());
+        assert!(!keys.includes("table.items") && !keys.includes("content.items"));
+        assert!(!keys.includes("client.sections") && !keys.includes("section.read"));
         Ok(())
     }
 

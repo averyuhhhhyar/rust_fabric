@@ -1,0 +1,64 @@
+//! Server-owned block entity data. Every tick receives primitive values and
+//! returns the next saved value. No JNI local or world reference is retained.
+
+/// Initial data and optional server tick for a [super::Block].
+///
+/// ```no_run
+/// use fabric::content::{Block,BlockEntity,BlockKey,RegistrationError};
+///
+/// fn counter() -> Result<(), RegistrationError> {
+///     let counter = BlockEntity::new(0).server_tick(|tick| tick.data.wrapping_add(1));
+///     BlockKey::parse("amber:counter")?.register(Block::new().block_entity(counter))?;
+///     Ok(())
+/// }
+/// ```
+#[derive(Clone, Copy, Debug)]
+#[must_use]
+pub struct BlockEntity {
+    pub(super) initial: i32,
+    pub(super) tick: Option<fn(BlockTick) -> i32>,
+}
+
+/// An immutable snapshot of one server-side block entity at tick time.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BlockTick {
+    pub x: i32,
+    pub y: i32,
+    pub z: i32,
+    pub game_time: i64,
+    pub data: i32,
+}
+
+impl BlockEntity {
+    /// Set the initial signed value. Loading a saved value supersedes it.
+    pub const fn new(initial: i32) -> Self {
+        Self {
+            initial,
+            tick: None,
+        }
+    }
+
+    /// Advance this instance on each server tick in a ticking chunk.
+    /// Return unchanged data to avoid marking a clean block entity dirty.
+    pub fn server_tick(mut self, handler: fn(BlockTick) -> i32) -> Self {
+        if !fabric_bindings::CONTENT_BLOCK_TICK {
+            let _: crate::Result<()> =
+                fabric_bindings::omitted("__rustfabric_use_v2[content.block_tick]__");
+            std::hint::black_box(handler);
+        }
+        self.tick = Some(handler);
+        self
+    }
+}
+
+fabric_bindings::if_content_block_tick! {
+    #[doc(hidden)]
+    pub fn tick_block(slot:i32,x:i32,y:i32,z:i32,game_time:i64,data:i32)->i64 {
+        let Some(callback)=super::block::HANDLERS.get().and_then(|h|h.ticks.get(slot as usize)) else {
+            return 0;
+        };
+        let next=callback(BlockTick{x,y,z,game_time,data});
+        // Every i32 is a valid stored value. Bit 32 distinguishes success.
+        (1i64 << 32) | i64::from(next as u32)
+    }
+}

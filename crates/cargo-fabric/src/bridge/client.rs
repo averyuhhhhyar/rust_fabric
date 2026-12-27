@@ -66,6 +66,22 @@ pub(super) fn compile(m: &Mod, plan: &Plan, tmp: &Path, javac: &mut Command) -> 
             )?;
         }
     }
+    if plan.includes("client.keys") {
+        ensure!(
+            m.flags & 2 != 0,
+            "key mappings require a ClientModInitializer"
+        );
+        hooks::source(
+            tmp,
+            &format!("{}.ClientKeys", m.namespace),
+            &super::selected(
+                include_str!("../../../../java/bridge/client/ClientKeys.java.in"),
+                |key| plan.includes(key),
+            )
+            .replace("@ID@", &m.id),
+            javac,
+        )?;
+    }
     if plan.includes("client.nearby_blocks") {
         hooks::source(
             tmp,
@@ -90,9 +106,27 @@ pub(super) fn inspect(
             "unexpected or missing {path}"
         );
     }
-    let class = format!("{prefix}/ClientSections");
+    inspect_helper(
+        archive,
+        &format!("{prefix}/ClientKeys"),
+        plan.includes("client.keys"),
+        &[("install", "()V"), ("query", "(Ljava/lang/Object;III)Z")],
+    )?;
+    inspect_helper(
+        archive,
+        &format!("{prefix}/ClientSections"),
+        plan.includes("client.nearby_blocks"),
+        &[("readBox", "(Lnet/minecraft/client/Minecraft;I)[I")],
+    )
+}
+
+fn inspect_helper(
+    archive: &mut ZipArchive<File>,
+    class: &str,
+    required: bool,
+    methods: &[(&str, &str)],
+) -> Result<()> {
     let path = format!("{class}.class");
-    let required = plan.includes("client.nearby_blocks");
     ensure!(
         archive.index_for_name(&path).is_some() == required,
         "unexpected or missing {path}"
@@ -104,16 +138,19 @@ pub(super) fn inspect(
             &bytes,
             ParseOptions::default().parse_bytecode(false),
         )?;
-        ensure!(
-            *adapter.this_class == class
-                && adapter.methods.iter().any(|m| {
-                    *m.name == *"readBox"
-                        && m.descriptor.to_string() == "(Lnet/minecraft/client/Minecraft;I)[I"
-                        && m.access_flags.contains(Method::STATIC)
-                        && !m.access_flags.intersects(Method::NATIVE | Method::PRIVATE)
-                }),
-            "incorrect ClientSections.readBox signature"
-        );
+        for &(name, descriptor) in methods {
+            ensure!(
+                *adapter.this_class == *class
+                    && adapter.methods.iter().any(|m| {
+                        *m.name == *name
+                            && m.descriptor.to_string() == descriptor
+                            && m.access_flags.contains(Method::STATIC)
+                            && !m.access_flags.intersects(Method::NATIVE | Method::PRIVATE)
+                    }),
+                "incorrect {}.{name} signature",
+                class.rsplit('/').next().unwrap_or(class)
+            );
+        }
     }
     Ok(())
 }
@@ -121,6 +158,48 @@ pub(super) fn inspect(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keys_install_only_on_a_linked_client_entrypoint() -> Result<()> {
+        use fabric_codegen::usage::{Mode, Selection};
+
+        let mut module: Mod = serde_json::from_value(serde_json::json!({
+            "package":"sample", "id":"sample", "class":"Sample",
+            "namespace":"dev.example", "symbol":"sample_initialize"
+        }))?;
+        for mode in [Mode::Selected, Mode::Full] {
+            let mut selection = Selection::new(mode, Default::default());
+            let plain = selection.plan()?;
+            assert!(!super::super::game_data(&plain).contains("queryKey"));
+            selection.calls.insert("client.keys".into());
+            let keys = selection.plan()?;
+            let tmp = tempfile::tempdir()?;
+            // Each plan is a separate package. Full mode can also emit
+            // ClientSections, which must never collide across test cases.
+            let render = |m: &Mod, plan: &Plan, case: &str| -> Result<_> {
+                let root = tmp.path().join(case);
+                compile(m, plan, &root, &mut Command::new("javac"))?;
+                Ok(root.join("dev/example/ClientKeys.java"))
+            };
+            module.flags = 1;
+            let error = render(&module, &keys, "server").unwrap_err();
+            assert!(error.to_string().contains("ClientModInitializer"));
+            module.flags = 3;
+            assert!(!render(&module, &plain, "plain")?.exists());
+            let helper = render(&module, &keys, "keys")?;
+            assert!(!std::fs::read_to_string(helper)?.contains("consumeClick()"));
+            selection
+                .calls
+                .insert("client.keys.consume_click.v1".into());
+            let clicks = selection.plan()?;
+            let source = std::fs::read_to_string(render(&module, &clicks, "clicks")?)?;
+            assert!(source.contains("key.consumeClick()"));
+            assert!(!source.contains("// @if"));
+            assert!(super::super::game_data(&keys).contains("queryKey"));
+            assert!(!hooks::mixins(&module));
+        }
+        Ok(())
+    }
 
     #[test]
     fn on_demand_reader_omits_polling_and_reuses_hooks_with_a_stream() -> Result<()> {

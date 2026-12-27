@@ -71,6 +71,10 @@
   },
   "classpath": [
     [
+      "https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-menu-api-v1/2.0.51+d014d2f6ed/fabric-menu-api-v1-2.0.51+d014d2f6ed.jar",
+      "011a4895f7ca180bde8caa7fc7c6dddaa4db998b2f575be9caa1f24b4d39be29"
+    ],
+    [
       "https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-biome-api-v1/20.2.12+d014d2f6ed/fabric-biome-api-v1-20.2.12+d014d2f6ed.jar",
       "5285619942febbc8bc10b9fac0fa5b509de5c57cbf29c32e7366cc8e6b2793c4"
     ],
@@ -81,6 +85,10 @@
     [
       "https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-creative-tab-api-v1/5.0.33+d014d2f6ed/fabric-creative-tab-api-v1-5.0.33+d014d2f6ed.jar",
       "3d581372ea11f3f6cf2679d846b9ba68c3215649be2fb0f69d1885c717445b9f"
+    ],
+    [
+      "https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-key-mapping-api-v1/2.1.5+d014d2f6ed/fabric-key-mapping-api-v1-2.1.5+d014d2f6ed.jar",
+      "77a0a300070c5d84693160cba53fa29b5fc64cbec6d8656889c3d753f0f78209"
     ],
     [
       "https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-command-api-v2/4.0.6+d014d2f6ed/fabric-command-api-v2-4.0.6+d014d2f6ed.jar",

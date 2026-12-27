@@ -242,6 +242,53 @@ pub fn lookup(query: &str) -> Result<Vec<ApiEntry>> {
             });
         }
     }
+    for (key, rust, java) in [
+        (
+            "content.menus",
+            "MenuKey::register(SimpleMenu) -> Result<MenuKey, RegistrationError>",
+            "net.fabricmc.fabric.api.menu.v1.ExtendedMenuType",
+        ),
+        (
+            "content.menus.open.v1",
+            "MenuKey::open(&impl MenuViewer, MenuPayload) -> Result<bool> [write]",
+            "net.minecraft.server.level.ServerPlayer.openMenu (Lnet/minecraft/world/MenuProvider;)Ljava/util/OptionalInt;",
+        ),
+        (
+            "content.menu_payload",
+            "MenuKey::payload(&impl MenuViewer) -> Result<Option<MenuPayload>>",
+            "net.fabricmc.fabric.api.menu.v1.ExtendedMenuProvider.getScreenOpeningData",
+        ),
+        (
+            "content.menu_slot",
+            "MenuKey::slot(&impl MenuViewer, MenuSlot) -> Result<Option<StackSnapshot>>",
+            "net.minecraft.world.inventory.ChestMenu.getContainer",
+        ),
+    ] {
+        add(ApiEntry {
+            key: key.into(),
+            rust: format!("fabric::content::{rust}"),
+            java: java.into(),
+            module: "fabric-menu-api-v1".into(),
+            behavior: None,
+        });
+    }
+    add(ApiEntry {
+        key: "client.keys.consume_click.v1".into(),
+        rust: "fabric::client::keys::Mapping::consume_click(&Minecraft) -> Result<bool> [write]"
+            .into(),
+        java: "net.minecraft.client.KeyMapping.consumeClick ()Z".into(),
+        module: "fabric-key-mapping-api-v1".into(),
+        behavior: None,
+    });
+    add(ApiEntry {
+        key: "client.keys".into(),
+        rust: "fabric::client::keys::Binding::register(&str) -> Result<Mapping, RegistrationError>"
+            .into(),
+        java: "net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper.registerKeyMapping"
+            .into(),
+        module: "fabric-key-mapping-api-v1".into(),
+        behavior: None,
+    });
     for (key, rust) in [
         (
             "content.mobs",
@@ -274,6 +321,14 @@ pub fn lookup(query: &str) -> Result<Vec<ApiEntry>> {
         (
             "content.blocks",
             "fabric::content::BlockKey::register(Block) -> Result<BlockKey, RegistrationError>",
+        ),
+        (
+            "content.block_entity",
+            "fabric::content::Block::block_entity(BlockEntity) -> Block",
+        ),
+        (
+            "content.block_tick",
+            "fabric::content::BlockEntity::server_tick(fn(BlockTick) -> i32) -> BlockEntity",
         ),
         (
             "content.block_use",

@@ -1,0 +1,16 @@
+    // @if content.menus.open.v1
+    static boolean openMenu(Object player, String id, int data) {
+        return ContentMenus.open(player, id, data);
+    }
+    // @end
+    // @if content.menu_payload
+    static long menuPayload(Object player, String id) {
+        return ContentMenus.payload(player, id);
+    }
+    // @end
+    // @if content.menu_slot
+    static byte[] menuSlot(Object player, String id, int index) throws java.io.IOException {
+        var stack = ContentMenus.stack(player, id, index);
+        return stack == null ? null : stackData(stack);
+    }
+    // @end

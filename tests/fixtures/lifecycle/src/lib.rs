@@ -1,4 +1,5 @@
 //! End-to-end fixture with separate initializer modules and reentrant listeners.
+mod client_keys;
 mod content;
 mod expanded;
 mod interaction;
@@ -167,6 +168,7 @@ mod physical {
     impl ClientModInitializer for Lifecycle {
         fn on_initialize_client() {
             println!("rf:client");
+            client_keys::install();
             expanded::client();
             interaction::install();
             sections::install();

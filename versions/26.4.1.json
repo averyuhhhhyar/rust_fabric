@@ -1,4 +1,16 @@
 {
+  "private_writes": {
+    "content.menus.open.v1": {
+      "java": "net.minecraft.server.level.ServerPlayer",
+      "member": "openMenu",
+      "descriptor": "(Lnet/minecraft/world/MenuProvider;)Ljava/util/OptionalInt;"
+    },
+    "client.keys.consume_click.v1": {
+      "java": "net.minecraft.client.KeyMapping",
+      "member": "consumeClick",
+      "descriptor": "()Z"
+    }
+  },
   "classes": {
     "Minecraft": {
       "java": "net.minecraft.client.Minecraft",

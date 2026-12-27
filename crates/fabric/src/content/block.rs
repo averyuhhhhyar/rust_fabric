@@ -85,6 +85,7 @@ pub enum BlockSound {
 #[derive(Clone, Copy, Debug, Default)]
 #[must_use]
 pub struct Block {
+    entity: Option<super::BlockEntity>,
     on_use: Option<BlockUse>,
     strength: Option<(f32, f32)>,
     light: u8,
@@ -97,6 +98,7 @@ pub struct Block {
 impl Block {
     pub const fn new() -> Self {
         Self {
+            entity: None,
             on_use: None,
             strength: None,
             light: 0,
@@ -142,6 +144,18 @@ impl Block {
         self
     }
 
+    /// Attach persistent state under the same registry name as the block.
+    /// Each placed block gets its own instance, including on chunk reload.
+    pub fn block_entity(mut self, entity: super::BlockEntity) -> Self {
+        if !fabric_bindings::CONTENT_BLOCK_ENTITY {
+            let _: crate::Result<()> =
+                fabric_bindings::omitted("__rustfabric_use_v2[content.block_entity]__");
+            std::hint::black_box(&entity);
+        }
+        self.entity = Some(entity);
+        self
+    }
+
     /// Handle vanilla block use without an item (`useWithoutItem`), including
     /// when held-item interaction requests the default action. The client
     /// keeps vanilla prediction. Only the owning server thread enters Rust.
@@ -170,8 +184,14 @@ impl Block {
     }
 }
 
-// One process-lifetime function pointer per active block. No game handles.
-static USES: std::sync::OnceLock<Vec<BlockUse>> = std::sync::OnceLock::new();
+#[derive(Default)]
+pub(super) struct Handlers {
+    uses: Vec<BlockUse>,
+    pub ticks: Vec<fn(super::BlockTick) -> i32>,
+}
+
+// One immutable table per mod. Publish actions and tick callbacks together.
+pub(super) static HANDLERS: std::sync::OnceLock<Handlers> = std::sync::OnceLock::new();
 
 fabric_bindings::if_content_block_use! {
     #[doc(hidden)]
@@ -183,7 +203,7 @@ fabric_bindings::if_content_block_use! {
         position:crate::java::JObject<'local>,
     )->crate::Result<i32>{
         use fabric_bindings::{Context,raw};
-        let action=USES.get().and_then(|table|table.get(slot as usize))
+        let action=HANDLERS.get().and_then(|table|table.uses.get(slot as usize))
             .ok_or(crate::FabricError::WrongObjectType)?;
         if player.is_null() || level.is_null() || position.is_null() {
             return Err(crate::FabricError::NullPtr("block use"));
@@ -201,7 +221,7 @@ fabric_bindings::if_content_block_use! {
 }
 
 struct Batch {
-    handlers: Vec<BlockUse>,
+    handlers: Handlers,
     owner: &'static str,
     names: BTreeSet<Box<str>>,
     bytes: Vec<u8>,
@@ -222,7 +242,7 @@ pub(super) fn initialize(owner: &'static str, run: impl FnOnce() -> i32) -> i32 
         return -2;
     }
     PHASE.set(Phase::Registering(Batch {
-        handlers: Vec::new(),
+        handlers: Handlers::default(),
         owner,
         names: BTreeSet::new(),
         bytes: b"RFB1".to_vec(),
@@ -250,8 +270,9 @@ fn register(key: BlockKey<'_>, block: Block) -> Result<(), RegistrationError> {
             return Err(RegistrationError::ForeignNamespace);
         }
         block.validate()?;
-        // u16 key length, ASCII key, flags, light, sound and optional strength pair.
-        let fixed = if block.strength.is_some() { 13 } else { 5 };
+        // u16 key length, ASCII key, flags, light, sound and optional strength and entity data.
+        let fixed =
+            5 + usize::from(block.strength.is_some()) * 8 + usize::from(block.entity.is_some()) * 4;
         if name.len() > (1_usize << 16).saturating_sub(batch.bytes.len() + fixed) {
             return Err(RegistrationError::DescriptorFull);
         }
@@ -264,9 +285,11 @@ fn register(key: BlockKey<'_>, block: Block) -> Result<(), RegistrationError> {
             | (u8::from(block.requires_tool) << 1)
             | (u8::from(block.no_collision) << 2)
             | (u8::from(block.no_occlusion) << 3)
-            | (u8::from(block.on_use.is_some()) << 4);
+            | (u8::from(block.on_use.is_some()) << 4)
+            | (u8::from(block.entity.is_some()) << 5)
+            | (u8::from(block.entity.is_some_and(|entity| entity.tick.is_some())) << 6);
         if let Some(handler) = block.on_use {
-            batch.handlers.push(handler);
+            batch.handlers.uses.push(handler);
         }
         batch
             .bytes
@@ -274,6 +297,12 @@ fn register(key: BlockKey<'_>, block: Block) -> Result<(), RegistrationError> {
         if let Some((time, resistance)) = block.strength {
             batch.bytes.extend(time.to_be_bytes());
             batch.bytes.extend(resistance.to_be_bytes());
+        }
+        if let Some(entity) = block.entity {
+            batch.bytes.extend(entity.initial.to_be_bytes());
+            if let Some(tick) = entity.tick {
+                batch.handlers.ticks.push(tick);
+            }
         }
         Ok(())
     })
@@ -305,7 +334,9 @@ pub(super) fn take(out: &mut [u8]) -> i32 {
         let Some(dst) = out.get_mut(..len) else {
             return -1;
         };
-        if !batch.handlers.is_empty() && USES.set(std::mem::take(&mut batch.handlers)).is_err() {
+        if (!batch.handlers.uses.is_empty() || !batch.handlers.ticks.is_empty())
+            && HANDLERS.set(std::mem::take(&mut batch.handlers)).is_err()
+        {
             *phase = Phase::Closed;
             return -1;
         }
@@ -446,10 +477,45 @@ mod tests {
         assert_eq!(take(&mut payload[..27]), -1);
         assert_eq!(take(&mut payload), 28);
         assert_eq!([payload[9], payload[17], payload[25]], [16, 0, 16]);
-        let callbacks = USES.get().unwrap();
+        let callbacks = &HANDLERS.get().unwrap().uses;
         assert_eq!(callbacks.len(), 2);
         assert!(std::ptr::fn_addr_eq(callbacks[0], first as BlockUse));
         assert!(std::ptr::fn_addr_eq(callbacks[1], second as BlockUse));
+    }
+
+    #[test]
+    fn entity_data_and_ticker_slots_are_independent_of_use_handlers() {
+        use crate::content::BlockEntity;
+        assert_eq!(
+            initialize("a", || {
+                register(
+                    BlockKey::parse("a:b").unwrap(),
+                    Block::new().block_entity(BlockEntity::new(i32::MIN)),
+                )
+                .unwrap();
+                register(
+                    BlockKey::parse("a:c").unwrap(),
+                    Block::new()
+                        .block_entity(BlockEntity::new(-1).server_tick(|t| t.data.wrapping_add(1))),
+                )
+                .unwrap();
+                PHASE.with_borrow(|phase| {
+                    let Phase::Registering(batch) = phase else {
+                        unreachable!()
+                    };
+                    assert_eq!(batch.bytes.len(), 28);
+                    assert_eq!(batch.bytes[9], 32);
+                    assert_eq!(&batch.bytes[12..16], &i32::MIN.to_be_bytes());
+                    assert_eq!(batch.bytes[21], 96);
+                    assert_eq!(&batch.bytes[24..28], &(-1i32).to_be_bytes());
+                    assert_eq!(batch.handlers.ticks.len(), 1);
+                    assert!(batch.handlers.uses.is_empty());
+                });
+                -2
+            }),
+            -2
+        );
+        assert_eq!(take(&mut [0; 28]), -1);
     }
 
     #[test]

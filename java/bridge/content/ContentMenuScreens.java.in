@@ -1,0 +1,19 @@
+import net.minecraft.client.core.registries.BuiltInClientRegistries;
+import net.minecraft.client.gui.screens.MenuScreens;
+import net.minecraft.client.gui.screens.inventory.ContainerScreen;
+import net.minecraft.core.Registry;
+import net.minecraft.world.inventory.ChestMenu;
+
+final class ContentMenuScreens {
+    private ContentMenuScreens() {}
+
+    static void install() {
+        var registry = BuiltInClientRegistries.MENU_SCREEN;
+        var ids = ContentMenus.ids();
+        for (var id : ids) {
+            if (registry.containsKey(id)) throw new IllegalStateException("Duplicate menu screen " + id);
+        }
+        MenuScreens.ScreenConstructor<ChestMenu, ContainerScreen> chest = ContainerScreen::new;
+        for (var id : ids) Registry.register(registry, id, chest);
+    }
+}

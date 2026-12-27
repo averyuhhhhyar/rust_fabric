@@ -222,6 +222,29 @@ macro_rules! if_content_mobs {
 pub const CONTENT_SPAWN_EGG: bool = cfg!(rf_content_spawn_egg);
 
 #[doc(hidden)]
+pub const CONTENT_MENUS: bool = cfg!(rf_content_menus);
+
+#[cfg(rf_content_menus)]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! if_content_menus {
+    ($($body:tt)*) => { $($body)* };
+}
+#[cfg(not(rf_content_menus))]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! if_content_menus {
+    ($($body:tt)*) => {};
+}
+
+#[doc(hidden)]
+pub const CONTENT_MENU_OPEN: bool = cfg!(rf_content_menu_open);
+#[doc(hidden)]
+pub const CONTENT_MENU_PAYLOAD: bool = cfg!(rf_content_menu_payload);
+#[doc(hidden)]
+pub use registry::menu_slot;
+
+#[doc(hidden)]
 pub const CONTENT_BLOCKS: bool = cfg!(rf_content_blocks);
 
 #[cfg(rf_content_blocks)]
@@ -253,6 +276,25 @@ macro_rules! if_content_items {
 #[doc(hidden)]
 #[macro_export]
 macro_rules! if_content_items {
+    ($($body:tt)*) => {};
+}
+
+#[doc(hidden)]
+pub const CONTENT_BLOCK_ENTITY: bool = cfg!(rf_content_block_entity);
+
+#[doc(hidden)]
+pub const CONTENT_BLOCK_TICK: bool = cfg!(rf_content_block_tick);
+
+#[cfg(rf_content_block_tick)]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! if_content_block_tick {
+    ($($body:tt)*) => { $($body)* };
+}
+#[cfg(not(rf_content_block_tick))]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! if_content_block_tick {
     ($($body:tt)*) => {};
 }
 
@@ -290,6 +332,25 @@ macro_rules! if_content_item_use {
 
 #[doc(hidden)]
 pub const CONTENT_CREATIVE: bool = cfg!(rf_content_creative);
+
+#[doc(hidden)]
+pub const CLIENT_KEY_CLICK: bool = cfg!(rf_client_key_click);
+
+#[doc(hidden)]
+pub const CLIENT_KEYS: bool = cfg!(rf_client_keys);
+
+#[cfg(rf_client_keys)]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! if_client_keys {
+    ($($body:tt)*) => { $($body)* };
+}
+#[cfg(not(rf_client_keys))]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! if_client_keys {
+    ($($body:tt)*) => {};
+}
 
 #[doc(hidden)]
 pub const CLIENT_OPTIONS: bool = cfg!(rf_client_options) || !cfg!(rf_subset);
