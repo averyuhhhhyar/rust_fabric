@@ -4,6 +4,7 @@
 
 mod affine;
 mod block_transform;
+mod chat;
 mod context;
 mod convolution;
 mod datafix;
