@@ -27,13 +27,13 @@ The chart writer reads `summary.json` from a Meter run. With `--out` it writes s
 
 ## Inspect a packaged bridge
 
-Run from the repository root with one or more generated JARs.
+Run from the repository root. Pass the exact release JARs you want to inspect so older or development builds stay out of the report. This example uses Linux x86-64. Adjust the target and file name for your host and project version.
 
 ```sh
-cargo fabric build -p hello-world
+cargo fabric build -p hello-world --target linux-x86_64
 jdk=$(cargo fabric doctor --print java-home)
 "$jdk/bin/java" benchmarks/java/src/rustfabric/bench/Audit.java \
-    target/fabric/hello-world-*.jar >target/hello-methods.tsv
+    target/fabric/hello-world-0.1.0-linux-x86_64.jar >target/hello-methods.tsv
 ```
 
 The inspector reads class files through the [JDK 25 Class-File API](https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/classfile/package-summary.html). It does not initialize a mod, load Minecraft or extract native libraries. Each row describes a method and its JVM descriptor. Count each distinct class once per JAR when summing the repeated `bytes` column. `code` is the byte length of the method's instruction array. Abstract and native methods show zero.

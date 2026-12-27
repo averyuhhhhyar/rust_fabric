@@ -33,11 +33,12 @@ The arrays can save storage when raw IDs occupy a dense range and another compon
 
 ```sh
 python3 benchmarks/java/identity.py --offline --profile gc --forks 1 \
-  --before target/before/samples.jar --after target/after/samples.jar \
+  --before target/before/samples-fixture-0.1.0-linux-x86_64.jar \
+  --after target/after/samples-fixture-0.1.0-linux-x86_64.jar \
   --items 1686 --out target/item-diagnostic
 ```
 
-For a paired trial use a temporary clean checkout at one revision and the same lockfile for both builds. Run `cargo fabric --offline build -p samples-fixture -F identity --target linux-x86_64` for the baseline, substituting the host target as needed. Preserve the release JAR and sidecars before rebuilding. In that checkout apply only [the identity lookup patch](identity/fastutil.patch) with `git apply benchmarks/java/identity/fastutil.patch` and repeat the same build for the candidate. The patch is a fixture input. Ordinary builds use the JDK map.
+For a paired trial use a temporary clean checkout at one revision and the same lockfile for both builds. Run `cargo fabric --offline build -p samples-fixture -F identity --target linux-x86_64` for the baseline, substituting the host target as needed. Copy the release JAR and sidecars from `target/fabric` to `target/before` before rebuilding. In that checkout apply only [the identity lookup patch](identity/fastutil.patch) with `git apply benchmarks/java/identity/fastutil.patch` and repeat the same build for the candidate. Copy that release and its sidecars to `target/after`. Use the matching JAR names in the example above. The samples fixture selects an inventory. The usage fixture’s `identity` feature selects one stack and cannot serve as this control. The patch is a fixture input. Ordinary builds use the JDK map.
 
 Retain each adjacent `.bindings.json` file under the same base name as the JAR. The runner requires the same native bytes and selections, a single inventory filter, just the item field and distinct generated item table classes. Each loader builds its own table from the same fixture objects. The 1,686-item model uses the measured registry cardinality. A larger 32,768-item case probes growth. Both are synthetic catalogs.
 

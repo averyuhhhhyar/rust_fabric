@@ -1,6 +1,6 @@
 # Native extraction and cache reuse
 
-The packaging step records the exact SHA-256 of the matching library for each platform. The generated loader dispatches on the operating system and architecture before touching the cache. The extraction test uses the actual `Library` record from a host-only release and an isolated cache root. Test data never reaches `System.load`.
+The packaging step records the exact SHA-256 of the matching library for each platform. The generated loader dispatches on the operating system and architecture before touching the cache. The extraction test uses the actual `Library` record from a host-only release and an isolated cache root. The fixture passes a known digest to the record constructor so the measurement covers `extract()` alone. It excludes the packaged checksum lookup in `Library.open` and never calls `System.load`.
 
 A cache hit verifies existing bytes. A miss verifies the bundled bytes while writing a private temporary file. Only a complete matching file can be renamed into its final location. The loader first requests atomic replacement in the same directory. On filesystems without atomic moves it retries using the platform replacement operation. A losing publisher accepts another process's result only after full verification. A failed verification leaves the final file untouched and removes its temporary file.
 
