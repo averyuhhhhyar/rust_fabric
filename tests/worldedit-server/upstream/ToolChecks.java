@@ -9,6 +9,14 @@ import com.sk89q.worldedit.blocks.BaseItemStack;
 import com.sk89q.worldedit.command.tool.BlockReplacer;
 import com.sk89q.worldedit.command.tool.AreaPickaxe;
 import com.sk89q.worldedit.command.tool.BlockTool;
+import com.sk89q.worldedit.command.tool.BlockDataCyler;
+import com.sk89q.worldedit.command.tool.QueryTool;
+import com.sk89q.worldedit.registry.state.BooleanProperty;
+import com.sk89q.worldedit.registry.state.Property;
+import com.sk89q.worldedit.util.formatting.text.Component;
+import com.sk89q.worldedit.util.formatting.text.TextComponent;
+import com.sk89q.worldedit.util.formatting.text.TranslatableComponent;
+import com.sk89q.worldedit.util.formatting.text.event.ClickEvent;
 import com.sk89q.worldedit.command.tool.FloodFillTool;
 import com.sk89q.worldedit.command.tool.RecursivePickaxe;
 import com.sk89q.worldedit.command.tool.StackTool;
@@ -287,9 +295,11 @@ public final class ToolChecks {
         var level = new NullWorld() {
             @Override public int getMaxY() { return 320; }
             @Override public BlockState getBlock(BlockVector3 p) {
+                if (p.y() == 22) return BlockType.REGISTRY.get("oak_log").getDefaultState();
                 if (p.y() == 18) return BlockType.REGISTRY.get("bedrock").getDefaultState();
                 return p.y() == 11 ? stone : air;
             }
+            @Override public int getBlockLightLevel(BlockVector3 p) { return p.y() == 11 ? 7 : 11; }
             @Override public void simulateBlockMine(BlockVector3 point) { trace.add("mine " + point); }
             @SuppressWarnings("deprecation")
             @Override public boolean queueBlockBreakEffect(Platform server, BlockVector3 point,
@@ -300,7 +310,7 @@ public final class ToolChecks {
             }
             @Override public BaseBlock getFullBlock(BlockVector3 p) { return getBlock(p).toBaseBlock(); }
             @Override public <T extends BlockStateHolder<T>> boolean setBlock(BlockVector3 p, T b, SideEffectSet s) {
-                trace.add("set " + p + " " + b.getBlockType().id());
+                trace.add("set " + p + " " + (inspect ? b.toImmutableState() : b.getBlockType().id()));
                 return true;
             }
         };
@@ -416,6 +426,68 @@ public final class ToolChecks {
         assert stack.actPrimary(platform, config, player, editor, hit, Direction.UP);
         assert !trace.contains("miss") && trace.contains("remember 1") && trace.getLast().equals("flush") : trace;
         record("mine-stack-limit");
+
+        var query = new QueryTool();
+        assert query.canUse(player);
+        inspect = true;
+        assert query.actPrimary(platform, config, player, editor, hit, Direction.NORTH);
+        assert trace.contains("copy minecraft:stone") && trace.contains("light  (7/11)") : trace;
+        record("query-click");
+
+        var cycle = new BlockDataCyler();
+        var target = new Location(level, -0.5, 22, -2);
+        assert cycle.canUse(player);
+        assert cycle.actPrimary(platform, config, player, editor, hit, null);
+        assert trace.equals(List.of("worldedit.tool.data-cycler.cant-cycle")) : trace;
+        record("cycle-empty");
+
+        config.allowedDataCycleBlocks.add("minecraft:stone");
+        assert cycle.actPrimary(platform, config, player, editor, target, Direction.NORTH);
+        assert cycle.actSecondary(platform, config, player, editor, target, Direction.DOWN);
+        assert trace.equals(List.of("worldedit.tool.data-cycler.block-not-permitted",
+            "worldedit.tool.data-cycler.block-not-permitted")) : trace;
+        record("cycle-denied");
+
+        config.allowedDataCycleBlocks.add("minecraft:oak_log");
+        assert cycle.actSecondary(platform, config, player, editor, target, null);
+        assert cycle.actPrimary(platform, config, player, editor, target, null);
+        assert trace.contains("worldedit.tool.data-cycler.cycling")
+            && trace.contains("worldedit.tool.data-cycler.new-value") && trace.contains("remember 1") : trace;
+        record("cycle-allowed");
+
+        config.allowedDataCycleBlocks.remove("minecraft:oak_log");
+        overrideCycle = true;
+        assert cycle.actSecondary(platform, config, player, editor, target, null);
+        assert cycle.actPrimary(platform, config, player, editor, target, null);
+        assert trace.contains("remember 1") : trace;
+        record("cycle-override");
+
+        editor.setBlockChangeLimit(0);
+        assert cycle.actPrimary(platform, config, player, editor, target, null);
+        assert trace.contains("worldedit.tool.max-block-changes") && trace.contains("remember 0") : trace;
+        record("cycle-limit");
+        inspect = false;
+        overrideCycle = false;
+        config.allowedDataCycleBlocks.clear();
+    }
+
+    private static boolean inspect;
+    private static boolean overrideCycle;
+
+    private static void inspectQuery(Component message) {
+        for (var piece : message.children()) {
+            var click = piece.clickEvent();
+            if (click != null) {
+                assert click.action() == ClickEvent.Action.COPY_TO_CLIPBOARD;
+                assert ((TextComponent) piece).content().equals(" (" + click.value() + ") ");
+                trace.add("copy " + click.value());
+            }
+            if (piece.hoverEvent() != null) {
+                var key = ((TranslatableComponent) piece.hoverEvent().value()).key();
+                trace.add(key);
+                if (key.equals("worldedit.tool.info.light.hover")) trace.add("light " + ((TextComponent) piece).content());
+            }
+        }
     }
 
     private static Player player() {
@@ -431,8 +503,8 @@ public final class ToolChecks {
                     trace.add("trace " + args[0] + " " + args[1]);
                     yield hit;
                 }
-                case "printError" -> { trace.add("miss"); yield null; }
-                case "printInfo" -> { trace.add("info"); yield null; }
+                case "printError" -> { trace.add(inspect ? ((TranslatableComponent) args[0]).key() : "miss"); yield null; }
+                case "printInfo" -> { trace.add(inspect ? ((TranslatableComponent) args[0]).key() : "info"); yield null; }
                 case "getLocation" -> pose;
                 case "isPlayer" -> true;
                 case "sendFakeBlock" -> { fake((BlockVector3) args[0], (BaseBlock) args[1]); yield null; }
@@ -440,13 +512,17 @@ public final class ToolChecks {
                     assert args[0] == HandSide.MAIN_HAND;
                     yield new BaseItemStack(held);
                 }
-                case "print" -> { trace.add("print"); yield null; }
+                case "print" -> {
+                    if (inspect) inspectQuery((Component) args[0]);
+                    else trace.add("print");
+                    yield null;
+                }
                 case "dispatchCUIEvent" -> {
                     CUIEvent message = (CUIEvent) args[0];
                     trace.add(message.getTypeId() + ":" + String.join("|", message.getParameters()));
                     yield null;
                 }
-                case "hasPermission" -> true;
+                case "hasPermission" -> !args[0].equals("worldedit.override.data-cycler") || overrideCycle;
                 default -> throw new AssertionError(method);
             });
     }
@@ -627,28 +703,43 @@ public final class ToolChecks {
 
     // A platform that asks for the translation service needs its own bundled
     // strings. Resolve the optional constructor only on that classpath.
-    private static Object translations(Class<?> type) throws Exception {
+    private static Object translations;
+    private static synchronized Object translations(Class<?> type) throws Exception {
+        if (translations != null) return type.cast(translations);
         Path root = Files.createTempDirectory("tool-lang-");
         Class<?> archives = Class.forName("com.sk89q.worldedit.util.io.file.ArchiveUnpacker");
         Object unpacker = archives.getConstructor(Path.class).newInstance(root);
         ResourceLoader loader = root::resolve;
-        return type.getConstructor(archives, ResourceLoader.class).newInstance(unpacker, loader);
+        translations = type.getConstructor(archives, ResourceLoader.class).newInstance(unpacker, loader);
+        return translations;
     }
 
     public static void main(String[] args) throws Exception {
+        // The test registry contains only a few blocks. Supplying a single
+        // valid legacy row keeps its public reverse lookup deterministic.
+        var legacy = Files.createTempFile("tool-legacy-", ".json");
+        Files.writeString(legacy, """
+            {"blocks":{"1:0":"minecraft:stone"},"items":{}}
+            """);
+        ResourceLoader resources = new ResourceLoader() {
+            @Override public Path getLocalResource(String name) { return Path.of("registry").resolve(name); }
+            @Override public java.net.URL getResource(Class<?> type, String name) throws java.io.IOException {
+                return name.equals("legacy.json") ? legacy.toUri().toURL() : ResourceLoader.super.getResource(type, name);
+            }
+        };
         var provider = (Platform) Proxy.newProxyInstance(Platform.class.getClassLoader(),
             new Class<?>[]{Platform.class}, (self, method, params) -> switch (method.getName()) {
                 case "getVersion", "getPlatformVersion" -> "1";
                 case "getPlatformName", "id", "toString" -> "test:tool";
                 case "getConfiguration" -> config;
                 case "getTranslationManager" -> translations(method.getReturnType());
-                case "getResourceLoader" -> (ResourceLoader) Path.of("registry")::resolve;
+                case "getResourceLoader" -> resources;
                 case "getCapabilities" -> Map.of(Capability.CONFIGURATION, Preference.NORMAL,
                     Capability.GAME_HOOKS, Preference.NORMAL, Capability.WORLDEDIT_CUI, Preference.NORMAL,
                     Capability.PERMISSIONS, Preference.NORMAL, Capability.WORLD_EDITING, Preference.NORMAL);
                 case "getRegistries" -> BundledRegistries.getInstance();
                 case "matchPlayer", "matchWorld" -> params[0];
-                case "getWatchdog", "setGameHooksEnabled" -> null;
+                case "getWatchdog", "getDataFixer", "setGameHooksEnabled" -> null;
                 case "hashCode" -> System.identityHashCode(self);
                 case "equals" -> self == params[0];
                 default -> throw new AssertionError(method);
@@ -668,6 +759,14 @@ public final class ToolChecks {
             });
             BlockType.REGISTRY.register("minecraft:stone", new BlockType("minecraft:stone"));
             BlockType.REGISTRY.register("minecraft:bedrock", new BlockType("minecraft:bedrock"));
+            BlockType.REGISTRY.register("minecraft:oak_log", new BlockType("minecraft:oak_log") {
+                @Override public Map<String, ? extends Property<?>> getPropertyMap() {
+                    var fields = new java.util.TreeMap<String, Property<?>>();
+                    fields.put("open", new BooleanProperty("open", List.of(false, true)));
+                    fields.put("lit", new BooleanProperty("lit", List.of(false, true)));
+                    return fields;
+                }
+            });
             api.getEventBus().post(new PlatformsRegisteredEvent());
             var pick = item("minecraft:iron_pickaxe");
             var wand = item(config.wandItem);
@@ -685,6 +784,7 @@ public final class ToolChecks {
         } finally {
             api.getEventBus().unregister(listener);
             api.getPlatformManager().unregister(provider);
+            Files.deleteIfExists(legacy);
         }
     }
 }

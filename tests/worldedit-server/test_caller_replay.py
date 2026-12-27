@@ -169,6 +169,7 @@ class Replay(unittest.TestCase):
                     required = [BRIDGE, "dev.rustfabric.worldedit." + export]
                     if name == "ToolChecks":
                         required.append("dev.rustfabric.worldedit.MiningPlan")
+                        required.append("dev.rustfabric.worldedit.CycleChoice")
                     if name == "AssetChecks":
                         required.append("dev.rustfabric.worldedit.FileNames")
                         required.append("dev.rustfabric.worldedit.PlatformSelection")
