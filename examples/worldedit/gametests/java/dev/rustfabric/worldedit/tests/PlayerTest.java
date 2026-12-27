@@ -8,12 +8,20 @@ import com.sk89q.worldedit.WorldEdit;
 import com.sk89q.worldedit.coremc.internal.CoreMcPlayer;
 import com.sk89q.worldedit.extension.platform.Capability;
 import com.sk89q.worldedit.fabric.FabricAdapter;
+import com.sk89q.worldedit.internal.cui.SelectionMinMaxEvent;
+import com.sk89q.worldedit.internal.cui.SelectionPointEvent;
+import com.sk89q.worldedit.internal.cui.SelectionShapeEvent;
 import com.sk89q.worldedit.math.BlockVector3;
 import com.sk89q.worldedit.util.Direction;
 import com.sk89q.worldedit.util.HandSide;
 import com.sk89q.worldedit.util.SideEffectSet;
 import com.sk89q.worldedit.util.formatting.text.TextComponent;
+import io.netty.buffer.Unpooled;
 import io.netty.channel.embedded.EmbeddedChannel;
+import io.netty.util.ReferenceCountUtil;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
@@ -21,8 +29,12 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.Connection;
+import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
+import net.minecraft.network.protocol.common.ServerboundCustomPayloadPacket;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.server.permissions.LevelBasedPermissionSet;
@@ -67,6 +79,7 @@ public final class PlayerTest {
                 test.assertTrue(actor.getCardinalDirection() == Direction.SOUTHWEST, "Yaw boundary");
                 player.setXRot(Math.nextUp(67.5f));
                 test.assertTrue(actor.getCardinalDirection(180) == Direction.DOWN, "Pitch before offset");
+                selectionEvents(actor, player, channel);
                 hands(test, actor, player);
                 world(test, actor);
             } finally {
@@ -82,6 +95,61 @@ public final class PlayerTest {
         }
         System.out.println("RF_ACTOR live player, permissions, registry, session and tile data OK");
         test.succeed();
+    }
+
+    private static final Identifier CUI = Identifier.parse("worldedit:cui");
+
+    private static void selectionEvents(CoreMcPlayer actor, ServerPlayer player, EmbeddedChannel channel) {
+        actor.dispatchCUIEvent(new SelectionShapeEvent("cuboid"));
+        handshake(player, "v|bad");
+        actor.dispatchCUIEvent(new SelectionMinMaxEvent(1, 2));
+        expectSelection(player, channel, List.of());
+
+        handshake(player, "v|0");
+        expectSelection(player, channel, List.of("s|cuboid"));
+        actor.dispatchCUIEvent(new SelectionShapeEvent("cylinder"));
+        actor.dispatchCUIEvent(new SelectionShapeEvent("cuboid|p"));
+        actor.dispatchCUIEvent(new SelectionShapeEvent("polyhedron"));
+        actor.dispatchCUIEvent(new SelectionShapeEvent("cuboid"));
+        actor.dispatchCUIEvent(new SelectionPointEvent(0, BlockVector3.at(-32, 0, 1), Long.MAX_VALUE));
+        expectSelection(player, channel, List.of("s|cuboid", "p|0|-32|0|1|9223372036854775807"));
+    }
+
+    private static void handshake(ServerPlayer player, String packet) {
+        var buffer = new RegistryFriendlyByteBuf(Unpooled.buffer(64, 64), player.registryAccess());
+        try {
+            buffer.writeIdentifier(CUI);
+            buffer.writeBytes(packet.getBytes(StandardCharsets.UTF_8));
+            var input = ServerboundCustomPayloadPacket.STREAM_CODEC.decode(buffer);
+            if (buffer.isReadable() || !input.payload().type().id().equals(CUI)) throw new AssertionError("CUI codec");
+            input.handle(player.connection);
+        } finally {
+            buffer.release();
+        }
+    }
+
+    private static void expectSelection(ServerPlayer player, EmbeddedChannel channel, List<String> expected) {
+        channel.runPendingTasks();
+        channel.flush();
+        var received = new ArrayList<String>();
+        Object packet;
+        while ((packet = channel.readOutbound()) != null) {
+            try {
+                if (!(packet instanceof ClientboundCustomPayloadPacket payload)
+                    || !payload.payload().type().id().equals(CUI)) continue;
+                var output = new RegistryFriendlyByteBuf(Unpooled.buffer(128, 1100), player.registryAccess());
+                try {
+                    ClientboundCustomPayloadPacket.GAMEPLAY_STREAM_CODEC.encode(output, payload);
+                    if (!output.readIdentifier().equals(CUI)) throw new AssertionError("Wrong CUI route");
+                    received.add(output.toString(StandardCharsets.UTF_8));
+                } finally {
+                    output.release();
+                }
+            } finally {
+                ReferenceCountUtil.release(packet);
+            }
+        }
+        if (!received.equals(expected)) throw new AssertionError("CUI messages " + received + ", expected " + expected);
     }
 
     private static void hands(GameTestHelper test, CoreMcPlayer actor, ServerPlayer player) throws Exception {

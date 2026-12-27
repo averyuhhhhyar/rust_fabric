@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Server-side WorldEdit CUI. Legacy /we cui and a valid client handshake
 //! both enable the protocol even without a Fabric channel announcement.
+mod event;
 mod handshake;
 
 use super::{Arguments, Call};
@@ -10,8 +11,9 @@ use crate::{
     local_session::{self, LocalSession},
     regions::cui::Revision,
 };
+use fabric::java::{JObject, Java};
 use fabric::server::{
-    commands::Context,
+    commands::{Context, with_java_player},
     play::{PlayChannel, PlayConnection},
 };
 use handshake::Handshake;
@@ -33,6 +35,41 @@ pub(super) fn install() {
     if let Err(error) = CUI.register(on_packet) {
         eprintln!("WorldEdit CUI registration failed: {error}");
     }
+}
+
+/// Direct JVM events share the command session's negotiation and channel.
+/// Never create a session here or retain a borrow while Java sends the packet.
+#[fabric::java_export(class = "dev.rustfabric.worldedit.CuiEvents", name = "send")]
+fn send_event<'a>(
+    java: &mut Java<'_, 'a>,
+    player: JObject<'a>,
+    packet: String,
+) -> fabric::Result<bool> {
+    if !available() {
+        return Ok(false);
+    }
+    let sent = with_java_player(java, &player, |source| {
+        let Some(id) = source.player_id()? else {
+            return Ok(false);
+        };
+        let Some(owner) = local_session::existing(&id) else {
+            return Ok(false);
+        };
+        let client = {
+            let Ok(mut actor) = owner.try_borrow_mut() else {
+                return Ok(false);
+            };
+            actor.current_mut().and_then(|state| state.cui.0.client())
+        };
+        let Some(peer) = client else {
+            return Ok(false);
+        };
+        if !event::supported(peer.version, &packet) {
+            return Ok(false);
+        }
+        CUI.send_unannounced(source, peer.connection, packet.as_bytes())
+    })?;
+    Ok(sent.unwrap_or(false))
 }
 
 fn on_packet(source: &mut Context, current: PlayConnection, bytes: &[u8]) -> fabric::Result<()> {

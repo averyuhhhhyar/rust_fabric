@@ -3,6 +3,7 @@
 
 package com.sk89q.worldedit.extension.platform;
 
+import com.sk89q.worldedit.internal.cui.CUIEvent;
 import com.sk89q.worldedit.session.SessionOwner;
 import com.sk89q.worldedit.util.Identifiable;
 import com.sk89q.worldedit.util.auth.Subject;
@@ -30,5 +31,6 @@ public interface Actor extends Identifiable, SessionOwner, Subject {
     File openFileOpenDialog(String[] extensions);
     File openFileSaveDialog(String[] extensions);
     Locale getLocale();
+    void dispatchCUIEvent(CUIEvent event);
     default void sendAnnouncements() {}
 }

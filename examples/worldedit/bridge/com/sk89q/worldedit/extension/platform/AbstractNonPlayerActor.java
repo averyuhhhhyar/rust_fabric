@@ -3,6 +3,7 @@
 
 package com.sk89q.worldedit.extension.platform;
 
+import com.sk89q.worldedit.internal.cui.CUIEvent;
 import java.io.File;
 
 public abstract class AbstractNonPlayerActor implements Actor {
@@ -10,4 +11,5 @@ public abstract class AbstractNonPlayerActor implements Actor {
     public boolean isPlayer() { return false; }
     public File openFileOpenDialog(String[] extensions) { return null; }
     public File openFileSaveDialog(String[] extensions) { return null; }
+    public void dispatchCUIEvent(CUIEvent event) {}
 }

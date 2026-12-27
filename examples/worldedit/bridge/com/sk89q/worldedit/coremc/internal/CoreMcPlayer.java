@@ -6,6 +6,7 @@ package com.sk89q.worldedit.coremc.internal;
 import com.sk89q.worldedit.blocks.BaseItemStack;
 import com.sk89q.worldedit.entity.BaseEntity;
 import com.sk89q.worldedit.extension.platform.AbstractPlayerActor;
+import com.sk89q.worldedit.internal.cui.CUIEvent;
 import com.sk89q.worldedit.math.BlockVector3;
 import com.sk89q.worldedit.math.Vector3;
 import com.sk89q.worldedit.session.SessionKey;
@@ -16,6 +17,7 @@ import com.sk89q.worldedit.world.World;
 import com.sk89q.worldedit.world.block.BaseBlock;
 import com.sk89q.worldedit.world.block.BlockStateHolder;
 import com.sk89q.worldedit.world.block.BlockTypes;
+import dev.rustfabric.worldedit.CuiEvents;
 import dev.rustfabric.worldedit.NativeNbt;
 import java.util.Locale;
 import java.util.Objects;
@@ -141,6 +143,23 @@ public class CoreMcPlayer extends AbstractPlayerActor {
             display.setLevel(live.level());
             var tag = NativeNbt.toMinecraft(data);
             live.connection.send(ClientboundBlockEntityDataPacket.create(display, (ignored, lookup) -> tag));
+        }
+    }
+
+    @Override
+    public void dispatchCUIEvent(CUIEvent event) {
+        var live = getPlayer();
+        var connection = live.connection;
+        String type = event.getTypeId();
+        if (type.isEmpty() || type.length() > 4 || type.indexOf('|') >= 0) return;
+        var encoded = new StringBuilder(type);
+        for (String argument : event.getParameters()) {
+            if (argument.length() >= 1024 - encoded.length() || argument.indexOf('|') >= 0) return;
+            encoded.append('|').append(argument);
+        }
+        // Event getters can call back into the server before the Rust handshake check.
+        if (live.connection == connection && !live.hasDisconnected() && platform.owns(live.level().getServer())) {
+            CuiEvents.send(live, encoded.toString());
         }
     }
 

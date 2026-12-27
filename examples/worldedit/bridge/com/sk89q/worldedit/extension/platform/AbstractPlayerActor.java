@@ -7,6 +7,7 @@ import com.sk89q.worldedit.NotABlockException;
 import com.sk89q.worldedit.WorldEditException;
 import com.sk89q.worldedit.entity.Player;
 import com.sk89q.worldedit.extent.Extent;
+import com.sk89q.worldedit.internal.cui.CUIEvent;
 import com.sk89q.worldedit.math.Vector3;
 import com.sk89q.worldedit.util.Direction;
 import com.sk89q.worldedit.util.HandSide;
@@ -77,4 +78,5 @@ public abstract class AbstractPlayerActor implements Actor, Player, Cloneable {
     @Override public Object clone() throws CloneNotSupportedException {
         throw new CloneNotSupportedException("Not supported");
     }
+    public void dispatchCUIEvent(CUIEvent event) {}
 }
