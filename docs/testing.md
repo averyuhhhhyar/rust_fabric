@@ -4,7 +4,7 @@ The initial target is Minecraft **26.4.1** with official names, Java 25, Fabric 
 
 ## Supported surface
 
-The [selection manifest](../versions/26.4.1.json) covers **185 Fabric event fields in 65 families**. It selects 116 game, Fabric and callback types with 586 method and field bindings, counting inherited members and overloads. Run `cargo fabric --offline api` for the complete list or `cargo fabric api --json` for names, signatures, descriptors, event policies and module IDs.
+The [selection manifest](../versions/26.4.1.json) covers **200 static Fabric event fields in 74 families**. It selects 142 game, Fabric and callback types with 628 method and field bindings, counting inherited members and overloads. Run `cargo fabric --offline api` for the complete list or `cargo fabric api --json` for names, signatures, descriptors, event policies and module IDs.
 
 | Fabric module | Fields | Examples |
 | --- | ---: | --- |
@@ -19,19 +19,28 @@ The [selection manifest](../versions/26.4.1.json) covers **185 Fabric event fiel
 | `fabric-creative-tab-api-v1` | 1 | Modify output across creative tabs |
 | `fabric-object-builder-api-v1` | 1 | Modify default entity attributes |
 | `fabric-rendering-v1` | 22 | Client level extraction, render passes, cape visibility, item decorations, tooltips and model preparation |
+| `fabric-advancement-api-v1` | 3 | Modify, replace and inspect loaded advancements |
+| `fabric-loot-api-v3` | 4 | Load, modify and replace loot tables and edit drops |
+| `fabric-block-api-v1` | 1 | Allow or veto fluid flow |
+| `fabric-particles-v1` | 1 | Terrain particle tint |
+| `fabric-recipe-api-v1` | 1 | Client recipe synchronization |
+| `fabric-dimensions-v1` | 1 | Modify dimension attributes |
+| `fabric-registry-sync-v0` | 1 | Dynamic registry setup |
+| `fabric-permission-api-v1` | 2 | Permission decisions and offline context preparation |
+| `fabric-transfer-api-v1` | 1 | Contribute item fluid storage rules |
 
-Two deprecated level rendering fields refer to the same Fabric event objects as their replacements. Both `LevelRenderEvents` and `LevelExtractionEvents` expose `END_EXTRACTION` and `AFTER_BLOCK_OUTLINE_EXTRACTION`. Each pair shares a subscription and runs Rust listeners in registration order. The catalog has 183 distinct callbacks.
+Two deprecated level rendering fields refer to the same Fabric event objects as their replacements. Both `LevelRenderEvents` and `LevelExtractionEvents` expose `END_EXTRACTION` and `AFTER_BLOCK_OUTLINE_EXTRACTION`. Each pair shares a subscription and runs Rust listeners in registration order. The catalog has 198 distinct callbacks. For factories and instance events see the [public inventory](fabric-coverage.md#methods-returning-events).
 
-The 107 notification events return `fabric::Result<()>`. The other 26 ordered callbacks and 50 decisions run in registration order on the calling thread. These synchronous events support neither parallel nor async registration. The table describes how Rust combines listeners into the one answer returned to Fabric.
+The 107 notifications return `fabric::Result<()>`. The other 91 callbacks run synchronously on the invoking thread. They include 34 ordered callbacks and 57 decisions or contributions. Each event combines results in registration order. Async registration and parallel fan-out are unavailable for these 91 callbacks.
 
 | Policy | Event count | Callback result inside `Result` | Continuation rule |
 | --- | ---: | --- | --- |
-| `StopOnFalse` | 17 | `bool` | Return on the first false |
+| `StopOnFalse` | 19 | `bool` | Return on the first false |
 | `StopOnTrue` | 3 | `bool` | Return on the first true |
 | `AllTrue` | 5 | `bool` | Run every callback and combine with logical AND |
 | `FirstNonPass` | 5 | `InteractionResult` | Continue while the result is `Pass` |
 | `FirstNonNull` | 4 | `Option<InteractionResult>` | Continue while the result is `None`. `Some(Pass)` terminates |
-| `Ordered` | 26 | `()` | Run every listener in order before Fabric uses the updated context |
+| `Ordered` | 34 | `()` | Run every listener in order before Fabric uses the updated context |
 | `FirstTriState` | 1 | `event::TriState` | Continue on `Default`. Both `True` and `False` terminate |
 | `FirstEventResult` | 3 | `event::EventResult` | Continue on `Pass`. Both `Allow` and `Deny` terminate |
 | `FirstSleepingProblem` | 1 | `Option<minecraft::BedSleepingProblem>` | Return the first built-in problem, or `None` to defer |
@@ -41,6 +50,13 @@ The 107 notification events return `fabric::Result<()>`. The other 26 ordered ca
 | `ChainPosition` | 1 | `Option<[f64; 3]>` | Pass the new position, including `None`, to the next listener |
 | `ChainText` | 2 | `Option<String>` or `Option<Vec<u16>>` | Each listener can replace the current text. `None` preserves it |
 | `ChainDirection` | 1 | `Option<Direction>` | Pass each result, including `None`, to the next listener |
+| `FirstAdvancement` | 1 | `Option<Advancement>` | Stop at the first replacement, or defer with `None` |
+| `FirstLootTable` | 1 | `Option<LootTable>` | Stop at the first replacement, or defer with `None` |
+| `PermissionRequest` | 1 | `Option<PermissionValue>` | A defined value stops traversal, including false and zero. The node validates the value |
+| `PrepareOffline` | 1 | `Option<String>` | Each listener reads the original context. Apply contributed names in order |
+| `CombinedFluids` | 1 | `Option<ItemFluid>` | Collect every offered rule in order, preserving duplicates |
+
+[Permission callbacks](../crates/fabric/src/events/permissions.rs) may run concurrently on different calling threads. Keep them nonblocking and use the copied subject and key. The [combined fluid provider](../crates/fabric/src/events/offers.rs) gets item facts and returns a rule declared at startup. Fabric keeps the original container for transactions. Each Rust view of an advancement or loot table belongs to its current callback and cannot outlive that frame.
 
 Rendering callbacks run synchronously on the Minecraft client thread. The exception is `BuiltInBlockModelsCallback::EVENT`, which runs during resource preparation. Its listeners may inspect Rust state, but live Java access returns `SecurityViolation`. Return `Some(client::Tooltip::Text(label))` from `ClientTooltipComponentCallback::EVENT` for visual-order text, or use `client_tooltip_with_java` to return a frame-bound custom component. Return `None` to defer.
 

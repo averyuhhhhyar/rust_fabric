@@ -69,9 +69,24 @@ Keep [dependency findings](DEFECTS.md) separate.
 
 ### Complete the remaining public surface
 
-- [ ] Exercise natural spawning during unattended world ticks with player
-  distances and mob caps. Compare spawn attempts to a Java control in the
-  same seeded environment.
+- [x] Observe [ambient spawning](tests/fixtures/lifecycle/ambient/README.md)
+  through ordinary server ticks with player distance checks, a saturated
+  cap and a second wave after release. Require the custom mob and a
+  vanilla control in the same population. Keep the seeded position test
+  separate from this live tick test.
+- [x] Map all 200 public static event fields in the pinned API to 198
+  callback registrations. Preserve both deprecated rendering aliases.
+- [ ] Trigger the [108 outstanding static callbacks](docs/fabric-coverage.md#what-the-game-tests-exercise)
+  from the `7f3728d` Linux run. Identify unobserved hooks by side, test
+  the right lifecycle stage and record new coverage by callback ID.
+- [ ] Verify every event's behavior with real inputs and compare results
+  with Java listeners. Exercise mutable data, replacement values, callback
+  ordering, cancellation, exception paths, reload and thread affinity.
+- [ ] Complete the [47 event-returning methods](docs/fabric-coverage.md#methods-returning-events).
+  Cover all 28 screen callbacks and seven model hooks. Separate each
+  receiver or key for attachments, registries, game rules, creative tabs
+  and fluid containers. Expose the six event factory overloads with phase
+  ordering, empty invokers and custom callback interfaces.
 - [ ] Extend [typed block registration](tests/fixtures/lifecycle/src/content.rs)
   and block entities with more properties, interaction, block rendering,
   fluids, content registries and block lookups.
@@ -79,7 +94,7 @@ Keep [dependency findings](DEFECTS.md) separate.
   persistent data and transactional item, fluid and custom resource storage.
 - [ ] Cover recipes, loot, advancements, game rules, world generation,
   dimensions, biome changes, packs, load conditions, reload and data generation.
-- [ ] Complete event factories, phases, custom invokers, commands,
+- [ ] Complete command trees, suggestion providers and redirects,
   permissions, chat, mod protocol negotiation and both directions of
   configuration and play networking.
 - [ ] Complete screens, menus, client input, HUD, model loading, render
@@ -87,6 +102,11 @@ Keep [dependency findings](DEFECTS.md) separate.
 - [ ] Track Loader entrypoints, optional mod integrations, public JVM
   extension points and version-specific mixin needs. Verify a Java mod
   consuming each new Rust-backed interface.
+- [ ] Classify the [3,052 public declarations without a direct binding](docs/fabric-coverage.md#check-a-method-field-or-constructor)
+  from the `7f3728d` inventory. Identify existing adapters, aliases and
+  compiler-generated bridges before adding missing Rust bindings. Include
+  constructors, declared constants, inherited methods and callbacks that
+  require a Rust implementation of a Java interface.
 - [ ] Compare public classes, fields, overloads, callback contracts and
   injected extensions against the exact pinned modules. Record supported,
   partial, missing and explicitly inapplicable entries with evidence.
