@@ -1,150 +1,173 @@
-    // Both transfer families use fresh world lookups and the same transaction contract.
-    private static final net.minecraft.core.Direction[] STORAGE_SIDES = net.minecraft.core.Direction.values();
-
-    private static <T> net.fabricmc.fabric.api.transfer.v1.storage.Storage<T> storageAt(
-            Object world, int x, int y, int z, int face,
-            net.fabricmc.fabric.api.lookup.v1.block.BlockApiLookup<
-                net.fabricmc.fabric.api.transfer.v1.storage.Storage<T>, net.minecraft.core.Direction> lookup) {
-        if (!(world instanceof net.minecraft.server.level.ServerLevel level) || !level.getServer().isSameThread()
-                || face < -1 || face >= STORAGE_SIDES.length) {
-            throw new IllegalStateException("Storage access requires a server level, owner thread and valid face");
-        }
-        var pos = new net.minecraft.core.BlockPos(x, y, z);
-        if (!level.isInWorldBounds(pos) || !level.getChunkSource().hasChunk(x >> 4, z >> 4)) return null;
-        return lookup.find(level, pos, face < 0 ? null : STORAGE_SIDES[face]);
-    }
-
     // @if content.storage_read
     private static byte[] storageSnapshot(Object world, int x, int y, int z, int face, boolean item)
             throws java.io.IOException {
-        // @if content.inventory_read
-        if (item) {
-            var lookup = net.fabricmc.fabric.api.transfer.v1.item.ItemStorage.SIDED;
-            return storageViews(storageAt(world, x, y, z, face, lookup), net.minecraft.core.registries.BuiltInRegistries.ITEM);
-        }
-        // @end
-        // @if content.fluid_read
-        if (!item) {
-            var lookup = net.fabricmc.fabric.api.transfer.v1.fluid.FluidStorage.SIDED;
-            return storageViews(storageAt(world, x, y, z, face, lookup), net.minecraft.core.registries.BuiltInRegistries.FLUID);
-        }
-        // @end
-        throw new LinkageError("Unselected storage snapshot");
-    }
-
-    private static <R, V extends net.fabricmc.fabric.api.transfer.v1.storage.TransferVariant<R>> byte[] storageViews(
-            net.fabricmc.fabric.api.transfer.v1.storage.Storage<V> storage,
-            net.minecraft.core.Registry<R> registry) throws java.io.IOException {
-        if (storage == null) return null;
-        var bytes = new java.io.ByteArrayOutputStream();
-        var output = new java.io.DataOutputStream(bytes);
-        for (var view : storage) {
-            var variant = view.getResource();
-            String name = view.isResourceBlank() ? "" : registry.getKey(variant.getObject()).toString();
-            if (name.length() > 65535 || bytes.size() + 19 + name.length() > (1 << 20)) {
-                throw new IllegalStateException("Storage snapshot exceeds the transfer limit");
-            }
-            output.writeShort(name.length());
-            output.writeBytes(name);
-            output.writeBoolean(variant.hasComponents());
-            output.writeLong(view.getAmount());
-            output.writeLong(view.getCapacity());
-        }
-        return bytes.toByteArray();
+        return StorageAccess.storageSnapshot(world, x, y, z, face, item);
     }
     // @end
-
     // @if content.storage_write
     private static long storageTransfer(Object world, int x, int y, int z, int face, boolean item, String resource,
             long amount, int policy, int operation, int tx, int ty, int tz, int targetFace) {
-        if (amount < 0 || policy < 0 || policy > 2 || net.fabricmc.fabric.api.transfer.v1.transaction.Transaction.isOpen()) {
-            return -2;
-        }
-        var id = net.minecraft.resources.Identifier.parse(resource);
-        // @if content.inventory_write
-        if (item) {
-            var type = net.minecraft.core.registries.BuiltInRegistries.ITEM.getOptional(id).orElse(null);
-            if (type == null) return -2;
-            var variant = net.fabricmc.fabric.api.transfer.v1.item.ItemVariant.of(type);
-            if (variant.isBlank()) return -2;
-            var lookup = net.fabricmc.fabric.api.transfer.v1.item.ItemStorage.SIDED;
-            var source = storageAt(world, x, y, z, face, lookup);
-            // @if content.inventory.move.v1
-            if (operation == 2) return storageUpdate(source, storageAt(world, tx, ty, tz, targetFace, lookup),
-                variant, amount, policy, operation);
-            // @end
-            return storageUpdate(source, null, variant, amount, policy, operation);
-        }
-        // @end
-        // @if content.fluid_write
-        if (!item) {
-            var type = net.minecraft.core.registries.BuiltInRegistries.FLUID.getOptional(id).orElse(null);
-            if (type == null) return -2;
-            var variant = net.fabricmc.fabric.api.transfer.v1.fluid.FluidVariant.of(type);
-            if (variant.isBlank() || variant.getFluid() != type) return -2;
-            var lookup = net.fabricmc.fabric.api.transfer.v1.fluid.FluidStorage.SIDED;
-            var source = storageAt(world, x, y, z, face, lookup);
-            // @if content.fluids.move.v1
-            if (operation == 2) return storageUpdate(source, storageAt(world, tx, ty, tz, targetFace, lookup),
-                variant, amount, policy, operation);
-            // @end
-            return storageUpdate(source, null, variant, amount, policy, operation);
-        }
-        // @end
-        return -2;
+        return StorageAccess.storageTransfer(world, x, y, z, face, item, resource, amount, policy, operation,
+            tx, ty, tz, targetFace);
     }
-
     // @end
-
     // @if content.storage_hand
     private static long storageHand(Object actor, int x, int y, int z, int face, int hand,
             String resource, long amount, int policy, boolean fill) {
-        if (!(actor instanceof net.minecraft.server.level.ServerPlayer player)
-                || !player.level().getServer().isSameThread() || player.isRemoved() || player.isSpectator()
-                || hand < 0 || hand > 1 || amount < 0 || policy < 0 || policy > 2
-                || net.fabricmc.fabric.api.transfer.v1.transaction.Transaction.isOpen()) return -2;
-        var type = net.minecraft.core.registries.BuiltInRegistries.FLUID
-            .getOptional(net.minecraft.resources.Identifier.parse(resource)).orElse(null);
-        if (type == null) return -2;
-        var variant = net.fabricmc.fabric.api.transfer.v1.fluid.FluidVariant.of(type);
-        if (variant.isBlank() || variant.getFluid() != type) return -2;
-        var block = storageAt(player.level(), x, y, z, face,
-            net.fabricmc.fabric.api.transfer.v1.fluid.FluidStorage.SIDED);
-        if (block == null) return -1;
-        var context = net.fabricmc.fabric.api.transfer.v1.context.ContainerItemContext.ofPlayerHand(
-            player, hand == 0 ? net.minecraft.world.InteractionHand.MAIN_HAND : net.minecraft.world.InteractionHand.OFF_HAND);
-        var item = context.find(net.fabricmc.fabric.api.transfer.v1.fluid.FluidStorage.ITEM);
-        // @if content.fluids.fill.v1
-        if (fill) return storageUpdate(block, item, variant, amount, policy, 2);
-        // @end
-        // @if content.fluids.drain.v1
-        if (!fill) return storageUpdate(item, block, variant, amount, policy, 2);
-        // @end
-        return -2;
+        return StorageAccess.storageHand(actor, x, y, z, face, hand, resource, amount, policy, fill);
     }
     // @end
+    // Standalone verification loads NativeBridge without Minecraft or Fabric.
+    // Resolve game classes only once a live callback actually requests this helper.
+    private static final class StorageAccess {
+        // Both transfer families use fresh world lookups and the same transaction contract.
+        private static final net.minecraft.core.Direction[] STORAGE_SIDES = net.minecraft.core.Direction.values();
 
-    // @if content.storage_update
-    private static <T> long storageUpdate(net.fabricmc.fabric.api.transfer.v1.storage.Storage<T> storage,
-            net.fabricmc.fabric.api.transfer.v1.storage.Storage<T> target, T variant, long amount, int policy, int operation) {
-        if (storage == null || (operation == 2 && target == null)) return -1;
-        if (storage == target) return -2;
-        try (var transaction = net.fabricmc.fabric.api.transfer.v1.transaction.Transaction.openOuter()) {
-            long moved = -1;
-            // @if content.storage_insert
-            if (operation == 0) moved = storage.insert(variant, amount, transaction);
-            // @end
-            // @if content.storage_extract
-            if (operation == 1) moved = storage.extract(variant, amount, transaction);
-            // @end
-            // @if content.storage_move
-            if (operation == 2) moved = net.fabricmc.fabric.api.transfer.v1.storage.StorageUtil.move(
-                storage, target, variant::equals, amount, transaction);
-            // @end
-            if (moved < 0 || moved > amount) return -2;
-            if (policy == 2 && moved != amount) return 0;
-            if (policy != 0) transaction.commit();
-            return moved;
+        private static <T> net.fabricmc.fabric.api.transfer.v1.storage.Storage<T> storageAt(
+                Object world, int x, int y, int z, int face,
+                net.fabricmc.fabric.api.lookup.v1.block.BlockApiLookup<
+                    net.fabricmc.fabric.api.transfer.v1.storage.Storage<T>, net.minecraft.core.Direction> lookup) {
+            if (!(world instanceof net.minecraft.server.level.ServerLevel level) || !level.getServer().isSameThread()
+                    || face < -1 || face >= STORAGE_SIDES.length) {
+                throw new IllegalStateException("Storage access requires a server level, owner thread and valid face");
+            }
+            var pos = new net.minecraft.core.BlockPos(x, y, z);
+            if (!level.isInWorldBounds(pos) || !level.getChunkSource().hasChunk(x >> 4, z >> 4)) return null;
+            return lookup.find(level, pos, face < 0 ? null : STORAGE_SIDES[face]);
         }
+
+        // @if content.storage_read
+        private static byte[] storageSnapshot(Object world, int x, int y, int z, int face, boolean item)
+                throws java.io.IOException {
+            // @if content.inventory_read
+            if (item) {
+                var lookup = net.fabricmc.fabric.api.transfer.v1.item.ItemStorage.SIDED;
+                return storageViews(storageAt(world, x, y, z, face, lookup), net.minecraft.core.registries.BuiltInRegistries.ITEM);
+            }
+            // @end
+            // @if content.fluid_read
+            if (!item) {
+                var lookup = net.fabricmc.fabric.api.transfer.v1.fluid.FluidStorage.SIDED;
+                return storageViews(storageAt(world, x, y, z, face, lookup), net.minecraft.core.registries.BuiltInRegistries.FLUID);
+            }
+            // @end
+            throw new LinkageError("Unselected storage snapshot");
+        }
+
+        private static <R, V extends net.fabricmc.fabric.api.transfer.v1.storage.TransferVariant<R>> byte[] storageViews(
+                net.fabricmc.fabric.api.transfer.v1.storage.Storage<V> storage,
+                net.minecraft.core.Registry<R> registry) throws java.io.IOException {
+            if (storage == null) return null;
+            var bytes = new java.io.ByteArrayOutputStream();
+            var output = new java.io.DataOutputStream(bytes);
+            for (var view : storage) {
+                var variant = view.getResource();
+                String name = view.isResourceBlank() ? "" : registry.getKey(variant.getObject()).toString();
+                if (name.length() > 65535 || bytes.size() + 19 + name.length() > (1 << 20)) {
+                    throw new IllegalStateException("Storage snapshot exceeds the transfer limit");
+                }
+                output.writeShort(name.length());
+                output.writeBytes(name);
+                output.writeBoolean(variant.hasComponents());
+                output.writeLong(view.getAmount());
+                output.writeLong(view.getCapacity());
+            }
+            return bytes.toByteArray();
+        }
+        // @end
+
+        // @if content.storage_write
+        private static long storageTransfer(Object world, int x, int y, int z, int face, boolean item, String resource,
+                long amount, int policy, int operation, int tx, int ty, int tz, int targetFace) {
+            if (amount < 0 || policy < 0 || policy > 2 || net.fabricmc.fabric.api.transfer.v1.transaction.Transaction.isOpen()) {
+                return -2;
+            }
+            var id = net.minecraft.resources.Identifier.parse(resource);
+            // @if content.inventory_write
+            if (item) {
+                var type = net.minecraft.core.registries.BuiltInRegistries.ITEM.getOptional(id).orElse(null);
+                if (type == null) return -2;
+                var variant = net.fabricmc.fabric.api.transfer.v1.item.ItemVariant.of(type);
+                if (variant.isBlank()) return -2;
+                var lookup = net.fabricmc.fabric.api.transfer.v1.item.ItemStorage.SIDED;
+                var source = storageAt(world, x, y, z, face, lookup);
+                // @if content.inventory.move.v1
+                if (operation == 2) return storageUpdate(source, storageAt(world, tx, ty, tz, targetFace, lookup),
+                    variant, amount, policy, operation);
+                // @end
+                return storageUpdate(source, null, variant, amount, policy, operation);
+            }
+            // @end
+            // @if content.fluid_write
+            if (!item) {
+                var type = net.minecraft.core.registries.BuiltInRegistries.FLUID.getOptional(id).orElse(null);
+                if (type == null) return -2;
+                var variant = net.fabricmc.fabric.api.transfer.v1.fluid.FluidVariant.of(type);
+                if (variant.isBlank() || variant.getFluid() != type) return -2;
+                var lookup = net.fabricmc.fabric.api.transfer.v1.fluid.FluidStorage.SIDED;
+                var source = storageAt(world, x, y, z, face, lookup);
+                // @if content.fluids.move.v1
+                if (operation == 2) return storageUpdate(source, storageAt(world, tx, ty, tz, targetFace, lookup),
+                    variant, amount, policy, operation);
+                // @end
+                return storageUpdate(source, null, variant, amount, policy, operation);
+            }
+            // @end
+            return -2;
+        }
+
+        // @end
+
+        // @if content.storage_hand
+        private static long storageHand(Object actor, int x, int y, int z, int face, int hand,
+                String resource, long amount, int policy, boolean fill) {
+            if (!(actor instanceof net.minecraft.server.level.ServerPlayer player)
+                    || !player.level().getServer().isSameThread() || player.isRemoved() || player.isSpectator()
+                    || hand < 0 || hand > 1 || amount < 0 || policy < 0 || policy > 2
+                    || net.fabricmc.fabric.api.transfer.v1.transaction.Transaction.isOpen()) return -2;
+            var type = net.minecraft.core.registries.BuiltInRegistries.FLUID
+                .getOptional(net.minecraft.resources.Identifier.parse(resource)).orElse(null);
+            if (type == null) return -2;
+            var variant = net.fabricmc.fabric.api.transfer.v1.fluid.FluidVariant.of(type);
+            if (variant.isBlank() || variant.getFluid() != type) return -2;
+            var block = storageAt(player.level(), x, y, z, face,
+                net.fabricmc.fabric.api.transfer.v1.fluid.FluidStorage.SIDED);
+            if (block == null) return -1;
+            var context = net.fabricmc.fabric.api.transfer.v1.context.ContainerItemContext.ofPlayerHand(
+                player, hand == 0 ? net.minecraft.world.InteractionHand.MAIN_HAND : net.minecraft.world.InteractionHand.OFF_HAND);
+            var item = context.find(net.fabricmc.fabric.api.transfer.v1.fluid.FluidStorage.ITEM);
+            // @if content.fluids.fill.v1
+            if (fill) return storageUpdate(block, item, variant, amount, policy, 2);
+            // @end
+            // @if content.fluids.drain.v1
+            if (!fill) return storageUpdate(item, block, variant, amount, policy, 2);
+            // @end
+            return -2;
+        }
+        // @end
+
+        // @if content.storage_update
+        private static <T> long storageUpdate(net.fabricmc.fabric.api.transfer.v1.storage.Storage<T> storage,
+                net.fabricmc.fabric.api.transfer.v1.storage.Storage<T> target, T variant, long amount, int policy, int operation) {
+            if (storage == null || (operation == 2 && target == null)) return -1;
+            if (storage == target) return -2;
+            try (var transaction = net.fabricmc.fabric.api.transfer.v1.transaction.Transaction.openOuter()) {
+                long moved = -1;
+                // @if content.storage_insert
+                if (operation == 0) moved = storage.insert(variant, amount, transaction);
+                // @end
+                // @if content.storage_extract
+                if (operation == 1) moved = storage.extract(variant, amount, transaction);
+                // @end
+                // @if content.storage_move
+                if (operation == 2) moved = net.fabricmc.fabric.api.transfer.v1.storage.StorageUtil.move(
+                    storage, target, variant::equals, amount, transaction);
+                // @end
+                if (moved < 0 || moved > amount) return -2;
+                if (policy == 2 && moved != amount) return 0;
+                if (policy != 0) transaction.commit();
+                return moved;
+            }
+        }
+        // @end
     }
-    // @end

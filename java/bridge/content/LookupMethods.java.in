@@ -1,31 +1,47 @@
-    // @if content.lookup_read
-    private static final net.minecraft.core.Direction[] LOOKUP_SIDES = net.minecraft.core.Direction.values();
-
-    private static long lookupValue(Integer value) {
-        return value == null ? 0 : (1L << 32) | Integer.toUnsignedLong(value);
-    }
-    // @end
-
     // @if content.block_lookup
     private static long blockLookup(Object world, String key, int x, int y, int z, int face) {
-        if (!(world instanceof net.minecraft.server.level.ServerLevel level) || !level.getServer().isSameThread()
-                || face < -1 || face >= LOOKUP_SIDES.length) return -1;
-        var pos = new net.minecraft.core.BlockPos(x, y, z);
-        if (!level.isInWorldBounds(pos) || !level.getChunkSource().hasChunk(x >> 4, z >> 4)) return 0;
-        var api = net.fabricmc.fabric.api.lookup.v1.block.BlockApiLookup.get(
-            net.minecraft.resources.Identifier.parse(key), Integer.class, net.minecraft.core.Direction.class);
-        return lookupValue(api.find(level, pos, face < 0 ? null : LOOKUP_SIDES[face]));
+        return LookupAccess.blockLookup(world, key, x, y, z, face);
     }
     // @end
-
     // @if content.entity_lookup
     private static long entityLookup(Object object, String key, int face) {
-        if (!(object instanceof net.minecraft.world.entity.Entity entity)
-                || !(entity.level() instanceof net.minecraft.server.level.ServerLevel level)
-                || !level.getServer().isSameThread() || face < -1 || face >= LOOKUP_SIDES.length) return -1;
-        if (entity.isRemoved()) return 0;
-        var api = net.fabricmc.fabric.api.lookup.v1.entity.EntityApiLookup.get(
-            net.minecraft.resources.Identifier.parse(key), Integer.class, net.minecraft.core.Direction.class);
-        return lookupValue(api.find(entity, face < 0 ? null : LOOKUP_SIDES[face]));
+        return LookupAccess.entityLookup(object, key, face);
+    }
+    // @end
+    // @if content.lookup_read
+    // Standalone verification loads NativeBridge without Minecraft or Fabric.
+    // Resolve game classes only once a live callback actually requests this helper.
+    private static final class LookupAccess {
+        // @if content.lookup_read
+        private static final net.minecraft.core.Direction[] LOOKUP_SIDES = net.minecraft.core.Direction.values();
+
+        private static long lookupValue(Integer value) {
+            return value == null ? 0 : (1L << 32) | Integer.toUnsignedLong(value);
+        }
+        // @end
+
+        // @if content.block_lookup
+        private static long blockLookup(Object world, String key, int x, int y, int z, int face) {
+            if (!(world instanceof net.minecraft.server.level.ServerLevel level) || !level.getServer().isSameThread()
+                    || face < -1 || face >= LOOKUP_SIDES.length) return -1;
+            var pos = new net.minecraft.core.BlockPos(x, y, z);
+            if (!level.isInWorldBounds(pos) || !level.getChunkSource().hasChunk(x >> 4, z >> 4)) return 0;
+            var api = net.fabricmc.fabric.api.lookup.v1.block.BlockApiLookup.get(
+                net.minecraft.resources.Identifier.parse(key), Integer.class, net.minecraft.core.Direction.class);
+            return lookupValue(api.find(level, pos, face < 0 ? null : LOOKUP_SIDES[face]));
+        }
+        // @end
+
+        // @if content.entity_lookup
+        private static long entityLookup(Object object, String key, int face) {
+            if (!(object instanceof net.minecraft.world.entity.Entity entity)
+                    || !(entity.level() instanceof net.minecraft.server.level.ServerLevel level)
+                    || !level.getServer().isSameThread() || face < -1 || face >= LOOKUP_SIDES.length) return -1;
+            if (entity.isRemoved()) return 0;
+            var api = net.fabricmc.fabric.api.lookup.v1.entity.EntityApiLookup.get(
+                net.minecraft.resources.Identifier.parse(key), Integer.class, net.minecraft.core.Direction.class);
+            return lookupValue(api.find(entity, face < 0 ? null : LOOKUP_SIDES[face]));
+        }
+        // @end
     }
     // @end

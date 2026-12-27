@@ -214,6 +214,14 @@ pub(super) fn inspect(archive: &mut ZipArchive<File>, prefix: &str, plan: &Plan)
     for (name, selected) in [
         ("ContentItemFluids$Rule", containers),
         ("ContentItemFluids$Port", containers),
+        (
+            "NativeBridge$LookupAccess",
+            plan.includes("content.lookup_read"),
+        ),
+        (
+            "NativeBridge$StorageAccess",
+            plan.includes("content.storage_access"),
+        ),
         ("ContentFluidTank", plan.includes("content.fluid_tank")),
         ("ContentAttachments$Definition", attachments),
         ("ContentAttachments$Entry", attachments),
@@ -455,6 +463,8 @@ mod tests {
                 plan.includes("content.entity_lookup")
             );
             for (call, feature) in [
+                ("class LookupAccess", "content.lookup_read"),
+                ("class StorageAccess", "content.storage_access"),
                 ("storageHand(", "content.storage_hand"),
                 ("FluidStorage.ITEM", "content.storage_hand"),
                 ("storageUpdate(", "content.storage_update"),
