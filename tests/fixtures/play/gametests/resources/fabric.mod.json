@@ -3,6 +3,7 @@
   "id": "rustfabric-play-test",
   "version": "1.0.0",
   "entrypoints": {
+    "main": ["dev.rustfabric.tests.PlayTest"],
     "fabric-gametest": ["dev.rustfabric.tests.PlayTest"]
   }
 }
