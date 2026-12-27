@@ -103,7 +103,14 @@ The inspection started at `84cc5a6` with Minecraft 26.4.1, Fabric API 0.170.1, L
 | R1 registry initialization | Mutex across the first JNI lookup | Fetch outside the publication lock, reject same-table recursion and publish one immutable table | Concurrent cold requests can fetch twice. Warm reads skip the recursion guard | Failed lookup, nested reads, concurrent publication and retry | Avoid holding a lock across Java callbacks. Keep the identity map | Rust item and block catalogs | Approved `f612f3d` |
 | S1, S2 decoding | Temporary JNI byte vector and slot vector | Fixed-width single stacks use a 22-byte local buffer. Inventory decodes directly into owned slots up to 4 KiB of slot storage | Larger inventories retain the incremental decoding path | Slot limits, malformed inputs and selected layouts | Bound eager storage before trusting the declared slot count | [Rust snapshot reader](../../crates/fabric-bindings/src/registry.rs) | Approved `714c00e`, `4262065` |
 | S1, S3 names | JDK byte array per present name | [Short ASCII names](snapshots.md#short-inventory-names) written into existing scratch | 48 fewer caller bytes per populated example opening in an isolated Java control | Exact fit, growth, malformed text, nesting and getter counts | Bound extra scanning to 64 code units. Keep the JDK fallback | Selected inventories with names | Approved `a83acb0` |
+| S1, S3 localized names | ASCII shortcut and JDK conversion | [Continue in existing scratch](snapshots.md#localized-inventory-names) when the remaining text fits | Accented labels averaged 3,293 → 771.5 caller bytes per encode in a Java 25 interpreter control | Malformed and paired surrogates, encoding boundaries, nested exceptions and byte equality | Keep the 64-unit limit and JDK fallback. Measure late-surrogate and full gameplay costs separately | Inventory selections with names | `ba228d0` |
 | W2, W3 block entities | Fresh per-tag buffers and final array copy | Reuse committed small scratch within a batch and [hand off full frames](transfers.md#block-entity-frames) | A single 257-byte test tag saved 288 caller bytes at finalization | Budget stops, nested writes, rejected tags and retained bytes | Copy partial frames and keep NBT scratch separate | Clipboard reads and prior tags for undo | Approved `74c0f13`, `cc53430` |
+
+The offline checks at `7794572` used the release CLI and managed Java 25 on Linux
+x86-64. They passed [96 buffer, 41 queue and 12 adapter checks](README.md#check-without-measuring),
+[12 transfer-scope cases](scope.md) and [14 block-entity windows](collections.md#incoming-block-entity-rows)
+with unsorted keys and nine invalid inputs. These checks establish equivalence on
+their fixture inputs. They provide no latency or throughput measurements.
 
 Candidate families still await paired measurements or a documented reason for exclusion. Do not infer a speedup from the inventory.
 

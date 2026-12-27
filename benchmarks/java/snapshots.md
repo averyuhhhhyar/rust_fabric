@@ -64,10 +64,14 @@ The Java helper borrows scratch storage from a thread-local slot. The slot conta
 ## Short inventory names
 
 When an inventory selection includes names, [GameData](../../java/bridge/GameData.java.in)
-writes up to 64 ASCII code units directly if both the length and the bytes fit in current
-scratch. The cursor advances only on success. Non-ASCII text, longer strings and growth
-use the JDK UTF-8 conversion. A mod selecting both inventory and single-stack snapshots
-shares the writer. Stack-only selections keep their original method.
+tries to write names up to 64 UTF-16 code units long into existing scratch. ASCII needs
+one byte per unit. At the first non-ASCII unit, the writer continues from that position
+if three bytes per remaining unit would fit. It commits the length and advances the
+cursor only after encoding the entire name. Any surrogate, insufficient capacity or
+longer name sends the whole string through the JDK UTF-8 encoder. That preserves
+supplementary characters and the JDK replacement for malformed input. A mod selecting
+both inventory and single-stack snapshots shares the writer. Stack-only selections
+keep their original method.
 
 A Linux x86-64 Java 25 interpreter check compared the selected template before and after
 `a83acb0` with immutable fixture items. Each result escaped and was compared byte for byte
@@ -88,6 +92,29 @@ For a fresh comparison, build the display fixture at `a83acb0^` and `a83acb0` wi
 same toolchain and features. Retain both receipts and verify the same selection and native
 bytes. Use the paired helper above with each text pattern, then run
 `cargo fabric test -p hello-world --client --server` to verify the actual screen transitions.
+
+### Localized inventory names
+
+A separate Linux x86-64 Java 25 interpreter check compared the display writer before
+and after `ba228d0`. Each arm encoded 32 inventories of 41 slots per input pattern
+from [Snapshots](src/rustfabric/bench/Snapshots.java). After warming every arm, the
+harness repeated the pass in reverse order. A volatile reference kept each result
+observable. The two passes gave identical caller allocation counts. A byte-for-byte
+check against the stream encoder ran outside the ThreadMXBean counter reads.
+
+| Input | Previous bytes per encode | Localized writer bytes per encode |
+| --- | ---: | ---: |
+| Accented | 3,293 | 771.5 |
+| Japanese | 3,475.5 | 851.5 |
+| ASCII | 736 | 736 |
+| Supplementary characters | 3,808 | 3,808 |
+| Unpaired surrogates | 2,920 | 2,920 |
+
+The control excluded component rendering, native calls and Rust decoding. A late
+surrogate can trigger a second scan. The display fixture's encoder class grew from
+3,206 to 3,685 bytes. For a paired measurement, use `ba228d0^` and `ba228d0` in the
+two-helper procedure above and include `accent cjk broken large` in the timed run.
+Keep the allocation diagnostics separate from latency measurements.
 
 ## Allocation evidence
 
