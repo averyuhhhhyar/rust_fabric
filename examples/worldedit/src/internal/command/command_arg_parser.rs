@@ -3,6 +3,8 @@
 //! Translation of CommandArgParser. Escapes are special only at the start
 //! of a token or inside a quoted argument. Ordinary tokens borrow the input.
 use std::borrow::Cow;
+mod jvm;
+pub(crate) use jvm::activate;
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct ExtractedArg<'a> {
