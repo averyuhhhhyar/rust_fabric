@@ -444,6 +444,68 @@ impl Inspection<'_> {
         Ok(())
     }
 
+    pub(super) fn item_factory(&mut self, owner: &str, names: &[String]) -> Result<Vec<Member>> {
+        ensure!(
+            owner == "net.fabricmc.fabric.api.transfer.v1.fluid.FluidStorage"
+                && names == ["combinedItemApiProvider"],
+            "unknown item event factory"
+        );
+        let methods = self.matching(owner, names, Selection::Write { is_static: true })?;
+        ensure!(
+            methods.len() == 1
+                && methods[0].descriptor == crate::ITEM_FACTORY_DESCRIPTOR
+                && methods[0].java_type == "Event<CombinedItemApiProvider>",
+            "unexpected item event signature"
+        );
+        let api = &self.source(&owner.replace('.', "/"))?.text;
+        ensure!(
+            api.contains("return CombinedProvidersImpl.getOrCreateItemEvent(item);"),
+            "unknown item provider binding"
+        );
+        let implementation = self
+            .source("net/fabricmc/fabric/impl/transfer/fluid/CombinedProvidersImpl")?
+            .text
+            .split_whitespace()
+            .collect::<String>();
+        for marker in [
+            "event=createEvent(true);",
+            "for(FluidStorage.CombinedItemApiProviderlistener:listeners){Storage<FluidVariant>found=listener.find(context);if(found!=null){storages.add(found);",
+            "if(!storages.isEmpty()&&invokeFallback)",
+            "fallbackFound=FluidStorage.GENERAL_COMBINED_PROVIDER.invoker().find(context);",
+            "returnstorages.isEmpty()?null:newCombinedStorage<>(storages);",
+        ] {
+            ensure!(
+                implementation.contains(marker),
+                "unrecognized per-item fluid provider order"
+            );
+        }
+        Ok(methods)
+    }
+
+    pub(super) fn check_item_provider(
+        &mut self,
+        field: &Member,
+        game: &mut Jars,
+    ) -> Result<Callback> {
+        let fields = self.members(
+            &field.owner.replace('/', "."),
+            &["GENERAL_COMBINED_PROVIDER".into()],
+            true,
+        )?;
+        let general = fields.first().context("general provider missing")?;
+        ensure!(
+            general.java_type == field.java_type,
+            "provider callback mismatch"
+        );
+        let mut callback = self.check_event(general, game)?;
+        ensure!(
+            callback.behavior == Behavior::CombinedFluids,
+            "wrong provider type"
+        );
+        callback.behavior = Behavior::ItemFluids;
+        Ok(callback)
+    }
+
     pub fn check_event(&mut self, field: &Member, game: &mut Jars) -> Result<Callback> {
         let ty = field
             .java_type

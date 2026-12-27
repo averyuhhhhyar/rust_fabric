@@ -336,10 +336,45 @@ fn expand(args: Tokens, item: ItemStruct) -> syn::Result<Tokens> {
                     rf::attachment_changed(slot, msb, lsb, before, after)
                 }
             }
+            rf::if_content_components! {
+                #[::fabric::java_export(class = #content_api, abi = "panama", name = "components")]
+                fn __rf_components(out: &mut [u8]) -> i32 {
+                    rf::content_components(out)
+                }
+            }
             rf::if_content_attachments! {
                 #[::fabric::java_export(class = #content_api, abi = "panama", name = "attachments")]
                 fn __rf_attachments(out: &mut [u8]) -> i32 {
                     rf::content_attachments(out)
+                }
+            }
+            rf::if_content_registry_sync! {
+                #[::fabric::java_export(class = #content_api, abi = "panama", name = "registryListeners")]
+                fn __rf_registry_listeners() -> i32 {
+                    ::fabric::content::registry_sync::mask()
+                }
+            }
+            rf::if_content_sync_add! {
+                #[::fabric::java_export(class = #content_api, name = "entryAdded")]
+                fn __rf_entry_added<'a>(
+                    java: &mut ::fabric::java::Java<'_, 'a>,
+                    kind: i32,
+                    raw_id: i32,
+                    id: String,
+                    value: rf::JObject<'a>,
+                ) -> ::fabric::Result<i32> {
+                    ::fabric::content::registry_sync::added(java, kind, raw_id, &id, value)
+                }
+            }
+            rf::if_content_sync_remap! {
+                #[::fabric::java_export(class = #content_api, name = "onRemap")]
+                fn __rf_on_remap<'a>(
+                    java: &mut ::fabric::java::Java<'_, 'a>,
+                    kind: i32,
+                    state: rf::JObject<'a>,
+                    changes: rf::JObject<'a>,
+                ) -> ::fabric::Result<i32> {
+                    ::fabric::content::registry_sync::remapped(java, kind, state, changes)
                 }
             }
             rf::if_content_rules! {
@@ -370,6 +405,12 @@ fn expand(args: Tokens, item: ItemStruct) -> syn::Result<Tokens> {
                 #[::fabric::java_export(class = #content_api, abi = "panama", name = "items")]
                 fn __rf_items(out: &mut [u8]) -> i32 {
                     rf::content_items(out)
+                }
+            }
+            rf::if_content_block_switch! {
+                #[::fabric::java_export(class = #content_api, abi = "panama", name = "switchBlock")]
+                fn __rf_switch_block(slot: i32, x: i32, y: i32, z: i32, facing: i32, lit: i32) -> i32 {
+                    rf::switch_block(slot, x, y, z, facing, lit)
                 }
             }
             rf::if_content_block_tick! {

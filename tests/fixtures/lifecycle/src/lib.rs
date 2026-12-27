@@ -1,11 +1,14 @@
 //! End-to-end fixture with separate initializer modules and reentrant listeners.
 mod attachments;
 mod client_keys;
+mod components;
 mod content;
+mod custom_events;
 mod data;
 mod expanded;
 mod interaction;
 mod permissions;
+mod registry_sync;
 mod reload;
 mod rendering;
 mod rules;
@@ -34,10 +37,12 @@ impl ModInitializer for Lifecycle {
         use fabric::event::{ServerLifecycleEvents, ServerTickEvents};
         println!("rf:common");
         attachments::register();
+        components::register();
         data::pack();
         content::register().expect("lifecycle items");
         permissions::register();
         rules::register();
+        registry_sync::register();
         reload::register();
         expanded::common();
         ServerLifecycleEvents::SERVER_STARTING

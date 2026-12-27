@@ -85,6 +85,12 @@ pub mod registry {
 pub struct EntryKey<'a, T>(&'a str, PhantomData<T>);
 
 impl<'a, T: sealed::Registry> EntryKey<'a, T> {
+    // Fabric already supplied a canonical Identifier. Unlike an author-owned
+    // asset declaration, this may refer to another mod's non-asset resource.
+    pub(super) const fn from_registry(name: &'a str) -> Self {
+        Self(name, PhantomData)
+    }
+
     /// Parse a qualified name without resolving or caching a game object.
     pub fn parse(name: &'a str) -> std::result::Result<Self, RegistrationError> {
         ItemKey::parse(name)?;

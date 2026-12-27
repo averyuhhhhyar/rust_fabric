@@ -31,7 +31,7 @@ struct NestedJar {
     file: String,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 enum Receiver {
     Static,
@@ -188,6 +188,28 @@ fn read_bundle(reader: impl Read + Seek, scope: Scope) -> Result<(String, Module
     Ok((root.version, modules))
 }
 
+/// Match methods by the same JVM descriptor and receiver that the adapter
+/// uses. Returning an Event by itself does not identify a registration.
+fn registration_method(event: &fabric_codegen::Event) -> Option<(&str, &'static str, Receiver)> {
+    use fabric_codegen::{
+        Behavior, ITEM_FACTORY_DESCRIPTOR, MODEL_FACTORY_DESCRIPTOR, SCREEN_FACTORY_DESCRIPTOR,
+    };
+    if event.behavior == Behavior::ItemFluids {
+        Some((
+            "combinedItemApiProvider",
+            ITEM_FACTORY_DESCRIPTOR,
+            Receiver::Static,
+        ))
+    } else if let Some(name) = &event.model_factory {
+        Some((name, MODEL_FACTORY_DESCRIPTOR, Receiver::Instance))
+    } else {
+        event
+            .screen_factory
+            .as_deref()
+            .map(|name| (name, SCREEN_FACTORY_DESCRIPTOR, Receiver::Static))
+    }
+}
+
 fn match_catalog(modules: &mut Modules, events: &[fabric_codegen::Event]) -> Result<()> {
     for event in events {
         for owner in event.owners() {
@@ -195,27 +217,15 @@ fn match_catalog(modules: &mut Modules, events: &[fabric_codegen::Event]) -> Res
                 .get_mut(&event.module)
                 .and_then(|classes| classes.get_mut(owner))
                 .with_context(|| format!("missing event owner {owner}"))?;
-            if let Some(name) = &event.model_factory {
-                let key = format!("{name}{}", fabric_codegen::MODEL_FACTORY_DESCRIPTOR);
+            if let Some((name, descriptor, receiver)) = registration_method(event) {
+                let key = format!("{name}{descriptor}");
                 ensure!(
-                    matches!(class.methods.get(&key), Some(Receiver::Instance)),
-                    "missing model context method {owner}.{key}"
+                    class.methods.get(&key) == Some(&receiver),
+                    "missing {receiver:?} event factory {owner}.{key}"
                 );
                 ensure!(
                     class.generated_methods.insert(key, event.id).is_none(),
-                    "duplicate registration for {owner}.{name}"
-                );
-                continue;
-            }
-            if let Some(name) = &event.screen_factory {
-                let key = format!("{name}{}", fabric_codegen::SCREEN_FACTORY_DESCRIPTOR);
-                ensure!(
-                    matches!(class.methods.get(&key), Some(Receiver::Static)),
-                    "missing static screen factory {owner}.{key}"
-                );
-                ensure!(
-                    class.generated_methods.insert(key, event.id).is_none(),
-                    "duplicate registration for {owner}.{name}"
+                    "duplicate event registration for {owner}.{name}"
                 );
                 continue;
             }
@@ -265,6 +275,35 @@ impl Counts {
     }
 }
 
+fn write_table(
+    mut out: impl Write,
+    version: &str,
+    modules: &Modules,
+    summary: Counts,
+) -> Result<()> {
+    writeln!(
+        out,
+        "Fabric API {version}     Generated / public event declarations"
+    )?;
+    writeln!(out, "{:43}   Fields      Methods", "Module")?;
+    let mut row = |label: &str, counts: Counts| {
+        writeln!(
+            out,
+            "{label:43} {:3} / {:3}   {:3} / {:3}",
+            counts.generated, counts.fields, counts.generated_methods, counts.event_methods
+        )
+    };
+    for (module, classes) in modules {
+        row(module, Counts::from_classes(classes.values()))?;
+    }
+    row("Total", summary)?;
+    writeln!(
+        out,
+        "Fields are static. Methods return events for a receiver or arguments. Use --json for individual gaps."
+    )?;
+    Ok(())
+}
+
 pub(crate) fn report(tools: &Tools, json: bool) -> Result<()> {
     let (version, mut modules) = read_bundle(File::open(tools.fabric_bundle()?)?, Scope::Events)?;
     match_catalog(&mut modules, &fabric_codegen::events())?;
@@ -279,28 +318,7 @@ pub(crate) fn report(tools: &Tools, json: bool) -> Result<()> {
         )?;
         writeln!(out)?;
     } else {
-        writeln!(
-            out,
-            "Fabric API {version}     Generated / public static Event fields"
-        )?;
-        for (module, classes) in &modules {
-            let counts = Counts::from_classes(classes.values());
-            writeln!(
-                out,
-                "{module:43} {:3} / {:3}",
-                counts.generated, counts.fields
-            )?;
-        }
-        writeln!(
-            out,
-            "{:<43} {:3} / {:3}",
-            "Total", summary.generated, summary.fields
-        )?;
-        writeln!(
-            out,
-            "{} / {} event-returning methods generated separately. Use --json for individual gaps.",
-            summary.generated_methods, summary.event_methods
-        )?;
+        write_table(&mut out, &version, &modules, summary)?;
     }
     Ok(out.flush()?)
 }
@@ -308,6 +326,40 @@ pub(crate) fn report(tools: &Tools, json: bool) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn text_report_shows_partial_method_and_field_coverage_per_module() -> Result<()> {
+        let mut class = Surface::default();
+        class.fields.insert("A".into(), Some(0));
+        class.fields.insert("B".into(), None);
+        class.methods.insert("first".into(), Receiver::Static);
+        class.methods.insert("second".into(), Receiver::Instance);
+        class.methods.insert("third".into(), Receiver::Instance);
+        class.generated_methods.insert("second".into(), 1);
+        let modules = Modules::from([
+            ("events".into(), Classes::from([("a.A".into(), class)])),
+            ("empty".into(), Classes::new()),
+        ]);
+        let summary = Counts::from_classes(modules.values().flat_map(|m| m.values()));
+        let mut bytes = Vec::new();
+        write_table(&mut bytes, "test", &modules, summary)?;
+        let report = String::from_utf8(bytes)?;
+        let rows = report
+            .lines()
+            .skip(2)
+            .take(3)
+            .map(|s| s.split_whitespace().collect::<Vec<_>>().join(" "))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            rows,
+            [
+                "empty 0 / 0 0 / 0",
+                "events 1 / 2 1 / 3",
+                "Total 1 / 2 1 / 3"
+            ]
+        );
+        Ok(())
+    }
 
     #[test]
     fn nested_api_requires_the_entire_owner_chain_to_be_accessible() {
@@ -331,48 +383,60 @@ mod tests {
     }
 
     #[test]
-    fn screen_factories_require_the_public_static_descriptor() -> Result<()> {
-        let event = fabric_codegen::events()
-            .into_iter()
-            .find(|e| e.screen_factory.is_some())
-            .unwrap();
-        let name = event.screen_factory.as_deref().unwrap();
-        let key = format!("{name}{}", fabric_codegen::SCREEN_FACTORY_DESCRIPTOR);
-        let mut class = Surface::default();
-        class.methods.insert(key.clone(), Receiver::Instance);
-        let mut modules = Modules::from([(
-            event.module.clone(),
-            Classes::from([(event.owner.clone(), class)]),
-        )]);
-        let events = std::slice::from_ref(&event);
-        assert!(match_catalog(&mut modules, events).is_err());
-        let class = modules
-            .get_mut(&event.module)
-            .unwrap()
-            .get_mut(&event.owner)
-            .unwrap();
-        class.methods.remove(&key);
-        class
-            .methods
-            .insert(format!("{name}(){EVENT}"), Receiver::Static);
-        assert!(match_catalog(&mut modules, events).is_err());
-        let class = modules
-            .get_mut(&event.module)
-            .unwrap()
-            .get_mut(&event.owner)
-            .unwrap();
-        class.methods.insert(key, Receiver::Static);
-        match_catalog(&mut modules, events)?;
-        let counts = Counts::from_classes(modules[&event.module].values());
-        assert_eq!(
-            (
-                counts.generated,
-                counts.generated_methods,
-                counts.event_methods
-            ),
-            (0, 1, 2)
-        );
-        assert!(match_catalog(&mut modules, events).is_err());
+    fn event_methods_require_the_exact_descriptor_and_receiver() -> Result<()> {
+        let events = fabric_codegen::events();
+        let factories = events.iter().filter_map(|event| {
+            let (name, desc, receiver) = registration_method(event)?;
+            Some((event, name, desc, receiver))
+        });
+        let mut statics = 0;
+        let mut instances = 0;
+        for (event, name, descriptor, receiver) in factories {
+            let other = match receiver {
+                Receiver::Static => {
+                    statics += 1;
+                    Receiver::Instance
+                }
+                Receiver::Instance => {
+                    instances += 1;
+                    Receiver::Static
+                }
+            };
+            let key = format!("{name}{descriptor}");
+            let modules_with = |k: &str, kind: Receiver| {
+                let mut class = Surface::default();
+                class.methods.insert(k.into(), kind);
+                Modules::from([(
+                    event.module.clone(),
+                    Classes::from([(event.owner.clone(), class)]),
+                )])
+            };
+            let selection = std::slice::from_ref(event);
+            assert!(match_catalog(&mut modules_with(&key, other), selection).is_err());
+            let different = format!("{name}(D){EVENT}");
+            assert!(match_catalog(&mut modules_with(&different, receiver), selection).is_err());
+            let mut modules = modules_with(&key, receiver);
+            let class = modules
+                .get_mut(&event.module)
+                .unwrap()
+                .get_mut(&event.owner)
+                .unwrap();
+            class.methods.insert(different, receiver);
+            match_catalog(&mut modules, selection)?;
+            let class = &modules[&event.module][&event.owner];
+            assert_eq!(class.generated_methods.get(&key), Some(&event.id));
+            let counts = Counts::from_classes(std::iter::once(class));
+            assert_eq!(
+                (
+                    counts.generated,
+                    counts.generated_methods,
+                    counts.event_methods
+                ),
+                (0, 1, 2)
+            );
+            assert!(match_catalog(&mut modules, selection).is_err());
+        }
+        assert_eq!((statics, instances), (29, 7));
         Ok(())
     }
 
@@ -404,17 +468,13 @@ mod tests {
         assert_eq!(version, "0.170.1+26.4.1");
         assert_eq!(modules.len(), 45);
         let events = fabric_codegen::events();
-        let selected: usize = events
-            .iter()
-            .filter(|e| e.screen_factory.is_none() && e.model_factory.is_none())
-            .map(|e| e.owners().count())
-            .sum();
         match_catalog(&mut modules, &events)?;
         let counts = Counts::from_classes(modules.values().flat_map(|m| m.values()));
         assert_eq!((counts.top_level, counts.nested), (391, 322));
         assert_eq!((counts.fields, counts.event_methods), (200, 47));
-        assert_eq!(counts.generated, selected);
-        assert_eq!(counts.generated_methods, 35);
+        assert_eq!(counts.generated, 200);
+        // 28 screen hooks, seven model modifiers and one item-keyed provider.
+        assert_eq!(counts.generated_methods, 28 + 7 + 1);
         Ok(())
     }
 }

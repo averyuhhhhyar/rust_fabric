@@ -43,6 +43,16 @@
       "member": "extract",
       "descriptor": "(Ljava/lang/Object;JLnet/fabricmc/fabric/api/transfer/v1/transaction/TransactionContext;)J"
     },
+    "content.components.set.v1": {
+      "java": "net.minecraft.world.item.ItemStack",
+      "member": "set",
+      "descriptor": "(Lnet/minecraft/core/component/DataComponentType;Ljava/lang/Object;)Ljava/lang/Object;"
+    },
+    "content.components.dirty.v1": {
+      "java": "net.minecraft.world.entity.player.Inventory",
+      "member": "setChanged",
+      "descriptor": "()V"
+    },
     "content.attachments.observe.v1": {
       "module": "fabric-data-attachment-api-v1",
       "java": "net.fabricmc.fabric.api.attachment.v1.AttachmentTarget",
@@ -54,6 +64,11 @@
       "java": "net.fabricmc.fabric.api.attachment.v1.AttachmentTarget",
       "member": "setAttached",
       "descriptor": "(Lnet/fabricmc/fabric/api/attachment/v1/AttachmentType;Ljava/lang/Object;)Ljava/lang/Object;"
+    },
+    "content.blocks.switch.v1": {
+      "java": "net.minecraft.world.level.LevelWriter",
+      "member": "setBlockAndUpdate",
+      "descriptor": "(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;)Z"
     },
     "content.rules.set.v1": {
       "java": "net.minecraft.world.level.gamerules.GameRules",
@@ -2208,6 +2223,14 @@
         "modifyItemModelOnLoad",
         "modifyItemModelBeforeBake",
         "modifyItemModelAfterBake"
+      ]
+    },
+    {
+      "module": "fabric-transfer-api-v1",
+      "owner": "net.fabricmc.fabric.api.transfer.v1.fluid.FluidStorage",
+      "item_factory": true,
+      "names": [
+        "combinedItemApiProvider"
       ]
     }
   ]

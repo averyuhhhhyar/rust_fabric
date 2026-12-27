@@ -116,10 +116,10 @@ impl sealed::Codec for bool {
 
 // The presence bit leaves all 32 payload bits available, including zero.
 const PRESENT: i64 = 1 << 32;
-fn encode<T: AttachmentValue>(value: Option<T>) -> i64 {
+pub(super) fn encode<T: AttachmentValue>(value: Option<T>) -> i64 {
     value.map_or(0, |v| PRESENT | i64::from(v.encode() as u32))
 }
-fn decode<T: AttachmentValue>(value: i64) -> Result<Option<T>> {
+pub(super) fn decode<T: AttachmentValue>(value: i64) -> Result<Option<T>> {
     match value >> 32 {
         0 if value == 0 => Ok(None),
         1 => T::decode(value as i32).map(Some),

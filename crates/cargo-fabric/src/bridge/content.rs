@@ -81,6 +81,18 @@ pub(super) fn compile(m: &Mod, plan: &Plan, tmp: &Path, javac: &mut Command) -> 
             javac,
         )?;
     }
+    if plan.includes("content.components") {
+        hooks::source(
+            tmp,
+            &format!("{}.ContentComponents", m.namespace),
+            &super::selected(
+                include_str!("../../../../java/bridge/content/ContentComponents.java.in"),
+                |key| plan.includes(key),
+            )
+            .replace("@ID@", &m.id),
+            javac,
+        )?;
+    }
     if plan.includes("content.attachments") {
         hooks::source(
             tmp,
@@ -90,6 +102,17 @@ pub(super) fn compile(m: &Mod, plan: &Plan, tmp: &Path, javac: &mut Command) -> 
                 |key| plan.includes(key),
             )
             .replace("@ID@", &m.id),
+            javac,
+        )?;
+    }
+    if plan.includes("content.registry_sync") {
+        hooks::source(
+            tmp,
+            &format!("{}.ContentSync", m.namespace),
+            &super::selected(
+                include_str!("../../../../java/bridge/content/ContentSync.java.in"),
+                |key| plan.includes(key),
+            ),
             javac,
         )?;
     }
@@ -198,6 +221,14 @@ pub(super) fn compile(m: &Mod, plan: &Plan, tmp: &Path, javac: &mut Command) -> 
             javac,
         )?;
     }
+    if plan.includes("content.blocks.switch.v1") {
+        hooks::source(
+            tmp,
+            &format!("{}.ContentSwitch", m.namespace),
+            include_str!("../../../../java/bridge/content/ContentSwitch.java.in"),
+            javac,
+        )?;
+    }
     if plan.includes("content.blocks") {
         hooks::source(
             tmp,
@@ -249,7 +280,15 @@ pub(super) fn inspect(archive: &mut ZipArchive<File>, prefix: &str, plan: &Plan)
     inspect_writer(archive, prefix, "ContentFluids", liquids)?;
     inspect_writer(archive, prefix, "ContentFluidModels", liquids)?;
     inspect_writer(archive, prefix, "ContentItemFluids", containers)?;
+    let components = plan.includes("content.components");
+    inspect_writer(archive, prefix, "ContentComponents", components)?;
     inspect_writer(archive, prefix, "ContentAttachments", attachments)?;
+    inspect_writer(
+        archive,
+        prefix,
+        "ContentSync",
+        plan.includes("content.registry_sync"),
+    )?;
     let rules = plan.includes("content.rules");
     inspect_writer(archive, prefix, "ContentRules", rules)?;
     let menus = plan.includes("content.menus");
@@ -282,7 +321,9 @@ pub(super) fn inspect(archive: &mut ZipArchive<File>, prefix: &str, plan: &Plan)
             "NativeBridge$StorageAccess",
             plan.includes("content.storage_access"),
         ),
+        ("ContentSwitch", plan.includes("content.blocks.switch.v1")),
         ("ContentFluidTank", plan.includes("content.fluid_tank")),
+        ("ContentComponents$Entry", components),
         ("ContentAttachments$Definition", attachments),
         ("ContentAttachments$Entry", attachments),
         ("ContentRules$Definition", rules),
@@ -448,6 +489,9 @@ mod tests {
             (Mode::Selected, vec!["content.entity_lookup"], false),
             (Mode::Selected, vec!["content.block_provider"], false),
             (Mode::Selected, vec!["content.entity_provider"], false),
+            (Mode::Selected, vec!["content.components"], false),
+            (Mode::Selected, vec!["content.component_read"], false),
+            (Mode::Selected, vec!["content.components.set.v1"], false),
             (Mode::Selected, vec!["content.attachments"], false),
             (
                 Mode::Selected,
@@ -456,6 +500,17 @@ mod tests {
             ),
             (Mode::Selected, vec!["content.attachment_read"], false),
             (Mode::Selected, vec!["content.attachments.set.v1"], false),
+            (Mode::Selected, vec!["content.sync_add_item"], false),
+            (Mode::Selected, vec!["content.sync_remap_block"], false),
+            (
+                Mode::Selected,
+                vec![
+                    "content.sync_add_fluid",
+                    "content.sync_remap_entity_type",
+                    "content.mobs",
+                ],
+                false,
+            ),
             (Mode::Selected, vec!["content.tag_item"], false),
             (Mode::Selected, vec!["content.tag_structure"], false),
             (Mode::Selected, vec!["content.server_data"], false),
@@ -468,6 +523,7 @@ mod tests {
             (Mode::Selected, vec!["content.menu_payload"], false),
             (Mode::Selected, vec!["content.menu_slot"], false),
             (Mode::Selected, vec!["content.blocks"], false),
+            (Mode::Selected, vec!["content.blocks.switch.v1"], false),
             (Mode::Selected, vec!["content.block_use"], false),
             (
                 Mode::Selected,
@@ -578,6 +634,21 @@ mod tests {
                     "{call} retained for {feature}"
                 );
             }
+            let components = plan.includes("content.components");
+            let component_source = pkg.join("ContentComponents.java");
+            assert_eq!(component_source.exists(), components);
+            if components {
+                assert!(super::super::needs_netty(&plan));
+                let java = std::fs::read_to_string(component_source)?;
+                assert!(!java.contains("net.minecraft.client.") && !java.contains("@ID@"));
+                for (key, method, exposed) in [
+                    ("content.component_read", "stack.get(", "componentRead("),
+                    ("content.components.set.v1", "stack.set(", "componentWrite("),
+                ] {
+                    assert_eq!(java.contains(method), plan.includes(key));
+                    assert_eq!(native.contains(exposed), plan.includes(key));
+                }
+            }
             let attachment_source = pkg.join("ContentAttachments.java");
             assert_eq!(attachment_source.exists(), attachments);
             if attachments {
@@ -599,6 +670,31 @@ mod tests {
                 ] {
                     assert_eq!(java.contains(method), plan.includes(key));
                     assert_eq!(native.contains(exposed), plan.includes(key));
+                }
+            }
+            let sync = pkg.join("ContentSync.java");
+            assert_eq!(sync.exists(), plan.includes("content.registry_sync"));
+            if sync.exists() {
+                let source = std::fs::read_to_string(sync)?;
+                assert!(native.contains("ContentSync.install();"));
+                for (factory, feature) in [
+                    ("RegistryEntryAddedCallback", "add"),
+                    ("RegistryIdRemapCallback", "remap"),
+                ] {
+                    assert_eq!(
+                        source.contains(factory),
+                        plan.includes(&format!("content.sync_{feature}"))
+                    );
+                    for kind in ["item", "block", "fluid", "entity_type"] {
+                        let reg = kind.to_uppercase();
+                        assert_eq!(
+                            source.contains(&format!("{factory}.event(BuiltInRegistries.{reg})")),
+                            plan.includes(&format!("content.sync_{feature}_{kind}"))
+                        );
+                    }
+                }
+                if let Some(index) = native.find("ContentMobs.install();") {
+                    assert!(native.find("ContentSync.install();").unwrap() < index);
                 }
             }
             assert_eq!(
@@ -722,6 +818,8 @@ mod tests {
                     plan.includes("content.block_use")
                 );
             }
+            let switch = plan.includes("content.blocks.switch.v1");
+            assert_eq!(pkg.join("ContentSwitch.java").exists(), switch);
             let blocks = plan.includes("content.blocks");
             assert_eq!(pkg.join("ContentBlocks.java").exists(), blocks);
             if blocks {
@@ -730,6 +828,7 @@ mod tests {
                     source.contains("ContentApi.useBlock("),
                     plan.includes("content.block_use")
                 );
+                assert_eq!(source.contains("new ContentSwitch("), switch);
                 assert!(source.contains("ContentApi.blocks("));
                 assert!(!source.contains("@ID@") && !source.contains("net.minecraft.client."));
             }
@@ -748,10 +847,13 @@ mod tests {
                     + usize::from(plan.includes("content.resource_tank"))
                     + usize::from(plan.includes("content.resource_lookup"))
                     + usize::from(plan.includes("content.providers"))
+                    + usize::from(components)
                     + usize::from(attachments)
                     + usize::from(rules)
+                    + usize::from(plan.includes("content.registry_sync"))
                     + 2 * usize::from(menus)
                     + usize::from(blocks)
+                    + usize::from(switch)
                     + usize::from(plan.includes("content.block_entity"))
                     + usize::from(mobs)
                     + usize::from(attributes)

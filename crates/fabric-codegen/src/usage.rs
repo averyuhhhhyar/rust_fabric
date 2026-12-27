@@ -173,7 +173,7 @@ impl Layout {
                     scalars: 3,
                 };
             }
-            super::Behavior::CombinedFluids => {
+            super::Behavior::CombinedFluids | super::Behavior::ItemFluids => {
                 return Self {
                     objects: 2,
                     scalars: 2,
@@ -245,6 +245,7 @@ pub(super) fn schema_fingerprint(catalog: &str, statics: &str) -> String {
     digest.update(b":tick-ready-v1:512-publication-words");
     digest.update(b":screen-factory-v1:before-init:consume-object");
     digest.update(b":model-factory-v1:worker-id:geometry-occlusion");
+    digest.update(b":item-fluid-factory-v1:scope-record");
     digest.update(b":interactions-v1:side-hand-mask64");
     digest.update(b":tick-snapshot-v1:slots-v2:position-velocity-health:3-inline:4-overflow");
     digest.update(b":level-context-v1:dimension-type-name");
@@ -265,9 +266,11 @@ pub(super) fn schema_fingerprint(catalog: &str, statics: &str) -> String {
     digest.update(
         b":lookups-v1:RFL1:kind8:u16-api:u16-target:slot-id-xyz-face-i32:present32+value32",
     );
+    digest.update(b":components-v1:RFP1:u16-key:bool1:slot32-stack-identity:present32+value32");
     digest.update(
         b":attachments-v2:RFA1:u16-key:flags-bool1-persistent2-copy4-watch8:slot32:present32+value32:observe-slot32-uuid128-before64-after64",
     );
+    digest.update(b":registry-sync-v1:mask:add-remap:item-block-fluid-entity_type:raw-id-identifier-object:state-i32-pairs");
     digest.update(b":tag-key-v1:server-or-level:i32-item-block-fluid-entity_type-biome-enchantment-potion-structure:tag:entry:bool");
     digest.update(b":server-data-v1:RFD1:u16-utf8-pack:u32-bytes:64-layers:1mib");
     digest.update(
@@ -279,6 +282,7 @@ pub(super) fn schema_fingerprint(catalog: &str, statics: &str) -> String {
     digest.update(b":storage-hand-v1:player_xyzd_hand32-plain-qty64-policy32-fill8");
     digest.update(b":item-store-v1:RFB1:lighting-bit32-slotcount8-limit8-mask8");
     digest.update(b":storage-v3:RFB1:bit128-capacity64-mask8:lighting-bit16-channel16-capacity64-mask8:face32-family32-optional-channel:views-u16id-components8-amount64-capacity64:qty64-policy32-operation32-target_xyzd32");
+    digest.update(b":block-switch-v1:RFB1:lighting-bit64:slot-xyz-facing-lit32-decision32");
     digest.update(b":content-blocks-v1:RFB1:be-u16-ascii:u8-strength1-tool2-noCollision4-noOcclusion8-use16-entity32-tick64:light8:sound8:strength-f32x2:initial-i32");
     digest.update(b":content-items-v1:RFI1:be-u16-ascii:u8-count:i32-uses:u8-rarity-fire8-use16-tab32:tab-u16-ascii:egg64-u16-ascii:block128");
     digest.update(b":mob-attributes2:n8:key16:f64:flags8:range64x2:mod8:key16:f64:op8");
@@ -323,6 +327,17 @@ pub fn client_registration(key: &str) -> bool {
     )
 }
 
+const REGISTRY_SYNC_KEYS: [&str; 8] = [
+    "content.sync_add_item",
+    "content.sync_add_block",
+    "content.sync_add_fluid",
+    "content.sync_add_entity_type",
+    "content.sync_remap_item",
+    "content.sync_remap_block",
+    "content.sync_remap_fluid",
+    "content.sync_remap_entity_type",
+];
+
 const TAG_KEYS: [&str; 8] = [
     "content.tag_item",
     "content.tag_block",
@@ -348,6 +363,7 @@ pub fn linked_registration(key: &str) -> bool {
             // A handler requires live container rules. In a full build retain
             // both only after discovery links the actual subscription.
             | "event.FluidStorage.GENERAL_COMBINED_PROVIDER"
+            | "event.FluidStorage.COMBINED_ITEM_API_PROVIDER"
             | "content.fluids.fill.v1"
             | "content.fluids.drain.v1"
             | "content.storage_hand"
@@ -389,11 +405,27 @@ pub fn linked_registration(key: &str) -> bool {
             | "content.entity_provider"
             | "content.lookups"
             | "content.lookup_read"
+            | "content.components"
+            | "content.component_read"
+            | "content.component_access"
+            | "content.components.dirty.v1"
+            | "content.components.set.v1"
             | "content.attachments"
             | "content.attachments.observe.v1"
             | "content.attachment_access"
             | "content.attachment_read"
             | "content.attachments.set.v1"
+            | "content.registry_sync"
+            | "content.sync_add"
+            | "content.sync_remap"
+            | "content.sync_add_item"
+            | "content.sync_add_block"
+            | "content.sync_add_fluid"
+            | "content.sync_add_entity_type"
+            | "content.sync_remap_item"
+            | "content.sync_remap_block"
+            | "content.sync_remap_fluid"
+            | "content.sync_remap_entity_type"
             | "content.tag_access"
             | "content.tag_item"
             | "content.tag_block"
@@ -416,6 +448,7 @@ pub fn linked_registration(key: &str) -> bool {
             | "content.menu_slot"
             | "content.blocks"
             | "content.block_entity"
+            | "content.blocks.switch.v1"
             | "content.block_tick"
             | "content.block_use"
             | "content.block_item"
@@ -621,7 +654,8 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
                         .filter(|_| !e.behavior.projected_provider())
                         .filter_map(type_of)
                         .chain(match e.behavior {
-                            super::Behavior::CombinedFluids => Some("content.item_fluids".into()),
+                            super::Behavior::CombinedFluids | super::Behavior::ItemFluids =>
+                                Some("content.item_fluids".into()),
                             super::Behavior::FirstNonPass | super::Behavior::FirstNonNull =>
                                 Some("type.InteractionResult".into()),
                             super::Behavior::FirstEventResult => Some("type.EventResult".into()),
@@ -766,6 +800,30 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
             vec!["content.lookup_read".into()],
         );
     }
+    for method in ["content.components.set.v1", "content.components.dirty.v1"] {
+        ensure!(
+            api.private_writes.contains_key(method),
+            "missing component write {method}"
+        );
+    }
+    graph.insert("content.components".into(), vec![]);
+    graph.insert(
+        "content.component_access".into(),
+        vec!["content.components".into(), "type.ItemStack".into()],
+    );
+    graph.insert(
+        "content.component_read".into(),
+        vec!["content.component_access".into()],
+    );
+    graph.insert("content.components.dirty.v1".into(), vec![]);
+    graph.insert(
+        "content.components.set.v1".into(),
+        vec![
+            "content.component_access".into(),
+            "content.components.dirty.v1".into(),
+            "type.Player".into(),
+        ],
+    );
     graph.insert("content.attachments".into(), vec![]);
     graph.insert(
         "content.attachment_access".into(),
@@ -787,6 +845,18 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
         api.private_writes.contains_key("content.rules.set.v1"),
         "missing game rule write"
     );
+    graph.insert("content.registry_sync".into(), vec![]);
+    for key in ["content.sync_add", "content.sync_remap"] {
+        graph.insert(key.into(), vec!["content.registry_sync".into()]);
+    }
+    for key in REGISTRY_SYNC_KEYS {
+        let helper = if key.starts_with("content.sync_add_") {
+            "content.sync_add"
+        } else {
+            "content.sync_remap"
+        };
+        graph.insert(key.into(), vec![helper.into()]);
+    }
     graph.insert("content.tag_access".into(), vec![]);
     for key in TAG_KEYS {
         graph.insert(key.into(), vec!["content.tag_access".into()]);
@@ -830,6 +900,14 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
         ]
         .map(String::from)
         .to_vec(),
+    );
+    ensure!(
+        api.private_writes.contains_key("content.blocks.switch.v1"),
+        "missing block switch write"
+    );
+    graph.insert(
+        "content.blocks.switch.v1".into(),
+        vec!["content.blocks".into(), "type.Direction".into()],
     );
     graph.insert("content.block_entity".into(), vec!["content.blocks".into()]);
     graph.insert(
@@ -1193,6 +1271,15 @@ pub fn prepare(dir: &Path, selection: &Selection) -> Result<PathBuf> {
             "content_attachment_observe",
             plan.includes("content.attachments.observe.v1"),
         ),
+        ("content_components", plan.includes("content.components")),
+        (
+            "content_component_read",
+            plan.includes("content.component_read"),
+        ),
+        (
+            "content_component_write",
+            plan.includes("content.components.set.v1"),
+        ),
         ("content_attachments", plan.includes("content.attachments")),
         (
             "content_attachment_read",
@@ -1201,6 +1288,44 @@ pub fn prepare(dir: &Path, selection: &Selection) -> Result<PathBuf> {
         (
             "content_attachment_write",
             plan.includes("content.attachments.set.v1"),
+        ),
+        (
+            "content_registry_sync",
+            plan.includes("content.registry_sync"),
+        ),
+        ("content_sync_add", plan.includes("content.sync_add")),
+        ("content_sync_remap", plan.includes("content.sync_remap")),
+        (
+            "content_sync_add_item",
+            plan.includes("content.sync_add_item"),
+        ),
+        (
+            "content_sync_add_block",
+            plan.includes("content.sync_add_block"),
+        ),
+        (
+            "content_sync_add_fluid",
+            plan.includes("content.sync_add_fluid"),
+        ),
+        (
+            "content_sync_add_entity_type",
+            plan.includes("content.sync_add_entity_type"),
+        ),
+        (
+            "content_sync_remap_item",
+            plan.includes("content.sync_remap_item"),
+        ),
+        (
+            "content_sync_remap_block",
+            plan.includes("content.sync_remap_block"),
+        ),
+        (
+            "content_sync_remap_fluid",
+            plan.includes("content.sync_remap_fluid"),
+        ),
+        (
+            "content_sync_remap_entity_type",
+            plan.includes("content.sync_remap_entity_type"),
         ),
         ("content_tag_item", plan.includes("content.tag_item")),
         ("content_tag_block", plan.includes("content.tag_block")),
@@ -1235,6 +1360,10 @@ pub fn prepare(dir: &Path, selection: &Selection) -> Result<PathBuf> {
         (
             "content_block_entity",
             plan.includes("content.block_entity"),
+        ),
+        (
+            "content_block_switch",
+            plan.includes("content.blocks.switch.v1"),
         ),
         ("content_block_tick", plan.includes("content.block_tick")),
         ("content_block_use", plan.includes("content.block_use")),
@@ -1653,6 +1782,32 @@ mod tests {
     }
 
     #[test]
+    fn item_component_reads_do_not_install_player_inventory_writes() -> Result<()> {
+        let component = "content.components";
+        let read = "content.component_read";
+        let write = "content.components.set.v1";
+        let dirty = "content.components.dirty.v1";
+        for mode in [Mode::Selected, Mode::Full] {
+            assert!(
+                !Selection::new(mode, Default::default())
+                    .plan()?
+                    .includes(component)
+            );
+        }
+        assert!(!select(&[component])?.includes("content.component_access"));
+        let reader = select(&[read])?;
+        assert!(reader.includes(component) && reader.includes("type.ItemStack"));
+        assert!(!reader.includes(write) && !reader.includes(dirty));
+        let writer = select(&[write])?;
+        assert!(
+            writer.includes(component) && writer.includes("type.Player") && writer.includes(dirty)
+        );
+        assert!(!writer.includes(read) && !writer.includes("content.attachments"));
+        assert!(!writer.includes("content.items"));
+        Ok(())
+    }
+
+    #[test]
     fn attachment_read_and_write_are_separate_owner_thread_capabilities() -> Result<()> {
         for mode in [Mode::Selected, Mode::Full] {
             let plain = Selection::new(mode, Default::default()).plan()?;
@@ -1680,6 +1835,36 @@ mod tests {
             assert!(!access.includes(unused));
             assert!(!access.includes("content.mobs") && !access.includes("content.items"));
             assert!(!access.snapshots() && access.events.is_empty());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn registry_factories_are_keyed_and_do_not_initialize_tables() -> Result<()> {
+        for mode in [Mode::Selected, Mode::Full] {
+            let plan = Selection::new(mode, Default::default()).plan()?;
+            assert!(!plan.includes("content.registry_sync"));
+            assert!(REGISTRY_SYNC_KEYS.iter().all(|key| !plan.includes(key)));
+        }
+        for key in REGISTRY_SYNC_KEYS {
+            let plan = select(&[key])?;
+            assert!(plan.includes("content.registry_sync"));
+            for factory in ["content.sync_add", "content.sync_remap"] {
+                assert_eq!(plan.includes(factory), key.starts_with(factory));
+            }
+            for other in REGISTRY_SYNC_KEYS {
+                assert_eq!(plan.includes(other), key == other);
+            }
+            assert!(!plan.snapshots() && plan.events.is_empty());
+            for unused in [
+                "content.tag_access",
+                "content.items",
+                "content.blocks",
+                "table.items",
+                "table.blocks",
+            ] {
+                assert!(!plan.includes(unused));
+            }
         }
         Ok(())
     }
@@ -1813,6 +1998,25 @@ mod tests {
         }
         assert!(!select(&["content.blocks"])?.includes("content.block_entity"));
         assert!(!select(&["content.block_entity"])?.includes("content.block_tick"));
+        Ok(())
+    }
+
+    #[test]
+    fn switching_uses_only_a_value_snapshot_and_its_own_registration() -> Result<()> {
+        let key = "content.blocks.switch.v1";
+        let linked = select(&[key])?;
+        assert!(linked.includes("content.blocks"));
+        assert!(linked.includes("type.Direction"));
+        for other in [
+            "content.block_use",
+            "content.block_entity",
+            "content.items",
+            "type.Player",
+            "type.Level",
+        ] {
+            assert!(!linked.includes(other));
+        }
+        assert!(!select(&["content.blocks"])?.includes(key));
         Ok(())
     }
 
@@ -2337,17 +2541,27 @@ mod tests {
 
     #[test]
     fn full_build_links_container_support_only_for_real_providers() -> Result<()> {
-        let key = "event.FluidStorage.GENERAL_COMBINED_PROVIDER";
-        let mut selection = Selection::new(Mode::Full, BTreeSet::from(["all".to_owned()]));
-        let plain = selection.plan()?;
-        assert!(!plain.includes(key));
-        assert!(!plain.includes("content.item_fluids"));
-        selection.calls.insert(key.to_owned());
-        let active = selection.plan()?;
-        assert!(active.includes(key));
-        assert!(active.includes("content.item_fluids"));
-        assert!(active.includes("content.transfer_api"));
-        assert!(!active.includes("content.fluid_tank"));
+        let keys = [
+            "event.FluidStorage.GENERAL_COMBINED_PROVIDER",
+            "event.FluidStorage.COMBINED_ITEM_API_PROVIDER",
+        ];
+        for key in keys {
+            let mut selection = Selection::new(Mode::Full, BTreeSet::from(["all".to_owned()]));
+            let plain = selection.plan()?;
+            assert!(!plain.includes(key));
+            assert!(!plain.includes("content.item_fluids"));
+            selection.calls.insert(key.to_owned());
+            let active = selection.plan()?;
+            assert!(active.includes(key));
+            assert!(active.includes("content.item_fluids"));
+            assert!(active.includes("content.transfer_api"));
+            assert!(!active.includes("content.fluid_tank"));
+            assert!(
+                keys.iter()
+                    .filter(|other| **other != key)
+                    .all(|other| !active.includes(other))
+            );
+        }
         Ok(())
     }
 

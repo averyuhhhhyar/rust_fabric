@@ -15,6 +15,7 @@ final class ClientKeyChecks {
 
     static void run(ClientGameTestContext context) {
         context.runOnClient(client -> {
+            RegistrySyncChecks.additions();
             var action = key("pulse");
             if (action == null || !action.isDefault()
                     || Arrays.stream(client.options.keyMappings).filter(key -> key == action).count() != 1

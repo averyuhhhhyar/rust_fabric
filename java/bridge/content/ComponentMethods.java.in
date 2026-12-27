@@ -1,0 +1,10 @@
+    // @if content.component_read
+    private static long componentRead(Object stack, int key) {
+        return ContentComponents.read(stack, key);
+    }
+    // @end
+    // @if content.components.set.v1
+    private static long componentWrite(Object owner, int slot, Object stack, int key, long data) {
+        return ContentComponents.write(owner, slot, stack, key, data);
+    }
+    // @end

@@ -344,6 +344,14 @@ pub(super) fn register() -> Result<(), RegistrationError> {
         )?
         .register(Item::new)?;
     }
+    fabric::content::BlockKey::parse("rustfabric_lifecycle:dial")?
+        .register(
+            Block::new()
+                .strength(2.0, 5.0)
+                .light(13)
+                .switchable(|state| (state.facing != Direction::South).then_some(!state.lit)),
+        )?
+        .register_item(Item::new)?;
     let brick = fabric::content::block!(
         "rustfabric_lifecycle:beacon_brick",
         texture = "minecraft:block/gold_block",
@@ -524,7 +532,32 @@ pub(super) fn register() -> Result<(), RegistrationError> {
         BUCKET / 3,
     )?;
     let listeners = fabric::event::FluidStorage::GENERAL_COMBINED_PROVIDER;
-    listeners.register(|_context| Ok(None));
+    listeners.register(|_| {
+        mark_provider(4);
+        Ok(None)
+    });
+    let per_item = fabric::event::FluidStorage::COMBINED_ITEM_API_PROVIDER;
+    assert_eq!(
+        per_item.register(ItemKey::parse("minecraft:air")?, |_| Ok(None)),
+        Err(RegistrationError::InvalidItemFluid)
+    );
+    assert!(cached_items().is_none());
+    per_item.register(plain, |_| {
+        mark_provider(1);
+        Ok(None)
+    })?;
+    per_item.register(plain, move |input| {
+        mark_provider(2);
+        Ok((input.amount == 2).then_some(small))
+    })?;
+    per_item.register(plain, move |input| {
+        mark_provider(3);
+        Ok((input.amount == 2).then_some(large))
+    })?;
+    per_item.register(gem, |_| {
+        mark_provider(5);
+        Ok(None)
+    })?;
     listeners.register(move |_context| Ok(Some(large)));
     listeners.register(move |_context| Ok(Some(small)));
     listeners.register(move |_context| Ok(Some(large)));
@@ -539,9 +572,28 @@ pub(super) fn register() -> Result<(), RegistrationError> {
     Ok(())
 }
 
+thread_local! {
+    static PROVIDER_TRACE: std::cell::Cell<Option<i32>>=const{std::cell::Cell::new(None)};
+}
+
+#[fabric::java_export(class = "dev.tests.FluidProbe", abi = "panama")]
+fn providers(on: bool) -> i32 {
+    PROVIDER_TRACE.replace(on.then_some(0)).unwrap_or(0)
+}
+
+fn mark_provider(digit: i32) {
+    if let Some(value) = PROVIDER_TRACE.get() {
+        PROVIDER_TRACE.set(Some(value * 10 + digit));
+    }
+}
+
 pub(super) fn check(items: &Registry<ItemId>) {
     assert_eq!(items.key(items.id(GEM).unwrap()), GEM);
     let late = ItemKey::parse("rustfabric_lifecycle:late").unwrap();
+    assert_eq!(
+        fabric::event::FluidStorage::COMBINED_ITEM_API_PROVIDER.register(late, |_| Ok(None)),
+        Err(RegistrationError::OutsideInitializer)
+    );
     assert_eq!(
         late.register(Item::new),
         Err(RegistrationError::OutsideInitializer)

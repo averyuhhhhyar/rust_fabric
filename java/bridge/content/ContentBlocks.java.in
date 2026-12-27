@@ -83,6 +83,10 @@ final class ContentBlocks {
         // @if content.item_store
         allowed |= 512;
         // @end
+        // @if content.blocks.switch.v1
+        allowed |= 1024;
+        var switches = new LinkedHashMap<ResourceKey<Block>, Integer>();
+        // @end
         while (data.hasRemaining()) {
             if (data.remaining() < 2) throw invalid();
             int length = Short.toUnsignedInt(data.getShort());
@@ -119,6 +123,14 @@ final class ContentBlocks {
             if ((flags & 2) != 0) properties.requiresCorrectToolForDrops();
             if ((flags & 4) != 0) properties.noCollision();
             if ((flags & 8) != 0) properties.noOcclusion();
+            // @if content.blocks.switch.v1
+            if ((flags & 1024) != 0) {
+                if ((flags & (16 | 32)) != 0) throw invalid();
+                switches.put(key, switches.size());
+                if (light != 0) properties.lightLevel(state ->
+                    state.getValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.LIT) ? light : 0);
+            } else
+            // @end
             if (light != 0) properties.lightLevel(state -> light);
             if (sound != 0) properties.sound(switch (sound) {
                 case 1 -> BlockSoundSets.STONE;
@@ -209,6 +221,9 @@ final class ContentBlocks {
             }
             // @end
             Block block =
+                // @if content.blocks.switch.v1
+                switches.containsKey(key) ? new ContentSwitch(properties, switches.get(key)) :
+                // @end
                 // @if content.block_use
                 active.containsKey(key) ? new Active(properties, active.get(key)) :
                 // @end

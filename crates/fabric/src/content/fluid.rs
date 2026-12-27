@@ -31,6 +31,7 @@ pub use item::ItemFluid;
 pub(super) use item::initialize;
 #[doc(hidden)]
 pub use item::take as item_fluids;
+pub(crate) use item::target;
 
 /// One Minecraft bucket, in Fabric transfer units.
 pub const BUCKET: u64 = 81_000;

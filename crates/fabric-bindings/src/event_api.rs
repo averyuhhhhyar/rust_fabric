@@ -2198,6 +2198,7 @@ pub mod server {
     pub use super::permissions::PermissionChecks;
     pub use super::permissions::OfflinePlayers;
     pub use super::offers::FluidProviders;
+    pub use super::offers::ItemFluidProviders;
     pub struct AdvancementEvents;
     impl AdvancementEvents {
         ///net.fabricmc.fabric.api.advancement.v1.AdvancementEvents.ALL_LOADED from fabric-advancement-api-v1. Callback arguments are `resourceManager`, `advancementRegistry`, `registries`. Policy is `Ordered`.
@@ -2481,6 +2482,13 @@ pub mod server {
             Key::new(
                 197i32,
                 "__rustfabric_use_v2[event.FluidStorage.GENERAL_COMBINED_PROVIDER]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.transfer.v1.fluid.FluidStorage.COMBINED_ITEM_API_PROVIDER from fabric-transfer-api-v1. Callback arguments are `item`. Policy is `ItemFluids`. Register with an ItemKey and listener during common initialization. Fabric combines per-item answers in registration order before ordinary fallback.
+        pub const COMBINED_ITEM_API_PROVIDER: ItemFluidProviders = ItemFluidProviders(
+            Key::new(
+                233i32,
+                "__rustfabric_use_v2[event.FluidStorage.COMBINED_ITEM_API_PROVIDER]__",
             ),
         );
     }

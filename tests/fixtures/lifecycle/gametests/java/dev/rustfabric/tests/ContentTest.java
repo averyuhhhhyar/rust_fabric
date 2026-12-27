@@ -57,6 +57,32 @@ public final class ContentTest {
     }
 
     @GameTest
+    public void typedComponents(GameTestHelper test) {
+        var registry = BuiltInRegistries.DATA_COMPONENT_TYPE;
+        var count = registry.getOptional(Identifier.parse("rustfabric_lifecycle:counter")).orElseThrow();
+        var locked = registry.getOptional(Identifier.parse("rustfabric_lifecycle:locked")).orElseThrow();
+        var player = test.makeMockServerPlayer(GameType.SURVIVAL);
+        var item = item("counter");
+        var hand = InteractionHand.MAIN_HAND;
+        var stack = item.getDefaultInstance();
+        player.setItemInHand(hand, stack);
+        var slot = (player.getInventory().getSelectedSlot() + 1) % 9;
+        var sibling = stack.copy();
+        player.getInventory().setItem(slot, sibling);
+        test.assertTrue(item.use(test.getLevel(), player, hand) == InteractionResult.SUCCESS_SERVER
+            && Integer.valueOf(Integer.MIN_VALUE).equals(stack.get(count)) && Boolean.FALSE.equals(stack.get(locked))
+            && sibling.get(count) == null && sibling.get(locked) == null, "Components stay on the observed stack");
+        var copy = stack.copy();
+        test.assertTrue(ItemStack.isSameItemSameComponents(copy, stack)
+            && !ItemStack.isSameItemSameComponents(sibling, stack), "Stack component equality");
+        test.assertTrue(item.use(test.getLevel(), player, hand) == InteractionResult.SUCCESS_SERVER
+            && ItemStack.isSameItemSameComponents(sibling, stack) && !ItemStack.isSameItemSameComponents(copy, stack)
+            && Integer.valueOf(Integer.MIN_VALUE).equals(copy.get(count)) && Boolean.FALSE.equals(copy.get(locked)),
+            "Clearing the original preserves the snapshot");
+        test.succeed();
+    }
+
+    @GameTest
     public void declaredBlocks(GameTestHelper test) throws Exception {
         var id = Identifier.parse("rustfabric_lifecycle:beacon_brick");
         var block = BuiltInRegistries.BLOCK.getOptional(id).orElseThrow();
@@ -244,6 +270,49 @@ public final class ContentTest {
     }
 
     @GameTest
+    public void directionalSwitch(GameTestHelper test) throws Exception {
+        var level = test.getLevel();
+        var player = test.makeMockServerPlayer(GameType.SURVIVAL);
+        player.setYRot(0);
+        var dial = (BlockItem) item("dial");
+        player.setItemInHand(InteractionHand.MAIN_HAND, dial.getDefaultInstance());
+        var support = new BlockPos(1, 0, 1);
+        test.setBlock(support, Blocks.STONE);
+        var pos = test.absolutePos(support);
+        var hit = new BlockHitResult(Vec3.atCenterOf(pos), Direction.UP, pos, false);
+        test.assertTrue(dial.useOn(new UseOnContext(player, InteractionHand.MAIN_HAND, hit)).consumesAction(),
+            "Switch placement");
+        var facing = net.minecraft.world.level.block.state.properties.BlockStateProperties.HORIZONTAL_FACING;
+        var lit = net.minecraft.world.level.block.state.properties.BlockStateProperties.LIT;
+        var at = pos.above();
+        var off = level.getBlockState(at);
+        test.assertTrue(off.is(dial.getBlock()) && off.getValue(facing) == Direction.NORTH
+            && !off.getValue(lit) && off.getLightEmission() == 0, "Placement faces the player and starts unlit");
+        var turned = off.rotate(net.minecraft.world.level.block.Rotation.CLOCKWISE_90);
+        var mirrored = off.mirror(net.minecraft.world.level.block.Mirror.LEFT_RIGHT);
+        test.assertTrue(turned.getValue(facing) == Direction.EAST && mirrored.getValue(facing) == Direction.SOUTH,
+            "Rotation and mirror use the horizontal facing");
+        var action = hit.withPosition(at);
+        var worker = new FutureTask<>(() -> off.useWithoutItem(level, player, action));
+        Thread.startVirtualThread(worker);
+        test.assertTrue(worker.get(5, TimeUnit.SECONDS) == InteractionResult.FAIL && level.getBlockState(at) == off,
+            "Switch must reject off-thread calls");
+        test.assertTrue(off.useWithoutItem(level, player, action) == InteractionResult.SUCCESS_SERVER,
+            "Server accepted the Rust decision");
+        var on = level.getBlockState(at);
+        test.assertTrue(on == off.setValue(lit, true) && on.getLightEmission() == 13
+            && Block.stateById(Block.getId(on)) == on, "Light state preserved its facing and network ID");
+        test.assertTrue(off.useWithoutItem(level, player, action) == InteractionResult.FAIL && level.getBlockState(at) == on,
+            "A stale state cannot alter the new state");
+        test.assertTrue(on.useWithoutItem(level, player, action) == InteractionResult.SUCCESS_SERVER
+            && level.getBlockState(at) == off, "Second activation switches back off");
+        level.setBlockAndUpdate(at, mirrored);
+        test.assertTrue(mirrored.useWithoutItem(level, player, action) == InteractionResult.PASS
+            && level.getBlockState(at) == mirrored, "Rust can decline a south-facing switch");
+        test.succeed();
+    }
+
+    @GameTest
     public void flowingLiquid(GameTestHelper test) {
         var id = Identifier.parse("rustfabric_lifecycle:nectar");
         var fluid = (FlowingFluid) BuiltInRegistries.FLUID.getOptional(id).orElseThrow();
@@ -386,6 +455,7 @@ public final class ContentTest {
         var hand = InteractionHand.MAIN_HAND;
         player.setItemInHand(hand, plain.getDefaultInstance());
         var context = net.fabricmc.fabric.api.transfer.v1.context.ContainerItemContext.ofPlayerHand(player, hand);
+        FluidProviderChecks.verify(test, player, context, plain, item("gem"), item("tool"));
         var empty = context.find(FluidStorage.ITEM);
         test.assertTrue(empty != null, "Other mod can discover Rust item providers");
         var capacities = new ArrayList<Long>();

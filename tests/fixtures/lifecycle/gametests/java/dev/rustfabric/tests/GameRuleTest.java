@@ -70,6 +70,7 @@ public final class GameRuleTest {
 
     @GameTest(maxTicks = 60)
     public void commandChanges(GameTestHelper test) {
+        RegistrySyncChecks.verify();
         var server = test.getLevel().getServer();
         request(server);
         test.runAtTickTime(3, () -> {

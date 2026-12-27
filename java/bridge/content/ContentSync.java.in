@@ -1,0 +1,73 @@
+// @if content.sync_add
+import net.fabricmc.fabric.api.event.registry.RegistryEntryAddedCallback;
+// @end
+// @if content.sync_remap
+import net.fabricmc.fabric.api.event.registry.RegistryIdRemapCallback;
+// @end
+import net.minecraft.core.registries.BuiltInRegistries;
+
+/** Installed once before this mod contributes entries, never during table seeding. */
+final class ContentSync {
+    private ContentSync() {}
+
+    static void install() {
+        int mask = ContentApi.registryListeners();
+        if (mask < 0 || mask > 255) throw new IllegalStateException("Missing registry listener set");
+// @if content.sync_add_item
+        if ((mask & 1) != 0) RegistryEntryAddedCallback.event(BuiltInRegistries.ITEM)
+            .register((raw, key, value) -> added(0, raw, key.toString(), value));
+// @end
+// @if content.sync_add_block
+        if ((mask & 2) != 0) RegistryEntryAddedCallback.event(BuiltInRegistries.BLOCK)
+            .register((raw, key, value) -> added(1, raw, key.toString(), value));
+// @end
+// @if content.sync_add_fluid
+        if ((mask & 4) != 0) RegistryEntryAddedCallback.event(BuiltInRegistries.FLUID)
+            .register((raw, key, value) -> added(2, raw, key.toString(), value));
+// @end
+// @if content.sync_add_entity_type
+        if ((mask & 8) != 0) RegistryEntryAddedCallback.event(BuiltInRegistries.ENTITY_TYPE)
+            .register((raw, key, value) -> added(3, raw, key.toString(), value));
+// @end
+// @if content.sync_remap_item
+        if ((mask & 16) != 0) RegistryIdRemapCallback.event(BuiltInRegistries.ITEM)
+            .register(state -> remapped(0, state));
+// @end
+// @if content.sync_remap_block
+        if ((mask & 32) != 0) RegistryIdRemapCallback.event(BuiltInRegistries.BLOCK)
+            .register(state -> remapped(1, state));
+// @end
+// @if content.sync_remap_fluid
+        if ((mask & 64) != 0) RegistryIdRemapCallback.event(BuiltInRegistries.FLUID)
+            .register(state -> remapped(2, state));
+// @end
+// @if content.sync_remap_entity_type
+        if ((mask & 128) != 0) RegistryIdRemapCallback.event(BuiltInRegistries.ENTITY_TYPE)
+            .register(state -> remapped(3, state));
+// @end
+    }
+
+// @if content.sync_add
+    private static void added(int kind, int raw, String key, Object value) {
+        if (ContentApi.entryAdded(kind, raw, key, value) != 1) {
+            throw new IllegalStateException("Registry addition observer failed for " + key);
+        }
+    }
+// @end
+// @if content.sync_remap
+    private static void remapped(int kind, RegistryIdRemapCallback.RemapState<?> state) {
+        var changes = state.getRawIdChangeMap();
+        int count = changes.size();
+        if (count > 1_048_576) throw new IllegalArgumentException("Too many remapped entries: " + count);
+        int[] pairs = new int[2 * count];
+        int index = 0;
+        for (var entry : changes.int2IntEntrySet()) {
+            pairs[index++] = entry.getIntKey();
+            pairs[index++] = entry.getIntValue();
+        }
+        if (index != pairs.length || ContentApi.onRemap(kind, state, pairs) != 1) {
+            throw new IllegalStateException("Registry remap observer failed for registry " + kind);
+        }
+    }
+// @end
+}

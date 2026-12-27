@@ -36,6 +36,21 @@ fn main() {
                 }
                 Behavior::StopOnTrue | Behavior::Consume => "false",
                 Behavior::FirstNonPass => "fabric::minecraft::InteractionResult::Pass",
+                Behavior::ItemFluids => {
+                    writeln!(
+                        source,
+                        r#"{path}::{family}::{name}.register(
+                        fabric::content::ItemKey::parse("minecraft:amethyst_shard").unwrap(),{{
+                        let seen=std::sync::Once::new();
+                        move |_| {{
+                            seen.call_once(|| println!("RUST_FABRIC_OBSERVED {family}.{name}"));
+                            Ok(None)
+                        }}
+                    }}).unwrap();"#
+                    )
+                    .unwrap();
+                    continue;
+                }
                 Behavior::PrepareOffline => {
                     names.truncate(1);
                     "None"

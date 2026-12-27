@@ -356,6 +356,26 @@ macro_rules! if_content_attachment_observe {
 }
 
 #[doc(hidden)]
+pub const CONTENT_COMPONENTS: bool = cfg!(rf_content_components);
+#[doc(hidden)]
+pub const CONTENT_COMPONENT_READ: bool = cfg!(rf_content_component_read);
+#[doc(hidden)]
+pub const CONTENT_COMPONENT_WRITE: bool = cfg!(rf_content_component_write);
+
+#[cfg(rf_content_components)]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! if_content_components {
+    ($($body:tt)*) => { $($body)* };
+}
+#[cfg(not(rf_content_components))]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! if_content_components {
+    ($($body:tt)*) => {};
+}
+
+#[doc(hidden)]
 pub const CONTENT_ATTACHMENTS: bool = cfg!(rf_content_attachments);
 #[doc(hidden)]
 pub const CONTENT_ATTACHMENT_READ: bool = cfg!(rf_content_attachment_read);
@@ -372,6 +392,61 @@ macro_rules! if_content_attachments {
 #[doc(hidden)]
 #[macro_export]
 macro_rules! if_content_attachments {
+    ($($body:tt)*) => {};
+}
+
+#[doc(hidden)]
+pub const CONTENT_REGISTRY_SYNC: bool = cfg!(rf_content_registry_sync);
+#[doc(hidden)]
+pub const SYNC_ADD_ITEM: bool = cfg!(rf_content_sync_add_item);
+#[doc(hidden)]
+pub const SYNC_ADD_BLOCK: bool = cfg!(rf_content_sync_add_block);
+#[doc(hidden)]
+pub const SYNC_ADD_FLUID: bool = cfg!(rf_content_sync_add_fluid);
+#[doc(hidden)]
+pub const SYNC_ADD_ENTITY_TYPE: bool = cfg!(rf_content_sync_add_entity_type);
+#[doc(hidden)]
+pub const SYNC_REMAP_ITEM: bool = cfg!(rf_content_sync_remap_item);
+#[doc(hidden)]
+pub const SYNC_REMAP_BLOCK: bool = cfg!(rf_content_sync_remap_block);
+#[doc(hidden)]
+pub const SYNC_REMAP_FLUID: bool = cfg!(rf_content_sync_remap_fluid);
+#[doc(hidden)]
+pub const SYNC_REMAP_ENTITY_TYPE: bool = cfg!(rf_content_sync_remap_entity_type);
+#[cfg(rf_content_registry_sync)]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! if_content_registry_sync {
+    ($($body:tt)*) => { $($body)* };
+}
+#[cfg(not(rf_content_registry_sync))]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! if_content_registry_sync {
+    ($($body:tt)*) => {};
+}
+#[cfg(rf_content_sync_add)]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! if_content_sync_add {
+    ($($body:tt)*) => { $($body)* };
+}
+#[cfg(not(rf_content_sync_add))]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! if_content_sync_add {
+    ($($body:tt)*) => {};
+}
+#[cfg(rf_content_sync_remap)]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! if_content_sync_remap {
+    ($($body:tt)*) => { $($body)* };
+}
+#[cfg(not(rf_content_sync_remap))]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! if_content_sync_remap {
     ($($body:tt)*) => {};
 }
 
@@ -506,6 +581,22 @@ macro_rules! if_content_items {
 
 #[doc(hidden)]
 pub const CONTENT_BLOCK_ENTITY: bool = cfg!(rf_content_block_entity);
+
+#[doc(hidden)]
+pub const CONTENT_BLOCK_SWITCH: bool = cfg!(rf_content_block_switch);
+
+#[cfg(rf_content_block_switch)]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! if_content_block_switch {
+    ($($body:tt)*) => { $($body)* };
+}
+#[cfg(not(rf_content_block_switch))]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! if_content_block_switch {
+    ($($body:tt)*) => {};
+}
 
 #[doc(hidden)]
 pub const CONTENT_BLOCK_TICK: bool = cfg!(rf_content_block_tick);
@@ -732,6 +823,22 @@ impl<'frame, 'local, T: Into<JObject<'local>>> View<'frame, 'local, T> {
             },
             object,
         )
+    }
+
+    /// Borrow two local arguments under one exclusive JNI borrow. Reject
+    /// worker proxies, off-owner calls and views from nested callback frames.
+    #[doc(hidden)]
+    pub fn with_java_peer<U: Into<JObject<'local>>, R>(
+        &self,
+        sibling: &View<'frame, 'local, U>,
+        run: impl FnOnce(&mut java::Java<'_, 'local>, &T, &U) -> Result<R>,
+    ) -> Result<R> {
+        let (left, _) = self.local()?;
+        let (right, peer) = sibling.local()?;
+        if !std::ptr::eq(left, right) {
+            return Err(jni::errors::Error::WrongObjectType);
+        }
+        self.with_java(|java, object| run(java, object, peer))
     }
 
     fn local(&self) -> Result<(Frame<'frame, 'local>, &T)> {

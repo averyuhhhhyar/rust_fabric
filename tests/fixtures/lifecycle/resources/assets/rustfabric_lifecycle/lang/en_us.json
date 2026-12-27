@@ -4,6 +4,7 @@
   "key.rustfabric_lifecycle.menu": "In menu",
   "key.rustfabric_lifecycle.other": "Other",
   "key.rustfabric_lifecycle.unbound": "Unbound",
+  "block.rustfabric_lifecycle.dial": "Signal Dial",
   "block.rustfabric_lifecycle.nectar": "Nectar",
   "item.rustfabric_lifecycle.nectar_bucket": "Nectar Bucket",
   "item.rustfabric_lifecycle.plain": "Plain Sample",

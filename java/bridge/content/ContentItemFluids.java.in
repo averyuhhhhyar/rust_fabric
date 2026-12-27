@@ -16,6 +16,11 @@ import net.minecraft.resources.Identifier;
 final class ContentItemFluids {
     private ContentItemFluids() {}
     private static volatile Rule[] rules = new Rule[0];
+    private static java.util.List<net.minecraft.world.item.Item> targets = java.util.List.of();
+
+    static java.util.List<net.minecraft.world.item.Item> targets() {
+        return targets;
+    }
 
     private static IllegalStateException invalid() {
         return new IllegalStateException("Invalid @ID@ fluid container declaration");
@@ -38,7 +43,16 @@ final class ContentItemFluids {
         var data = ByteBuffer.wrap(bytes, 0, length);
         if (data.getInt() != 0x52464331) throw invalid(); // RFC1
         var batch = new ArrayList<Rule>();
+        ArrayList<net.minecraft.world.item.Item> items = null;
         while (data.hasRemaining()) {
+            if (data.remaining() >= 2 && data.getShort(data.position()) == 0) {
+                data.getShort();
+                var id = key(data);
+                if (items == null) items = new ArrayList<>();
+                items.add(BuiltInRegistries.ITEM.getOptional(id).orElseThrow(
+                    () -> new IllegalStateException("@ID@ fluid provider target missing " + id)));
+                continue;
+            }
             var full = key(data);
             if (!full.getNamespace().equals("@ID@") || !data.hasRemaining() || data.get() != 0) throw invalid();
             var empty = key(data);
@@ -49,6 +63,7 @@ final class ContentItemFluids {
             batch.add(new Rule(full, empty, fluid, amount));
         }
         rules = batch.toArray(Rule[]::new);
+        if (items != null) targets = java.util.List.copyOf(items);
     }
 
     static Storage<FluidVariant> find(ContainerItemContext context, int[] slots) {

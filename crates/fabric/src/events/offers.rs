@@ -2,15 +2,19 @@
 //! the current stack. Only the Java storage implementing Fabric transactions
 //! retains the original container, never a Rust callback or worker.
 use super::{DispatchGuard, Key, List, Registry, add, listeners};
-use crate::content::fluid::ItemFluid;
+use crate::content::{
+    ItemKey, RegistrationError,
+    fluid::{self, ItemFluid},
+};
 use fabric_runtime::jni::{
     Env,
     errors::{Error, Result},
     objects::{Auto, JIntArray, JObject, JObjectArray, JString},
 };
 use std::{
+    cell::RefCell,
     collections::BTreeMap,
-    sync::{Arc, RwLock},
+    sync::{Arc, OnceLock, RwLock},
 };
 
 /// Description of the item presented to Fabric's combined storage provider.
@@ -36,6 +40,60 @@ impl FluidProviders {
         provide: impl Fn(FluidContainer<'_>) -> Result<Option<ItemFluid>> + Send + Sync + 'static,
     ) {
         add(&PROVIDERS, self.0, Arc::new(provide));
+    }
+}
+
+type Items = BTreeMap<Box<str>, List<Provide>>;
+thread_local! {
+    static SETUP: RefCell<Option<Items>> = const { RefCell::new(None) };
+}
+static ITEMS: OnceLock<Items> = OnceLock::new();
+
+pub(crate) fn initialize(run: impl FnOnce() -> i32) -> i32 {
+    if ITEMS.get().is_some() || SETUP.with_borrow(Option::is_some) {
+        return -2;
+    }
+    SETUP.set(Some(Items::new()));
+    let status = fabric_runtime::contain_unwind(std::panic::AssertUnwindSafe(run)).unwrap_or(-2);
+    let Some(items) = SETUP.take() else { return -2 };
+    if status >= 0 && ITEMS.set(items).is_err() {
+        return -2;
+    }
+    status
+}
+
+#[derive(Clone, Copy)]
+pub struct ItemFluidProviders(pub(super) Key);
+impl ItemFluidProviders {
+    /// Install a listener on Fabric's event for this particular item. Register
+    /// during common initialization. The item must exist by its end and allow
+    /// a combined provider. Multiple listeners share one Fabric subscription.
+    pub fn register(
+        self,
+        item: ItemKey<'_>,
+        provide: impl Fn(FluidContainer<'_>) -> Result<Option<ItemFluid>> + Send + Sync + 'static,
+    ) -> std::result::Result<(), RegistrationError> {
+        self.0.track();
+        SETUP.with_borrow_mut(|setup| {
+            let entries = setup
+                .as_mut()
+                .ok_or(RegistrationError::OutsideInitializer)?;
+            let name = item.as_str();
+            if name == "minecraft:air" {
+                return Err(RegistrationError::InvalidItemFluid);
+            }
+            let list = match entries.entry(name.into()) {
+                std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
+                std::collections::btree_map::Entry::Vacant(entry) => {
+                    fluid::target(name)?;
+                    entry.insert(List::Empty)
+                }
+            };
+            super::publish(self.0, Arc::new(provide) as Provide, |entry| {
+                list.push(entry.callback)
+            });
+            Ok(())
+        })
     }
 }
 
@@ -75,9 +133,17 @@ pub(super) fn dispatch<'local>(
             _ => return Err(Error::WrongObjectType),
         },
     };
-    let slots = collect(&listeners(&PROVIDERS, id), |entry| {
-        (entry.callback)(input).map(|value| value.map(ItemFluid::slot))
-    })?;
+    let invoke = |provider: &Provide| provider(input).map(|rule| rule.map(ItemFluid::slot));
+    let slots = if Some(id) == fabric_bindings::ITEM_FLUID_PROVIDER {
+        let key = input.item.ok_or(Error::WrongObjectType)?;
+        let providers = ITEMS
+            .get()
+            .and_then(|all| all.get(key))
+            .ok_or(Error::WrongObjectType)?;
+        collect(providers, invoke)?
+    } else {
+        collect(&listeners(&PROVIDERS, id), |entry| invoke(&entry.callback))?
+    };
     if slots.is_empty() {
         return Ok(0);
     }

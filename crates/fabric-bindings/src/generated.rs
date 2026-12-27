@@ -22,7 +22,7 @@ macro_rules! export_dispatch {
     };
 }
 const _: () = assert!(
-    SIGNATURES_API == 6699439066826583479u64,
+    SIGNATURES_API == 13770473455884733328u64,
     "Cargo Fabric and the mod use different binding catalogs"
 );
 pub mod raw {
@@ -18002,6 +18002,7 @@ pub const fn text_chain(id: i32) -> bool {
     matches!(id, 156i32..= 157i32)
 }
 pub const FLUID_PROVIDER: Option<i32> = None;
+pub const ITEM_FLUID_PROVIDER: Option<i32> = None;
 pub const fn permission_kind(id: i32) -> Option<bool> {
     match id {
         195i32 => Some(false),

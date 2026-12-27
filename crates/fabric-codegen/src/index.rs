@@ -158,6 +158,7 @@ pub fn lookup(query: &str) -> Result<Vec<ApiEntry>> {
             }
             Behavior::PrepareOffline => "subject: PermissionSubject".into(),
             Behavior::CombinedFluids => "item: FluidContainer".into(),
+            Behavior::ItemFluids => "ItemKey, listener(item: FluidContainer)".into(),
             Behavior::ModelGeometry => "id: &str, previous: Geometry".into(),
             Behavior::ModelOcclusion => "id: &str, previous: Occlusion".into(),
             _ => params,
@@ -165,7 +166,7 @@ pub fn lookup(query: &str) -> Result<Vec<ApiEntry>> {
         let value = match event.behavior {
             Behavior::PermissionRequest => "Option<PermissionValue>",
             Behavior::PrepareOffline => "Option<String>",
-            Behavior::CombinedFluids => "Option<ItemFluid>",
+            Behavior::CombinedFluids | Behavior::ItemFluids => "Option<ItemFluid>",
             Behavior::ModelGeometry => "Geometry",
             Behavior::ModelOcclusion => "Occlusion",
             Behavior::Notify | Behavior::Ordered => "()",
@@ -196,7 +197,9 @@ pub fn lookup(query: &str) -> Result<Vec<ApiEntry>> {
                     "{root}::{family}::{}  ({params}) -> Result<{value}>",
                     event.name
                 ),
-                java: if let Some(method) = &event.model_factory {
+                java: if event.behavior == Behavior::ItemFluids {
+                    format!("{owner}.combinedItemApiProvider(Item)")
+                } else if let Some(method) = &event.model_factory {
                     format!("{owner}.{method}()")
                 } else {
                     event.screen_factory.as_ref().map_or_else(
@@ -449,6 +452,31 @@ pub fn lookup(query: &str) -> Result<Vec<ApiEntry>> {
     }
     for (key, rust, java) in [
         (
+            "content.components",
+            "register(&str) -> Result<ItemComponent<T>, RegistrationError>",
+            "core.component.DataComponentType.builder",
+        ),
+        (
+            "content.component_read",
+            "get(&ItemStack) -> Result<Option<T>>",
+            "world.item.ItemStack.get",
+        ),
+        (
+            "content.components.set.v1",
+            "set(&impl ComponentOwner, i32, &ItemStack, T) / remove(&impl ComponentOwner, i32, &ItemStack) -> Result<Option<T>> [write]",
+            "world.item.ItemStack.set",
+        ),
+    ] {
+        add(ApiEntry {
+            key: key.into(),
+            rust: format!("fabric::content::ItemComponent::<T>::{rust}"),
+            java: format!("net.minecraft.{java}"),
+            module: "minecraft".into(),
+            behavior: None,
+        });
+    }
+    for (key, rust, java) in [
+        (
             "content.attachments",
             "EntityAttachment::<T>::register(&str, AttachmentOptions) -> Result<EntityAttachment<T>, RegistrationError>",
             "AttachmentRegistry.create",
@@ -532,6 +560,15 @@ pub fn lookup(query: &str) -> Result<Vec<ApiEntry>> {
             behavior: None,
         });
     }
+    add(ApiEntry {
+        key: "content.blocks.switch.v1".into(),
+        rust:
+            "fabric::content::Block::switchable(fn(SwitchState) -> Option<bool>) -> Block [write]"
+                .into(),
+        java: "net.minecraft.world.level.LevelWriter.setBlockAndUpdate".into(),
+        module: "minecraft".into(),
+        behavior: None,
+    });
     add(ApiEntry {
         key: "content.custom_fluids".into(),
         rust: "fabric::content::fluid::FluidKey::register(FluidType) -> Result<FluidKey, RegistrationError>".into(),

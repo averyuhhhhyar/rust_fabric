@@ -145,9 +145,12 @@
 //! the condition holds, including parents and rewards.
 
 pub mod attachment;
+pub mod component;
+pub use component::{ComponentOwner, ComponentValue, ItemComponent};
 pub mod fluid;
 pub mod inventory;
 pub mod lookup;
+pub mod registry_sync;
 pub mod resource;
 mod storage;
 pub mod tags;
@@ -166,11 +169,17 @@ mod menu;
 pub use menu::{MenuKey, MenuPayload, MenuSlot, MenuViewer, SimpleMenu};
 mod block_entity;
 pub use block_entity::{BlockEntity, BlockTick};
+fabric_bindings::if_content_block_switch! {
+    #[doc(hidden)]
+    pub use block::switch_block;
+}
 fabric_bindings::if_content_block_tick! {
     #[doc(hidden)]
     pub use block_entity::tick_block;
 }
-pub use block::{Block, BlockKey, BlockSound, BlockUse, MineableBlockKey};
+pub use block::{
+    Block, BlockKey, BlockSound, BlockSwitch, BlockUse, MineableBlockKey, SwitchState,
+};
 fabric_bindings::if_content_block_use! {
     #[doc(hidden)]
     pub use block::use_block;
@@ -403,6 +412,7 @@ pub enum RegistrationError {
     InvalidItemFluid,
     InvalidMenu,
     InvalidRuleRange { default: i32, min: i32, max: i32 },
+    IncompatibleSwitch,
     InvalidBlockSettings,
     IncompatibleSpawnEgg,
     UnregisteredMob,
@@ -429,6 +439,7 @@ impl fmt::Display for RegistrationError {
                 "menus require one to six rows and a nonempty title of at most 1024 UTF-8 bytes"
             }
             InvalidRuleRange { default,min,max } => return write!(f,"invalid game rule default {default} or range {min}..={max}, expected min < max and an in-range default"),
+            IncompatibleSwitch => "a switch cannot have both built-in switching and a separate use callback or block entity",
             InvalidBlockSettings => "invalid block strength, blast resistance or light level",
             IncompatibleSpawnEgg => "a spawn egg cannot override item use",
             UnregisteredMob => "register this mob before its spawn egg or provider",
@@ -462,7 +473,9 @@ pub fn initialize(entries: &fabric_runtime::Entries, kind: i32, id: &'static str
             || fabric_bindings::CONTENT_CUSTOM_FLUIDS
             || fabric_bindings::CONTENT_ITEM_FLUIDS
             || fabric_bindings::CONTENT_PROVIDERS
+            || fabric_bindings::CONTENT_COMPONENTS
             || fabric_bindings::CONTENT_ATTACHMENTS
+            || fabric_bindings::CONTENT_REGISTRY_SYNC
             || fabric_bindings::CONTENT_RULES
             || fabric_bindings::CONTENT_MENUS
             || fabric_bindings::CONTENT_BLOCKS)
@@ -471,7 +484,14 @@ pub fn initialize(entries: &fabric_runtime::Entries, kind: i32, id: &'static str
     }
     fabric_runtime::contain_unwind(|| {
         let run = || {
-            let init = || fabric_runtime::initialize(entries, kind);
+            let init = || {
+                let main = || fabric_runtime::initialize(entries, kind);
+                if fabric_bindings::CONTENT_REGISTRY_SYNC {
+                    registry_sync::initialize(main)
+                } else {
+                    main()
+                }
+            };
             if fabric_bindings::CONTENT_RULES {
                 rules::initialize(id, init)
             } else {
@@ -506,11 +526,18 @@ pub fn initialize(entries: &fabric_runtime::Entries, kind: i32, id: &'static str
                 blocks()
             }
         };
-        let attachments = || {
-            if fabric_bindings::CONTENT_ATTACHMENTS {
-                attachment::initialize(id, menus)
+        let components = || {
+            if fabric_bindings::CONTENT_COMPONENTS {
+                component::initialize(id, menus)
             } else {
                 menus()
+            }
+        };
+        let attachments = || {
+            if fabric_bindings::CONTENT_ATTACHMENTS {
+                attachment::initialize(id, components)
+            } else {
+                components()
             }
         };
         let providers = || {
@@ -534,6 +561,11 @@ pub fn initialize(entries: &fabric_runtime::Entries, kind: i32, id: &'static str
         }
     })
     .unwrap_or(-2)
+}
+
+#[doc(hidden)]
+pub fn components(out: &mut [u8]) -> i32 {
+    component::take(out)
 }
 
 #[doc(hidden)]

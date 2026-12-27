@@ -103,11 +103,12 @@ pub enum BlockSound {
     Sand = 8,
 }
 
-/// A plain, single-state Minecraft block. Omitted properties preserve vanilla defaults.
+/// A Minecraft block. By default it has a single state. Omitted properties preserve vanilla defaults.
 #[derive(Clone, Copy, Debug, Default)]
 #[must_use]
 pub struct Block {
     entity: Option<super::BlockEntity>,
+    switch: Option<BlockSwitch>,
     on_use: Option<BlockUse>,
     strength: Option<(f32, f32)>,
     light: u8,
@@ -121,6 +122,7 @@ impl Block {
     pub const fn new() -> Self {
         Self {
             entity: None,
+            switch: None,
             on_use: None,
             strength: None,
             light: 0,
@@ -191,7 +193,35 @@ impl Block {
         self
     }
 
+    /// Add horizontal `facing` and boolean `lit` properties. Placement faces the
+    /// player. The callback runs on server use and chooses the next light state.
+    /// [Self::light] applies only when lit. New blocks start unlit.
+    ///
+    /// Supply blockstate assets for the eight variants. This mode cannot be
+    /// combined with [Self::block_entity] or [Self::on_use].
+    ///
+    /// ```no_run
+    /// use fabric::content::{Block, BlockKey, RegistrationError};
+    /// fn register() -> Result<(), RegistrationError> {
+    ///     let lamp = Block::new().light(12).switchable(|state| Some(!state.lit));
+    ///     BlockKey::parse("amber:lamp")?.register(lamp)?;
+    ///     Ok(())
+    /// }
+    /// ```
+    pub fn switchable(mut self, handler: BlockSwitch) -> Self {
+        if !fabric_bindings::CONTENT_BLOCK_SWITCH {
+            let _: crate::Result<()> =
+                fabric_bindings::omitted("__rustfabric_use_v2[content.blocks.switch.v1]__");
+            std::hint::black_box(handler);
+        }
+        self.switch = Some(handler);
+        self
+    }
+
     fn validate(self) -> Result<(), RegistrationError> {
+        if self.switch.is_some() && (self.entity.is_some() || self.on_use.is_some()) {
+            return Err(RegistrationError::IncompatibleSwitch);
+        }
         if self.light > 15
             || self.strength.is_some_and(|(time, resistance)| {
                 !time.is_finite()
@@ -206,8 +236,66 @@ impl Block {
     }
 }
 
+/// The current state of one horizontally placed, switchable block.
+/// This snapshot contains no references to the game world.
+#[derive(Clone, Copy, Debug)]
+pub struct SwitchState {
+    pub position: crate::server::blocks::BlockPos,
+    pub facing: crate::minecraft::Direction,
+    pub lit: bool,
+}
+
+/// Decide the next light state. Return `None` to pass the interaction through.
+pub type BlockSwitch = fn(SwitchState) -> Option<bool>;
+
+fabric_bindings::if_content_block_switch! {
+    #[doc(hidden)]
+    pub fn switch_block(slot:i32,x:i32,y:i32,z:i32,facing:i32,lit:i32)->i32 {
+        let Some(callback) = HANDLERS.get().and_then(|table| table.switches.get(slot as usize)) else {
+            return -1;
+        };
+        decide_switch(*callback, x, y, z, facing, lit)
+    }
+
+    fn decide_switch(callback: BlockSwitch, x:i32, y:i32, z:i32, facing:i32, lit:i32) -> i32 {
+        use crate::minecraft::Direction;
+        let facing = Direction::from_ordinal(facing);
+        if !matches!(facing, Direction::North | Direction::East | Direction::South | Direction::West)
+            || !matches!(lit, 0 | 1)
+        {
+            return -1;
+        }
+        let state = SwitchState {
+            position: crate::server::blocks::BlockPos::new(x, y, z),
+            facing,
+            lit: lit != 0,
+        };
+        match callback(state) {
+            None => 0,
+            Some(false) => 1,
+            Some(true) => 2,
+        }
+    }
+
+    #[test]
+    fn switch_distinguishes_no_decision_from_unlit_and_rejects_vertical_faces() {
+        use crate::minecraft::Direction;
+        let off = |state: SwitchState| Some(!state.lit);
+        for side in [Direction::North, Direction::East, Direction::South, Direction::West] {
+            assert_eq!(decide_switch(off, 0, 1, 2, side.ordinal(), 1), 1);
+            assert_eq!(decide_switch(off, 0, 1, 2, side.ordinal(), 0), 2);
+            assert_eq!(decide_switch(|_| None, 0, 1, 2, side.ordinal(), 1), 0);
+            assert_eq!(decide_switch(|_| unreachable!(), 0, 1, 2, side.ordinal(), 2), -1);
+        }
+        for y in [Direction::Up, Direction::Down, Direction::Unknown(-1)] {
+            assert_eq!(decide_switch(|_| unreachable!(), 0, 1, 2, y.ordinal(), 1), -1);
+        }
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Handlers {
+    switches: Vec<BlockSwitch>,
     uses: Vec<BlockUse>,
     pub ticks: Vec<fn(super::BlockTick) -> i32>,
 }
@@ -323,12 +411,17 @@ fn register(key: BlockKey<'_>, block: Block) -> Result<(), RegistrationError> {
             | (u8::from(block.entity.is_some()) << 5)
             | (u8::from(block.entity.is_some_and(|entity| entity.tick.is_some())) << 6)
             | (u8::from(tank.is_some()) << 7);
+        if let Some(handler) = block.switch {
+            batch.handlers.switches.push(handler);
+        }
         if let Some(handler) = block.on_use {
             batch.handlers.uses.push(handler);
         }
         // The high nibble of the light byte extends the eight option bits.
-        let light =
-            block.light | (u8::from(resource.is_some()) << 4) | (u8::from(store.is_some()) << 5);
+        let light = block.light
+            | (u8::from(resource.is_some()) << 4)
+            | (u8::from(store.is_some()) << 5)
+            | (u8::from(block.switch.is_some()) << 6);
         batch
             .bytes
             .extend([flags, light, block.sound.map_or(0, |s| s as u8)]);
@@ -390,7 +483,9 @@ pub(super) fn take(out: &mut [u8]) -> i32 {
         let Some(dst) = out.get_mut(..len) else {
             return -1;
         };
-        if (!batch.handlers.uses.is_empty() || !batch.handlers.ticks.is_empty())
+        if (!batch.handlers.switches.is_empty()
+            || !batch.handlers.uses.is_empty()
+            || !batch.handlers.ticks.is_empty())
             && HANDLERS.set(std::mem::take(&mut batch.handlers)).is_err()
         {
             *phase = Phase::Closed;
@@ -624,6 +719,36 @@ mod tests {
             -2
         );
         assert_eq!(take(&mut [0; 28]), -1);
+    }
+
+    #[test]
+    fn switch_conflicts_fail_before_reserving_the_block_or_callback() {
+        assert_eq!(
+            initialize("a", || {
+                let key = BlockKey::parse("a:b").unwrap();
+                let switch = Block::new().light(13).switchable(|s| Some(!s.lit));
+                for conflict in [
+                    switch.on_use(|_, _, _| Ok(InteractionResult::Pass)),
+                    switch.block_entity(super::super::BlockEntity::new(0)),
+                ] {
+                    assert_eq!(
+                        register(key, conflict),
+                        Err(RegistrationError::IncompatibleSwitch)
+                    );
+                }
+                register(key, switch).unwrap();
+                PHASE.with_borrow(|phase| {
+                    let Phase::Registering(batch) = phase else {
+                        unreachable!()
+                    };
+                    assert_eq!(batch.bytes, b"RFB1\0\x03a:b\0\x4d\0");
+                    assert_eq!(batch.handlers.switches.len(), 1);
+                    assert!(batch.handlers.ticks.is_empty() && batch.handlers.uses.is_empty());
+                });
+                -2
+            }),
+            -2
+        );
     }
 
     #[test]

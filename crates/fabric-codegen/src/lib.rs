@@ -13,6 +13,9 @@ pub const SCREEN_FACTORY_DESCRIPTOR: &str =
 /// Erased signature of a model plugin context's modifier factories.
 pub const MODEL_FACTORY_DESCRIPTOR: &str = "()Lnet/fabricmc/fabric/api/event/Event;";
 pub use events::model::model_adapters;
+/// Erased signature of the per-item fluid provider factory.
+pub const ITEM_FACTORY_DESCRIPTOR: &str =
+    "(Lnet/minecraft/world/item/Item;)Lnet/fabricmc/fabric/api/event/Event;";
 pub use events::screen::screen_adapters;
 pub mod statics;
 mod tags;
@@ -121,6 +124,8 @@ struct Family {
     screen_factory: bool,
     #[serde(default)]
     model_factory: bool,
+    #[serde(default)]
+    item_factory: bool,
     /// A field in this owner is an exact alias, not another Fabric subscription.
     alias_owner: Option<String>,
     owner: String,
@@ -163,6 +168,7 @@ pub enum Behavior {
     PermissionRequest,
     PrepareOffline,
     CombinedFluids,
+    ItemFluids,
     FirstTooltip,
     FirstTriState,
     Ordered,
@@ -213,7 +219,10 @@ impl Behavior {
     fn projected_provider(self) -> bool {
         matches!(
             self,
-            Self::PermissionRequest | Self::PrepareOffline | Self::CombinedFluids
+            Self::PermissionRequest
+                | Self::PrepareOffline
+                | Self::CombinedFluids
+                | Self::ItemFluids
         )
     }
 
@@ -355,7 +364,17 @@ fn event_family(
     events: &mut Vec<Event>,
 ) -> Result<()> {
     let mut jar = jar.inspect();
-    let fields = if family.model_factory {
+    let fields = if family.item_factory {
+        ensure!(
+            family.module == "fabric-transfer-api-v1"
+                && !family.screen_factory
+                && !family.ordered
+                && !family.model_factory
+                && family.alias_owner.is_none(),
+            "invalid item provider family"
+        );
+        jar.item_factory(&family.owner, &family.names)?
+    } else if family.model_factory {
         ensure!(
             family.module == "fabric-model-loading-api-v1"
                 && !family.screen_factory
@@ -390,7 +409,9 @@ fn event_family(
             .iter()
             .find(|f| &f.name == name)
             .context("missing event field")?;
-        let parse::Callback { args, behavior } = if family.model_factory {
+        let parse::Callback { args, behavior } = if family.item_factory {
+            jar.check_item_provider(field, game)
+        } else if family.model_factory {
             jar.check_model(field)
         } else if family.screen_factory {
             jar.check_factory(field)
@@ -430,7 +451,7 @@ fn event_family(
             alias_owner: family.alias_owner.clone(),
             screen_factory: family.screen_factory.then(|| name.clone()),
             model_factory: family.model_factory.then(|| name.clone()),
-            name: if family.screen_factory || family.model_factory {
+            name: if family.screen_factory || family.model_factory || family.item_factory {
                 use heck::ToShoutySnakeCase;
                 name.to_shouty_snake_case()
             } else {
@@ -579,12 +600,7 @@ pub fn generate_with_statics(
             None => &mut game,
         };
         let methods = jar.inspect().external_method(write)?;
-        ensure!(
-            matches!(methods.as_slice(), [m] if m.is_method
-                && m.owner == write.java.replace('.', "/")
-                && m.descriptor == write.descriptor),
-            "invalid private write {key}"
-        );
+        exact_external(write, methods).with_context(|| format!("invalid private write {key}"))?;
     }
     for (name, class) in &api.classes {
         if class.callback_only {
@@ -674,11 +690,9 @@ pub fn generate_with_statics(
     Ok(())
 }
 
-fn checked_extension(
-    class: &Class,
-    method: &ExternalMethod,
-    mut found: Vec<parse::Member>,
-) -> Result<parse::Member> {
+// The source and class parser already agreed on the JVM signature and
+// invocation kind of each overload. Select exactly the declared method.
+fn exact_external(method: &ExternalMethod, mut found: Vec<parse::Member>) -> Result<parse::Member> {
     found.retain(|m| {
         m.name == method.member
             && m.owner == method.java.replace('.', "/")
@@ -687,12 +701,20 @@ fn checked_extension(
     });
     ensure!(
         found.len() == 1,
-        "missing or ambiguous extension {}.{} {}",
+        "missing or ambiguous external method {}.{} {}",
         method.java,
         method.member,
         method.descriptor
     );
-    let mut member = found.pop().unwrap();
+    Ok(found.pop().unwrap())
+}
+
+fn checked_extension(
+    class: &Class,
+    method: &ExternalMethod,
+    found: Vec<parse::Member>,
+) -> Result<parse::Member> {
+    let mut member = exact_external(method, found)?;
     if method.is_static {
         // For now, only factory methods taking just the original view are
         // supported. The exact receiver descriptor matters for JNI safety.
@@ -711,6 +733,38 @@ fn checked_extension(
     // A new builder is mutable and must never be shared via the read cache.
     member.write = true;
     Ok(member)
+}
+
+#[test]
+fn component_writes_select_the_exact_stack_overload_once() {
+    let api = projection();
+    let spec = &api.private_writes["content.components.set.v1"];
+    let write = Member {
+        name: "set".into(),
+        descriptor:
+            "(Lnet/minecraft/core/component/DataComponentType;Ljava/lang/Object;)Ljava/lang/Object;"
+                .into(),
+        owner: "net/minecraft/world/item/ItemStack".into(),
+        nullable: true,
+        java_type: "java.lang.Object".into(),
+        parameters: vec!["DataComponentType<T>".into(), "java.lang.Object".into()],
+        is_method: true,
+        write: false,
+    };
+    let mut typed = write.clone();
+    typed.descriptor =
+        "(Lnet/minecraft/core/component/TypedDataComponent;)Ljava/lang/Object;".into();
+    typed.parameters = vec!["TypedDataComponent<T>".into()];
+    let result = exact_external(spec, vec![typed.clone(), write.clone()]).unwrap();
+    assert_eq!(result.descriptor, write.descriptor);
+    assert!(exact_external(spec, vec![typed]).is_err());
+    assert!(exact_external(spec, vec![write.clone(), write.clone()]).is_err());
+    let mut foreign = write.clone();
+    foreign.owner = "some/OtherStack".into();
+    assert!(exact_external(spec, vec![foreign]).is_err());
+    let mut field = write;
+    field.is_method = false;
+    assert!(exact_external(spec, vec![field]).is_err());
 }
 
 #[test]

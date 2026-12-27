@@ -50,6 +50,7 @@ pub fn roots(events: &[Event], filters: &crate::filters::Groups) -> Result<Token
     let mut permission_ids = Vec::new();
     let mut offline = Vec::new();
     let mut fluid_id = quote!(None);
+    let mut item_id = quote!(None);
     let mut text_ids = Vec::new();
     let mut model_ids = vec![];
     for e in events {
@@ -58,7 +59,10 @@ pub fn roots(events: &[Event], filters: &crate::filters::Groups) -> Result<Token
             continue;
         }
         if e.behavior.projected_provider() {
-            if e.behavior == Behavior::CombinedFluids {
+            if e.behavior == Behavior::ItemFluids {
+                let id = e.id;
+                item_id = quote!(Some(#id));
+            } else if e.behavior == Behavior::CombinedFluids {
                 let id = e.id;
                 fluid_id = quote!(Some(#id));
             } else {
@@ -232,6 +236,7 @@ pub fn roots(events: &[Event], filters: &crate::filters::Groups) -> Result<Token
         #unrestricted_delivery
         #text_chain
         pub const FLUID_PROVIDER: Option<i32> = #fluid_id;
+        pub const ITEM_FLUID_PROVIDER: Option<i32> = #item_id;
         pub const fn permission_kind(id:i32) -> Option<bool> {
             match id {#(#permission_ids=>Some(#offline),)* _=>None}
         }
@@ -320,6 +325,7 @@ pub fn api(events: &[Event]) -> Result<String> {
                     Behavior::PermissionRequest => Some(("permissions","PermissionChecks")),
                     Behavior::PrepareOffline => Some(("permissions","OfflinePlayers")),
                     Behavior::CombinedFluids => Some(("offers","FluidProviders")),
+                    Behavior::ItemFluids=>Some(("offers","ItemFluidProviders")),
                     Behavior::ModelGeometry=>Some(("models","GeometryModifier")),
                     Behavior::ModelOcclusion=>Some(("models","OcclusionModifier")),
                     _ => None,
@@ -407,7 +413,7 @@ pub fn api(events: &[Event]) -> Result<String> {
             let parameters = match event.behavior {
                 Behavior::PermissionRequest => "`subject` and `permission`".into(),
                 Behavior::PrepareOffline => "`subject`".into(),
-                Behavior::CombinedFluids => "`item`".into(),
+                Behavior::ItemFluids | Behavior::CombinedFluids => "`item`".into(),
                 Behavior::ModelOcclusion | Behavior::ModelGeometry => {
                     "`id` and the previous Rust decision".into()
                 }
@@ -430,6 +436,9 @@ pub fn api(events: &[Event]) -> Result<String> {
                     " Deprecated by Fabric. Prefer `{replacement}` in new code."
                 )
                 .unwrap();
+            }
+            if event.behavior == Behavior::ItemFluids {
+                doc.push_str(" Register with an ItemKey and listener during common initialization. Fabric combines per-item answers in registration order before ordinary fallback.");
             }
             if event.model_factory.is_some() {
                 doc.push_str(" Register during client initialization. Runs on the resource loading thread, in the default phase. Receives no live Java objects.");
@@ -794,7 +803,10 @@ fn render_adapter(event: &Event, layout: Layout, route: Route) -> String {
         format!("fire({})", forwarded.join(", "))
     };
     let body = match event.behavior {
-        Behavior::PermissionRequest | Behavior::PrepareOffline | Behavior::CombinedFluids => {
+        Behavior::PermissionRequest
+        | Behavior::PrepareOffline
+        | Behavior::CombinedFluids
+        | Behavior::ItemFluids => {
             unreachable!()
         }
         Behavior::Notify | Behavior::Ordered => fire,
@@ -1192,6 +1204,10 @@ mod tests {
         for (event, api) in [
             ("PermissionEvents.ON_REQUEST", "permission.cast("),
             ("PermissionEvents.PREPARE_OFFLINE_PLAYER", "mutable.set("),
+            (
+                "FluidStorage.COMBINED_ITEM_API_PROVIDER",
+                ".combinedItemApiProvider(target)",
+            ),
             (
                 "FluidStorage.GENERAL_COMBINED_PROVIDER",
                 "ContentItemFluids.find(",

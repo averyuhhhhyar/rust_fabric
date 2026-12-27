@@ -4,7 +4,7 @@ mod chain;
 pub(crate) mod eligibility;
 pub mod filter;
 pub(crate) mod models;
-mod offers;
+pub(crate) mod offers;
 mod permissions;
 mod program;
 #[cfg(feature = "async")]
@@ -584,7 +584,9 @@ pub fn dispatch<'local>(
                 let result = models::dispatch(env, event, inputs)?;
                 return Ok((subscriptions() << 8) | i32::from(result));
             }
-            if Some(event) == fabric_bindings::FLUID_PROVIDER {
+            if Some(event) == fabric_bindings::FLUID_PROVIDER
+                || Some(event) == fabric_bindings::ITEM_FLUID_PROVIDER
+            {
                 let result = offers::dispatch(env, event, inputs, scalars)?;
                 return Ok((subscriptions() << 8) | i32::from(result));
             }

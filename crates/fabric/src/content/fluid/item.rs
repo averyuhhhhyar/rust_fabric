@@ -7,7 +7,16 @@ thread_local! {
 }
 
 pub(in crate::content) fn initialize(owner: &'static str, run: impl FnOnce() -> i32) -> i32 {
-    Batch::initialize(&DESCRIPTORS, owner, b"RFC1", run)
+    let initialize = || Batch::initialize(&DESCRIPTORS, owner, b"RFC1", run);
+    if fabric_bindings::ITEM_FLUID_PROVIDER.is_some() {
+        crate::events::offers::initialize(initialize)
+    } else {
+        initialize()
+    }
+}
+
+pub(crate) fn target(name: &str) -> Result<(), RegistrationError> {
+    DESCRIPTORS.with(|batch| batch.push_item_target(name))
 }
 
 #[doc(hidden)]
@@ -100,6 +109,7 @@ mod tests {
                 );
                 assert_eq!(add(full, 1).unwrap().slot(), 0);
                 assert_eq!(add(full, 2), Err(RegistrationError::Duplicate));
+                super::target("minecraft:bowl").unwrap();
                 assert_eq!(add(second, 3).unwrap().slot(), 1);
                 0
             }),

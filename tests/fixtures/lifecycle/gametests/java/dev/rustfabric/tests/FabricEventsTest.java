@@ -80,9 +80,11 @@ public final class FabricEventsTest implements FabricClientGameTest {
     @Override
     public void runTest(ClientGameTestContext context) {
         net.fabricmc.fabric.api.client.gametest.v1.world.TestWorldSave save;
+        ComponentChecks components;
         ItemClientChecks.SavedInventory inventory;
         java.util.UUID actor;
         FluidClientChecks.SavedLiquid liquid;
+        SwitchChecks dial;
         try (var world = context.worldBuilder().create()) {
             save = world.getWorldSave();
             world.getConnection().waitForChunksRender();
@@ -196,9 +198,11 @@ public final class FabricEventsTest implements FabricClientGameTest {
             ClientKeyChecks.run(context);
             ItemClientChecks.run(context, world);
             liquid = FluidClientChecks.place(context, world);
+            dial = SwitchChecks.place(context, world);
             int preparations = dev.tests.RenderProbe.preparations();
             actor = MobRendererChecks.trackAndReload(context, world);
             RenderChecks.after(context, preparations);
+            dial.afterReload(context);
             liquid.verify(context, world);
             context.runOnClient(ItemClientChecks::afterReload);
             MenuClientChecks.run(context, world);
@@ -206,6 +210,7 @@ public final class FabricEventsTest implements FabricClientGameTest {
             context.runOnClient(FluidClientChecks::afterReload);
             world.getServer().runOnServer(GameRuleTest::request);
             inventory = ItemClientChecks.pickUp(context, world);
+            components = ComponentChecks.store(context, world);
             world.getServer().runOnServer(game -> AttachmentTest.verify(
                 game.getPlayerList().getPlayers().getFirst(), 1, false, true));
             context.runOnClient(client -> AttachmentTest.verify(client.player, null, null, null));
@@ -213,12 +218,14 @@ public final class FabricEventsTest implements FabricClientGameTest {
         context.waitFor(client -> client.player == null && client.level == null);
         try (var world = save.open()) {
             world.getConnection().waitForChunksRender();
+            components.verify(context, world);
             inventory.verify(context, world);
             world.getServer().runOnServer(game -> AttachmentTest.verify(
                 game.getPlayerList().getPlayers().getFirst(), 2, false, true));
             context.runOnClient(client -> AttachmentTest.verify(client.player, null, null, null));
             world.getServer().runOnServer(GameRuleTest::saved);
             MobRendererChecks.reconnected(context, world, actor);
+            dial.toggle(context, world, true);
             liquid.verify(context, world);
             context.runOnClient(BlockAssetChecks::afterReload);
             context.runOnClient(FluidClientChecks::afterReload);

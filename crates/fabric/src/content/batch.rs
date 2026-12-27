@@ -103,6 +103,24 @@ impl Batch {
         Ok(slot)
     }
 
+    // A zero-length primary name introduces an item lookup target. A
+    // target is a reference to an existing item, even in another namespace,
+    // and never consumes an exchange-rule slot or its uniqueness check.
+    pub(super) fn push_item_target(&self, target: &str) -> Result<(), RegistrationError> {
+        let mut phase = self.0.borrow_mut();
+        let Phase::Registering { bytes, .. } = &mut *phase else {
+            return Err(RegistrationError::OutsideInitializer);
+        };
+        let len = u16::try_from(target.len()).map_err(|_| RegistrationError::DescriptorFull)?;
+        if bytes.len() + 4 + target.len() > 65536 {
+            return Err(RegistrationError::DescriptorFull);
+        }
+        bytes.extend([0, 0]);
+        bytes.extend(len.to_be_bytes());
+        bytes.extend_from_slice(target.as_bytes());
+        Ok(())
+    }
+
     pub(super) fn take(&self, out: &mut [u8]) -> i32 {
         let mut phase = self.0.borrow_mut();
         let Phase::Ready(bytes) = &*phase else {

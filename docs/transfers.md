@@ -289,6 +289,9 @@ old units remain saved and inaccessible until the old declaration returns.
 Removing a block invalidates its provider. No automatic transfer into a
 dropped item occurs.
 
+See [block states and item data](blocks.md) for a switchable block, a ticking
+counter and values that follow an inventory stack through a world save.
+
 ## Exercise the adapters
 
 The [lifecycle fixture](../tests/fixtures/lifecycle/src/content.rs) pairs

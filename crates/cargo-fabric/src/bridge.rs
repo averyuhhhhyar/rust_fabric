@@ -498,6 +498,18 @@ fn bridge(m: &Mod, libs: &[Library], plan: &Plan) -> Result<String> {
         include_str!("../../../java/bridge/content/LookupMethods.java.in"),
         |key| plan.includes(key),
     );
+    let components = if plan.includes("content.components") {
+        install.insert_str(
+            0,
+            "if (kind == 1) ContentComponents.install();\n            ",
+        );
+        selected(
+            include_str!("../../../java/bridge/content/ComponentMethods.java.in"),
+            |key| plan.includes(key),
+        )
+    } else {
+        String::new()
+    };
     let attachments = if plan.includes("content.attachments") {
         install.insert_str(
             0,
@@ -544,6 +556,10 @@ fn bridge(m: &Mod, libs: &[Library], plan: &Plan) -> Result<String> {
         // Spawn eggs need an installed entity type when their properties are built.
         install.insert_str(0, "if (kind == 1) ContentMobs.install();\n            ");
     }
+    if plan.includes("content.registry_sync") {
+        // Subscribe before the first registry write, including our own mobs.
+        install.insert_str(0, "if (kind == 1) ContentSync.install();\n            ");
+    }
     if plan.includes("server.commands") {
         install.push_str("\n            if (commandDispatch(null, 0, \"\", \"\") != 0) ServerCommands.install();");
     }
@@ -562,7 +578,7 @@ fn bridge(m: &Mod, libs: &[Library], plan: &Plan) -> Result<String> {
         .replace(
             "@HELPERS@",
             &format!(
-                "{}{storage}{lookups}{attachments}{tags}{data}{rules}{menus}{held}{decorators}",
+                "{}{storage}{lookups}{components}{attachments}{tags}{data}{rules}{menus}{held}{decorators}",
                 game_data(plan)
             ),
         )
@@ -727,10 +743,11 @@ fn authlib_is_only_needed_for_profile_bearing_adapters() -> Result<()> {
     Ok(())
 }
 
-// Menu payloads, play payloads and biome invalidations reference subclasses of ByteBuf.
+// Stack component codecs, menu and play payloads and biome invalidations use ByteBuf.
 // Minecraft provides these Netty libraries at runtime.
 fn needs_netty(plan: &Plan) -> bool {
     plan.includes("content.menus")
+        || plan.includes("content.components")
         || plan.includes("server.play")
         || plan.includes("client.neighborhood")
 }
@@ -1087,6 +1104,16 @@ fn check_native_resources(
             "entityLookup",
             plan.includes("content.entity_lookup"),
             "(Ljava/lang/Object;Ljava/lang/String;I)J",
+        ),
+        (
+            "componentRead",
+            plan.includes("content.component_read"),
+            "(Ljava/lang/Object;I)J",
+        ),
+        (
+            "componentWrite",
+            plan.includes("content.components.set.v1"),
+            "(Ljava/lang/Object;ILjava/lang/Object;IJ)J",
         ),
         (
             "attachmentWatch",

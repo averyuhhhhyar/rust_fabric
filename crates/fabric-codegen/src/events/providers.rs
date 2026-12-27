@@ -10,7 +10,8 @@ pub(super) fn render(event: &Event, layout: Layout) -> String {
     let mut params = vec![id.to_string()];
     let mut objects = Vec::new();
     let mut values = Vec::new();
-    let fluid = event.behavior == Behavior::CombinedFluids;
+    let scoped = event.behavior == Behavior::ItemFluids;
+    let fluid = scoped || event.behavior == Behavior::CombinedFluids;
     let request = event.behavior == Behavior::PermissionRequest;
     if fluid {
         objects.extend(["item", "out"]);
@@ -36,9 +37,22 @@ pub(super) fn render(event: &Event, layout: Layout) -> String {
     params.extend(objects.into_iter().chain(values).map(String::from));
     let fire = format!("fire({})", params.join(", "));
     if fluid {
+        let prefix = if scoped {
+            format!(
+                "{{ for (var target : ContentItemFluids.targets()) {owner}.combinedItemApiProvider(target)"
+            )
+        } else {
+            format!("{owner}.{name}")
+        };
+        let guard = if scoped {
+            "\n                    if (input.isBlank() || !input.isOf(target)) return null;"
+        } else {
+            ""
+        };
+        let end = if scoped { " }" } else { "" };
         return format!(
-            r#"case {id} -> {owner}.{name}.register(context -> {{
-                    var input = context.getItemVariant();
+            r#"case {id} -> {prefix}.register(context -> {{
+                    var input = context.getItemVariant();{guard}
                     String item = input.isBlank() ? null :
                             net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(input.getItem()).toString();
                     var out = new int[1][];
@@ -47,7 +61,7 @@ pub(super) fn render(event: &Event, layout: Layout) -> String {
                         case 1 -> ContentItemFluids.find(context, java.util.Objects.requireNonNull(out[0]));
                         default -> throw new LinkageError("Invalid fluid provider result");
                     }};
-                }});"#
+                }});{end}"#
         );
     }
     let module = "net.fabricmc.fabric.api.permission.v1";

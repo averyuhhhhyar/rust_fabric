@@ -290,6 +290,7 @@ macro_rules! export_vulkan {
 pub mod __private {
     pub use crate::client::keys as client_keys;
     pub use crate::client::{sections as client_sections, ui as client_ui};
+    fabric_bindings::if_content_block_switch! { pub use crate::content::switch_block; }
     fabric_bindings::if_content_block_tick! { pub use crate::content::tick_block; }
     fabric_bindings::if_content_block_use! { pub use crate::content::use_block; }
     fabric_bindings::if_content_item_use! { pub use crate::content::use_item; }
@@ -302,9 +303,9 @@ pub mod __private {
         dispatch as mob_goal,
     };
     pub use crate::content::{
-        attachments as content_attachments, blocks as content_blocks, initialize,
-        items as content_items, menus as content_menus, rule_descriptors as content_rules,
-        rules::changed as rule_changed,
+        attachments as content_attachments, blocks as content_blocks,
+        components as content_components, initialize, items as content_items,
+        menus as content_menus, rule_descriptors as content_rules, rules::changed as rule_changed,
     };
     pub use crate::events::dispatch;
     pub use crate::events::eligibility::{counts, groups};
@@ -322,9 +323,13 @@ pub mod __private {
     };
     pub use fabric_bindings::{
         if_client_options, if_client_sections, if_client_startup, if_content_attachments,
-        if_content_block_tick, if_content_block_use, if_content_blocks, if_content_item_use,
-        if_content_items, if_content_menus, if_content_mob_goals, if_content_mob_predicate,
-        if_content_mobs, if_content_rule_change, if_content_rules, if_vulkan,
+        if_content_block_switch, if_content_block_tick, if_content_block_use, if_content_blocks,
+        if_content_components, if_content_item_use, if_content_items, if_content_menus,
+        if_content_mob_goals, if_content_mob_predicate, if_content_mobs, if_content_rule_change,
+        if_content_rules, if_vulkan,
+    };
+    pub use fabric_bindings::{
+        if_content_registry_sync, if_content_sync_add, if_content_sync_remap,
     };
     pub use fabric_runtime::jni;
     pub use fabric_runtime::{
