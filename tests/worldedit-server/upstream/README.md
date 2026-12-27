@@ -35,6 +35,18 @@ Inspect `tests.json` for executed cases, skipped cases, discovery failures, miss
 
 The runner fails for missing tests, unexpected skips, linkage and discovery errors, test assertion failures or failed platform replay. A JAR lacking core adapters can pass the Fabric permission tests while failing overall. The failure report preserves that distinction.
 
+## Compare Fabric permission cases in isolation
+
+After the source baseline, run the same six compiled Fabric tests against the [locally built Java distribution](../README.md) and the packaged Rust mod. Each JVM receives one implementation, the original test classes, test dependencies and the game libraries. The runner checks the ordered dependency hashes, test bytecode, exact JUnit identities and class origins. The Rust run also requires the packaged native permission bridge.
+
+```bash
+python3 "$suite/upstream.py" --build-reference --out "$out/build"
+python3 "$suite/fabric_replay.py" --baseline "$out/source" --source-build "$out/build" \
+    --jar "$candidate" --out "$out/fabric"
+```
+
+Reuse an existing build directory with `--source-build` if available. Use the same `--source` checkout for every step. On Linux, `--shared-server-cache` can point to the private cache populated by a dedicated server run. The output includes each suite log, the exact test IDs and the loaded implementation classes. These cases exercise permission mapping. Use the server and client runs for live behavior.
+
 ## Diagnose core suites independently
 
 If JUnit discovery fails for a class, the Gradle run may omit other classes that could run. After the successful source baseline above, replay the original core classes in the same checkout, one outer class at a time.
