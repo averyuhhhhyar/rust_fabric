@@ -221,7 +221,8 @@ fn ordinary_monsters_require_exact_registry_category_even_as_passengers() {
         "zombie_dummy",
         "tnt",
         "command_block_minecart",
-        "chest_minecart",
+        "hopper_minecart",
+        "unknown_chest_boat",
         "spawner_minecart",
         "arrow",
     ] {
@@ -305,4 +306,92 @@ fn display_bounds_are_checked_before_a_brush_can_be_installed() {
     }
     tag.insert("width".into(), Value::Float(256.));
     assert!(data(&tag).entities_for_paste(true).is_ok());
+}
+
+fn stack_at(name: &str, slot: i8) -> Tag {
+    Tag::from([
+        ("id".into(), Value::String(name.into())),
+        ("Slot".into(), Value::Byte(slot)),
+    ])
+}
+
+#[test]
+fn chest_inventory_uses_registered_items_and_preserves_original_slots() {
+    for path in [
+        "oak_chest_boat",
+        "poplar_chest_boat",
+        "bamboo_chest_raft",
+        "chest_minecart",
+    ] {
+        let id = format!("minecraft:{path}");
+        let mut vehicle = entity(&id);
+        let mut first = stack_at("minecraft:stone", 0);
+        first.remove("Slot");
+        let mut last = stack_at("minecraft:dirt", 26);
+        last.insert("count".into(), Value::Int(3));
+        vehicle.insert(
+            "Items".into(),
+            Value::List(vec![Value::Compound(first), Value::Compound(last)]),
+        );
+        let board = data(&vehicle);
+        let plan = board.entities_for_paste(true).unwrap();
+        assert_eq!(
+            plan.registry,
+            format!("d{id}\niminecraft:dirt\niminecraft:stone")
+        );
+        let saved: Tag = fastnbt::from_bytes(&plan.rows[0].tag).unwrap();
+        assert_eq!(saved["Items"], vehicle["Items"]);
+        assert!(!saved.contains_key("UUID"));
+        let all = (0..27)
+            .map(|slot| Value::Compound(stack_at("minecraft:stone", slot)))
+            .collect();
+        vehicle.insert("Items".into(), Value::List(all));
+        let board = data(&vehicle);
+        assert_eq!(
+            board.entities_for_paste(true).unwrap().registry,
+            format!("d{id}\niminecraft:stone")
+        );
+    }
+}
+
+#[test]
+fn chest_slots_and_nested_item_fields_are_checked_before_any_edit() {
+    let stone = || stack_at("minecraft:stone", 1);
+    let mut active = stone();
+    active.insert(
+        "components".into(),
+        Value::Compound(Tag::from([(
+            "minecraft:entity_data".into(),
+            Value::Compound(Tag::new()),
+        )])),
+    );
+    let mut excessive = stone();
+    excessive.insert("count".into(), Value::Int(100));
+    let mut unknown = stone();
+    unknown.insert("tag".into(), Value::Compound(Tag::new()));
+    for items in [
+        vec![active],
+        vec![excessive],
+        vec![unknown],
+        vec![Tag::new()],
+        vec![stone(), stone()],
+        vec![stack_at("minecraft:dirt", 27)],
+        vec![stack_at("minecraft:stone", -1)],
+        vec![stack_at("custom:stone", 0)],
+        vec![stone(); 28],
+    ] {
+        let mut vehicle = entity("minecraft:chest_minecart");
+        vehicle.insert(
+            "Items".into(),
+            Value::List(items.into_iter().map(Value::Compound).collect()),
+        );
+        let board = data(&group(entity("minecraft:oak_boat"), vehicle));
+        assert!(board.entities_for_paste(true).is_err());
+        assert!(board.entities_for_paste(false).is_ok());
+    }
+    for key in ["LootTable", "LootTableSeed", "Items"] {
+        let mut vehicle = entity("minecraft:oak_chest_boat");
+        vehicle.insert(key.into(), Value::String("invalid".into()));
+        assert!(data(&vehicle).entities_for_paste(true).is_err());
+    }
 }

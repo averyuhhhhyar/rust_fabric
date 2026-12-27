@@ -9,9 +9,10 @@ use crate::{
 };
 use fabric::server::blocks::StateId;
 
-enum Write {
+enum Step {
     Copy(usize),
     Replace,
+    CountCopy,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -52,29 +53,37 @@ pub(super) fn apply(
     let moving = replacement.is_some();
     let track = data.biomes.is_some() && edit.destination() != Destination::Any;
     let mut accepted = Accepted::new(if track { data.states.len() } else { 0 })?;
-    let (mut changed, overlap) =
-        start(
-            data,
-            palette,
-            offset,
-            moving,
-            |at, state, action| match action {
-                Write::Copy(index) => {
-                    let admitted = edit.queue(at, state, None, data.entities.get(&index))?;
-                    accepted.record(index, admitted);
-                    Ok(admitted)
-                }
-                Write::Replace => {
-                    let (source, blocks) = edit.registry();
-                    let sample = replacement
-                        .as_mut()
-                        .expect("only a move replaces blocks")
-                        .sample_at(at, source, blocks, Some(state))?;
-                    edit.queue(at, sample.state, Some(state), sample.tag)
-                }
-            },
-        )?;
+    let mut count = edit.copy_count();
+    let compare = count.compares();
+    let (mut changed, overlap) = start(
+        data,
+        palette,
+        offset,
+        moving,
+        compare,
+        |at, state, action| match action {
+            Step::Copy(index) => {
+                let admitted = edit.queue(at, state, None, data.entities.get(&index))?;
+                accepted.record(index, admitted);
+                Ok(admitted)
+            }
+            Step::Replace => {
+                let (source, blocks) = edit.registry();
+                let sample = replacement
+                    .as_mut()
+                    .expect("only a move replaces blocks")
+                    .sample_at(at, source, blocks, Some(state))?;
+                let admitted = edit.queue(at, sample.state, Some(state), sample.tag)?;
+                Ok(admitted && (!compare || state != sample.state))
+            }
+            Step::CountCopy => {
+                count.copied(edit, at, state)?;
+                Ok(false)
+            }
+        },
+    )?;
 
+    changed += count.finish(edit)?;
     let biomes = |edit: &mut EditSession, accepted: &Accepted, pass| -> Result<usize> {
         let Some(biomes) = &data.biomes else {
             return Ok(0);
@@ -122,7 +131,8 @@ fn start(
     palette: &Palette,
     offset: Point,
     moving: bool,
-    mut write: impl FnMut(Point, StateId, Write) -> Result<bool>,
+    compare: bool,
+    mut write: impl FnMut(Point, StateId, Step) -> Result<bool>,
 ) -> Result<(usize, usize)> {
     let mut changed = 0;
     let mut overlap = 0;
@@ -130,10 +140,17 @@ fn start(
         let to = from + offset;
         let buffered = moving && data.selection.contains(to);
         overlap += usize::from(buffered);
-        let copied = buffered || write(to, state, Write::Copy(index))?;
+        let copied = buffered || write(to, state, Step::Copy(index))?;
         // CombinedRegionFunction runs both actions, even if the first succeeded.
-        let replaced = moving && write(from, state, Write::Replace)?;
-        changed += usize::from(copied || replaced);
+        let replaced = moving && write(from, state, Step::Replace)?;
+        // ForgetfulExtentBuffer acknowledges all overlaps. Elsewhere
+        // a changed source already counts this visitor, so only read
+        // the original destination when it can still change the count.
+        if compare && copied && !buffered && !replaced {
+            write(to, state, Step::CountCopy)?;
+        } else {
+            changed += usize::from(copied || replaced);
+        }
     }
     Ok((changed, overlap))
 }
@@ -183,12 +200,12 @@ mod tests {
         data: &BlockArrayClipboard,
         palette: &Palette,
         offset: Point,
-        mut write: impl FnMut(Point, StateId, Write) -> Result<bool>,
+        mut write: impl FnMut(Point, StateId, Step) -> Result<bool>,
     ) -> Result<usize> {
-        let (changed, overlap) = start(data, palette, offset, true, &mut write)?;
+        let (changed, overlap) = start(data, palette, offset, true, false, &mut write)?;
         if overlap != 0 {
             replay(data, palette, offset, |at, state, index| {
-                write(at, state, Write::Copy(index)).map(|_| ())
+                write(at, state, Step::Copy(index)).map(|_| ())
             })?;
         }
         Ok(changed)
@@ -209,6 +226,82 @@ mod tests {
         }
         assert_eq!(Accepted::new(0).unwrap().get(0), None);
     }
+
+    #[test]
+    fn multi_counts_one_result_per_position_but_keeps_each_write() {
+        // Two identical rows, initially stone at x30 and x31. An east
+        // move leaves air at x30, so the return move writes air to air.
+        for (input, offset, existing, expected, comparisons) in [
+            ([1, 1], 1, [0, 1, 1, 0], 4, 0),
+            ([0, 1], -1, [0, 0, 1, 1], 2, 2),
+            ([0, 1], -1, [1, 0, 1, 1], 4, 2),
+            ([0, 0], 1, [0, 0, 0, 0], 2, 2),
+        ] {
+            let mut count = 0;
+            let mut reads = 0;
+            let mut writes = 0;
+            for _ in 0..2 {
+                let clip = line(&input);
+                let (immediate, overlap) = start(
+                    &clip,
+                    &Palette::Identity,
+                    Point::EAST * offset,
+                    true,
+                    true,
+                    |at, state, step| match step {
+                        Step::Copy(_) => {
+                            writes += 1;
+                            Ok(true)
+                        }
+                        Step::Replace => {
+                            writes += 1;
+                            Ok(state.raw() != 0)
+                        }
+                        Step::CountCopy => {
+                            reads += 1;
+                            count += usize::from(existing[(at.x - 29) as usize] != state.raw());
+                            Ok(false)
+                        }
+                    },
+                )
+                .unwrap();
+                assert_eq!(overlap, 1);
+                count += immediate;
+            }
+            assert_eq!(writes, 6);
+            assert_eq!(reads, comparisons);
+            assert_eq!(count, expected);
+        }
+    }
+
+    #[test]
+    fn multi_never_counts_rejected_copies_or_reads_past_the_limit() {
+        let clip = line(&[0, 0]);
+        for moving in [false, true] {
+            for admitted in [false, true] {
+                let mut compared = 0;
+                let result = start(
+                    &clip,
+                    &Palette::Identity,
+                    Point::EAST * 3,
+                    moving,
+                    true,
+                    |p, _, step| match step {
+                        Step::Copy(_) if p.x == 34 => Err(Error::ChangeLimit(1)),
+                        Step::Copy(_) => Ok(admitted),
+                        Step::Replace => Ok(false),
+                        Step::CountCopy => {
+                            compared += 1;
+                            Ok(false)
+                        }
+                    },
+                );
+                assert!(matches!(result, Err(Error::ChangeLimit(1))));
+                assert_eq!(compared, usize::from(admitted));
+            }
+        }
+    }
+
     fn line(ids: &[i32]) -> BlockArrayClipboard {
         let start = Point::new(30, 160, 30);
         let end = start + Point::EAST * (ids.len() as i32 - 1);
@@ -234,10 +327,10 @@ mod tests {
             Point::EAST,
             |at, state, action| {
                 if !writes.is_empty() {
-                    assert!(matches!(action, Write::Replace));
+                    assert!(matches!(action, Step::Replace));
                     return Err(Error::ChangeLimit(1));
                 }
-                let Write::Copy(index) = action else {
+                let Step::Copy(index) = action else {
                     panic!("expected destination before source removal");
                 };
                 writes.push((at, state, clip.entities[&index].clone()));
@@ -276,8 +369,9 @@ mod tests {
                         remaining -= 1;
                         let index = (at.x - 29) as usize;
                         let next = match action {
-                            Write::Copy(_) => state.raw(),
-                            Write::Replace => 0,
+                            Step::Copy(_) => state.raw(),
+                            Step::Replace => 0,
+                            Step::CountCopy => unreachable!(),
                         };
                         history.push((index, cells[index], next));
                         cells[index] = next;

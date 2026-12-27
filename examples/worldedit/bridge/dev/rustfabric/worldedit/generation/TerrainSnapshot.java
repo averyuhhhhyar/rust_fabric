@@ -18,6 +18,8 @@ import net.minecraft.world.level.storage.TagValueOutput;
 /** One bulk, owned transfer. Coordinates are x-fastest, then z, then y. */
 final class TerrainSnapshot {
     private TerrainSnapshot() {}
+    // Matches Rust MAX_TERRAIN_CELLS. State + biome rows occupy at most 3 MiB.
+    private static final int MAX_CELLS = 32 * 512 * 32;
     private static final int MAX_TAG = 1 << 20;
     private static final int TAG_BUDGET = 4 << 20;
 
@@ -25,7 +27,7 @@ final class TerrainSnapshot {
         if (box.length < 6 || box.length > 38 || (box.length & 1) != 0 || height < 1 || height > 512) return false;
         int x = box[0], y = box[1], z = box[2], width = box[3], rows = box[4], depth = box[5];
         if (width < 1 || width > 64 || depth < 1 || depth > 64 || rows < 1 || rows > height
-                || width * rows * depth > 65536 || y < minY || y + (long) rows > minY + (long) height
+                || width * rows * depth > MAX_CELLS || y < minY || y + (long) rows > minY + (long) height
                 || x < -30_000_000 || x + (long) width > 30_000_000 || (x & 15) + width > 64
                 || z < -30_000_000 || z + (long) depth > 30_000_000 || (z & 15) + depth > 64) {
             return false;

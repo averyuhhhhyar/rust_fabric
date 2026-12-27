@@ -240,6 +240,37 @@ mod tests {
         assert!(decode(&b, 1, true).is_err());
     }
     #[test]
+    fn full_height_tags_and_biomes_remain_global_across_live_transfer_pages() {
+        let count = 16 * 384 * 16_usize;
+        let mut b = Vec::from((count as i32).to_be_bytes());
+        for index in 0..count {
+            let slot = (index / 65_536) as u16;
+            b.extend((index as i32 % 2).to_be_bytes());
+            b.extend(slot.to_be_bytes());
+        }
+        b.extend(2_u16.to_be_bytes());
+        for key in ["minecraft:plains", "minecraft:forest"] {
+            b.extend((key.len() as u16).to_be_bytes());
+            b.extend(key.as_bytes());
+        }
+        for i in [65_535, 65_536, 98_303] {
+            row(&mut b, i, &NBT);
+        }
+        let s = decode(&b, count, true).unwrap();
+        assert_eq!(
+            s.entities.keys().copied().collect::<Vec<_>>(),
+            [65_535, 65_536, 98_303]
+        );
+        assert_eq!(&s.biomes.unwrap().cells[65_535..=65_536], &[0, 1]);
+        assert_eq!(s.states[65_535].raw(), 1);
+        assert_eq!(s.states[65_536].raw(), 0);
+        row(&mut b, count as i32, &NBT);
+        assert!(decode(&b, count, true).is_err());
+        let over = super::super::CELLS + 1;
+        assert!(decode(&(over as i32).to_be_bytes(), over, false).is_err());
+    }
+
+    #[test]
     fn refuse_partial_terrain_before_publishing_any_rows() {
         let b = volume();
         for end in 0..b.len() {

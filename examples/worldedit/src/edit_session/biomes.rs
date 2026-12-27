@@ -211,13 +211,29 @@ impl TerrainMask {
     }
 }
 
+// Enough for a 2 × 2 chunk area at the maximum supported noise height.
+// The generation packet and live edit transfers have separate bounds.
+pub(crate) const MAX_TERRAIN_CELLS: usize = 32 * 512 * 32;
+
+fn terrain_page(
+    rows: &mut impl Iterator<Item = (usize, Point)>,
+    page: &mut Vec<(usize, Point)>,
+    remaining: usize,
+) -> bool {
+    page.clear();
+    // If exhausted, request just the point which will trip the limit.
+    // No snapshot or mask evaluation is allowed for that point.
+    page.extend(rows.take(remaining.clamp(1, BATCH)));
+    !page.is_empty()
+}
+
 impl EditSession<'_, '_, '_> {
     pub(crate) fn regenerate(
         &mut self,
         terrain: &crate::extent::clipboard::BlockArrayClipboard,
         rows: impl Iterator<Item = (usize, Point)>,
     ) -> Result<()> {
-        if terrain.states.len() > BATCH {
+        if terrain.states.len() > MAX_TERRAIN_CELLS {
             return Err(crate::Error::message("Invalid terrain dimensions."));
         }
         let mask = match &self.state.mask {
@@ -225,71 +241,101 @@ impl EditSession<'_, '_, '_> {
             Some(m) if m.filter.is_none() => TerrainMask::State,
             Some(_) => TerrainMask::Positioned,
         };
-        // The caller has already bounded the entire dense snapshot to one
-        // transfer. Never load a chunk just to test the over-limit point.
-        let remaining = self
-            .limit
-            .as_ref()
-            .map_or(BATCH, |limit| limit.remaining as usize);
         let pos = self.pos;
         let mut rows = rows.filter(move |(_, p)| p.in_world(pos));
-        let prefix: Vec<_> = rows.by_ref().take(mask.lookahead(remaining)).collect();
-        let mut old = vec![-1; prefix.len()];
-        if !old.is_empty() {
-            let points: Vec<_> = prefix.iter().map(|(_, p)| [p.x, p.y, p.z]).collect();
-            self.source.snapshot_points_into(&points, &mut old)?;
-        }
-        let mut old = old.into_iter();
-        let mut biomes = terrain
-            .biomes
-            .as_ref()
-            .map(|_| BiomeEdits::with_capacity(terrain.states.len().min(remaining)));
+        let mut page = Vec::new();
+        let mut old = Vec::new();
+        let mut points = Vec::new();
+        // A transfer boundary must not let later masks observe committed
+        // blocks from an earlier page. Hold only the original dense indices.
+        // The two sets can differ with random or other positioned masks.
+        let mut blocks = Vec::new();
+        let mut biomes = Vec::new();
         let mut result = Ok(());
-        for (ordinal, (index, point)) in prefix.into_iter().chain(rows).enumerate() {
-            let before = if ordinal >= remaining || mask == TerrainMask::None {
-                None
-            } else {
-                let raw = if mask == TerrainMask::Positioned {
-                    let mut value = [-1];
-                    self.source
-                        .snapshot_points_into(&[[point.x, point.y, point.z]], &mut value)?;
-                    value[0]
-                } else {
-                    old.next()
-                        .expect("captured states cover the admissible prefix")
-                };
-                Some(
-                    StateId::from_raw(raw)
-                        .ok_or_else(|| crate::Error::message("Outside the world."))?,
-                )
-            };
-            let block = match self.admit(point, before, None) {
-                Ok(accepted) => accepted,
-                Err(e @ crate::Error::ChangeLimit(_)) => {
-                    result = Err(e);
-                    break;
-                }
-                Err(error) => return Err(error),
-            };
-            if let (Some(data), Some(edits)) = (&terrain.biomes, &mut biomes) {
-                let allowed = mask.accepts_biome(block, || {
-                    self.accepts(
-                        point,
-                        before.expect("positioned masks snapshot the current point"),
-                        None,
-                    )
-                })?;
-                self.state.trace.record_biome(point, !allowed);
-                if allowed {
-                    edits.push(point.into(), &data.palette[data.cells[index] as usize])?;
-                }
+        'pages: loop {
+            let remaining = self
+                .limit
+                .as_ref()
+                .map_or(usize::MAX, |limit| limit.remaining as usize);
+            if !terrain_page(&mut rows, &mut page, remaining) {
+                break;
             }
-            if block {
-                self.enqueue(point, terrain.states[index], terrain.entities.get(&index))?;
+            let n = mask.lookahead(remaining).min(page.len());
+            if n != 0 {
+                points.clear();
+                points.extend(page[..n].iter().map(|(_, p)| [p.x, p.y, p.z]));
+                old.resize(n, -1);
+                self.source.snapshot_points_into(&points, &mut old)?;
+            }
+            for (ordinal, &(index, point)) in page.iter().enumerate() {
+                let before = if remaining == 0 || mask == TerrainMask::None {
+                    None
+                } else {
+                    let raw = if mask == TerrainMask::Positioned {
+                        let mut value = [-1];
+                        self.source
+                            .snapshot_points_into(&[[point.x, point.y, point.z]], &mut value)?;
+                        value[0]
+                    } else {
+                        old[ordinal]
+                    };
+                    Some(
+                        StateId::from_raw(raw)
+                            .ok_or_else(|| crate::Error::message("Outside the world."))?,
+                    )
+                };
+                let block = match self.admit(point, before, None) {
+                    Ok(accepted) => accepted,
+                    Err(e @ crate::Error::ChangeLimit(_)) => {
+                        result = Err(e);
+                        break 'pages;
+                    }
+                    Err(error) => return Err(error),
+                };
+                if terrain.biomes.is_some() {
+                    let allowed = mask.accepts_biome(block, || {
+                        self.accepts(
+                            point,
+                            before.expect("positioned masks snapshot the current point"),
+                            None,
+                        )
+                    })?;
+                    self.state.trace.record_biome(point, !allowed);
+                    if allowed {
+                        biomes.push(index as u32);
+                    }
+                }
+                if block {
+                    blocks.push(index as u32);
+                }
             }
         }
-        if let Some(edits) = biomes {
-            self.history.write_biomes(self.source, edits)?;
+        let bounds = terrain.selection.bounds;
+        if let Some(data) = &terrain.biomes {
+            for batch in biomes.chunks(BATCH) {
+                let mut edits = BiomeEdits::with_capacity(batch.len());
+                for &index in batch {
+                    let i = index as usize;
+                    edits.push(
+                        bounds.point_at(i).into(),
+                        &data.palette[data.cells[i] as usize],
+                    )?;
+                }
+                self.history.write_biomes(self.source, edits)?;
+            }
+        }
+        for index in blocks {
+            let i = index as usize;
+            self.enqueue(
+                bounds.point_at(i),
+                terrain.states[i],
+                terrain.entities.get(&i),
+            )?;
+        }
+        // The enclosing edit flushes on success only. A rejected next row
+        // must leave the accepted prefix undoable, including its last page.
+        if result.is_err() {
+            self.flush()?;
         }
         result
     }
@@ -298,6 +344,45 @@ impl EditSession<'_, '_, '_> {
 #[cfg(test)]
 mod terrain_tests {
     use super::*;
+    #[test]
+    fn full_chunk_window_reads_no_overlimit_row_and_never_restarts_the_limit() {
+        let region = CuboidRegion::new(Point::new(32, -64, 32), Point::new(47, 319, 47));
+        for limit in [
+            0,
+            1,
+            BATCH - 1,
+            BATCH,
+            BATCH + 1,
+            98_303,
+            98_304,
+            usize::MAX,
+        ] {
+            let mut rows = (0..98_304).map(|i| (i, region.point_at(i)));
+            let mut page = Vec::new();
+            let mut read = 0;
+            let mut rejected = None;
+            while terrain_page(&mut rows, &mut page, limit - read) {
+                let n = TerrainMask::State.lookahead(limit - read).min(page.len());
+                if n == 0 {
+                    assert_eq!(page.len(), 1);
+                    rejected = Some(page[0].0);
+                    break;
+                }
+                assert_eq!(n, page.len());
+                for &(index, p) in &page {
+                    assert_eq!(index, read);
+                    assert_eq!(region.index(p), Some(read));
+                    if index == BATCH {
+                        assert_eq!(p, Point::new(32, 192, 32));
+                    }
+                    read += 1;
+                }
+            }
+            assert_eq!(read, limit.min(98_304));
+            assert_eq!(rejected, (limit < 98_304).then_some(limit));
+        }
+    }
+
     #[test]
     fn only_state_masks_read_the_admissible_prefix() {
         for remaining in [0, 1, 2, 65_535, 65_536, usize::MAX] {

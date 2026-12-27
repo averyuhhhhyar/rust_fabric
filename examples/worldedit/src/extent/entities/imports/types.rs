@@ -8,11 +8,33 @@ use super::{Result, refused};
 use fastnbt::Value;
 use std::collections::HashMap;
 
+// Chest boats, rafts and minecarts all implement ContainerEntity
+// with 27 slots. Do not include vehicles that can transfer inventory,
+// run commands, spawn entities or explode.
+pub(super) fn chest_vehicle(path: &str) -> bool {
+    matches!(
+        path,
+        "chest_minecart"
+            | "bamboo_chest_raft"
+            | "acacia_chest_boat"
+            | "birch_chest_boat"
+            | "cherry_chest_boat"
+            | "dark_oak_chest_boat"
+            | "jungle_chest_boat"
+            | "mangrove_chest_boat"
+            | "oak_chest_boat"
+            | "pale_oak_chest_boat"
+            | "poplar_chest_boat"
+            | "spruce_chest_boat"
+    )
+}
+
 pub(super) fn kind(path: &str) -> char {
     match path {
         "armor_stand" | "item" | "painting" | "item_frame" | "glow_item_frame" | "marker"
         | "minecart" | "bamboo_raft" | "block_display" | "item_display" | "text_display"
         | "interaction" => 'd',
+        vehicle if chest_vehicle(vehicle) => 'd',
         boat if boat.ends_with("_boat") && !boat.ends_with("_chest_boat") => 'd',
         // Keep boss, destructive and unrecognized types out of this
         // group. An unrecognized ID must never opt in by category alone.

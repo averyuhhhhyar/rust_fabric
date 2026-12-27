@@ -4,6 +4,7 @@
 //! batches. Java counts write attempts (including repeated symmetry points)
 //! separately from actual world changes.
 pub(crate) mod biomes;
+mod copy_count;
 pub(crate) mod mining;
 pub(crate) mod post_edit;
 mod region;

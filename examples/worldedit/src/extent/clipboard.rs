@@ -477,12 +477,16 @@ impl BlockArrayClipboard {
         let track = biomes.is_some() && edit.destination() != Destination::Any;
         let mut accepted = Accepted::new(if track { self.states.len() } else { 0 })?;
         let target = |p| to + transform.point(p - self.origin, rounding_offset);
-        let mut count = 0;
+        let mut count = edit.copy_count();
         for (i, p, state) in self.selected(palette) {
-            let placed = edit.queue(target(p), state, None, self.entities.get(&i))?;
-            accepted.record(i, placed);
-            count += usize::from(placed);
+            let at = target(p);
+            let admitted = edit.queue(at, state, None, self.entities.get(&i))?;
+            accepted.record(i, admitted);
+            if admitted {
+                count.copied(edit, at, state)?;
+            }
         }
+        let count = count.finish(edit)?;
         let Some(data) = biomes else {
             return Ok((count, 0));
         };

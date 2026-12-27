@@ -104,6 +104,12 @@ impl Limits {
             .ok_or_else(|| refused("missing entity type"))?;
         self.register('e', id)?;
         types::check(id, tag)?;
+        if id
+            .strip_prefix("minecraft:")
+            .is_some_and(types::chest_vehicle)
+        {
+            self.cargo(tag)?;
+        }
         let item_display = id == "minecraft:item_display";
         let block_display = id == "minecraft:block_display";
         if id == "minecraft:item" && !tag.contains_key("Item") {
@@ -157,6 +163,54 @@ impl Limits {
             }
             self.field(k, v)?;
         }
+        Ok(())
+    }
+
+    // ContainerHelper and ItemStackWithSlot use one flattened item
+    // compound per occupied slot. All item IDs, even those with default
+    // counts, participate in the same live registry check as dropped items.
+    fn cargo(&mut self, tag: &Compound) -> Result<()> {
+        const SLOTS: usize = 27;
+        if tag.contains_key("LootTable") || tag.contains_key("LootTableSeed") {
+            return Err(refused("unresolved vehicle loot table"));
+        }
+        let Some(items) = tag.get("Items") else {
+            return Ok(());
+        };
+        let Value::List(items) = items else {
+            return Err(refused("invalid vehicle inventory"));
+        };
+        if items.len() > SLOTS {
+            return Err(refused("oversized vehicle inventory"));
+        }
+        let mut used = [false; SLOTS];
+        for item in items {
+            let Value::Compound(stack) = item else {
+                return Err(refused("invalid vehicle item"));
+            };
+            let slot = match stack.get("Slot") {
+                None => 0,
+                Some(Value::Byte(v)) => i32::from(*v),
+                Some(Value::Short(v)) => i32::from(*v),
+                Some(Value::Int(v)) => *v,
+                _ => return Err(refused("invalid vehicle inventory slot")),
+            };
+            let Some(taken) = used.get_mut(slot as usize) else {
+                return Err(refused("vehicle inventory slot outside 0–26"));
+            };
+            if std::mem::replace(taken, true) {
+                return Err(refused("duplicate vehicle inventory slot"));
+            }
+            if stack
+                .keys()
+                .any(|key| !matches!(key.as_str(), "Slot" | "id" | "count" | "components"))
+            {
+                return Err(refused("unsupported vehicle item data"));
+            }
+            self.item(item)?;
+        }
+        // member() subsequently visits every field, including components,
+        // with the ordinary active-payload and node-limit checks.
         Ok(())
     }
 

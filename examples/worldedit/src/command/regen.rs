@@ -6,6 +6,7 @@ mod noise;
 
 use super::{Arguments, Call, Error, Point, Result, StateId, arguments::number_error};
 use crate::{
+    edit_session::biomes::MAX_TERRAIN_CELLS as CELLS,
     extent::{biomes::BiomeVolume, clipboard::BlockArrayClipboard},
     regions::{CuboidRegion, Selection},
 };
@@ -27,8 +28,6 @@ fn column(
 ) -> fabric::Result<String> {
 }
 
-const CELLS: usize = 65_536;
-
 fn bounds(region: CuboidRegion) -> Result<usize> {
     let (lo, hi) = (region.min(), region.max());
     // Validate the raw coordinates before computing i32 sizes or allocating.
@@ -42,7 +41,9 @@ fn bounds(region: CuboidRegion) -> Result<usize> {
     }
     let count = region.checked_len()?;
     if count > CELLS {
-        return Err(Error::message("Regeneration is limited to 65536 blocks."));
+        return Err(Error::message(format!(
+            "Regeneration is limited to {CELLS} blocks."
+        )));
     }
     Ok(count)
 }
@@ -188,8 +189,12 @@ mod tests {
         let p = Point::new;
         let start = p(-16, -64, -16);
         let check = |x, y, z| bounds(CuboidRegion::new(start, p(x, y, z)));
-        assert_eq!(check(47, -49, 47).unwrap(), CELLS);
-        assert!(check(48, -49, 47).is_err());
+        assert_eq!(check(47, -49, 47).unwrap(), 65_536);
+        assert_eq!(check(-1, 319, -1).unwrap(), 98_304);
+        assert_eq!(check(15, 447, 15).unwrap(), CELLS);
+        assert_eq!(check(47, 63, 47).unwrap(), CELLS);
+        assert!(check(47, 64, 47).is_err());
+        assert!(check(16, 447, 15).is_err());
         assert!(check(i32::MIN, 0, 0).is_err());
         assert!(check(0, 0, i32::MAX).is_err());
         assert!(check(0, i32::MAX, 0).is_err());
