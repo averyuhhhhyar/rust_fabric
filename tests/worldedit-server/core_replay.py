@@ -5,17 +5,66 @@ import hashlib
 import json
 import os
 import subprocess
+import zipfile
 from collections import Counter
 from pathlib import Path
 
 from run import CACHE, HERE, add_cli_option, digest, stage, tool_home
 from upstream import distribution
 from upstream.core_inputs import inputs, verify
+from upstream.game import game_classpath
 from upstream.results import DISABLED, IDENTITIES, identities, origins
 from upstream.source import REVISION, checkout
 
 # Unique IDs and display names from the pinned release in the pinned source launcher.
 EXPECTED_TESTS = "2099e72e77ec36bf6da6a62a4b190c72c4a02f70e026992ee02089439978975b"
+
+
+# Ordered names and SHA-256s of the 18 test modules and one javac annotation JAR in the pinned source run.
+TEST_MODULES = "c0d55a369a0393acdec118e3b6b276e957ea645b6f320f82cf8822f8b24ff3b0"
+TEST_FAMILIES = (
+    "junit-",
+    "jqwik-",
+    "mockito-",
+    "apiguardian-",
+    "opentest4j-",
+    "byte-buddy-",
+    "objenesis-",
+    "error_prone_annotations-",
+)
+
+
+def candidate_inputs(source, folder, pristine, cache):
+    engines = [
+        row for row in pristine["dependencies"] if row[0].startswith(TEST_FAMILIES)
+    ]
+    expected = json.dumps(engines, separators=(",", ":")).encode()
+    if hashlib.sha256(expected).hexdigest() != TEST_MODULES:
+        raise ValueError("Unexpected upstream test engine inventory")
+    tests, resources, modules = inputs(
+        source, folder, selected={name for name, _ in engines}
+    )
+    game = game_classpath(cache)
+    runtime = engines + [[jar.name, digest(jar)] for jar in game]
+    if len({name for name, _ in runtime}) != len(runtime):
+        raise ValueError("Duplicate candidate runtime module")
+    return (tests, resources, [*modules, *game]), {**pristine, "dependencies": runtime}
+
+
+def require_isolated_manifest(jar):
+    # The JVM follows manifest Class-Path entries even when -cp is explicit.
+    with zipfile.ZipFile(jar) as archive:
+        manifests = [
+            p for p in archive.namelist() if p.upper() == "META-INF/MANIFEST.MF"
+        ]
+        if len(manifests) > 1 or (
+            manifests
+            and any(
+                line.lower().startswith(b"class-path:")
+                for line in archive.read(manifests[0]).splitlines()
+            )
+        ):
+            raise ValueError("Unexpected candidate manifest classpath")
 
 
 def source_inventory(baseline):
@@ -112,14 +161,27 @@ def summarize(expected, reports):
 def execute(args):
     source = checkout(args.source, args.offline)
     expected, pristine = source_inventory(args.baseline)
-    paths = inputs(source, args.baseline / "worldedit-core/test")
-    verify(paths, pristine)
+    folder = args.baseline / "worldedit-core/test"
+    if args.jar:
+        paths, observed = candidate_inputs(
+            source, folder, pristine, args.shared_server_cache
+        )
+    else:
+        paths, observed = inputs(source, folder), pristine
+    verify(paths, observed)
     tests, resources, dependencies = paths
     output = args.out.resolve()
     output.mkdir(parents=True, exist_ok=False)
     java = tool_home("java", args.offline, args.cli)
     launcher = compile_launcher(java, output, dependencies)
     artifact, checksum, version = stage(args, output)
+    if args.jar:
+        require_isolated_manifest(artifact)
+        # javac needs @InlineMe when reading the game Gson class files with
+        # -Xlint:all. The annotation JAR is not part of the game runtime.
+        dependencies = [
+            p for p in dependencies if not p.name.startswith("error_prone_annotations-")
+        ]
     source_receipt = (
         digest(args.source_build / distribution.RECEIPT) if args.source_build else None
     )
@@ -161,7 +223,7 @@ def execute(args):
             check=True,
             timeout=300,
         )
-    verify(paths, pristine)
+    verify(paths, observed)
     if digest(artifact, "sha512") != checksum:
         raise ValueError("Test inputs changed during replay")
     reports = list(map(json.loads, (output / "suites.jsonl").read_text().splitlines()))
@@ -177,6 +239,14 @@ def execute(args):
         **pristine,
         surface=digest(output / "surface.json"),
     )
+    if args.jar:
+        # Keep the source manifest for cross-run comparison. This list describes
+        # the actual, narrower candidate classpath used above.
+        summary["candidate_runtime"] = [
+            row
+            for row in observed["dependencies"]
+            if not row[0].startswith("error_prone_annotations-")
+        ]
     if source_receipt:
         summary["source_receipt"] = source_receipt
     (output / "tests.json").write_text(json.dumps(summary, indent=2) + "\n")
@@ -204,6 +274,11 @@ def main():
     )
     choice.add_argument("--jar", type=Path, help="Unmodified candidate Fabric JAR")
     parser.add_argument("--offline", action="store_true")
+    parser.add_argument(
+        "--shared-server-cache",
+        type=Path,
+        help="Use a prepared private server cache for candidate game libraries",
+    )
     execute(parser.parse_args())
 
 

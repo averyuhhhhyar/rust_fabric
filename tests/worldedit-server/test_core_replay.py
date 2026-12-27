@@ -1,9 +1,12 @@
 """Fail closed on stale inputs, skipped tests, duplicated IDs and replacement cases."""
 
 import copy
+import hashlib
+import json
 import os
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
@@ -142,3 +145,53 @@ class InputIdentity(unittest.TestCase):
         self.paths[2].reverse()
         with self.assertRaisesRegex(ValueError, "changed"):
             verify(self.paths, expected)
+
+    def test_candidate_uses_only_test_engines_and_pinned_game(self):
+        engine = self.dependency.with_name("junit-platform-engine-6.jar")
+        engine.write_bytes(b"engine")
+        game = self.dependency.with_name("game.jar")
+        game.write_bytes(b"game")
+        self.paths[2].append(engine)
+        pristine = fingerprint(*self.paths)
+        self.runtime.write_text(self.runtime.read_text() + os.pathsep + str(engine))
+        self.dependency.unlink()
+        record = pristine["dependencies"][1:]
+        pin = hashlib.sha256(
+            json.dumps(record, separators=(",", ":")).encode()
+        ).hexdigest()
+
+        def select():
+            return core_replay.candidate_inputs(
+                self.source, self.runtime.parent, pristine, None
+            )
+
+        with self.assertRaisesRegex(ValueError, "test engine"):
+            select()
+        with (
+            patch.object(core_replay, "TEST_MODULES", pin),
+            patch.object(core_replay, "game_classpath", return_value=[game]),
+        ):
+            paths, observed = select()
+            self.assertEqual(paths[2], [engine, game])
+            self.assertNotEqual(pristine, observed)
+            verify(paths, observed)
+            for jar in engine, game:
+                old = jar.read_bytes()
+                jar.write_bytes(b"other")
+                with self.assertRaisesRegex(ValueError, "changed"):
+                    verify(paths, observed)
+                jar.write_bytes(old)
+            with (
+                patch.object(core_replay, "game_classpath", return_value=[engine]),
+                self.assertRaisesRegex(ValueError, "Duplicate"),
+            ):
+                select()
+
+    def test_candidate_manifest_cannot_extend_classpath(self):
+        with zipfile.ZipFile(self.dependency, "w") as archive:
+            archive.writestr("META-INF/MANIFEST.MF", b"Manifest-Version: 1.0\r\n\r\n")
+        core_replay.require_isolated_manifest(self.dependency)
+        with zipfile.ZipFile(self.dependency, "w") as archive:
+            archive.writestr("META-INF/MANIFEST.MF", b"cLaSs-Path: extra.jar\n")
+        with self.assertRaisesRegex(ValueError, "manifest"):
+            core_replay.require_isolated_manifest(self.dependency)

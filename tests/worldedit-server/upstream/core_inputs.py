@@ -55,7 +55,7 @@ def directory_manifest(root):
     return entries
 
 
-def inputs(source, folder, module="worldedit-core", artifact=None):
+def inputs(source, folder, module="worldedit-core", artifact=None, *, selected=None):
     """Keep only original test fixtures, Loom's game and external dependencies."""
     build = source / module / "build"
     tests = build / "classes/java/test"
@@ -67,6 +67,14 @@ def inputs(source, folder, module="worldedit-core", artifact=None):
         path = Path(entry)
         if not path.is_absolute():
             raise ValueError("Expected absolute test classpath entries")
+        # Candidate JVMs need only the original tests and their test engines.
+        # Do not require the reference implementation dependencies to be installed.
+        if (
+            selected is not None
+            and path not in (tests, resources)
+            and path.name not in selected
+        ):
+            continue
         paths.append(path.resolve(strict=not (absent and path == resources)))
     if tests not in paths or resources not in paths:
         raise ValueError("Test runtime points to a different WorldEdit checkout")

@@ -46,6 +46,8 @@ python3 "$suite/core_replay.py" --baseline "$out/source" --jar "$candidate" --ou
 
 Supply the same `--source` path for all commands when using a custom checkout. The diagnostic verifies test bytecode, resources and ordered dependency digests before and after execution. It excludes the upstream implementation from the runtime path. It launches the test classes in a shared JVM with a separate JUnit discovery request per class. Static state can persist across requests.
 
+A candidate replay uses the source run's test engines with the verified Minecraft server and its libraries. Prepare Loom first or pass `--shared-server-cache /absolute/private/cache` to use a warmed server profile. The candidate JAR cannot extend its classpath through its manifest. The report retains the original dependency inventory for comparison and records the actual ordered candidate dependencies separately under `candidate_runtime`. The stock and Java source controls still use their own baseline classpath.
+
 Check `tests.json` and `suites.jsonl` for every suite's discovered count, individual unique IDs, statuses and failures. A disabled class contributes its discovered tests as skips. Cases absent due to a discovery error do not count as skips or successes. The diagnostic exits unsuccessfully if the inventory or statuses differ from the pinned reference. Compare `surface.json` for public class headers and directly declared public and protected JVM members under `com.sk89q`. These declarations alone cannot establish runtime compatibility. Keep this diagnostic separate from the complete Gradle result.
 
 ## Check compatibility overrides
