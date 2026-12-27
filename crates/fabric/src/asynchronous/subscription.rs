@@ -1,7 +1,10 @@
 //! An async tick listener owns a bounded set of inputs. A running worker
 //! hands its permit directly to the next waiting input. No per-tick task is
 //! submitted when the listener is busy, and no lock spans user code.
-use crate::{asynchronous, events::eligibility::Busy};
+use crate::{
+    asynchronous,
+    events::{eligibility::Busy, session::Session},
+};
 use std::{
     collections::VecDeque,
     sync::{
@@ -39,6 +42,7 @@ pub(crate) struct Subscription<I, F> {
 // valid until all cooperatively cancelled polls have released their permits.
 struct Generation {
     owner: i64,
+    session: Option<Arc<Session>>,
     cancelled: AtomicBool,
     changed: Notify,
 }
@@ -57,7 +61,7 @@ struct State<I> {
 }
 
 impl<I> State<I> {
-    fn generation(&mut self, owner: i64) -> Arc<Generation> {
+    fn generation(&mut self, owner: i64, session: Option<Arc<Session>>) -> Arc<Generation> {
         if let Some(active) = self.generations.iter().find(|g| g.owner == owner) {
             return Arc::clone(active);
         }
@@ -66,6 +70,7 @@ impl<I> State<I> {
         self.generations.retain(|g| Arc::strong_count(g) > 1);
         let generation = Arc::new(Generation {
             owner,
+            session,
             cancelled: AtomicBool::new(false),
             changed: Notify::new(),
         });
@@ -153,24 +158,28 @@ where
     Fut: Future<Output = ()> + Send + 'static,
 {
     pub(crate) fn submit(self: &Arc<Self>, input: I) {
-        self.submit_if(0, input, || true);
+        self.submit_inner(0, input, None);
     }
 
     #[cfg(test)]
     fn submit_for(self: &Arc<Self>, owner: i64, value: I) {
-        self.submit_if(owner, value, || true);
+        self.submit_inner(owner, value, None);
     }
 
-    pub(crate) fn submit_if(self: &Arc<Self>, owner: i64, value: I, active: impl FnOnce() -> bool) {
+    pub(crate) fn submit_scoped(self: &Arc<Self>, session: Arc<Session>, value: I) {
+        self.submit_inner(session.id, value, Some(session));
+    }
+
+    fn submit_inner(self: &Arc<Self>, owner: i64, value: I, session: Option<Arc<Session>>) {
         let input = {
             let mut state = self.lock();
             // A concurrent disconnect marks the session closed before it
             // takes this lock. It either cancels this input or we reject it.
-            if state.stopped || self.full(&state) || !active() {
+            if state.stopped || self.full(&state) || session.as_ref().is_some_and(|s| !s.active()) {
                 return;
             }
             let input = Input {
-                generation: state.generation(owner),
+                generation: state.generation(owner, session),
                 value,
             };
             if state.running == self.policy.concurrency {
@@ -203,6 +212,9 @@ where
                 let guarded = asynchronous::until_cancelled(
                     &generation.changed,
                     || !generation.cancelled.load(Ordering::Acquire),
+                    // Closing a session precedes notifying its subscriptions.
+                    // A worker may wake or take a queued input in that gap.
+                    || generation.session.as_ref().is_none_or(|s| s.active()),
                     task,
                 );
                 if let Some(limit) = timeout {

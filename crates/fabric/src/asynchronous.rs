@@ -21,6 +21,7 @@ pub(crate) mod subscription;
 pub(crate) fn until_cancelled<'a, T: 'static>(
     generation: &'a tokio::sync::Notify,
     active: impl FnOnce() -> bool + 'a,
+    can_poll: impl Fn() -> bool + 'a,
     future: impl Future<Output = T> + 'static,
 ) -> impl Future<Output = Option<T>> + 'a {
     use std::{
@@ -49,7 +50,7 @@ pub(crate) fn until_cancelled<'a, T: 'static>(
         }
         let mut cancelled = pin!(cancelled);
         poll_fn(|cx| {
-            if cancelled.as_mut().poll(cx).is_ready() {
+            if cancelled.as_mut().poll(cx).is_ready() || !can_poll() {
                 return Poll::Ready(None);
             }
             let active = work

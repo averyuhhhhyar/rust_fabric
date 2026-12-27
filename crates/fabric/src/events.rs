@@ -4,7 +4,7 @@ pub(crate) mod eligibility;
 pub mod filter;
 mod program;
 #[cfg(feature = "async")]
-mod session;
+pub(crate) mod session;
 use eligibility::{Eligible, Registered, publish};
 use fabric_bindings::{Arguments, Policy, Stored};
 use fabric_runtime::{

@@ -21,12 +21,12 @@ thread_local! {
     static CURRENT: RefCell<Option<Arc<Session>>> = const { RefCell::new(None) };
 }
 
-pub(super) struct Session {
+pub(crate) struct Session {
     pub id: i64,
     closed: AtomicBool,
 }
 impl Session {
-    pub(super) fn active(&self) -> bool {
+    pub(crate) fn active(&self) -> bool {
         !self.closed.load(Ordering::Acquire)
     }
 }
@@ -278,5 +278,77 @@ mod tests {
         let next: Arc<Cancel> = Arc::new(|_| {});
         registry.lock().unwrap().add(&next);
         assert_eq!(registry.lock().unwrap().listeners.len(), 1);
+    }
+
+    #[test]
+    fn closing_a_session_stops_polling_all_its_inputs_before_each_listener_is_notified() {
+        use crate::{
+            asynchronous::subscription::{Policy, Subscription, Waiting},
+            events::eligibility::Busy,
+        };
+        use std::{sync::atomic::AtomicI32, time::Duration};
+        use tokio::{runtime::Builder, sync::oneshot};
+
+        static WORD: AtomicI32 = AtomicI32::new(0);
+        let registry = Mutex::new(Registry::new());
+        let old = Registry::observe(&registry, token(1, 1)).unwrap();
+        let other = Registry::observe(&registry, token(2, 2)).unwrap();
+        let runtime = Builder::new_current_thread().enable_time().build().unwrap();
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let log = Arc::clone(&seen);
+        let progress = Arc::new(tokio::sync::Notify::new());
+        let signal = Arc::clone(&progress);
+        let handle = runtime.handle().clone();
+        let wait = move || {
+            runtime.block_on(async {
+                tokio::time::timeout(Duration::from_secs(5), progress.notified())
+                    .await
+                    .unwrap();
+            });
+        };
+        let tasks = Subscription::new(
+            handle,
+            move |(number, release): (i32, Option<oneshot::Receiver<()>>)| {
+                let log = Arc::clone(&log);
+                let signal = Arc::clone(&signal);
+                async move {
+                    log.lock().unwrap().push(number);
+                    if number != 2 {
+                        signal.notify_one();
+                    }
+                    if let Some(wait) = release {
+                        wait.await.unwrap();
+                        log.lock().unwrap().push(-number);
+                    }
+                }
+            },
+            Busy::test_lane(&WORD),
+            Policy {
+                concurrency: 1,
+                waiting: Waiting::Queue(2),
+                timeout: None,
+            },
+        );
+        let (tx, rx) = oneshot::channel();
+        tasks.submit_scoped(Arc::clone(&old), (1, Some(rx)));
+        wait();
+        assert_eq!(*seen.lock().unwrap(), [1]);
+        tasks.submit_scoped(old, (2, None));
+        tasks.submit_scoped(other, (3, None));
+        assert_eq!(WORD.load(Ordering::Acquire), 1);
+
+        // Drive the worker between closing the session and notifying this
+        // listener. Neither resuming 1 nor starting 2 is valid in this gap.
+        let release = Mutex::new(Some(tx));
+        let earlier: Arc<Cancel> = Arc::new(move |_| {
+            release.lock().unwrap().take().unwrap().send(()).unwrap();
+            wait();
+        });
+        let later: Arc<Cancel> = Arc::new(move |id| tasks.cancel_for(id));
+        registry.lock().unwrap().add(&earlier);
+        registry.lock().unwrap().add(&later);
+        Registry::observe(&registry, -token(1, 1));
+        assert_eq!(*seen.lock().unwrap(), [1, 3]);
+        assert_eq!(WORD.load(Ordering::Acquire), 0);
     }
 }

@@ -310,7 +310,7 @@ impl<T: Send + 'static> Permit<T> {
         &self,
         future: impl Future<Output = T> + 'static,
     ) -> impl Future<Output = Option<T>> + '_ {
-        crate::asynchronous::until_cancelled(&self.generation, || self.active(), future)
+        crate::asynchronous::until_cancelled(&self.generation, || self.active(), || true, future)
     }
 }
 
