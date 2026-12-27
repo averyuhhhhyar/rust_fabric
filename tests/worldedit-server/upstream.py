@@ -7,7 +7,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from run import CACHE, HERE, ROOT, digest, stage, tools
+from run import CACHE, HERE, ROOT, cargo_environment, digest, stage, tools
 from upstream.core_inputs import fingerprint, inputs
 from upstream.results import EXPECTED, inspect
 from upstream.source import REVISION, checkout
@@ -54,7 +54,8 @@ fabric = {{ path = {json.dumps(str(ROOT / "crates/fabric"))}, default-features =
 warnings = "deny"
 """)
     options = ["--offline"] if offline else []
-    env = {**os.environ, "CARGO_TARGET_DIR": str(ROOT / "target")}
+    env = cargo_environment(offline)
+    env["CARGO_TARGET_DIR"] = str(ROOT / "target")
     subprocess.run(
         ["cargo", "test", *options, "--manifest-path", manifest],
         cwd=ROOT,

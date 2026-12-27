@@ -94,14 +94,27 @@ def download_reference(offline):
     return jar
 
 
+def cargo_environment(offline):
+    # The cargo fabric alias forwards --offline to the CLI after cargo run
+    # and its toolchain proxy have already started.
+    env = os.environ.copy()
+    if offline:
+        env.update(CARGO_NET_OFFLINE="true", RUSTUP_AUTO_INSTALL="0")
+    return env
+
+
 def tools(offline):
+    env = cargo_environment(offline)
     command = ["cargo", "fabric"]
     if offline:
         command.append("--offline")
 
     def home(tool):
         value = subprocess.check_output(
-            [*command, "doctor", "--print", tool + "-home"], cwd=ROOT, text=True
+            [*command, "doctor", "--print", tool + "-home"],
+            cwd=ROOT,
+            text=True,
+            env=env,
         )
         return Path(value.strip()).resolve(strict=True)
 
