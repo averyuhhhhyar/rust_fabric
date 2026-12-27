@@ -176,7 +176,7 @@ pub(crate) fn run_tests(tools: &Tools, project: &crate::native::Project) -> Resu
     };
     let mut selection = Selection::new(mode, Default::default());
     let command = |source: Option<&str>| -> Result<Command> {
-        let mut test = Command::new("cargo");
+        let mut test = crate::tools::rust_command("cargo", tools.offline);
         test.args(["test", "--manifest-path"])
             .arg(&project.package.manifest_path)
             .env_remove("RUST_FABRIC_BINDINGS");

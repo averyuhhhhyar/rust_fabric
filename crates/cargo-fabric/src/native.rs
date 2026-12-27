@@ -285,7 +285,12 @@ pub struct Project {
 }
 
 impl Project {
+    #[cfg(test)]
     pub fn find(package: Option<&str>, manifest: Option<&Path>) -> Result<Self> {
+        Self::resolve(package, manifest, true)
+    }
+
+    pub fn resolve(package: Option<&str>, manifest: Option<&Path>, offline: bool) -> Result<Self> {
         let local_manifest = match manifest {
             Some(path) => Some(path.canonicalize()?),
             None => std::env::current_dir()?
@@ -294,6 +299,12 @@ impl Project {
                 .find(|path| path.is_file()),
         };
         let mut cmd = MetadataCommand::new();
+        if offline {
+            cmd.other_options(["--offline".to_owned()]);
+            for (key, value) in tools::OFFLINE_RUST_ENV {
+                cmd.env(key, value);
+            }
+        }
         if let Some(path) = manifest {
             cmd.manifest_path(path);
         }
@@ -465,7 +476,7 @@ impl Project {
     ) -> Result<Library> {
         let native = portable_target.is_none();
         let generated = usage::prepare(&self.target.join("bindings/generated"), selection)?;
-        let mut build = Command::new("cargo");
+        let mut build = tools::rust_command("cargo", tools.offline);
         let target = if selection.mode == Mode::Probe {
             "probe"
         } else if native {
@@ -631,7 +642,7 @@ impl Project {
 }
 
 fn ensure_target(triple: &str, offline: bool) -> Result<()> {
-    let check = Command::new("rustc")
+    let check = tools::rust_command("rustc", offline)
         .args(["--print", "target-libdir", "--target", triple])
         .output()?;
     if check.status.success() && Path::new(String::from_utf8(check.stdout)?.trim()).is_dir() {

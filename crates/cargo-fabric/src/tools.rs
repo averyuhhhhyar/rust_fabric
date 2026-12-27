@@ -411,10 +411,23 @@ impl Tools {
     pub fn doctor(&self) -> Result<()> {
         println!("Host: {}\nCache: {}", platform(), self.root.display());
         run(self.java("javac")?.arg("-version"))?;
-        run(Command::new("rustup").args(["target", "list", "--installed"]))?;
+        run(rust_command("rustup", self.offline).args(["target", "list", "--installed"]))?;
         println!("Verified {} Java dependencies", self.classpath()?.len());
         Ok(())
     }
+}
+
+// A rustup proxy may try to install the active toolchain before Cargo
+// processes --offline. Keep this policy scoped to our child Rust tools.
+pub(crate) const OFFLINE_RUST_ENV: [(&str, &str); 2] =
+    [("RUSTUP_AUTO_INSTALL", "0"), ("CARGO_NET_OFFLINE", "true")];
+
+pub(crate) fn rust_command(tool: &str, offline: bool) -> Command {
+    let mut cmd = Command::new(tool);
+    if offline {
+        cmd.envs(OFFLINE_RUST_ENV);
+    }
+    cmd
 }
 
 pub fn run(cmd: &mut Command) -> Result<()> {

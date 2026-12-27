@@ -83,3 +83,69 @@ exec "$@"
     );
     Ok(())
 }
+
+// TODO: provide a native fixture executable for Windows and exercise the
+// non-XDG configuration path on macOS. This file uses Linux shell stubs.
+#[test]
+fn offline_applies_before_metadata_and_workspace_lookup() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path().canonicalize()?;
+    fs::create_dir(root.join(".git"))?;
+    fs::write(root.join("Cargo.toml"), "[workspace]")?;
+    let log = root.join("observed");
+    let cargo = root.join("cargo");
+    fs::write(
+        &cargo,
+        r#"#!/bin/sh
+set -eu
+printf '%s %s %s\n' "$CARGO_NET_OFFLINE" "$RUSTUP_AUTO_INSTALL" "$*" > "$LOG"
+case "$1" in
+    metadata) exit 23 ;;
+    locate-project) exit 0 ;;
+    *) exit 24 ;;
+esac
+"#,
+    )?;
+    fs::set_permissions(&cargo, fs::Permissions::from_mode(0o700))?;
+    let cli = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_cargo-fabric"))
+            .current_dir(&root)
+            .env("XDG_CONFIG_HOME", &root)
+            .env("RUST_FABRIC_HOME", root.join("cache"))
+            .env("CARGO", &cargo)
+            .env("PATH", &root)
+            .env("LOG", &log)
+            .env("RUSTUP_AUTO_INSTALL", "1")
+            .env("CARGO_NET_OFFLINE", "false")
+            .args(args)
+            .output()
+    };
+    for args in [
+        &["--offline", "build", "--debug"][..],
+        &["test", "--offline"],
+        &["--offline", "native", "--out", "local"],
+        &["build", "--debug"],
+    ] {
+        assert!(!cli(args)?.status.success());
+        let observed = fs::read_to_string(&log)?;
+        fs::remove_file(&log)?;
+        let offline = args.contains(&"--offline");
+        let prefix = if offline {
+            "true 0 metadata "
+        } else {
+            "false 1 metadata "
+        };
+        assert!(observed.starts_with(prefix), "{observed}");
+        assert_eq!(
+            observed.split_whitespace().any(|s| s == "--offline"),
+            offline
+        );
+    }
+    let new = cli(&["new", "child", "--offline", "--fabric-path", "."])?;
+    assert!(new.status.success(), "{new:?}");
+    assert_eq!(
+        fs::read_to_string(log)?.trim(),
+        "true 0 locate-project --workspace"
+    );
+    Ok(())
+}

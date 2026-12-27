@@ -32,7 +32,13 @@ pub fn skill(root: &Path, force: bool) -> Result<()> {
     Ok(())
 }
 
-pub fn init(root: &Path, name: Option<&str>, fabric: Option<&Path>, new: bool) -> Result<()> {
+pub fn init(
+    root: &Path,
+    name: Option<&str>,
+    fabric: Option<&Path>,
+    new: bool,
+    offline: bool,
+) -> Result<()> {
     ensure!(
         !new || !root.exists(),
         "{} already exists, use init",
@@ -167,7 +173,7 @@ pub fn init(root: &Path, name: Option<&str>, fabric: Option<&Path>, new: bool) -
             .skip(1)
             .any(|p| p.join("Cargo.toml").is_file())
     {
-        let located = Command::new("cargo")
+        let located = crate::tools::rust_command("cargo", offline)
             .current_dir(&root)
             .args(["locate-project", "--workspace"])
             .output()?;
@@ -273,9 +279,9 @@ mod tests {
             root.join("Cargo.toml"),
             "[package]\nname='test-mod'\nversion='0.2.0'\n",
         )?;
-        init(root, None, None, false)?;
+        init(root, None, None, false, true)?;
         let first = fs::read_to_string(root.join("Cargo.toml"))?;
-        init(root, None, None, false)?;
+        init(root, None, None, false, true)?;
         assert_eq!(fs::read_to_string(root.join("Cargo.toml"))?, first);
         assert_eq!(fs::read_to_string(root.join("src/lib.rs"))?, "// existing");
         assert_eq!(
@@ -310,7 +316,7 @@ mod tests {
         fs::create_dir(temp.path().join(".git"))?;
         for (name, standalone) in [("mod-member", false), ("standalone", true)] {
             let root = temp.path().join(name);
-            init(&root, None, None, true)?;
+            init(&root, None, None, true, true)?;
             let doc = fs::read_to_string(root.join("Cargo.toml"))?.parse::<DocumentMut>()?;
             assert_eq!(doc.contains_key("workspace"), standalone);
         }

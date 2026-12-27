@@ -139,7 +139,7 @@ impl Compilation {
 
 impl Build {
     pub fn execute(self, tools: &Tools) -> Result<()> {
-        let mut project = self.selection.project()?;
+        let mut project = self.selection.project(tools.offline)?;
         project.compiler = self.compiler;
         let host = tools::platform();
         let native = self.debug || self.native;

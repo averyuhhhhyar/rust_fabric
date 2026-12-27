@@ -71,9 +71,12 @@ struct Selection {
 }
 
 impl Selection {
-    fn project(&self) -> Result<native::Project> {
-        let mut project =
-            native::Project::find(self.package.as_deref(), self.manifest_path.as_deref())?;
+    fn project(&self, offline: bool) -> Result<native::Project> {
+        let mut project = native::Project::resolve(
+            self.package.as_deref(),
+            self.manifest_path.as_deref(),
+            offline,
+        )?;
         project.features.clone_from(&self.features);
         project.no_default_features = self.no_default_features;
         project.full_api |= self.full_api;
@@ -210,12 +213,14 @@ fn main() -> Result<()> {
             setup.name.as_deref(),
             setup.fabric_path.as_deref(),
             false,
+            cli.offline,
         ),
         Action::New { path, setup } => scaffold::init(
             &path,
             setup.name.as_deref(),
             setup.fabric_path.as_deref(),
             true,
+            cli.offline,
         ),
         Action::Coverage { json } => coverage::report(&Tools::new(cli.offline)?, None, json),
         Action::Api {
@@ -250,7 +255,7 @@ fn main() -> Result<()> {
         }
         Action::Run { selection, side } => {
             let tools = Tools::new(cli.offline)?;
-            let project = selection.project()?;
+            let project = selection.project(cli.offline)?;
             let lib = project.build(&tools, &tools::platform(), false, true)?;
             let jar = bridge::package(&tools, &project, &[lib], "-dev")?;
             loom::launch(&tools, &project, &jar, &side, false, None)
@@ -264,7 +269,7 @@ fn main() -> Result<()> {
             server,
         } => {
             let tools = Tools::new(cli.offline)?;
-            let project = selection.project()?;
+            let project = selection.project(cli.offline)?;
             coverage::run_tests(&tools, &project)?;
             let jar = match jar {
                 Some(jar) => jar.canonicalize()?,
@@ -297,7 +302,7 @@ fn main() -> Result<()> {
             target,
             out,
         } => {
-            let mut project = selection.project()?;
+            let mut project = selection.project(cli.offline)?;
             project.compiler = compiler;
             let target = target.unwrap_or_else(tools::platform);
             let lib = project.build(&Tools::new(cli.offline)?, &target, true, false)?;
