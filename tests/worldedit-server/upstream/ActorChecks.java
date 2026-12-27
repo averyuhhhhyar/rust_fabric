@@ -13,6 +13,7 @@ import com.sk89q.worldedit.session.SessionKey;
 import com.sk89q.worldedit.util.Direction;
 import com.sk89q.worldedit.util.HandSide;
 import com.sk89q.worldedit.util.Location;
+import com.sk89q.worldedit.util.TargetBlock;
 import com.sk89q.worldedit.util.auth.AuthorizationException;
 import com.sk89q.worldedit.util.formatting.text.Component;
 import com.sk89q.worldedit.util.formatting.text.TextComponent;
@@ -121,7 +122,10 @@ public final class ActorChecks {
             assert expected.getMessage().equals("Not supported");
         }
         System.out.println("RF_ACTOR permissions, messages, held items and movement OK");
-        if (args.length == 0) facing(actor);
+        if (args.length == 0) {
+            facing(actor);
+            traces(actor);
+        }
     }
 
     private static void facing(Visitor actor) {
@@ -184,5 +188,40 @@ public final class ActorChecks {
         }
         tick.run();
         assert played.size() == 36;
+    }
+
+    private static void traces(Visitor actor) {
+        actor.location = new Location(actor.getWorld(), -0.5, 62, 15.5, 0f, 0f);
+        var positions = new ArrayList<Integer>();
+        var hit = actor.getBlockTrace(7, false, point -> {
+            positions.add(point.z());
+            return point.z() == 18;
+        });
+        assert positions.equals(List.of(16, 17, 18));
+        assert hit.toVector().equals(Vector3.at(-1, 63, 18));
+        assert actor.getBlockTrace(3, false, point -> false) == null;
+        assert actor.getBlockTrace(3, true, point -> false).toVector().equals(hit.toVector());
+        assert actor.getBlockTraceFace(3, false, point -> false) == null;
+        var beyond = actor.getBlockTraceFace(3, true, point -> false);
+        assert Float.isNaN(beyond.getYaw()) && Float.isNaN(beyond.getPitch());
+        var trace = new TargetBlock(actor, 40, 0.25);
+        trace.setStopMask(point -> {
+            trace.setStopMask(next -> next.z() == 34);
+            return false;
+        });
+        assert trace.getTargetBlock().getBlockZ() == 34;
+        assert trace.getPreviousBlock().getBlockZ() == 33;
+        var error = new IllegalStateException();
+        trace.setSolidMask(point -> { throw error; });
+        try {
+            trace.getSolidTargetBlock();
+            throw new AssertionError("Solid-mask exception lost");
+        } catch (IllegalStateException expected) {
+            assert expected == error;
+        }
+        assert trace.getCurrentBlock().getBlockZ() == 35;
+        trace.setSolidMask(point -> true);
+        assert trace.getSolidTargetBlock().getBlockZ() == 36;
+        System.out.println("RF_ACTOR trace order, continuation, failure and last face OK");
     }
 }

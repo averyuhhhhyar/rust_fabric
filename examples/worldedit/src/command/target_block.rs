@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Fixed-step sight traces from WorldEdit's TargetBlock. Search one chunk
 //! at a time so an early hit never loads chunks behind the target.
+mod sight;
+
 use super::Call;
 use crate::{Result, math::BlockVector3 as Point};
 use fabric::server::{blocks::StateId, commands::Position};
@@ -43,20 +45,8 @@ impl Iterator for Sight {
     type Item = Point;
 
     fn next(&mut self) -> Option<Point> {
-        let previous = self.point();
-        loop {
-            self.distance += STEP;
-            if self.distance > self.range {
-                return None;
-            }
-            for (coord, change) in self.current.iter_mut().zip(self.step) {
-                *coord += change;
-            }
-            let next = self.point();
-            if next != previous {
-                return Some(next);
-            }
-        }
+        let mut budget = usize::MAX;
+        self.advance(STEP, &mut budget)
     }
 }
 

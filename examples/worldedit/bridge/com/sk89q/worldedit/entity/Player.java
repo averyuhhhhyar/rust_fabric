@@ -7,6 +7,7 @@ import com.sk89q.worldedit.WorldEditException;
 import com.sk89q.worldedit.blocks.BaseItemStack;
 import com.sk89q.worldedit.extension.platform.Actor;
 import com.sk89q.worldedit.extent.inventory.BlockBag;
+import com.sk89q.worldedit.function.mask.Mask;
 import com.sk89q.worldedit.internal.util.DeprecationUtil;
 import com.sk89q.worldedit.internal.util.NonAbstractForCompatibility;
 import com.sk89q.worldedit.math.BlockVector3;
@@ -34,6 +35,12 @@ public interface Player extends Entity, Actor {
 
     @Deprecated default Location getBlockIn() { return getBlockLocation(); }
     Location getBlockOn();
+    Location getBlockTrace(int range, boolean useLastBlock);
+    Location getBlockTrace(int range, boolean useLastBlock, Mask stopMask);
+    Location getBlockTraceFace(int range, boolean useLastBlock);
+    Location getBlockTraceFace(int range, boolean useLastBlock, Mask stopMask);
+    Location getBlockTrace(int range);
+    Location getSolidBlockTrace(int range);
 
     @Deprecated
     default void setPosition(Vector3 position, float pitch, float yaw) {
