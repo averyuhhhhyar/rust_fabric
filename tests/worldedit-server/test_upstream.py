@@ -124,6 +124,10 @@ class Replay(unittest.TestCase):
                     self.assertRaisesRegex(ValueError, "unexpected"),
                 ):
                     load(owner, path)
+        for path in (self.jar, self.tests, self.folder / "stock.jar"):
+            with self.assertRaisesRegex(ValueError, "Unexpected Piston"):
+                load("org.enginehub.piston.CommandManager", path)
+            self.assertEqual(origins(self.folder, self.jar, [self.tests]), [])
         for name in ("net.kyori.text.Component", "net.kyori.adventure.key.Key"):
             with self.assertRaisesRegex(ValueError, "Unrelocated"):
                 load(name, self.tests)

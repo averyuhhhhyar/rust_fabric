@@ -47,6 +47,7 @@ OBSERVATIONS = {
     "PaginationChecks": 29,
     "ArgumentChecks": 23,
     "HelpChecks": 24,
+    "PlatformChecks": 16,
     "MaskChecks": 20,
     "ConfigurationChecks": 18,
     "AssetChecks": 16,
@@ -360,6 +361,14 @@ CHECKS = {
         "com.sk89q.worldedit.world.RegenOptions",
         "com.sk89q.worldedit.world.RegenOptions$Builder",
     ],
+    "PlatformChecks": [
+        "com.sk89q.worldedit.extension.platform.AbstractPlatform",
+        "com.sk89q.worldedit.util.io.WorldEditResourceLoader",
+        "com.sk89q.worldedit.world.fluid.FluidCategories",
+        "com.sk89q.worldedit.world.fluid.FluidCategory",
+        "com.sk89q.worldedit.world.fluid.FluidType",
+        "com.sk89q.worldedit.world.fluid.FluidTypes",
+    ],
     "MaskChecks": [
         "com.sk89q.worldedit.function.mask.BiomeMask2D",
         "com.sk89q.worldedit.function.mask.BlockStateMask",
@@ -633,6 +642,7 @@ def windows_jvm(java):
 
 # Check origins for partially implemented owners without claiming their entire public surface.
 ORIGINS_ONLY = {
+    "PlatformChecks": ["com.sk89q.worldedit.extension.platform.PlatformManager"],
     "ConfigurationChecks": ["com.sk89q.worldedit.coremc.internal.CoreMcConfiguration"],
     "SchematicChecks": [
         "com.sk89q.worldedit.WorldEdit",
@@ -723,6 +733,7 @@ def check_declarations(name, original, candidate):
 # Only API owners whose exercised implementation must delegate to Rust.
 # Ordinary record and JNBT view classes may be equivalent JVM bytecode.
 EXPORTS = {
+    "PlatformChecks": ("PlatformSelection", "PlatformManager"),
     "MaskChecks": ("Splatter", "SplatterMask"),
     "SchematicChecks": ("SchematicPaths", "SchematicsManager"),
     "AssetChecks": ("AssetColors", "ImageHeightmap"),
@@ -836,6 +847,7 @@ def check_blocked(name, status, output, marker):
             "LifecycleChecks",
             "ToolChecks",
             "TranslationChecks",
+            "PlatformChecks",
             "SchematicChecks",
         ),
     )

@@ -116,6 +116,10 @@ def origins(folder, artifact, test_classes, *, candidate=False):
                     continue
                 name, _, uri = line.split(marker, 1)[1].strip().partition(" source: ")
                 reported = name.startswith(("com.sk89q.", "dev.rustfabric."))
+                if candidate and name.startswith("org.enginehub.piston."):
+                    raise ValueError(
+                        f"Unexpected Piston class on the candidate path: {name}"
+                    )
                 if candidate and name.startswith(
                     ("net.kyori.text.", "net.kyori.adventure.")
                 ):

@@ -6,6 +6,7 @@ package com.sk89q.worldedit.coremc.internal;
 import com.sk89q.worldedit.coremc.CoreMcAdapter;
 import com.sk89q.worldedit.coremc.CoreMcPermissionsProvider;
 import com.sk89q.worldedit.entity.Player;
+import com.sk89q.worldedit.extension.platform.AbstractPlatform;
 import com.sk89q.worldedit.extension.platform.Actor;
 import com.sk89q.worldedit.extension.platform.Capability;
 import com.sk89q.worldedit.extension.platform.MultiUserPlatform;
@@ -33,7 +34,7 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 
 /** Process services do not retain a level. Server access is only valid on the owning thread. */
-public abstract class CoreMcPlatform implements MultiUserPlatform {
+public abstract class CoreMcPlatform extends AbstractPlatform implements MultiUserPlatform {
     private final CoreMcConfiguration config;
     private final ResourceLoader resources;
     private final CoreMcRegistries registries;
