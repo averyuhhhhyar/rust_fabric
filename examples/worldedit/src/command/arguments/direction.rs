@@ -67,7 +67,22 @@ fn relative(pos: Position, offset: f32) -> Direction {
     COMPASS[((yaw + 22.5) / 45.) as usize]
 }
 
-fn heading(
+pub(in crate::command) fn relative_offset(word: &str) -> Option<f32> {
+    for (short, long, angle) in [
+        ("m", "me", 0.),
+        ("f", "forward", 0.),
+        ("b", "back", 180.),
+        ("l", "left", -90.),
+        ("r", "right", 90.),
+    ] {
+        if word.eq_ignore_ascii_case(short) || word.eq_ignore_ascii_case(long) {
+            return Some(angle);
+        }
+    }
+    None
+}
+
+pub(in crate::command) fn heading(
     word: &str,
     player: Option<Position>,
     diagonals: bool,
@@ -86,13 +101,7 @@ fn heading(
     let direction = if let Some(d) = named(word) {
         d
     } else {
-        let offset = match word {
-            "m" | "me" | "f" | "forward" => 0.,
-            "b" | "back" => 180.,
-            "l" | "left" => -90.,
-            "r" | "right" => 90.,
-            _ => return Err(word.to_owned()),
-        };
+        let offset = relative_offset(word).ok_or_else(|| word.to_owned())?;
         let pos = player.ok_or_else(|| "Only a player can use relative directions".to_owned())?;
         relative(pos, offset)
     };

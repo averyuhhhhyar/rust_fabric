@@ -3,6 +3,7 @@
 //! WorldEdit suggestions replace complete parsed arguments. Quotes, UTF-16
 //! offsets and nested block properties must survive the Brigadier round trip.
 mod blocks;
+mod directions;
 use super::{Context, Handler, Spec, lookup, schematic};
 use crate::{
     internal::command::{ExtractedArg, escape, parse, quote},
@@ -179,6 +180,12 @@ pub(super) fn complete(
                 .collect(),
         ));
     }
+    if matches!(
+        spec.literals[0],
+        "/expand" | "/contract" | "/shift" | "/stack" | "/flip" | "placement"
+    ) {
+        return directions::complete(source, spec.literals[0], spec.flags, input, preceding, last);
+    }
     let choices = choices(source, spec, preceding, last.text.as_ref())?;
     Ok(ranged(input, last, choices))
 }
@@ -331,8 +338,8 @@ fn choices(
             let items = source.items()?;
             return Ok(match &preceding[index + 1..] {
                 [] => blocks::namespaced(items.keys(), &last.to_lowercase()),
-                [item] if last.is_empty() && item_exists(source, &item.text)? => {
-                    starting_with(ITEM_DIRECTIONS, "")
+                [item] if item_exists(source, &item.text)? => {
+                    directions::matching(source, last, false, true)?
                 }
                 _ => Vec::new(),
             });
@@ -441,9 +448,6 @@ fn choices(
                 _ => Vec::new(),
             }
         }
-        "placement" if preceding.is_empty() => {
-            starting_with(super::selection::PLACEMENT_TYPES, &prefix)
-        }
         "/pos" if preceding.last().is_some_and(|arg| arg.text == "-s") => {
             starting_with(super::selection::positions::CHOICES, &prefix)
         }
@@ -454,13 +458,6 @@ fn choices(
             }
             choices
         }
-        "/expand" | "/contract" | "/shift" if !preceding.is_empty() => starting_with(
-            &[
-                "north", "east", "south", "west", "up", "down", "me", "left", "right", "back",
-                "forward",
-            ],
-            &prefix,
-        ),
         "lrbuild" if preceding.len() < 2 => blocks::pattern(source, last)?,
         command @ ("/set" | "/replace") => {
             let prior = preceding.iter().map(|arg| arg.text.as_ref());
