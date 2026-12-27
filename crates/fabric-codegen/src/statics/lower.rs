@@ -291,7 +291,7 @@ pub(super) fn translate(
     entry: &Method,
     code: &CodeData<'_>,
     fields: &PositionFields<'_>,
-    invalid_argument: Option<usize>,
+    replacement: Option<usize>,
 ) -> Result<String> {
     use Opcode::*;
     let mut f = Function::default();
@@ -354,6 +354,17 @@ pub(super) fn translate(
                 Fconst2 => f.push(&mut b, Float, "2.0"),
                 Bipush(v) => f.push(&mut b, Int, v),
                 Sipush(v) => f.push(&mut b, Int, v),
+                Getstatic(_) if replacement == Some(*pc) => {
+                    // The pinned de Bruijn lookup returns the set bit index.
+                    // Zero selects slot zero, so reduce 32 trailing zeros to 0.
+                    ensure!(b.types.is_empty(), "unexpected operands at log2 lookup");
+                    let input = f.bind(Int, 0);
+                    b.statements.push_str(&format!(
+                        "return Ok(({input}.trailing_zeros() & 31) as i32);"
+                    ));
+                    ended = true;
+                    break;
+                }
                 Getstatic(field) => {
                     let value = fields.read(field).context("unverified static field")?;
                     let kind = Kind::from(field.name_and_type.descriptor.as_bytes()[0])?;
@@ -412,7 +423,7 @@ pub(super) fn translate(
                     let unordered = if matches!(op, Dcmpg | Fcmpg) { 1 } else { -1 };
                     f.push(&mut b,Int,format!("if {left}<{right} {{-1}} else if {left}>{right} {{1}} else if {left}=={right} {{0}} else {{{unordered}}}"));
                 }
-                New(_) if invalid_argument == Some(*pc) => {
+                New(_) if replacement == Some(*pc) => {
                     ensure!(b.types.is_empty(), "unexpected operands at argument guard");
                     b.statements
                         .push_str("return Err(StaticError::InvalidBounds);");

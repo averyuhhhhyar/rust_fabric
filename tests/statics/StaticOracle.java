@@ -1,5 +1,5 @@
 // Run the original, unmodified primitive bytecode without starting a game.
-// Only the position classes need the original game initializer and its fields.
+// Packed coordinates and the integer log table need the original class initializers.
 import java.io.*;
 import java.lang.classfile.*;
 import java.lang.constant.ClassDesc;
@@ -33,7 +33,8 @@ public final class StaticOracle extends ClassLoader {
 
     @Override
     protected Class<?> findClass(String name) throws ClassNotFoundException {
-        if (name.equals("net.minecraft.core.BlockPos") || name.equals("net.minecraft.core.SectionPos")) {
+        if (name.equals("net.minecraft.core.BlockPos") || name.equals("net.minecraft.core.SectionPos")
+                || name.equals("net.minecraft.util.Mth")) {
             return Class.forName(name, true, ClassLoader.getSystemClassLoader());
         }
         var original = classes.get(name);

@@ -31,6 +31,10 @@ impl ModInitializer for StaticChecks {
         );
         assert_eq!(mth::smallest_square_side(17), Ok(5));
         assert_eq!(mth::smallest_square_side(i32::MAX), Ok(46_341));
+        assert_eq!(mth::ceillog2(17), Ok(5));
+        assert_eq!(mth::ceillog2(i32::MAX), Ok(31));
+        assert_eq!(mth::log2(0), Ok(-1));
+        assert_eq!(mth::log2(i32::MIN), Ok(31));
         assert_eq!(mth::lerp_f32(0.25, -8., 8.), Ok(-4.));
         assert_eq!(section_pos::block_to_section_coord_i32(-17), Ok(-2));
         let packed = block_pos::as_long(33_554_431, 2047, -33_554_432).unwrap();

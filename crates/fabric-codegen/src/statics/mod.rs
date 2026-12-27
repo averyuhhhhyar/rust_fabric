@@ -153,13 +153,52 @@ fn argument_guard(ops: &[(usize, Opcode<'_>)]) -> Option<Range<usize>> {
         .then_some(*start..*next)
 }
 
+// In the pinned Mth class the only table reader normalizes the input to
+// zero or a single set bit first. Keep those calls as ordinary dependencies.
+// Never treat other final arrays as constants.
+fn log2_lookup(ops: &[(usize, Opcode<'_>)]) -> Option<Range<usize>> {
+    use Opcode::*;
+    use cafebabe::constant_pool::{LiteralConstant, Loadable};
+    let [
+        (0, Iload(0)),
+        (1, Invokestatic(test)),
+        (4, Ifeq(7)),
+        (7, Iload(0)),
+        (8, Goto(7)),
+        (11, Iload(0)),
+        (12, Invokestatic(round)),
+        (15, Istore(0)),
+        (start, Getstatic(table)),
+        (_, Iload(0)),
+        (_, I2l),
+        (_, Ldc2W(Loadable::LiteralConstant(LiteralConstant::Long(125_613_361)))),
+        (_, Lmul),
+        (_, Bipush(27)),
+        (_, Lshr),
+        (_, L2i),
+        (_, Bipush(31)),
+        (_, Iand),
+        (_, Iaload),
+        (end, Ireturn),
+    ] = ops
+    else {
+        return None;
+    };
+    (reference(test) == "net.minecraft.util.Mth.isPowerOfTwo(I)Z"
+        && reference(round) == "net.minecraft.util.Mth.smallestEncompassingPowerOfTwo(I)I"
+        && table.class_name == "net/minecraft/util/Mth"
+        && table.name_and_type.name == "MULTIPLY_DE_BRUIJN_BIT_POSITION"
+        && table.name_and_type.descriptor == "[I")
+        .then_some(*start..*end)
+}
+
 // Classification is separate from emission. This prevents an unsupported
 // arithmetic opcode from silently disappearing from the coverage denominator.
 fn reject(
     method: &MethodInfo<'_>,
     code: &cafebabe::attributes::CodeData<'_>,
     fields: &PositionFields<'_>,
-    guard: Option<&Range<usize>>,
+    replacement: Option<&Range<usize>>,
 ) -> Option<&'static str> {
     use Opcode::*;
     if method
@@ -178,7 +217,7 @@ fn reject(
         return Some("no bytecode");
     };
     for (pc, op) in &bytecode.opcodes {
-        if guard.is_some_and(|range| range.contains(pc)) {
+        if replacement.is_some_and(|range| range.contains(pc)) {
             continue;
         }
         let reason = match op {
@@ -249,22 +288,23 @@ impl Scan {
                         }
                     }
                 }
-                let guard = if (pinned_math
-                    && id == "net.minecraft.util.Mth.smallestSquareSide(I)I")
-                    || (id == BUCKET_FRACTION
-                        && HEXLOWER.encode(&Sha256::digest(bytes)) == FLUID_SHA)
-                {
-                    code.bytecode
-                        .as_ref()
-                        .and_then(|bc| argument_guard(&bc.opcodes))
-                } else {
-                    None
-                };
-                if let Some(reason) = reject(m, code, &fields, guard.as_ref()) {
+                let replacement = code.bytecode.as_ref().and_then(|bc| match id.as_str() {
+                    "net.minecraft.util.Mth.ceillog2(I)I" if pinned_math => {
+                        log2_lookup(&bc.opcodes)
+                    }
+                    "net.minecraft.util.Mth.smallestSquareSide(I)I" if pinned_math => {
+                        argument_guard(&bc.opcodes)
+                    }
+                    BUCKET_FRACTION if HEXLOWER.encode(&Sha256::digest(bytes)) == FLUID_SHA => {
+                        argument_guard(&bc.opcodes)
+                    }
+                    _ => None,
+                });
+                if let Some(reason) = reject(m, code, &fields, replacement.as_ref()) {
                     entry.reason = Some(reason.into());
                 } else {
                     self.eligible.insert(id.clone(), entry.dependencies.clone());
-                    match lower::translate(&entry, code, &fields, guard.map(|r| r.start)) {
+                    match lower::translate(&entry, code, &fields, replacement.map(|r| r.start)) {
                         Ok(body) => {
                             self.compiled.insert(id.clone(), body);
                         }

@@ -1014,6 +1014,11 @@ pub mod mth {
     pub fn ceil_long(p0: f64) -> Result<i64, super::StaticError> {
         super::unlinked("__rustfabric_use_v2[static.mth::ceil_long]__")
     }
+    ///net.minecraft.util.Mth.ceillog2(I)I
+    #[inline]
+    pub fn ceillog2(p0: i32) -> Result<i32, super::StaticError> {
+        super::unlinked("__rustfabric_use_v2[static.mth::ceillog2]__")
+    }
     ///net.minecraft.util.Mth.chessboardDistance(IIII)I
     #[inline]
     pub fn chessboard_distance(
@@ -1292,6 +1297,11 @@ pub mod mth {
     #[inline]
     pub fn lfloor(p0: f64) -> Result<i64, super::StaticError> {
         super::unlinked("__rustfabric_use_v2[static.mth::lfloor]__")
+    }
+    ///net.minecraft.util.Mth.log2(I)I
+    #[inline]
+    pub fn log2(p0: i32) -> Result<i32, super::StaticError> {
+        super::unlinked("__rustfabric_use_v2[static.mth::log2]__")
     }
     ///net.minecraft.util.Mth.map(DDDDD)D
     #[inline]

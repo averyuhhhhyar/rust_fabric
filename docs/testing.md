@@ -101,7 +101,9 @@ The JVM test runs a small instrumented Java fixture under `-Xcheck:jni` with a 5
 
 Use `cargo fabric api --statics smallestSquareSide` to inspect a method and `cargo fabric coverage --json` for the full translation report. Explicit Rust calls use the original pinned behavior and bypass JVM initialization and later mixins. Use Java when live changes matter.
 
-The [Java oracle](../tests/statics/StaticOracle.java) runs on the managed JDK. It exercises the original `BlockPos` and `SectionPos` initializers and checks `StringUtil.isWhitespace` across the Unicode range. On the first run, `checked_statics` resolves the `positions` group in the [test dependency lock](../tests/statics/dependencies.json) and verifies each artifact by digest. Ordinary mod builds skip this lock.
+The [Java oracle](../tests/statics/StaticOracle.java) runs on the managed JDK. It exercises the original `BlockPos`, `SectionPos` and `Mth` initializers and checks `StringUtil.isWhitespace` across the Unicode range. On the first run, `checked_statics` resolves the `positions` group in the [test dependency lock](../tests/statics/dependencies.json) and verifies each artifact by digest. Ordinary mod builds skip this lock.
+
+For `Mth.ceillog2` and `Mth.log2`, the oracle checks values on both sides of each power of two, including signed overflow. The Rust translation replaces one lookup with a trailing-zero count only when the pinned class, table reference, normalization calls and instruction sequence match. Other Java arrays remain ineligible for this substitution.
 
 After a game update, review the packed fields, initializers and argument checks before changing any class pins. An unrecognized class revision must keep the affected operations on the JVM. Run `cargo fabric generate`, then `cargo fabric generate --check` and repeat `checked_statics`. Run `cargo fabric test -p statics-fixture --server` to exercise the selected Rust methods in Minecraft and check for `RUST_FABRIC_STATICS_OK`.
 

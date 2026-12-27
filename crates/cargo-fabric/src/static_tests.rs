@@ -10,9 +10,9 @@ use fabric_codegen::{
 };
 use std::{collections::BTreeSet, env, fmt::Write, fs, path::Path, process::Command};
 
-/// Keep the field declarations and opcodes intact while changing one class
+/// Change a source marker, field or callee name to invalidate one class
 /// revision at a time. Both direct and transitive callers must lose eligibility.
-fn check_position_pins(dir: &Path, game: &Path) -> Result<()> {
+fn check_class_pins(dir: &Path, game: &Path) -> Result<()> {
     use std::io::{Read, Write};
     use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
 
@@ -20,7 +20,12 @@ fn check_position_pins(dir: &Path, game: &Path) -> Result<()> {
     let sample = dir.join("positions.jar");
     let empty = dir.join("empty.jar");
     ZipWriter::new(fs::File::create(&empty)?).finish()?;
-    for changed in ["BlockPos.java", "Mth.java"] {
+    for changed in [
+        "BlockPos.java",
+        "Mth.java",
+        "MULTIPLY_DE_BRUIJN_BIT_POSITION",
+        "smallestEncompassingPowerOfTwo",
+    ] {
         let mut jar = ZipWriter::new(fs::File::create(&sample)?);
         for class in ["core/BlockPos", "core/SectionPos", "util/Mth"] {
             let name = format!("net/minecraft/{class}.class");
@@ -37,13 +42,19 @@ fn check_position_pins(dir: &Path, game: &Path) -> Result<()> {
         }
         jar.finish()?;
         let catalog = fabric_codegen::statics::scan(&sample, &empty, &empty)?;
-        ensure!(
-            catalog.methods.iter().any(|m| {
-                m.id() == "net.minecraft.util.Mth.smallestSquareSide(I)I"
-                    && m.rust.is_some() == (changed != "Mth.java")
-            }),
-            "unexpected size guard eligibility after changing {changed}"
-        );
+        let pinned_math = changed == "BlockPos.java";
+        for id in [
+            "net.minecraft.util.Mth.smallestSquareSide(I)I",
+            "net.minecraft.util.Mth.ceillog2(I)I",
+            "net.minecraft.util.Mth.log2(I)I",
+        ] {
+            ensure!(
+                catalog.methods.iter().any(|m| {
+                    m.id() == id && m.eligible == pinned_math && m.rust.is_some() == pinned_math
+                }),
+                "unexpected eligibility for {id} after changing {changed}"
+            );
+        }
         for id in [
             "net.minecraft.core.BlockPos.asLong(III)J",
             "net.minecraft.core.BlockPos.offset(JIII)J",
@@ -236,6 +247,18 @@ fn checked_statics() -> Result<()> {
                 }
             }
         }
+        if matches!(m.rust.as_deref(), Some("mth::ceillog2" | "mth::log2")) {
+            // Include both sides of every power of two, the sign bit and
+            // the values for which rounding up overflows the signed range.
+            for shift in 0..32 {
+                let bit = 1_i32 << shift;
+                for n in [bit, bit.wrapping_neg()] {
+                    for input in [n.wrapping_sub(1), n, n.wrapping_add(1)] {
+                        writeln!(cases, "{index} {input}")?;
+                    }
+                }
+            }
+        }
         if m.id() == "net.minecraft.util.Mth.smallestSquareSide(I)I" {
             for side in [0, 1, 2, 3, 4096, 46_340] {
                 for count in [side * side - 1, side * side, side * side + 1] {
@@ -289,7 +312,7 @@ fn checked_statics() -> Result<()> {
         String::from_utf8_lossy(&rust.stderr)
     );
     let inputs = tools.static_inputs()?;
-    check_position_pins(dir, &inputs[0])?;
+    check_class_pins(dir, &inputs[0])?;
     let lock = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/statics/dependencies.json");
     let mut classpath = tools.locked_classpath(&lock, "positions")?;
     classpath.push(inputs[0].clone());
