@@ -179,7 +179,9 @@ mod tests {
             .arg("probe.SectionProbe"))?;
 
         // Recompile the same neighborhood source against deterministic game doubles.
-        // Keep the managed SectionPos, DataLayer and the original SectionRead bytecode.
+        // Keep the original SectionRead bytecode. SectionPos normally boots the game
+        // codecs via Vec3i. DataLayer shares a signed package with LevelChunkSection,
+        // so both need doubles here. LightProbe above tests the real DataLayer.
         let mut probe = tools.java("javac")?;
         probe
             .args(["-proc:none", "-Xlint:all,-classfile", "-Werror", "-d"])
@@ -191,7 +193,9 @@ mod tests {
             "net/minecraft/client/Minecraft.java",
             "net/minecraft/client/multiplayer/ClientLevel.java",
             "net/minecraft/client/multiplayer/ClientChunkCache.java",
+            "net/minecraft/core/SectionPos.java",
             "net/minecraft/core/registries/Registries.java",
+            "net/minecraft/world/level/chunk/DataLayer.java",
             "net/minecraft/world/level/chunk/status/ChunkStatus.java",
             "probe/NeighborhoodProbe.java",
         ] {
