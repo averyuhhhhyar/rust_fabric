@@ -1,7 +1,11 @@
 import dev.example.Mesh;
+import java.io.IOException;
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 import java.nio.ByteOrder;
+import java.nio.channels.FileChannel;
+import java.nio.file.Files;
+import java.nio.file.StandardOpenOption;
 import java.util.Arrays;
 import java.util.concurrent.CompletableFuture;
 import static java.lang.foreign.ValueLayout.*;
@@ -103,10 +107,57 @@ final class Segments {
         reject(IllegalStateException.class, () -> Mesh.fill(closed, 0));
     }
 
-    public static void main(String[] args) {
+    static void primitiveSlices() {
+        try (var arena = Arena.ofConfined()) {
+            var slab = arena.allocate(64, 8).fill((byte) 0x5a);
+            var expected = arena.allocate(64, 8).fill((byte) 0x5a);
+            var bytes = slab.asSlice(1, 1);
+            var shorts = slab.asSlice(4, 2);
+            var chars = slab.asSlice(10, 2);
+            var longs = slab.asSlice(16, 8);
+            var floats = slab.asSlice(28, 4);
+            var doubles = slab.asSlice(40, 8);
+
+            // Reject a bad final argument before touching earlier outputs.
+            for (var bad : new MemorySegment[]{doubles.asReadOnly(), slab.asSlice(41, 8),
+                    doubles.asSlice(0, 7), longs}) {
+                reject(IllegalArgumentException.class,
+                    () -> Mesh.mutate(bytes, shorts, chars, longs, floats, bad));
+                check(slab.mismatch(expected) == -1);
+            }
+            Mesh.mutate(bytes, shorts, chars, longs, floats, doubles);
+            expected.set(JAVA_BYTE, 1, (byte) -53);
+            expected.set(JAVA_SHORT, 4, (short) -1234);
+            expected.set(JAVA_CHAR, 10, (char) 0xd83d);
+            expected.set(JAVA_LONG, 16, Long.MIN_VALUE);
+            expected.set(JAVA_FLOAT, 28, -1.5f);
+            expected.set(JAVA_DOUBLE, 40, Double.MAX_VALUE);
+            check(slab.mismatch(expected) == -1);
+        }
+    }
+
+    static void mapped() throws IOException {
+        var path = Files.createTempFile("rust-fabric-segment-", ".bin");
+        try {
+            Files.write(path, new byte[Integer.BYTES]);
+            try (var file = FileChannel.open(path, StandardOpenOption.READ, StandardOpenOption.WRITE);
+                    var arena = Arena.ofConfined()) {
+                var segment = file.map(FileChannel.MapMode.READ_WRITE, 0, Integer.BYTES, arena);
+                segment.set(JAVA_INT, 0, 41);
+                reject(IllegalArgumentException.class, () -> Mesh.fill(segment, 42));
+                check(segment.get(JAVA_INT, 0) == 41);
+            }
+        } finally {
+            Files.delete(path);
+        }
+    }
+
+    public static void main(String[] args) throws IOException {
         arrays();
         firstDirectCall();
         confined();
+        primitiveSlices();
+        mapped();
         var workers = new CompletableFuture<?>[8];
         for (int w = 0; w < workers.length; ++w) {
             int worker = w;
