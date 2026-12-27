@@ -263,19 +263,12 @@ impl State {
     }
 }
 
-fn expression(atom: &Atom, player: bool, world: bool, screen: bool) -> String {
+fn expression(atom: &Atom, player: bool, world: bool) -> String {
     let active = if world { "" } else { "world != null && " };
     let connected = if player { "" } else { "player != null && " };
     match atom {
         Atom::Ready => "Registrations.count(256 + EVENT) != 0".to_owned(),
-        Atom::Screen(class) => {
-            let value = if screen {
-                "screen"
-            } else {
-                "source.gui.screen()"
-            };
-            format!("{value} instanceof {class}")
-        }
+        Atom::Screen(class) => format!("source.gui.screen() instanceof {class}"),
         Atom::Focused => "source.isWindowActive()".to_owned(),
         Atom::Singleplayer => format!("{active}source.hasSingleplayerServer()"),
         Atom::Multiplayer => format!("{active}!source.hasSingleplayerServer()"),
@@ -360,7 +353,7 @@ impl Invocation {
         }
     }
 
-    fn inputs(&mut self, state: &State, groups: &[Filter], epoch: bool, screen: bool) {
+    fn inputs(&mut self, state: &State, groups: &[Filter], epoch: bool) {
         let player = groups.iter().any(|g| g.player)
             || state.tests.keys().any(|atom| {
                 matches!(
@@ -385,8 +378,10 @@ impl Invocation {
                 )
             });
         let source = state.tests.keys().any(|atom| {
-            matches!(atom, Atom::Focused | Atom::Singleplayer | Atom::Multiplayer)
-                || !screen && matches!(atom, Atom::Screen(_))
+            matches!(
+                atom,
+                Atom::Focused | Atom::Singleplayer | Atom::Multiplayer | Atom::Screen(_)
+            )
         });
         if source {
             self.parameter(CLIENT, "source", None);
@@ -411,13 +406,6 @@ impl Invocation {
         }
         if world {
             self.parameter(WORLD, "world", (!epoch).then_some("source.level"));
-        }
-        if screen {
-            self.parameter(
-                "net.minecraft.client.gui.screens.Screen",
-                "screen",
-                Some("source.gui.screen()"),
-            );
         }
     }
 
@@ -537,6 +525,26 @@ impl Invocation {
         shared
     }
 
+    // When a second screen type is selected, the first reachable screen
+    // test samples all memberships. Keep only the existing bits per frame,
+    // including negative results for a null screen or overlapping types.
+    fn screens(&mut self, state: &State) {
+        writeln!(
+            self.scratch,
+            r"                private void sampleScreens({CLIENT} source) {{
+                    var screen = source.gui.screen();"
+        )
+        .unwrap();
+        for (atom, test) in &state.tests {
+            if let Atom::Screen(class) = atom {
+                let (word, bit) = (test.id / 64, test.id % 64);
+                writeln!(self.scratch, r"                    if (screen instanceof {class}) matched{word} |= 1L << {bit};
+                    evaluated{word} |= 1L << {bit};").unwrap();
+            }
+        }
+        self.scratch.push_str("                }\n");
+    }
+
     /// Each generated test runs on demand in ordinary short-circuit order.
     /// Bits exist only for predicates actually present in this event.
     fn tests(&mut self, state: &mut State, groups: &[Filter], screen: bool) {
@@ -546,10 +554,14 @@ impl Invocation {
         let player = groups.iter().all(|g| g.player);
         let world = groups.iter().all(|g| g.world);
         let shared = self.shared_inputs(state);
+        if screen {
+            self.screens(state);
+        }
         let mut words = BTreeMap::new();
         for (atom, test) in &state.tests {
             if !shared.contains_key(atom) {
-                *words.entry(test.id / 64).or_insert(false) |= test.repeated;
+                *words.entry(test.id / 64).or_insert(false) |=
+                    test.repeated || screen && matches!(atom, Atom::Screen(_));
             }
         }
         for (word, repeat) in words {
@@ -579,13 +591,26 @@ impl Invocation {
                 .unwrap();
                 continue;
             }
+            let (word, bit) = (id / 64, id % 64);
+            if screen && matches!(atom, Atom::Screen(_)) {
+                writeln!(
+                    state.methods,
+                    r"
+            private boolean test{id}(@TEST_PARAMS@) {{
+                long bit = 1L << {bit};
+                if ((frame.evaluated{word} & bit) == 0L) frame.sampleScreens(source);
+                return (frame.matched{word} & bit) != 0L;
+            }}"
+                )
+                .unwrap();
+                continue;
+            }
             let cache = if test.repeated {
                 "true"
             } else {
                 "frame.size > 1"
             };
-            let code = expression(atom, player, world, screen);
-            let (word, bit) = (id / 64, id % 64);
+            let code = expression(atom, player, world);
             writeln!(
                 state.methods,
                 r"
@@ -692,7 +717,7 @@ pub(super) fn tick(
         .count()
         > 1;
     let mut invocation = Invocation::default();
-    invocation.inputs(&state, groups, epoch, screen);
+    invocation.inputs(&state, groups, epoch);
     invocation.timers(&state, epoch);
     invocation.changes(&state);
     invocation.tests(&mut state, groups, screen);
@@ -945,6 +970,24 @@ mod tests {
 
         let once = selected(&["filter.38.sneaking.sprinting.or.when"])?;
         assert!(once.contains(&format!("if (frame.size > 1) {reset}")));
+        Ok(())
+    }
+
+    #[test]
+    fn screen_membership_is_sampled_only_on_demand() -> Result<()> {
+        let inventory = "filter.38.player.screen_InventoryScreen.when.enter";
+        let single = selected(&[inventory])?;
+        assert!(single.contains("source.gui.screen() instanceof"));
+        assert!(!single.contains("sampleScreens"));
+        let mixed = selected(&[
+            inventory,
+            "filter.38.focused.when.screen_CreativeModeInventoryScreen.when",
+            "filter.38.player.sprinting.when",
+        ])?;
+        assert_eq!(mixed.matches("source.gui.screen()").count(), 1);
+        assert_eq!(mixed.matches("frame.sampleScreens(source)").count(), 2);
+        assert!(mixed.contains("frame.evaluated0 = frame.matched0 = 0L;"));
+        assert!(!mixed.contains("Screen screen"));
         Ok(())
     }
 

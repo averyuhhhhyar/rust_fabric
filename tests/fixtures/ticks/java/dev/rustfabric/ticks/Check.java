@@ -153,6 +153,7 @@ public final class Check {
         client.player.sneak = true;
         tick(client);
         counts(4, 2, 2);
+        check(client.gui.reads == 0, "inactive screen listener sampled the GUI");
     }
 
     private static void nested(Minecraft client) {
@@ -343,6 +344,39 @@ public final class Check {
         tick(client);
         tick(client);
         counts(2, 1, 1);
+        check(client.gui.reads == 1, "rejected guards sampled the GUI");
+
+        client.focused = client.singleplayer = true;
+        client.gui.screen = null;
+        tick(client);
+        counts(2, 1, 1);
+        check(client.gui.reads == 2, "null screen sampled twice");
+
+        // The nested tick sees no screen. Both outer tests must use
+        // the original creative screen even though the getter changed it.
+        client.gui.screen = new CreativeModeInventoryScreen();
+        client.gui.onRead = () -> {
+            client.gui.screen = null;
+            tick(client);
+            counts(2, 1, 1);
+        };
+        tick(client);
+        counts(3, 2, 1);
+        check(client.gui.reads == 4, "nested screen samples");
+
+        client.gui.screen = new InventoryScreen();
+        var failure = new IllegalStateException("deliberate screen failure");
+        client.gui.onRead = () -> { throw failure; };
+        try {
+            tick(client);
+            throw new AssertionError("Expected screen exception");
+        } catch (IllegalStateException expected) {
+            check(expected == failure, expected.toString());
+        }
+        counts(3, 2, 1);
+        tick(client);
+        counts(4, 3, 1);
+        check(client.gui.reads == 6, "screen sample after failure");
     }
 
     private static void shared(Minecraft client) {
