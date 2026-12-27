@@ -6,6 +6,9 @@
 
 use crate::world::registry::legacy_from_block;
 use serde::Deserialize;
+use serde::de::value::MapAccessDeserializer;
+use serde::de::{MapAccess, Visitor};
+use std::marker::PhantomData;
 
 #[fabric::java_export(class = "dev.rustfabric.worldedit.StateLayout", abi = "panama")]
 fn extend(stride: i32, count: i32) -> i32 {
@@ -56,6 +59,31 @@ fn legacy(state: &[u8]) -> i32 {
 
 const MAX_BYTES: usize = 8 << 20;
 
+/// Derived struct decoders also accept positional arrays. The registry schema
+/// requires named JSON objects. Forward only maps, without buffering a JSON tree.
+#[derive(Default)]
+pub(super) struct Object<T>(pub(super) T);
+
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for Object<T> {
+    fn deserialize<D: serde::Deserializer<'de>>(de: D) -> Result<Self, D::Error> {
+        struct Fields<T>(PhantomData<T>);
+
+        impl<'de, T: Deserialize<'de>> Visitor<'de> for Fields<T> {
+            type Value = Object<T>;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("a registry object")
+            }
+
+            fn visit_map<M: MapAccess<'de>>(self, map: M) -> Result<Self::Value, M::Error> {
+                T::deserialize(MapAccessDeserializer::new(map)).map(Object)
+            }
+        }
+
+        de.deserialize_map(Fields(PhantomData))
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Entry {
@@ -66,7 +94,7 @@ struct Entry {
     #[serde(default)]
     max_damage: i32,
     #[serde(default)]
-    material: Material,
+    material: Object<Material>,
 }
 
 #[derive(Default, Deserialize)]
@@ -125,7 +153,7 @@ fn bundled(json: &[u8], output: &mut [u8], blocks: bool) -> i32 {
     if json.len() > MAX_BYTES {
         return -1;
     }
-    let Ok(entries) = serde_json::from_slice::<Vec<Entry>>(json) else {
+    let Ok(entries) = serde_json::from_slice::<Vec<Object<Entry>>>(json) else {
         return -1;
     };
     // Strings are bounded by the original JSON length. Each entry must
@@ -133,7 +161,7 @@ fn bundled(json: &[u8], output: &mut [u8], blocks: bool) -> i32 {
     let fixed = if blocks { 28 } else { 16 };
     let size = entries
         .iter()
-        .map(|e| fixed + e.id.len() + e.localized_name.len())
+        .map(|Object(e)| fixed + e.id.len() + e.localized_name.len())
         .sum::<usize>();
     if size > MAX_BYTES {
         return -1;
@@ -146,13 +174,13 @@ fn bundled(json: &[u8], output: &mut [u8], blocks: bool) -> i32 {
         output[offset..offset + bytes.len()].copy_from_slice(bytes);
         offset += bytes.len();
     };
-    for entry in entries {
+    for Object(entry) in entries {
         for text in [entry.id, entry.localized_name] {
             write(&(text.len() as u32).to_be_bytes());
             write(text.as_bytes());
         }
         if blocks {
-            let m = entry.material;
+            let Object(m) = entry.material;
             write(&m.flags().to_be_bytes());
             write(&m.light_value.to_be_bytes());
             write(&m.hardness.to_be_bytes());
@@ -204,6 +232,26 @@ mod tests {
         assert_eq!(&bytes[30..], &[0xff; 2]);
         assert_eq!(bundled(record, &mut bytes, false), 18);
         assert_eq!(&bytes[10..18], &[0, 0, 0, 64, 0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn require_named_registry_fields_before_publishing() {
+        let mut output = [0xa5; 128];
+        for invalid in [
+            br#"[["x","a"]]"#.as_slice(),
+            br#"[{"id":"x","localizedName":"a","material":[]}]"#,
+            br#"[{"id":"x","localizedName":"a","material":[true]}]"#,
+            br#"[{"id":"x","localizedName":"a"},["y","b"]]"#,
+            br#"[{"id":"x","id":"y","localizedName":"a"}]"#,
+        ] {
+            for blocks in [true, false] {
+                assert_eq!(bundled(invalid, &mut output, blocks), -1);
+                assert_eq!(output, [0xa5; 128]);
+            }
+        }
+        let valid = br#"[{"material":{},"localizedName":"a","id":"x","future":[1]}]"#;
+        assert_eq!(bundled(valid, &mut output, true), 30);
+        assert_eq!(bundled(valid, &mut output, false), 18);
     }
 
     #[test]
