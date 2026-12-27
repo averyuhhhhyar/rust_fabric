@@ -46,6 +46,10 @@ Supply the same `--source` path for all commands when using a custom checkout. T
 
 Check `tests.json` and `suites.jsonl` for every suite's discovered count, individual unique IDs, statuses and failures. A disabled class contributes its discovered tests as skips. Cases absent due to a discovery error do not count as skips or successes. The diagnostic exits unsuccessfully if the inventory or statuses differ from the pinned reference. Compare `surface.json` for public class headers and directly declared public and protected JVM members under `com.sk89q`. These declarations alone cannot establish runtime compatibility. Keep this diagnostic separate from the complete Gradle result.
 
+## Check compatibility overrides
+
+The upstream core replay includes the original `DeprecationUtilTest`. For additional cases, compile [OverrideChecks.java](OverrideChecks.java) once against the pinned release, then run its unchanged classes against the release and the candidate separately. Use the same managed JDK and the core replay dependencies. Check for five matching `RF_RESULT` lines, including both incomplete-override entrypoints, an inherited override, an invalid delegate and a missing annotation. This checks only the delegation guard and its annotation. The separate methods that depend on WorldEdit block and platform classes remain outside this check.
+
 ## Replay callers compiled against the published JAR
 
 The supplemental checks exercise public JVM entrypoints for height-map filters, side effects, event dispatch, paths, string operations, legacy command contexts, vectors and region sorting. Run the source baseline and both core diagnostics above first. The stock diagnostic must pass. A failed candidate diagnostic can still provide a verified JAR and declaration inventory for individual caller checks.
