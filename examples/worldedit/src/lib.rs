@@ -73,6 +73,7 @@ enum Error {
 
 #[derive(Debug)]
 enum Expected {
+    CommaSeparated(&'static str),
     Text(String),
     Choices(&'static [&'static str]),
     Alternatives(&'static [&'static str]),

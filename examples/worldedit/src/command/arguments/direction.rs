@@ -115,6 +115,34 @@ pub fn parse(word: &str, player: Option<Position>, diagonals: bool) -> Result<Po
     })
 }
 
+/// MultiDirection retains duplicates. Resolve the whole word before changing
+/// the selection, including empty or malformed components after a comma.
+pub fn changes(
+    word: &str,
+    player: Option<Position>,
+    amount: i32,
+    reverse: i32,
+) -> Result<Vec<[Point; 2]>> {
+    if word.is_empty() {
+        return Err(Error::usage("Not enough arguments."));
+    }
+    word.split(',')
+        .map(|part| {
+            let dir = heading(part, player, false).map_err(|name| {
+                Error::invalid(
+                    "[direction]",
+                    format!("Unknown direction: {name}"),
+                    crate::Expected::CommaSeparated(AXIAL),
+                )
+            })?;
+            Ok([
+                dir.wrapping_mul(amount),
+                dir.wrapping_mul(reverse.wrapping_neg()),
+            ])
+        })
+        .collect()
+}
+
 pub fn offset(word: &str, player: Option<Position>) -> Result<Point> {
     if word.is_empty() {
         return Err(Error::usage("Not enough arguments."));
@@ -189,5 +217,25 @@ mod tests {
         assert!(
             matches!(offset("1,B", None), Err(Error::Invalid{arg,reason,expected:crate::Expected::Alternatives(_)}) if arg=="[offset]" && reason=="Unknown direction: 1,b")
         );
+    }
+
+    #[test]
+    fn multi_direction_preserves_order_and_validates_every_component() {
+        let deltas = changes("n,ea,n", None, 3, 2).unwrap();
+        let north = [-Point::SOUTH * 3, Point::SOUTH * 2];
+        assert_eq!(deltas, [north, [Point::EAST * 3, -Point::EAST * 2], north]);
+        for (word, bad) in [
+            ("e,nw", "NORTHWEST"),
+            ("e,", ""),
+            ("w, n", " n"),
+            ("e,,n", ""),
+        ] {
+            let err = changes(word, None, 1, 0).unwrap_err();
+            assert!(
+                matches!(err, Error::Invalid { arg, reason, expected: crate::Expected::CommaSeparated(AXIAL) }
+                if arg=="[direction]" && reason==format!("Unknown direction: {bad}")),
+                "{word}"
+            );
+        }
     }
 }

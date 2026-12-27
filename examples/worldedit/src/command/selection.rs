@@ -219,12 +219,12 @@ fn adjustments(
     args: &mut Arguments,
     pos: Position,
     is_player: bool,
-) -> Result<[Point; 2]> {
+) -> Result<Vec<[Point; 2]>> {
     let deltas = if literal == "/expand" && args.peek() == Some("vert") {
         args.next();
         args.usage = Some("vert");
         let delta = Point::UP * (pos.max_y - pos.min_y);
-        [delta, -delta]
+        vec![[delta, -delta]]
     } else {
         let raw = args.required("<amount>")?;
         if raw.is_empty() {
@@ -235,44 +235,61 @@ fn adjustments(
             let xz = if args.flag('v') { 0 } else { amount };
             let y = if args.flag('h') { 0 } else { amount };
             let delta = Point::new(xz, y, xz);
-            [delta, -delta]
+            vec![[delta, -delta]]
         } else {
-            let reverse = args.optional_integer(0);
-            let input = args.next();
-            if input == Some("") {
-                return Err(Error::usage("Not enough arguments."));
-            }
-            let dir = direction::parse(input.unwrap_or("me"), is_player.then_some(pos), false)?;
-            [dir * amount, -dir * reverse]
+            let reverse = if literal == "/shift" {
+                0
+            } else {
+                args.optional_integer(0)
+            };
+            direction::changes(
+                args.next().unwrap_or("me"),
+                is_player.then_some(pos),
+                amount,
+                reverse,
+            )?
         }
     };
     args.finish()?;
     Ok(deltas)
 }
 
-pub(super) fn adjust(call: &mut Call, args: &mut Arguments) -> Result<()> {
-    if call.literal == "/shift" {
-        call.require_world()?;
-        let amount = integer(args.required("<amount>")?, "<amount>")?;
-        let delta = direction::parse(
-            args.next().unwrap_or("me"),
-            call.is_player.then_some(call.pos),
-            false,
-        )? * amount;
-        args.finish()?;
-        call.state.selector.shift(delta, call.pos)?;
-        return call.info("Region shifted.");
+fn resized(
+    mut region: CuboidRegion,
+    groups: Vec<[Point; 2]>,
+    contract: bool,
+    pos: Position,
+) -> (CuboidRegion, i64) {
+    let before = region.volume() as i64;
+    for changes in groups {
+        for delta in changes {
+            region.resize(delta, contract);
+        }
+        // CuboidRegion recalculates the height bounds once per direction,
+        // after both the forward and reverse adjustments.
+        region = region.bounded(pos);
     }
+    let after = region.volume() as i64;
+    let diff = if contract {
+        before.wrapping_sub(after)
+    } else {
+        after.wrapping_sub(before)
+    };
+    (region, diff)
+}
+
+pub(super) fn adjust(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let vertical = call.literal == "/expand" && args.peek() == Some("vert");
     let deltas = adjustments(call.literal, args, call.pos, call.is_player)?;
-    let mut region = call.region()?;
-    let before = region.volume();
-    let contract = matches!(call.literal, "/inset" | "/contract");
-    for delta in deltas {
-        region.resize(delta, contract);
+    if call.literal == "/shift" {
+        call.require_world()?;
+        for [delta, _] in deltas {
+            call.state.selector.shift(delta, call.pos)?;
+        }
+        return call.info("Region shifted.");
     }
-    region = region.bounded(call.pos);
-    let diff = region.volume().abs_diff(before);
+    let contract = matches!(call.literal, "/inset" | "/contract");
+    let (region, diff) = resized(call.region()?, deltas, contract, call.pos);
     call.state.selector.select(region);
     match call.literal {
         "/expand" if vertical => {
@@ -469,9 +486,35 @@ mod tests {
             let mut args = Arguments::parse(words.iter().copied(), Default::default()).unwrap();
             assert_eq!(
                 adjustments("/expand", &mut args, pos, true).unwrap(),
-                expected
+                [expected]
             );
         }
+    }
+
+    #[test]
+    fn grouped_resize_clips_per_direction_and_reports_signed_volume() {
+        let pos = Position {
+            x: 0.,
+            y: 0.,
+            z: 0.,
+            yaw: 0.,
+            pitch: 0.,
+            min_y: -64,
+            max_y: 319,
+        };
+        let start = CuboidRegion::new(Point::UP * 317, Point::UP * 318);
+        let mut args = Arguments::parse(["3", "up,down,u"], Default::default()).unwrap();
+        let deltas = adjustments("/expand", &mut args, pos, false).unwrap();
+        let (changed, count) = resized(start, deltas, false, pos);
+        assert_eq!((changed.min().y, changed.max().y, count), (314, 319, 4));
+        let mut args = Arguments::parse(["3", "up"], Default::default()).unwrap();
+        let deltas = adjustments("/contract", &mut args, pos, false).unwrap();
+        let (_, count) = resized(CuboidRegion::new(Point::ZERO, Point::UP), deltas, true, pos);
+        assert_eq!(count, -1);
+        let mut args = Arguments::parse(["2", "2", "west"], Default::default()).unwrap();
+        assert!(
+            matches!(adjustments("/shift", &mut args, pos, true), Err(Error::Invalid { arg,.. }) if arg=="[direction]")
+        );
     }
 
     #[test]

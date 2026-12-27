@@ -62,6 +62,11 @@ pub(super) fn usage_parts<'a>(mut text: &'a str, spans: &mut Vec<Span<'a>>) {
 
 fn expected_parts<'a>(expected: &'a Expected, parts: &mut Vec<Span<'a>>) {
     let (words, separator, tint) = match expected {
+        Expected::CommaSeparated(value) => {
+            parts.push(span("comma separated values of: ", RED));
+            parts.push(span(value, RED));
+            return;
+        }
         Expected::Text(text) => {
             parts.push(span(text, RED));
             return;
@@ -218,6 +223,16 @@ mod tests {
     #[test]
     fn accepted_enums_and_alternatives_keep_their_component_colors() {
         let mut parts = Vec::new();
+        let list = Expected::CommaSeparated("direction");
+        expected_parts(&list, &mut parts);
+        assert_eq!(
+            parts,
+            [
+                span("comma separated values of: ", RED),
+                span("direction", RED)
+            ]
+        );
+        parts.clear();
         let choices = Expected::Choices(&["here", "world"]);
         expected_parts(&choices, &mut parts);
         assert_eq!(
