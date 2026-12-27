@@ -153,7 +153,7 @@ pub use component::{ComponentOwner, ComponentValue, ItemComponent};
 mod dimension;
 pub use dimension::DimensionKey;
 pub mod worldgen;
-pub use worldgen::PlacedFeatureKey;
+pub use worldgen::{BiomePatch, PlacedFeatureKey};
 pub mod fluid;
 pub mod inventory;
 pub mod lookup;
@@ -427,6 +427,7 @@ pub enum RegistrationError {
     InvalidTabItems,
     InvalidRuleRange { default: i32, min: i32, max: i32 },
     IncompatibleSwitch,
+    InvalidBiomePatch,
     InvalidBlockSettings,
     IncompatibleSpawnEgg,
     UnregisteredMob,
@@ -436,6 +437,7 @@ impl fmt::Display for RegistrationError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         use RegistrationError::*;
         f.write_str(match self {
+            InvalidBiomePatch => "supply a nonempty biome change with a finite temperature and downfall in 0..=1",
             InvalidKey => "expected a lowercase namespaced identifier",
             OutsideInitializer => "register content on the common initializer thread",
             ForeignNamespace => "the namespace must match the mod ID",

@@ -17,6 +17,9 @@
 //! }
 //! ```
 
+mod climate;
+pub use climate::BiomePatch;
+
 use super::{ItemKey, RegistrationError, batch::Batch, mob::Biomes};
 
 /// A generated or previously registered placed feature. A resource alone
@@ -44,7 +47,7 @@ impl<'a> PlacedFeatureKey<'a> {
                 fabric_bindings::omitted("__rustfabric_use_v2[content.biome_ores]__");
             return std::hint::black_box(Err(RegistrationError::OutsideInitializer));
         }
-        register(self, biomes, Step::Ore)
+        append(self.0, biomes, Change::Ore)
     }
 
     /// Place this feature in the vegetation decoration step. Use a biome
@@ -55,14 +58,15 @@ impl<'a> PlacedFeatureKey<'a> {
                 fabric_bindings::omitted("__rustfabric_use_v2[content.vegetation]__");
             return std::hint::black_box(Err(RegistrationError::OutsideInitializer));
         }
-        register(self, biomes, Step::Vegetation)
+        append(self.0, biomes, Change::Vegetation)
     }
 }
 
 // The low three bits of a rule select a biome group, key or tag.
-enum Step {
-    Ore = 0,
-    Vegetation = 8,
+enum Change {
+    Ore,
+    Vegetation,
+    Climate(BiomePatch),
 }
 
 thread_local! {
@@ -70,14 +74,10 @@ thread_local! {
 }
 
 pub(super) fn initialize(owner: &'static str, run: impl FnOnce() -> i32) -> i32 {
-    Batch::initialize(&BATCH, owner, b"RFO2", run)
+    Batch::initialize(&BATCH, owner, b"RFO3", run)
 }
 
-fn register(
-    key: PlacedFeatureKey<'_>,
-    biomes: Biomes,
-    step: Step,
-) -> Result<(), RegistrationError> {
+fn append(key: ItemKey<'_>, biomes: Biomes, change: Change) -> Result<(), RegistrationError> {
     let mut tail = Vec::new();
     let kind = match biomes {
         Biomes::Overworld => 0,
@@ -95,8 +95,16 @@ fn register(
             }
         }
     };
+    let operation = match change {
+        Change::Ore => 0,
+        Change::Vegetation => 8,
+        Change::Climate(update) => {
+            update.encode(&mut tail)?;
+            16
+        }
+    };
     BATCH
-        .with(|batch| batch.push_record(key.as_str(), None, kind | step as u8, &tail))
+        .with(|batch| batch.push_record(key.as_str(), None, kind | operation, &tail))
         .map(|_| ())
 }
 
@@ -110,32 +118,28 @@ mod tests {
 
     #[test]
     fn biome_targets_are_unique_and_scoped_to_common_initialization() {
-        let a = PlacedFeatureKey::parse("a:q").unwrap();
-        let b = PlacedFeatureKey::parse("a:r").unwrap();
+        let a = ItemKey::parse("a:q").unwrap();
+        let b = ItemKey::parse("a:r").unwrap();
         assert_eq!(
-            register(a, Biomes::End, Step::Ore),
+            append(a, Biomes::End, Change::Ore),
             Err(RegistrationError::OutsideInitializer)
         );
         assert_eq!(
             initialize("a", || {
                 assert_eq!(
-                    register(a, Biomes::Tag("#a:gem"), Step::Ore),
+                    append(a, Biomes::Tag("#a:gem"), Change::Ore),
                     Err(RegistrationError::InvalidKey)
                 );
                 assert_eq!(
-                    register(
-                        PlacedFeatureKey::parse("b:q").unwrap(),
-                        Biomes::End,
-                        Step::Ore
-                    ),
+                    append(ItemKey::parse("b:q").unwrap(), Biomes::End, Change::Ore),
                     Err(RegistrationError::ForeignNamespace)
                 );
-                register(a, Biomes::Tag("a:t"), Step::Ore).unwrap();
+                append(a, Biomes::Tag("a:t"), Change::Ore).unwrap();
                 assert_eq!(
-                    register(a, Biomes::Overworld, Step::Vegetation),
+                    append(a, Biomes::Overworld, Change::Vegetation),
                     Err(RegistrationError::Duplicate)
                 );
-                register(b, Biomes::Key("c:f"), Step::Vegetation).unwrap();
+                append(b, Biomes::Key("c:f"), Change::Vegetation).unwrap();
                 0
             }),
             0
@@ -144,7 +148,7 @@ mod tests {
         let n = take(&mut out);
         assert_eq!(
             &out[..n as usize],
-            b"RFO2\0\x03a:q\x04\0\x03a:t\0\x03a:r\x0b\0\x03c:f"
+            b"RFO3\0\x03a:q\x04\0\x03a:t\0\x03a:r\x0b\0\x03c:f"
         );
         assert_eq!(take(&mut out), -1);
     }

@@ -10,14 +10,19 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.tags.TagKey;
+// @if content.climate
+import net.fabricmc.fabric.api.biome.v1.ModificationPhase;
+// @end
+// @if content.placements
 import net.minecraft.world.level.levelgen.GenerationStep;
+// @end
 
 /** Bind declarations to Fabric before any biome is used for terrain generation. */
 final class ContentFeatures {
     private ContentFeatures() {}
 
     private static IllegalArgumentException invalid() {
-        return new IllegalArgumentException("Invalid feature placement for @ID@");
+        return new IllegalArgumentException("Invalid biome registration for @ID@");
     }
 
     private static Identifier key(ByteBuffer data) {
@@ -30,6 +35,28 @@ final class ContentFeatures {
         return id;
     }
 
+    // @if content.climate
+    private static Runnable climate(ByteBuffer data, Identifier id, Predicate<BiomeSelectionContext> selector) {
+        if (!data.hasRemaining()) throw invalid();
+        int flags = Byte.toUnsignedInt(data.get());
+        if (flags == 0 || flags > 31 || (flags & 3) == 2) throw invalid();
+        int n = Integer.bitCount(flags & 12) * 4 + ((flags & 16) == 0 ? 0 : 3);
+        if (data.remaining() < n) throw invalid();
+        float temperature = (flags & 4) == 0 ? 0 : data.getFloat();
+        float downfall = (flags & 8) == 0 ? 0 : data.getFloat();
+        if (!Float.isFinite(temperature) || !(downfall >= 0 && downfall <= 1)) throw invalid();
+        int water = (flags & 16) == 0 ? 0 : Byte.toUnsignedInt(data.get()) << 16
+                | Byte.toUnsignedInt(data.get()) << 8 | Byte.toUnsignedInt(data.get());
+        return () -> BiomeModifications.create(id).add(ModificationPhase.REPLACEMENTS, selector, context -> {
+            if ((flags & 1) != 0) context.getWeather().setPrecipitation((flags & 2) != 0);
+            if ((flags & 4) != 0) context.getWeather().setTemperature(temperature);
+            if ((flags & 8) != 0) context.getWeather().setDownfall(downfall);
+            if ((flags & 16) != 0) context.getEffects().setWaterColor(water);
+        });
+    }
+    // @end
+
+    // @if content.placements
     private static GenerationStep.Decoration step(int code) {
         // @if content.biome_ores
         if (code == 0) return GenerationStep.Decoration.UNDERGROUND_ORES;
@@ -40,18 +67,19 @@ final class ContentFeatures {
         throw invalid();
     }
 
+    // @end
+
     static void install() {
         var bytes = new byte[65536];
         int length = ContentApi.biomeFeatures(bytes);
         if (length < 4 || length > bytes.length) throw invalid();
         var data = ByteBuffer.wrap(bytes, 0, length);
-        if (data.getInt() != 0x52464f32) throw invalid();
+        if (data.getInt() != 0x52464f33) throw invalid();
         var rules = new LinkedHashMap<Identifier, Runnable>();
         while (data.hasRemaining()) {
-            var feature = key(data);
-            if (!feature.getNamespace().equals("@ID@") || !data.hasRemaining()) throw invalid();
+            var id = key(data);
+            if (!id.getNamespace().equals("@ID@") || !data.hasRemaining()) throw invalid();
             int code = Byte.toUnsignedInt(data.get());
-            var step = step(code & ~7);
             Predicate<BiomeSelectionContext> selector = switch (code & 7) {
                 case 0 -> BiomeSelectors.foundInOverworld();
                 case 1 -> BiomeSelectors.foundInTheNether();
@@ -60,9 +88,18 @@ final class ContentFeatures {
                 case 4 -> BiomeSelectors.tag(TagKey.create(Registries.BIOME, key(data)));
                 default -> throw invalid();
             };
-            Runnable add = () -> BiomeModifications.addFeature(selector, step,
-                    ResourceKey.create(Registries.PLACED_FEATURE, feature));
-            if (rules.putIfAbsent(feature, add) != null) throw invalid();
+            Runnable add = null;
+            // @if content.climate
+            if ((code & ~7) == 16) add = climate(data, id, selector);
+            // @end
+            // @if content.placements
+            if (add == null) {
+                var step = step(code & ~7);
+                add = () -> BiomeModifications.addFeature(selector, step,
+                        ResourceKey.create(Registries.PLACED_FEATURE, id));
+            }
+            // @end
+            if (add == null || rules.putIfAbsent(id, add) != null) throw invalid();
         }
         rules.values().forEach(Runnable::run);
     }

@@ -55,6 +55,7 @@ fn main() {
         "content_entity_provider",
         "content_attachment_observe",
         "content_biome_features",
+        "content_climate",
         "content_vegetation",
         "content_biome_ores",
         "content_attachments",

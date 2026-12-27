@@ -683,6 +683,10 @@ pub fn lookup(query: &str) -> Result<Vec<ApiEntry>> {
             "fabric::content::BlockKey::register_item(impl FnOnce() -> Item) -> Result<ItemKey, RegistrationError>",
         ),
         (
+            "content.climate",
+            "fabric::content::BiomePatch::register(id, mob::Biomes) -> Result<(), RegistrationError>",
+        ),
+        (
             "content.data",
             "fabric::content::surface_scatter!(id, block=..., on=..., attempts=...) -> Result<PlacedFeatureKey, RegistrationError>",
         ),
@@ -942,6 +946,7 @@ mod tests {
             lookup("DimensionKey::with_level")?[0].key,
             "server.with_level"
         );
+        assert_eq!(lookup("BiomePatch::register")?[0].key, "content.climate");
         assert_eq!(lookup("surface_scatter!")?[0].key, "content.data");
         assert_eq!(
             lookup("PlacedFeatureKey::vegetation")?[0].key,

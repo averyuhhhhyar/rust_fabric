@@ -382,6 +382,8 @@ macro_rules! if_content_components {
 #[doc(hidden)]
 pub const CONTENT_BIOME_ORES: bool = cfg!(rf_content_biome_ores);
 #[doc(hidden)]
+pub const CONTENT_CLIMATE: bool = cfg!(rf_content_climate);
+#[doc(hidden)]
 pub const CONTENT_VEGETATION: bool = cfg!(rf_content_vegetation);
 #[doc(hidden)]
 pub const CONTENT_BIOME_FEATURES: bool = cfg!(rf_content_biome_features);

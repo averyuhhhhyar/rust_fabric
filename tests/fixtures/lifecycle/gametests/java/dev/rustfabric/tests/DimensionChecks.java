@@ -39,6 +39,7 @@ final class DimensionChecks {
                 || !level.getBiome(bottom).is(Biomes.THE_VOID)) {
             throw new AssertionError("Layer order, height, custom block or biome changed");
         }
+        climate(level);
         ores(level, bottom);
         surface(level, bottom, dial);
         return level;
@@ -104,6 +105,19 @@ final class DimensionChecks {
             }
         }
         if (pumpkins == 0 || pumpkins > 16) throw new AssertionError("Scatter count " + pumpkins);
+    }
+
+    static void climate(Level level) {
+        var biomes = level.registryAccess().lookupOrThrow(Registries.BIOME);
+        var selected = biomes.getOrThrow(Biomes.THE_VOID).value();
+        var other = biomes.getOrThrow(Biomes.PLAINS).value();
+        if (!selected.hasPrecipitation() || selected.getBaseTemperature() != 1.375F
+                || (selected.getWaterColor() & 0xffffff) != 0x256891) {
+            throw new AssertionError("Biome update absent after load or synchronization");
+        }
+        if (other.getBaseTemperature() == 1.375F || (other.getWaterColor() & 0xffffff) == 0x256891) {
+            throw new AssertionError("Biome modification crossed its selector");
+        }
     }
 
     private static BlockPos marker(ServerLevel level) {

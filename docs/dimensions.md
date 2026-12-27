@@ -121,3 +121,28 @@ per chunk samples one column using the world generation surface height.
 A failed check skips that column. Choose biomes carefully because a biome
 selector also matches other dimensions containing that biome. For a
 dimension-specific decoration, target a biome unique to that dimension.
+
+## Change climate and water tint
+
+```rust
+use fabric::content::{BiomePatch, RegistrationError, mob::Biomes};
+
+fn marshes() -> Result<(), RegistrationError> {
+    BiomePatch::new()
+        .precipitation(true)
+        .temperature(0.25)
+        .downfall(0.8)
+        .water_color([0x28, 0x78, 0x85])
+        .register("amber:marsh_climate", Biomes::Tag("amber:wetlands"))
+}
+```
+
+Call the builder from common initialization. Supply a unique ID under your
+mod's namespace, distinct from your feature registrations. The replacement
+runs against each selected biome during registry construction. Omitted
+fields retain their values. An empty change, nonfinite temperature or
+downfall outside 0–1 is an error. Water tint uses three RGB bytes. Snow or
+rain still depends on local temperature. Other mods may apply later changes.
+
+The selector applies to every dimension using that biome. Changing the
+climate does not regenerate or rewrite existing terrain.

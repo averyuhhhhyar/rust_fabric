@@ -270,7 +270,7 @@ pub(super) fn schema_fingerprint(catalog: &str, statics: &str) -> String {
     );
     digest.update(b":component-default-v1:context-id-slot-present32-value32");
     digest.update(b":components-v1:RFP1:u16-key:bool1:slot32-stack-identity:present32+value32");
-    digest.update(b":biome-features-v2:RFO2:placed16:biome-kind3-step8:optional-key16");
+    digest.update(b":biome-features-v3:RFO3:id16:biome-kind3-vegetation8-climate16:optional-key16:climateflags8:rain1+value2-temp4f32-downfall8f32-rgb16x3");
     digest.update(
         b":attachments-v2:RFA1:u16-key:flags-bool1-persistent2-copy4-watch8:slot32:present32+value32:observe-slot32-uuid128-before64-after64",
     );
@@ -433,6 +433,8 @@ pub fn linked_registration(key: &str) -> bool {
             | "content.components.builder.v1"
             | "content.components.dirty.v1"
             | "content.components.set.v1"
+            | "content.climate"
+            | "content.placements"
             | "content.biome_features"
             | "content.vegetation"
             | "content.biome_ores"
@@ -865,8 +867,11 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
         ],
     );
     graph.insert("content.biome_features".into(), vec![]);
-    for key in ["content.biome_ores", "content.vegetation"] {
+    for key in ["content.climate", "content.placements"] {
         graph.insert(key.into(), vec!["content.biome_features".into()]);
+    }
+    for key in ["content.biome_ores", "content.vegetation"] {
+        graph.insert(key.into(), vec!["content.placements".into()]);
     }
     graph.insert("content.attachments".into(), vec![]);
     graph.insert(
@@ -1370,6 +1375,7 @@ pub fn prepare(dir: &Path, selection: &Selection) -> Result<PathBuf> {
             "content_biome_features",
             plan.includes("content.biome_features"),
         ),
+        ("content_climate", plan.includes("content.climate")),
         ("content_vegetation", plan.includes("content.vegetation")),
         ("content_biome_ores", plan.includes("content.biome_ores")),
         ("content_attachments", plan.includes("content.attachments")),
@@ -2277,6 +2283,27 @@ mod tests {
                     .includes(key)
             );
         }
+        Ok(())
+    }
+
+    #[test]
+    fn climate_changes_only_share_the_biome_batch() -> Result<()> {
+        let climate = select(&["content.climate"])?;
+        assert!(climate.includes("content.biome_features") && climate.events.is_empty());
+        for key in [
+            "content.placements",
+            "content.biome_ores",
+            "content.vegetation",
+            "content.data",
+            "content.mob_spawn",
+        ] {
+            assert!(!climate.includes(key) && !select(&[key])?.includes("content.climate"));
+        }
+        assert!(
+            !Selection::new(Mode::Full, Default::default())
+                .plan()?
+                .includes("content.climate")
+        );
         Ok(())
     }
 

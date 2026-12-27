@@ -65,6 +65,22 @@ pub fn pack() {
     .expect("different biome")
     .vegetation(fabric::content::mob::Biomes::Key("minecraft:plains"))
     .unwrap();
+    let rain = fabric::content::BiomePatch::new()
+        .precipitation(true)
+        .temperature(1.375)
+        .downfall(0.75)
+        .water_color([0x25, 0x68, 0x91]);
+    let rain_id = "rustfabric_lifecycle:quarry_rain";
+    assert_eq!(
+        fabric::content::BiomePatch::new().register(rain_id, target),
+        Err(fabric::content::RegistrationError::InvalidBiomePatch)
+    );
+    rain.register(rain_id, target)
+        .expect("targeted quarry rain");
+    assert_eq!(
+        rain.register(rain_id, target),
+        Err(fabric::content::RegistrationError::Duplicate)
+    );
     let quarry = fabric::content::flat_dimension!(
         "rustfabric_lifecycle:quarry",
         biome = "minecraft:the_void",

@@ -557,6 +557,12 @@ mod tests {
             (Mode::Selected, vec!["content.component_read"], false),
             (Mode::Selected, vec!["content.components.default.v1"], false),
             (Mode::Selected, vec!["content.components.set.v1"], false),
+            (Mode::Selected, vec!["content.climate"], false),
+            (
+                Mode::Selected,
+                vec!["content.climate", "content.vegetation"],
+                false,
+            ),
             (Mode::Selected, vec!["content.biome_ores"], false),
             (Mode::Selected, vec!["content.vegetation"], false),
             (
@@ -769,7 +775,18 @@ mod tests {
             if features {
                 let java = std::fs::read_to_string(feature_source)?;
                 assert!(!java.contains("net.minecraft.client.") && !java.contains("@ID@"));
-                assert!(java.contains("BiomeModifications.addFeature("));
+                assert_eq!(
+                    java.contains("BiomeModifications.addFeature("),
+                    plan.includes("content.placements")
+                );
+                assert_eq!(
+                    java.contains("context.getWeather()"),
+                    plan.includes("content.climate")
+                );
+                assert_eq!(
+                    java.contains("context.getEffects()"),
+                    plan.includes("content.climate")
+                );
                 assert_eq!(
                     java.contains("Decoration.UNDERGROUND_ORES"),
                     plan.includes("content.biome_ores")
