@@ -130,6 +130,7 @@ impl SelectionMode {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Selector {
     mode: SelectionMode,
+    pub(crate) assigned: bool,
     polygon: Option<Polygon>,
     hull: Option<Arc<Hull>>,
     round: Option<Round>,
@@ -138,6 +139,14 @@ pub(crate) struct Selector {
 }
 
 impl Selector {
+    /// Preserve the current selector kind across a world change, without
+    /// carrying over any corners, vertices or dimension-specific bounds.
+    pub(crate) fn unassigned(&self) -> Self {
+        Self {
+            mode: self.mode,
+            ..Self::default()
+        }
+    }
     pub fn region(&self) -> Result<CuboidRegion> {
         let selection = self.selection()?;
         if !selection.is_cuboid() {
@@ -184,6 +193,7 @@ impl Selector {
     }
 
     pub fn select(&mut self, region: CuboidRegion) {
+        self.assigned = true;
         if matches!(
             self.mode,
             SelectionMode::Convex | SelectionMode::Round(_) | SelectionMode::Polygon { .. }
@@ -223,6 +233,7 @@ impl Selector {
     }
 
     pub fn clear(&mut self) {
+        self.assigned = true;
         self.polygon = None;
         self.hull = None;
         self.round = None;
@@ -231,6 +242,7 @@ impl Selector {
     }
 
     pub fn switch(&mut self, mode: SelectionMode) {
+        self.assigned = true;
         if self.mode == mode {
             return;
         }
@@ -290,6 +302,7 @@ impl Selector {
     }
 
     pub fn update(&mut self, secondary: bool, point: Point) -> bool {
+        self.assigned = true;
         if self.mode == SelectionMode::Convex {
             if !secondary {
                 self.clear();
@@ -359,6 +372,7 @@ impl Selector {
     }
 
     pub fn set(&mut self, secondary: bool, point: Point) -> Result<String> {
+        self.assigned = true;
         if secondary && self.mode == SelectionMode::Round(Kind::Cylinder) && self.round.is_none() {
             return Err(Error::message(
                 "You must select the center point before setting the radius.",

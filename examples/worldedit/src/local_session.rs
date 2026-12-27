@@ -32,17 +32,40 @@ pub struct LocalSession {
     placement: Placement,
 }
 
-/// A tool assignment follows the actor across worlds. Selection, history
-/// and click coalescing belong to the level where the operation takes place.
+/// Tools follow the actor across worlds. History and click coalescing
+/// belong to the level where the operation takes place.
 #[derive(Default)]
 pub(crate) struct Actor {
     worlds: HashMap<String, LocalSession>,
     wands: Wands,
+    current: Option<String>,
+    saved_selector: Option<(String, Selector)>,
 }
 
 impl Actor {
     pub(crate) fn in_world(&mut self, dimension: String) -> (&mut LocalSession, &mut Wands) {
-        (self.worlds.entry(dimension).or_default(), &mut self.wands)
+        if self.current.as_ref() == Some(&dimension) {
+            return (self.worlds.entry(dimension).or_default(), &mut self.wands);
+        }
+        // LocalSession.getRegionSelector changes selection worlds only
+        // when the user starts choosing a region there. An unrelated
+        // command in another world must not discard the last selection.
+        let mut selector = Selector::default();
+        if let Some(last) = self.current.replace(dimension.clone())
+            && let Some(previous) = self.worlds.get_mut(&last)
+        {
+            let old = std::mem::take(&mut previous.selector);
+            selector = old.unassigned();
+            if old.assigned {
+                self.saved_selector = Some((last, old));
+            }
+        }
+        if let Some((_, saved)) = self.saved_selector.take_if(|(id, _)| id == &dimension) {
+            selector = saved;
+        }
+        let state = self.worlds.entry(dimension).or_default();
+        state.selector = selector;
+        (state, &mut self.wands)
     }
 }
 
@@ -137,6 +160,20 @@ mod tests {
         assert_eq!(world("player").as_deref(), Some("example:test"));
         clear();
         assert!(world("player").is_none());
+    }
+
+    #[test]
+    fn only_starting_a_new_selection_discards_the_previous_world() {
+        let mut actor = Actor::default();
+        let p = crate::math::BlockVector3::ZERO;
+        actor.in_world("a".into()).0.selector.set(false, p).unwrap();
+        assert!(actor.in_world("b".into()).0.selector.primary.is_none());
+        assert_eq!(actor.in_world("a".into()).0.selector.primary, Some(p));
+        actor.in_world("b".into()).0.selector.set(true, p).unwrap();
+        assert!(actor.in_world("a".into()).0.selector.primary.is_none());
+        assert_eq!(actor.in_world("b".into()).0.selector.secondary, Some(p));
+        actor.in_world("a".into()).0.selector.clear();
+        assert!(actor.in_world("b".into()).0.selector.secondary.is_none());
     }
 
     #[test]
