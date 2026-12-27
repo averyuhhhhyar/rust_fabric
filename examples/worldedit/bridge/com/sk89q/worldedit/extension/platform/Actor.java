@@ -3,12 +3,14 @@
 
 package com.sk89q.worldedit.extension.platform;
 
+import com.sk89q.worldedit.session.SessionOwner;
+import com.sk89q.worldedit.util.Identifiable;
+import com.sk89q.worldedit.util.auth.Subject;
 import com.sk89q.worldedit.util.formatting.text.Component;
 
 /** Actor operations used by placement and selection limits. */
-public interface Actor {
+public interface Actor extends Identifiable, SessionOwner, Subject {
     String getName();
     boolean isPlayer();
-    boolean hasPermission(String permission);
     void print(Component message);
 }

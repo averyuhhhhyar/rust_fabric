@@ -6,6 +6,7 @@ package com.sk89q.worldedit;
 import com.sk89q.worldedit.extension.factory.BlockFactory;
 import com.sk89q.worldedit.extension.factory.MaskFactory;
 import com.sk89q.worldedit.extension.platform.PlatformManager;
+import com.sk89q.worldedit.session.SessionManager;
 import com.sk89q.worldedit.util.eventbus.EventBus;
 
 /** One event bus and platform registry per WorldEdit class loader. */
@@ -14,6 +15,7 @@ public final class WorldEdit {
 
     private final EventBus eventBus = new EventBus();
     private final PlatformManager platformManager = new PlatformManager(this);
+    private final SessionManager sessions = new SessionManager(this);
 
     private final BlockFactory blockFactory = new BlockFactory(this);
     private final MaskFactory maskFactory = new MaskFactory(this);
@@ -23,6 +25,7 @@ public final class WorldEdit {
     public static WorldEdit getInstance() { return INSTANCE; }
     public BlockFactory getBlockFactory() { return blockFactory; }
     public MaskFactory getMaskFactory() { return maskFactory; }
+    public SessionManager getSessionManager() { return sessions; }
     public EventBus getEventBus() { return eventBus; }
     public PlatformManager getPlatformManager() { return platformManager; }
     public LocalConfiguration getConfiguration() { return platformManager.getConfiguration(); }

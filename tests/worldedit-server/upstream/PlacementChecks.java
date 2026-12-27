@@ -8,14 +8,24 @@ import com.sk89q.worldedit.math.BlockVector3;
 import com.sk89q.worldedit.regions.selector.CuboidRegionSelector;
 import com.sk89q.worldedit.session.Placement;
 import com.sk89q.worldedit.session.PlacementType;
+import com.sk89q.worldedit.session.SessionKey;
 import com.sk89q.worldedit.util.formatting.text.Component;
 import java.util.Optional;
+import java.util.UUID;
 
 /** Exercise selectors, overflow and permission changes outside the upstream Mockito cases. */
 public final class PlacementChecks {
     private PlacementChecks() {}
 
+    private record Key(UUID getUniqueId, String getName) implements SessionKey {
+        public boolean isActive() { return true; }
+        public boolean isPersistent() { return false; }
+    }
+
     private static final class Caller implements Actor {
+        private final SessionKey key = new Key(new UUID(0, 1), "selector");
+        public SessionKey getSessionKey() { return key; }
+        public UUID getUniqueId() { return key.getUniqueId(); }
         boolean unrestricted;
         public boolean isPlayer() { return false; }
         public String getName() { return "selector"; }

@@ -18,6 +18,13 @@ public class LocalSession {
     private transient RegionSelector selector = new CuboidRegionSelector();
     private transient Placement placement = new Placement(PlacementType.PLAYER, BlockVector3.ZERO);
     private transient World worldOverride;
+    private transient int maxBlocksChanged = -1;
+    private transient int maxTimeoutTime;
+
+    public int getBlockChangeLimit() { return maxBlocksChanged; }
+    public void setBlockChangeLimit(int limit) { maxBlocksChanged = limit; }
+    public int getTimeout() { return maxTimeoutTime; }
+    public void setTimeout(int timeout) { maxTimeoutTime = timeout; }
 
     public boolean hasWorldOverride() {
         return worldOverride != null && worldOverride.isValid();
