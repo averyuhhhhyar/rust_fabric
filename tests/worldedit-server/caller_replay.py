@@ -32,6 +32,7 @@ OBSERVATIONS = {
     "DelegateChecks": 1,
     "StyleChecks": 16,
     "PaginationChecks": 29,
+    "HelpChecks": 24,
     "BlockMapChecks": 10,
     "ConvolutionChecks": 65,
     "ItemNbtChecks": 5,
@@ -131,6 +132,12 @@ CHECKS = {
     + [
         "com.sk89q.worldedit.function.operation." + name
         for name in ("Operation", "OperationQueue", "RunContext")
+    ],
+    "HelpChecks": [
+        "com.sk89q.worldedit.util.formatting.component.CommandListBox",
+        "com.sk89q.worldedit.util.formatting.component.SideEffectBox",
+        "com.sk89q.worldedit.util.formatting.component.LabelFormat",
+        "com.sk89q.worldedit.util.SideEffectSet",
     ],
     "PaginationChecks": [
         "com.sk89q.worldedit.util.formatting.component." + name
@@ -346,6 +353,7 @@ def windows_jvm(java):
 
 # Check origins for partially implemented owners without claiming their entire public surface.
 ORIGINS_ONLY = {
+    "HelpChecks": ["com.sk89q.worldedit.util.formatting.WorldEditText"],
     "ChatChecks": [
         "com.sk89q.worldedit.util.formatting.text.Component",
         "com.sk89q.worldedit.util.formatting.text.format.Style",
@@ -390,6 +398,7 @@ EXPORTS = {
     "AffineChecks": ("AffineValues", "AffineTransform"),
     "BlockTransformChecks": ("AffineValues", "BlockTransformExtent"),
     "PaginationChecks": ("ChatLayout", "MessageBox"),
+    "HelpChecks": ("SideEffects", "SideEffectBox"),
     "StyleChecks": ("StyleFormat", "StyleSerializer"),
     "BlockMapChecks": ("BlockMapIndex", "BlockMap"),
     "ConvolutionChecks": ("Convolution", "Kernel"),

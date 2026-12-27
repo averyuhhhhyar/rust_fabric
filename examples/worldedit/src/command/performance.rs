@@ -301,6 +301,31 @@ pub(super) fn perf(call: &mut Call, args: &mut Arguments) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn command_text_matches_the_us_effect_panel() {
+        let labels =
+            include_str!("../../resources/com/sk89q/worldedit/util/formatting/parser.properties");
+        let check = |name: &str, text: &str| {
+            let entry = format!("worldedit.sideeffect.{name}={text}");
+            assert!(labels.lines().any(|line| line == entry), "{entry}");
+        };
+        for effect in SideEffect::ALL {
+            if effect.exposed() {
+                check(effect.name(), display(effect));
+            }
+        }
+        for effect in SUPPORTED {
+            check(
+                &format!("{}.description", effect.name()),
+                description(effect),
+            );
+        }
+        check("state.off", label(State::Off));
+        check("state.on", label(State::On));
+        check("state.delayed", label(State::Delayed));
+    }
+
     #[test]
     fn fast_accepts_boolean_aliases_but_perf_only_accepts_states() {
         for value in ["off", "f", "false", "n", "NO"] {

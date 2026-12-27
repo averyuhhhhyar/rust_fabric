@@ -19,7 +19,9 @@ public final class WorldEditText {
     private WorldEditText() {}
 
     private static MessageFormat lookup(Locale locale, String key) {
-        var messages = ResourceBundle.getBundle("com.sk89q.worldedit.util.formatting.parser", locale);
+        // Do not select the process language when an explicit locale needs the root messages.
+        var messages = ResourceBundle.getBundle("com.sk89q.worldedit.util.formatting.parser", locale,
+            ResourceBundle.Control.getNoFallbackControl(ResourceBundle.Control.FORMAT_DEFAULT));
         if (!messages.containsKey(key)) return null;
         return new MessageFormat(messages.getString(key).replace("'", "''"), locale);
     }

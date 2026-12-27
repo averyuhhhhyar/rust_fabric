@@ -9,8 +9,6 @@ public class CodeFormat extends TextComponentProducer {
     private CodeFormat() {}
 
     public static TextComponent wrap(String... texts) {
-        var line = TextComponent.builder().color(TextColor.AQUA);
-        for (var text : texts) line.append(text);
-        return line.build();
+        return colored(TextColor.AQUA, texts);
     }
 }

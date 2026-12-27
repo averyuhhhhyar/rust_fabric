@@ -9,8 +9,6 @@ public class SubtleFormat extends TextComponentProducer {
     private SubtleFormat() {}
 
     public static TextComponent wrap(String... texts) {
-        var line = TextComponent.builder().color(TextColor.GRAY);
-        for (var text : texts) line.append(text);
-        return line.build();
+        return colored(TextColor.GRAY, texts);
     }
 }

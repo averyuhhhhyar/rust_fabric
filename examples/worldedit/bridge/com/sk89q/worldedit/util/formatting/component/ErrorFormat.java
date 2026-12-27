@@ -9,8 +9,6 @@ public class ErrorFormat extends TextComponentProducer {
     private ErrorFormat() {}
 
     public static TextComponent wrap(String... texts) {
-        var line = TextComponent.builder().color(TextColor.RED);
-        for (var text : texts) line.append(text);
-        return line.build();
+        return colored(TextColor.RED, texts);
     }
 }
