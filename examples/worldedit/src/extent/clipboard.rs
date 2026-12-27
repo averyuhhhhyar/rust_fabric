@@ -40,6 +40,8 @@ pub(crate) struct BlockArrayClipboard {
     pub entities: BTreeMap<usize, Arc<[u8]>>,
     /// Detached, movable entities from an in-game copy or cut.
     pub occupants: Vec<super::entities::Snapshot>,
+    /// Imported entities are inert throughout a clipping operation.
+    pub(crate) stored: Vec<super::entities::Stored>,
 }
 
 /// Resolve each distinct source state once. A None destination omits the
@@ -68,6 +70,21 @@ pub(crate) struct Filter {
 }
 
 impl BlockArrayClipboard {
+    /// Validate an entity request before opening an edit or binding a brush.
+    /// Imported records are for schematic I/O only. A mixed clipboard must
+    /// never paste just its in-game entities and silently omit the rest.
+    pub(crate) fn entities_for_paste(&self, include: bool) -> Result<&[super::entities::Snapshot]> {
+        if !include {
+            return Ok(&[]);
+        }
+        if !self.stored.is_empty() {
+            return Err(Error::message(
+                "Pasting entities from a schematic is unsupported. Omit -e to paste blocks.",
+            ));
+        }
+        Ok(&self.occupants)
+    }
+
     pub fn capture(
         source: &mut Context,
         selection: impl Into<Selection>,
@@ -94,6 +111,7 @@ impl BlockArrayClipboard {
             states,
             biomes: None,
             occupants: Vec::new(),
+            stored: Vec::new(),
             entities,
         })
     }
@@ -289,6 +307,7 @@ mod tests {
     fn direct_copy_keeps_air_void_and_tags_while_default_paste_excludes_only_void() {
         let mut clip = BlockArrayClipboard {
             occupants: Vec::new(),
+            stored: Vec::new(),
             selection: CuboidRegion::new(Point::ZERO, Point::EAST * 3).into(),
             origin: Point::ZERO,
             states: vec![state(5), state(0), state(8), state(5)],
@@ -328,6 +347,7 @@ mod tests {
         selector.set(true, Point::SOUTH * 2).unwrap();
         let mut clip = BlockArrayClipboard {
             occupants: Vec::new(),
+            stored: Vec::new(),
             selection: selector.selection().unwrap(),
             origin: Point::ZERO,
             states: vec![state(1); 9],
@@ -361,6 +381,7 @@ mod tests {
         let origin = Point::new(32, 160, 32);
         let mut clip = BlockArrayClipboard {
             occupants: Vec::new(),
+            stored: Vec::new(),
             selection: region.into(),
             origin,
             states: vec![state(1); 9],

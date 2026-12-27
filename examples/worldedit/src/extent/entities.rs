@@ -13,8 +13,8 @@ use fabric::{
 };
 use std::sync::Arc;
 
-const BUDGET: usize = 4 * 1024 * 1024;
-const MAX_COUNT: usize = 1024;
+pub(super) const BUDGET: usize = 4 * 1024 * 1024;
+pub(super) const MAX_COUNT: usize = 1024;
 
 #[fabric::java_method(
     class = "dev.rustfabric.worldedit.ClipboardEntities",
@@ -192,6 +192,50 @@ impl Snapshot {
     }
 }
 
+/// A schematic can be re-saved or transformed without treating anything it
+/// supplied as a live entity. Keep the field private. Only Snapshot (created
+/// by the server capture path) may be passed to Changes.
+#[derive(Clone)]
+pub(crate) struct Stored(Snapshot);
+
+impl Stored {
+    pub(super) fn new(position: [f64; 3], [yaw, pitch]: [f32; 2], tag: Arc<[u8]>) -> Self {
+        Self(Snapshot {
+            key: None,
+            position,
+            yaw,
+            pitch,
+            tag,
+        })
+    }
+    pub(super) fn raw(&self) -> ([f64; 3], [f32; 2], &[u8]) {
+        (self.0.position, [self.0.yaw, self.0.pitch], &self.0.tag)
+    }
+
+    pub(super) fn from_clipboard(
+        file: &[Self],
+        live: &[Snapshot],
+        origin: Point,
+        transform: Transform,
+    ) -> Result<Vec<Self>> {
+        file.iter()
+            .map(|row| &row.0)
+            .chain(live)
+            .map(|entry| {
+                if transform == Transform::default() {
+                    Ok(Self::new(
+                        entry.position,
+                        [entry.yaw, entry.pitch],
+                        Arc::clone(&entry.tag),
+                    ))
+                } else {
+                    entry.transformed(origin, origin, transform).map(Self)
+                }
+            })
+            .collect()
+    }
+}
+
 pub(crate) struct Changes {
     spawn: bool,
     rows: Vec<Snapshot>,
@@ -331,6 +375,42 @@ mod tests {
             key: Some([1; 20]),
             tag: Arc::from([10u8, 0, 0, 0]),
         }
+    }
+
+    #[test]
+    fn entity_paste_refuses_inert_records_before_even_a_partial_paste() {
+        use crate::extent::clipboard::BlockArrayClipboard;
+        use fabric::server::blocks::StateId;
+
+        let point = Point::new(0, 1, 0);
+        let mut data = BlockArrayClipboard {
+            selection: CuboidRegion::new(point, point).into(),
+            origin: point,
+            states: vec![StateId::from_raw(1).unwrap()],
+            biomes: None,
+            entities: Default::default(),
+            occupants: Vec::new(),
+            stored: Vec::new(),
+        };
+        assert!(data.entities_for_paste(true).unwrap().is_empty());
+        data.occupants.push(sample(0.5));
+        let live = data.entities_for_paste(true).unwrap();
+        assert_eq!(live.len(), 1);
+        assert_eq!(live[0].key, Some([1; 20]));
+        assert!(data.entities_for_paste(false).unwrap().is_empty());
+
+        let row = &data.occupants[0];
+        data.stored.push(Stored::new(
+            row.position,
+            [row.yaw, row.pitch],
+            Arc::clone(&row.tag),
+        ));
+        assert!(matches!(data.entities_for_paste(true), Err(Error::User(_))));
+        assert_eq!(data.occupants[0].key, Some([1; 20]));
+        data.occupants.clear();
+        assert!(matches!(data.entities_for_paste(true), Err(Error::User(_))));
+        assert!(data.entities_for_paste(false).unwrap().is_empty());
+        assert_eq!(data.stored[0].raw().0, [0.5, 1.25, 0.5]);
     }
 
     #[test]

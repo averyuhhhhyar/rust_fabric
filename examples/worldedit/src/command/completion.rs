@@ -234,11 +234,7 @@ fn starting_with(words: &[&str], prefix: &str) -> Vec<String> {
 fn clipboard_mask(source: &mut Context, mask: &str) -> fabric::Result<bool> {
     use crate::local_session;
     let identity = source.player_id()?.unwrap_or_default();
-    let dimension = match local_session::world(&identity) {
-        Some(key) => key.to_string(),
-        None => source.dimension()?,
-    };
-    if !local_session::has_clipboard(identity, dimension) {
+    if !local_session::has_clipboard(&identity) {
         return Ok(false);
     }
     valid_mask(source, mask, "<sourceMask>")

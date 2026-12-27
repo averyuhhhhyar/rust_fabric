@@ -221,6 +221,7 @@ mod tests {
             cells: vec![0],
             biomes: None,
             entities: Default::default(),
+            occupants: Vec::new(),
         }
     }
 

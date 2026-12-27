@@ -140,15 +140,16 @@ fn paste(call: &mut Call, args: &Arguments, filter: Filter) -> Result<()> {
     let mut count = 0;
     let mut biomes = 0;
     if !only_select {
+        let entities = data.entities_for_paste(args.flag('e'))?;
         let palette = data.palette(call.source, &mut call.state.blocks, transform, filter)?;
         call.edit(|edit| {
             count = data.paste(edit, &palette, to, transform, 0.)?;
             if args.flag('b') {
                 biomes = data.paste_biomes(edit, to, transform)?;
             }
-            if args.flag('e') && !data.occupants.is_empty() {
+            if !entities.is_empty() {
                 occupants = edit.occupants(crate::extent::entities::Changes::paste(
-                    &data.occupants,
+                    entities,
                     data.origin,
                     to,
                     transform,

@@ -44,6 +44,8 @@ impl Stamp {
         for edge in [size.x, size.y, size.z] {
             limit(call, f64::from(edge) / 2. - 1.)?;
         }
+        // The brush keeps this exact immutable clipboard even after a new //copy.
+        let occupants = !holder.data.entities_for_paste(args.flag('e'))?.is_empty();
         let offset = if args.flag('o') {
             Point::ZERO
         } else {
@@ -60,7 +62,7 @@ impl Stamp {
             palette,
             offset,
             biomes: args.flag('b'),
-            occupants: args.flag('e'),
+            occupants,
         })
     }
 
@@ -113,7 +115,7 @@ impl Stamp {
             if self.biomes {
                 data.paste_biomes_masked(session, to, *transform, mask)?;
             }
-            if self.occupants && !data.occupants.is_empty() {
+            if self.occupants {
                 session.occupants(crate::extent::entities::Changes::paste(
                     &data.occupants,
                     data.origin,

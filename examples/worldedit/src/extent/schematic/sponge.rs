@@ -17,6 +17,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+mod occupants;
 type Compound = HashMap<String, Value>;
 
 // Official Minecraft 26.4.1 data version. Newer data needs a data fixer.
@@ -197,6 +198,12 @@ pub(super) fn write(s: &Schematic, mut file: impl Write) -> Result<()> {
         }
         let tags = encode_palette(volume.palette.iter().map(Biome::key), &volume.cells)?;
         schematic.insert("Biomes".into(), Value::Compound(tags));
+    }
+    if !s.occupants.is_empty() {
+        schematic.insert(
+            "Entities".into(),
+            occupants::encode(&s.occupants, s.region.min())?,
+        );
     }
     let root = Compound::from([("Schematic".into(), Value::Compound(schematic))]);
     let mut encoder = GzEncoder::new(&mut file, Compression::default());
@@ -380,6 +387,11 @@ pub(super) fn read(input: impl Read) -> Result<Schematic> {
     let (region, origin) = extent(&s, version)?;
     let len = region.checked_len()?;
     let biomes = decode_biomes(&mut s, version, region)?.map(Arc::new);
+    let occupants = if version == 3 {
+        occupants::decode(s.remove("Entities"), region.min())?
+    } else {
+        Vec::new()
+    };
     let mut blocks = if version == 3 {
         compound(s.remove("Blocks"))?
     } else {
@@ -396,6 +408,7 @@ pub(super) fn read(input: impl Read) -> Result<Schematic> {
         .or_else(|| blocks.remove("TileEntities"));
     let entities = decode_entities(tags, region, version)?;
     Ok(Schematic {
+        occupants,
         biomes,
         region,
         origin,

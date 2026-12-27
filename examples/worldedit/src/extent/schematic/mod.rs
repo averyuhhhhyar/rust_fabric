@@ -9,6 +9,7 @@ pub(crate) mod storage;
 
 use super::biomes::BiomeVolume;
 use super::clipboard::{BlockArrayClipboard, ClipboardHolder, Filter};
+use super::entities::Stored;
 use crate::{
     Error, Result,
     function::BlockCatalog,
@@ -28,6 +29,7 @@ struct Schematic {
     cells: Vec<u32>,
     biomes: Option<Arc<BiomeVolume>>,
     entities: BTreeMap<usize, Arc<[u8]>>,
+    occupants: Vec<Stored>,
 }
 
 impl Schematic {
@@ -57,6 +59,12 @@ impl Schematic {
             cells,
             biomes: data.biomes.clone(),
             entities: data.entities.clone(),
+            occupants: Stored::from_clipboard(
+                &data.stored,
+                &data.occupants,
+                data.origin,
+                Transform::default(),
+            )?,
         })
     }
 
@@ -77,6 +85,7 @@ impl Schematic {
             .collect();
         Ok(BlockArrayClipboard {
             occupants: Vec::new(),
+            stored: self.occupants,
             biomes: self.biomes,
             selection: self.region.into(),
             origin: self.origin,
@@ -125,6 +134,12 @@ impl ClipboardHolder {
         }
         Ok(Arc::new(BlockArrayClipboard {
             occupants: Vec::new(),
+            stored: Stored::from_clipboard(
+                &self.data.stored,
+                &self.data.occupants,
+                origin,
+                self.transform,
+            )?,
             biomes: biomes.map(Arc::new),
             selection: region.into(),
             origin,
@@ -155,6 +170,16 @@ mod tests {
         ]);
         let data = BlockArrayClipboard {
             occupants: Vec::new(),
+            stored: vec![Stored::new(
+                [-3.25, 65.25, 22.50],
+                [90., -35.],
+                fastnbt::to_bytes(&HashMap::from([(
+                    "id",
+                    Value::String("minecraft:marker".into()),
+                )]))
+                .unwrap()
+                .into(),
+            )],
             biomes: Some(Arc::new(BiomeVolume {
                 palette: ["custom:desert", "minecraft:desert"]
                     .map(|name| fabric::server::biomes::Biome::from_key(name).unwrap())
@@ -181,6 +206,13 @@ mod tests {
             .clipboard(|name| Ok(state(names.iter().position(|s| *s == name).unwrap() as i32)))
             .unwrap();
         assert_eq!(result.states, data.states);
+        assert!(result.occupants.is_empty());
+        assert_eq!(result.stored.len(), 1);
+        let (pos, angle, record) = result.stored[0].raw();
+        assert_eq!(pos, [-3.25, 65.25, 22.50]);
+        assert_eq!(angle, [90., -35.]);
+        let saved: HashMap<String, Value> = nbt::read(record).unwrap();
+        assert_eq!(saved["id"].as_str(), Some("minecraft:marker"));
         assert_eq!(result.biomes, data.biomes);
         assert_eq!(result.origin, data.origin);
         assert_eq!(result.selection.bounds, data.selection.bounds);

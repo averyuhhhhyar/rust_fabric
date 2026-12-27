@@ -35,7 +35,7 @@ pub struct LocalSession {
     placement: Placement,
 }
 
-/// Tools and the history cursor follow the actor. Each recorded edit
+/// Tools, clipboard and the history cursor follow the actor. Each recorded edit
 /// resolves its original level separately. Click coalescing stays local.
 #[derive(Default)]
 pub(crate) struct Actor {
@@ -61,6 +61,7 @@ impl Actor {
         // command in another world must not discard the last selection.
         let mut selector = Selector::default();
         let mut history = History::default();
+        let mut clipboard = None;
         let mut last_script = None;
         let mut drawing = false;
         let mut cui = crate::command::cui::Link::default();
@@ -68,6 +69,7 @@ impl Actor {
             && let Some(previous) = self.worlds.get_mut(&last)
         {
             history = std::mem::take(&mut previous.history);
+            clipboard = previous.clipboard.take();
             last_script = previous.last_script.take();
             drawing = std::mem::take(&mut previous.draw_selection);
             cui = std::mem::take(&mut previous.cui);
@@ -83,6 +85,7 @@ impl Actor {
         let state = self.worlds.entry(dimension).or_default();
         state.selector = selector;
         state.history = history;
+        state.clipboard = clipboard;
         state.last_script = last_script;
         state.draw_selection = drawing;
         state.cui = cui;
@@ -122,15 +125,16 @@ pub(crate) fn world(identity: &str) -> Option<Rc<str>> {
 
 /// Suggestions may inspect a clipboard without opening a session or
 /// holding its borrow across a registry lookup.
-pub(crate) fn has_clipboard(identity: String, dimension: String) -> bool {
+pub(crate) fn has_clipboard(identity: &str) -> bool {
     SESSIONS.with_borrow(|sessions| {
-        let Some(actor) = sessions.get(&identity) else {
+        let Some(actor) = sessions.get(identity) else {
             return false;
         };
         actor.try_borrow().is_ok_and(|actor| {
             actor
-                .worlds
-                .get(&dimension)
+                .current
+                .as_ref()
+                .and_then(|key| actor.worlds.get(key))
                 .is_some_and(|s| s.clipboard.is_some())
         })
     })
@@ -149,6 +153,57 @@ pub(crate) fn for_actor(identity: String) -> Rc<RefCell<Actor>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clipboard_moves_with_its_owner_and_clears_across_worlds() {
+        use crate::{
+            extent::clipboard::BlockArrayClipboard, math::BlockVector3, regions::CuboidRegion,
+        };
+        use fabric::server::blocks::StateId;
+        use std::sync::Arc;
+        clear();
+        assert!(!has_clipboard("absent"));
+        assert!(existing("absent").is_none());
+        let actor = for_actor("one".into());
+        let origin = BlockVector3::ZERO;
+        let data = BlockArrayClipboard {
+            selection: CuboidRegion::new(origin, origin).into(),
+            origin,
+            states: vec![StateId::from_raw(0).unwrap()],
+            entities: Default::default(),
+            biomes: None,
+            occupants: Vec::new(),
+            stored: Vec::new(),
+        };
+        let holder: ClipboardHolder = data.into();
+        let original = Arc::clone(&holder.data);
+        actor.borrow_mut().in_world("a".into()).0.clipboard = Some(holder);
+        assert!(has_clipboard("one"));
+        assert!(!has_clipboard("two"));
+        {
+            let mut owner = actor.borrow_mut();
+            let (other, _) = owner.in_world("b".into());
+            assert!(Arc::ptr_eq(
+                &other.clipboard.as_ref().unwrap().data,
+                &original
+            ));
+            assert!(!has_clipboard("one"));
+            assert!(owner.worlds["a"].clipboard.is_none());
+        }
+        assert!(has_clipboard("one"));
+        actor.borrow_mut().in_world("c".into()).0.clipboard = None;
+        assert!(!has_clipboard("one"));
+        assert!(
+            actor
+                .borrow_mut()
+                .in_world("a".into())
+                .0
+                .clipboard
+                .is_none()
+        );
+        assert_eq!(Arc::strong_count(&original), 1);
+        clear();
+    }
 
     #[test]
     fn named_lookup_never_creates_a_session_or_crosses_server_stop() {
@@ -197,7 +252,7 @@ mod tests {
         live.in_world("world".into()).0.set_place_at_pos1(true);
         assert!(for_actor("a".into()).try_borrow_mut().is_err());
         assert!(!at_pos1("guest", "world"));
-        assert!(!has_clipboard("a".into(), "world".into()));
+        assert!(!has_clipboard("a"));
         drop(live);
         assert!(!at_pos1("a", "nether"));
         assert!(at_pos1("a", "world"));

@@ -22,7 +22,7 @@ Try `//pos1`, move a few blocks, then run `//pos2`, `//size`, `//set stone`, `//
 ## How the port works
 
 - [The command catalog](src/command/catalog.rs) lists the current Brigadier literals, aliases, permission nodes, usage declarations and Rust handlers. As in WorldEdit, a literal with a leading slash becomes a double-slash command in game.
-- [LocalSession](src/local_session.rs) keeps tool bindings and the last script name with the actor across worlds. Each dimension has its own clipboard and edit history. Nested commands cannot mutably borrow an active session. A server shutdown clears all sessions.
+- [LocalSession](src/local_session.rs) keeps tool bindings, the clipboard, the last script name and edit history with the actor across worlds. Each edit records its original level. Nested commands cannot mutably borrow an active session. A server shutdown clears all sessions.
 - [EditSession](src/edit_session.rs) batches ordered writes through the framework. [History](src/history.rs) stores block states and sparse block-entity NBT. When the transfer buffer fills, the completed prefix is recorded before resuming. Minecraft can still interrupt an edit after a partial write.
 - [ClipboardCommands](src/command/clipboard.rs) takes an owned snapshot before cut, move and other overlapping operations. A [clipboard](src/extent/clipboard.rs) keeps transformations separate from source blocks until paste. Block orientation is resolved once per unique state.
 - [SchematicCommands](src/command/schematic.rs) saves Sponge v3 schematics and reads v1–v3 block data and v2–v3 biome palettes. Try `//copy`, `//schem save house`, `/clearclipboard`, `//schem load house.schem` and `//paste -o`. Use `-f` to replace a file. The working directory is the game process's `config/worldedit/schematics`. The reader checks NBT size and nesting, the palette, every cell index and every block-entity coordinate before replacing a clipboard.
@@ -37,13 +37,24 @@ The evaluator covers numeric operators, variables, conditionals, bounded loops, 
 
 ## Current limits
 
-Only the entries in the command catalog are wired. This version covers cuboid, round, polygonal and convex selections, masks and patterns, region changes, line drawing, shape generation, flood fills, undo, redo, block clipboards and local Sponge schematics. Use `//setbiome desert`, `//replacebiome $desert badlands` and `/biomeinfo` to edit and inspect biomes. Minecraft shares each biome sample across a 4×4×4 block cell, so a change can affect neighbors outside the selection. Advanced selectors, tools, mobile entities, some block-specific rotations and the complete JVM API still need work. Each selection read is bounded to 16,777,216 cells and 32 MiB of encoded block-entity data per batch. History is held in memory per actor and dimension. It keeps up to fifteen edits, evicting older entries above an estimated 96 MiB while retaining the latest edit even if larger. Do not use it on a production world.
+Only the entries in the command catalog are wired. This version covers cuboid, round, polygonal and convex selections, masks and patterns, region changes, line drawing, shape generation, flood fills, undo, redo, block clipboards and local Sponge schematics. Use `//setbiome desert`, `//replacebiome $desert badlands` and `/biomeinfo` to edit and inspect biomes. Minecraft shares each biome sample across a 4×4×4 block cell, so a change can affect neighbors outside the selection. Advanced selectors, tools, mobile entities, some block-specific rotations and the complete JVM API still need work. Each selection read is bounded to 16,777,216 cells and 32 MiB of encoded block-entity data per batch. History is held in memory per actor. It keeps up to fifteen edits, evicting older entries above an estimated 96 MiB while retaining the latest edit even if larger. Do not use it on a production world.
+
+Use `//copy -e` and `//paste -e` to include eligible in-game entities. A paste creates new identities. Undo can remove pasted entities, and redo can create replacements. Players and individual dragon parts are excluded. The transfer is limited to 1,024 entities and 4 MiB. Entity records read from Sponge v3 files can be saved again, but importing them never creates live entities.
+
+When a Sponge V3 schematic contains mobile entities, `//paste -e` and `/brush clipboard -e` refuse the request before editing the world or replacing a brush. Omit `-e` for block placement. `//paste -en` still selects the destination without editing it. Entity records stay available for V3 re-export. Entity copies made directly in-game retain their usual paste behavior.
 
 Schematic I/O runs synchronously. MCEdit conversion, Mojang data upgrades, online sharing and mobile entity data are unfinished. Retain the originals when converting a schematic. The format names follow the reference command vocabulary. Local files use a confined directory, regular file checks and a staged write with no overwrite by default. The default config path assumes the process starts in its game directory. Schematic imports are limited to 128 MiB of decompressed NBT, 64 levels of nesting, 65,536 block states and 32 MiB of block-entity tags.
 
 The [snapshot reader](src/world/snapshot/experimental/fs/mod.rs) reads directories and ZIP archives within a configured root. It accepts one nested world ZIP up to 256 MiB and up to 64 MiB of decompressed NBT per chunk. The outer archive stays on disk. Reading several chunks from a compressed region file may inflate the same prefix repeatedly.
 
+## Undo across worlds
+
+`//undo` and `//redo` replay each edit in the world where it was made. A missing or replaced level stops replay. The cursor stays at the failed edit. Changes made before an interruption can persist. An explicit player name requires the corresponding additional permission, `worldedit:history.undo.other` or `worldedit:history.redo.other`, even for your own name. Named replay supports active players with unique, exact names. Cached offline names and names that changed during a session may behave differently from upstream.
+
 ## Tool and command limits
+
+- `/brush apply` and `/brush paint` with the `item` operation simulate Minecraft item use directly. **These effects bypass block-change limits, masks and edit history.** A single use can affect later placements or trigger other mods. Test on disposable worlds.
+- A WorldEdit CUI handshake or `/we cui` enables selection updates for that connection. The client overlay takes precedence over `//drawsel`. Reconnects require a fresh handshake. On a server where `worldeditcui_protocol` already owns the channel, this example leaves its receiver untouched and cannot provide CUI through that library.
 
 - `//drawsel` draws cuboid selections up to 48 blocks per side using temporary structure block packets. Only the player who selected the region receives these packets. A dimension change or a distant or unloaded anchor can suppress the outline.
 - `/brush heightmap` reads trusted files under `config/worldedit/assets`. The JDK image readers support PNG, JPEG, BMP, GIF, WBMP and TIFF. Each file is limited to 1 MiB, with at most 1,024 pixels per side and 262,144 pixels in total. The brush radius cannot exceed 32 even if the configured maximum is larger. Up to four heightmaps can be bound per actor and 32 across the process.
@@ -52,6 +63,8 @@ The [snapshot reader](src/world/snapshot/experimental/fs/mod.rs) reads directori
 - `/cs` and `/.s` check permissions and look up CraftScript names. This build does not execute scripts. `/delchunks` does not queue or delete chunks. `//watchdog` reports that the platform has no hook and leaves tick scheduling unchanged.
 
 ## Generation and update controls
+
+`//regen` supports flat worlds where each column is identical. The generator must have no active structures, features, lakes, carvers or block entities. The limit is 256 layer definitions, 4,096 levels of height and 65,536 blocks in the selection bounds. Use `-b` to include biomes or `-c` to put the result on the clipboard. Seed overrides are unavailable. Unsupported generators return an error before replacing the clipboard or submitting an edit.
 
 Use `//timeout 10` to set the session expression timeout in milliseconds. Run `//timeout` to restore the configured default. The expression evaluator checks time while executing a program. A large region can take longer than a single evaluation.
 
@@ -67,7 +80,7 @@ Use `/we reload` to reread the supported settings in `worldedit.properties`. Exi
 
 ## Command help
 
-Players with the help permission can use `//help set`, `/worldedit help` and `//help -s brush`. Lists show the available handlers permitted for that actor. Page numbers and group usage can differ from the upstream mod while commands remain unported. Descriptions are in English and refer to the upstream behavior. Some options described by the source still have limitations in this port.
+Players with the help permission can use `//help set`, `/worldedit help` and `//help -s brush`. Lists show the available handlers permitted for that actor. Some entries offer only part of the upstream operation. Descriptions are in English and refer to the upstream behavior. Some options described by the source still have limitations in this port.
 
 The example includes a generated projection of the WorldEdit command descriptions and defaults. Ordinary builds use the checked-in projection. To verify it, run the [stock catalog observer](../../tests/worldedit-server/README.md) from the repository root with the pinned Fabric WorldEdit release, then check the canonical documentation digest.
 
