@@ -214,7 +214,7 @@ fn capture(source: &mut Context, name: &str, hand: i32, tag: &str) -> Result<Str
     let tag = first_tag(tag).map_err(|detail| invalid_tag(name, &detail))?;
     let player = source.player_id()?.unwrap_or_default();
     let captured =
-        source.with_level_java(|java, level| components(java, level, &player, hand, tag))?;
+        source.with_level_java(|java, level| components(java, level, &player, hand, &tag))?;
     if let Some(error) = captured.strip_prefix('!') {
         return Err(invalid_tag(name, error));
     }

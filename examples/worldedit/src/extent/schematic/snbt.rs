@@ -68,11 +68,16 @@ impl Decimal {
     }
 }
 
-/// Direct stream callers and malformed block literals need the original
-/// diagnostic. Valid block literals already passed this check in the span scan.
+/// A borrowed root needs no changes. Send a replacement compound only when
+/// Minecraft needs a different spelling. Diagnostics never start with a brace.
+/// Valid, unchanged block literals skip this call after the UTF-16 span scan.
 #[fabric::java_export(class = "dev.rustfabric.worldedit.NbtText")]
 fn diagnostic(text: String) -> String {
-    syntax::first_tag(&text).err().unwrap_or_default()
+    match syntax::first_tag(&text) {
+        Ok(std::borrow::Cow::Borrowed(_)) => String::new(),
+        Ok(std::borrow::Cow::Owned(tag)) => tag,
+        Err(message) => message,
+    }
 }
 
 /// Share the command formatter with the JVM block and item views. Validate the

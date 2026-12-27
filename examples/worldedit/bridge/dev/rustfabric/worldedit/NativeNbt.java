@@ -96,9 +96,12 @@ public final class NativeNbt {
     }
 
     public static LinCompoundTag parse(String text) throws IOException {
-        String error = NbtText.diagnostic(text);
-        if (!error.isEmpty()) throw new IOException(error);
-        return parseValidated(text);
+        String result = NbtText.diagnostic(text);
+        if (result.isEmpty()) return parseValidated(text);
+        // Only rewritten compound roots have this prefix. Diagnostics contain
+        // either a location or an expected container, never the original tag.
+        if (result.stripLeading().startsWith("{")) return parseValidated(result);
+        throw new IOException(result);
     }
 
     static LinCompoundTag parseValidated(String text) throws IOException {

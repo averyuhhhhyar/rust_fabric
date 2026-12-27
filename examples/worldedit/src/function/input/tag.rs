@@ -74,7 +74,7 @@ impl Budget {
         let bytes = source
             .with_java(|java| {
                 let base = java.env.byte_array_from_slice(inherited)?;
-                let data = encode(java, block.state.raw(), validated, &base, limit as i32)?;
+                let data = encode(java, block.state.raw(), &validated, &base, limit as i32)?;
                 if data.is_null() {
                     return Ok(None);
                 }
