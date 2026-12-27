@@ -28,6 +28,9 @@ fn float(java: &mut Java, value: f32) -> fabric::Result<String> {}
 #[fabric::java_method(class = "java.lang.Double", name = "toString")]
 fn double(java: &mut Java, value: f64) -> fabric::Result<String> {}
 
+#[fabric::java_method(class = "dev.rustfabric.worldedit.QueryLight", name = "description")]
+fn description(java: &mut Java, state: i32) -> fabric::Result<String> {}
+
 pub(super) fn query(call: &mut Call, at: Point) -> Result<bool> {
     let batch = call
         .source
@@ -37,7 +40,9 @@ pub(super) fn query(call: &mut Call, at: Point) -> Result<bool> {
     };
     let mut name = call.source.block_name(state)?;
     let (id, _) = split_state(&name);
-    let translation = format!("block.{}", id.replace([':', '/'], "."));
+    let translation = call
+        .source
+        .with_java(|java| description(java, state.raw()))?;
     let legacy = legacy_from_block(id, |candidate| {
         call.source
             .block_state(candidate)
