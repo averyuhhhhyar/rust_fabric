@@ -19,6 +19,10 @@ from upstream.results import origins
 from upstream.source import REVISION, checkout
 
 OBSERVATIONS = {
+    "AffineChecks": 19,
+    "BlockTransformChecks": 44,
+    "DelegateChecks": 1,
+    "StyleChecks": 16,
     "BlockMapChecks": 10,
     "ConvolutionChecks": 65,
     "ItemNbtChecks": 5,
@@ -34,6 +38,30 @@ OBSERVATIONS = {
     "SorterChecks": 16,
 }
 CHECKS = {
+    "AffineChecks": [
+        "com.sk89q.worldedit.math.transform." + name
+        for name in ("Transform", "AffineTransform", "CombinedTransform")
+    ],
+    "BlockTransformChecks": [
+        "com.sk89q.worldedit.extent.transform.BlockTransformExtent",
+        "com.sk89q.worldedit.math.transform.AffineTransform",
+    ],
+    "DelegateChecks": [
+        "com.sk89q.worldedit.extent." + name
+        for name in ("InputExtent", "OutputExtent", "Extent", "AbstractDelegateExtent")
+    ]
+    + [
+        "com.sk89q.worldedit.function.operation." + name
+        for name in ("Operation", "OperationQueue", "RunContext")
+    ],
+    "StyleChecks": [
+        "com.sk89q.worldedit.util.formatting.text.serializer." + name
+        for name in (
+            "ComponentSerializer",
+            "gson.StyleSerializer",
+            "gson.GsonComponentSerializer",
+        )
+    ],
     "BlockMapChecks": [
         "com.sk89q.worldedit.util.collection.BlockMap",
         "com.sk89q.worldedit.internal.block.BlockStateIdAccess",
@@ -231,6 +259,9 @@ def check_declarations(name, original, candidate):
 # Only API owners whose exercised implementation must delegate to Rust.
 # Ordinary record and JNBT view classes may be equivalent JVM bytecode.
 EXPORTS = {
+    "AffineChecks": ("AffineValues", "AffineTransform"),
+    "BlockTransformChecks": ("AffineValues", "BlockTransformExtent"),
+    "StyleChecks": ("StyleFormat", "StyleSerializer"),
     "BlockMapChecks": ("BlockMapIndex", "BlockMap"),
     "ConvolutionChecks": ("Convolution", "Kernel"),
     "SideEffectsChecks": ("SideEffects", "SideEffectSet"),
