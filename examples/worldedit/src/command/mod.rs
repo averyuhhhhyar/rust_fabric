@@ -27,6 +27,7 @@ mod nearby;
 mod pagination;
 mod performance;
 mod platform;
+mod regen;
 mod region;
 mod registry;
 mod registry_order;

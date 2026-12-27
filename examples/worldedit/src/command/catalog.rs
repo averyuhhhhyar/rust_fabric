@@ -799,6 +799,7 @@ pub(super) const COMMANDS: &[Spec] = &[
         "<pattern>",
         region::center
     ),
+    command!(["/regen"], "regen", "[-bc] [seed]", super::regen::run),
     command!(
         ["/deform"],
         "region.deform",

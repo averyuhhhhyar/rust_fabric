@@ -8,13 +8,22 @@ pub(crate) fn integer(input: &str) -> Option<i32> {
     if input.is_ascii() {
         return input.parse().ok();
     }
+    i32::try_from(long(input)?).ok()
+}
+
+pub(crate) fn long(input: &str) -> Option<i64> {
+    if input.is_ascii() {
+        return input.parse().ok();
+    }
     let digits = input.strip_prefix(['+', '-']).unwrap_or(input);
     if digits.is_empty() {
         return None;
     }
     // Accumulate negative values, which also allows the extra digit of MIN.
-    let result = digits.encode_utf16().try_fold(0i32, |value, unit| {
-        value.checked_mul(10)?.checked_sub(decimal(unit)?)
+    let result = digits.encode_utf16().try_fold(0i64, |value, unit| {
+        value
+            .checked_mul(10)?
+            .checked_sub(i64::from(decimal(unit)?))
     })?;
     if input.starts_with('-') {
         Some(result)
