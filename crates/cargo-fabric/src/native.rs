@@ -578,7 +578,6 @@ impl Project {
         selection: &Selection,
     ) -> Result<(Library, BTreeSet<String>)> {
         let native = portable_target.is_none();
-        let generated = usage::prepare(&self.target.join("bindings/generated"), selection)?;
         let mut build = tools::rust_command("cargo", tools.offline);
         let target = if selection.mode == Mode::Probe {
             "probe"
@@ -588,9 +587,13 @@ impl Project {
             "portable"
         };
         let target = self.target.join(target);
-        build.env("RUST_FABRIC_BINDINGS", &generated);
         inputs.configure(&mut build);
-        crate::coverage::prepare(tools, &generated, selection, &mut build)?;
+        crate::coverage::prepare_bindings(
+            tools,
+            &self.target.join("bindings/generated"),
+            selection,
+            &mut build,
+        )?;
         // A per-mod install name in RUSTFLAGS would rebuild every dependency
         // each time the user switches between mods in the same workspace.
         let install_name = !native && platform.starts_with("macos");

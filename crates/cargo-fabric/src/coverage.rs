@@ -123,14 +123,27 @@ pub(crate) fn signatures(tools: &Tools) -> Result<String> {
     catalog(tools)?.generate(&Selection::new(Mode::Probe, Default::default()))
 }
 
-pub(crate) fn prepare(
+pub(crate) fn prepare_bindings(
     tools: &Tools,
     dir: &std::path::Path,
     selection: &fabric_codegen::usage::Selection,
     build: &mut std::process::Command,
 ) -> Result<()> {
     let source = static_source(tools, selection)?;
-    configure_statics(dir, source.as_deref(), build)
+    configure_bindings(dir, selection, source.as_deref(), build)
+}
+
+fn configure_bindings(
+    dir: &std::path::Path,
+    selection: &fabric_codegen::usage::Selection,
+    source: Option<&str>,
+    build: &mut std::process::Command,
+) -> Result<()> {
+    let generated = fabric_codegen::usage::prepare(dir, selection)?;
+    build.env("RUST_FABRIC_BINDINGS", generated);
+    // Static methods are keyed by their own contents. Share them with
+    // cargo fabric test and selections that differ only in unrelated APIs.
+    configure_statics(dir, source, build)
 }
 
 fn static_source(
@@ -324,6 +337,53 @@ fn observe() {
             fs::remove_file(observed)?;
         }
         drop(fs::File::create_new(root.join("passed"))?);
+        Ok(())
+    }
+
+    #[test]
+    fn selections_share_static_sources_but_keep_distinct_bindings() -> Result<()> {
+        use fabric_codegen::usage::{Mode, Selection};
+        use std::{path::PathBuf, thread, time::SystemTime};
+
+        let tmp = tempfile::tempdir()?;
+        let source = "pub fn translated() {}";
+        let expected = tmp
+            .path()
+            .join(format!("statics-{}.rs", digest(source.as_bytes())));
+        let prepare = |tick: bool| -> Result<_> {
+            let mut calls = std::collections::BTreeSet::from(["static.mth::square_i32".into()]);
+            if tick {
+                calls.insert("event.ClientTickEvents.END_CLIENT_TICK".into());
+            }
+            let selection = Selection::new(Mode::Selected, calls);
+            let mut build = Command::new("cargo");
+            configure_bindings(tmp.path(), &selection, Some(source), &mut build)?;
+            let path = |name: &str| {
+                build
+                    .get_envs()
+                    .find(|(key, _)| *key == name)
+                    .and_then(|(_, value)| value.map(PathBuf::from))
+                    .unwrap()
+            };
+            assert_eq!(path("RUST_FABRIC_STATICS"), expected);
+            assert_eq!(fs::read_to_string(&expected)?, source);
+            let dir = path("RUST_FABRIC_BINDINGS");
+            let bytes = fs::read(dir.join("selection.json"))?;
+            assert_eq!(serde_json::from_slice::<Selection>(&bytes)?, selection);
+            Ok(dir)
+        };
+        thread::scope(|scope| -> Result<()> {
+            let plain = scope.spawn(|| prepare(false));
+            let tick = prepare(true)?;
+            assert_ne!(plain.join().unwrap()?, tick);
+            Ok(())
+        })?;
+
+        let file = fs::File::open(&expected)?;
+        file.set_modified(SystemTime::UNIX_EPOCH)?;
+        let old = file.metadata()?.modified()?;
+        prepare(false)?;
+        assert_eq!(fs::metadata(expected)?.modified()?, old);
         Ok(())
     }
 
