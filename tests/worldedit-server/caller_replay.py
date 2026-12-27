@@ -19,6 +19,7 @@ from upstream.results import origins
 from upstream.source import REVISION, checkout
 
 OBSERVATIONS = {
+    "LegacyBlockChecks": 17,
     "AffineChecks": 19,
     "BlockTransformChecks": 44,
     "DelegateChecks": 1,
@@ -38,6 +39,15 @@ OBSERVATIONS = {
     "SorterChecks": 16,
 }
 CHECKS = {
+    "LegacyBlockChecks": [
+        "com.sk89q.worldedit.blocks." + name
+        for name in (
+            "LegacyBaseBlockWrapper",
+            "MobSpawnerBlock",
+            "SignBlock",
+            "SkullBlock",
+        )
+    ],
     "AffineChecks": [
         "com.sk89q.worldedit.math.transform." + name
         for name in ("Transform", "AffineTransform", "CombinedTransform")
