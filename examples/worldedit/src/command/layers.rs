@@ -136,21 +136,15 @@ pub(super) fn flora(call: &mut Call, args: &mut Arguments) -> Result<()> {
             .iter()
             .map(|id| terrain[id] != Terrain::Air)
             .collect::<Vec<_>>();
-        let mut temperate = Pattern::parse(
+        let mut temperate = Pattern::flora(
             &mut call.state.blocks,
             call.source,
-            None,
             "300%short_grass,5%poppy,5%dandelion",
-            "[density]",
-            None,
         )?;
-        let mut desert = Pattern::parse(
+        let mut desert = Pattern::flora(
             &mut call.state.blocks,
             call.source,
-            None,
             "30%dead_bush,20%cactus,300%air",
-            "[density]",
-            None,
         )?;
         let mut noise = Noise::new();
         call.edit(|edit| {

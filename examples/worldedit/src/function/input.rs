@@ -13,14 +13,63 @@ use crate::{
     },
     world::registry::legacy_block,
 };
+use fabric::java::Java;
 use fabric::server::{blocks::StateId, commands::Context, player::Hand};
 use std::{collections::HashMap, sync::Arc};
+
+#[fabric::java_method(
+    class = "dev.rustfabric.worldedit.RegistryEntries",
+    name = "disallowed"
+)]
+fn disallowed(java: &mut Java, state: i32) -> fabric::Result<bool> {}
+
+/// DefaultBlockParser restricts user-supplied literals, including aliases
+/// and nested patterns. Block masks and the flora presets are unrestricted.
+/// Resolve anyblock lazily after the first successful literal. Never share
+/// this permission between arguments, actors or bound brush invocations.
+pub(super) enum Access {
+    Pattern(Option<bool>),
+    Mask,
+    Flora,
+}
+
+enum Query {
+    AnyBlock,
+    Banned,
+}
+
+impl Access {
+    fn validate(
+        &mut self,
+        arg: Argument<'_>,
+        text: &str,
+        mut check: impl FnMut(Query) -> Result<bool>,
+    ) -> Result<()> {
+        let Self::Pattern(granted) = self else {
+            return Ok(());
+        };
+        let any = match *granted {
+            Some(value) => value,
+            None => {
+                let value = check(Query::AnyBlock)?;
+                *granted = Some(value);
+                value
+            }
+        };
+        if !any && check(Query::Banned)? {
+            return Err(arg.invalid(format!(
+                "Block '{text}' not allowed (see WorldEdit configuration)."
+            )));
+        }
+        Ok(())
+    }
+}
 
 type Snapshot = (StateId, Option<Arc<[u8]>>);
 pub(super) struct Reader {
     primary: Option<Point>,
     captured: Option<Snapshot>,
-    tags: bool,
+    access: Access,
 }
 
 pub(super) struct Parsed {
@@ -32,11 +81,11 @@ pub(super) struct Parsed {
 }
 
 impl Reader {
-    pub fn new(primary: Option<Point>, tags: bool) -> Self {
+    pub fn new(primary: Option<Point>, access: Access) -> Self {
         Self {
             primary,
             captured: None,
-            tags,
+            access,
         }
     }
     fn position(&mut self, source: &mut Context, arg: Argument<'_>) -> Result<Snapshot> {
@@ -46,7 +95,7 @@ impl Reader {
         let missing = || arg.invalid("Make a region selection first.");
         let p = self.primary.ok_or_else(missing)?;
         let at = [[p.x, p.y, p.z]];
-        let (raw, tag) = if self.tags {
+        let (raw, tag) = if !matches!(self.access, Access::Mask) {
             let row = source.snapshot_points_with_entities(&at)?;
             (row.states[0], row.entities.get(0).cloned())
         } else {
@@ -60,6 +109,23 @@ impl Reader {
     }
 
     pub fn read(
+        &mut self,
+        blocks: &mut BlockCatalog,
+        source: &mut Context,
+        input: &str,
+        arg: Argument<'_>,
+    ) -> Result<Parsed> {
+        let block = self.resolve(blocks, source, input, arg)?;
+        self.access.validate(arg, input, |query| {
+            Ok(match query {
+                Query::AnyBlock => source.has_permission("worldedit:anyblock")?,
+                Query::Banned => source.with_java(|java| disallowed(java, block.state.raw()))?,
+            })
+        })?;
+        Ok(block)
+    }
+
+    fn resolve(
         &mut self,
         blocks: &mut BlockCatalog,
         source: &mut Context,
@@ -398,6 +464,59 @@ mod tests {
         assert_eq!(
             reason(sections("oak_log[]extra", arg)),
             "No match for 'stone,oak_log[axis=X]'."
+        );
+    }
+
+    #[test]
+    fn only_user_literals_consult_the_active_permissions_and_config() {
+        let arg = Argument::Pattern("<pattern>");
+        for mut mode in [Access::Mask, Access::Flora] {
+            mode.validate(arg, "bedrock", |_| panic!("unexpected config query"))
+                .unwrap();
+        }
+        let mut granted = Access::Pattern(None);
+        granted
+            .validate(arg, "bedrock", |q| {
+                assert!(matches!(q, Query::AnyBlock));
+                Ok(true)
+            })
+            .unwrap();
+        granted
+            .validate(arg, "7", |_| panic!("already permitted"))
+            .unwrap();
+        let mut denied = Access::Pattern(None);
+        denied.validate(arg, "stone", |_| Ok(false)).unwrap();
+        for input in ["7", "bedrock", "hand", "pos1"] {
+            let result = denied.validate(arg, input, |q| {
+                assert!(matches!(q, Query::Banned));
+                Ok(true)
+            });
+            assert_eq!(
+                reason(result),
+                format!("Block '{input}' not allowed (see WorldEdit configuration).")
+            );
+        }
+    }
+
+    #[test]
+    fn failed_permission_and_registry_queries_never_grant_access() {
+        let mut mode = Access::Pattern(None);
+        let arg = Argument::Pattern("<pattern>");
+        let fail = || Error::message("config missing");
+        assert!(mode.validate(arg, "7", |_| Err(fail())).is_err());
+        assert!(
+            mode.validate(arg, "7", |q| match q {
+                Query::AnyBlock => Ok(false),
+                Query::Banned => Err(fail()),
+            })
+            .is_err()
+        );
+        assert!(
+            mode.validate(arg, "7", |q| {
+                assert!(matches!(q, Query::Banned));
+                Ok(true)
+            })
+            .is_err()
         );
     }
 

@@ -5,7 +5,7 @@ mod choices;
 mod repeating;
 use super::{
     BlockCatalog,
-    input::{Argument, Parsed, Reader},
+    input::{Access, Argument, Parsed, Reader},
     parts,
 };
 use crate::{extent::clipboard::ClipboardHolder, math::BlockVector3 as Point};
@@ -130,11 +130,43 @@ impl Pattern {
         arg: &str,
         primary: Option<Point>,
     ) -> Result<Self> {
+        Self::read(
+            blocks,
+            source,
+            clipboard,
+            input,
+            arg,
+            Reader::new(primary, Access::Pattern(None)),
+        )
+    }
+
+    pub fn flora(
+        blocks: &mut BlockCatalog,
+        source: &mut Context,
+        input: &'static str,
+    ) -> Result<Self> {
+        Self::read(
+            blocks,
+            source,
+            None,
+            input,
+            "[density]",
+            Reader::new(None, Access::Flora),
+        )
+    }
+
+    fn read(
+        blocks: &mut BlockCatalog,
+        source: &mut Context,
+        clipboard: Option<&ClipboardHolder>,
+        input: &str,
+        arg: &str,
+        mut reader: Reader,
+    ) -> Result<Self> {
         if input.is_empty() {
             return Err(Error::usage("Not enough arguments."));
         }
         let mut remaining = choices::MAX_STATES;
-        let mut reader = Reader::new(primary, true);
         // RandomPatternParser declines a lone component, even "1%stone".
         if parts(input).nth(1).is_none() {
             return Self::single(

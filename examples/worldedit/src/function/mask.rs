@@ -99,7 +99,7 @@ impl Mask {
         arg: &str,
         primary: Option<crate::math::BlockVector3>,
     ) -> Result<Self> {
-        let mut reader = super::input::Reader::new(primary, false);
+        let mut reader = super::input::Reader::new(primary, super::input::Access::Mask);
         Self::parse_with(input, arg, |spec, term| {
             let parsed = reader.read(
                 blocks,

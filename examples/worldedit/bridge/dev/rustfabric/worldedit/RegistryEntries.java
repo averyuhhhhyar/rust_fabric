@@ -13,6 +13,14 @@ import java.nio.ByteBuffer;
 public final class RegistryEntries {
     private RegistryEntries() {}
 
+    /** Use the same reloadable set as the typed block parser. */
+    public static boolean disallowed(int sample) {
+        var state = Block.stateById(sample);
+        if (Block.getId(state) != sample) throw new IllegalArgumentException("Unknown block state.");
+        var id = BuiltInRegistries.BLOCK.getKey(state.getBlock());
+        return com.sk89q.worldedit.WorldEdit.getInstance().getConfiguration().disallowedBlocks.contains(id.toString());
+    }
+
     /** A missing tag has no header. A bound but empty tag has a header only. */
     public static String blockTag(ServerLevel level, String key) {
         var id = Identifier.tryParse(key);
