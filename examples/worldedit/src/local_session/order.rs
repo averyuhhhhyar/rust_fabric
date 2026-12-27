@@ -60,6 +60,10 @@ impl Default for Entry {
 }
 
 impl Entry {
+    pub(super) fn in_use(&self) -> bool {
+        Rc::strong_count(&self.actor) != 1
+    }
+
     pub(super) fn owner(&self) -> Rc<RefCell<Actor>> {
         if self.pending_disconnect.get() {
             self.disconnect();

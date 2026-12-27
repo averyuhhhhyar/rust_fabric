@@ -8,6 +8,7 @@ import com.sk89q.worldedit.WorldEdit;
 import com.sk89q.worldedit.coremc.internal.CoreMcPlatform;
 import com.sk89q.worldedit.coremc.internal.CoreMcPlayer;
 import com.sk89q.worldedit.event.platform.SessionIdleEvent;
+import com.sk89q.worldedit.session.SessionManager;
 import dev.rustfabric.worldedit.IdleScope;
 import dev.rustfabric.worldedit.SessionFiles;
 import dev.rustfabric.worldedit.ToolInput;
@@ -33,15 +34,26 @@ public final class FabricWorldEdit {
     public static void starting(MinecraftServer server, boolean cui) { Holder.INSTANCE.starting(server, cui); }
     public static void started(MinecraftServer server) { Holder.INSTANCE.started(server); }
     public static boolean tickDue(MinecraftServer server) { return Holder.INSTANCE.tickDue(server); }
-    public static void tick(MinecraftServer server) { Holder.INSTANCE.tick(server); }
+    public static int tick(MinecraftServer server) {
+        return Holder.INSTANCE.tick(server) ? Math.max(0, SessionManager.EXPIRATION_GRACE) : -1;
+    }
+    public static boolean canExpire(MinecraftServer server, String identity) {
+        return Holder.INSTANCE.canExpire(server, UUID.fromString(identity));
+    }
     public static void refresh(MinecraftServer server) { Holder.INSTANCE.refresh(server); }
     public static void stop(MinecraftServer server) { Holder.INSTANCE.stop(server); }
 
     // No JVM session or tool initialization for a new player without a file.
-    public static void connected(ServerPlayer player) {
+    public static String connected(ServerPlayer player) {
         var platform = Holder.INSTANCE;
-        if (!platform.currentOrRemoved(player)
-                || player.level().getServer().getPlayerList().getPlayer(player.getUUID()) != player) return;
+        var id = player.getUUID();
+        var players = player.level().getServer().getPlayerList();
+        if (!platform.currentOrRemoved(player) || players.getPlayer(id) != player) return "";
+        restore(platform, player);
+        return platform.currentOrRemoved(player) && players.getPlayer(id) == player ? id.toString() : "";
+    }
+
+    private static void restore(FabricPlatform platform, ServerPlayer player) {
         var root = platform.getConfiguration().getWorkingDirectoryPath();
         try {
             var file = SessionFiles.file(root.resolve("sessions"), player.getUUID());

@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: sk89q, WorldEdit team and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! WorldEdit LocalSession and history, owned by the server thread.
+pub(crate) mod expiry;
 mod order;
 pub(crate) use order::{
     EffectOrigin, SessionLimit, mask, set_command_effects, set_command_order,
@@ -149,6 +150,7 @@ thread_local! {
 }
 
 pub(crate) fn clear() {
+    expiry::clear();
     SESSIONS.with_borrow_mut(HashMap::clear);
     OVERRIDES.with_borrow_mut(HashMap::clear);
 }
@@ -187,11 +189,17 @@ pub(crate) fn clipboard(identity: &str) -> Option<ClipboardHolder> {
 }
 
 pub(crate) fn disconnect(identity: &str) {
-    SESSIONS.with_borrow(|sessions| {
+    let tracked = SESSIONS.with_borrow(|sessions| {
         if let Some(entry) = sessions.get(identity) {
             entry.disconnect();
+            true
+        } else {
+            false
         }
     });
+    if tracked || OVERRIDES.with_borrow(|worlds| worlds.contains_key(identity)) {
+        expiry::departed(identity);
+    }
 }
 
 pub(crate) fn existing(identity: &str) -> Option<Rc<RefCell<Actor>>> {

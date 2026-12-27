@@ -14,6 +14,7 @@ import com.sk89q.worldedit.event.platform.PlatformsRegisteredEvent;
 import com.sk89q.worldedit.extension.platform.Capability;
 import com.sk89q.worldedit.fabric.FabricAdapter;
 import com.sk89q.worldedit.internal.block.BlockStateIdAccess;
+import java.util.UUID;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -87,14 +88,21 @@ final class FabricPlatform extends CoreMcPlatform {
             || System.nanoTime() - nextMaintenance >= 0);
     }
 
-    void tick(MinecraftServer server) {
-        if (!owns(server) || !ready) return;
+    boolean canExpire(MinecraftServer server, UUID id) {
+        return owns(server) && ready && server.getPlayerList().getPlayer(id) == null
+            && !WorldEdit.getInstance().getSessionManager().retainsSession(id);
+    }
+
+    boolean tick(MinecraftServer server) {
+        if (!owns(server) || !ready) return false;
         ThreadSafeCache.getInstance().onEndTick(server);
         long now = System.nanoTime();
         if (now - nextMaintenance >= 0) {
             nextMaintenance = now + SESSION_INTERVAL;
             WorldEdit.getInstance().getSessionManager().maintain();
+            return owns(server) && ready;
         }
+        return false;
     }
 
     void stop(MinecraftServer server) {

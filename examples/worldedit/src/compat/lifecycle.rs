@@ -4,6 +4,7 @@
 //! Owner-thread callbacks. Never store a Java server handle in Rust or hand
 //! one to a worker. The stop fallback covers aborts before SERVER_STARTED.
 
+use crate::local_session::expiry;
 use fabric::{
     event::{ServerLifecycleEvents, ServerPlayerEvents, ServerTickEvents},
     java::{JObject, Java},
@@ -46,9 +47,16 @@ fn stop(java: &mut Java, server: &JObject<'_>) -> fabric::Result<()> {}
 #[fabric::java_method(
     class = "com.sk89q.worldedit.fabric.internal.FabricWorldEdit",
     name = "tick",
-    descriptor = "(Lnet/minecraft/server/MinecraftServer;)V"
+    descriptor = "(Lnet/minecraft/server/MinecraftServer;)I"
 )]
-fn tick(java: &mut Java, server: &JObject<'_>) -> fabric::Result<()> {}
+fn tick(java: &mut Java, server: &JObject<'_>) -> fabric::Result<i32> {}
+
+#[fabric::java_method(
+    class = "com.sk89q.worldedit.fabric.internal.FabricWorldEdit",
+    name = "canExpire",
+    descriptor = "(Lnet/minecraft/server/MinecraftServer;Ljava/lang/String;)Z"
+)]
+fn can_expire(java: &mut Java, server: &JObject<'_>, identity: &str) -> fabric::Result<bool> {}
 
 #[fabric::java_method(
     class = "com.sk89q.worldedit.fabric.internal.FabricWorldEdit",
@@ -66,9 +74,9 @@ fn disconnect(java: &mut Java, player: &JObject<'_>) -> fabric::Result<String> {
 #[fabric::java_method(
     class = "com.sk89q.worldedit.fabric.internal.FabricWorldEdit",
     name = "connected",
-    descriptor = "(Lnet/minecraft/server/level/ServerPlayer;)V"
+    descriptor = "(Lnet/minecraft/server/level/ServerPlayer;)Ljava/lang/String;"
 )]
-fn connected(java: &mut Java, player: &JObject<'_>) -> fabric::Result<()> {}
+fn connected(java: &mut Java, player: &JObject<'_>) -> fabric::Result<String> {}
 
 #[fabric::java_method(
     class = "com.sk89q.worldedit.fabric.internal.FabricWorldEdit",
@@ -146,9 +154,19 @@ pub(crate) fn install() {
     });
     ServerTickEvents::END_SERVER_TICK
         .when_java::<Maintenance>()
-        .register_local(|server| server.with_java(|java, server| tick(java, server.as_ref())));
-    ServerPlayerEvents::JOIN
-        .register_local(|player| player.with_java(|java, raw| connected(java, raw.as_ref())));
+        .register_local(|server| {
+            server.with_java(|java, server| {
+                let grace = tick(java, server.as_ref())?;
+                expiry::sweep(grace, |id| can_expire(java, server.as_ref(), id))
+            })
+        });
+    ServerPlayerEvents::JOIN.register_local(|player| {
+        let id = player.with_java(|java, raw| connected(java, raw.as_ref()))?;
+        if !id.is_empty() {
+            expiry::connected(&id);
+        }
+        Ok(())
+    });
     ServerPlayerEvents::LEAVE.register_local(|player| {
         // The platform checks for a replacement both before and after posting
         // the idle event. No session borrow may cross those user callbacks.

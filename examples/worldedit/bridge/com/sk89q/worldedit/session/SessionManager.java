@@ -217,6 +217,11 @@ public class SessionManager {
         return sessions.containsKey(getKey(owner));
     }
 
+    /** Owner-thread check after maintenance. Do not re-enter a session callback here. */
+    public synchronized boolean retainsSession(UUID id) {
+        return sessions.containsKey(id);
+    }
+
     public synchronized LocalSession findByName(String name) {
         Objects.requireNonNull(name);
         checkExpiry();

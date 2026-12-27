@@ -49,6 +49,8 @@ final class HistoryRejoin {
                 boolean reconnect = false;
                 try {
                     players.placeNewPlayer(wire, player, cookie);
+                    test.assertTrue(!FabricWorldEdit.canExpire(server, player.getUUID().toString()),
+                        "A connected player was eligible for retirement");
                     var actor = adapter.fromNativePlayer(player);
                     try {
                         var session = sessions.get(actor);
@@ -92,6 +94,8 @@ final class HistoryRejoin {
                         channel.finishAndReleaseAll();
                     }
                 }
+                test.assertTrue(FabricWorldEdit.canExpire(server, player.getUUID().toString()) == !reconnect,
+                    "Disconnected actor retention did not follow the session");
                 if (reconnect) {
                     test.assertTrue(!first.hasCUISupport() && first.getCUIVersion() == -1,
                             "Player leave did not discard the negotiated CUI protocol");
@@ -102,6 +106,7 @@ final class HistoryRejoin {
         } finally {
             level.setBlockAndUpdate(point, before);
         }
+        System.out.println("RF_EXPIRY connected, retained and detached actor gates OK");
         System.out.println("RF_IDLE disconnect, reconnect and stale leave OK");
         System.out.println("RF_HISTORY_REJOIN offline rejection, named moderator replay and edit identity OK");
     }
