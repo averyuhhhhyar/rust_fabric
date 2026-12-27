@@ -23,4 +23,24 @@ remains the regression suite for selection and lazy data.
 - [x] Verify frame-scoped Vulkan hooks on a real device and the inactive path on OpenGL.
 - [x] Compare the compute raytracer with a deterministic reference and test resource lifetime.
 - [x] Run [the standalone test](scripts/test-consumer.sh) on Linux. Verify skill installation, offline Rust-only rebuilds, all four release binaries and host loading.
-- [ ] Confirm native loading on Windows x86-64, Intel macOS and Apple Silicon with [the compatibility workflow](.github/workflows/compatibility.yml).
+
+## Platform verification
+
+Development, builds, integration tests and benchmarks currently target Linux
+x86-64. Use `--target linux-x86_64` for a release package or `--debug` for a
+host-only development build. Keep the four-library release default intact.
+Previous packaging checks describe the revisions tested. They do not establish
+that current code runs on another OS.
+
+The following work is deferred until Linux is production-ready. It does not
+gate Linux milestones or renderer development.
+
+- [ ] Rebuild and inspect portable releases for Windows x86-64, Intel macOS
+  and Apple Silicon. Verify library selection, exports, architecture and ABI
+  on each host with the [compatibility workflow](.github/workflows/compatibility.yml).
+- [ ] Run managed-tool bootstrap, offline rebuilds, native extraction, JNI and
+  Panama checks, client and dedicated-server tests on each of those hosts.
+- [ ] Revisit Linux-specific TODOs. Exercise file locking, atomic replacement,
+  native resource cleanup and concurrent builds on each platform.
+- [ ] Check renderer capabilities and graceful disablement on actual hardware.
+  Record driver and hardware limitations separately from packaging results.
