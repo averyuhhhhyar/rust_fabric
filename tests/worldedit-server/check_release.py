@@ -87,21 +87,45 @@ def check(jar):
             raise ValueError("Release does not match build receipt")
         stream.seek(0)
         with zipfile.ZipFile(stream) as archive:
-            verify(archive, report["generated_classes"], package)
+            verify(
+                archive, report["generated_classes"], package, report.get("hooks", [])
+            )
     return digest
 
 
-def verify(archive, generated, package):
+def verify(archive, generated, package, hooks):
     names = members(archive)
     resources = {
         name: (EXAMPLE / "resources" / name).read_bytes()
         for name in ("LICENSE.txt", "NOTICE.txt")
     }
+    root = EXAMPLE / "resources"
+    for path in root.rglob("*"):
+        name = path.relative_to(root).as_posix()
+        if path.is_symlink():
+            raise ValueError("Unexpected resource link")
+        if name in resources or path.is_dir():
+            continue
+        if not (
+            name.startswith("com/sk89q/worldedit/")
+            and path.suffix in {".properties", ".json"}
+            and path.is_file()
+        ):
+            raise ValueError(f"Unsupported local resource {name}")
+        resources[name] = path.read_bytes()
     relocated = libraries(archive, names, package["metadata"]["fabric"], resources)
+    ids = [hook["id"] for hook in hooks if hook["action"] != "reflect"]
+    if len(set(ids)) != len(ids) or any(
+        not re.fullmatch(r"[0-9a-f]{24}", key) for key in ids
+    ):
+        raise ValueError("Invalid generated hook identity")
+    wrappers = {"org.rustfabric.generated.H" + key for key in ids}
+    if not wrappers.issubset(generated):
+        raise ValueError("Missing generated hook class")
     classes = set()
     for owner in generated:
-        if not re.fullmatch(
-            r"(?:com\.sk89q|dev\.rustfabric\.(?:examples\.)?worldedit)(?:\.[\w$]+)+",
+        if owner not in wrappers and not re.fullmatch(
+            r"(?:com\.sk89q|org\.enginehub\.linbus|dev\.rustfabric\.(?:examples\.)?worldedit)(?:\.[\w$]+)+",
             owner,
         ):
             raise ValueError(f"Foreign generated class {owner}")
@@ -111,16 +135,17 @@ def verify(archive, generated, package):
         raise ValueError("Inconsistent generated class ownership")
 
     bridge_sources = EXAMPLE / "bridge"
+    # Only source-backed ABI adapters may use the compatibility namespace.
     adapters = {
         source.relative_to(bridge_sources).with_suffix("").as_posix()
-        for source in (bridge_sources / "com/sk89q").rglob("*.java")
+        for source in bridge_sources.rglob("*.java")
     }
     owners = {
         path.removesuffix(".class").split("$", 1)[0]
         for path in classes
-        if path.startswith("com/sk89q/")
+        if path.startswith(("com/sk89q/", "org/enginehub/"))
     }
-    if owners != adapters or any(
+    if not owners <= adapters or any(
         f"{adapter}.class" not in classes for adapter in adapters
     ):
         raise ValueError("WorldEdit classes do not match the local adapter sources")

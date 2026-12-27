@@ -68,12 +68,29 @@ class Release(unittest.TestCase):
             "platforms": [release.PLATFORM],
             "compilation": {"profile": "release", "native_cpu": False},
             "generated_classes": self.owners,
+            "hooks": getattr(self, "hooks", []),
         }
         self.jar.with_suffix(".bindings.json").write_text(json.dumps(report))
         with patch.object(
             release.tomllib, "loads", return_value={"package": self.package}
         ):
             self.assertEqual(release.check(self.jar), digest)
+
+    def test_generated_wrappers_match_hooks(self):
+        key = "0123456789abcdef01234567"
+        self.hooks = [{"id": key, "action": "export"}]
+        with self.assertRaisesRegex(ValueError, "hook"):
+            self.check()
+        owner = "org.rustfabric.generated.H" + key
+        self.owners.append(owner)
+        self.files[owner.replace(".", "/") + ".class"] = b"fixture"
+        self.check()
+        self.hooks *= 2
+        with self.assertRaisesRegex(ValueError, "hook"):
+            self.check()
+        self.hooks = [{"id": key, "action": "reflect"}]
+        with self.assertRaisesRegex(ValueError, "Foreign"):
+            self.check()
 
     def test_receipt_resources_and_metadata(self):
         self.check()
@@ -118,6 +135,26 @@ class Release(unittest.TestCase):
         self.owners.append("com.sk89q.worldedit.Other")
         with self.assertRaisesRegex(ValueError, "adapter"):
             self.check(extra="com/sk89q/worldedit/Other.class")
+
+    def test_compatibility_owners_and_packaged_registry_bytes(self):
+        owner = "org.enginehub.linbus.tree.Example"
+        entry = owner.replace(".", "/")
+        self.files[entry + ".class"] = b"fixture"
+        self.owners.append(owner)
+        with self.assertRaisesRegex(ValueError, "adapter sources"):
+            self.check()
+        source = release.EXAMPLE / "bridge" / (entry + ".java")
+        source.parent.mkdir(parents=True)
+        source.touch()
+        resource = "com/sk89q/worldedit/registry/items.json"
+        file = release.EXAMPLE / "resources" / resource
+        file.parent.mkdir(parents=True)
+        file.write_bytes(b"{}")
+        self.files[resource] = b"{}"
+        self.check()
+        file.write_bytes(b"[]")
+        with self.assertRaisesRegex(ValueError, "Resource mismatch"):
+            self.check()
 
     def test_relocated_owners_are_distinct(self):
         settings = self.package["metadata"]["fabric"]
