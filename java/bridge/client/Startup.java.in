@@ -32,6 +32,7 @@ final class Startup extends Screen {
     private int ticks;
     private long elapsed;
     private String estimate = "";
+    private String deviceLabel = "";
 
     // A device replacement can arrive while this screen is still visible.
     // Resume its original destination instead of stacking startup screens.
@@ -69,8 +70,23 @@ final class Startup extends Screen {
         if (stage >= 0) estimate = time();
     }
 
+    // Some drivers append a long parenthesized description. Keep the full
+    // device string for cache identity and fit only the visible label.
+    private String fitDevice() {
+        int limit = Math.min(260, width - 24);
+        if (font.width(device) <= limit) return device;
+        int suffix = device.lastIndexOf(" (");
+        if (suffix > 0 && device.endsWith(")")) {
+            String model = device.substring(0, suffix);
+            if (font.width(model) <= limit) return model;
+        }
+        int room = limit - font.width("...");
+        return room <= 0 ? "" : font.plainSubstrByWidth(device, room).stripTrailing() + "...";
+    }
+
     @Override
     protected void init() {
+        deviceLabel = fitDevice();
         if (stage >= 0) return;
         int cx = width / 2;
         int y = height / 2 + 44;
@@ -139,7 +155,7 @@ final class Startup extends Screen {
         g.fill(x-148, y-78, x+148, y-76, accent);
         g.centeredText(font, "R U S T   /   F A B R I C", x, y-59, accent);
         g.centeredText(font, stage < 0 ? labels.unavailable : labels.title, x, y-39, 0xffffffff);
-        g.centeredText(font, font.plainSubstrByWidth(device, 260), x, y-23, 0xffa0c1d0);
+        g.centeredText(font, deviceLabel, x, y-23, 0xffa0c1d0);
         if (stage < 0) {
             g.centeredText(font, labels.errors[-stage-1], x, y+4, 0xffffd398);
             g.centeredText(font, labels.hint, x, y+21, 0xffdbe8ee);
