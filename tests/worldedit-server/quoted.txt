@@ -1,0 +1,41 @@
+[quoted command text]
+//pos1 32,161,33
+//pos2 32,161,33
+//set "stone"
+//set 'glass'
+//set "dirt"x
+//set "dirt" "stone"
+//set "dirt
+//set 'stone\😀'
+//set '\q'
+//set \
+//set \😀
+//set 'a\'b'
+//set "a\"b"
+//set "a\\b"
+//set '\"'
+//set "\'"
+complete //set "sto
+complete //set 'sto
+complete //set \😀
+complete //set "sto\
+complete //set 'sto\
+complete //set 'sto n
+complete //set "stone"x
+complete //set "stone" d
+complete //set stone  gl
+
+[non-BMP search]
+/searchitem "gold sword"
+/searchitem "gold sword"b
+/searchitem 'gold\😀'
+/searchitem a b
+/searchitem "unterminated
+/searchitem \"
+/searchitem 'α🙂'
+/searchitem "α🙂"x
+/searchitem "a😀b"
+/searchitem "\α"
+/searchitem ''
+/searchitem \q
+/searchitem \😀
