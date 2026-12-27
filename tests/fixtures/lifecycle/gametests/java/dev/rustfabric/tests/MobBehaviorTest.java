@@ -26,7 +26,7 @@ public final class MobBehaviorTest {
         new MobReload(test).start();
     }
 
-    @GameTest
+    @GameTest(maxTicks = 60)
     public void attributesAndGoals(GameTestHelper test) {
         var sentinel = BuiltInRegistries.ENTITY_TYPE.getOptional(id("sentinel")).orElseThrow();
         var glider = BuiltInRegistries.ENTITY_TYPE.getOptional(id("glider")).orElseThrow();

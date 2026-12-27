@@ -23,6 +23,8 @@ final class MobRendererChecks {
         var type = ContentMobs.type(Identifier.parse("rustfabric_lifecycle:glider"));
         var actor = type.create(client.level, EntitySpawnReason.LOAD);
         if (actor == null || actor.getRustData() != 0) throw new AssertionError("Client mob creation");
+        // A detached client entity never receives the spawn packet that assigns its ID.
+        actor.setId(Integer.MAX_VALUE);
         var live = client.getEntityRenderDispatcher().getRenderer(actor);
         if (!(live instanceof MobRenderer<?, ?, ?>)) throw new AssertionError("Client mob renderer");
         check((MobRenderer<ContentMobs.Actor, ? extends LivingEntityRenderState, ?>) live, actor);
