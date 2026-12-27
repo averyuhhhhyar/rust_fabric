@@ -22,6 +22,9 @@ pub struct Snapshot {
     materials: Buffer,
     lights: Buffer,
     last_use: u64,
+    // A Vulkan handle can be recycled. The submission creating this immutable
+    // snapshot identifies a change even after a full unload at the same origin.
+    pub created: u64,
     pub origin: Pos,
 }
 
@@ -122,6 +125,7 @@ impl Index {
             materials,
             lights,
             last_use: frame.submission,
+            created: frame.submission,
             origin,
         });
         Ok(())

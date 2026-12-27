@@ -1,6 +1,7 @@
 //! One atomic snapshot per frame. The UI cannot publish a partial update.
 use std::sync::atomic::{AtomicU32, Ordering};
 
+const OCCLUSION: u32 = 1 << 1;
 const GLASS: u32 = 1 << 2;
 const WATER: u32 = 1 << 3;
 const DEMO: u32 = 1 << 5;
@@ -52,6 +53,10 @@ impl Quality {
 
     fn enabled(self) -> bool {
         self.flags & ENABLED != 0
+    }
+
+    pub fn ambient_occlusion(self) -> bool {
+        self.enabled() && self.flags & OCCLUSION != 0
     }
 
     pub fn world_lighting(self) -> bool {

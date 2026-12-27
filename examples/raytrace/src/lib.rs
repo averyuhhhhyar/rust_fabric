@@ -7,6 +7,7 @@ mod acceleration;
 mod buffer;
 mod engine;
 mod gpu;
+mod history;
 mod mesh;
 mod options;
 mod pipeline;

@@ -106,6 +106,7 @@ impl Programs {
                 READ,
                 Type::STORAGE_BUFFER,
                 Type::STORAGE_BUFFER,
+                Type::STORAGE_BUFFER,
             ],
             128,
         )?;

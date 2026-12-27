@@ -81,6 +81,7 @@ test_client() {
             fi
             [[ $(grep -Ec "${closing}RELEASED$" "$log") == 1 ]]
             [[ $(grep -Ec "${closing}MEMORY dedicated_peak_bytes=[1-9][0-9]* dedicated_live_bytes=0$" "$log") == 1 ]]
+            [[ $(grep -Ec "${closing}HISTORY fresh=[1-9][0-9]* reused=[1-9][0-9]*$" "$log") == 1 ]]
             [[ $(grep -c 'RT_EFFECT .* changed=' "$log") == 6 ]]
             grep -q 'RT_BOUNCES changed=' "$log"
             [[ $(grep -c 'RT_REFLECTED levels=' "$log") == 1 ]]

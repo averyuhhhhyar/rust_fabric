@@ -2,6 +2,7 @@
 @group(0) @binding(1) var terrain: acceleration_structure;
 @group(0) @binding(4) var<storage, read> surfaces: array<u32>;
 @group(0) @binding(5) var<storage, read> lamps: array<vec4u>;
+@group(0) @binding(6) var<storage, read_write> ao_history: array<u32>;
 
 const SUN = 1u;
 const OCCLUSION = 2u;
@@ -9,6 +10,8 @@ const GLASS = 4u;
 const WATER = 8u;
 const SHAFTS = 16u;
 const LOCAL_LIGHTS = 128u;
+const STORE_AO = 256u;
+const REUSE_AO = 512u;
 const AIR = 0u;
 const WINDOW = 2u;
 const LAMP = 3u;
@@ -89,16 +92,44 @@ fn hemisphere(n: vec3f, angle: f32, radius_squared: f32) -> vec3f {
         (t * cos(angle) + b * sin(angle)) * sqrt(radius_squared);
 }
 
-fn occlusion(p: vec3f, n: vec3f, rotation: f32) -> f32 {
-    if !enabled(OCCLUSION) { return 1.0; }
-    var count = 0.0;
-    let rays = view.options.x;
+// An initial pass is the original per-frame estimate. Four subsequent
+// visits interleave the radial strata of a single denser cosine sample.
+fn blocked_rays(p: vec3f, n: vec3f, rotation: f32, rays: u32, batch: u32) -> u32 {
+    var count = 0u;
+    let refine = batch < 4u;
+    let total = select(rays, rays * 4u, refine);
     for (var i = 0u; i < rays; i++) {
-        let radius = (0.5 + f32(i)) / f32(rays);
-        let d = hemisphere(n, rotation * TAU + f32(i) * 2.39996323, radius);
-        if occluded(p, d, 1.65) { count += 1.0; }
+        let lane = (i ^ batch) & 3u;
+        let stratum = (lane & 1u) * 2u + (lane >> 1u);
+        let index = select(i, i * 4u + stratum, refine);
+        let radius = (0.5 + f32(index)) / f32(total);
+        let d = hemisphere(n, rotation * TAU + f32(index) * 2.39996323, radius);
+        if occluded(p, d, 1.65) { count++; }
     }
-    return 1.0 - 0.43 * count / f32(rays);
+    return count;
+}
+
+// Each pixel owns one word. The high half stores reverse depth, matching
+// the lighting image. Low bits hold completed batches (3), blocked rays
+// (7), initial blocked rays (5) and a valid bit (1). No color is retained.
+fn occlusion(p: vec3f, n: vec3f, rotation: f32, prior: u32, next: ptr<function, u32>) -> f32 {
+    if !enabled(OCCLUSION) { return 1.0; }
+    let rays = view.options.x;
+    if (prior & 0x8000u) == 0u {
+        let first = blocked_rays(p, n, rotation, rays, 4u);
+        *next = 0x8000u | (first << 10u);
+        return 1.0 - 0.43 * f32(first) / f32(rays);
+    }
+    let first = (prior >> 10u) & 31u;
+    var batch = prior & 7u;
+    var count = (prior >> 3u) & 127u;
+    if batch < 4u {
+        count += blocked_rays(p, n, rotation, rays, batch);
+        batch++;
+    }
+    *next = 0x8000u | (first << 10u) | (count << 3u) | batch;
+    let combined = count + (4u - batch) * first;
+    return 1.0 - 0.43 * f32(combined) / f32(4u * rays);
 }
 
 fn sun_color() -> vec3f {

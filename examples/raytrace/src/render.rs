@@ -2,7 +2,9 @@
 //! stay in Minecraft's device. A submission slot owns all resizeable outputs.
 use crate::{
     acceleration::Acceleration,
+    buffer::Buffer,
     gpu::{self, Image},
+    history::{self, History, View},
     pipeline::{Input, Pass},
     settings::Quality,
     terrain::Index,
@@ -81,9 +83,25 @@ impl Demo {
 struct Targets {
     lit: Image,
     final_image: Image,
+    visibility: Buffer,
+    can_accumulate: bool,
 }
 
 impl Targets {
+    fn visibility(frame: &Frame, size: vk::Extent2D) -> Result<(Buffer, bool), vk::Result> {
+        let allocate = |bytes| Buffer::local(frame, bytes, vk::BufferUsageFlags::STORAGE_BUFFER);
+        if let Some(bytes) = history::bytes(size.width, size.height) {
+            match allocate(bytes) {
+                Ok(buffer) => return Ok((buffer, true)),
+                Err(vk::Result::ERROR_OUT_OF_DEVICE_MEMORY) => {}
+                Err(error) => return Err(error),
+            }
+        }
+        // The descriptor must remain valid even when the shader skips all
+        // history accesses. Keep the original per-frame hardware rays.
+        Ok((allocate(4)?, false))
+    }
+
     fn get<'a>(
         slot: &'a mut Option<Self>,
         frame: &Frame,
@@ -98,9 +116,14 @@ impl Targets {
             .is_none_or(|t| t.final_image.size != frame.extent || t.lit.size != reduced)
         {
             // The slot's previous use has already retired, even on resize.
+            let lit = Image::new(frame, reduced, gpu::LIGHT)?;
+            let final_image = Image::new(frame, frame.extent, gpu::FORMAT)?;
+            let (visibility, can_accumulate) = Self::visibility(frame, reduced)?;
             *slot = Some(Self {
-                lit: Image::new(frame, reduced, gpu::LIGHT)?,
-                final_image: Image::new(frame, frame.extent, gpu::FORMAT)?,
+                lit,
+                final_image,
+                visibility,
+                can_accumulate,
             });
         }
         Ok(slot.as_ref().expect("allocated targets"))
@@ -113,6 +136,7 @@ pub struct Lighting {
     timer: Option<crate::timing::Timer>,
     terrain: Index,
     last: Option<u64>,
+    history: History,
 }
 
 impl Lighting {
@@ -123,6 +147,7 @@ impl Lighting {
             timer: crate::timing::Timer::new(_frame)?,
             terrain: Index::start()?,
             last: None,
+            history: History::default(),
         })
     }
 
@@ -146,10 +171,22 @@ impl Lighting {
             frame,
             quality.scale,
         )?;
-        let params = constants(world, snapshot.origin, quality);
+        let view = View {
+            scene: snapshot.created,
+            eye: world.eye,
+            clip_to_world: world.clip_to_world,
+            extent: [frame.extent.width, frame.extent.height],
+            quality,
+        };
+        let history = self
+            .history
+            .flags(frame.submission, view, targets.can_accumulate);
+        let params = constants(world, snapshot.origin, quality, history);
+        // Submission N-2 has retired. Make its per-pixel visibility words
+        // available to this slot before reading or replacing any of them.
         let ready = vk::MemoryBarrier::default()
             .src_access_mask(Access::MEMORY_WRITE | Access::HOST_WRITE)
-            .dst_access_mask(Access::SHADER_READ);
+            .dst_access_mask(Access::SHADER_READ | Access::SHADER_WRITE);
         gpu::transition(
             frame,
             Stage::ALL_COMMANDS | Stage::HOST,
@@ -174,6 +211,11 @@ impl Lighting {
                 Input::Read(world.depth_view),
                 Input::Table(snapshot.materials()),
                 Input::Table(snapshot.lights()),
+                Input::Table(
+                    vk::DescriptorBufferInfo::default()
+                        .buffer(targets.visibility.handle)
+                        .range(vk::WHOLE_SIZE),
+                ),
             ],
             &params,
         );
@@ -223,7 +265,7 @@ impl Lighting {
     }
 }
 
-fn constants(world: &World, origin: [i32; 3], quality: Quality) -> [u8; 128] {
+fn constants(world: &World, origin: [i32; 3], quality: Quality, history: u32) -> [u8; 128] {
     let mut words = [0u32; 32];
     words[..16].copy_from_slice(&world.clip_to_world.map(f32::to_bits));
     for i in 0..3 {
@@ -237,7 +279,12 @@ fn constants(world: &World, origin: [i32; 3], quality: Quality) -> [u8; 128] {
         0.
     };
     words[20..24].copy_from_slice(&[-sine, cosine, 0., strength].map(f32::to_bits));
-    words[24..28].copy_from_slice(&[quality.rays, quality.bounces, quality.flags, quality.scale]);
+    words[24..28].copy_from_slice(&[
+        quality.rays,
+        quality.bounces,
+        quality.flags | history,
+        quality.scale,
+    ]);
     words[28..].copy_from_slice(
         &[
             origin[0].rem_euclid(128) as f32,

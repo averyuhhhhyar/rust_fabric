@@ -14,7 +14,7 @@ fn shafts(ray: vec3f, limit: f32, jitter: f32) -> vec3f {
     return sun_color() * (scatter * distance * visible / (22.0 * f32(count)));
 }
 
-fn illuminate(pixel: vec2i, z: f32, jitter: f32) -> vec4f {
+fn illuminate(pixel: vec2i, z: f32, jitter: f32, prior: u32, next: ptr<function, u32>) -> vec4f {
     let delta = relative_position(pixel, z);
     let distance = length(delta);
     let ray = delta / max(distance, EPS);
@@ -45,7 +45,7 @@ fn illuminate(pixel: vec2i, z: f32, jitter: f32) -> vec4f {
     }
     let n = normal(hit.y);
     let p = point + 0.004 * n;
-    var multiplier = vec3f(occlusion(p, n, jitter));
+    var multiplier = vec3f(occlusion(p, n, jitter, prior, next));
     if enabled(SUN) && view.sun.w > 0.001 && dot(n, view.sun.xyz) > 0.0 {
         let light = hemisphere(view.sun.xyz, jitter * TAU, 0.0001 * fract(17.33 * jitter));
         let visibility = direct(p, light);
@@ -62,5 +62,18 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     if any(id.xy >= textureDimensions(lighting)) { return; }
     let dims = textureDimensions(depth);
     let pixel = vec2i(min(id.xy * view.options.w + vec2u(view.options.w / 2u), dims - vec2u(1)));
-    textureStore(lighting, vec2i(id.xy), illuminate(pixel, textureLoad(depth, pixel, 0), noise(id.xy)));
+    let z = textureLoad(depth, pixel, 0);
+    let key = pack2x16float(vec2f(0.0, z));
+    let index = id.y * textureDimensions(lighting).x + id.x;
+    var prior = 0u;
+    if enabled(REUSE_AO) {
+        let old = ao_history[index];
+        if (old & 0xffff0000u) == key { prior = old; }
+    }
+    // A nearer entity, sky, glass or water leaves next at zero, so newly
+    // exposed terrain always starts with a fresh hardware visibility query.
+    var next = 0u;
+    let result = illuminate(pixel, z, noise(id.xy), prior, &next);
+    if enabled(STORE_AO) { ao_history[index] = select(0u, key | next, next != 0u); }
+    textureStore(lighting, vec2i(id.xy), result);
 }
