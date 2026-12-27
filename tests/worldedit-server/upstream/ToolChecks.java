@@ -6,7 +6,16 @@ import com.sk89q.worldedit.LocalConfiguration;
 import com.sk89q.worldedit.LocalSession;
 import com.sk89q.worldedit.WorldEdit;
 import com.sk89q.worldedit.blocks.BaseItemStack;
+import com.sk89q.worldedit.command.tool.BlockReplacer;
 import com.sk89q.worldedit.command.tool.BlockTool;
+import com.sk89q.worldedit.command.tool.DistanceWand;
+import com.sk89q.worldedit.command.tool.LongRangeBuildTool;
+import com.sk89q.worldedit.extent.inventory.BlockBag;
+import com.sk89q.worldedit.function.mask.Mask;
+import com.sk89q.worldedit.function.pattern.Pattern;
+import com.sk89q.worldedit.util.SideEffectSet;
+import com.sk89q.worldedit.world.block.BlockState;
+import com.sk89q.worldedit.world.block.BlockStateHolder;
 import com.sk89q.worldedit.command.tool.DoubleActionBlockTool;
 import com.sk89q.worldedit.command.tool.DoubleActionTraceTool;
 import com.sk89q.worldedit.command.tool.InvalidToolBindException;
@@ -43,7 +52,9 @@ import com.sk89q.worldedit.world.World;
 import com.sk89q.worldedit.world.block.BaseBlock;
 import com.sk89q.worldedit.world.block.BlockType;
 import com.sk89q.worldedit.world.item.ItemType;
+import com.sk89q.worldedit.world.registry.BlockMaterial;
 import com.sk89q.worldedit.world.registry.BundledRegistries;
+import com.sk89q.worldedit.world.registry.PassthroughBlockMaterial;
 import java.lang.reflect.Proxy;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -235,6 +246,107 @@ public final class ToolChecks {
         session.setUseServerCUI(false);
     }
 
+    private static final Mask stop = p -> true;
+    private static Location hit;
+
+    private static void aim(Platform platform, Player player, LocalSession session) throws Exception {
+        var wand = new DistanceWand();
+        wand.setTraceMask(stop);
+        held = item("test:distance");
+        session.setTool(held, wand);
+        assert api.handleArmSwing(player);
+        assert wand.actSecondary(platform, config, player, session);
+        assert trace.subList(trace.size() - 2, trace.size()).equals(List.of("trace 500 false", "miss")) : trace;
+        record("wand-miss");
+
+        session.setRegionSelector(world, new CuboidRegionSelector(world));
+        hit = new Location(world, -3.2, 11, 2.7);
+        wand.setRange(900);
+        assert wand.actSecondary(platform, config, player, session);
+        assert session.getRegionSelector(world).getPrimaryPosition().equals(BlockVector3.at(-4, 11, 2));
+        hit = new Location(world, 1, 12, 4);
+        wand.setRange(0);
+        assert wand.actPrimary(platform, config, player, session);
+        assert session.getSelection(world).getVolume() == 36;
+        record("wand-range");
+        session.setTool(held, null);
+
+        var stone = BlockType.REGISTRY.get("stone").getDefaultState();
+        var air = BlockType.REGISTRY.get("air").getDefaultState();
+        var bag = new BlockBag() {
+            @Override public void fetchBlock(BlockState state) { throw new AssertionError(); }
+            @Override public void storeBlock(BlockState state, int amount) { throw new AssertionError(); }
+            @Override public void flushChanges() { trace.add("flush"); }
+            @Override public void addSourcePosition(Location p) { throw new AssertionError(); }
+            @Override public void addSingleSourcePosition(Location p) { throw new AssertionError(); }
+        };
+        var level = new NullWorld() {
+            @Override public int getMaxY() { return 320; }
+            @Override public BlockState getBlock(BlockVector3 p) { return p.y() == 11 ? stone : air; }
+            @Override public BaseBlock getFullBlock(BlockVector3 p) { return getBlock(p).toBaseBlock(); }
+            @Override public <T extends BlockStateHolder<T>> boolean setBlock(BlockVector3 p, T b, SideEffectSet s) {
+                trace.add("set " + p + " " + b.getBlockType().id());
+                return true;
+            }
+        };
+        var editor = new LocalSession() {
+            @Override public BlockBag getBlockBag(Player actor) { return bag; }
+            @Override public EditSession createEditSession(Actor actor) {
+                trace.add(getWorldOverride() == level ? "clicked" : "local");
+                var edit = api.newEditSessionBuilder().world(level).maxBlocks(getBlockChangeLimit()).build();
+                edit.setMask(getMask());
+                return edit;
+            }
+            @Override public void remember(EditSession edit) { trace.add("remember " + edit.size()); }
+        };
+        editor.setWorldOverride(world);
+        var primary = new Pattern() {
+            @Override public BaseBlock applyBlock(BlockVector3 p) {
+                trace.add("sample " + p);
+                return stone.toBaseBlock();
+            }
+        };
+        var range = new LongRangeBuildTool(primary, air);
+        range.setTraceMask(stop);
+        assert range.canUse(player);
+        hit = null;
+        assert !range.actPrimary(platform, config, player, editor);
+        hit = new Location(level, 2, 11, 0, 0, 90);
+        assert range.actPrimary(platform, config, player, editor);
+        assert range.actSecondary(platform, config, player, editor);
+        assert trace.contains("set (2, 12, -1) minecraft:stone") : trace;
+        assert trace.contains("set (2, 11, 0) minecraft:air") : trace;
+        record("build");
+
+        var replace = new BlockReplacer(air);
+        assert replace.canUse(player);
+        assert replace.actSecondary(platform, config, player, editor, hit, Direction.DOWN);
+        var other = new Location(level, -0.25, 12, 0);
+        assert replace.actPrimary(platform, config, player, editor, other, Direction.NORTH);
+        assert editor.getWorldOverride() == world;
+        record("replace");
+
+        editor.setMask(p -> false);
+        assert replace.actPrimary(platform, config, player, editor, other, Direction.NORTH);
+        editor.setMask(null);
+        editor.setBlockChangeLimit(0);
+        assert range.actPrimary(platform, config, player, editor);
+        assert trace.stream().noneMatch(step -> step.startsWith("set ")) : trace;
+        record("tool-policy");
+
+        var failure = new IllegalStateException("pattern");
+        var failing = new BlockReplacer(new Pattern() {
+            @Override public BaseBlock applyBlock(BlockVector3 p) { throw failure; }
+        });
+        try {
+            failing.actPrimary(platform, config, player, editor, other, Direction.EAST);
+            throw new AssertionError("Missing pattern exception");
+        } catch (IllegalStateException expected) {
+            assert expected == failure && editor.getWorldOverride() == world;
+        }
+        record("tool-failure");
+    }
+
     private static Player player() {
         return (Player) Proxy.newProxyInstance(Player.class.getClassLoader(), new Class<?>[]{Player.class},
             (self, method, args) -> switch (method.getName()) {
@@ -242,6 +354,13 @@ public final class ToolChecks {
                 case "getUniqueId" -> key.getUniqueId();
                 case "getName" -> key.getName();
                 case "getWorld" -> world;
+                case "getBlockTrace" -> {
+                    assert args.length == 3 && args[2] == stop;
+                    trace.add("trace " + args[0] + " " + args[1]);
+                    yield hit;
+                }
+                case "printError" -> { trace.add("miss"); yield null; }
+                case "printInfo" -> { trace.add("info"); yield null; }
                 case "getLocation" -> pose;
                 case "isPlayer" -> true;
                 case "sendFakeBlock" -> { fake((BlockVector3) args[0], (BaseBlock) args[1]); yield null; }
@@ -451,12 +570,13 @@ public final class ToolChecks {
                 case "getPlatformName", "id", "toString" -> "test:tool";
                 case "getConfiguration" -> config;
                 case "getTranslationManager" -> translations(method.getReturnType());
+                case "getResourceLoader" -> (ResourceLoader) Path.of("registry")::resolve;
                 case "getCapabilities" -> Map.of(Capability.CONFIGURATION, Preference.NORMAL,
                     Capability.GAME_HOOKS, Preference.NORMAL, Capability.WORLDEDIT_CUI, Preference.NORMAL,
                     Capability.PERMISSIONS, Preference.NORMAL, Capability.WORLD_EDITING, Preference.NORMAL);
                 case "getRegistries" -> BundledRegistries.getInstance();
                 case "matchPlayer", "matchWorld" -> params[0];
-                case "setGameHooksEnabled" -> null;
+                case "getWatchdog", "setGameHooksEnabled" -> null;
                 case "hashCode" -> System.identityHashCode(self);
                 case "equals" -> self == params[0];
                 default -> throw new AssertionError(method);
@@ -466,6 +586,15 @@ public final class ToolChecks {
         api.getEventBus().register(listener);
         try {
             BlockType.REGISTRY.register("minecraft:structure_block", new BlockType("minecraft:structure_block"));
+            // Standalone bundled metadata does not mark air like a live game registry.
+            BlockType.REGISTRY.register("minecraft:air", new BlockType("minecraft:air") {
+                @Override public BlockMaterial getMaterial() {
+                    return new PassthroughBlockMaterial(super.getMaterial()) {
+                        @Override public boolean isAir() { return true; }
+                    };
+                }
+            });
+            BlockType.REGISTRY.register("minecraft:stone", new BlockType("minecraft:stone"));
             api.getEventBus().post(new PlatformsRegisteredEvent());
             var pick = item("minecraft:iron_pickaxe");
             var wand = item(config.wandItem);
@@ -476,6 +605,7 @@ public final class ToolChecks {
             inputs(base, session);
             tools(base, session, pick);
             selection(base, session, wand, nav);
+            aim(provider, base, session);
             overlay(base, session);
             idle(base, session);
             restore(base);

@@ -27,7 +27,7 @@ OBSERVATIONS = {
     "BundledChecks": 7,
     "LifecycleChecks": 4,
     "ProxyChecks": 9,
-    "ToolChecks": 8,
+    "ToolChecks": 14,
     "SelectorChecks": 5,
     "RoundChecks": 7,
     "ConvexChecks": 8,
@@ -117,7 +117,10 @@ CHECKS = {
     "ToolChecks": [
         "com.sk89q.worldedit." + name
         for name in (
+            "command.tool.BlockReplacer",
             "command.tool.BlockTool",
+            "command.tool.DistanceWand",
+            "command.tool.LongRangeBuildTool",
             "command.tool.DoubleActionBlockTool",
             "command.tool.DoubleActionTraceTool",
             "command.tool.InvalidToolBindException",

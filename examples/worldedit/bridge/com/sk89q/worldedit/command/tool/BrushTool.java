@@ -14,6 +14,7 @@ import com.sk89q.worldedit.extension.platform.Platform;
 import com.sk89q.worldedit.function.mask.Mask;
 import com.sk89q.worldedit.function.mask.MaskIntersection;
 import com.sk89q.worldedit.function.pattern.Pattern;
+import com.sk89q.worldedit.util.Location;
 import com.sk89q.worldedit.util.formatting.text.TranslatableComponent;
 import java.util.Objects;
 
@@ -51,6 +52,16 @@ public class BrushTool implements TraceTool {
     public void setSize(double size) { this.size = size; }
     public int getRange() { return range < 0 ? MAX_RANGE : Math.min(range, MAX_RANGE); }
     public void setRange(int range) { this.range = range; }
+
+    // The two long-range tools only fall back to the last block when the
+    // caller explicitly set a range. Ordinary brushes always use it.
+    final Location traceTarget(Player player) {
+        var filter = getTraceMask();
+        var target = range > -1 ? player.getBlockTrace(getRange(), true, filter)
+            : player.getBlockTrace(MAX_RANGE, false, filter);
+        if (target == null) player.printError(TranslatableComponent.of("worldedit.tool.no-block"));
+        return target;
+    }
 
     @Override public boolean actPrimary(Platform platform, LocalConfiguration config, Player player, LocalSession session) {
         var target = player.getBlockTrace(getRange(), true, traceMask);
