@@ -8,6 +8,7 @@ import com.sk89q.worldedit.EmptyClipboardException;
 import com.sk89q.worldedit.IncompleteRegionException;
 import com.sk89q.worldedit.LocalSession;
 import com.sk89q.worldedit.command.tool.AreaPickaxe;
+import com.sk89q.worldedit.command.tool.BlockDataCyler;
 import com.sk89q.worldedit.command.tool.BlockTool;
 import com.sk89q.worldedit.command.tool.FloatingTreeRemover;
 import com.sk89q.worldedit.command.tool.InvalidToolBindException;
@@ -310,6 +311,7 @@ final class CommandSession extends LocalSession implements ToolInput.Owner, Live
             case 2 -> tool != null && tool.getClass() == NavigationWand.class ? tool : new NavigationWand();
             case 9 -> tool != null && tool.getClass() == FloatingTreeRemover.class ? tool : new FloatingTreeRemover();
             case 10 -> tool != null && tool.getClass() == QueryTool.class ? tool : new QueryTool();
+            case 11 -> BlockDataCyler.Binding.resolve(uid, item.id(), tool);
             default -> tool;
         };
     }

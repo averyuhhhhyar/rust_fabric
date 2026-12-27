@@ -16,6 +16,7 @@ import com.sk89q.worldedit.util.formatting.text.TextComponent;
 import com.sk89q.worldedit.util.formatting.text.TranslatableComponent;
 import com.sk89q.worldedit.world.block.BaseBlock;
 import dev.rustfabric.worldedit.CycleChoice;
+import dev.rustfabric.worldedit.SessionCycler;
 import java.util.HashMap;
 import java.util.List;
 import java.util.UUID;
@@ -23,6 +24,36 @@ import java.util.UUID;
 /** A primary click advances the value. A secondary click changes the selected property. */
 public class BlockDataCyler implements DoubleActionBlockTool {
     private final HashMap<UUID, Property<?>> selected = new HashMap<>();
+
+    private final Binding binding;
+
+    public BlockDataCyler() { this(null); }
+    private BlockDataCyler(Binding binding) { this.binding = binding; }
+
+    /** Identity of a command-created tool. Holds no session or game references. */
+    public static final class Binding {
+        private final String identity;
+        private final String item;
+        private final long token;
+
+        private Binding(String identity, String item, long token) {
+            this.identity = identity;
+            this.item = item;
+            this.token = token;
+        }
+
+        public static Tool resolve(String identity, String item, Tool cached) {
+            long current = SessionCycler.token(identity, item);
+            if (current == 0) return cached;
+            if (cached instanceof BlockDataCyler cycler && cycler.binding != null
+                    && cycler.binding.token == current) return cached;
+            return new BlockDataCyler(new Binding(identity, item, current));
+        }
+
+        private String exchange(String name) {
+            return SessionCycler.exchange(identity, item, token, name);
+        }
+    }
 
     @Override public boolean canUse(Actor actor) {
         return actor.hasPermission("worldedit.tool.data-cycler");
@@ -54,9 +85,23 @@ public class BlockDataCyler implements DoubleActionBlockTool {
         }
         var id = player.getUniqueId();
         var previous = selected.get(id);
-        int index = CycleChoice.property(properties.size(), previous == null ? -2 : properties.indexOf(previous), advance);
-        var property = properties.get(index);
+        int prior = previous == null ? -2 : properties.indexOf(previous);
+        boolean shared = binding != null && binding.identity.equals(id.toString());
+        if (shared) {
+            var name = binding.exchange("");
+            if (!name.isEmpty()) {
+                prior = -1;
+                for (int i = 0; i < properties.size(); i++) {
+                    if (properties.get(i).name().equals(name)) {
+                        prior = i;
+                        break;
+                    }
+                }
+            }
+        }
+        var property = properties.get(CycleChoice.property(properties.size(), prior, advance));
         selected.put(id, property);
+        if (shared) binding.exchange(property.name());
         if (advance) {
             player.printInfo(TranslatableComponent.of("worldedit.tool.data-cycler.cycling",
                 TextComponent.of(property.name())));

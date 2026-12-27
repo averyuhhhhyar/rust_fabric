@@ -40,6 +40,7 @@ final class GardenLive {
         run.accept("/tool info");
         var query = session.getTool(item);
         test.assertTrue(query instanceof QueryTool && query == session.getTool(item), "Missing or unstable query");
+        CycleLive.run(test, actor, player, session, run);
         run.accept("/tool unbind");
         test.assertTrue(session.getTool(item) == null, "Tree command binding remained after removal");
         session.setTool(item, oak);

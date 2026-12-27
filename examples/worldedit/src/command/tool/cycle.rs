@@ -2,24 +2,85 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! BlockDataCyler selects a property with the secondary action and advances
 //! its value with the primary action. Keep the rest of the state and its NBT.
-use super::{Call, Point, Result};
+use super::{Call, Point, Result, Tool};
 use crate::{
     Error,
     command::feedback::{PURPLE, span},
     function::split_state,
 };
 use fabric::{
-    java::Java,
+    java::{JObject, Java},
     server::blocks::{BlockProperty, StateId},
 };
+use std::sync::atomic::{AtomicI64, Ordering};
 
-// The live set belongs to the active WorldEdit configuration. A plugin
-// can replace it between two clicks, independently of properties reload.
+// A new command, even on the same item, starts a distinct selection.
+// The token carries no pointer, player, world or Java reference.
+#[derive(Debug)]
+pub(super) struct Selection {
+    token: i64,
+    pub(super) property: Option<String>,
+}
+
+impl Selection {
+    pub(super) fn new() -> Self {
+        static NEXT: AtomicI64 = AtomicI64::new(1);
+        Self {
+            token: NEXT.fetch_add(1, Ordering::Relaxed),
+            property: None,
+        }
+    }
+}
+
+fn with_selection<R>(
+    identity: &str,
+    item: &str,
+    apply: impl FnOnce(&mut Selection) -> R,
+) -> Option<R> {
+    let actor = crate::local_session::existing(identity)?;
+    let mut actor = actor.try_borrow_mut().ok()?;
+    let mut tool = actor
+        .tool_bindings()
+        .tools
+        .get(item)?
+        .try_borrow_mut()
+        .ok()?;
+    match &mut *tool {
+        Tool::Cycle(selection) => Some(apply(selection)),
+        _ => None,
+    }
+}
+
+#[fabric::java_export(class = "dev.rustfabric.worldedit.SessionCycler")]
+fn token(identity: String, item: String) -> i64 {
+    with_selection(&identity, &item, |state| state.token).unwrap_or(0)
+}
+
+// An empty property requests a read. Only the observed command may
+// change its selection. Stale and reentrant handles stay independent.
+#[fabric::java_export(class = "dev.rustfabric.worldedit.SessionCycler")]
+fn exchange(identity: String, item: String, expected: i64, name: String) -> String {
+    with_selection(&identity, &item, |state| {
+        if expected != state.token {
+            return String::new();
+        }
+        if name.is_empty() {
+            state.property.clone()
+        } else {
+            state.property.replace(name)
+        }
+        .unwrap_or_default()
+    })
+    .unwrap_or_default()
+}
+
+// Consult the mutable platform provider as well as the Fabric node.
+// -1 denies, 0 allows by list, 1 requires the override permission.
 #[fabric::java_method(
     class = "dev.rustfabric.worldedit.CyclePolicy",
-    name = "requiresOverride"
+    descriptor = "(Lnet/minecraft/commands/CommandSourceStack;Ljava/lang/String;)I"
 )]
-fn requires_override(java: &mut Java, key: &str) -> fabric::Result<bool> {}
+fn access(java: &mut Java, source: &JObject<'_>, key: &str) -> fabric::Result<i32> {}
 
 // A new tool starts on the first property before advancing. A property
 // selected on an unrelated block instead starts at zero after advancing.
@@ -88,10 +149,14 @@ pub(super) fn cycle(
     };
     let current = &call.state.blocks.info(call.source, state)?.name;
     let id = split_state(current).0;
-    if call.source.with_java(|java| requires_override(java, id))?
-        && !call
-            .source
-            .has_permission("worldedit:override.data-cycler")?
+    let policy = call
+        .source
+        .with_source_java(|java, source| access(java, source, id))?;
+    if policy != 0
+        && (policy != 1
+            || !call
+                .source
+                .has_permission("worldedit:override.data-cycler")?)
     {
         return Err(Error::message(
             "You are not permitted to cycle the data value of that block.",
@@ -131,6 +196,43 @@ pub(super) fn cycle(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn mirrored_selection_expires_on_rebind_and_busy_reads_do_not_mutate() {
+        use crate::local_session;
+        use std::{cell::RefCell, rc::Rc};
+        local_session::clear();
+        let actor = local_session::for_actor("p".to_owned());
+        let bind = || {
+            let tool = Rc::new(RefCell::new(Tool::Cycle(Selection::new())));
+            actor
+                .borrow_mut()
+                .tool_bindings()
+                .tools
+                .insert("i".into(), Rc::clone(&tool));
+            tool
+        };
+        let first = bind();
+        let id = token("p".into(), "i".into());
+        assert_ne!(id, 0);
+        let set = |name: &str| exchange("p".into(), "i".into(), id, name.into());
+        assert_eq!(set("axis"), "");
+        {
+            let _busy = first.borrow_mut();
+            assert_eq!(set("open"), "");
+        }
+        assert_eq!(set(""), "axis");
+        assert_eq!(set("half"), "axis");
+        assert_eq!(set(""), "half");
+        bind();
+        let next = token("p".into(), "i".into());
+        assert_ne!(id, next);
+        assert_eq!(set("stale"), "");
+        assert_eq!(exchange("p".into(), "i".into(), next, String::new()), "");
+        assert_eq!(token("missing".into(), "i".into()), 0);
+        assert_eq!(token("p".into(), "other".into()), 0);
+        local_session::clear();
+    }
+
     #[test]
     fn plugin_and_command_choose_the_same_property() {
         for count in [1, 2, 23] {

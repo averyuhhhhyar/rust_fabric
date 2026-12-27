@@ -88,7 +88,7 @@ enum Tool {
     Plant(String),
     RemoveTree,
     Build(Trace, Box<lrbuild::Build>),
-    Cycle(Option<String>),
+    Cycle(cycle::Selection),
     Distance(Trace),
     Replace(repl::Replacer),
     Stack(i32, crate::function::Mask),
@@ -136,9 +136,9 @@ impl Tool {
                 }
                 Ok(true)
             }
-            Self::Cycle(property) => {
+            Self::Cycle(selection) => {
                 let Some(at) = point else { return Ok(false) };
-                cycle::cycle(call, at, right, property)
+                cycle::cycle(call, at, right, &mut selection.property)
             }
             Self::Build(trace, build) => {
                 let at = trace.target(call)?;
@@ -443,7 +443,7 @@ pub(super) fn bind(call: &mut Call, args: &mut Arguments) -> Result<()> {
             };
             Some(Tool::Build(Trace::default(), Box::new(build)))
         }
-        "cycler" => Some(Tool::Cycle(None)),
+        "cycler" => Some(Tool::Cycle(cycle::Selection::new())),
         "farwand" => Some(Tool::Distance(Trace::default())),
         "repl" => Some(Tool::Replace(repl::Replacer::Pattern(call.pattern(args)?))),
         "stacker" => {

@@ -23,6 +23,7 @@ const PICK_ON: i32 = 8;
 // Stateless command bindings, also read-only.
 const DELTREE: i32 = 9;
 const QUERY: i32 = 10;
+const CYCLE: i32 = 11;
 
 impl Wands {
     fn install_binding(&mut self, item: String, action: i32, owner: i64) {
@@ -59,6 +60,7 @@ impl Wands {
                     Tool::Plant(_) => PLANT,
                     Tool::RemoveTree => DELTREE,
                     Tool::Info => QUERY,
+                    Tool::Cycle(_) => CYCLE,
                     _ => REMOVE,
                 },
                 Some(Err(_)) => -1, // Preserve the observed binding during a nested click.
