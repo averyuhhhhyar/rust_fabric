@@ -4,6 +4,8 @@ This is an independent, work-in-progress Fabric example for Minecraft 26.4.1. It
 
 The version command identifies this port as `Fabric-Rust` and displays the upstream compatibility target separately. The build number comes from Cargo. This intentional difference also applies to the platform identifier in hover text. Capability rows list the providers available in this build.
 
+If a command asks you to report an error, hover over the exception message to see the Rust source filename, line and column. Include that location and the build number with your report. Stock WorldEdit shows a Java stack trace here.
+
 ## Build and test
 
 On Linux x86-64, run these commands from the repository root.

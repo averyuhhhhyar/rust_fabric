@@ -84,11 +84,11 @@ fn density(text: &str) -> Result<f64> {
     let n = integer(text).ok_or_else(|| Error::NumberExpected(text.to_owned()))?;
     match n {
         0..=100 => Ok(f64::from(n) / 100.),
-        ..0 => Err(Error::Diagnostic(
+        ..0 => Err(Error::diagnostic(
             "IllegalArgumentException",
             "density must be >= 0".to_owned(),
         )),
-        _ => Err(Error::Diagnostic(
+        _ => Err(Error::diagnostic(
             "IllegalArgumentException",
             "density must be <= 1".to_owned(),
         )),
@@ -158,7 +158,7 @@ impl Call<'_, '_, '_> {
         }
         let result = match value {
             "=" => {
-                return Err(Error::Diagnostic(
+                return Err(Error::diagnostic(
                     "IllegalArgumentException",
                     "Expression cannot be empty string.".to_owned(),
                 ));
@@ -204,7 +204,7 @@ impl Call<'_, '_, '_> {
                         } else {
                             format!("minecraft:{id}")
                         };
-                        return Err(Error::Diagnostic(
+                        return Err(Error::diagnostic(
                             "IllegalStateException",
                             format!("key must be lowercase: {key}"),
                         ));
@@ -481,7 +481,7 @@ mod tests {
         for out_of_range in ["-1", "101"] {
             assert!(matches!(
                 density(out_of_range),
-                Err(Error::Diagnostic("IllegalArgumentException", _))
+                Err(Error::Diagnostic("IllegalArgumentException", _, site)) if site.file() == file!()
             ));
         }
     }

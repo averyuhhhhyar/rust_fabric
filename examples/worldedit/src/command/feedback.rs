@@ -6,6 +6,7 @@ use fabric::server::{
     chat::RichSpan,
     commands::{Context, Span},
 };
+use std::panic::Location;
 
 pub(super) const AQUA: u32 = 0x55ffff;
 pub(super) const GRAY: u32 = 0xaaaaaa;
@@ -82,22 +83,37 @@ fn expected_parts<'a>(expected: &'a Expected, parts: &mut Vec<Span<'a>>) {
     }
 }
 
-/// Preserve the two-line diagnostic. A native error has no Java stack
-/// trace, so the hover repeats the exception summary.
+#[track_caller]
 pub(super) fn illegal_argument(source: &mut Context, detail: &str) -> crate::Result<()> {
     exception(source, "IllegalArgumentException", detail)
 }
 
+#[track_caller]
 pub(super) fn exception(source: &mut Context, kind: &str, detail: &str) -> crate::Result<()> {
-    Ok(report_exception(source, kind, detail)?)
+    Ok(report_exception(source, kind, detail, Location::caller())?)
 }
 
-fn report_exception(source: &mut Context, kind: &str, detail: &str) -> fabric::Result<()> {
+/// Only expose the Rust source name. A build path can contain private directories.
+fn origin(site: &Location<'_>) -> String {
+    let file = site.file().rsplit(['/', '\\']).next().unwrap_or_default();
+    format!(
+        "WorldEdit (Rust) at {file}:{}:{}",
+        site.line(),
+        site.column()
+    )
+}
+
+fn report_exception(
+    source: &mut Context,
+    kind: &str,
+    detail: &str,
+    site: &Location<'_>,
+) -> fabric::Result<()> {
     let diagnostic = format!("java.lang.{kind}: {detail}");
-    eprintln!("WorldEdit: {diagnostic}");
+    let hover = origin(site);
+    eprintln!("WorldEdit: {diagnostic}\n{hover}");
     source.reply("Please report this error: [See console]", RED)?;
-    source.reply_rich(&[RichSpan::new(&diagnostic).hover(&diagnostic, None)])?;
-    Ok(())
+    source.reply_rich(&[RichSpan::new(&diagnostic).hover(&hover, None)])
 }
 
 pub(super) fn send_error(
@@ -108,7 +124,9 @@ pub(super) fn send_error(
 ) -> fabric::Result<()> {
     match error {
         Error::Game(error) => return Err(error),
-        Error::Diagnostic(kind, detail) => return report_exception(source, kind, &detail),
+        Error::Diagnostic(kind, detail, site) => {
+            return report_exception(source, kind, &detail, site);
+        }
         Error::NumberExpected(input) => {
             return source.reply_styled(&[
                 span("Number expected; string \"", RED),
@@ -204,6 +222,20 @@ pub(super) fn send_error(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn diagnostic_hover_identifies_only_the_rust_source() {
+        let marker = Location::caller();
+        assert_eq!(
+            origin(marker),
+            format!(
+                "WorldEdit (Rust) at feedback.rs:{}:{}",
+                marker.line(),
+                marker.column()
+            )
+        );
+    }
+
     #[test]
     fn variable_arguments_and_subcommands_separate_wrapping_punctuation() {
         let mut parts = Vec::new();

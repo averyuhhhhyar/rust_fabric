@@ -59,7 +59,7 @@ enum Error {
     ChangeLimit(i32),
     BrushRadius(i32),
     NumberExpected(String),
-    Diagnostic(&'static str, String),
+    Diagnostic(&'static str, String, &'static std::panic::Location<'static>),
     DuplicateFlag(char),
     InvalidSubcommand(String),
     InvalidFilename(String),
@@ -82,6 +82,11 @@ enum Expected {
 type Result<T> = std::result::Result<T, Error>;
 
 impl Error {
+    #[track_caller]
+    fn diagnostic(kind: &'static str, detail: String) -> Self {
+        Self::Diagnostic(kind, detail, std::panic::Location::caller())
+    }
+
     fn message(text: impl Into<String>) -> Self {
         Self::User(text.into())
     }

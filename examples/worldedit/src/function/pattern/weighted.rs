@@ -64,7 +64,7 @@ impl Pattern {
             Some((cutoff, pattern)) if unit <= *cutoff => Ok(pattern),
             // The reference accepts zero weights, but an all-zero list
             // fails at the first sample, not at binding or parse time.
-            _ => Err(Error::Diagnostic(
+            _ => Err(Error::diagnostic(
                 "RuntimeException",
                 "ProportionalFillPattern".into(),
             )),
@@ -139,7 +139,8 @@ mod tests {
         let mut zeros = [(0., bucket(1)), (0., bucket(2))];
         normalize(&mut zeros, 0.);
         assert!(
-            matches!(Pattern::choose(&mut zeros,0.), Err(Error::Diagnostic("RuntimeException",ref detail)) if detail=="ProportionalFillPattern")
+            matches!(Pattern::choose(&mut zeros, 0.), Err(Error::Diagnostic("RuntimeException", detail, site))
+                if detail == "ProportionalFillPattern" && site.file() == file!())
         );
     }
 }

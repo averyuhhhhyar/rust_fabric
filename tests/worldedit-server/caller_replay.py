@@ -645,6 +645,17 @@ def compile_callers(java, classes, names, paths):
         ],
         check=True,
     )
+    if "HelpChecks" in names:
+        # The panel requests US labels while the process speaks French. Supply
+        # a deliberately different ordering so accidental locale fallback fails.
+        resources = classes / "com/sk89q/worldedit/util/formatting"
+        resources.mkdir(parents=True, exist_ok=True)
+        with (resources / "parser_fr_FR.properties").open(
+            "x", encoding="utf-8"
+        ) as file:
+            file.write(
+                "worldedit.sideeffect.entity_ai=ZuluFR\nworldedit.sideeffect.lighting=AdaFR\n"
+            )
     return directory_manifest(classes)
 
 
