@@ -2,7 +2,7 @@
 //! No mutable class directory, external compiler or ambient Java flags can
 //! participate. Only native resource paths affect the generated Java source.
 use super::{hooks, jar, run};
-use crate::tools::{Tools, digest};
+use crate::tools::{Tools, checked_manifest, digest, file_hash};
 use anyhow::{Context, Result, ensure};
 use serde_json::Value;
 use std::{
@@ -13,14 +13,62 @@ use std::{
     path::{Path, PathBuf},
     process::Command,
 };
-use zip::{ZipWriter, write::SimpleFileOptions};
+use zip::{CompressionMethod, ZipArchive, ZipWriter, write::SimpleFileOptions};
 
 pub(super) struct Compiled {
     pub classes: BTreeMap<String, Cow<'static, [u8]>>,
     pub previous: Option<jar::Verified>,
+    pub source_hash: Option<String>,
 }
 
 pub(super) const AUTHOR_INPUTS: &str = ".author-inputs";
+
+const BYTECODE: &str = ".author-classes.jar";
+
+/// Snapshot the supplied class files once. javac, mixin validation, the key
+/// and the final mod all see these bytes even if a producer rebuilds in place.
+/// Stored entries avoid an unnecessary compression pass over the classpath.
+pub(super) fn stage_classes(
+    root: &Path,
+    tmp: &Path,
+    files: &mut jar::Files<'_>,
+) -> Result<PathBuf> {
+    hooks::classes(root, root, files)?;
+    let path = tmp.join(BYTECODE);
+    let mut zip = ZipWriter::new(fs::File::create_new(&path)?);
+    let options = SimpleFileOptions::default()
+        .last_modified_time(zip::DateTime::default())
+        .compression_method(CompressionMethod::Stored);
+    for (key, bytes) in files.iter().filter(|(name, _)| name.ends_with(".class")) {
+        zip.start_file(key.as_str(), options)?;
+        zip.write_all(bytes)?;
+    }
+    zip.finish()?;
+    Ok(path)
+}
+
+/// Only our own staging area qualifies. A JAR manifest can silently add
+/// dependencies beyond the explicitly ordered classpath.
+fn staged_pin(tmp: &Path, path: &Path) -> Result<String> {
+    let relative = path.strip_prefix(tmp)?;
+    ensure!(
+        relative == Path::new(BYTECODE) || relative.parent() == Some(Path::new("META-INF/jars")),
+        "external classpath"
+    );
+    let name = relative
+        .to_str()
+        .context("non-UTF8 classpath")?
+        .replace('\\', "/");
+    let mut archive = ZipArchive::new(fs::File::open(path)?)?;
+    checked_manifest(&mut archive, &name)?;
+    ensure!(
+        !archive
+            .file_names_raw()
+            .any(|n| n.eq_ignore_ascii_case(b"META-INF/INDEX.LIST")),
+        "indexed classpath"
+    );
+    Ok(format!("staged:{name}:{}", file_hash(path)?))
+}
 
 pub(super) struct Inputs {
     pub fingerprint: Option<String>,
@@ -29,7 +77,7 @@ pub(super) struct Inputs {
     generated: BTreeMap<String, Vec<u8>>,
 }
 
-fn clean_environment() -> bool {
+pub(super) fn clean_environment() -> bool {
     [
         "RUST_FABRIC_JDK",
         "JAVA_TOOL_OPTIONS",
@@ -76,11 +124,10 @@ impl Inputs {
                 has_classpath = !cp.is_empty();
                 arguments.push("-classpath".to_owned());
                 for path in cp {
-                    // Only pinned compiler inputs have been verified by Tools.
-                    // External class directories and nested modules are mutable
-                    // or may name auxiliary jars in their manifest.
                     if let Some(pin) = tools.classpath_pin(path) {
                         arguments.push(format!("jar:{pin}"));
+                    } else if let Ok(pin) = staged_pin(tmp, path) {
+                        arguments.push(pin);
                     } else {
                         cacheable = false;
                     }
@@ -136,9 +183,24 @@ impl Inputs {
         Ok(zip.finish()?.into_inner())
     }
 
-    pub fn compile(&mut self, output: &Path) -> Result<Compiled> {
+    /// The source archive is diagnostic. Regenerate it on a cache miss
+    /// or if removed or damaged, without forcing a javac invocation.
+    pub fn publish_archive(&self, path: &Path, previous: Option<String>) -> Result<String> {
+        if let Some(hash) = previous
+            && !path.is_symlink()
+            && path.is_file()
+            && file_hash(path).is_ok_and(|actual| actual == hash)
+        {
+            return Ok(hash);
+        }
+        let bytes = self.archive()?;
+        super::publish(path, &bytes)?;
+        Ok(digest(&bytes))
+    }
+
+    pub fn compile(&mut self, output: &Path, supplied: &jar::Files<'_>) -> Result<Compiled> {
         if let Some(key) = &self.fingerprint
-            && let Ok(classes) = previous(output, key)
+            && let Ok(classes) = previous(output, key, supplied)
         {
             eprintln!("Reusing verified Java adapters");
             return Ok(classes);
@@ -149,6 +211,7 @@ impl Inputs {
         Ok(Compiled {
             classes: files,
             previous: None,
+            source_hash: None,
         })
     }
 }
@@ -156,7 +219,7 @@ impl Inputs {
 /// Read only a fully published pair. A crash between the two renames, a
 /// truncated member or a stale digest is a cache miss. Never extract paths
 /// from an existing archive to the local filesystem.
-fn previous(output: &Path, key: &str) -> Result<Compiled> {
+fn previous(output: &Path, key: &str, supplied: &jar::Files<'_>) -> Result<Compiled> {
     let report = output.with_extension("bindings.json");
     ensure!(
         !output.is_symlink() && !report.is_symlink() && output.is_file() && report.is_file(),
@@ -176,7 +239,9 @@ fn previous(output: &Path, key: &str) -> Result<Compiled> {
     for index in 0..jar.len() {
         let mut file = jar.by_index(index)?;
         let name = file.name()?.into_owned();
-        if name.ends_with(".class") {
+        // Supplied bytecode is already present in the current snapshot. It
+        // is not compiler output and must not appear in generated_classes.
+        if name.ends_with(".class") && !supplied.contains_key(&name) {
             let mut bytes = Vec::new();
             file.read_to_end(&mut bytes)?;
             hooks::insert_class(name, bytes, &mut classes)?;
@@ -186,6 +251,7 @@ fn previous(output: &Path, key: &str) -> Result<Compiled> {
     Ok(Compiled {
         classes,
         previous: Some(previous),
+        source_hash: receipt["sources"]["sha256"].as_str().map(str::to_owned),
     })
 }
 

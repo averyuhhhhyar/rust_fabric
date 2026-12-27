@@ -3,7 +3,7 @@
 use crate::{
     file_lock::FileLock,
     native::{Library, Mod, Project},
-    tools::{Provided, Tools, digest, platform, run, versions},
+    tools::{Provided, Tools, platform, run, versions},
 };
 use anyhow::{Context, Result, ensure};
 use cafebabe::ParseOptions;
@@ -448,9 +448,6 @@ fn prepare_java(
     }
     cp.extend_from_slice(&provided.paths);
     cp.extend(nested);
-    if let Some(adapters) = hooks::class_directory(package)? {
-        cp.push(adapters);
-    }
     javac
         .args([
             "--release",
@@ -593,7 +590,10 @@ pub fn package(
     let plan = selection.plan()?;
     ensure!(!plan.probing(), "cannot package a discovery library");
     let mut files = BTreeMap::new();
-    let modules = nested::package(&project.package, &m.id, tmp.path(), &mut files)?;
+    let mut modules = nested::package(&project.package, &m.id, tmp.path(), &mut files)?;
+    if let Some(dir) = hooks::class_directory(&project.package)? {
+        modules.push(javac::stage_classes(&dir, tmp.path(), &mut files)?);
+    }
     let (mut java, provided) =
         prepare_java(tools, &project.package, m, libs, tmp.path(), &plan, modules)?;
     let output = project
@@ -602,7 +602,11 @@ pub fn package(
     // Only serialize competing publishers of the same mod variant. Keep the
     // lock outside the JAR in a stable location across atomic replacements.
     let _publication = publication_lock(&output)?;
-    let javac::Compiled { classes, previous } = java.compile(&output)?;
+    let javac::Compiled {
+        classes,
+        previous,
+        source_hash,
+    } = java.compile(&output, &files)?;
     let generated_classes = classes
         .keys()
         .filter_map(|path| path.strip_suffix(".class"))
@@ -610,14 +614,11 @@ pub fn package(
         .collect::<BTreeSet<_>>();
     for (name, bytes) in classes {
         ensure!(
-            files.insert(name, bytes).is_none(),
-            "class collides with nested module"
+            files.insert(name.clone(), bytes).is_none(),
+            "duplicate Java class {name}"
         );
     }
     let prefix = m.namespace.replace('.', "/");
-    if let Some(dir) = hooks::class_directory(&project.package)? {
-        hooks::classes(&dir, &dir, &mut files)?;
-    }
     provided.check_output(files.keys())?;
     if hooks::mixins(m) {
         files.insert(
@@ -673,14 +674,13 @@ pub fn package(
     let report = output.with_extension("bindings.json");
     let mut result = serde_json::to_value(&plan)?;
     let adapters = output.with_extension("sources.zip");
-    let generated_sources = java.archive()?;
-    publish(&adapters, &generated_sources)?;
+    let archive_hash = java.publish_archive(&adapters, source_hash)?;
     result["compilation"] = json!(compilation);
     result["javac_sha256"] = json!(java.fingerprint);
     result["generated_classes"] = json!(generated_classes);
     result["sources"] = json!({
         "adapters":adapters.strip_prefix(&project.target)?,
-        "sha256":digest(&generated_sources),
+        "sha256":archive_hash,
         "bindings":dir.join("bindings.rs").strip_prefix(&project.target)?,
         "bridge":output.with_extension("java").strip_prefix(&project.target)?,
     });

@@ -14,7 +14,7 @@ use std::{
 use tempfile::NamedTempFile;
 use zip::{CompressionMethod, ZipArchive, ZipWriter, write::SimpleFileOptions};
 
-type Files<'a> = BTreeMap<String, Cow<'a, [u8]>>;
+pub(super) type Files<'a> = BTreeMap<String, Cow<'a, [u8]>>;
 
 pub(super) struct Verified {
     pub archive: ZipArchive<Cursor<Vec<u8>>>,

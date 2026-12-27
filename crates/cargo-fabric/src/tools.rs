@@ -5,6 +5,7 @@ mod provided;
 pub(crate) mod staging;
 
 pub use cache::CacheAction;
+pub(crate) use dependencies::checked_manifest;
 pub(crate) use provided::Provided;
 
 use crate::file_lock::FileLock;

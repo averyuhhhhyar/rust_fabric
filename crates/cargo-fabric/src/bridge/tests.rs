@@ -1,5 +1,5 @@
 use super::*;
-use crate::native::PLATFORMS;
+use crate::{native::PLATFORMS, tools::digest};
 use std::io::Write;
 use zip::{ZipWriter, write::SimpleFileOptions};
 

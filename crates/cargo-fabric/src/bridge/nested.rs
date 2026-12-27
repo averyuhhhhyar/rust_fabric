@@ -282,19 +282,63 @@ mod tests {
         }
         drop(zip.finish()?);
         let bytes = fs::read(&module)?;
+        // Supply one precompiled class in addition to the pinned nested
+        // module. Changing an inlined constant has to recompile Consumer.
+        let compiled = root.join("adapters");
+        let supplied = root.join("Supplied.java");
+        let change = |version: i32| -> Result<()> {
+            fs::write(
+                &supplied,
+                format!(
+                    "package app; public class Supplied {{ public static final int VALUE = {version}; }}"
+                ),
+            )?;
+            tools::run(tools.java("javac")?.arg("-d").arg(&compiled).arg(&supplied))
+        };
+        change(1)?;
         project.package.metadata = json!({"fabric":{
-            "java-sources":"bridge", "fabric-api":"modules",
+            "java-sources":"bridge", "java-classes":"adapters", "fabric-api":"modules",
             "nested-jars":{"dep.jar":digest(&bytes)}
         }});
         fs::create_dir(root.join("bridge"))?;
         fs::write(
             root.join("bridge/Consumer.java"),
-            "package app; public final class Consumer { public dep.Dependency value; }",
+            "package app; public final class Consumer { public dep.Dependency value; public static final int V = Supplied.VALUE; }",
         )?;
         let jar = bridge::package(&tools, &project, std::slice::from_ref(&lib), "-nested")?;
         bridge::inspect(&project, &jar)?;
+        let receipt = || -> Result<Value> {
+            Ok(serde_json::from_slice(&fs::read(
+                jar.with_extension("bindings.json"),
+            )?)?)
+        };
+        let consumer = || -> Result<Vec<u8>> {
+            let mut data = Vec::new();
+            ZipArchive::new(fs::File::open(&jar)?)?
+                .by_name("app/Consumer.class")?
+                .read_to_end(&mut data)?;
+            Ok(data)
+        };
+        let first = receipt()?;
+        let initial = consumer()?;
+        let generated = first["generated_classes"].as_array().unwrap();
+        assert!(generated.contains(&json!("app.Consumer")));
+        assert!(!generated.contains(&json!("app.Supplied")));
+        if bridge::javac::clean_environment() {
+            assert!(first["javac_sha256"].is_string());
+        }
+        bridge::package(&tools, &project, std::slice::from_ref(&lib), "-nested")?;
+        assert_eq!(first, receipt()?);
+        change(2)?;
+        bridge::package(&tools, &project, std::slice::from_ref(&lib), "-nested")?;
+        assert_ne!(initial, consumer()?);
+        if first["javac_sha256"].is_string() {
+            assert_ne!(first["javac_sha256"], receipt()?["javac_sha256"]);
+        }
         let mut archive = ZipArchive::new(fs::File::open(&jar)?)?;
         assert!(archive.by_name("app/Consumer.class").is_ok());
+        assert!(archive.by_name("app/Supplied.class").is_ok());
+        assert!(archive.by_name(".author-classes.jar").is_err());
         assert!(archive.by_name("dep/Dependency.class").is_err());
         let mut nested = Vec::new();
         let name = "META-INF/jars/dep.jar";

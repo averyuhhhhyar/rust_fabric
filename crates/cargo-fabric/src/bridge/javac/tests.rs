@@ -132,8 +132,9 @@ fn checked_java_reuse() -> Result<()> {
     let mut cmd = tools.java("javac")?;
     cmd.args(fixture(dir, &cp)?.get_args());
     let mut input = Inputs::collect(&tools, cmd, dir, &cp)?;
+    let supplied = jar::Files::new();
     let jar = dir.join("mod.jar");
-    let classes = input.compile(&jar)?.classes;
+    let classes = input.compile(&jar, &supplied)?.classes;
     assert_eq!(classes.len(), 2);
     let Some(key) = input.fingerprint.clone() else {
         ensure!(!clean_environment(), "missing managed JDK fingerprint");
@@ -152,16 +153,80 @@ fn checked_java_reuse() -> Result<()> {
     // really came from the receipt and the JAR alone.
     input.compiler = Command::new(dir.join("no-such-compiler"));
     fs::remove_dir_all(&input.dir)?;
-    assert_eq!(input.compile(&jar)?.classes, classes);
-    assert!(previous(&jar, "stale").is_err());
+    assert_eq!(input.compile(&jar, &supplied)?.classes, classes);
+    assert!(previous(&jar, "stale", &supplied).is_err());
     publish(&report, b"{")?;
-    assert!(input.compile(&jar).is_err());
+    assert!(input.compile(&jar, &supplied).is_err());
     publish(&report, &serde_json::to_vec(&receipt)?)?;
     publish(&jar, b"truncated")?;
-    assert!(input.compile(&jar).is_err());
+    assert!(input.compile(&jar, &supplied).is_err());
     let mut recovery = tools.java("javac")?;
     recovery.args(fixture(dir, &cp)?.get_args());
     input.compiler = recovery;
-    assert_eq!(input.compile(&jar)?.classes, classes);
+    assert_eq!(input.compile(&jar, &supplied)?.classes, classes);
+    Ok(())
+}
+
+#[test]
+fn staged_classpath_requires_self_contained_jars() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let tmp = dir.path();
+    let tools = Tools::in_directory(tmp, true)?;
+    let dep = tmp.join("META-INF/jars/dep.jar");
+    fs::create_dir_all(dep.parent().unwrap())?;
+    let key = |path: &Path| -> Result<Option<String>> {
+        let cp = [path.to_owned()];
+        Ok(Inputs::from_command(&tools, fixture(tmp, &cp)?, tmp, &cp, true)?.fingerprint)
+    };
+    let write = |entries: &[(&str, &[u8])]| -> Result<()> {
+        let mut zip = ZipWriter::new(fs::File::create(&dep)?);
+        for &(name, bytes) in entries {
+            zip.start_file(name, SimpleFileOptions::default())?;
+            zip.write_all(bytes)?;
+        }
+        zip.finish()?;
+        Ok(())
+    };
+    write(&[("dep/Helper.class", b"one")])?;
+    let first = key(&dep)?.context("expected staged JAR key")?;
+    let external = tmp.join("unmanaged.jar");
+    fs::copy(&dep, &external)?;
+    assert!(key(&external)?.is_none());
+    write(&[("dep/Helper.class", b"two")])?;
+    assert_ne!(first, key(&dep)?.unwrap());
+    let manifest = "META-INF/MANIFEST.MF";
+    for paths in [
+        b"Class-Path: extra.jar\n".as_slice(),
+        b"Manifest-Version: 1.0\rcLASs-PaTH: ../other.jar\r",
+        b"Manifest-Version: 1.0\r\nClass-Path: ex\r\n tra.jar\r\n",
+    ] {
+        write(&[(manifest, paths)])?;
+        assert!(key(&dep)?.is_none());
+    }
+    write(&[("meta-inf/index.list", b"extra.jar")])?;
+    assert!(key(&dep)?.is_none());
+    write(&[(manifest, b""), ("meta-inf/manifest.mf", b"")])?;
+    assert!(key(&dep)?.is_none());
+    Ok(())
+}
+
+#[test]
+fn damaged_sources_archive_is_repaired_independently() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let dir = tmp.path();
+    let tools = Tools::in_directory(dir, true)?;
+    let cp = tools.test_classpath();
+    let input = Inputs::from_command(&tools, fixture(dir, &cp)?, dir, &cp, true)?;
+    let target = dir.join("mod.sources.zip");
+    let hash = input.publish_archive(&target, None)?;
+    for damage in [false, true] {
+        if damage {
+            fs::write(&target, b"changed")?;
+        } else {
+            fs::remove_file(&target)?;
+        }
+        assert_eq!(input.publish_archive(&target, Some(hash.clone()))?, hash);
+        assert_eq!(file_hash(&target)?, hash);
+    }
     Ok(())
 }

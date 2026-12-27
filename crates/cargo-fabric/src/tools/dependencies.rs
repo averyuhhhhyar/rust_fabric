@@ -216,6 +216,50 @@ impl Lock {
     }
 }
 
+/// A compiler classpath is only self-contained when the JAR cannot add
+/// implicit dependencies through a manifest entry.
+pub(crate) fn checked_manifest(
+    archive: &mut ZipArchive<File>,
+    coordinate: &str,
+) -> Result<Option<String>> {
+    ensure!(
+        !archive.has_duplicate_names(),
+        "duplicate JAR entries in {coordinate}"
+    );
+    // JAR Class-Path can extend a JVM's search path behind the lock's back.
+    let manifest_index = {
+        let mut manifests = archive
+            .file_names_raw()
+            .enumerate()
+            .filter(|(_, n)| n.eq_ignore_ascii_case(b"META-INF/MANIFEST.MF"));
+        let manifest_index = manifests.next();
+        ensure!(
+            manifests.next().is_none(),
+            "ambiguous manifest in {coordinate}"
+        );
+        manifest_index.map(|(index, _)| index)
+    };
+    if let Some(index) = manifest_index {
+        let mut text = String::new();
+        let manifest = archive.by_index(index)?;
+        ensure!(
+            manifest.size() <= 1024 * 1024,
+            "oversized manifest in {coordinate}"
+        );
+        manifest.take(1024 * 1024 + 1).read_to_string(&mut text)?;
+        ensure!(
+            text.len() <= 1024 * 1024
+                && !text.split(['\n', '\r']).any(|line| {
+                    line.get(..11)
+                        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("Class-Path:"))
+                }),
+            "unexpected manifest classpath in {coordinate}"
+        );
+        return Ok(Some(text));
+    }
+    Ok(None)
+}
+
 // A multi-release replacement inside one JAR is legal. The same binary name
 // in two different dependencies makes class loading depend on path order.
 pub(super) fn check_classes<'a>(
@@ -246,34 +290,8 @@ pub(super) fn check_classes<'a>(
     }
 
     let mut archive = ZipArchive::new(File::open(path)?)?;
-    ensure!(
-        !archive.has_duplicate_names(),
-        "duplicate JAR entries in {coordinate}"
-    );
-    // JAR Class-Path can extend a JVM's search path behind the lock's back.
-    let manifest_index = archive
-        .file_names_raw()
-        .position(|n| n.eq_ignore_ascii_case(b"META-INF/MANIFEST.MF"));
-    let overlays = if let Some(index) = manifest_index {
-        let mut text = String::new();
-        let manifest = archive.by_index(index)?;
-        ensure!(
-            manifest.size() <= 1024 * 1024,
-            "oversized manifest in {coordinate}"
-        );
-        manifest.take(1024 * 1024 + 1).read_to_string(&mut text)?;
-        ensure!(
-            text.len() <= 1024 * 1024
-                && !text.split(['\n', '\r']).any(|line| {
-                    line.get(..11)
-                        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("Class-Path:"))
-                }),
-            "unexpected manifest classpath in {coordinate}"
-        );
-        multi_release(&text)
-    } else {
-        false
-    };
+    let overlays =
+        checked_manifest(&mut archive, coordinate)?.is_some_and(|text| multi_release(&text));
     for file in archive.file_names() {
         let file = file?;
         let Some(mut name) = file.strip_suffix(".class") else {
