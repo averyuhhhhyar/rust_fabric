@@ -82,6 +82,9 @@ const BUCKET_FRACTION: &str =
     "net.fabricmc.fabric.api.transfer.v1.fluid.FluidConstants.fromBucketFraction(JJ)J";
 const FLUID_SHA: &str = "7ba8a816745adaf14ef41c762963ab1e8a793d174fb0cc30ee6362e34451f340";
 
+const NOTE_PITCH: &str = "net.minecraft.world.level.block.NoteBlock.getPitchFromNote(I)F";
+const NOTE_SHA: &str = "9554a0d150293c7adf32952a8b397cd751e551ef2abf908923994bd83625081e";
+
 #[derive(Default)]
 struct PositionFields<'a>(&'a [FieldInfo<'a>]);
 
@@ -190,6 +193,48 @@ fn log2_lookup(ops: &[(usize, Opcode<'_>)]) -> Option<Range<usize>> {
         && table.name_and_type.name == "MULTIPLY_DE_BRUIJN_BIT_POSITION"
         && table.name_and_type.descriptor == "[I")
         .then_some(*start..*end)
+}
+
+// Only the pinned integer semitone expression admits this reduction. In
+// particular, never assume an arbitrary Math.pow rounds like the host libm.
+fn note_pitch(ops: &[(usize, Opcode<'_>)]) -> Option<String> {
+    use Opcode::*;
+    use cafebabe::constant_pool::{LiteralConstant::Double, Loadable::LiteralConstant};
+    let [
+        (0, Ldc2W(LiteralConstant(Double(2.0)))),
+        (3, Iload(0)),
+        (4, Bipush(12)),
+        (6, Isub),
+        (7, I2d),
+        (8, Ldc2W(LiteralConstant(Double(12.0)))),
+        (11, Ddiv),
+        (12, Invokestatic(power)),
+        (15, D2f),
+        (16, Freturn),
+    ] = ops
+    else {
+        return None;
+    };
+    if reference(power) != "java.lang.Math.pow(DD)D" {
+        return None;
+    }
+
+    // The final cast rounds 2^-150 to zero (even tie) and 2^128 to infinity.
+    // Between them, scale an exact normal double by the nearest double to
+    // 2^(1/12) at most eleven times. The oracle covers every such offset.
+    Some(format!(
+        "#[inline]
+         fn {}(note: i32) -> Result<f32, StaticError> {{
+             let n = note.wrapping_sub(12);
+             if n <= -1800 {{ return Ok(0.0); }}
+             if n >= 1536 {{ return Ok(f32::INFINITY); }}
+             let exponent = (n.div_euclid(12) + 1023) as u64;
+             let mut pitch = f64::from_bits(exponent << 52);
+             for _ in 0..n.rem_euclid(12) {{ pitch *= 1.059_463_094_359_295_3; }}
+             Ok(pitch as f32)
+         }}",
+        lower::symbol(NOTE_PITCH)
+    ))
 }
 
 // Classification is separate from emission. This prevents an unsupported
@@ -302,6 +347,18 @@ impl Scan {
                 });
                 if let Some(reason) = reject(m, code, &fields, replacement.as_ref()) {
                     entry.reason = Some(reason.into());
+                } else if id == NOTE_PITCH
+                    && module == "minecraft"
+                    && HEXLOWER.encode(&Sha256::digest(bytes)) == NOTE_SHA
+                    && let Some(body) = code
+                        .bytecode
+                        .as_ref()
+                        .and_then(|bc| note_pitch(&bc.opcodes))
+                {
+                    // Preserve the original call in the coverage report. The
+                    // generated implementation has no remaining dependencies.
+                    self.eligible.insert(id.clone(), BTreeSet::new());
+                    self.compiled.insert(id.clone(), body);
                 } else {
                     self.eligible.insert(id.clone(), entry.dependencies.clone());
                     match lower::translate(&entry, code, &fields, replacement.map(|r| r.start)) {
@@ -549,6 +606,39 @@ mod tests {
             let mut other = code.clone();
             other[i].1 = op;
             assert_eq!(argument_guard(&other), None);
+        }
+    }
+
+    #[test]
+    fn pitch_requires_exact_integer_offsets_and_power() {
+        use Opcode::*;
+        use cafebabe::constant_pool::{LiteralConstant::Double, Loadable::LiteralConstant};
+        let call = |name: &'static str| {
+            Invokestatic(MemberRef {
+                class_name: "java/lang/Math".into(),
+                name_and_type: NameAndType {
+                    name: name.into(),
+                    descriptor: "(DD)D".into(),
+                },
+            })
+        };
+        let code = [
+            (0, Ldc2W(LiteralConstant(Double(2.0)))),
+            (3, Iload(0)),
+            (4, Bipush(12)),
+            (6, Isub),
+            (7, I2d),
+            (8, Ldc2W(LiteralConstant(Double(12.0)))),
+            (11, Ddiv),
+            (12, call("pow")),
+            (15, D2f),
+            (16, Freturn),
+        ];
+        assert!(note_pitch(&code).is_some());
+        for (i, op) in [(2, Bipush(11)), (3, Iadd), (6, Dmul), (7, call("max"))] {
+            let mut other = code.clone();
+            other[i].1 = op;
+            assert!(note_pitch(&other).is_none());
         }
     }
 

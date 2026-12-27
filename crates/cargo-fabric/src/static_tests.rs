@@ -153,6 +153,12 @@ fn checked_statics() -> Result<()> {
         eligible >= 300 && methods.len() * 5 >= eligible * 4,
         "static coverage dropped"
     );
+    ensure!(
+        methods
+            .iter()
+            .any(|m| m.rust.as_deref() == Some("note_block::get_pitch_from_note")),
+        "pinned note pitch was not translated"
+    );
     let tmp = tempfile::tempdir()?;
     let dir = tmp.path();
     fs::write(
@@ -257,6 +263,17 @@ fn checked_statics() -> Result<()> {
                         writeln!(cases, "{index} {input}")?;
                     }
                 }
+            }
+        }
+        if m.id() == "net.minecraft.world.level.block.NoteBlock.getPitchFromNote(I)F" {
+            // Every finite nonzero result, the half-subnormal tie, overflow,
+            // and both sides of the JVM's wrapping int subtraction.
+            for n in (-1801..=1537)
+                .map(|offset| offset + 12)
+                .chain(i32::MIN..=i32::MIN + 13)
+                .chain([i32::MAX])
+            {
+                writeln!(cases, "{index} {n}")?;
             }
         }
         if m.id() == "net.minecraft.util.Mth.smallestSquareSide(I)I" {

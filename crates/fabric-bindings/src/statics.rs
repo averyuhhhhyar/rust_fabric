@@ -1546,6 +1546,13 @@ pub mod normal_helper {
         super::unlinked("__rustfabric_use_v2[static.normal_helper::unpack_normal_z]__")
     }
 }
+pub mod note_block {
+    ///net.minecraft.world.level.block.NoteBlock.getPitchFromNote(I)F
+    #[inline]
+    pub fn get_pitch_from_note(p0: i32) -> Result<f32, super::StaticError> {
+        super::unlinked("__rustfabric_use_v2[static.note_block::get_pitch_from_note]__")
+    }
+}
 pub mod overlay_texture {
     ///net.minecraft.client.renderer.texture.OverlayTexture.pack(FZ)I
     #[inline]
