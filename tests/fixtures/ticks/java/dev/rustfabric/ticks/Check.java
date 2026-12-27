@@ -322,6 +322,39 @@ public final class Check {
         }
     }
 
+    private static void readyRoutes(Minecraft client) throws InterruptedException {
+        var tick = START_CLIENT_TICK.handler();
+        for (int n = 0; n < 512; ++n) tick.onStartTick(client);
+        counts(0, 0);
+
+        Trace.submit(0);
+        awaitReady(1);
+        client.onRead = () -> tick.onStartTick(client);
+        tick.onStartTick(client);
+        client.onRead = null;
+        counts(4, 4);
+
+        Trace.submit(2);
+        awaitReady(0);
+        tick.onStartTick(client);
+        counts(5, 4);
+        Trace.submit(1);
+        awaitReady(2);
+        tick.onStartTick(client);
+        counts(6, 4);
+        for (int slot = 1; slot < 1024; ++slot) {
+            // Prefixes were 1, 64, 65 and 1024. Only ordinary registrations
+            // run when both queues are empty. The last tick has only RIGHT.
+            int left = slot < 64 ? 3 : slot == 64 ? 2 : 1;
+            int expected = switch (slot % 3) {
+                case 0 -> left;
+                case 1 -> left + 2;
+                default -> 1;
+            };
+            check(Trace.hits(slot) == expected, "ready route " + slot);
+        }
+    }
+
     private static void ready() throws InterruptedException {
         var tick = END_SERVER_TICK.handler();
         var server = new MinecraftServer();
@@ -376,9 +409,10 @@ public final class Check {
         mod.onInitializeClient();
         mod.onInitializeClient();
         String mode = args[0];
-        check(!START_CLIENT_TICK.registered(), "unused start adapter");
+        boolean start = mode.equals("ready_routes");
+        check(START_CLIENT_TICK.registered() == start, "active start event");
         boolean server = mode.equals("servers") || mode.equals("ready");
-        check(END_CLIENT_TICK.registered() != server, "active client event");
+        check(END_CLIENT_TICK.registered() == (!start && !server), "active client event");
         check(END_SERVER_TICK.registered() == server, "active server event");
         var client = new Minecraft();
         switch (mode) {
@@ -397,6 +431,7 @@ public final class Check {
             case "guards" -> guards(client);
             case "servers" -> servers();
             case "ready" -> ready();
+            case "ready_routes" -> readyRoutes(client);
             default -> throw new AssertionError(mode);
         }
         System.out.println(mode + " passed with " + transitions + " native entries");

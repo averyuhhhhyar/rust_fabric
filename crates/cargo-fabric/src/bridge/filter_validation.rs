@@ -12,17 +12,13 @@ pub(super) fn inspect(archive: &mut ZipArchive<File>, prefix: &str, plan: &Plan)
     if !plan.filters.is_empty() {
         required.insert("Registrations".to_owned(), None);
     }
-    if plan.filtered_interactions() {
-        for helper in [
-            "Interactions$Mask",
-            "Interactions$Routes",
-            "Interactions$Routes$Plan",
-        ] {
+    if filters::uses_routes(plan) {
+        for helper in ["Routes", "Routes$Mask", "Routes$Plan"] {
             required.insert(helper.to_owned(), None);
         }
     }
     if plan.held_interactions() {
-        for helper in ["Held", "Held$Rule", "Interactions$Mask$Gate"] {
+        for helper in ["Held", "Held$Rule", "Routes$Mask$Gate"] {
             required.insert(helper.to_owned(), None);
         }
     }
@@ -30,10 +26,12 @@ pub(super) fn inspect(archive: &mut ZipArchive<File>, prefix: &str, plan: &Plan)
         required.insert("Session".to_owned(), None);
         required.insert("Session$Slot".to_owned(), None);
     }
-    if plan.filtered_ticks() {
+    if filters::uses_contexts(plan) {
         for helper in ["TickContexts", "TickContexts$Entry"] {
             required.insert(helper.to_owned(), None);
         }
+    }
+    if plan.filtered_ticks() {
         for event in &plan.events {
             if !plan.filters.contains_key(&event.id)
                 || fabric_codegen::filters::supports_interaction(event)
@@ -43,7 +41,9 @@ pub(super) fn inspect(archive: &mut ZipArchive<File>, prefix: &str, plan: &Plan)
             let side = if event.client { "Client" } else { "Server" };
             let name = format!("{side}Adapters$Tick{}", event.id);
             let source = filters::tick_source(event).replace('.', "/");
-            required.insert(format!("{name}$Scratch"), None);
+            if !filters::ready_only(&plan.filters[&event.id]) {
+                required.insert(format!("{name}$Scratch"), None);
+            }
             required.insert(name, Some(format!("(L{source};)V")));
         }
     }
@@ -61,7 +61,9 @@ pub(super) fn inspect(archive: &mut ZipArchive<File>, prefix: &str, plan: &Plan)
                     | "Session$Slot"
                     | "Held"
                     | "Held$Rule"
-            ) || helper.starts_with("Interactions$")
+                    | "Routes"
+            ) || helper.starts_with("Routes$")
+                || helper.starts_with("Interactions$")
                 || helper.starts_with("ClientAdapters$Tick")
                 || helper.starts_with("ServerAdapters$Tick"))
         {

@@ -293,14 +293,15 @@ fn adapters(plan: &Plan) -> String {
         }
     }
     let interaction = if plan.includes("type.InteractionResult") {
-        selected(
-            include_str!("../../../java/bridge/Interaction.java.in"),
-            |key| match key {
-                "filtered" => plan.filtered_interactions(),
-                "held" => plan.held_interactions(),
-                _ => panic!("unknown interaction helper {key}"),
-            },
-        )
+        include_str!("../../../java/bridge/Interaction.java.in")
+    } else {
+        ""
+    };
+    let masks = if filters::uses_routes(plan) {
+        selected(include_str!("../../../java/bridge/Routes.java.in"), |key| {
+            assert_eq!(key, "held");
+            plan.held_interactions()
+        })
     } else {
         String::new()
     };
@@ -310,7 +311,7 @@ fn adapters(plan: &Plan) -> String {
         selected(
             include_str!("../../../java/bridge/Eligibility.java.in"),
             |key| match key {
-                "ticks" => plan.filtered_ticks(),
+                "ticks" => filters::uses_contexts(plan),
                 "sessions" => plan.scoped_ticks(),
                 _ => panic!("unknown eligibility helper {key}"),
             },
@@ -330,7 +331,8 @@ fn adapters(plan: &Plan) -> String {
     .replace("@ELIGIBILITY@", &eligibility)
     .replace("@PARAMETERS@", &params.join(", "))
     .replace("@ARGUMENTS@", &args.join(", "))
-    .replace("@INTERACTION@", &interaction)
+    .replace("@INTERACTION@", interaction)
+    .replace("@MASKS@", &masks)
     .replace("@WORDS@", &words.join(", "))
     .replace("@ROUTES@", &routes.join("\n"))
     .replace("@ADAPTERS@", &classes.join("\n"))

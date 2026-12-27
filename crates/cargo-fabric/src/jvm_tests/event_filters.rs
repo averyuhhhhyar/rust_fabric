@@ -3,16 +3,18 @@
 use super::{Project, Result, Tools, bridge, ensure, env, include_sources, tools};
 
 #[test]
-#[ignore = "builds a release mod and runs sixteen independent checked JVMs"]
+#[ignore = "builds a release mod and runs seventeen independent checked JVMs"]
 fn checked_event_filters() -> Result<()> {
     let tools = Tools::new(false)?;
     let project = Project::find(Some("ticks-fixture"), None)?;
     let lib = project.build(&tools, &tools::platform(), true, false)?;
     let plan = lib.metadata.selection()?.plan()?;
     ensure!(!plan.full(), "selected mode silently fell back to full API");
-    ensure!(plan.events.len() == 2 && plan.filters.len() == 2);
+    ensure!(plan.events.len() == 3 && plan.filters.len() == 3);
+    ensure!(plan.filters[&37].len() == 1 && plan.filters[&37][0].key == "filter.37.ready");
     ensure!(!plan.includes("table.items") && !plan.includes("table.blocks"));
     let jar = bridge::package(&tools, &project, &[lib], "-checked")?;
+    bridge::verify(&tools, &project, &jar)?;
     execute(
         &tools,
         &project,
@@ -36,6 +38,7 @@ fn checked_event_filters() -> Result<()> {
             "guards",
             "servers",
             "ready",
+            "ready_routes",
         ],
         Adapter::Instrumented,
     )
@@ -257,7 +260,8 @@ fn execute(
         .arg(shared.join("event/Event.java"));
     if modes != ["full"] {
         ensure!(
-            source_text.contains("START_CLIENT_TICK") == modes.contains(&"admission"),
+            source_text.contains("START_CLIENT_TICK")
+                == (fixture == "ticks" || modes.contains(&"admission")),
             "unused tick survived selection"
         );
     }
