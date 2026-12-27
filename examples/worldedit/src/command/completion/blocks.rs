@@ -14,7 +14,7 @@ pub(super) fn pattern(source: &mut Context, input: &str) -> fabric::Result<Vec<S
     let token = weighted_tail(input);
     let token = token.trim_start_matches('^');
     let applied = input[..input.len() - token.len()].ends_with('^');
-    if applied && token.starts_with('[') {
+    if applied && token.starts_with('[') || token.starts_with('!') {
         return Ok(Vec::new());
     }
     let mut choices = if applied
@@ -203,6 +203,11 @@ fn block_choices(
     let raw = part.trim_start_matches('!');
     let prefix = &input[..previous.len() + part.len() - raw.len()];
     let mut choices = if raw.starts_with("##") {
+        // Block tag parsing belongs to the entire mask. A comma starts a
+        // block term within that parser, never a fresh tag expression.
+        if !previous.is_empty() {
+            return Ok(Vec::new());
+        }
         categories(source, raw, false)?
     } else if let Some((block, props)) = raw.rsplit_once('[') {
         let key = block.to_lowercase();

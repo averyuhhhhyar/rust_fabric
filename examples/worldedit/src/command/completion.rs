@@ -46,10 +46,71 @@ fn mask_flag(spec: &Spec, word: &str) -> bool {
     ) && (spec.usage.contains("[-m <mask>]") || spec.usage.contains("[-m <sourceMask>]"))
 }
 
-fn mask_choices(source: &mut Context, prefix: &str) -> fabric::Result<Vec<String>> {
-    let mut choices = blocks::suggest(source, prefix)?;
-    choices.extend(starting_with(MASK_PREFIXES, prefix));
+/// Only inspect existing actor state. An incomplete argument must never
+/// create a session, prepare an edit or evaluate a user expression.
+fn selection_available(source: &mut Context) -> fabric::Result<bool> {
+    use crate::local_session;
+    let identity = source.player_id()?.unwrap_or_default();
+    let Some(owner) = local_session::existing(&identity) else {
+        return Ok(false);
+    };
+    let dimension = local_session::world(&identity);
+    let level = match dimension.as_deref() {
+        Some(world) => world.to_owned(),
+        None => source.dimension()?,
+    };
+    Ok(owner.try_borrow().is_ok_and(|actor| {
+        actor
+            .assigned_selection()
+            .is_some_and(|(world, selector)| world == level && selector.selection().is_ok())
+    }))
+}
+
+fn biome_list(keys: &[Biome], terms: &str) -> bool {
+    terms
+        .split(',')
+        .all(|name| super::biomes::lookup(keys, name).is_some())
+}
+
+/// Check request-dependent operands separately from state-only block
+/// masks. The parser for an optional source can also suggest a complete
+/// token if the required target parser has not consumed it.
+fn mask_choices(source: &mut Context, input: &str, optional: bool) -> fabric::Result<Vec<String>> {
+    let term = input.trim_start_matches('!');
+    let mut choices = if let Some(terms) = term.strip_prefix('$') {
+        let keys = source.biomes()?;
+        if !optional && biome_list(&keys, &terms.to_lowercase()) {
+            return Ok(Vec::new());
+        }
+        biome_mask(&keys, term)
+    } else if term.starts_with('%') {
+        if !optional && chance(term) {
+            return Ok(Vec::new());
+        }
+        starting_with(&["%10", "%25", "%50", "%75"], term)
+    } else if term.starts_with('#') && !term.starts_with("##") {
+        if !optional && MASK_PREFIXES.contains(&term) && valid_mask(source, term, "<mask>")? {
+            return Ok(Vec::new());
+        }
+        starting_with(MASK_PREFIXES, term)
+    } else {
+        let mut names = blocks::suggest(source, term)?;
+        names.extend(starting_with(MASK_PREFIXES, term));
+        names
+    };
+    if term.len() != input.len() {
+        let negation = &input[..input.len() - term.len()];
+        for suggestion in &mut choices {
+            suggestion.insert_str(0, negation);
+        }
+    }
     Ok(choices)
+}
+
+fn chance(term: &str) -> bool {
+    term.strip_prefix('%')
+        .and_then(crate::util::numbers::integer)
+        .is_some_and(|value| (0..=100).contains(&value))
 }
 
 pub(super) fn complete(
@@ -146,7 +207,7 @@ pub(super) fn complete(
         return Ok(Suggestions::replace(input.len(), formats));
     }
     if mask_flag(spec, &last.text) {
-        let mut names = mask_choices(source, "")?;
+        let mut names = mask_choices(source, "", false)?;
         for name in &mut names {
             name.insert(0, ' ');
         }
@@ -156,7 +217,11 @@ pub(super) fn complete(
         .last()
         .is_some_and(|arg| mask_flag(spec, &arg.text))
     {
-        return Ok(ranged(input, last, mask_choices(source, &last.text)?));
+        return Ok(ranged(
+            input,
+            last,
+            mask_choices(source, &last.text, false)?,
+        ));
     }
     if spec.literals[0] == "/pos" && last.text == "-s" {
         let names = super::selection::positions::CHOICES
@@ -185,6 +250,21 @@ pub(super) fn complete(
         "/expand" | "/contract" | "/shift" | "/stack" | "/flip" | "placement"
     ) {
         return directions::complete(source, spec.literals[0], spec.flags, input, preceding, last);
+    }
+    // Once the source mask binds, Brigadier inserts a space and the next
+    // biome name at the cursor instead of replacing the final argument.
+    if spec.literals[0] == "/replacebiome"
+        && preceding.iter().all(|word| word.text == "-p")
+        && !last.unclosed_quote
+        && !last.text.is_empty()
+        && !last.text.starts_with('-')
+        && valid_mask(source, &last.text, "<from>")?
+    {
+        let mut names = biome_choices(source, false, &[], "")?;
+        for name in &mut names {
+            name.insert(0, ' ');
+        }
+        return Ok(Suggestions::replace(input.len(), names));
     }
     let choices = choices(source, spec, preceding, last.text.as_ref())?;
     Ok(ranged(input, last, choices))
@@ -225,7 +305,17 @@ fn ranged(input: &str, last: &ExtractedArg, mut choices: Vec<String>) -> Suggest
             *word = encoded;
         }
     }
-    Suggestions::replace(start, choices)
+    // An unresolved mask or pattern parser can still offer the exact
+    // spelling already typed. Leave ordinary Brigadier filtering intact.
+    let keep = (last.text.trim_start_matches('!').starts_with(['#', '$'])
+        || last.text.contains([',', '%']))
+        && choices.iter().any(|word| word == &input[start..]);
+    let result = Suggestions::replace(start, choices);
+    if keep {
+        result.including_unchanged()
+    } else {
+        result
+    }
 }
 
 fn starting_with(words: &[&str], prefix: &str) -> Vec<String> {
@@ -285,6 +375,30 @@ fn primary_type(source: &mut Context) -> fabric::Result<Option<String>> {
 }
 
 fn valid_mask(source: &mut Context, mask: &str, arg: &str) -> fabric::Result<bool> {
+    use crate::local_session;
+    let term = mask.trim_start_matches('!');
+    match term {
+        "#region" | "#sel" | "#selection" => return selection_available(source),
+        "#dregion" | "#dsel" | "#dselection" | "#exposed" | "#surface" => return Ok(true),
+        "#clipboard" | "#copy" => {
+            return Ok(local_session::has_clipboard(
+                &source.player_id()?.unwrap_or_default(),
+            ));
+        }
+        _ if term.starts_with('%') => return Ok(chance(term)),
+        _ => {}
+    }
+    if let Some(terms) = term.strip_prefix('$') {
+        return Ok(biome_list(&source.biomes()?, terms));
+    }
+    if let Some(tag) = term.strip_prefix("##") {
+        let name = tag.to_lowercase();
+        let keys = source
+            .with_level_java(|java, level| super::registry::keys(java, level, "block_tag"))?;
+        return Ok(keys
+            .lines()
+            .any(|key| key == name || key.strip_prefix("minecraft:") == Some(name.as_str())));
+    }
     if mask
         .as_bytes()
         .windows(4)
@@ -527,7 +641,16 @@ fn choices(
             })? {
                 return Ok(Vec::new());
             }
-            blocks::pattern(source, last)?
+            let mut choices = blocks::pattern(source, last)?;
+            if command == "/replace"
+                && preceding.iter().all(|word| word.text == "--")
+                && (last.is_empty() || last.starts_with(['#', '!', '$', '%']))
+            {
+                choices.extend(mask_choices(source, last, true)?);
+                choices.sort_unstable();
+                choices.dedup();
+            }
+            choices
         }
         _ if spec.usage.contains("pattern") || spec.usage.contains("<to>") => {
             blocks::pattern(source, last)?
@@ -535,8 +658,7 @@ fn choices(
         "remove" if preceding.is_empty() => starting_with(super::entities::TYPES, &prefix),
         "/registry" if preceding.is_empty() => starting_with(super::registry::NAMES, &prefix),
         "/update" if preceding.is_empty() => super::update::suggest(last),
-        "/trim" if preceding.is_empty() => mask_choices(source, last)?,
-        _ if spec.usage.contains("mask") => blocks::suggest(source, last)?,
+        _ if spec.usage.contains("mask") => mask_choices(source, last, false)?,
         _ => Vec::new(),
     })
 }
@@ -549,14 +671,7 @@ fn biome_choices(
 ) -> fabric::Result<Vec<String>> {
     let position = preceding.iter().filter(|word| word.text != "-p").count();
     if replace && position == 0 {
-        if last.starts_with('$') {
-            let keys = source.biomes()?;
-            return Ok(biome_mask(&keys, last));
-        }
-        if last.contains('$') {
-            return Ok(Vec::new());
-        }
-        return blocks::suggest(source, last);
+        return mask_choices(source, last, false);
     }
     if position != usize::from(replace) {
         return Ok(Vec::new());
@@ -573,7 +688,11 @@ fn biome_mask(keys: &[Biome], input: &str) -> Vec<String> {
     let terms = &input[1..];
     let split = terms.rfind(',').filter(|&i| i > 0).map_or(0, |i| i + 1);
     let (prior, current) = terms.split_at(split);
-    blocks::namespaced(keys.iter().map(Biome::key), &current.to_lowercase())
+    let lower = current.to_lowercase();
+    if keys.iter().any(|biome| biome.key() == lower) {
+        return Vec::new();
+    }
+    blocks::namespaced(keys.iter().map(Biome::key), &lower)
         .into_iter()
         .filter(|name| !prior.split(',').any(|used| used == name))
         .map(|name| format!("${prior}{name}"))
@@ -652,6 +771,26 @@ mod tests {
             assert!(!mask_flag(copy, word));
         }
         assert!(!mask_flag(lookup("/sphere").unwrap(), "-m"));
+    }
+
+    #[test]
+    fn noise_and_biome_masks_bind_only_after_complete_values() {
+        for term in ["%0", "%1", "%99", "%100"] {
+            assert!(chance(term), "{term}");
+        }
+        for term in ["%", "1", "%-1", "%101", "%1,stone", "%1.5"] {
+            assert!(!chance(term), "{term}");
+        }
+        let keys =
+            ["minecraft:desert", "minecraft:plains"].map(|key| Biome::from_key(key).unwrap());
+        assert!(biome_list(&keys, "plains,minecraft:desert"));
+        for terms in ["", "plaINS", "plains,", "plains,des", ",desert"] {
+            assert!(!biome_list(&keys, terms), "{terms}");
+        }
+        assert_eq!(biome_mask(&keys, "$plaINS"), ["$plains"]);
+        assert_eq!(biome_mask(&keys, "$plains,des"), ["$plains,desert"]);
+        assert_eq!(biome_mask(&keys, "$:plai"), ["$minecraft:plains"]);
+        assert!(biome_mask(&keys, "$minecraft:plains").is_empty());
     }
 
     #[test]
