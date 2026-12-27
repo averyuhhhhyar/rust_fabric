@@ -19,6 +19,7 @@ public final class FabricWorldEdit {
     public static String configRoot() { return FabricLoader.getInstance().getConfigDir().toString(); }
     public static void starting(MinecraftServer server, boolean cui) { Holder.INSTANCE.starting(server, cui); }
     public static void started(MinecraftServer server) { Holder.INSTANCE.started(server); }
+    public static boolean tickDue(MinecraftServer server) { return Holder.INSTANCE.tickDue(server); }
     public static void tick(MinecraftServer server) { Holder.INSTANCE.tick(server); }
     public static void refresh(MinecraftServer server) { Holder.INSTANCE.refresh(server); }
     public static void stop(MinecraftServer server) { Holder.INSTANCE.stop(server); }

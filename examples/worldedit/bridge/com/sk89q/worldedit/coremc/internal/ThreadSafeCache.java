@@ -23,11 +23,22 @@ public class ThreadSafeCache {
         lastRefresh = 0;
     }
 
+    /** Check only on the same thread that updates the cache. */
+    public boolean refreshDue(MinecraftServer server) {
+        if (server == null) return false;
+        if (!server.isSameThread()) throw new IllegalStateException("Server thread required");
+        return due(System.currentTimeMillis());
+    }
+
+    private boolean due(long now) {
+        return now - lastRefresh > 30_000;
+    }
+
     public void onEndTick(MinecraftServer server) {
         if (server == null) return;
         if (!server.isSameThread()) throw new IllegalStateException("Server thread required");
         long now = System.currentTimeMillis();
-        if (now - lastRefresh <= 30_000) return;
+        if (!due(now)) return;
         var current = new HashSet<UUID>();
         for (var player : server.getPlayerList().getPlayers()) {
             if (player != null) current.add(player.getUUID());

@@ -7,10 +7,12 @@ import com.sk89q.worldedit.NotABlockException;
 import com.sk89q.worldedit.WorldEdit;
 import com.sk89q.worldedit.blocks.BaseItem;
 import com.sk89q.worldedit.coremc.internal.CoreMcPlayer;
+import com.sk89q.worldedit.coremc.internal.ThreadSafeCache;
 import com.sk89q.worldedit.extension.platform.Capability;
 import com.sk89q.worldedit.extent.inventory.BlockBag;
 import com.sk89q.worldedit.extent.inventory.OutOfBlocksException;
 import com.sk89q.worldedit.fabric.FabricAdapter;
+import com.sk89q.worldedit.fabric.internal.FabricWorldEdit;
 import com.sk89q.worldedit.internal.cui.SelectionMinMaxEvent;
 import com.sk89q.worldedit.internal.cui.SelectionPointEvent;
 import com.sk89q.worldedit.internal.cui.SelectionShapeEvent;
@@ -68,6 +70,12 @@ public final class PlayerTest {
         try {
             players.op(player.nameAndId(), Optional.of(LevelBasedPermissionSet.OWNER), Optional.empty());
             players.placeNewPlayer(wire, player, cookie);
+            var cache = ThreadSafeCache.getInstance();
+            cache.clear();
+            test.assertTrue(FabricWorldEdit.tickDue(server), "Refresh due after clearing online IDs");
+            FabricWorldEdit.tick(server);
+            test.assertTrue(cache.getOnlineIds().contains(player.getUUID()), "Owner refresh missed player");
+            test.assertTrue(!FabricWorldEdit.tickDue(server), "Idle maintenance deadline");
             var adapter = FabricAdapter.get();
             var source = server.createCommandSourceStack(level);
             var console = adapter.adaptCommandSource(source);

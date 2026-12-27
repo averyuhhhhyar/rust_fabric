@@ -56,6 +56,13 @@ fn tick(java: &mut Java, server: &JObject<'_>) -> fabric::Result<()> {}
 )]
 pub(crate) fn reload(java: &mut Java) -> fabric::Result<()> {}
 
+struct Maintenance;
+
+impl fabric::event::filter::ServerTickPredicate for Maintenance {
+    const CLASS: &'static str = "com.sk89q.worldedit.fabric.internal.FabricWorldEdit";
+    const METHOD: &'static str = "tickDue";
+}
+
 pub(crate) fn install() {
     ServerLifecycleEvents::SERVER_STARTING.register_local(|server| {
         server.with_java(|java, server| {
@@ -72,6 +79,7 @@ pub(crate) fn install() {
         Ok(())
     });
     ServerTickEvents::END_SERVER_TICK
+        .when_java::<Maintenance>()
         .register_local(|server| server.with_java(|java, server| tick(java, server.as_ref())));
     ServerLifecycleEvents::SERVER_STOPPING
         .register_local(|server| server.with_java(|java, server| stop(java, server.as_ref())));

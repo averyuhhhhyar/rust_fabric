@@ -72,6 +72,13 @@ final class FabricPlatform extends CoreMcPlatform {
         if (owns(server) && ready) getRegistries().refreshTags();
     }
 
+    // Preserve the cache's wall clock and the session manager's monotonic
+    // deadline. Either may need servicing on a server with no players.
+    boolean tickDue(MinecraftServer server) {
+        return owns(server) && ready && (ThreadSafeCache.getInstance().refreshDue(server)
+            || System.nanoTime() - nextMaintenance >= 0);
+    }
+
     void tick(MinecraftServer server) {
         if (!owns(server) || !ready) return;
         ThreadSafeCache.getInstance().onEndTick(server);
