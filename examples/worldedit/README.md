@@ -77,6 +77,8 @@ The older `SnapshotRepository` retains WorldEdit's pluggable date parsers, inclu
 
 Use `Snapshot.getChunkTag` to inspect raw data or `Snapshot.getChunk` to resolve block states through the active platform's registries. For old worlds, conversion calls the platform's data fixer when available. Without one, the JVM adapter supports pre-region chunks, legacy Anvil and the 1.13, 1.16 and 1.18 section layouts. Rust decodes the packed indices and legacy nibbles in bulk. The compatibility stream API preserves the root name and lets Minecraft decode one compound at a time under a separate 64 MiB allocation budget.
 
+Java callers can pass a legacy `ChunkStore` or an experimental `Snapshot` to the corresponding `SnapshotRestore` constructor. Set the `EditSession` mask first. Construction filters the region and groups up to 16,777,216 accepted positions in Rust, retaining the original JVM objects for callbacks. `restore()` opens each chunk once in first-encounter order. Inspect `getMissingChunks()` and `getErrorChunks()` after each call. The session's change limit can interrupt a restore after earlier writes have succeeded. The caller owns the session and snapshot source.
+
 ## Undo across worlds
 
 `//undo` and `//redo` replay each edit in the world where it was made. A missing or replaced level stops replay. The cursor stays at the failed edit. Changes made before an interruption can persist. An explicit player name requires the corresponding additional permission, `worldedit:history.undo.other` or `worldedit:history.redo.other`, even for your own name. Named replay supports active players with unique, exact names. Cached offline names and names that changed during a session may behave differently from upstream.

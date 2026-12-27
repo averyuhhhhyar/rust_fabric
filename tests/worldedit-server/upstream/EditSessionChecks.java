@@ -2,6 +2,7 @@
 package dev.rustfabric.worldedit.replay;
 
 import com.sk89q.worldedit.EditSession;
+import com.sk89q.worldedit.EditSessionBuilder;
 import com.sk89q.worldedit.LocalConfiguration;
 import com.sk89q.worldedit.MaxChangedBlocksException;
 import com.sk89q.worldedit.WorldEdit;
@@ -18,23 +19,35 @@ import com.sk89q.worldedit.extent.validation.BlockChangeLimiter;
 import com.sk89q.worldedit.extent.world.SideEffectExtent;
 import com.sk89q.worldedit.function.operation.Operations;
 import com.sk89q.worldedit.function.operation.RunContext;
+import com.sk89q.worldedit.math.BlockVector2;
 import com.sk89q.worldedit.math.BlockVector3;
 import com.sk89q.worldedit.regions.CuboidRegion;
+import com.sk89q.worldedit.regions.NullRegion;
 import com.sk89q.worldedit.registry.state.Property;
 import com.sk89q.worldedit.session.request.Request;
 import com.sk89q.worldedit.util.SideEffect;
 import com.sk89q.worldedit.util.SideEffectSet;
 import com.sk89q.worldedit.util.eventbus.EventHandler;
 import com.sk89q.worldedit.util.eventbus.Subscribe;
+import com.sk89q.worldedit.world.DataException;
 import com.sk89q.worldedit.world.NullWorld;
+import com.sk89q.worldedit.world.World;
 import com.sk89q.worldedit.world.block.BaseBlock;
 import com.sk89q.worldedit.world.block.BlockState;
 import com.sk89q.worldedit.world.block.BlockStateHolder;
 import com.sk89q.worldedit.world.block.BlockType;
+import com.sk89q.worldedit.world.chunk.Chunk;
 import com.sk89q.worldedit.world.registry.BundledRegistries;
+import com.sk89q.worldedit.world.snapshot.experimental.Snapshot;
+import com.sk89q.worldedit.world.snapshot.experimental.SnapshotInfo;
+import com.sk89q.worldedit.world.snapshot.experimental.SnapshotRestore;
+import com.sk89q.worldedit.world.storage.ChunkStore;
+import com.sk89q.worldedit.world.storage.MissingChunkException;
+import java.io.IOException;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -212,6 +225,106 @@ public final class EditSessionChecks {
         System.out.println("RF_RESULT retry " + trace);
     }
 
+    private static void restore(EditSessionBuilder builder, BaseBlock block) throws Exception {
+        var cells = new ArrayList<BlockVector3>();
+        var reads = new ArrayList<BlockVector3>();
+        var seen = new ArrayList<BlockVector3>();
+        var min = BlockVector3.at(-1, 0, 15);
+        var max = BlockVector3.at(0, 1, 16);
+        var selection = new CuboidRegion(min, max);
+        var source = new Snapshot() {
+            boolean failing = true;
+            @Override public SnapshotInfo getInfo() { throw new AssertionError(); }
+            @Override public LinCompoundTag getChunkTag(BlockVector3 pos) { throw new AssertionError(); }
+            @Override public void close() { throw new AssertionError("Caller owns the source"); }
+            @Override public Chunk getChunk(BlockVector3 pos) throws IOException, DataException {
+                reads.add(pos);
+                if (failing) {
+                    if (pos.x() < 0) throw new MissingChunkException();
+                    if (pos.z() == 0) throw new IOException("IO");
+                    throw new DataException("last");
+                }
+                return point -> {
+                    seen.add(point);
+                    if (point.equals(min)) throw new DataException("skip this block");
+                    return block;
+                };
+            }
+        };
+        try (var session = builder.maxBlocks(16).build()) {
+            session.setMask(pos -> {
+                cells.add(pos);
+                return pos.y() == 0 || pos.x() == 0;
+            });
+            var restore = new SnapshotRestore(source, session, selection);
+            assert restore.getChunksAffected() == 4 && reads.isEmpty();
+            assert restore.getErrorChunks() == null && restore.getMissingChunks() == null;
+            assert restore.getLastErrorMessage() == null;
+            session.setMask(null);
+            restore.restore();
+            assert restore.hadTotalFailure() && restore.getLastErrorMessage().equals("last");
+            var failures = restore.getErrorChunks();
+            var missing = restore.getMissingChunks();
+            assert failures.equals(List.of(BlockVector2.at(0, 0), BlockVector2.at(0, 1)));
+            assert missing.equals(List.of(BlockVector2.at(-1, 0), BlockVector2.at(-1, 1)));
+            source.failing = false;
+            restore.restore();
+            assert !restore.hadTotalFailure() && restore.getLastErrorMessage().equals("last");
+            assert restore.getErrorChunks().isEmpty() && restore.getMissingChunks().isEmpty();
+            assert failures.size() == 2 && missing.size() == 2;
+            assert reads.size() == 8 && reads.subList(0, 4).equals(reads.subList(4, 8));
+            assert cells.size() == 8 && seen.size() == 6;
+            assert session.getBlockChangeCount() == 5 : session.getBlockChangeCount();
+            System.out.println("RF_RESULT restore " + cells + " " + reads + " " + seen);
+        }
+        var first = BlockVector3.at(-17, 11, 2);
+        var second = BlockVector3.at(16, 2, -1);
+        var third = BlockVector3.at(-18, 12, 3);
+        var points = List.of(first, second, third, first);
+        var custom = new NullRegion() {
+            @Override public Iterator<BlockVector3> iterator() { return points.iterator(); }
+        };
+        var loaded = new ArrayList<BlockVector2>();
+        var store = new ChunkStore() {
+            @Override public boolean isValid() { return true; }
+            @Override public Chunk getChunk(BlockVector2 pos, World world) {
+                assert world == builder.getWorld();
+                loaded.add(pos);
+                return point -> {
+                    seen.add(point);
+                    return block;
+                };
+            }
+        };
+        seen.clear();
+        try (var session = builder.maxBlocks(16).build()) {
+            var old = new com.sk89q.worldedit.world.snapshot.SnapshotRestore(store, session, custom);
+            assert old.getChunksAffected() == 2;
+            old.restore();
+            assert !old.hadTotalFailure();
+            assert seen.equals(List.of(first, third, first, second));
+            assert seen.get(0) == first && seen.get(2) == first;
+            assert loaded.equals(List.of(BlockVector2.at(-2, 0), BlockVector2.at(1, -1)));
+            var empty = new SnapshotRestore(source, session, new NullRegion());
+            empty.restore();
+            assert empty.getChunksAffected() == 0 && empty.hadTotalFailure();
+            System.out.println("RF_RESULT sparse " + loaded + " " + seen);
+        }
+        seen.clear();
+        try (var session = builder.maxBlocks(1).build()) {
+            var limited = new SnapshotRestore(source, session, custom);
+            try {
+                limited.restore();
+                throw new AssertionError("Missing change limit");
+            } catch (MaxChangedBlocksException expected) {
+                assert expected.getBlockLimit() == 1;
+            }
+            assert seen.equals(List.of(first, third));
+            assert limited.getErrorChunks().isEmpty() && limited.getMissingChunks().isEmpty();
+            System.out.println("RF_RESULT prefix " + seen);
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         var config = new LocalConfiguration() {
             @Override public void load() {}
@@ -237,6 +350,10 @@ public final class EditSessionChecks {
         api.getEventBus().register(listener);
         try {
             api.getEventBus().post(new PlatformsRegisteredEvent());
+            if (args.length == 1 && args[0].equals("snapshot")) {
+                restore(api.newEditSessionBuilder().world(new Storage()), state("snapshot").toBaseBlock());
+                return;
+            }
             edits(api);
             failure();
         } finally {

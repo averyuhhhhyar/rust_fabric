@@ -3,6 +3,7 @@
 //! SnapshotRestore. Group a selection into chunk intersections before I/O
 //! and commit edits through the ordinary masked, undoable edit session.
 mod groups;
+mod order;
 use super::fs::Snapshot;
 use crate::{
     Error, Result,
@@ -15,6 +16,13 @@ use crate::{
 use fabric::server::blocks::StateId;
 use fastnbt::Value;
 use groups::Groups;
+
+/// JVM regions may be sparse or repeat the same position. Keep their Java
+/// references on the caller thread and return only the encounter-order links.
+#[fabric::java_export(class = "dev.rustfabric.worldedit.RestoreOrder", abi = "panama")]
+fn plan(rows: &mut [i32]) -> i32 {
+    order::link(rows).unwrap_or(-1)
+}
 
 #[derive(Default)]
 pub(crate) struct Restore {
