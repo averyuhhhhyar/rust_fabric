@@ -57,6 +57,20 @@ Use `//structure buried_treasure` to plan a structure in the chunk containing th
 
 Use `/we reload` to reread the supported settings in `worldedit.properties`. Existing tools, clipboards and undo history remain available. Use `/we trace active` to report a representative block write rejected by a global or brush mask. Above 65,536 attempts the diagnostic reports the first rejection to limit memory use. Other extent diagnostics, including entity and biome actions, are still missing.
 
+## Command help
+
+Players with the help permission can use `//help set`, `/worldedit help` and `//help -s brush`. Lists show the available handlers permitted for that actor. Page numbers and group usage can differ from the upstream mod while commands remain unported. Descriptions are in English and refer to the upstream behavior. Some options described by the source still have limitations in this port.
+
+The example includes a generated projection of the WorldEdit command descriptions and defaults. Ordinary builds use the checked-in projection. To verify it, run the [stock catalog observer](../../tests/worldedit-server/README.md) from the repository root with the pinned Fabric WorldEdit release, then check the canonical documentation digest.
+
+```sh
+out=target/worldedit-help
+RUST_FABRIC_WE_HELP_METADATA=1 python3 -B tests/worldedit-server/run.py --stock --catalog --out "$out"
+python3 -B examples/worldedit/scripts/generate_help.py "$out/catalog.json" --check
+```
+
+The observer requires an unused output directory. Omit `--check` to regenerate the Rust table. The generator rejects catalogs from a different schema or with different descriptions.
+
 ## Historical item numbers
 
 The WorldEdit compatibility tables map historical item numbers such as `271:0` to resource keys and block numbers such as `17:4` to block states. Resolve those names in the running server registry. Registry assignments can vary between servers.
