@@ -36,12 +36,29 @@ pub(crate) struct BlockArrayClipboard {
     pub origin: Point,
     pub states: Vec<StateId>,
     pub biomes: Option<Arc<BiomeVolume>>,
+    /// Block entities indexed by block offset.
     pub entities: BTreeMap<usize, Arc<[u8]>>,
+    /// Detached, movable entities from an in-game copy or cut.
+    pub occupants: Vec<super::entities::Snapshot>,
 }
 
 /// Resolve each distinct source state once. A None destination omits the
 /// voxel entirely, while an explicit air ID clears its destination.
-pub(crate) struct Palette(HashMap<StateId, Option<StateId>>);
+pub(crate) enum Palette {
+    Identity,
+    SkipVoid(StateId),
+    Remapped(HashMap<StateId, Option<StateId>>),
+}
+
+impl Palette {
+    fn destination(&self, state: StateId) -> Option<StateId> {
+        match self {
+            Self::Identity => Some(state),
+            Self::SkipVoid(id) => (state != *id).then_some(state),
+            Self::Remapped(states) => states[&state],
+        }
+    }
+}
 
 #[derive(Default)]
 pub(crate) struct Filter {
@@ -76,6 +93,7 @@ impl BlockArrayClipboard {
             origin,
             states,
             biomes: None,
+            occupants: Vec::new(),
             entities,
         })
     }
@@ -85,6 +103,7 @@ impl BlockArrayClipboard {
         let mut count = biomes.cells.len();
         // ForwardExtentCopy consults the source mask for biomes only
         // when it also runs a source function, as in //cut.
+        let cut = cut.filter(|palette| !matches!(palette, Palette::Identity));
         if cut.is_some() || !self.selection.is_cuboid() {
             let skipped = self
                 .selection
@@ -94,7 +113,7 @@ impl BlockArrayClipboard {
                 .enumerate()
                 .filter_map(|(i, (point, state))| {
                     if !self.selection.contains(point)
-                        || cut.is_some_and(|mask| mask.0[state].is_none())
+                        || cut.is_some_and(|mask| mask.destination(*state).is_none())
                     {
                         count -= 1;
                         Some(i)
@@ -144,6 +163,19 @@ impl BlockArrayClipboard {
         transform: Transform,
         mut filter: Filter,
     ) -> Result<Palette> {
+        // A straight copy needs neither block metadata nor a pass over
+        // the volume. An ordinary paste excludes only structure void.
+        // Resolve its actual state, never reserve an ID in the clipboard.
+        if transform == Transform::default() && filter.mask.is_none() && !filter.ignore_air {
+            if !filter.ignore_void {
+                return Ok(Palette::Identity);
+            }
+            if let Some(id) = source.block_state("minecraft:structure_void")?
+                && blocks.info(source, id)?.name == "minecraft:structure_void"
+            {
+                return Ok(Palette::SkipVoid(id));
+            }
+        }
         let mut palette = HashMap::new();
         for &state in &self.states {
             let Entry::Vacant(entry) = palette.entry(state) else {
@@ -169,13 +201,16 @@ impl BlockArrayClipboard {
             };
             entry.insert(target);
         }
-        Ok(Palette(palette))
+        Ok(Palette::Remapped(palette))
     }
 
     /// Skip positions outside the original region on paste. For schematic
     /// export, the bounding cuboid still needs air at all omitted positions.
     /// In contrast, masked positions inside the region paste as explicit air.
     pub fn clear_unselected(&mut self, palette: &Palette, air: StateId) -> usize {
+        if matches!(palette, Palette::Identity) && self.selection.is_cuboid() {
+            return self.states.len();
+        }
         let mut count = 0;
         for (index, (point, state)) in self
             .selection
@@ -184,7 +219,7 @@ impl BlockArrayClipboard {
             .zip(&mut self.states)
             .enumerate()
         {
-            if self.selection.contains(point) && palette.0[state].is_some() {
+            if self.selection.contains(point) && palette.destination(*state).is_some() {
                 count += 1;
             } else {
                 *state = air;
@@ -220,7 +255,7 @@ impl BlockArrayClipboard {
             .zip(&self.states)
             .enumerate()
             .filter(|(_, (p, _))| self.selection.contains(*p))
-            .filter_map(move |(index, (p, state))| Some((index, p, palette.0[state]?)))
+            .filter_map(move |(index, (p, state))| Some((index, p, palette.destination(*state)?)))
     }
 
     pub fn paste(
@@ -251,6 +286,40 @@ mod tests {
     }
 
     #[test]
+    fn direct_copy_keeps_air_void_and_tags_while_default_paste_excludes_only_void() {
+        let mut clip = BlockArrayClipboard {
+            occupants: Vec::new(),
+            selection: CuboidRegion::new(Point::ZERO, Point::EAST * 3).into(),
+            origin: Point::ZERO,
+            states: vec![state(5), state(0), state(8), state(5)],
+            biomes: None,
+            entities: BTreeMap::from([(2, Arc::from([1u8]))]),
+        };
+        let original = clip.states.clone();
+        assert_eq!(clip.clear_unselected(&Palette::Identity, state(0)), 4);
+        assert_eq!(clip.states, original);
+        assert_eq!(&*clip.entities[&2], &[1]);
+        for (direct, skip) in [
+            (Palette::Identity, None),
+            (Palette::SkipVoid(state(5)), Some(state(5))),
+        ] {
+            let slow = Palette::Remapped(
+                original
+                    .iter()
+                    .map(|&id| (id, (Some(id) != skip).then_some(id)))
+                    .collect(),
+            );
+            assert!(clip.selected(&slow).eq(clip.selected(&direct)));
+        }
+        assert_eq!(
+            clip.selected(&Palette::SkipVoid(state(5)))
+                .map(|(i, _, state)| (i, state.raw()))
+                .collect::<Vec<_>>(),
+            [(1, 0), (2, 8)]
+        );
+    }
+
+    #[test]
     fn shape_holes_are_omitted_on_paste_but_masked_voxels_inside_clear_the_target() {
         let mut selector = Selector::default();
         selector.switch(SelectionMode::Polygon { extend: false });
@@ -258,6 +327,7 @@ mod tests {
         selector.set(true, Point::EAST * 2).unwrap();
         selector.set(true, Point::SOUTH * 2).unwrap();
         let mut clip = BlockArrayClipboard {
+            occupants: Vec::new(),
             selection: selector.selection().unwrap(),
             origin: Point::ZERO,
             states: vec![state(1); 9],
@@ -265,7 +335,7 @@ mod tests {
             entities: BTreeMap::from([(4, Arc::from([1u8])), (8, Arc::from([2u8]))]),
         };
         clip.states[4] = state(2);
-        let filter = Palette(HashMap::from([
+        let filter = Palette::Remapped(HashMap::from([
             (state(1), Some(state(1))),
             (state(2), None),
         ]));
@@ -273,7 +343,8 @@ mod tests {
         assert!(clip.entities.is_empty());
         assert_eq!(clip.states[8], state(0));
         assert_eq!(clip.selected_states().count(), 6);
-        let paste = Palette(HashMap::from([
+        assert_eq!(clip.clear_unselected(&Palette::Identity, state(0)), 6);
+        let paste = Palette::Remapped(HashMap::from([
             (state(1), Some(state(1))),
             (state(0), Some(state(0))),
         ]));
@@ -289,6 +360,7 @@ mod tests {
         let region = CuboidRegion::new(Point::new(30, 160, 30), Point::new(32, 160, 32));
         let origin = Point::new(32, 160, 32);
         let mut clip = BlockArrayClipboard {
+            occupants: Vec::new(),
             selection: region.into(),
             origin,
             states: vec![state(1); 9],
@@ -296,7 +368,7 @@ mod tests {
             entities: BTreeMap::from([(4, Arc::<[u8]>::from([10, 0, 0, 0]))]),
         };
         clip.states[4] = state(2);
-        let palette = Palette(HashMap::from([
+        let palette = Palette::Remapped(HashMap::from([
             (state(1), Some(state(1))),
             (state(2), None),
         ]));

@@ -4,7 +4,7 @@
 //! reflection call per block. The clipboard memoizes the resulting state IDs.
 use crate::{function::split_state, math::transform::Transform};
 
-fn direction(name: &str) -> Option<[f64; 3]> {
+pub(super) fn direction(name: &str) -> Option<[f64; 3]> {
     Some(match name {
         "east" => [1., 0., 0.],
         "west" => [-1., 0., 0.],
@@ -29,7 +29,7 @@ fn closest(v: [f64; 3], horizontal: bool) -> &'static str {
     }
 }
 
-fn rotate_direction(transform: Transform, name: &str, horizontal: bool) -> &str {
+pub(super) fn rotate_direction(transform: Transform, name: &str, horizontal: bool) -> &str {
     direction(name).map_or(name, |v| closest(transform.vector(v), horizontal))
 }
 

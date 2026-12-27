@@ -76,6 +76,7 @@ impl Schematic {
             .map(|idx| ids[idx as usize])
             .collect();
         Ok(BlockArrayClipboard {
+            occupants: Vec::new(),
             biomes: self.biomes,
             selection: self.region.into(),
             origin: self.origin,
@@ -123,6 +124,7 @@ impl ClipboardHolder {
             }
         }
         Ok(Arc::new(BlockArrayClipboard {
+            occupants: Vec::new(),
             biomes: biomes.map(Arc::new),
             selection: region.into(),
             origin,
@@ -152,6 +154,7 @@ mod tests {
             ),
         ]);
         let data = BlockArrayClipboard {
+            occupants: Vec::new(),
             biomes: Some(Arc::new(BiomeVolume {
                 palette: ["custom:desert", "minecraft:desert"]
                     .map(|name| fabric::server::biomes::Biome::from_key(name).unwrap())

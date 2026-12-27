@@ -136,6 +136,7 @@ mod tests {
         let start = Point::new(12, -21, 13);
         let bounds = CuboidRegion::new(start, start + Point::new(2, 1, 1));
         let data = Arc::new(BlockArrayClipboard {
+            occupants: Vec::new(),
             selection: bounds.into(),
             origin: Point::ZERO,
             biomes: None,

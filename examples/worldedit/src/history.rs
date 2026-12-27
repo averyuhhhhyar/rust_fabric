@@ -34,6 +34,7 @@ type Tags = BTreeMap<usize, Arc<[u8]>>;
 pub(crate) struct ChangeSet {
     blocks: Vec<BlockChange>,
     biomes: Vec<BiomeChanges>,
+    pub(crate) occupants: Vec<crate::extent::entities::Changes>,
     before: Tags,
     after: Tags,
     tag_bytes: usize,
@@ -96,15 +97,22 @@ impl ChangeSet {
     fn bytes(&self) -> usize {
         // Include allocation capacity plus a conservative per-entry allowance
         // for the two maps. Shared payloads are counted for each edit.
-        self.blocks.capacity() * size_of::<BlockChange>()
+        self.occupants
+            .iter()
+            .map(|entry| entry.bytes())
+            .sum::<usize>()
+            + self.blocks.capacity() * size_of::<BlockChange>()
             + self.tag_bytes
             + self.biomes.capacity() * size_of::<BiomeChanges>()
             + self.biomes.iter().map(BiomeChanges::bytes).sum::<usize>()
             + (self.before.len() + self.after.len()) * 64
     }
 
-    fn replay(&self, source: &mut Context, redo: bool, mode: Reorder) -> Result<()> {
+    fn replay(&mut self, source: &mut Context, redo: bool, mode: Reorder) -> Result<()> {
         if !redo {
+            for changes in self.occupants.iter_mut().rev() {
+                changes.replay(source, redo)?;
+            }
             for changes in self.biomes.iter().rev() {
                 changes.undo(source)?;
             }
@@ -148,6 +156,9 @@ impl ChangeSet {
             for changes in &self.biomes {
                 changes.redo(source)?;
             }
+            for changes in &mut self.occupants {
+                changes.replay(source, redo)?;
+            }
         }
         Ok(())
     }
@@ -171,7 +182,11 @@ impl History {
 
     fn remember_with_budget(&mut self, change: ChangeSet, budget: usize) {
         // ChangeSetExtent records an edit even if every request returns false.
-        if change.affected == 0 && change.blocks.is_empty() && change.biomes.is_empty() {
+        if change.affected == 0
+            && change.blocks.is_empty()
+            && change.biomes.is_empty()
+            && change.occupants.is_empty()
+        {
             return;
         }
         self.future.clear();
@@ -186,9 +201,9 @@ impl History {
 
     pub fn step(&mut self, source: &mut Context, redo: bool, mode: Reorder) -> Result<bool> {
         let next = if redo {
-            self.future.last()
+            self.future.last_mut()
         } else {
-            self.past.back()
+            self.past.back_mut()
         };
         let Some(change) = next else { return Ok(false) };
         // Move the cursor only after all batches completed successfully.

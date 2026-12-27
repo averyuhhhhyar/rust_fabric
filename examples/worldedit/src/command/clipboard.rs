@@ -21,10 +21,10 @@ pub(super) fn holder(call: &Call) -> Result<ClipboardHolder> {
         .ok_or_else(|| Error::message(EMPTY))
 }
 
-fn status(call: &mut Call, blocks: usize, biomes: usize) -> Result<()> {
+fn status(call: &mut Call, blocks: usize, biomes: usize, occupants: usize) -> Result<()> {
     call.info(format!("{blocks} blocks affected"))?;
     call.info(format!("{biomes} biomes affected"))?;
-    call.info("0 entities affected")
+    call.info(format!("{occupants} entities affected"))
 }
 
 pub(super) fn filter(call: &mut Call, args: &Arguments, paste: bool) -> Result<Filter> {
@@ -81,17 +81,27 @@ pub(super) fn copy_cut(call: &mut Call, args: &mut Arguments) -> Result<()> {
     } else {
         0
     };
+    let captured = if args.flag('e') {
+        crate::extent::entities::capture(call.source, &data.selection)?
+    } else {
+        Vec::new()
+    };
+    data.occupants = crate::extent::entities::copied(&captured, data.selection.bounds.min())?;
+    let occupants = data.occupants.len();
     if let Some(pattern) = &mut leave {
         call.edit(|edit| {
             for (_, p, state) in data.selected(&palette) {
                 edit.set_pattern(p, pattern, Some(state))?;
+            }
+            if occupants != 0 {
+                edit.occupants(crate::extent::entities::Changes::cut(&captured))?;
             }
             Ok(())
         })?;
     }
     let count = data.clear_unselected(&palette, call.block("air")?);
     call.state.clipboard = Some(data.into());
-    status(call, count, biomes)
+    status(call, count, biomes, occupants)
 }
 
 pub(super) fn paste(call: &mut Call, args: &mut Arguments) -> Result<()> {
@@ -104,6 +114,7 @@ pub(super) fn paste(call: &mut Call, args: &mut Arguments) -> Result<()> {
         call.origin()?
     };
     let only_select = args.flag('n');
+    let mut occupants = 0;
     let mut count = 0;
     let mut biomes = 0;
     if !only_select {
@@ -112,6 +123,14 @@ pub(super) fn paste(call: &mut Call, args: &mut Arguments) -> Result<()> {
             count = data.paste(edit, &palette, to, transform, 0.)?;
             if args.flag('b') {
                 biomes = data.paste_biomes(edit, to, transform)?;
+            }
+            if args.flag('e') && !data.occupants.is_empty() {
+                occupants = edit.occupants(crate::extent::entities::Changes::paste(
+                    &data.occupants,
+                    data.origin,
+                    to,
+                    transform,
+                )?)?;
             }
             Ok(())
         })?;
@@ -125,7 +144,7 @@ pub(super) fn paste(call: &mut Call, args: &mut Arguments) -> Result<()> {
         call.info("Selected clipboard paste region.")
     } else {
         call.info(format!("The clipboard has been pasted at {to}"))?;
-        status(call, count, biomes)
+        status(call, count, biomes, occupants)
     }
 }
 
@@ -223,6 +242,10 @@ pub(super) fn move_stack(call: &mut Call, args: &mut Arguments) -> Result<()> {
     if args.flag('b') {
         data.capture_biomes(call.source, None)?;
     }
+    if args.flag('e') {
+        data.occupants = crate::extent::entities::capture(call.source, &data.selection)?;
+        crate::extent::entities::check_repetitions(&data.occupants, copies as usize)?;
+    }
     let transform = Transform::default();
     let palette = data.palette(call.source, &mut call.state.blocks, transform, filter)?;
     let mut changed = 0;
@@ -236,6 +259,23 @@ pub(super) fn move_stack(call: &mut Call, args: &mut Arguments) -> Result<()> {
             let to = origin + stride * n;
             changed += data.paste(edit, &palette, to, transform, 0.)?;
             changed += data.paste_biomes(edit, to, transform)?;
+            if !data.occupants.is_empty() {
+                let added = edit.occupants(crate::extent::entities::Changes::paste(
+                    &data.occupants,
+                    origin,
+                    to,
+                    transform,
+                )?)?;
+                changed += added;
+                if moving {
+                    // Never remove an original when a spawn failed. The
+                    // completed additions are already in this edit's history.
+                    if added != data.occupants.len() {
+                        return Err(Error::message("Not all clipboard entities could be moved."));
+                    }
+                    edit.occupants(crate::extent::entities::Changes::cut(&data.occupants))?;
+                }
+            }
         }
         Ok(())
     })?;
@@ -270,6 +310,10 @@ pub(super) fn revolve(call: &mut Call, args: &mut Arguments) -> Result<()> {
     if args.flag('b') {
         data.capture_biomes(call.source, None)?;
     }
+    if args.flag('e') {
+        data.occupants = crate::extent::entities::capture(call.source, &data.selection)?;
+        crate::extent::entities::check_repetitions(&data.occupants, (count - 1) as usize)?;
+    }
     filter.ignore_air = true;
     let selected = data.palette(
         call.source,
@@ -295,6 +339,14 @@ pub(super) fn revolve(call: &mut Call, args: &mut Arguments) -> Result<()> {
             )?;
             data.paste(edit, &palette, origin, transform, 0.5)?;
             data.paste_biomes(edit, origin, transform)?;
+            if !data.occupants.is_empty() {
+                edit.occupants(crate::extent::entities::Changes::paste(
+                    &data.occupants,
+                    origin,
+                    origin,
+                    transform,
+                )?)?;
+            }
         }
         Ok(())
     })?;

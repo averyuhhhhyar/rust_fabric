@@ -99,6 +99,18 @@ impl<'a, 'env, 'local> EditSession<'a, 'env, 'local> {
         result.map(|()| affected)
     }
 
+    pub(crate) fn occupants(
+        &mut self,
+        mut changes: crate::extent::entities::Changes,
+    ) -> Result<usize> {
+        self.flush()?;
+        let result = changes.commit(self.source);
+        if changes.is_recorded() {
+            self.history.occupants.push(changes);
+        }
+        result
+    }
+
     /// Make this edit's pending writes visible to a game-side generator.
     /// This preserves one undo entry across all the generated trees.
     pub fn flush(&mut self) -> Result<()> {

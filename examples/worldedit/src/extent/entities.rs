@@ -1,0 +1,427 @@
+// SPDX-FileCopyrightText: sk89q, WorldEdit team and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Detached in-memory entity snapshots. Never persist runtime handles, or
+//! accept entity bytes from a file as a command to create a live object.
+use crate::{
+    Error, Result,
+    math::{BlockVector3 as Point, transform::Transform},
+    regions::Selection,
+};
+use fabric::{
+    java::{JByteArray, JObject, Java},
+    server::commands::Context,
+};
+use std::sync::Arc;
+
+const BUDGET: usize = 4 * 1024 * 1024;
+const MAX_COUNT: usize = 1024;
+
+#[fabric::java_method(
+    class = "dev.rustfabric.worldedit.ClipboardEntities",
+    name = "capture",
+    descriptor = "(Lnet/minecraft/server/level/ServerLevel;[I)[B"
+)]
+fn snapshot<'a>(
+    java: &mut Java<'_, 'a>,
+    level: &JObject<'a>,
+    bounds: &JObject<'a>,
+) -> fabric::Result<JObject<'a>> {
+}
+
+#[fabric::java_method(
+    class = "dev.rustfabric.worldedit.ClipboardEntities",
+    name = "change",
+    descriptor = "(Lnet/minecraft/server/level/ServerLevel;Z[B)[B"
+)]
+fn change<'a>(
+    java: &mut Java<'_, 'a>,
+    level: &JObject<'a>,
+    create: bool,
+    rows: &JObject<'a>,
+) -> fabric::Result<JObject<'a>> {
+}
+
+fn malformed() -> Error {
+    Error::message("Invalid clipboard entity data.")
+}
+fn take<const N: usize>(bytes: &mut &[u8]) -> Result<[u8; N]> {
+    let (value, rest) = bytes.split_first_chunk::<N>().ok_or_else(malformed)?;
+    *bytes = rest;
+    Ok(*value)
+}
+
+// Runtime id followed by the UUID. On undo both must match in this
+// operation's level. Recreating a copy replaces this handle on each replay.
+type Identity = [u8; 20];
+
+#[derive(Clone)]
+pub(crate) struct Snapshot {
+    key: Option<Identity>,
+    position: [f64; 3],
+    yaw: f32,
+    pitch: f32,
+    tag: Arc<[u8]>,
+}
+
+pub(crate) fn capture(source: &mut Context, selection: &Selection) -> Result<Vec<Snapshot>> {
+    let lo = selection.bounds.min();
+    let hi = selection.bounds.max();
+    let bytes = source
+        .with_level_java(|java, level| {
+            let bounds = java.env.new_int_array(6)?;
+            bounds.set_region(java.env, 0, &[lo.x, lo.y, lo.z, hi.x, hi.y, hi.z])?;
+            let result = snapshot(java, level, &bounds)?;
+            if result.is_null() {
+                return Ok(None);
+            }
+            let array = java.env.cast_local::<JByteArray>(result)?;
+            java.env.convert_byte_array(&array).map(Some)
+        })?
+        .ok_or_else(|| Error::message("Clipboard entity limit exceeded."))?;
+    decode(&bytes, selection)
+}
+
+fn decode(mut bytes: &[u8], selection: &Selection) -> Result<Vec<Snapshot>> {
+    if bytes.len() > BUDGET {
+        return Err(malformed());
+    }
+    let mut result = Vec::new();
+    let mut count = 0;
+    while !bytes.is_empty() {
+        count += 1;
+        if count > MAX_COUNT {
+            return Err(malformed());
+        }
+        let key = Some(take(&mut bytes)?);
+        let position = [
+            f64::from_be_bytes(take(&mut bytes)?),
+            f64::from_be_bytes(take(&mut bytes)?),
+            f64::from_be_bytes(take(&mut bytes)?),
+        ];
+        let yaw = f32::from_be_bytes(take(&mut bytes)?);
+        let pitch = f32::from_be_bytes(take(&mut bytes)?);
+        let size = u32::from_be_bytes(take(&mut bytes)?) as usize;
+        if size == 0
+            || position.iter().any(|v| !v.is_finite())
+            || !yaw.is_finite()
+            || !pitch.is_finite()
+        {
+            return Err(malformed());
+        }
+        let tag = bytes.split_off(..size).ok_or_else(malformed)?;
+        let [x, y, z] = position.map(|n| n.floor() as i32);
+        if selection.contains(Point::new(x, y, z)) {
+            result.push(Snapshot {
+                key,
+                position,
+                yaw,
+                pitch,
+                tag: tag.into(),
+            });
+        }
+    }
+    Ok(result)
+}
+
+/// ForwardExtentCopy copies into the clipboard around the selection
+/// minimum. Even an identity transform normalizes yaw and painting anchors.
+/// The original handles belong only to the cut operation and its undo.
+pub(crate) fn copied(rows: &[Snapshot], minimum: Point) -> Result<Vec<Snapshot>> {
+    rows.iter()
+        .map(|row| row.transformed(minimum, minimum, Transform::default()))
+        .collect()
+}
+
+/// Stack and revolve may repeat a small source millions of times. Limit
+/// the complete request, including each repeated payload, before editing.
+pub(crate) fn check_repetitions(rows: &[Snapshot], copies: usize) -> Result<()> {
+    let bytes = rows.iter().map(|row| 56 + row.tag.len()).sum::<usize>();
+    if rows.len().saturating_mul(copies) > MAX_COUNT || bytes.saturating_mul(copies) > BUDGET {
+        return Err(Error::message("Clipboard entity limit exceeded."));
+    }
+    Ok(())
+}
+
+impl Snapshot {
+    /// ExtentEntityCopy pivots around the center of the origin block. Treat
+    /// the facing direction as a vector, without translating either endpoint.
+    fn transformed(&self, from: Point, to: Point, transform: Transform) -> Result<Self> {
+        let placement =
+            super::entity_tags::transform_tag(&self.tag, from, to, transform, self.position)?;
+        let position = placement
+            .tile
+            .map_or(self.position, |tile| tile.map(|v| v + 0.5));
+        let offset = if placement.tile.is_some() { 0.5 } else { 0. };
+        let center = |p: Point| [p.x, p.y, p.z].map(|n| f64::from(n) + 0.5);
+        let (start, end) = (center(from), center(to));
+        let delta = std::array::from_fn(|i| position[i] - start[i]);
+        let relative = transform.vector(delta);
+        let position = std::array::from_fn(|i| end[i] + (relative[i] - offset));
+        let (sy, cy) = f64::from(self.yaw).to_radians().sin_cos();
+        let (sp, cp) = f64::from(self.pitch).to_radians().sin_cos();
+        let facing = [-cp * sy, -sp, cp * cy];
+        let [x, y, z] = if transform == Transform::default() {
+            facing
+        } else {
+            transform.vector(facing)
+        };
+        let turn = std::f64::consts::TAU;
+        let yaw = (((-x).atan2(z) + turn) % turn).to_degrees() as f32;
+        let pitch = if x == 0. && z == 0. {
+            if y > 0. { -90. } else { 90. }
+        } else {
+            (-y / (x * x + z * z).sqrt()).atan().to_degrees() as f32
+        };
+        Ok(Snapshot {
+            key: None,
+            position,
+            yaw,
+            pitch,
+            tag: placement.tag,
+        })
+    }
+
+    fn write(&self, out: &mut Vec<u8>) {
+        for value in self.position {
+            out.extend(value.to_be_bytes());
+        }
+        out.extend(self.yaw.to_be_bytes());
+        out.extend(self.pitch.to_be_bytes());
+        out.extend((self.tag.len() as u32).to_be_bytes());
+        out.extend(self.tag.iter());
+    }
+}
+
+pub(crate) struct Changes {
+    spawn: bool,
+    rows: Vec<Snapshot>,
+    recorded: bool,
+}
+
+impl Changes {
+    pub(crate) fn cut(rows: &[Snapshot]) -> Self {
+        Self {
+            recorded: false,
+            spawn: false,
+            rows: rows.to_vec(),
+        }
+    }
+
+    pub(crate) fn paste(
+        rows: &[Snapshot],
+        from: Point,
+        to: Point,
+        transform: Transform,
+    ) -> Result<Self> {
+        Ok(Self {
+            recorded: false,
+            spawn: true,
+            rows: rows
+                .iter()
+                .map(|row| row.transformed(from, to, transform))
+                .collect::<Result<Vec<_>>>()?,
+        })
+    }
+
+    pub(crate) fn bytes(&self) -> usize {
+        self.rows.capacity() * size_of::<Snapshot>()
+            + self.rows.iter().map(|row| row.tag.len()).sum::<usize>()
+    }
+
+    pub(crate) fn is_recorded(&self) -> bool {
+        self.recorded
+    }
+
+    pub(crate) fn commit(&mut self, source: &mut Context) -> Result<usize> {
+        self.apply(source, false, true)
+    }
+
+    pub(crate) fn replay(&mut self, source: &mut Context, redo: bool) -> Result<()> {
+        self.apply(source, !redo, false).map(|_| ())
+    }
+
+    fn apply(&mut self, source: &mut Context, undo: bool, initial: bool) -> Result<usize> {
+        let create = self.spawn != undo;
+        let mut bytes = Vec::new();
+        let mut selected = Vec::new();
+        for i in 0..self.rows.len() {
+            let index = if undo { self.rows.len() - 1 - i } else { i };
+            let row = &self.rows[index];
+            // A prior attempt may have completed part of this operation.
+            if create == row.key.is_some() {
+                continue;
+            }
+            if let Some(key) = row.key {
+                bytes.extend(key);
+            } else {
+                row.write(&mut bytes);
+            }
+            selected.push(index);
+        }
+        if bytes.is_empty() {
+            return Ok(0);
+        }
+        if bytes.len() > BUDGET || selected.len() > MAX_COUNT {
+            return Err(malformed());
+        }
+        let reply = source.with_level_java(|java, level| {
+            let data = java.env.byte_array_from_slice(&bytes)?;
+            let result = change(java, level, create, &data)?;
+            let output = java.env.cast_local::<JByteArray>(result)?;
+            java.env.convert_byte_array(&output)
+        })?;
+        self.accept(&reply, &selected, create, initial)
+    }
+
+    fn accept(
+        &mut self,
+        mut reply: &[u8],
+        selected: &[usize],
+        create: bool,
+        initial: bool,
+    ) -> Result<usize> {
+        let mut changed = 0;
+        for &index in selected {
+            let Some((&status, rest)) = reply.split_first() else {
+                break;
+            };
+            reply = rest;
+            match status {
+                0 if !initial && !create => self.rows[index].key = None,
+                0 => {}
+                1 => {
+                    let live = take(&mut reply)?;
+                    self.rows[index].key = create.then_some(live);
+                }
+                _ => return Err(malformed()),
+            }
+            changed += 1;
+        }
+        if initial {
+            // Preserve only confirmed writes for undo, even on a later error.
+            self.rows.retain(|entry| entry.key.is_some() == create);
+            self.recorded = !self.rows.is_empty();
+        }
+        if changed != selected.len() || !reply.is_empty() {
+            return Err(Error::message("Clipboard entity transfer interrupted."));
+        }
+        Ok(self.rows.len())
+    }
+}
+
+impl std::fmt::Debug for Changes {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("EntityChanges")
+            .field("spawn", &self.spawn)
+            .field("count", &self.rows.len())
+            .finish_non_exhaustive()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::regions::CuboidRegion;
+
+    fn sample(x: f64) -> Snapshot {
+        Snapshot {
+            position: [x, 1.25, 0.5],
+            yaw: 0.,
+            pitch: 0.,
+            key: Some([1; 20]),
+            tag: Arc::from([10u8, 0, 0, 0]),
+        }
+    }
+
+    #[test]
+    fn position_and_facing_rotate_about_the_center_and_never_duplicate_live_handles() {
+        let before = sample(1.25);
+        let r = before
+            .transformed(
+                Point::ZERO,
+                Point::new(7, 0, 0),
+                Transform::default().rotate(90., 0., 0.),
+            )
+            .unwrap();
+        assert_eq!(r.position, [7.5, 1.25, 1.25]);
+        assert_eq!(r.yaw, 90.);
+        assert!(r.key.is_none());
+        let reflected = before
+            .transformed(
+                Point::ZERO,
+                Point::ZERO,
+                Transform::default().flip(Point::EAST),
+            )
+            .unwrap();
+        assert_eq!(reflected.position, [-0.25, 1.25, 0.5]);
+        assert!(Arc::ptr_eq(&reflected.tag, &before.tag));
+    }
+
+    #[test]
+    fn clipboard_records_have_no_source_identity_and_yaw_uses_a_positive_turn() {
+        let mut original = sample(-1.25);
+        original.yaw = -35.;
+        let before = original.key;
+        let clipboard = copied(std::slice::from_ref(&original), Point::new(-3, 0, 0)).unwrap();
+        assert_eq!(clipboard[0].yaw, 325.);
+        assert!(clipboard[0].key.is_none());
+        assert_eq!(original.key, before);
+        assert_eq!(original.yaw, -35.);
+    }
+    #[test]
+    fn identity_preserves_the_sign_of_zero_pitch_before_rotation() {
+        let mut source = sample(0.5);
+        source.yaw = 45.;
+        let at = Point::ZERO;
+        let plain = source.transformed(at, at, Transform::default()).unwrap();
+        assert_eq!(plain.pitch.to_bits(), 0);
+        let turned = source
+            .transformed(at, at, Transform::default().rotate(90., 0., 0.))
+            .unwrap();
+        assert_eq!(turned.yaw, 135.);
+        assert_eq!(turned.pitch.to_bits(), (-0_f32).to_bits());
+    }
+
+    #[test]
+    fn a_short_history_reply_commits_only_successes_in_the_prefix() {
+        let mut changes = Changes::cut(&[sample(0.5), sample(0.75), sample(1.25)]);
+        let mut reply = vec![0, 1];
+        reply.extend([1; 20]);
+        assert!(changes.accept(&reply, &[0, 1, 2], false, true).is_err());
+        assert!(changes.is_recorded());
+        assert_eq!(changes.rows.len(), 1);
+        assert_eq!(changes.rows[0].position[0], 0.75);
+        assert!(changes.rows[0].key.is_none());
+        let mut replacement = vec![1];
+        replacement.extend([2; 20]);
+        assert_eq!(changes.accept(&replacement, &[0], true, false).unwrap(), 1);
+        assert_eq!(changes.rows[0].key, Some([2; 20]));
+    }
+
+    #[test]
+    fn repetitions_are_checked_before_writes() {
+        assert!(check_repetitions(&[sample(0.0)], MAX_COUNT).is_ok());
+        assert!(check_repetitions(&[sample(0.0)], MAX_COUNT + 1).is_err());
+        assert!(check_repetitions(&[sample(0.0)], usize::MAX).is_err());
+        let mut large = sample(0.);
+        large.tag = vec![0; 8192].into();
+        assert!(check_repetitions(&[large], 512).is_err());
+        assert!(check_repetitions(&[], usize::MAX).is_ok());
+    }
+    #[test]
+    fn captures_filter_block_positions_and_reject_partial_records() {
+        let region = Selection::from(CuboidRegion::new(Point::new(-1, 1, 0), Point::new(0, 1, 0)));
+        let mut bytes = Vec::new();
+        for x in [-1.01, -1., 0.999, 1.] {
+            bytes.extend([1; 20]);
+            sample(x).write(&mut bytes);
+        }
+        let rows = decode(&bytes, &region).unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].position[0], -1.);
+        assert_eq!(rows[1].position[0], 0.999);
+        for end in 1..60 {
+            assert!(decode(&bytes[..end], &region).is_err());
+        }
+    }
+}

@@ -16,6 +16,7 @@ pub(super) struct Stamp {
     palette: Palette,
     offset: Point,
     biomes: bool,
+    occupants: bool,
 }
 impl std::fmt::Debug for Stamp {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -59,6 +60,7 @@ impl Stamp {
             palette,
             offset,
             biomes: args.flag('b'),
+            occupants: args.flag('e'),
         })
     }
 
@@ -110,6 +112,14 @@ impl Stamp {
             }
             if self.biomes {
                 data.paste_biomes_masked(session, to, *transform, mask)?;
+            }
+            if self.occupants && !data.occupants.is_empty() {
+                session.occupants(crate::extent::entities::Changes::paste(
+                    &data.occupants,
+                    data.origin,
+                    to,
+                    *transform,
+                )?)?;
             }
             Ok(())
         })?;
