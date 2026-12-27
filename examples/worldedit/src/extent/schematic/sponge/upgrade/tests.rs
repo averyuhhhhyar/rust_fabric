@@ -161,3 +161,27 @@ fn only_older_known_versions_invoke_conversion_after_validation() {
         }
     }
 }
+
+#[test]
+fn legacy_tiles_are_relative_and_do_not_rewrite_resolved_states() {
+    let mut clip = sample();
+    let blocks = clip.palette.clone();
+    let mut calls = 0;
+    let mut transfer = Transfer::new(|kind, mut body: &[u8]| {
+        calls += 1;
+        assert_eq!(kind, Kind::BlockEntity);
+        let frame = body.to_vec();
+        let tile = tag(take(&mut body)?)?;
+        assert_eq!(tile["x"], Value::Int(1));
+        assert_eq!(tile["y"], Value::Int(0));
+        assert_eq!(tile["z"], Value::Int(0));
+        assert!(body.is_empty());
+        Ok(frame)
+    });
+    let offset = clip.region.min();
+    transfer.tiles(&mut clip, offset).unwrap();
+    assert_eq!(calls, 1);
+    assert_eq!(clip.palette, blocks);
+    let tile = tag(&clip.entities[&1]).unwrap();
+    assert!(!tile.contains_key("x"));
+}

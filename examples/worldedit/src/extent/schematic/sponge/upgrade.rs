@@ -42,15 +42,26 @@ fn upgrade<'a>(
 }
 
 pub(super) fn run(source: &mut Context, version: i32, clip: &mut Schematic) -> Result<()> {
-    convert(clip, |kind, bytes| {
-        // Give each page its own local-reference frame on the command thread.
-        Ok(source.with_level_java(|java, _| {
-            let rows = java.env.byte_array_from_slice(bytes)?;
-            let fixed = upgrade(java, version, kind as i32, &rows)?;
-            let output = java.env.cast_local::<JByteArray>(fixed)?;
-            java.env.convert_byte_array(&output)
-        })?)
-    })
+    convert(clip, |kind, bytes| send(source, version, kind, bytes))
+}
+
+// Alpha maps numeric blocks directly to the current registry. Only the
+// legacy tile payloads pass through the 1.13.2 compatibility boundary.
+pub(super) fn alpha(source: &mut Context, clip: &mut Schematic) -> Result<()> {
+    const MC_1_13_2: i32 = 1631;
+    let mut transfer = Transfer::new(|kind, bytes: &[u8]| send(source, MC_1_13_2, kind, bytes));
+    let min = clip.region.min();
+    transfer.tiles(clip, min)
+}
+
+fn send(source: &mut Context, version: i32, kind: Kind, bytes: &[u8]) -> Result<Vec<u8>> {
+    // Give each page its own local-reference frame on the command thread.
+    Ok(source.with_level_java(|java, _| {
+        let rows = java.env.byte_array_from_slice(bytes)?;
+        let fixed = upgrade(java, version, kind as i32, &rows)?;
+        let output = java.env.cast_local::<JByteArray>(fixed)?;
+        java.env.convert_byte_array(&output)
+    })?)
 }
 
 fn name(bytes: &[u8]) -> Result<&str> {
@@ -70,11 +81,7 @@ fn tag(raw: &[u8]) -> Result<Compound> {
 }
 
 fn convert(s: &mut Schematic, send: impl FnMut(Kind, &[u8]) -> Result<Vec<u8>>) -> Result<()> {
-    let mut transfer = Transfer {
-        send,
-        input: MAX_TRANSFER,
-        output: MAX_TRANSFER,
-    };
+    let mut transfer = Transfer::new(send);
     transfer.page(
         Kind::State,
         &mut s.palette,
@@ -111,31 +118,7 @@ fn convert(s: &mut Schematic, send: impl FnMut(Kind, &[u8]) -> Result<Vec<u8>>) 
             }
         }
     }
-    let mut remaining = MAX_ENTITY_BYTES;
-    transfer.page(
-        Kind::BlockEntity,
-        &mut s.entities,
-        |(i, raw)| {
-            let p = s.region.point_at(**i);
-            let mut data = tag(raw)?;
-            for (key, n) in [("x", p.x), ("y", p.y), ("z", p.z)] {
-                data.insert(key.into(), Value::Int(n));
-            }
-            fastnbt::to_bytes(&data).map_err(|_| invalid())
-        },
-        |(_, raw), bytes| {
-            let mut data = tag(bytes)?;
-            for key in ["x", "y", "z"] {
-                data.remove(key);
-            }
-            let encoded = fastnbt::to_bytes(&data).map_err(|_| invalid())?;
-            remaining = remaining
-                .checked_sub(encoded.len() + 8)
-                .ok_or_else(invalid)?;
-            *raw = encoded.into();
-            Ok(())
-        },
-    )?;
+    transfer.tiles(s, super::Point::ZERO)?;
     let mut remaining = BUDGET;
     transfer.page(
         Kind::Entity,
@@ -179,6 +162,44 @@ fn take<'a>(bytes: &mut &'a [u8]) -> Result<&'a [u8]> {
 }
 
 impl<F: FnMut(Kind, &[u8]) -> Result<Vec<u8>>> Transfer<F> {
+    fn new(send: F) -> Self {
+        Self {
+            send,
+            input: MAX_TRANSFER,
+            output: MAX_TRANSFER,
+        }
+    }
+
+    // ReaderUtil restores absolute positions for Sponge; MCEditSchematicReader
+    // passes positions relative to the schematic minimum to the data fixer.
+    fn tiles(&mut self, s: &mut Schematic, offset: super::Point) -> Result<()> {
+        let mut remaining = MAX_ENTITY_BYTES;
+        self.page(
+            Kind::BlockEntity,
+            &mut s.entities,
+            |(i, raw)| {
+                let p = s.region.point_at(**i) - offset;
+                let mut data = tag(raw)?;
+                for (key, n) in [("x", p.x), ("y", p.y), ("z", p.z)] {
+                    data.insert(key.into(), Value::Int(n));
+                }
+                fastnbt::to_bytes(&data).map_err(|_| invalid())
+            },
+            |(_, raw), bytes| {
+                let mut data = tag(bytes)?;
+                for key in ["x", "y", "z"] {
+                    data.remove(key);
+                }
+                let encoded = fastnbt::to_bytes(&data).map_err(|_| invalid())?;
+                remaining = remaining
+                    .checked_sub(encoded.len() + 8)
+                    .ok_or_else(invalid)?;
+                *raw = encoded.into();
+                Ok(())
+            },
+        )
+    }
+
     fn page<T>(
         &mut self,
         kind: Kind,

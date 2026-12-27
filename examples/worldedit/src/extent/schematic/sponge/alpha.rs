@@ -3,6 +3,8 @@
 
 //! MCEditSchematicReader. Decode each old block number in X,Z,Y order.
 //! Resolve the compact palette once, including the data-zero fallbacks.
+mod tiles;
+
 use super::{
     Compound, CuboidRegion, Error, PALETTE_LIMIT, Point, Result, Schematic, Value, integer,
     invalid, v2,
@@ -21,13 +23,15 @@ use std::collections::{HashMap, hash_map::Entry};
 fn lookup(java: &mut Java, pairs: &JObject<'_>) -> fabric::Result<String> {}
 
 pub(super) fn load(source: &mut Context, tags: Compound) -> Result<Schematic> {
-    read(tags, |pairs| {
+    let mut clip = read(tags, |pairs| {
         Ok(source.with_level_java(|java, _| {
             let ids = java.env.new_int_array(pairs.len() * 2)?;
             ids.set_region(java.env, 0, pairs.as_flattened())?;
             lookup(java, &ids)
         })?)
-    })
+    })?;
+    super::upgrade::alpha(source, &mut clip)?;
+    Ok(clip)
 }
 
 fn bounds(tags: &Compound) -> Result<(CuboidRegion, Point)> {
@@ -166,23 +170,27 @@ fn resolve(
     Ok(palette)
 }
 
-fn read(mut tags: Compound, names: impl FnMut(&[[i32; 2]]) -> Result<String>) -> Result<Schematic> {
+fn read(
+    mut tags: Compound,
+    mut names: impl FnMut(&[[i32; 2]]) -> Result<String>,
+) -> Result<Schematic> {
     if tags.get("Materials").and_then(Value::as_str) != Some("Alpha") {
         return Err(invalid());
     }
-    for key in ["TileEntities", "Entities", "BlockEntities"] {
+    for key in ["Entities", "BlockEntities"] {
         if let Some(value) = tags.get(key)
             && !matches!(value,Value::List(rows) if rows.is_empty())
         {
             return Err(Error::message(
-                "MCEdit schematics with entities or block entities are not supported.",
+                "Unsupported entity list in MCEdit schematic.",
             ));
         }
     }
     let (region, origin) = bounds(&tags)?;
     let (keys, cells) = numbers(&mut tags, region.checked_len()?)?;
-    let palette = resolve(&keys, names)?;
-    Ok(Schematic {
+    let tiles = tiles::read(tags.remove("TileEntities"), region)?;
+    let palette = resolve(&keys, &mut names)?;
+    let mut clip = Schematic {
         region,
         origin,
         palette,
@@ -190,7 +198,9 @@ fn read(mut tags: Compound, names: impl FnMut(&[[i32; 2]]) -> Result<String>) ->
         entities: Default::default(),
         occupants: Vec::new(),
         biomes: None,
-    })
+    };
+    tiles::apply(&mut clip, tiles, names)?;
+    Ok(clip)
 }
 
 #[cfg(test)]
