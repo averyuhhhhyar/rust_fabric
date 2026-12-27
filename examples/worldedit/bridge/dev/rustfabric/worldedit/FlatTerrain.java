@@ -3,6 +3,7 @@
 package dev.rustfabric.worldedit;
 
 import java.util.List;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -22,7 +23,7 @@ public final class FlatTerrain {
     private static final int MAX_HEIGHT = 4096;
     private static final int MAX_LAYERS = 256;
 
-    private record Column(String key, List<BlockState> layers, boolean decorated) {}
+    private record Column(String key, List<BlockState> layers, boolean needsChunks) {}
 
     /** Only the unmodified vanilla flat generator with checked layers. */
     public static boolean supported(FlatLevelSource generator) {
@@ -39,12 +40,20 @@ public final class FlatTerrain {
         var layers = settings.getLayersInfo();
         if (layers.size() > MAX_LAYERS) return null;
         int height = 0;
+        boolean hasTiles = false;
         for (var layer : layers) {
             if (layer.getClass() != FlatLayerInfo.class || layer.getHeight() <= 0
                     || layer.getHeight() > MAX_HEIGHT - height) return null;
             var state = layer.getBlockState();
-            if (state == null || state.hasBlockEntity()
-                    || Block.stateById(Block.getId(state)) != state) return null;
+            if (state == null || Block.stateById(Block.getId(state)) != state) return null;
+            if (state.hasBlockEntity()) {
+                // Flat presets describe default block states only. Never
+                // synthesize an inventory or consult the original chunk.
+                var id = BuiltInRegistries.BLOCK.getKey(state.getBlock());
+                if (id == null || !"minecraft".equals(id.getNamespace())
+                        || state != state.getBlock().defaultBlockState()) return null;
+                hasTiles = true;
+            }
             height += layer.getHeight();
         }
         // adjustGenerationSettings moves non-opaque layers into placed
@@ -62,7 +71,7 @@ public final class FlatTerrain {
             if (column.get(i) != configured.get(i)) return null;
             decorated |= column.get(i) == null;
         }
-        return new Column(key, column, decorated);
+        return new Column(key, column, decorated || hasTiles);
     }
 
     /** Return an empty identifier when exact regeneration cannot be proven. */
@@ -80,7 +89,7 @@ public final class FlatTerrain {
                 && !chunks.getGeneratorState().possibleStructureSets().isEmpty()) return "";
 
         var profile = inspect(flat);
-        if (profile == null || profile.decorated()) return "";
+        if (profile == null || profile.needsChunks()) return "";
         var column = profile.layers();
         int height = column.size();
         var air = Blocks.AIR.defaultBlockState();

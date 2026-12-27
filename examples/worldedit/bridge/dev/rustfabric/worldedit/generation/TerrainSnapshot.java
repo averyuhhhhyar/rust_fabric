@@ -13,6 +13,7 @@ import net.minecraft.util.ProblemReporter;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.ProtoChunk;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.storage.TagValueOutput;
 
@@ -110,15 +111,18 @@ final class TerrainSnapshot {
             at.set(x, y, z);
             var state = chunk.getBlockState(at);
             var biome = biomes ? chunk.getBiome(x, y, z) : null;
-            // Preserve the protochunk's pending tags. Only copy entities that already exist.
-            var entity = state.hasBlockEntity() ? chunk.getBlockEntity(at) : null;
-            CompoundTag tag = null;
-            if (entity != null) {
-                var data = TagValueOutput.createWithContext(ProblemReporter.DISCARDING, registry);
-                entity.saveWithId(data);
-                tag = data.buildResult();
-            }
-            row.accept(index, state, biome, tag);
+            row.accept(index, state, biome, generatedTag(chunk, at, state, registry));
         }
+    }
+
+    // Preserve pending tags. Like CoreMcWorld, export only an entity that
+    // the generator already materialized at this exact position.
+    static CompoundTag generatedTag(ProtoChunk chunk, BlockPos at, BlockState state, RegistryAccess registry) {
+        if (!state.hasBlockEntity()) return null;
+        var entity = chunk.getBlockEntity(at);
+        if (entity == null) return null;
+        var data = TagValueOutput.createWithContext(ProblemReporter.DISCARDING, registry);
+        entity.saveWithId(data);
+        return data.buildResult();
     }
 }

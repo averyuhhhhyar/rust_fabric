@@ -39,6 +39,7 @@ final class RegenLive {
     }
 
     static void run(GameTestHelper test, World source, BlockVector3 origin) {
+        dev.rustfabric.worldedit.generation.FlatTileLive.run(test);
         var destination = new Sink();
         // Keep one target chunk while varying both the layer and the horizontal coordinate.
         var last = origin.add((origin.x() & 15) == 15 ? -1 : 1, 1, 0);
