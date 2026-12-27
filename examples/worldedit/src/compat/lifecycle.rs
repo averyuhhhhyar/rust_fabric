@@ -140,7 +140,10 @@ impl fabric::event::filter::ServerTickPredicate for Maintenance {
 pub(crate) fn install() {
     ServerLifecycleEvents::SERVER_STARTING.register_local(|server| {
         server.with_java(|java, server| {
-            crate::settings::bind(config_root(java)?.into());
+            let config = std::path::PathBuf::from(config_root(java)?);
+            #[cfg(target_os = "linux")]
+            crate::command::chunks::consume(java, server.as_ref(), &config);
+            crate::settings::bind(config);
             starting(java, server.as_ref(), crate::command::cui::available())
         })
     });

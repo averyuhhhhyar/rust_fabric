@@ -20,9 +20,9 @@ use crate::{
 use fabric::server::chat::Click;
 use time::Timestamp;
 
-pub(super) fn validate_before(call: &mut Call, raw: &str) -> Result<()> {
-    time::parse(call.source, raw, "[-o <beforeTime>]")?;
-    Ok(())
+pub(super) fn before_epoch(call: &mut Call, raw: &str) -> Result<i32> {
+    let (time, _) = time::parse(call.source, raw, "[-o <beforeTime>]")?;
+    time.epoch_seconds()
 }
 
 const UNCONFIGURED: &str = "Snapshot/backup restore is not configured.";

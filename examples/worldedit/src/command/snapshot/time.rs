@@ -19,6 +19,13 @@ fn boundary(java: &mut Java, timezone: &str, query: &str) -> fabric::Result<Stri
 pub(super) struct Timestamp(i128);
 
 impl Timestamp {
+    // Refuse out-of-range dates rather than changing the requested
+    // predicate through an overflowing signed Anvil timestamp.
+    pub(super) fn epoch_seconds(self) -> Result<i32> {
+        i32::try_from(self.0.div_euclid(1_000_000_000))
+            .map_err(|_| Error::message("Date is outside the signed Anvil timestamp range."))
+    }
+
     fn parse(input: &str) -> Result<Self> {
         input
             .parse::<i64>()
@@ -111,6 +118,21 @@ mod tests {
         SnapshotInfo {
             id: name.to_owned(),
             date,
+        }
+    }
+    #[test]
+    fn deletion_dates_reject_signed_overflow() {
+        for value in [i32::MIN, -1, 0, i32::MAX] {
+            assert_eq!(
+                Timestamp::parse(&value.to_string())
+                    .unwrap()
+                    .epoch_seconds()
+                    .unwrap(),
+                value
+            );
+        }
+        for value in ["-2147483649", "2147483648"] {
+            assert!(Timestamp::parse(value).unwrap().epoch_seconds().is_err());
         }
     }
     #[test]

@@ -138,7 +138,17 @@ Converting a cylinder to a polygon checks the horizontal envelope against the sa
 - Java consumers can call `WorldEdit.getAssetLoaders()` to access the configured asset directory. The built-in image loader applies the same file and pixel limits as the brush. The Java heightmap API accepts square sample grids up to 512 pixels across. Each loader caches up to eight successful named loads, expiring after five minutes without access. Use a directory whose owner can keep its ancestors stable during reads. The built-in loader refuses symbolic links.
 - `/schem list` displays the default `SPONGE_V3_SCHEMATIC` label for `.schem` files. Two upstream launches used different format labels for the same file. The tooltip identifies the chosen default. Inspect the file itself to check its version.
 - `/worldedit report` writes `config/worldedit/report.txt` and replaces a previous local report. It excludes JVM arguments, player identifiers and configured paths. The `-p` option does not upload reports.
-- `/cs` and `/.s` check permissions and look up CraftScript names. This build does not execute scripts. `/delchunks` does not queue or delete chunks. `//watchdog` reports that the platform has no hook and leaves tick scheduling unchanged.
+- `/cs` and `/.s` check permissions and look up CraftScript names. This build does not execute scripts. `//watchdog` reports that the platform has no hook and leaves tick scheduling unchanged.
+
+## Scheduled chunk deletion
+
+**Back up your world before using `/delchunks`.** On Linux, operators with `worldedit.delchunks` can mark the entire vertical column of every chunk intersecting the current selection for removal at the next server start. Use `/listchunks` to inspect the footprint first. An optional `-o <date>` restricts removal to chunks with an older modification time. Dates must fit the signed 32-bit Anvil epoch-seconds field. Repeated commands append selections. Only the Anvil location entries are cleared. Timestamps, sector payloads, external data, entities and POIs stay on disk. Minecraft may regenerate these columns when loaded. There is no WorldEdit undo.
+
+The command writes `config/worldedit/delete_chunks.json` and an owner-only one-use key in the world directory named `.worldedit-delete.key`. Do not share the key. To cancel, stop the server and move both files out of their directories before restarting. Do this before switching to another implementation that might accept unsigned requests. Only the issuing server's current world and dimensions are eligible. Unsigned or altered requests, linked files and ambiguous paths are refused. Keep exclusive control of the server directories while it runs.
+
+At most 256 selections, 65,536 requested chunks, a 4 MiB manifest, 64 regions and 256 MiB of source region data are supported per restart. Reserve twice that source space for backups and staging. Each affected region gets a sibling `.bak` copy. If that name is taken, the backup includes a request suffix before `.bak`. Existing backups are never replaced.
+
+If startup reports an error, stop the server before investigating. Preserve the region files, backups, `.worldedit-new` staging files, `.delete_chunks.processing` in the WorldEdit config directory and `.worldedit-delete.claimed` in the world. The server does not automatically retry a claimed request. Restore from a known-good pre-start backup if necessary. Resolve these files before issuing another request. Other operating systems retain command validation only pending equivalent filesystem safeguards.
 
 ## Multi-stage edits
 

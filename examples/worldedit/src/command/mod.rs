@@ -6,7 +6,7 @@ mod arguments;
 mod biomes;
 mod calculate;
 mod catalog;
-mod chunks;
+pub(crate) mod chunks;
 mod clipboard;
 mod completion;
 pub mod context;

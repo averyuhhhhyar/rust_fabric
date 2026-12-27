@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: sk89q, WorldEdit team and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Read-only ChunkCommands and their historical save-file names.
+//! ChunkCommands and their historical save-file names.
+#[cfg(target_os = "linux")]
+mod intent;
 use super::{
     Arguments, Call,
     arguments::integer,
@@ -14,21 +16,29 @@ use crate::{
     math::BlockVector3 as Point,
     regions::{CuboidRegion, Selection},
 };
+#[cfg(target_os = "linux")]
+pub(crate) use intent::consume;
 use std::collections::HashSet;
 
-/// WorldEdit queues a deletion manifest for the next server start.
-/// There is no such startup consumer in this port. Validate the command,
-/// but neither create a deletion request nor report it as queued.
 pub(super) fn deletion(call: &mut Call, args: &mut Arguments) -> Result<()> {
     args.finish()?;
     call.require_world()?;
-    if let Some(raw) = args.option('o') {
-        super::snapshot::validate_before(call, raw)?;
+    let before = args
+        .option('o')
+        .map(|raw| super::snapshot::before_epoch(call, raw))
+        .transpose()?;
+    #[cfg(target_os = "linux")]
+    {
+        intent::schedule(call, before)
     }
-    call.selection()?;
-    Err(crate::Error::message(
-        "This build does not support scheduled chunk deletion.",
-    ))
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = before;
+        call.selection()?;
+        Err(crate::Error::message(
+            "This build does not support scheduled chunk deletion.",
+        ))
+    }
 }
 
 fn base36(value: i32) -> String {

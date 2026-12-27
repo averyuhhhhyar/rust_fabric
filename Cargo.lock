@@ -2022,6 +2022,7 @@ dependencies = [
  "fabric",
  "fastnbt",
  "flate2",
+ "rustix",
  "serde",
  "serde_json",
  "tempfile",
