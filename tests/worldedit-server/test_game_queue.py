@@ -26,6 +26,7 @@ class QueueTests(unittest.TestCase):
         self.addCleanup(environment.stop)
         for key in (
             "RF_MC_QUEUE",
+            "RF_GAME_LIFETIME",
             "RF_MC_KIND",
             "RF_RESERVATION",
             "RF_RESERVATION_KIND",
@@ -188,3 +189,33 @@ class QueueTests(unittest.TestCase):
         self.assertEqual(env["RF_RESERVATION_KIND"], "bench")
         self.assertEqual(env["RF_MC_KIND"], "server")
         self.assertNotIn("RF_MC_KIND", os.environ)
+
+    def test_lifetime_queues_must_provide_a_fresh_handoff(self):
+        script = self.root / "queue.py"
+        os.environ["RF_MC_QUEUE"] = str(script)
+        script.write_text(
+            "import os\n"
+            "from contextlib import contextmanager\n"
+            "GAME_LIFETIME = True\n"
+            "@contextmanager\n"
+            "def reserve_launch(label, kind, *, benchmark=False, lifetime=False):\n"
+            "    assert lifetime and benchmark == (kind == 'client')\n"
+            "    if label != 'missing': os.environ['RF_GAME_LIFETIME'] = 'issued'\n"
+            "    try: yield (9,)\n"
+            "    finally: os.environ.pop('RF_GAME_LIFETIME', None)\n"
+        )
+        with (
+            self.assertRaisesRegex(ValueError, "did not issue"),
+            game_queue.reservation("missing", client=False),
+        ):
+            self.fail("unexpected launch")
+        for client in (True, False):
+            with game_queue.reservation(
+                "test", client=client, benchmark=client
+            ) as lease:
+                self.assertEqual(lease, (9,))
+                env = game_queue.launch_env(self.root, client=client)
+                self.assertEqual(env["RF_GAME_LIFETIME"], "issued")
+                with self.assertRaisesRegex(ValueError, "Cannot reuse"):
+                    game_queue.reservation("nested", client=client)
+            self.assertNotIn("RF_GAME_LIFETIME", os.environ)

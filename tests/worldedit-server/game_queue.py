@@ -2,7 +2,7 @@
 
 import os
 import runpy
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 
 
@@ -26,9 +26,19 @@ def launch_env(java, *, client):
     return env
 
 
+@contextmanager
+def _owned_launch(reserve, label, kind, benchmark):
+    with reserve(label, kind, benchmark=benchmark, lifetime=True) as lease:
+        if not lease or not os.environ.get("RF_GAME_LIFETIME"):
+            raise ValueError("Scheduler did not issue a game lifetime")
+        yield lease
+
+
 def reservation(label, *, client, benchmark=False):
     """Require each launcher to declare whether it needs a client."""
     validate_host(client=client)
+    if "RF_GAME_LIFETIME" in os.environ:
+        raise ValueError("Cannot reuse an inherited game lifetime")
     inherited = "RF_RESERVATION" in os.environ or "RF_RESERVATION_KIND" in os.environ
     script = os.environ.get("RF_MC_QUEUE")
     if script is None:
@@ -44,6 +54,10 @@ def reservation(label, *, client, benchmark=False):
         )
     hooks = runpy.run_path(str(Path(script).resolve(strict=True)))
     kind = "client" if client else "server"
+    if hooks.get("GAME_LIFETIME") is True:
+        if "reserve_launch" not in hooks:
+            raise ValueError("Missing game lifetime reservation hook")
+        return _owned_launch(hooks["reserve_launch"], label, kind, benchmark)
     if "reserve_launch" in hooks:
         if benchmark:
             return hooks["reserve_launch"](label, kind, benchmark=True)

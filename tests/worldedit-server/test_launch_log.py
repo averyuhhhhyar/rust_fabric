@@ -83,3 +83,49 @@ Path("ack").touch()
 """)
         self.assertTrue((self.log.parent / "ack").exists())
         self.assertEqual(self.log.read_bytes(), b"x" * 12)
+
+    @unittest.skipUnless(sys.platform == "linux", "Linux owner handoff")
+    def test_one_attempt_even_after_staging_failed(self):
+        root = self.log.parent / "game-life"
+        root.mkdir(mode=0o700)
+        marker = root / "1-2-0123456789abcdef01234567.lease"
+        marker.touch(mode=0o600)
+        with (
+            patch.dict(os.environ, RF_GAME_LIFETIME=str(marker)),
+            patch("subprocess.Popen", side_effect=OSError("test abort")) as spawn,
+        ):
+            with self.assertRaisesRegex(OSError, "test abort"):
+                self.run_child("pass")
+            self.assertNotIn("RF_GAME_LIFETIME", spawn.call_args.kwargs["env"])
+            with self.assertRaisesRegex(ValueError, "Already used"):
+                self.run_child("pass")
+            spawn.assert_called_once()
+        self.assertFalse(list(self.log.parent.glob(".rf-watch-*")))
+        self.assertEqual(marker.stat().st_size, 0)
+
+    @unittest.skipUnless(sys.platform == "linux", "Linux owner handoff")
+    def test_stale_owner_and_symlinks_fail_before_spawn(self):
+        root = self.log.parent / "game-life"
+        root.mkdir(mode=0o700)
+        link = root / "1-2-0123456789abcdef01234567.lease"
+        target = root / "3-4-0123456789abcdef01234567.lease"
+        target.touch(mode=0o600)
+        link.symlink_to(target)
+        with patch("subprocess.Popen") as spawn:
+            with self.assertRaisesRegex(ValueError, "Stale"):
+                run_game(
+                    [],
+                    game=self.log.parent,
+                    cwd=self.log.parent,
+                    env={"RF_GAME_LIFETIME": str(link)},
+                    log=self.log,
+                    timeout=1,
+                )
+            with (
+                patch.dict(os.environ, RF_GAME_LIFETIME=str(link)),
+                self.assertRaisesRegex(ValueError, "Invalid"),
+            ):
+                self.run_child("pass")
+            spawn.assert_not_called()
+        self.assertTrue(link.is_symlink())
+        self.assertEqual(target.stat().st_size, 0)
