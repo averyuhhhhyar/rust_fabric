@@ -44,6 +44,7 @@ OBSERVATIONS = {
     "BlockTransformChecks": 44,
     "DelegateChecks": 1,
     "StyleChecks": 16,
+    "ComponentChecks": 32,
     "PaginationChecks": 29,
     "ArgumentChecks": 23,
     "HelpChecks": 24,
@@ -329,6 +330,40 @@ CHECKS = {
             "ErrorFormat",
             "SubtleFormat",
         )
+    ],
+    "ComponentChecks": [
+        "com.sk89q.worldedit.util.kyori.Key",
+        "com.sk89q.worldedit.util.kyori.Key$ParseException",
+        *(
+            "com.sk89q.worldedit.util.formatting.text." + name
+            for name in (
+                "KeybindComponent",
+                "KeybindComponent$Builder",
+                "SelectorComponent",
+                "SelectorComponent$Builder",
+                "ScoreComponent",
+                "ScoreComponent$Builder",
+                "BlockNbtComponent",
+                "BlockNbtComponent$Builder",
+                "EntityNbtComponent",
+                "EntityNbtComponent$Builder",
+                "StorageNbtComponent",
+                "StorageNbtComponent$Builder",
+                "BlockNbtComponent$Pos",
+                "BlockNbtComponent$WorldPos",
+                "BlockNbtComponent$LocalPos",
+                "BlockNbtComponent$WorldPos$Coordinate",
+                "BlockNbtComponent$WorldPos$Coordinate$Type",
+                "NbtComponent",
+                "NbtComponentBuilder",
+                "ComponentBuilders",
+                "renderer.AbstractComponentRenderer",
+                "renderer.TranslatableComponentRenderer",
+                "serializer.gson.GsonComponentSerializer",
+                "serializer.gson.StyleSerializer",
+                "serializer.plain.PlainComponentSerializer",
+            )
+        ),
     ],
     "StyleChecks": [
         "com.sk89q.worldedit.util.formatting.text.serializer." + name
@@ -763,6 +798,7 @@ EXPORTS = {
     "ArgumentChecks": ("CommandArguments", "WorldEdit"),
     "HelpChecks": ("SideEffects", "SideEffectBox"),
     "StyleChecks": ("StyleFormat", "StyleSerializer"),
+    "ComponentChecks": ("StyleFormat", "StyleSerializer"),
     "DateChecks": ("DateQuery", "LocalSession"),
     "TraceChecks": ("BlockMapIndex", "BlockMap"),
     "BlockMapChecks": ("BlockMapIndex", "BlockMap"),

@@ -24,6 +24,18 @@ public interface Component {
                 new TranslatableComponentImpl(text, style, children, text.arguments().stream().map(argument ->
                     argument.value() instanceof dev.rustfabric.worldedit.adventure.text.Component component
                         ? fromAdventure(component) : TextComponent.of(argument.value().toString())).toList());
+            case dev.rustfabric.worldedit.adventure.text.KeybindComponent text ->
+                new DynamicComponents.Keybind(text, style, children);
+            case dev.rustfabric.worldedit.adventure.text.SelectorComponent text ->
+                new DynamicComponents.Selector(text, style, children);
+            case dev.rustfabric.worldedit.adventure.text.ScoreComponent text ->
+                new DynamicComponents.Score(text, style, children);
+            case dev.rustfabric.worldedit.adventure.text.BlockNBTComponent text ->
+                new DynamicComponents.BlockNbt(text, style, children, Positions.convert(text.pos()));
+            case dev.rustfabric.worldedit.adventure.text.EntityNBTComponent text ->
+                new DynamicComponents.EntityNbt(text, style, children);
+            case dev.rustfabric.worldedit.adventure.text.StorageNBTComponent text ->
+                new DynamicComponents.StorageNbt(text, style, children, com.sk89q.worldedit.util.kyori.Key.of(text.storage().namespace(), text.storage().value()));
             default -> throw new IllegalArgumentException("Unsupported component " + value.getClass().getName());
         };
     }

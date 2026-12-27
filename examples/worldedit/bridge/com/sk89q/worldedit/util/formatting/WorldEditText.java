@@ -7,9 +7,10 @@ import com.sk89q.worldedit.WorldEdit;
 import com.sk89q.worldedit.extension.platform.Capability;
 import com.sk89q.worldedit.extension.platform.Platform;
 import com.sk89q.worldedit.util.formatting.text.Component;
-import com.sk89q.worldedit.util.formatting.text.TextComponent;
+import com.sk89q.worldedit.util.formatting.text.KeybindComponent;
 import com.sk89q.worldedit.util.formatting.text.TranslatableComponent;
 import com.sk89q.worldedit.util.formatting.text.renderer.TranslatableComponentRenderer;
+import com.sk89q.worldedit.util.formatting.text.serializer.plain.PlainComponentSerializer;
 import java.text.MessageFormat;
 import java.util.Locale;
 import java.util.ResourceBundle;
@@ -36,32 +37,26 @@ public final class WorldEditText {
         return translations == null ? RENDERER.render(component, locale) : translations.convertText(component, locale);
     }
 
+    private static final PlainComponentSerializer PLAIN =
+        new PlainComponentSerializer(KeybindComponent::keybind, WorldEditText::untranslated);
+
     public static String reduceToText(Component component, Locale locale) {
-        var result = new StringBuilder();
-        append(result, format(component, locale));
-        return result.toString();
+        return PLAIN.serialize(format(component, locale));
     }
 
-    private static void append(StringBuilder result, Component component) {
-        if (component instanceof TextComponent literal) result.append(literal.content());
-        if (component instanceof TranslatableComponent missing) {
-            result.append(missing.key());
-            var args = missing.args();
-            if (!args.isEmpty()) {
-                // Unresolved argument lists retain both their reduced text and
-                // their component diagnostics in the pinned command renderer.
-                result.append('[');
-                for (int i = 0; i < args.size(); ++i) {
-                    if (i != 0) result.append(", ");
-                    append(result, args.get(i));
-                }
-                for (int i = 0; i < args.size(); ++i) {
-                    if (i != 0) result.append(", ");
-                    result.append(args.get(i));
-                }
-                result.append(']');
-            }
+    private static String untranslated(TranslatableComponent missing) {
+        var args = missing.args();
+        if (args.isEmpty()) return missing.key();
+        // The command renderer retains both the reduced arguments and their component diagnostics.
+        var result = new StringBuilder(missing.key()).append('[');
+        for (int i = 0; i < args.size(); ++i) {
+            if (i != 0) result.append(", ");
+            PLAIN.serialize(result, args.get(i));
         }
-        for (var child : component.children()) append(result, child);
+        for (int i = 0; i < args.size(); ++i) {
+            if (i != 0) result.append(", ");
+            result.append(args.get(i));
+        }
+        return result.append(']').toString();
     }
 }

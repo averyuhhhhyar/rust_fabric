@@ -1,7 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package com.sk89q.worldedit.util.formatting.text.renderer;
 
+import com.sk89q.worldedit.util.formatting.text.BlockNbtComponent;
 import com.sk89q.worldedit.util.formatting.text.Component;
+import com.sk89q.worldedit.util.formatting.text.EntityNbtComponent;
+import com.sk89q.worldedit.util.formatting.text.KeybindComponent;
+import com.sk89q.worldedit.util.formatting.text.ScoreComponent;
+import com.sk89q.worldedit.util.formatting.text.SelectorComponent;
+import com.sk89q.worldedit.util.formatting.text.StorageNbtComponent;
 import com.sk89q.worldedit.util.formatting.text.TextComponent;
 import com.sk89q.worldedit.util.formatting.text.TranslatableComponent;
 import com.sk89q.worldedit.util.formatting.text.event.HoverEvent;
@@ -23,6 +29,30 @@ public abstract class TranslatableComponentRenderer<C> extends AbstractComponent
     }
 
     protected abstract MessageFormat translation(C context, String key);
+
+    @Override protected Component renderKeybind(KeybindComponent value, C context) {
+        return finish(value, value.children(List.of()), context);
+    }
+
+    @Override protected Component renderSelector(SelectorComponent value, C context) {
+        return finish(value, value.children(List.of()), context);
+    }
+
+    @Override protected Component renderScore(ScoreComponent value, C context) {
+        return finish(value, value.children(List.of()), context);
+    }
+
+    @Override protected Component renderBlockNbt(BlockNbtComponent value, C context) {
+        return finish(value, value.children(List.of()), context);
+    }
+
+    @Override protected Component renderEntityNbt(EntityNbtComponent value, C context) {
+        return finish(value, value.children(List.of()), context);
+    }
+
+    @Override protected Component renderStorageNbt(StorageNbtComponent value, C context) {
+        return finish(value, value.children(List.of()), context);
+    }
 
     @Override protected Component renderText(TextComponent text, C context) {
         if (text.children().isEmpty() && text.hoverEvent() == null && text.insertion() == null) return text;

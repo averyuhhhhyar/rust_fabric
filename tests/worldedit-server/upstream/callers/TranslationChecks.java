@@ -8,6 +8,9 @@ import com.sk89q.worldedit.extension.platform.Capability;
 import com.sk89q.worldedit.extension.platform.Platform;
 import com.sk89q.worldedit.extension.platform.Preference;
 import com.sk89q.worldedit.util.formatting.WorldEditText;
+import com.sk89q.worldedit.util.formatting.text.KeybindComponent;
+import com.sk89q.worldedit.util.formatting.text.ScoreComponent;
+import com.sk89q.worldedit.util.formatting.text.SelectorComponent;
 import com.sk89q.worldedit.util.formatting.text.TextComponent;
 import com.sk89q.worldedit.util.formatting.text.TranslatableComponent;
 import com.sk89q.worldedit.util.io.ResourceLoader;
@@ -96,6 +99,9 @@ public final class TranslationChecks {
         try {
             api.getEventBus().post(new PlatformsRegisteredEvent());
             assert api.getTranslationManager() == manager && provider.getTranslationManager() == manager;
+            var chat = KeybindComponent.of("jump").append(SelectorComponent.of("@s"))
+                .append(ScoreComponent.of("player", "points", "42"));
+            assert WorldEditText.reduceToText(chat, Locale.FRANCE).equals("jump@s42");
             record("key", TranslationManager.makeTranslationKey("item", "example:path/leaf"));
             var location = archives.unpackArchive(zip.toUri().toURL());
             assert Files.isRegularFile(location.resolve("fr/strings.json"));
