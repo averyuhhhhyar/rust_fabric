@@ -145,7 +145,7 @@ public final class EditingTest {
             var rider = pair.stream().filter(ArmorStand::isPassenger).findFirst().orElseThrow();
             var vehicle = rider.getVehicle();
             if (!pair.contains(vehicle)) throw new AssertionError("Missing vehicle");
-            for (var command : java.util.List.of("//copy -e", "//cut -e", "//move -e 1 east")) {
+            for (var command : java.util.List.of("//cut -e", "//move -e 1 east")) {
                 run.accept(command);
                 check(test, base, Blocks.STONE);
                 if (rider.getVehicle() != vehicle || rider.isRemoved() || vehicle.isRemoved()
@@ -158,6 +158,38 @@ public final class EditingTest {
             check(test, base, Blocks.GLASS);
             run.accept("//undo");
             check(test, base, Blocks.STONE);
+            run.accept("//copy -e");
+            run.accept("//paste -eo");
+            var copies = stands(test, tag);
+            copies.removeAll(pair);
+            if (copies.size() != 2) throw new AssertionError("Missing mounted copy");
+            var passenger = copies.stream().filter(ArmorStand::isPassenger).findFirst().orElseThrow();
+            if (!copies.contains(passenger.getVehicle())) throw new AssertionError("Missing copied vehicle");
+            run.accept("//undo");
+            if (!stands(test, tag).equals(pair) || rider.getVehicle() != vehicle)
+                throw new AssertionError("Passenger left behind after undo");
+            run.accept("//redo");
+            var again = stands(test, tag);
+            again.removeAll(pair);
+            if (again.size() != 2 || again.stream().anyMatch(copies::contains)
+                    || again.stream().noneMatch(e -> again.contains(e.getVehicle())))
+                throw new AssertionError("Missing fresh group after redo");
+
+            // A tracked rider can acquire a foreign passenger between paste
+            // and undo. The whole group must remain intact until detached.
+            var parent = again.stream().filter(ArmorStand::isPassenger).findFirst().orElseThrow();
+            run.accept("/summon minecraft:armor_stand " + (base.getX() + 0.5) + " " + (base.getY() + 1)
+                + " " + (base.getZ() + 0.5) + " {Tags:['" + tag + "'],NoGravity:1b}");
+            var extra = stands(test, tag).stream().filter(e -> !pair.contains(e) && !again.contains(e))
+                .findFirst().orElseThrow();
+            if (!extra.startRiding(parent, true, true)) throw new AssertionError("Could not attach test passenger");
+            run.accept("//undo");
+            if (extra.getVehicle() != parent || !again.contains(parent.getVehicle()) || stands(test, tag).size() != 5)
+                throw new AssertionError("Undo touched an unrelated rider");
+            extra.stopRiding();
+            run.accept("//undo");
+            if (stands(test, tag).size() != 3 || extra.isRemoved() || rider.getVehicle() != vehicle)
+                throw new AssertionError("Could not retry group removal after dismount");
         } finally {
             for (var stand : stands(test, tag)) stand.discard();
             level.setBlockAndUpdate(base, before);

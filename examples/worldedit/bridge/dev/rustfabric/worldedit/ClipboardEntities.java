@@ -8,6 +8,7 @@ import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
@@ -63,6 +64,35 @@ public final class ClipboardEntities {
         out.writeLong(entity.getUUID().getLeastSignificantBits());
     }
 
+    // A complete non-player group belongs to its selected root, even if
+    // a passenger sits beyond the clipboard bounds. Reject before save()
+    // could serialize a player, and bound recursion separately from bytes.
+    private static boolean collect(ServerLevel world, Entity entity, ArrayList<Entity> members, int depth) {
+        if (depth > 32 || members.size() == MAX_COUNT || !eligible(entity) || entity.level() != world)
+            return false;
+        members.add(entity);
+        for (var rider : entity.getPassengers()) {
+            if (rider.getVehicle() != entity || !collect(world, rider, members, depth + 1)) return false;
+        }
+        return true;
+    }
+
+    private static boolean matches(ServerLevel world, Entity entity, CompoundTag tag, int depth) {
+        if (depth > 32 || !eligible(entity) || entity.level() != world) return false;
+        var riders = entity.getPassengers();
+        var children = tag.getList("Passengers").orElse(null);
+        if (children == null) return riders.isEmpty() && !tag.contains("Passengers");
+        if (children.size() != riders.size()) return false;
+        for (int i = 0; i < riders.size(); i++) {
+            var child = children.getCompoundOrEmpty(i);
+            var rider = riders.get(i);
+            var id = world.registryAccess().lookupOrThrow(Registries.ENTITY_TYPE).getKey(rider.getType());
+            if (rider.getVehicle() != entity || id == null || !id.toString().equals(child.getStringOr("id", ""))
+                    || !matches(world, rider, child, depth + 1)) return false;
+        }
+        return true;
+    }
+
     public static byte[] capture(ServerLevel world, int[] box) throws IOException {
         check(world);
         if (box.length != 6) throw new IllegalArgumentException("Invalid bounds");
@@ -75,29 +105,35 @@ public final class ClipboardEntities {
         var out = new DataOutputStream(data);
         var bytes = new LimitedData();
         var tag = new DataOutputStream(bytes);
+        var group = new ArrayList<Entity>();
+        int count = 0;
         for (var entity : candidates) {
             if (!eligible(entity) || entity.level() != world || entity.isPassenger()) continue;
             bytes.reset();
-            // A mounted group has more identities than the one tracked by a
-            // history row. Do not serialize it or touch passengers, even players.
-            boolean mounted = entity.isVehicle();
-            if (!mounted) {
+            group.clear();
+            boolean supported = !entity.isVehicle() || collect(world, entity, group, 0);
+            if (supported) {
                 var output = TagValueOutput.createWithContext(ProblemReporter.DISCARDING, world.registryAccess());
-                if (!entity.save(output)) continue;
-                var saved = output.buildResult();
-                mounted = entity.isVehicle() || entity.isPassenger() || saved.contains("Passengers");
-                if (!mounted) {
+                if (!entity.save(output)) {
+                    if (group.isEmpty()) continue;
+                    supported = false;
+                } else {
+                    var saved = output.buildResult();
                     var type = world.registryAccess().lookupOrThrow(Registries.ENTITY_TYPE).getKey(entity.getType());
-                    if (type == null) continue;
-                    saved.putString("id", type.toString());
-                    try {
-                        NbtIo.write(saved, tag);
-                    } catch (IllegalArgumentException tooLarge) {
-                        return null;
+                    supported = type != null && !entity.isPassenger() && matches(world, entity, saved, 0)
+                            && entity.isVehicle() == !group.isEmpty();
+                    if (supported) {
+                        saved.putString("id", type.toString());
+                        try {
+                            NbtIo.write(saved, tag);
+                        } catch (IllegalArgumentException tooLarge) {
+                            return null;
+                        }
                     }
                 }
             }
-            if (bytes.size() > BUDGET - data.size() - 56) return null;
+            count += Math.max(1, group.size());
+            if (count > MAX_COUNT || bytes.size() > BUDGET - data.size() - (group.isEmpty() ? 56 : 60)) return null;
             identity(out, entity);
             out.writeDouble(entity.getX());
             out.writeDouble(entity.getY());
@@ -105,7 +141,8 @@ public final class ClipboardEntities {
             out.writeFloat(entity.getYRot());
             out.writeFloat(entity.getXRot());
             // Only Rust knows whether this position is inside the exact selection.
-            out.writeInt(mounted ? -1 : bytes.size());
+            if (supported && !group.isEmpty()) out.writeInt(-group.size());
+            out.writeInt(supported ? bytes.size() : -1);
             bytes.writeTo(out);
         }
         return data.toByteArray();
@@ -118,40 +155,111 @@ public final class ClipboardEntities {
         "PersistentIDMSB", "PersistentIDLSB"
     };
 
-    private static Entity add(ServerLevel world, DataInputStream in, NbtAccounter quota) throws IOException {
+    private static int stripIdentities(CompoundTag tag, int depth) throws IOException {
+        if (depth > 32 || tag.getStringOr("id", "").isEmpty()) throw new IOException("Invalid passenger tree");
+        for (var key : TRANSIENT) tag.remove(key);
+        int count = 1;
+        if (tag.contains("Passengers")) {
+            var children = tag.getList("Passengers").orElseThrow(() -> new IOException("Invalid passengers"));
+            for (int i = 0; i < children.size(); i++) {
+                count += stripIdentities(children.getCompoundOrEmpty(i), depth + 1);
+                if (count > MAX_COUNT) throw new IOException("Too many passengers");
+            }
+        }
+        return count;
+    }
+
+    private static int add(ServerLevel world, DataInputStream in, NbtAccounter quota,
+                           ArrayList<Entity> group, int remaining) throws IOException {
         double x = in.readDouble(), y = in.readDouble(), z = in.readDouble();
         float yaw = in.readFloat(), pitch = in.readFloat();
         if (!Double.isFinite(x) || !Double.isFinite(y) || !Double.isFinite(z)
                 || !Float.isFinite(yaw) || !Float.isFinite(pitch))
             throw new IOException("Invalid entity position");
         int size = in.readInt();
+        int expected = 1;
+        if (size < -1) {
+            if (size < -remaining) throw new IOException("Too many clipboard passengers");
+            expected = -size;
+            size = in.readInt();
+        }
         if (size <= 0 || size > in.available()) throw new IOException("Invalid clipboard entity length");
         int start = in.available();
         var tag = NbtIo.read(in, quota);
         if (start - in.available() != size) throw new IOException("Unexpected entity data");
-        if (!world.isInWorldBounds(BlockPos.containing(x, y, z))) return null;
-        if (tag.contains("Passengers")) throw new IOException("Unexpected clipboard passengers");
-        for (var key : TRANSIENT) tag.remove(key);
+        if (!world.isInWorldBounds(BlockPos.containing(x, y, z))) return 0;
+        if (stripIdentities(tag, 0) != expected) throw new IOException("Invalid clipboard group size");
         var registry = world.registryAccess().lookupOrThrow(Registries.ENTITY_TYPE);
         var type = registry.getOptional(Identifier.parse(tag.getStringOr("id", ""))).orElse(null);
-        if (type == null || type == EntityTypes.PLAYER) return null;
+        if (type == null || type == EntityTypes.PLAYER) return 0;
         var created = EntityType.loadEntityRecursive(type, tag, world, EntitySpawnReason.COMMAND, loaded -> {
             loaded.absSnapTo(x, y, z, yaw, pitch);
             return loaded;
         });
-        if (created == null || !eligible(created) || created.isVehicle() || created.isPassenger()
-                || !world.tryAddFreshEntityWithPassengers(created))
-            return null;
-        return world.getEntity(created.getId()) == created ? created : null;
+        if (created == null || created.isPassenger() || !collect(world, created, group, 0)
+                || group.size() != expected) return 0;
+        // Keep the handles of *all* generated objects before insertion. A mod
+        // callback may abort the operation after registering just the root.
+        boolean reported;
+        try {
+            reported = world.tryAddFreshEntityWithPassengers(created);
+        } catch (RuntimeException failure) {
+            System.getLogger(ClipboardEntities.class.getName()).log(System.Logger.Level.ERROR,
+                    "Clipboard entity creation interrupted", failure);
+            reported = false;
+        }
+        int present = 0;
+        for (var entity : group) {
+            if (world.getEntity(entity.getId()) == entity) present++;
+        }
+        if (present == 0) return 0;
+        return reported && present == expected ? 1 : 2;
     }
 
-    private static Entity removalTarget(ServerLevel world, DataInputStream in) throws IOException {
-        int id = in.readInt();
-        UUID expected = new UUID(in.readLong(), in.readLong());
-        var target = world.getEntity(id);
-        if (target == null || !eligible(target) || target.level() != world || !target.getUUID().equals(expected))
-            return null;
-        return target;
+    private static boolean contains(List<Entity> members, Entity value) {
+        for (var member : members) if (member == value) return true;
+        return false;
+    }
+
+    private static boolean owned(ServerLevel world, Entity entity, List<Entity> members) {
+        if (!eligible(entity) || entity.level() != world || world.getEntity(entity.getId()) != entity) return false;
+        if (entity.isPassenger() && !contains(members, entity.getVehicle())) return false;
+        for (var rider : entity.getPassengers()) if (!contains(members, rider)) return false;
+        return true;
+    }
+
+    private static boolean remove(ServerLevel world, DataInputStream in, DataOutputStream out,
+                                  ArrayList<Entity> members, int remaining) throws IOException {
+        int count = 1 + in.readUnsignedShort();
+        if (count > remaining) throw new IOException("Too many clipboard identities");
+        int root = 0;
+        UUID uuid = null;
+        for (int i = 0; i < count; i++) {
+            int id = in.readInt();
+            var expected = new UUID(in.readLong(), in.readLong());
+            if (i == 0) {
+                root = id;
+                uuid = expected;
+            }
+            var target = world.getEntity(id);
+            if (target != null && target.getUUID().equals(expected)) members.add(target);
+        }
+        // Check the entire connected set before touching even one passenger.
+        // Never detach a new rider or one now mounted on an unrelated vehicle.
+        for (var target : members) if (!owned(world, target, members)) return false;
+        for (int i = members.size() - 1; i >= 0; i--) {
+            var target = members.get(i);
+            if (!owned(world, target, members) || target.isVehicle()) return false;
+            target.remove(Entity.RemovalReason.KILLED);
+            if (!target.isRemoved()) return false;
+        }
+        out.writeBoolean(!members.isEmpty());
+        if (!members.isEmpty()) {
+            out.writeInt(root);
+            out.writeLong(uuid.getMostSignificantBits());
+            out.writeLong(uuid.getLeastSignificantBits());
+        }
+        return true;
     }
 
     /**
@@ -165,18 +273,20 @@ public final class ClipboardEntities {
         var quota = NbtAccounter.create(4L * BUDGET);
         var result = new ByteArrayOutputStream();
         var out = new DataOutputStream(result);
+        var members = new ArrayList<Entity>();
         try {
-            for (int i = 0; in.available() > 0 && i < MAX_COUNT; i++) {
-                var changed = spawn ? add(world, in, quota) : removalTarget(world, in);
-                if (!spawn && changed != null) {
-                    // A new rider can appear between paste and undo. A short
-                    // reply retains the handle for retry after dismount.
-                    if (changed.isVehicle() || changed.isPassenger()) break;
-                    changed.remove(Entity.RemovalReason.KILLED);
-                    if (!changed.isRemoved()) break;
+            int remaining = MAX_COUNT;
+            while (in.available() > 0 && remaining > 0) {
+                members.clear();
+                if (spawn) {
+                    int status = add(world, in, quota, members, remaining);
+                    out.writeByte(status);
+                    if (status != 0) for (var entity : members) identity(out, entity);
+                    if (status == 2) break;
+                } else if (!remove(world, in, out, members, remaining)) {
+                    break;
                 }
-                out.writeBoolean(changed != null);
-                if (changed != null) identity(out, changed);
+                remaining -= Math.max(1, members.size());
             }
         } catch (IOException | RuntimeException failure) {
             System.getLogger(ClipboardEntities.class.getName()).log(System.Logger.Level.ERROR,

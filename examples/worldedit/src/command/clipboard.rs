@@ -136,7 +136,7 @@ fn copy_cut(
         0
     };
     let captured = if args.flag('e') {
-        crate::extent::entities::capture(call.source, &data.selection)?
+        crate::extent::entities::capture(call.source, &data.selection, leave.is_some())?
     } else {
         Vec::new()
     };
@@ -362,7 +362,7 @@ pub(super) fn move_stack(call: &mut Call, args: &mut Arguments) -> Result<()> {
         data.capture_biomes(call.source, None)?;
     }
     if args.flag('e') {
-        data.occupants = crate::extent::entities::capture(call.source, &data.selection)?;
+        data.occupants = crate::extent::entities::capture(call.source, &data.selection, moving)?;
         crate::extent::entities::check_repetitions(&data.occupants, copies as usize)?;
     }
     let transform = Transform::default();
@@ -424,7 +424,7 @@ pub(super) fn revolve(call: &mut Call, args: &mut Arguments) -> Result<()> {
         data.capture_biomes(call.source, None)?;
     }
     if args.flag('e') {
-        data.occupants = crate::extent::entities::capture(call.source, &data.selection)?;
+        data.occupants = crate::extent::entities::capture(call.source, &data.selection, false)?;
         crate::extent::entities::check_repetitions(&data.occupants, (count - 1) as usize)?;
     }
     let selected = data.palette(

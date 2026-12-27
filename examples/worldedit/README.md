@@ -51,7 +51,9 @@ Only the entries in the command catalog are wired. This version covers cuboid, r
 
 Use `//copy -e` and `//paste -e` to include eligible in-game entities. A paste creates new identities. Undo can remove pasted entities, and redo can create replacements. Players and individual dragon parts are excluded. The transfer is limited to 1,024 entities and 4 MiB.
 
-The clipboard tracks one identity per entity. If the selection includes a vehicle carrying passengers, copying with `-e` stops before editing blocks or replacing the clipboard. Dismount the passengers or omit `-e`. If a pasted entity acquires a rider, dismount the rider before retrying undo.
+With `-e`, copy, stack and revolve include the non-player passengers of each selected vehicle, even when a passenger lies outside the selection. The group counts as one WorldEdit entity. Undo removes its surviving members by UUID and runtime ID, passengers first. If a pasted entity gains a new rider, dismount the rider before retrying undo.
+
+To avoid losing source entities, cut and move still reject vehicles carrying passengers before changing blocks or replacing the clipboard. All operations reject mounted groups that contain a player or exceed the safety limits. Dismount passengers or omit `-e`.
 
 When a Sponge v3 schematic contains mobile entities, `//paste -e` and `/brush clipboard -e` refuse the request before editing the world or replacing a brush. Omit `-e` for block placement. `//paste -en` still selects the destination without editing it. Imported records can be saved again in Sponge v3. Loading the file never spawns entities.
 

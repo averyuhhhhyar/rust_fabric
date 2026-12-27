@@ -57,13 +57,22 @@ type Identity = [u8; 20];
 #[derive(Clone)]
 pub(crate) struct Snapshot {
     key: Option<Identity>,
+    // A vehicle is one WorldEdit operation. These additional handles belong
+    // only to a live paste, never to a detached clipboard or file.
+    riders: Box<[Identity]>,
+    rider_count: u16,
+    incomplete: bool,
     position: [f64; 3],
     yaw: f32,
     pitch: f32,
     tag: Arc<[u8]>,
 }
 
-pub(crate) fn capture(source: &mut Context, selection: &Selection) -> Result<Vec<Snapshot>> {
+pub(crate) fn capture(
+    source: &mut Context,
+    selection: &Selection,
+    destructive: bool,
+) -> Result<Vec<Snapshot>> {
     let lo = selection.bounds.min();
     let hi = selection.bounds.max();
     let bytes = source
@@ -78,7 +87,13 @@ pub(crate) fn capture(source: &mut Context, selection: &Selection) -> Result<Vec
             java.env.convert_byte_array(&array).map(Some)
         })?
         .ok_or_else(|| Error::message("Clipboard entity limit exceeded."))?;
-    decode(&bytes, selection)
+    let rows = decode(&bytes, selection)?;
+    if destructive && rows.iter().any(|row| row.rider_count != 0) {
+        return Err(Error::message(
+            "Cannot cut or move a vehicle carrying passengers. Dismount passengers or omit -e.",
+        ));
+    }
+    Ok(rows)
 }
 
 fn decode(mut bytes: &[u8], selection: &Selection) -> Result<Vec<Snapshot>> {
@@ -100,7 +115,22 @@ fn decode(mut bytes: &[u8], selection: &Selection) -> Result<Vec<Snapshot>> {
         ];
         let yaw = f32::from_be_bytes(take(&mut bytes)?);
         let pitch = f32::from_be_bytes(take(&mut bytes)?);
-        let size = u32::from_be_bytes(take(&mut bytes)?) as usize;
+        // -1 marks an unsupported group, -N a group of N members,
+        // followed by a normal length. The common single keeps its encoding.
+        let header = i32::from_be_bytes(take(&mut bytes)?);
+        let (rider_count, size) = if header < -1 {
+            let riders = header.unsigned_abs() as usize - 1;
+            count += riders;
+            if count > MAX_COUNT {
+                return Err(malformed());
+            }
+            (
+                riders as u16,
+                u32::from_be_bytes(take(&mut bytes)?) as usize,
+            )
+        } else {
+            (0, header as u32 as usize)
+        };
         if size == 0
             || position.iter().any(|v| !v.is_finite())
             || !yaw.is_finite()
@@ -110,12 +140,11 @@ fn decode(mut bytes: &[u8], selection: &Selection) -> Result<Vec<Snapshot>> {
         }
         let [x, y, z] = position.map(|n| n.floor() as i32);
         let selected = selection.contains(Point::new(x, y, z));
-        // A length of -1 marks a live vehicle with no serialized body.
         // The Java broad phase also visits positions outside a curved region.
-        if size == u32::MAX as usize {
+        if header == -1 {
             if selected {
                 return Err(Error::message(
-                    "Cannot copy mounted groups. Dismount passengers or omit -e.",
+                    "Cannot copy a player or unsupported passenger group. Dismount passengers or omit -e.",
                 ));
             }
             continue;
@@ -124,6 +153,9 @@ fn decode(mut bytes: &[u8], selection: &Selection) -> Result<Vec<Snapshot>> {
         if selected {
             result.push(Snapshot {
                 key,
+                rider_count,
+                riders: Box::default(),
+                incomplete: false,
                 position,
                 yaw,
                 pitch,
@@ -146,8 +178,15 @@ pub(crate) fn copied(rows: &[Snapshot], minimum: Point) -> Result<Vec<Snapshot>>
 /// Stack and revolve may repeat a small source millions of times. Limit
 /// the complete request, including each repeated payload, before editing.
 pub(crate) fn check_repetitions(rows: &[Snapshot], copies: usize) -> Result<()> {
-    let bytes = rows.iter().map(|row| 56 + row.tag.len()).sum::<usize>();
-    if rows.len().saturating_mul(copies) > MAX_COUNT || bytes.saturating_mul(copies) > BUDGET {
+    let bytes = rows
+        .iter()
+        .map(|row| 56 + row.tag.len() + usize::from(row.rider_count != 0) * 4)
+        .sum::<usize>();
+    let members = rows
+        .iter()
+        .map(|row| 1 + usize::from(row.rider_count))
+        .sum::<usize>();
+    if members.saturating_mul(copies) > MAX_COUNT || bytes.saturating_mul(copies) > BUDGET {
         return Err(Error::message("Clipboard entity limit exceeded."));
     }
     Ok(())
@@ -185,6 +224,9 @@ impl Snapshot {
         };
         Ok(Snapshot {
             key: None,
+            riders: Box::default(),
+            rider_count: self.rider_count,
+            incomplete: false,
             position,
             yaw,
             pitch,
@@ -198,6 +240,9 @@ impl Snapshot {
         }
         out.extend(self.yaw.to_be_bytes());
         out.extend(self.pitch.to_be_bytes());
+        if self.rider_count != 0 {
+            out.extend((-1 - i32::from(self.rider_count)).to_be_bytes());
+        }
         out.extend((self.tag.len() as u32).to_be_bytes());
         out.extend(self.tag.iter());
     }
@@ -213,6 +258,9 @@ impl Stored {
     pub(super) fn new(position: [f64; 3], [yaw, pitch]: [f32; 2], tag: Arc<[u8]>) -> Self {
         Self(Snapshot {
             key: None,
+            riders: Box::default(),
+            rider_count: 0,
+            incomplete: false,
             position,
             yaw,
             pitch,
@@ -280,7 +328,11 @@ impl Changes {
 
     pub(crate) fn bytes(&self) -> usize {
         self.rows.capacity() * size_of::<Snapshot>()
-            + self.rows.iter().map(|row| row.tag.len()).sum::<usize>()
+            + self
+                .rows
+                .iter()
+                .map(|row| row.tag.len() + size_of_val(&*row.riders))
+                .sum::<usize>()
     }
 
     pub(crate) fn is_recorded(&self) -> bool {
@@ -297,7 +349,23 @@ impl Changes {
 
     fn apply(&mut self, source: &mut Context, undo: bool, initial: bool) -> Result<usize> {
         let create = self.spawn != undo;
-        let (bytes, selected) = self.request(create, undo)?;
+        // A mod can interrupt insertion of a vehicle between two passengers.
+        // Remove only this operation's survivors before attempting a replay.
+        if create && self.rows.iter().any(|row| row.incomplete) {
+            self.transfer(source, false, undo, false, true)?;
+        }
+        self.transfer(source, create, undo, initial, false)
+    }
+
+    fn transfer(
+        &mut self,
+        source: &mut Context,
+        create: bool,
+        undo: bool,
+        initial: bool,
+        cleanup: bool,
+    ) -> Result<usize> {
+        let (bytes, selected) = self.request(create, undo, cleanup)?;
         if bytes.is_empty() {
             return Ok(0);
         }
@@ -310,24 +378,34 @@ impl Changes {
         self.accept(&reply, &selected, create, initial)
     }
 
-    fn request(&self, create: bool, undo: bool) -> Result<(Vec<u8>, Vec<usize>)> {
+    fn request(&self, create: bool, undo: bool, cleanup: bool) -> Result<(Vec<u8>, Vec<usize>)> {
         let mut bytes = Vec::new();
         let mut selected = Vec::new();
+        let mut members = 0;
         for i in 0..self.rows.len() {
             let index = if undo { self.rows.len() - 1 - i } else { i };
             let row = &self.rows[index];
             // A prior attempt may have completed part of this operation.
-            if create == row.key.is_some() {
+            if create == row.key.is_some() || cleanup && !row.incomplete {
                 continue;
             }
+            members += 1 + usize::from(row.rider_count);
+            if members > MAX_COUNT {
+                return Err(malformed());
+            }
             if let Some(key) = row.key {
+                if row.riders.len() != usize::from(row.rider_count) {
+                    return Err(malformed());
+                }
+                bytes.extend(row.rider_count.to_be_bytes());
                 bytes.extend(key);
+                bytes.extend(row.riders.as_flattened());
             } else {
                 row.write(&mut bytes);
             }
             selected.push(index);
         }
-        if bytes.len() > BUDGET || selected.len() > MAX_COUNT {
+        if bytes.len() > BUDGET {
             return Err(malformed());
         }
         Ok((bytes, selected))
@@ -362,19 +440,39 @@ impl Changes {
                 return Err(Error::message("Clipboard entity transfer interrupted."));
             };
             reply = rest;
+            let row = &mut self.rows[index];
             match status {
                 // An absent removal target is already gone. A refused spawn is
                 // different: keep history on this edit, but accept later successes
                 // so retry does not duplicate them.
-                0 if !initial && !create => self.rows[index].key = None,
+                0 if !initial && !create => {
+                    row.key = None;
+                    row.riders = Box::default();
+                    row.incomplete = false;
+                }
                 0 if !initial => refused = true,
                 0 => {}
-                1 => {
+                1 | 2 if create => {
                     let live = take(&mut reply)?;
-                    if !create && self.rows[index].key != Some(live) {
+                    let riders = (0..row.rider_count)
+                        .map(|_| take(&mut reply))
+                        .collect::<Result<Box<[_]>>>()?;
+                    row.key = Some(live);
+                    row.riders = riders;
+                    row.incomplete = status == 2;
+                    if row.incomplete {
+                        return Err(Error::message(
+                            "Clipboard entity group interrupted. Retry undo or redo.",
+                        ));
+                    }
+                }
+                1 => {
+                    if row.key != Some(take(&mut reply)?) {
                         return Err(malformed());
                     }
-                    self.rows[index].key = create.then_some(live);
+                    row.key = None;
+                    row.riders = Box::default();
+                    row.incomplete = false;
                 }
                 _ => return Err(malformed()),
             }
@@ -411,6 +509,9 @@ mod tests {
             yaw: 0.,
             pitch: 0.,
             key: Some([1; 20]),
+            riders: Box::default(),
+            rider_count: 0,
+            incomplete: false,
             tag: Arc::from([10u8, 0, 0, 0]),
         }
     }
@@ -524,13 +625,13 @@ mod tests {
             for row in &mut changes.rows {
                 row.key = None;
             }
-            let (_, order) = changes.request(true, undo).unwrap();
+            let (_, order) = changes.request(true, undo, false).unwrap();
             let mut reply = vec![1];
             reply.extend([2; 20]);
             reply.extend([0, 1]);
             reply.extend([3; 20]);
             assert!(changes.accept(&reply, &order, true, false).is_err());
-            let (wire, retry) = changes.request(true, undo).unwrap();
+            let (wire, retry) = changes.request(true, undo, false).unwrap();
             assert_eq!(retry, [1]);
             let mut expected = Vec::new();
             changes.rows[1].write(&mut expected);
@@ -538,12 +639,17 @@ mod tests {
             let mut done = vec![1];
             done.extend([4; 20]);
             changes.accept(&done, &retry, true, false).unwrap();
-            assert!(changes.request(true, undo).unwrap().0.is_empty());
-            let (keys, remove) = changes.request(false, !undo).unwrap();
-            assert_eq!(keys, [[3; 20], [4; 20], [2; 20]].concat());
+            assert!(changes.request(true, undo, false).unwrap().0.is_empty());
+            let (keys, remove) = changes.request(false, !undo, false).unwrap();
+            assert_eq!(
+                keys,
+                [3, 4, 2]
+                    .map(|id| [[0, 0].as_slice(), &[id; 20]].concat())
+                    .concat()
+            );
             // A vanished target cannot authorize removal of its replacement.
             changes.accept(&[0, 0, 0], &remove, false, false).unwrap();
-            assert!(changes.request(false, !undo).unwrap().0.is_empty());
+            assert!(changes.request(false, !undo, false).unwrap().0.is_empty());
         }
     }
 
@@ -575,7 +681,10 @@ mod tests {
         let mut reply = vec![1];
         reply.extend([2; 20]);
         assert!(changes.accept(&reply, &[0], false, false).is_err());
-        assert_eq!(changes.request(false, false).unwrap().0, [1; 20]);
+        assert_eq!(
+            changes.request(false, false, false).unwrap().0,
+            [[0, 0].as_slice(), &[1; 20]].concat()
+        );
     }
 
     #[test]
@@ -601,6 +710,57 @@ mod tests {
         let mut changes = Changes::cut(&[sample(0.5)]);
         assert!(changes.accept(&[], &[0], false, false).is_err());
         assert_eq!(changes.rows[0].key, Some([1; 20]));
+    }
+
+    #[test]
+    fn partial_group_replay_cleans_only_its_members_before_retry() {
+        let mut rows = [sample(0.5), sample(0.75)];
+        rows[1].rider_count = 2;
+        for row in &mut rows {
+            row.key = None;
+        }
+        let mut edit = Changes::cut(&rows);
+        edit.spawn = true;
+        let mut response = vec![1];
+        response.extend([1; 20]);
+        response.push(2);
+        response.extend([[2; 20], [3; 20], [4; 20]].as_flattened());
+        assert!(edit.accept(&response, &[0, 1], true, false).is_err());
+        let (wire, cleanup) = edit.request(false, false, true).unwrap();
+        assert_eq!(cleanup, [1]);
+        assert_eq!(&wire[0..2], &2_u16.to_be_bytes());
+        assert_eq!(&wire[2..], &response[22..]);
+        assert!(edit.accept(&[], &cleanup, false, false).is_err());
+        assert_eq!(edit.request(false, false, true).unwrap().0, wire);
+        let mut removed = vec![1];
+        removed.extend([2; 20]);
+        edit.accept(&removed, &cleanup, false, false).unwrap();
+        assert_eq!(edit.request(true, false, false).unwrap().1, [1]);
+        let mut added = vec![1];
+        added.extend([[5; 20], [6; 20], [7; 20]].as_flattened());
+        assert!(edit.accept(&added[..60], &[1], true, false).is_err());
+        assert!(edit.rows[1].key.is_none());
+        edit.accept(&added, &[1], true, false).unwrap();
+        let (wire, order) = edit.request(false, true, false).unwrap();
+        assert_eq!(order, [1, 0]);
+        assert_eq!(&wire[2..62], &added[1..]);
+        assert_eq!(&wire[64..], &[1; 20]);
+    }
+
+    #[test]
+    fn mounted_members_count_toward_limits_without_gaining_source_handles() {
+        let mut vehicle = sample(0.5);
+        vehicle.rider_count = 3;
+        let mut input = vec![1; 20];
+        vehicle.write(&mut input);
+        let region = Selection::from(CuboidRegion::new(Point::new(0, 1, 0), Point::new(0, 1, 0)));
+        let rows = decode(&input, &region).unwrap();
+        assert_eq!(rows[0].rider_count, 3);
+        assert!(check_repetitions(&rows, MAX_COUNT / 4).is_ok());
+        assert!(check_repetitions(&rows, MAX_COUNT / 4 + 1).is_err());
+        assert!(Changes::cut(&rows).request(false, false, false).is_err());
+        input[52..56].copy_from_slice(&i32::MIN.to_be_bytes());
+        assert!(decode(&input, &region).is_err());
     }
 
     #[test]
