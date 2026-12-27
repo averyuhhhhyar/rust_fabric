@@ -76,10 +76,25 @@ public final class Harness {
             return;
         }
         if (args[1].equals("check")) {
+            // No successful dispatch may intervene between the failure and
+            // the first use of the newly registered adapter.
+            configure(6);
+            client.fail = true;
+            try {
+                tick.onEndTick(client);
+                throw new AssertionError("Expected a getter failure after registration");
+            } catch (RuntimeException expected) {
+                check(expected.toString().contains("deliberate Java failure"), expected.toString());
+            } finally {
+                client.fail = false;
+            }
+            check(calls() == 1, "Unexpected calls after registration failure");
+            START_CLIENT_TICK.handler().onStartTick(client);
+            check(calls() == 2, "Registration lost when the getter threw");
             configure(1);
             tick.onEndTick(client);
             START_CLIENT_TICK.handler().onStartTick(client);
-            check(calls() == count + 1, "Listener added from a callback did not run");
+            check(calls() == count + 2, "Unexpected listener count after another registration");
             configure(2);
             client.player = new LocalPlayer();
             tick.onEndTick(client);

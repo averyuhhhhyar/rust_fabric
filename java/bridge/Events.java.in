@@ -11,7 +11,23 @@
 
     private static int fireSession(@PARAMETERS@, long session) {
         // @end
-        int result = dispatch(@ARGUMENTS@@SESSION_ARGUMENT@);
+        int result;
+        try {
+            result = dispatch(@ARGUMENTS@@SESSION_ARGUMENT@);
+        } catch (Throwable failure) {
+            // Registration commits before a callback can throw. Its revision
+            // was lost with the result, so install the published bits now.
+            try {
+                install(-1);
+            } catch (Throwable secondary) {
+                try {
+                    if (secondary != failure) failure.addSuppressed(secondary);
+                } catch (Throwable ignored) {
+                    // Even failure to record diagnostics must preserve the original.
+                }
+            }
+            throw failure;
+        }
         int revision = result >>> 8;
         if (revision > installedRevision) install(revision);
         return result & 0xff;
@@ -19,8 +35,35 @@
 @INTERACTION@
 @MASKS@
 @ELIGIBILITY@
+    private static boolean installing, rescan;
+
     private static synchronized void install(int revision) {
-        if (revision <= installedRevision) return;
+        if (revision >= 0 && revision <= installedRevision) return;
+        // Registering a Fabric adapter can itself fire an event. Finish
+        // installing that adapter before rescanning any newly published bits.
+        if (installing) {
+            rescan = true;
+            return;
+        }
+        installing = true;
+        try {
+            do {
+                rescan = false;
+                installPending();
+            } while (rescan);
+        } finally {
+            installing = false;
+        }
+        if (revision < 0) return;
+        // Each revision represents one distinct Rust subscription. A concurrent
+        // subscription may already be visible in a word before its new revision.
+        if (installed.cardinality() < revision) {
+            throw new LinkageError("Missing Fabric event adapter for revision " + revision);
+        }
+        installedRevision = revision;
+    }
+
+    private static void installPending() {
         for (int word : new int[] { @WORDS@ }) {
             int bits;
             try {
@@ -39,12 +82,6 @@
                 installed.set(id);
             }
         }
-        // Each revision represents one distinct Rust subscription. A concurrent
-        // subscription may already be visible in a word before its new revision.
-        if (installed.cardinality() < revision) {
-            throw new LinkageError("Missing Fabric event adapter for revision " + revision);
-        }
-        installedRevision = revision;
     }
 
     // Keep client-only types out of the dedicated server verifier.

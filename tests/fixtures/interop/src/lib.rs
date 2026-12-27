@@ -126,6 +126,13 @@ impl ClientModInitializer for Interop {
                             black_box(client.has_singleplayer_server()?);
                         }
                         4 => panic!("deliberate Rust listener failure"),
+                        6 => {
+                            ClientTickEvents::START_CLIENT_TICK.register_local(|_| {
+                                CALLS.set(CALLS.get().wrapping_add(1));
+                                Ok(())
+                            });
+                            black_box(client.has_singleplayer_server()?);
+                        }
                         _ => {}
                     }
                 }
