@@ -252,10 +252,13 @@ public final class ContentTest {
         var level = test.getLevel();
         test.assertTrue(fluid.getTickDelay(level) == 10 && fluid.getSource().createLegacyBlock().is(block)
             && fluid.getSource().createLegacyBlock().getLightEmission() == 4, "Configured liquid and light");
-        for (var state : fluid.getStateDefinition().getPossibleStates()) {
-            int networkId = Fluid.FLUID_STATE_REGISTRY.getId(state);
-            test.assertTrue(networkId >= 0 && Fluid.FLUID_STATE_REGISTRY.byId(networkId) == state,
-                "Every fluid state has a synchronized ID");
+        for (boolean isSource : new boolean[]{false, true}) {
+            for (int amount = 1; amount <= 8; amount++) {
+                var state = fluid.getFlowing(amount).setValue(FlowingFluid.SOURCE, isSource);
+                int networkId = Fluid.FLUID_STATE_REGISTRY.getId(state);
+                test.assertTrue(networkId >= 0 && Fluid.FLUID_STATE_REGISTRY.byId(networkId) == state,
+                    "Every fluid state has a synchronized ID");
+            }
         }
 
         var center = test.absolutePos(new BlockPos(1, 1, 1));
