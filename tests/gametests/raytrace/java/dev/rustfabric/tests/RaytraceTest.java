@@ -18,7 +18,9 @@ import net.minecraft.client.gui.screens.options.OptionsScreen;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.input.MouseButtonInfo;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.CrossCollisionBlock;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
 
 public final class RaytraceTest implements FabricClientGameTest {
@@ -77,6 +79,22 @@ public final class RaytraceTest implements FabricClientGameTest {
             && client.level.getBlockState(new BlockPos(1, 65, -1)).getBlock() == Blocks.GLASS
             && client.level.getBlockState(new BlockPos(-1, 61, 0)).getBlock() == Blocks.WATER
             && client.level.getBlockState(new BlockPos(9, 62, 0)).getBlock() == Blocks.LANTERN;
+    }
+
+    private static boolean poolUpdated(Minecraft client) {
+        if (client.level == null) return false;
+        var lamp = client.level.getBlockState(new BlockPos(-7, 60, 6));
+        if (lamp.getBlock() != Blocks.SOUL_LANTERN || lamp.getFluidState().isEmpty()
+            || lamp.getLightEmission() <= 0) return false;
+        for (int y = 60; y <= 62; y++) {
+            var pane = client.level.getBlockState(new BlockPos(-6, y, 5));
+            var key = BuiltInRegistries.BLOCK.getKey(pane.getBlock());
+            boolean submerged = !pane.getFluidState().isEmpty();
+            if (!key.toString().equals("minecraft:light_blue_stained_glass_pane")
+                || !pane.getValue(CrossCollisionBlock.EAST) || !pane.getValue(CrossCollisionBlock.WEST)
+                || submerged != (y < 62)) return false;
+        }
+        return true;
     }
 
     // The validation-only export packs world entries in the high word
@@ -406,6 +424,14 @@ public final class RaytraceTest implements FabricClientGameTest {
                 context.runOnClient(c -> c.getWindow().setWindowed(1003, 593));
                 context.waitTicks(24);
                 context.takeScreenshot("rt-underwater");
+                // Keep the previous camera, divider and dry upper panes. Extend
+                // the row into the pool and place a light behind it.
+                server.runCommand("fill -7 60 5 -4 61 5 light_blue_stained_glass_pane[waterlogged=true]");
+                server.runCommand("setblock -7 60 6 soul_lantern[waterlogged=true]");
+                context.waitFor(RaytraceTest::poolUpdated, TestServerConnection.DEFAULT_CHUNK_LOAD_TIMEOUT);
+                world.getConnection().waitForChunksRender(false);
+                context.waitTicks(24);
+                context.takeScreenshot("rt-waterlogged");
                 context.runOnClient(c -> { if (c.gui.hud.isHidden()) c.gui.hud.toggle(); });
             } else {
                 context.waitTicks(8);
