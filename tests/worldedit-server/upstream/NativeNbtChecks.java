@@ -35,6 +35,10 @@ public final class NativeNbtChecks {
         var original = new CompoundTag();
         original.put("sections", sections);
         original.put("extra", extra);
+        var compounds = new ListTag();
+        compounds.add(water);
+        compounds.add(escaped);
+        original.put("compounds", compounds);
         var expected = original.copy();
         var view = NativeNbt.fromMinecraft(original);
         palette.clear();

@@ -139,14 +139,17 @@ public final class NativeNbt {
         if (list.isEmpty()) return LinListTag.empty(LinTagType.endTag());
         byte first = list.getFirst().getId();
         for (Tag entry : list) {
-            if (entry.getId() != first) return mixedListView(list);
+            if (entry.getId() != first || entry instanceof CompoundTag compound
+                    && compound.size() == 1 && compound.contains("")) {
+                return encodedListView(list);
+            }
         }
         var values = new ArrayList<LinTag<?>>(list.size());
         for (Tag entry : list) values.add(wrap(entry));
         return LinListTag.of(LinTagType.fromId(LinTagId.fromId(first)), values);
     }
 
-    private static LinListTag<LinCompoundTag> mixedListView(ListTag list) {
+    private static LinListTag<LinCompoundTag> encodedListView(ListTag list) {
         // Legacy lists have exactly one element type. Match the game's binary
         // compound representation, escaping compounds that look like wrappers.
         var values = new ArrayList<LinCompoundTag>(list.size());
