@@ -249,7 +249,7 @@ public final class CoreMcWorld extends AbstractWorld {
         if (placement == null) return false;
         if (type == TreeGenerator.TreeType.CHORUS_PLANT) position = position.add(0, 1, 0);
         return FeaturePlacement.place(level, platform.getAdapter(), session, position,
-            "placed", placement.identifier().toString());
+            "tree", placement.identifier().toString());
     }
 
     @Override

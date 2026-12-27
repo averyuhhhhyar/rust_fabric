@@ -60,6 +60,7 @@ public final class FeaturePlacement implements InvocationHandler {
     private final HashMap<BlockVector3, BlockEntity> entities = new HashMap<>();
 
     private Function<BlockPos, BlockState> original;
+    private UnsupportedOperationException readFailure;
 
     private FeaturePlacement(ServerLevel level, Function<BlockPos, BlockState> original) {
         this.level = level;
@@ -93,7 +94,7 @@ public final class FeaturePlacement implements InvocationHandler {
     }
 
     public static byte[] generate(ServerLevel level, String kind, String key, int x, int y, int z) throws IOException {
-        return generate(level, kind, Identifier.parse(key), new BlockPos(x, y, z), 10, level::getBlockState);
+        return generate(level, kind, Identifier.parse(key), new BlockPos(x, y, z), true, level::getBlockState);
     }
 
     /** A direct platform call represents one attempt, including any partial writes on failure. */
@@ -104,9 +105,10 @@ public final class FeaturePlacement implements InvocationHandler {
             throw new IllegalArgumentException("Generation requires an edit session for this level");
         }
         Identifier id = Identifier.tryParse(key);
-        if (id == null) return false;
+        var origin = adapter.toBlockPos(position);
+        if (id == null || !level.isInWorldBounds(origin)) return false;
         try {
-            byte[] data = generate(level, kind, id, adapter.toBlockPos(position), 1,
+            byte[] data = generate(level, kind, id, origin, false,
                 at -> adapter.toNativeBlockState(session.getBlockWithBuffer(adapter.adapt(at))));
             return replay(session, data);
         } catch (IOException malformed) {
@@ -144,7 +146,7 @@ public final class FeaturePlacement implements InvocationHandler {
     }
 
     private static byte[] generate(ServerLevel level, String kind, Identifier id, BlockPos origin,
-                                   int attempts, Function<BlockPos, BlockState> original) throws IOException {
+                                   boolean command, Function<BlockPos, BlockState> original) throws IOException {
         var capture = new FeaturePlacement(level, original);
         var view = (WorldGenLevel) Proxy.newProxyInstance(WorldGenLevel.class.getClassLoader(),
             new Class<?>[] {WorldGenLevel.class}, capture);
@@ -156,8 +158,10 @@ public final class FeaturePlacement implements InvocationHandler {
                 return capture.encode(feature != null && feature.place(view, generator, capture.random, origin));
             }
             var tree = level.registryAccess().lookupOrThrow(Registries.PLACED_FEATURE).getValue(id);
-            if (tree == null || (!kind.equals("placed") && !tree(tree))) return capture.encode(false);
-            // TreeGenerator attempts up to ten placements on the same edit session.
+            // Commands select from the filtered tree registry. Both direct
+            // platform overloads address the full placed-feature registry.
+            if (tree == null || (command && !tree(tree))) return capture.encode(false);
+            int attempts = command ? 10 : 1;
             for (int i = 0; i < attempts; ++i) {
                 if (tree.place(view, generator, capture.random, origin)) {
                     return capture.encode(true);
@@ -165,10 +169,13 @@ public final class FeaturePlacement implements InvocationHandler {
             }
             return capture.encode(false);
         } catch (UnsupportedOperationException unsupported) {
+            // An extent can deliberately reject a read. Preserve the plugin's exception.
+            if (unsupported == capture.readFailure) throw unsupported;
             // Some decorators require live access. Discard the isolated plan.
             return new byte[] {2};
         } finally {
             capture.original = null;
+            capture.readFailure = null;
         }
     }
 
@@ -215,7 +222,13 @@ public final class FeaturePlacement implements InvocationHandler {
 
     private BlockState read(BlockPos pos) {
         var state = writes.get(pos);
-        return state == null ? original.apply(pos) : state;
+        if (state != null) return state;
+        try {
+            return original.apply(pos);
+        } catch (UnsupportedOperationException failure) {
+            readFailure = failure;
+            throw failure;
+        }
     }
 
     // The limit and mask wrap setBlock itself. Repeated positions, identical
