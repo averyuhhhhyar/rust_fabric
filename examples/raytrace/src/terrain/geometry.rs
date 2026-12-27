@@ -7,20 +7,23 @@ const GLASS: u32 = 2;
 const EMITTER: u32 = 3;
 const WATER: u32 = 4;
 const DIM_EMITTER: u32 = 5;
-const PANE: u32 = 0x10;
 const FLUID: u32 = 0x20;
 // Bit 31 marks water contact on glass and holds the high emission bit
 // on dim lamps. The three normal bits below it are shared by all faces.
 const WET: u32 = 1 << 31;
-// The pane tag bit doubles as the always-present center post in the mask.
-const POST: u32 = PANE;
+const POST: u32 = 0x10;
 const SIDE: [u32; 6] = [8, 2, 0, 0, 1, 4];
 const A: f32 = 7. / 16.;
 const B: f32 = 9. / 16.;
 
-fn pane_parts(raw: u32) -> u32 {
-    let shape = raw >> 24;
-    if shape & 0xf0 == PANE { shape } else { 0 }
+// A top face touches any water above. The glass bottom remains dry if
+// the water below ends before the shared plane.
+fn contact(face: usize, depth: u32) -> u32 {
+    match face {
+        2 if depth < 9 => 0,
+        3 if depth > 0 => 9,
+        _ => depth,
+    }
 }
 
 fn step(cell: Pos, face: usize) -> Pos {
@@ -58,15 +61,16 @@ impl Surface {
     pub(super) fn extract(region: &Region, at: Pos) -> Option<Self> {
         let cells = region.cells.get(&at)?;
         let sample = |pos: Pos| {
-            let value = if pos.iter().all(|v| (0..16).contains(v)) {
+            if pos.iter().all(|v| (0..16).contains(v)) {
                 cells[offset(pos)]
             } else {
                 region.sample(at, pos)
-            };
-            material::surface(value)
+            }
         };
         let height = |cell, raw: u32| {
-            if medium(sample(step(cell, 3))) == WATER {
+            if medium(raw) != WATER {
+                0
+            } else if medium(material::surface(sample(step(cell, 3)))) == WATER {
                 9
             } else {
                 (raw >> 24) & 15
@@ -90,36 +94,50 @@ impl Surface {
                     cell[axis] = layer;
                     cell[u] = (i & 15) as i32;
                     cell[v] = (i >> 4) as i32;
-                    let raw = material::surface(cells[offset(cell)]);
+                    let value = cells[offset(cell)];
+                    let raw = material::surface(value);
                     let here = medium(raw);
+                    let own = material::pane(value);
+                    if face == 0 && own != 0 {
+                        let neighbors = std::array::from_fn(|i| {
+                            let pos = step(cell, i);
+                            let other = sample(pos);
+                            (other, height(pos, material::surface(other)))
+                        });
+                        surface.pane(cell, value, neighbors, height(cell, raw));
+                    }
                     if here == 0 {
-                        if face == 0 && pane_parts(raw) != 0 {
-                            let neighbors = std::array::from_fn(|i| sample(step(cell, i)));
-                            surface.pane(cell, raw, neighbors);
-                        }
                         continue;
                     }
                     let neighbor = step(cell, face);
-                    let adjacent = sample(neighbor);
+                    let other = sample(neighbor);
+                    let adjacent = material::surface(other);
                     let there = medium(adjacent);
-                    let pane = pane_parts(adjacent);
+                    // Leave room for glass on either side of the interface.
+                    // Only the connecting arm can reach a vertical boundary.
+                    let opposite = material::pane(other);
+                    let pane = if axis == 1 {
+                        own | opposite
+                    } else {
+                        (own & SIDE[face]) | (opposite & SIDE[face ^ 1])
+                    };
                     if here == WATER {
-                        if pane != 0 && (face == 2 || (face == 3 && height(cell, raw) == 9)) {
-                            surface.around_pane(cell, face, water(raw), pane);
-                            continue;
-                        }
+                        let depth = height(cell, raw);
                         *entry = match face {
-                            2 if there == 0 => water(raw),
-                            // Retain the height until equal-height tops have merged.
-                            3 if there == 0 || (there != WATER && height(cell, raw) < 9) => raw,
+                            2 if there == 0 => surface.strip(cell, face, water(raw), 0, 9, pane),
+                            3 if there == 0 || (there != WATER && depth < 9) => {
+                                // A lower waterline only meets the pane in this cell.
+                                let mask = if depth == 9 { pane } else { own };
+                                if mask == 0 {
+                                    raw // Merge equal-height tops in the greedy mesher.
+                                } else {
+                                    surface.strip(cell, face, water(raw), 0, depth, mask)
+                                }
+                            }
                             2 | 3 => 0,
                             _ if there == 0 || there == WATER => {
-                                let bottom = if there == WATER {
-                                    height(neighbor, adjacent)
-                                } else {
-                                    0
-                                };
-                                surface.strip(cell, face, water(raw), bottom, height(cell, raw))
+                                let bottom = height(neighbor, adjacent);
+                                surface.strip(cell, face, water(raw), bottom, depth, pane)
                             }
                             _ => 0,
                         };
@@ -128,22 +146,14 @@ impl Surface {
                     if there == here || there == SOLID {
                         continue;
                     }
-                    if here == GLASS && pane != 0 && (axis == 1 || pane & SIDE[face ^ 1] != 0) {
-                        surface.around_pane(cell, face, raw, pane);
-                        continue;
-                    }
-                    if here == GLASS && there == WATER {
-                        let depth = if face == 3 {
-                            9
-                        } else {
-                            height(neighbor, adjacent)
-                        };
-                        *entry = match face {
-                            2 if depth != 9 => raw, // Air gap below the glass.
-                            _ if depth == 9 => raw | WET,
+                    if here == GLASS {
+                        let depth = contact(face, height(neighbor, adjacent));
+                        *entry = match depth {
+                            0 => surface.strip(cell, face, raw, 0, 9, pane),
+                            9 => surface.strip(cell, face, raw | WET, 0, 9, pane),
                             _ => {
-                                surface.strip(cell, face, raw | WET, 0, depth);
-                                surface.strip(cell, face, raw, depth, 9)
+                                surface.strip(cell, face, raw | WET, 0, depth, pane);
+                                surface.strip(cell, face, raw, depth, 9, pane)
                             }
                         };
                     } else if material::cube_light(raw) {
@@ -160,18 +170,30 @@ impl Surface {
 
     // Return full faces to the greedy mesher. Clip partial faces in ninths
     // of a block, including steps where two water levels meet.
-    fn strip(&mut self, cell: Pos, face: usize, material: u32, bottom: u32, top: u32) -> u32 {
+    fn strip(
+        &mut self,
+        cell: Pos,
+        face: usize,
+        material: u32,
+        bottom: u32,
+        top: u32,
+        pane: u32,
+    ) -> u32 {
         if bottom >= top {
             return 0;
         }
-        if bottom == 0 && top == 9 {
+        if bottom == 0 && top == 9 && pane == 0 {
             return material;
         }
         let mut lo = cell.map(|v| v as f32);
         let mut hi = lo.map(|v| v + 1.);
         hi[1] = lo[1] + top as f32 / 9.;
         lo[1] += bottom as f32 / 9.;
-        self.face(lo, hi, face, material);
+        if pane == 0 {
+            self.face(lo, hi, face, material);
+        } else {
+            self.around_pane(lo, hi, face, material, pane);
+        }
         0
     }
 
@@ -219,8 +241,8 @@ impl Surface {
         }
     }
 
-    fn pane(&mut self, cell: Pos, raw: u32, neighbors: [u32; 6]) {
-        let mask = pane_parts(raw);
+    fn pane(&mut self, cell: Pos, raw: u32, neighbors: [(u32, u32); 6], own_depth: u32) {
+        let mask = material::pane(raw);
         let material = GLASS << 24 | (raw & 0xffffff);
         // A pane is a union of a center post and up to four arms. A shared
         // cap would make a ray leave the glass while still inside the pane.
@@ -240,27 +262,40 @@ impl Surface {
                 if open & side != 0 {
                     continue;
                 }
-                let mut cap = material;
-                if side == 0 || side == piece {
-                    let other = neighbors[face];
+                let depth = if side == 0 || side == piece {
+                    let (other, depth) = neighbors[face];
                     let overlap = if side == 0 { piece } else { SIDE[face ^ 1] };
-                    if matches!(medium(other), SOLID | GLASS) || pane_parts(other) & overlap != 0 {
+                    if matches!(medium(material::surface(other)), SOLID | GLASS)
+                        || material::pane(other) & overlap != 0
+                    {
                         continue;
                     }
-                    if medium(other) == WATER
-                        && (face == 3 || (face == 2 && (other >> 24) & 15 == 9))
-                    {
-                        cap |= WET;
-                    }
+                    contact(face, depth)
+                } else {
+                    own_depth
+                };
+                let waterline = y + depth as f32 / 9.;
+                if depth > 0 {
+                    self.face(
+                        [x + x0, y, z + z0],
+                        [x + x1, waterline, z + z1],
+                        face,
+                        material | WET,
+                    );
                 }
-                self.face([x + x0, y, z + z0], [x + x1, y + 1., z + z1], face, cap);
+                if depth < 9 {
+                    self.face(
+                        [x + x0, waterline, z + z0],
+                        [x + x1, y + 1., z + z1],
+                        face,
+                        material,
+                    );
+                }
             }
         }
     }
 
-    fn around_pane(&mut self, cell: Pos, face: usize, material: u32, pane: u32) {
-        let lo = cell.map(|v| v as f32);
-        let hi = lo.map(|v| v + 1.);
+    fn around_pane(&mut self, lo: [f32; 3], hi: [f32; 3], face: usize, material: u32, pane: u32) {
         if face / 2 != 1 {
             // The connecting arm occupies the full height of the middle strip.
             let axis = 2 - face / 2;
@@ -280,7 +315,7 @@ impl Surface {
                 if pane & part == 0 {
                     self.face(
                         [x + edges[column], y, z + edges[row]],
-                        [x + edges[column + 1], y + 1., z + edges[row + 1]],
+                        [x + edges[column + 1], hi[1], z + edges[row + 1]],
                         face,
                         material,
                     );
@@ -322,6 +357,21 @@ mod tests {
 
     fn wet_glass(word: u32) -> bool {
         word & WET != 0 && word >> 24 & 15 == GLASS
+    }
+
+    fn pane(connections: u8, water_height: u8) -> u32 {
+        material::classify(fabric::client::sections::BlockInfo {
+            state_id: 0,
+            key: "minecraft:blue_stained_glass_pane",
+            air: false,
+            solid_render: false,
+            has_block_entity: false,
+            map_color: 0,
+            glass_color: Some(0x3456ab),
+            connections,
+            emission: 0,
+            water_height,
+        })
     }
 
     fn area_on(surface: &Surface, axis: usize, plane: f32) -> f32 {
@@ -511,6 +561,46 @@ mod tests {
         let surface = Surface::extract(&region, [0; 3]).unwrap();
         assert_eq!(area_on(&surface, 1, 1.), 1.);
         assert!(surface.faces.contains(&(WET | 0x32e0fafa)));
+    }
+
+    #[test]
+    fn waterlogged_panes_keep_their_connections_tint_and_waterline() {
+        for mask in 0..16 {
+            for depth in 1..=9 {
+                let value = pane(mask, depth);
+                assert_eq!(material::pane(value), POST | u32::from(mask));
+                assert_eq!(value & 0xffffff, 0x3456ab);
+                assert_eq!(material::surface(value) >> 24, FLUID | u32::from(depth));
+                assert_eq!(material::lamp(value), None);
+                assert!(!material::cube_light(value));
+            }
+        }
+        let mut region = Region::new();
+        let mut cells = [0; 4096];
+        cells[0] = pane(2, 8);
+        cells[1] = 0x02ffffff;
+        region.update([0; 3], Some(Arc::new(cells)));
+        let surface = Surface::extract(&region, [0; 3]).unwrap();
+        assert_eq!(area_on(&surface, 0, 1.), 1. - (B - A));
+        assert_eq!(area_on(&surface, 1, 8. / 9.), 1. - (B - A) * B);
+        assert!(surface.faces.contains(&(WET | 0x023456ab)));
+        assert!(surface.faces.contains(&0x023456ab));
+    }
+
+    #[test]
+    fn stacked_waterlogged_panes_only_expose_unmatched_glass_caps() {
+        let mut region = Region::new();
+        let mut below = [0; 4096];
+        let mut above = [0; 4096];
+        below[offset([0, 15, 0])] = pane(3, 8);
+        above[0] = pane(5, 8);
+        region.update([0, -1, 0], Some(Arc::new(below)));
+        region.update([0; 3], Some(Arc::new(above)));
+        for (at, y, face) in [([0, -1, 0], 16., 3), ([0; 3], 0., 2)] {
+            let surface = Surface::extract(&region, at).unwrap();
+            assert_eq!(area_on(&surface, 1, y), (B - A) * A);
+            assert!(surface.faces.contains(&(WET | face << 28 | 0x023456ab)));
+        }
     }
 
     #[test]
