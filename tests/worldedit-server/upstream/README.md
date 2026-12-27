@@ -97,7 +97,7 @@ python3 "$suite/caller_replay.py" --baseline "$out/source" \
 
 Use `--check ConvolutionChecks` to isolate one caller. Repeat `--check` for other callers. Keep `--source` consistent when using a custom checkout. The runner verifies the stock release digest, the ordered runtime dependencies, the test inputs and the direct declarations of each selected owner. It compiles the callers once against stock with the managed JDK. The distribution manifest names twelve optional adjacent JARs. The runner checks those names and requires those files to be absent before suppressing javac's path warnings. The candidate must omit its manifest classpath. Its JVM receives only the compiled callers, the candidate JAR and Minecraft’s pinned server libraries. Run the candidate core diagnostic first with the same game dependencies. Use the same `--shared-server-cache PATH` for a prepared Linux cache or leave it unset for warm Gradle and Loom caches.
 
-Each selected caller runs in a separate JVM against each artifact with assertions and checked JNI enabled. Each artifact has its own native library cache under the fresh output directory. The native loader verifies the digest on each launch so the sequential JVMs can reuse the extraction. The bytecode must stay unchanged. The output includes class origins and the ordered observations in `callers.json`. The entity caller covers hanging positions, frame rotations and removal through a visitor. The nineteen checks together produce 307 result lines on Unix and 310 on Windows. The managed JVM host determines whether the path checks include three Windows-specific cases. They cover the exercised calls only. Report them separately from upstream JUnit tests and in-game checks.
+Each selected caller runs in a separate JVM against each artifact with assertions and checked JNI enabled. Each artifact has its own native library cache under the fresh output directory. The native loader verifies the digest on each launch so the sequential JVMs can reuse the extraction. The bytecode must stay unchanged. The output includes class origins and the ordered observations in `callers.json`. The entity caller covers hanging positions, frame rotations and removal through a visitor. The twenty checks together produce 316 result lines on Unix and 319 on Windows. The managed JVM host determines whether the path checks include three Windows-specific cases. They cover the exercised calls only. Report them separately from upstream JUnit tests and in-game checks.
 
 Use `--check AffineChecks` and `--check BlockTransformChecks` for rotations, composed transforms and block property updates. `--check DelegateChecks` exercises extent delegation, operation ordering and continuation. `--check StyleChecks` uses the generic component serializer interface to compare styled text, click and hover events, and malformed payloads.
 
@@ -107,11 +107,13 @@ Use `--check LegacyBlockChecks` for legacy spawner, sign and skull payloads, inc
 
 Use `--check ItemNbtChecks` for detached item serialization, entity identifiers, tag identity across copies and compatibility with legacy JNBT overrides. Item display names require a live platform. `--check JnbtTagChecks` covers all thirteen tag kinds, builders, immutable views, invalid types, nested lists and named binary streams. The candidate uses Minecraft's NBT implementation behind WorldEdit's JVM signatures.
 
+Use `--check EditSessionChecks` for buffered edits, ordered history, retry after a failed write, legacy and experimental snapshot restores, and per-actor undo and redo. The runner verifies complete declarations on the listed supporting classes. It checks origins and observed calls on the partial `EditSession` and `LocalSession` APIs. The caller initializes side effects before platform selection so the native denial reaches the launcher directly.
+
 Use `--check SnapshotStreamChecks` for legacy chunk paths, compressed streams, forward-only reads, directory and ZIP region stores, missing worlds and location conversion. `--check PackedChunkChecks` exercises all supported storage widths, out-of-range indices and mutation of the backing words.
 
 For transforms, style conversion, block maps, convolution, side effects,
 event dispatch, string operations,
-legacy arguments, snapshot streams, packed chunk storage and sorting, the
+legacy arguments, edit sessions, snapshot streams, packed chunk storage and sorting, the
 runner requires a candidate-only Rust Fabric export and native bridge in
 the class-load log. It also rejects an unchanged stock class for each
 corresponding adapter. Record accessors and JNBT wrappers have no such

@@ -4,9 +4,11 @@ package dev.rustfabric.worldedit.replay;
 import com.sk89q.worldedit.EditSession;
 import com.sk89q.worldedit.EditSessionBuilder;
 import com.sk89q.worldedit.LocalConfiguration;
+import com.sk89q.worldedit.LocalSession;
 import com.sk89q.worldedit.MaxChangedBlocksException;
 import com.sk89q.worldedit.WorldEdit;
 import com.sk89q.worldedit.WorldEditException;
+import com.sk89q.worldedit.entity.Player;
 import com.sk89q.worldedit.event.extent.EditSessionEvent;
 import com.sk89q.worldedit.event.platform.PlatformsRegisteredEvent;
 import com.sk89q.worldedit.extension.platform.Capability;
@@ -15,8 +17,10 @@ import com.sk89q.worldedit.extension.platform.Preference;
 import com.sk89q.worldedit.extension.platform.Watchdog;
 import com.sk89q.worldedit.extent.AbstractDelegateExtent;
 import com.sk89q.worldedit.extent.buffer.internal.BatchingExtent;
+import com.sk89q.worldedit.extent.inventory.BlockBag;
 import com.sk89q.worldedit.extent.validation.BlockChangeLimiter;
 import com.sk89q.worldedit.extent.world.SideEffectExtent;
+import com.sk89q.worldedit.function.mask.Mask;
 import com.sk89q.worldedit.function.operation.Operations;
 import com.sk89q.worldedit.function.operation.RunContext;
 import com.sk89q.worldedit.math.BlockVector2;
@@ -25,6 +29,7 @@ import com.sk89q.worldedit.regions.CuboidRegion;
 import com.sk89q.worldedit.regions.NullRegion;
 import com.sk89q.worldedit.registry.state.Property;
 import com.sk89q.worldedit.session.request.Request;
+import com.sk89q.worldedit.util.Location;
 import com.sk89q.worldedit.util.SideEffect;
 import com.sk89q.worldedit.util.SideEffectSet;
 import com.sk89q.worldedit.util.eventbus.EventHandler;
@@ -38,6 +43,7 @@ import com.sk89q.worldedit.world.block.BlockStateHolder;
 import com.sk89q.worldedit.world.block.BlockType;
 import com.sk89q.worldedit.world.chunk.Chunk;
 import com.sk89q.worldedit.world.registry.BundledRegistries;
+import com.sk89q.worldedit.world.snapshot.SnapshotRepository;
 import com.sk89q.worldedit.world.snapshot.experimental.Snapshot;
 import com.sk89q.worldedit.world.snapshot.experimental.SnapshotInfo;
 import com.sk89q.worldedit.world.snapshot.experimental.SnapshotRestore;
@@ -45,6 +51,9 @@ import com.sk89q.worldedit.world.storage.ChunkStore;
 import com.sk89q.worldedit.world.storage.MissingChunkException;
 import java.io.IOException;
 import java.lang.reflect.Proxy;
+import java.net.URI;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Iterator;
@@ -325,7 +334,154 @@ public final class EditSessionChecks {
         }
     }
 
+    private static Player player(Storage store, BlockBag inventory) {
+        return (Player) Proxy.newProxyInstance(Player.class.getClassLoader(), new Class<?>[]{Player.class},
+            (self, method, params) -> switch (method.getName()) {
+                case "getExtent" -> store;
+                case "isPlayer" -> true;
+                case "hasPermission" -> {
+                    assert params[0].equals("worldedit.setnbt");
+                    yield false;
+                }
+                case "getInventoryBlockBag" -> inventory;
+                case "hashCode" -> System.identityHashCode(self);
+                case "equals" -> self == params[0];
+                default -> throw new AssertionError(method);
+            });
+    }
+
+    @SuppressWarnings("deprecation")
+    private static void settings(LocalSession local, Player actor, Storage store, BlockBag inventory) {
+        assert !local.isUsingInventory() && local.getBlockBag(actor) == null;
+        assert local.isTickingWatchdog() && local.getTimeZone().equals(ZoneId.systemDefault());
+        local.setTimezone(ZoneId.of("UTC"));
+        var repo = new SnapshotRepository(".");
+        var legacy = new com.sk89q.worldedit.world.snapshot.Snapshot(repo, "before.zip");
+        var modern = SnapshotInfo.create(URI.create("snapfs:now"), ZonedDateTime.parse("2025-02-03T12:34Z"));
+        local.setSnapshot(legacy);
+        local.setSnapshotExperimental(modern);
+        assert local.getSnapshot() == legacy && local.getSnapshotExperimental() == modern;
+        local.setSnapshot(null);
+        assert local.getSnapshot() == null && local.getSnapshotExperimental() == modern;
+        local.setSnapshotExperimental(null);
+        assert local.getSnapshotExperimental() == null && local.getTimeZone().equals(ZoneId.of("UTC"));
+
+        local.setUseInventory(true);
+        local.setBlockChangeLimit(4);
+        local.setTickingWatchdog(false);
+        local.setFastMode(true);
+        // The NONE preset disables only exposed effects. Non-exposed defaults remain enabled.
+        assert !local.hasFastMode() && local.getSideEffectSet() == SideEffectSet.none();
+        local.setFastMode(false);
+        assert !local.hasFastMode();
+        local.setSideEffectSet(SideEffectSet.none());
+        Mask mask = A::equals;
+        local.setMask(mask);
+        Request.runWithRequest(() -> {
+            try (var edit = local.createEditSession(actor)) {
+                assert Request.request().getEditSession() == edit;
+                assert edit.getWorld() == store && edit.getBlockChangeLimit() == 4;
+                assert local.getMask() == mask && edit.getMask() == mask;
+                assert local.getBlockBag(actor) == inventory && edit.getBlockBag() == inventory;
+                assert !edit.isTickingWatchdog() && edit.getSurvivalExtent().hasStripNbt();
+                assert edit.getSideEffectApplier() == SideEffectSet.none();
+            }
+        });
+        local.setUseInventory(false);
+        var other = new Storage();
+        local.setWorldOverride(other);
+        try (var edit = local.createEditSession(actor)) {
+            assert edit.getWorld() == other && edit.getBlockBag() == null;
+        }
+        local.setWorldOverride(null);
+        System.out.println("RF_RESULT settings " + trace);
+        trace.clear();
+    }
+
+    private static EditSession write(LocalSession local, Player actor, String id) throws Exception {
+        try (var edit = local.createEditSession(actor)) {
+            var tagged = state(id).toBaseBlock(LinCompoundTag.builder().putString("key", id).build());
+            assert !edit.setBlock(B, tagged) && edit.setBlock(A, tagged);
+            return edit;
+        }
+    }
+
+    private static void failure(LocalSession local, Player actor, Storage store, boolean undo) {
+        store.fail = true;
+        try {
+            if (undo) local.undo(null, actor);
+            else local.redo(null, actor);
+            throw new AssertionError("Missing replay failure");
+        } catch (RuntimeException expected) {
+            assert expected.getCause() == store.failure : expected;
+        } finally {
+            store.fail = false;
+        }
+    }
+
+    private static void sessions() throws Exception {
+        var local = new LocalSession();
+        var store = new Storage();
+        var inventory = new BlockBag() {
+            @Override public void fetchBlock(BlockState state) { throw new AssertionError(); }
+            @Override public void storeBlock(BlockState state, int amount) { throw new AssertionError(); }
+            @Override public void flushChanges() {}
+            @Override public void addSourcePosition(Location pos) { throw new AssertionError(); }
+            @Override public void addSingleSourcePosition(Location pos) { throw new AssertionError(); }
+        };
+        var actor = player(store, inventory);
+        settings(local, actor, store, inventory);
+        int capacity = LocalSession.MAX_HISTORY_SIZE;
+        try {
+            assert local.undo(null, actor) == null && local.redo(null, actor) == null;
+            LocalSession.MAX_HISTORY_SIZE = 2;
+            local.remember(write(local, actor, "first"));
+            var second = write(local, actor, "second");
+            local.remember(second);
+            var third = write(local, actor, "third");
+            local.remember(third);
+            assert store.values.size() == 1 && store.getFullBlock(A).getNbt() == null;
+            local.setWorldOverride(new Storage());
+            local.setBlockChangeLimit(0);
+            local.setMask(point -> false);
+            assert local.undo(null, actor) == third;
+            assert store.getBlock(A).getBlockType().id().equals("test:second");
+            assert local.undo(null, actor) == second && local.undo(null, actor) == null;
+            assert store.getBlock(A).getBlockType().id().equals("test:first");
+            try (var empty = local.createEditSession(actor)) {
+                local.remember(empty);
+            }
+            assert local.redo(null, actor) == second;
+            assert store.getBlock(A).getBlockType().id().equals("test:second");
+            local.setWorldOverride(null);
+            local.setBlockChangeLimit(-1);
+            local.setMask(A::equals);
+            var branch = write(local, actor, "branch");
+            local.remember(branch);
+            assert local.redo(null, actor) == null;
+            System.out.println("RF_RESULT history " + trace);
+            trace.clear();
+
+            failure(local, actor, store, true);
+            assert local.undo(null, actor) == second;
+            failure(local, actor, store, false);
+            assert local.redo(null, actor) == second;
+            assert local.redo(null, actor) == branch;
+            assert store.getBlock(A).getBlockType().id().equals("test:branch");
+            local.clearHistory();
+            assert local.undo(null, actor) == null && local.redo(null, actor) == null;
+            LocalSession.MAX_HISTORY_SIZE = 0;
+            local.remember(branch);
+            assert local.undo(null, actor) == null;
+            System.out.println("RF_RESULT replay " + trace);
+        } finally {
+            LocalSession.MAX_HISTORY_SIZE = capacity;
+        }
+    }
+
     public static void main(String[] args) throws Exception {
+        // Initialize this native dependency outside EventBus, which wraps and reports failures.
+        assert SideEffectSet.defaults().doesApplyAny();
         var config = new LocalConfiguration() {
             @Override public void load() {}
         };
@@ -350,12 +506,16 @@ public final class EditSessionChecks {
         api.getEventBus().register(listener);
         try {
             api.getEventBus().post(new PlatformsRegisteredEvent());
-            if (args.length == 1 && args[0].equals("snapshot")) {
-                restore(api.newEditSessionBuilder().world(new Storage()), state("snapshot").toBaseBlock());
-                return;
+            if (args.length == 0 || args[0].equals("ordinary")) {
+                edits(api);
+                failure();
+                trace.clear();
             }
-            edits(api);
-            failure();
+            if (args.length == 0 || args[0].equals("snapshot")) {
+                restore(api.newEditSessionBuilder().world(new Storage()), state("snapshot").toBaseBlock());
+                trace.clear();
+            }
+            if (args.length == 0 || args[0].equals("session")) sessions();
         } finally {
             api.getEventBus().unregister(listener);
             api.getPlatformManager().unregister(platform);

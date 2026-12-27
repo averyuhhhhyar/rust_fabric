@@ -19,6 +19,7 @@ from upstream.results import origins
 from upstream.source import REVISION, checkout
 
 OBSERVATIONS = {
+    "EditSessionChecks": 9,
     "LegacyBlockChecks": 17,
     "EntityCopyChecks": 7,
     "AffineChecks": 19,
@@ -40,6 +41,19 @@ OBSERVATIONS = {
     "SorterChecks": 16,
 }
 CHECKS = {
+    "EditSessionChecks": [
+        "com.sk89q.worldedit." + name
+        for name in (
+            "extent.buffer.internal.BatchingExtent",
+            "extent.validation.BlockChangeLimiter",
+            "extent.world.SideEffectExtent",
+            "function.operation.ChangeSetExecutor",
+            "session.request.Request",
+            "util.SideEffectSet",
+            "world.snapshot.SnapshotRestore",
+            "world.snapshot.experimental.SnapshotRestore",
+        )
+    ],
     "LegacyBlockChecks": [
         "com.sk89q.worldedit.blocks." + name
         for name in (
@@ -274,9 +288,19 @@ def windows_jvm(java):
     return names[0].startswith("Windows")
 
 
+# Check origins for partially implemented owners without claiming their entire public surface.
+ORIGINS_ONLY = {
+    "EditSessionChecks": [
+        "com.sk89q.worldedit.EditSession",
+        "com.sk89q.worldedit.LocalSession",
+    ],
+}
+
+
 def check_output(name, lines, loaded, *, windows):
     expected = OBSERVATIONS[name] + (3 if windows and name == "PathChecks" else 0)
-    if len(lines) != expected or not set(CHECKS[name]).issubset(loaded):
+    required = set(CHECKS[name]).union(ORIGINS_ONLY.get(name, ()))
+    if len(lines) != expected or not required.issubset(loaded):
         raise ValueError(f"Incomplete caller run for {name}")
 
 
@@ -292,6 +316,7 @@ def check_declarations(name, original, candidate):
 # Only API owners whose exercised implementation must delegate to Rust.
 # Ordinary record and JNBT view classes may be equivalent JVM bytecode.
 EXPORTS = {
+    "EditSessionChecks": ("RestoreOrder", "experimental.SnapshotRestore"),
     "JnbtTagChecks": ("NbtText", "CompoundTag"),
     "EntityCopyChecks": ("EntityValues", "ExtentEntityCopy"),
     "AffineChecks": ("AffineValues", "AffineTransform"),
@@ -307,8 +332,8 @@ EXPORTS = {
     "SnapshotStreamChecks": ("SnapshotStorage", "LegacyChunkStore"),
     "PackedChunkChecks": ("PackedSections", "PackedIntArrayReader"),
 }
-# The caller constructs the affine transform before rotating entity frames.
-FIRST_EXPORT = {"EntityCopyChecks": "AffineValues"}
+# The first native call can precede the operation whose export we require.
+FIRST_EXPORT = {"EditSessionChecks": "SideEffects", "EntityCopyChecks": "AffineValues"}
 BRIDGE = "dev.rustfabric.examples.worldedit.NativeBridge"
 
 

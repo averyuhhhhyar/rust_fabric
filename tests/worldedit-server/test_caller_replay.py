@@ -11,6 +11,7 @@ from caller_replay import (
     EXPORTS,
     FIRST_EXPORT,
     OBSERVATIONS,
+    ORIGINS_ONLY,
     check_blocked,
     check_declarations,
     check_native_owners,
@@ -44,13 +45,15 @@ class Replay(unittest.TestCase):
 
     def test_missing_classes_or_changed_output_count_fail_each_check(self):
         self.assertEqual(set(CHECKS), set(OBSERVATIONS))
-        for name, loaded in CHECKS.items():
+        for name, declared in CHECKS.items():
+            loaded = [*declared, *ORIGINS_ONLY.get(name, ())]
             lines = ["result"] * OBSERVATIONS[name]
             check_output(name, lines, loaded, windows=False)
             for output, origins in (
                 (lines[1:], loaded),
                 (lines + lines, loaded),
                 (lines, loaded[1:]),
+                (lines, loaded[:-1]),
             ):
                 with (
                     self.subTest(name=name),

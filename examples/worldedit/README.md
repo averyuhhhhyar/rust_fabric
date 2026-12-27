@@ -77,6 +77,8 @@ The older `SnapshotRepository` retains WorldEdit's pluggable date parsers, inclu
 
 Use `Snapshot.getChunkTag` to inspect raw data or `Snapshot.getChunk` to resolve block states through the active platform's registries. For old worlds, conversion calls the platform's data fixer when available. Without one, the JVM adapter supports pre-region chunks, legacy Anvil and the 1.13, 1.16 and 1.18 section layouts. Rust decodes the packed indices and legacy nibbles in bulk. The compatibility stream API preserves the root name and lets Minecraft decode one compound at a time under a separate 64 MiB allocation budget.
 
+Java plugins can create edits through `LocalSession.createEditSession(actor)`. Close the edit to flush its writes, then call `remember(edit)` to retain a nonempty edit for undo and redo. Replays target the original world even after the actor moves. This in-memory history belongs to the Java session, separate from the Rust command history. The adapter uses the default fast ordering. Custom reorder modes, action tracing and persistence of these sessions are still missing.
+
 Java callers can pass a legacy `ChunkStore` or an experimental `Snapshot` to the corresponding `SnapshotRestore` constructor. Set the `EditSession` mask first. Construction filters the region and groups up to 16,777,216 accepted positions in Rust, retaining the original JVM objects for callbacks. `restore()` opens each chunk once in first-encounter order. Inspect `getMissingChunks()` and `getErrorChunks()` after each call. The session's change limit can interrupt a restore after earlier writes have succeeded. The caller owns the session and snapshot source.
 
 ## Undo across worlds
