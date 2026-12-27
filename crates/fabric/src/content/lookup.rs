@@ -81,6 +81,62 @@ fn unpack(value: i64) -> crate::Result<Option<i32>> {
     }
 }
 
+/// Return immutable, integer-valued Fabric render data from a loaded server
+/// position. Absent data and providers of other types both yield None.
+/// This does not load chunks or retain the live block entity.
+pub fn render_data(level: &impl LookupLevel, position: BlockPos) -> crate::Result<Option<i32>> {
+    if !fabric_bindings::CONTENT_RENDER_READ {
+        return fabric_bindings::omitted("__rustfabric_use_v2[content.render_read]__");
+    }
+    level.access_level(|java, world| {
+        unpack(
+            java.env
+                .call_static_method(
+                    java.bridge,
+                    jni_str!("blockRenderData"),
+                    jni_sig!("(Ljava/lang/Object;III)J"),
+                    &[
+                        JValue::Object(world),
+                        JValue::Int(position.x),
+                        JValue::Int(position.y),
+                        JValue::Int(position.z),
+                    ],
+                )?
+                .j()?,
+        )
+    })
+}
+
+/// Read the live biome key as an owned namespaced name. Returns None when
+/// the server position is unloaded or out of bounds, the view does not
+/// expose biomes, or the biome has no registry key.
+pub fn biome_id(level: &impl LookupLevel, position: BlockPos) -> crate::Result<Option<String>> {
+    if !fabric_bindings::CONTENT_BIOME_READ {
+        return fabric_bindings::omitted("__rustfabric_use_v2[content.biome_read]__");
+    }
+    level.access_level(|java, world| {
+        let value = java
+            .env
+            .call_static_method(
+                java.bridge,
+                jni_str!("biomeId"),
+                jni_sig!("(Ljava/lang/Object;III)Ljava/lang/String;"),
+                &[
+                    JValue::Object(world),
+                    JValue::Int(position.x),
+                    JValue::Int(position.y),
+                    JValue::Int(position.z),
+                ],
+            )?
+            .l()?;
+        if value.is_null() {
+            return Ok(None);
+        }
+        let name = Auto::new(java.env.cast_local::<jni::objects::JString>(value)?);
+        name.try_to_string(java.env).map(Some)
+    })
+}
+
 /// A block lookup identified by its namespaced Fabric API key.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct BlockLookup<'a>(ItemKey<'a>);

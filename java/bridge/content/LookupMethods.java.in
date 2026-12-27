@@ -1,3 +1,46 @@
+    // @if content.render_read
+    private static long blockRenderData(Object world, int x, int y, int z) {
+        return GetterAccess.renderData(world, x, y, z);
+    }
+    // @end
+    // @if content.biome_read
+    private static String biomeId(Object world, int x, int y, int z) {
+        return GetterAccess.biome(world, x, y, z);
+    }
+    // @end
+    // @if content.getter
+    // Keep game-specific descriptors out of the native-only verification path.
+    private static final class GetterAccess {
+        private static net.fabricmc.fabric.api.blockgetter.v2.FabricBlockGetter loaded(
+                Object world, net.minecraft.core.BlockPos pos) {
+            if (!(world instanceof net.minecraft.server.level.ServerLevel level)
+                    || !level.getServer().isSameThread() || level.getServer().getLevel(level.dimension()) != level)
+                throw new IllegalStateException("Block view requires the owning server thread");
+            if (!level.isInWorldBounds(pos)
+                    || !level.getChunkSource().hasChunk(pos.getX() >> 4, pos.getZ() >> 4)) return null;
+            return (net.fabricmc.fabric.api.blockgetter.v2.FabricBlockGetter) (Object) level;
+        }
+
+        // @if content.render_read
+        private static long renderData(Object world, int x, int y, int z) {
+            var pos = new net.minecraft.core.BlockPos(x, y, z);
+            var view = loaded(world, pos);
+            if (view == null || !(view.getBlockEntityRenderData(pos) instanceof Integer value)) return 0;
+            return (1L << 32) | Integer.toUnsignedLong(value);
+        }
+        // @end
+
+        // @if content.biome_read
+        private static String biome(Object world, int x, int y, int z) {
+            var pos = new net.minecraft.core.BlockPos(x, y, z);
+            var view = loaded(world, pos);
+            if (view == null || !view.hasBiomes()) return null;
+            var biome = view.getBiomeFabric(pos);
+            return biome == null ? null : biome.unwrapKey().map(key -> key.identifier().toString()).orElse(null);
+        }
+        // @end
+    }
+    // @end
     // @if content.game_event.emit.v1
     private static int emitGameEvent(Object world, String id, int x, int y, int z) {
         return GameEventAccess.emit(world, id, x, y, z);

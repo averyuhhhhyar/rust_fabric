@@ -614,6 +614,9 @@ mod tests {
                 ],
                 false,
             ),
+            (Mode::Selected, vec!["content.render_data"], false),
+            (Mode::Selected, vec!["content.render_read"], false),
+            (Mode::Selected, vec!["content.biome_read"], false),
             (Mode::Selected, vec!["content.block_lookup"], false),
             (Mode::Selected, vec!["content.entity_lookup"], false),
             (Mode::Selected, vec!["content.block_provider"], false),
@@ -823,6 +826,11 @@ mod tests {
                 ("class GameEventAccess", "content.game_event.emit.v1"),
                 ("emitGameEvent(", "content.game_event.emit.v1"),
                 ("level.gameEvent(", "content.game_event.emit.v1"),
+                ("class GetterAccess", "content.getter"),
+                ("blockRenderData(", "content.render_read"),
+                ("getBlockEntityRenderData(", "content.render_read"),
+                ("biomeId(", "content.biome_read"),
+                ("getBiomeFabric(", "content.biome_read"),
                 ("class LookupAccess", "content.lookup_read"),
                 ("class StorageAccess", "content.storage_access"),
                 ("storageHand(", "content.storage_hand"),
@@ -1175,6 +1183,14 @@ mod tests {
             assert_eq!(data.exists(), plan.includes("content.block_entity"));
             if data.exists() {
                 let source = std::fs::read_to_string(data)?;
+                for api in [
+                    "RenderDataBlockEntity",
+                    "getRenderData()",
+                    "getUpdatePacket()",
+                    "RustFabricRender",
+                ] {
+                    assert_eq!(source.contains(api), plan.includes("content.render_data"));
+                }
                 assert_eq!(
                     source.contains("ContentApi.tickBlock("),
                     plan.includes("content.block_tick")

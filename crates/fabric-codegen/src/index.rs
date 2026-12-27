@@ -467,6 +467,36 @@ pub fn lookup(query: &str) -> Result<Vec<ApiEntry>> {
     }
     for (key, rust, java) in [
         (
+            "content.render_data",
+            "BlockEntity::publish_render_data(self) -> Self",
+            "RenderDataBlockEntity.getRenderData",
+        ),
+        (
+            "content.render_read",
+            "lookup::render_data(&impl LookupLevel, BlockPos) -> Result<Option<i32>>",
+            "FabricBlockGetter.getBlockEntityRenderData",
+        ),
+        (
+            "content.biome_read",
+            "lookup::biome_id(&impl LookupLevel, BlockPos) -> Result<Option<String>>",
+            "FabricBlockGetter.hasBiomes",
+        ),
+        (
+            "content.biome_read",
+            "lookup::biome_id(&impl LookupLevel, BlockPos) -> Result<Option<String>>",
+            "FabricBlockGetter.getBiomeFabric",
+        ),
+    ] {
+        add(ApiEntry {
+            key: key.into(),
+            rust: format!("fabric::content::{rust}"),
+            java: format!("net.fabricmc.fabric.api.blockgetter.v2.{java}"),
+            module: "fabric-block-getter-api-v2".into(),
+            behavior: None,
+        });
+    }
+    for (key, rust, java) in [
+        (
             "content.block_provider",
             "BlockLookup::register_for(BlockKey, fn(BlockQuery) -> Option<i32>)",
             "block.BlockApiLookup.registerForBlocks",

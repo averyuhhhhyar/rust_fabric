@@ -307,6 +307,7 @@ pub(super) fn schema_fingerprint(catalog: &str, statics: &str) -> String {
     digest.update(b":custom-fluids-v1:RFF1:id16-renew1-tint2-delay8-decay8-slope8-light8-optargb32-still16-flow16");
     digest.update(b":item-fluids-v1:RFC1:full16-zero8-empty16-fluid16-droplets64");
     digest.update(b":storage-hand-v1:player_xyzd_hand32-plain-qty64-policy32-fill8");
+    digest.update(b":render-data-v1:RFB1:sound-bit64:i32be:view-i32-biome-id");
     digest.update(b":item-store-v1:RFB1:lighting-bit32-slotcount8-limit8-mask8");
     digest.update(b":storage-v3:RFB1:bit128-capacity64-mask8:lighting-bit16-channel16-capacity64-mask8:face32-family32-optional-channel:views-u16id-components8-amount64-capacity64:qty64-policy32-operation32-target_xyzd32");
     digest.update(b":block-switch-v1:RFB1:lighting-bit64:slot-xyz-facing-lit32-decision32");
@@ -450,6 +451,10 @@ pub fn linked_registration(key: &str) -> bool {
             | "content.fluid_access"
             | "content.fluid_write"
             | "content.providers"
+            | "content.render_data"
+            | "content.render_read"
+            | "content.biome_read"
+            | "content.getter"
             | "content.block_lookup"
             | "content.entity_lookup"
             | "content.block_provider"
@@ -864,6 +869,14 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
             format!("content.{root}.move.v1"),
             vec![write, "content.storage.move.v1".into()],
         );
+    }
+    graph.insert(
+        "content.render_data".into(),
+        vec!["content.block_entity".into()],
+    );
+    graph.insert("content.getter".into(), Vec::new());
+    for key in ["content.render_read", "content.biome_read"] {
+        graph.insert(key.into(), vec!["content.getter".into()]);
     }
     graph.insert("content.lookups".into(), vec!["type.Direction".into()]);
     for endpoint in ["content.providers", "content.lookup_read"] {
@@ -1477,6 +1490,9 @@ pub fn prepare(dir: &Path, selection: &Selection) -> Result<PathBuf> {
         ),
         ("content_item_fluids", plan.includes("content.item_fluids")),
         ("content_providers", plan.includes("content.providers")),
+        ("content_render_data", plan.includes("content.render_data")),
+        ("content_render_read", plan.includes("content.render_read")),
+        ("content_biome_read", plan.includes("content.biome_read")),
         (
             "content_block_lookup",
             plan.includes("content.block_lookup"),
@@ -2474,6 +2490,38 @@ mod tests {
         );
         let full = Selection::new(Mode::Full, Default::default()).plan()?;
         assert!(!full.includes("content.menus"));
+        Ok(())
+    }
+
+    #[test]
+    fn render_data_providers_and_view_reads_are_independent() -> Result<()> {
+        let keys = [
+            "content.render_data",
+            "content.render_read",
+            "content.biome_read",
+        ];
+        for key in keys {
+            let plan = select(&[key])?;
+            for candidate in keys {
+                assert_eq!(plan.includes(candidate), key == candidate);
+            }
+            assert_eq!(
+                plan.includes("content.block_entity"),
+                key == "content.render_data"
+            );
+            assert_eq!(
+                plan.includes("content.getter"),
+                key != "content.render_data"
+            );
+            assert!(!plan.includes("content.lookup_read") && !plan.includes("content.block_tick"));
+            assert!(!plan.includes("content.item_store") && !plan.includes("table.blocks"));
+            assert!(
+                !Selection::new(Mode::Full, Default::default())
+                    .plan()?
+                    .includes(key)
+            );
+        }
+        assert!(!select(&["content.block_entity"])?.includes("content.render_data"));
         Ok(())
     }
 

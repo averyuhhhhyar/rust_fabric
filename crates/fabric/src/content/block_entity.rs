@@ -15,6 +15,7 @@
 #[derive(Clone, Copy, Debug)]
 #[must_use]
 pub struct BlockEntity {
+    pub(super) render: bool,
     pub(super) initial: i32,
     pub(super) items: Option<super::inventory::ItemStore>,
     pub(super) resource: Option<super::resource::ResourceTank>,
@@ -36,12 +37,28 @@ impl BlockEntity {
     /// Set the initial signed value. Loading a saved value supersedes it.
     pub const fn new(initial: i32) -> Self {
         Self {
+            render: false,
             initial,
             tank: None,
             items: None,
             resource: None,
             tick: None,
         }
+    }
+
+    /// Share this block entity's signed integer as immutable Fabric render data.
+    ///
+    /// Sends its initial value and later changes to tracking clients. Treat the
+    /// entire integer as public. Inventory and tank contents are excluded.
+    /// A ticking entity that changes this value every tick also requests an
+    /// update every tick. Prefer values that only change when appearance does.
+    pub fn publish_render_data(mut self) -> Self {
+        if !fabric_bindings::CONTENT_RENDER_DATA {
+            let _: crate::Result<()> =
+                fabric_bindings::omitted("__rustfabric_use_v2[content.render_data]__");
+        }
+        self.render = true;
+        self
     }
 
     /// Attach a sided inventory to the block. Saved items survive chunk reloads.

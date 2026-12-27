@@ -24,6 +24,9 @@ import net.minecraft.world.level.block.entity.BlockEntityTicker;
 /** One registered block and block-entity type for each retained definition. */
 final class ContentBlockEntity extends Block implements EntityBlock {
     record Settings(int initial, int tickSlot
+        // @if content.render_data
+        , boolean render
+        // @end
         // @if content.item_store
         , int slots, int limit, int itemFaces
         // @end
@@ -107,14 +110,47 @@ final class ContentBlockEntity extends Block implements EntityBlock {
             if (data.value != (int) next) {
                 data.value = (int) next;
                 data.setChanged();
+                // @if content.render_data
+                if (data.display != null) {
+                    data.display = data.value;
+                    server.sendBlockUpdated(pos, current, current, Block.UPDATE_CLIENTS);
+                }
+                // @end
             }
         };
     }
     // @end
 
-    static final class Data extends BlockEntity {
+    static final class Data extends BlockEntity
+        // @if content.render_data
+        implements net.fabricmc.fabric.api.blockgetter.v2.RenderDataBlockEntity
+        // @end
+    {
         private final int initial;
         private int value;
+        // @if content.render_data
+        // Readers may be chunk builders. Only expose the immutable snapshot.
+        private volatile Integer display;
+
+        @Override
+        public Integer getRenderData() {
+            return display;
+        }
+
+        @Override
+        public net.minecraft.nbt.CompoundTag getUpdateTag(net.minecraft.core.HolderGetter.Provider registries) {
+            if (display == null) return super.getUpdateTag(registries);
+            var tag = new net.minecraft.nbt.CompoundTag();
+            tag.putInt("RustFabricRender", display);
+            return tag;
+        }
+
+        @Override
+        public net.minecraft.network.protocol.Packet<net.minecraft.network.protocol.game.ClientGamePacketListener> getUpdatePacket() {
+            return display == null ? super.getUpdatePacket()
+                : net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket.create(this);
+        }
+        // @end
         // @if content.item_store
         private final ContentInventory inventory;
         // @end
@@ -139,6 +175,9 @@ final class ContentBlockEntity extends Block implements EntityBlock {
             this.inventory = settings.slots() == 0 ? null : new ContentInventory(this, settings.slots(), settings.limit());
             // @end
             this.value = initial;
+            // @if content.render_data
+            if (settings.render()) display = initial;
+            // @end
         }
 
         // @if content.item_store
@@ -167,7 +206,26 @@ final class ContentBlockEntity extends Block implements EntityBlock {
         @Override
         protected void loadAdditional(ValueInput input) {
             super.loadAdditional(input);
+            // @if content.render_data
+            // Partial client updates must never clear persistent tanks or inventories.
+            if (display != null && input.getInt("RustFabricData").isEmpty()) {
+                var incoming = input.getInt("RustFabricRender");
+                if (incoming.isPresent() && (level == null || level.isClientSide())) {
+                    value = incoming.get();
+                    var dirty = display != value;
+                    display = value;
+                    if (dirty && level != null) {
+                        var state = getBlockState();
+                        level.sendBlockUpdated(getBlockPos(), state, state, Block.UPDATE_CLIENTS);
+                    }
+                    return;
+                }
+            }
+            // @end
             value = input.getIntOr("RustFabricData", initial);
+            // @if content.render_data
+            if (display != null) display = value;
+            // @end
             // @if content.item_store
             if (inventory != null) inventory.load(input.childOrEmpty("RustFabricItems"));
             // @end

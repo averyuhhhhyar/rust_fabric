@@ -460,8 +460,10 @@ fn register(key: BlockKey<'_>, block: Block) -> Result<(), RegistrationError> {
             | (u8::from(store.is_some()) << 5)
             | (u8::from(block.switch.is_some()) << 6)
             | (u8::from(block.age.is_some()) << 7);
-        // RFB1 uses bit 7 of sound for the fire factory and reserves bits 4..6.
-        let sound = block.sound.map_or(0, |s| s as u8) | (u8::from(block.fire) << 7);
+        // RFB1 sound byte: bit 7 fire, bit 6 public render data, bits 4 and 5 reserved.
+        let sound = block.sound.map_or(0, |s| s as u8)
+            | (u8::from(block.fire) << 7)
+            | (u8::from(block.entity.is_some_and(|entity| entity.render)) << 6);
         batch.bytes.extend([flags, light, sound]);
         if let Some(age) = block.age {
             batch.bytes.push(age as u8);
@@ -739,8 +741,11 @@ mod tests {
                 .unwrap();
                 register(
                     BlockKey::parse("a:c").unwrap(),
-                    Block::new()
-                        .block_entity(BlockEntity::new(-1).server_tick(|t| t.data.wrapping_add(1))),
+                    Block::new().block_entity(
+                        BlockEntity::new(-1)
+                            .publish_render_data()
+                            .server_tick(|t| t.data.wrapping_add(1)),
+                    ),
                 )
                 .unwrap();
                 PHASE.with_borrow(|phase| {
@@ -751,6 +756,8 @@ mod tests {
                     assert_eq!(batch.bytes[9], 32);
                     assert_eq!(&batch.bytes[12..16], &i32::MIN.to_be_bytes());
                     assert_eq!(batch.bytes[21], 96);
+                    assert_eq!(batch.bytes[11], 0);
+                    assert_eq!(batch.bytes[23], 64);
                     assert_eq!(&batch.bytes[24..28], &(-1i32).to_be_bytes());
                     assert_eq!(batch.handlers.ticks.len(), 1);
                     assert!(batch.handlers.uses.is_empty());

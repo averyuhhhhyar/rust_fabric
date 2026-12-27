@@ -479,11 +479,13 @@ public final class ContentTest {
         var placed = level.getBlockEntity(pos);
         test.assertTrue(placed != null && placed.getType() == type && type.isValid(state)
             && !type.isValid(Blocks.STONE.defaultBlockState()), "One block per entity type");
+        var first = GetterChecks.observe(level, pos, placed, -1);
         var initial = placed.saveWithFullMetadata(registries);
         test.assertTrue(initial.getInt("RustFabricData").orElseThrow() == -1, "Initial Rust block data");
         test.runAfterDelay(5, () -> {
             var saved = placed.saveWithFullMetadata(registries);
             int advanced = saved.getInt("RustFabricData").orElseThrow();
+            GetterChecks.observe(level, pos, placed, advanced);
             test.assertTrue(advanced >= 0 && advanced <= 4, "Rust advances data on real server ticks");
             var loaded = BlockEntity.loadStatic(pos, state, saved, registries);
             test.assertTrue(loaded != null && loaded != placed && loaded.getType() == type
@@ -491,6 +493,7 @@ public final class ContentTest {
                 && loaded.saveWithFullMetadata(registries).getInt("RustFabricData").orElseThrow() == advanced,
                 "Reload with full metadata restores Rust block data");
             test.setBlock(local, Blocks.AIR);
+            GetterChecks.removed(level, pos, first);
             test.assertTrue(placed.isRemoved() && level.getBlockEntity(pos) == null, "Removed block stops ticking");
             test.setBlock(local, block);
             var fresh = level.getBlockEntity(pos);

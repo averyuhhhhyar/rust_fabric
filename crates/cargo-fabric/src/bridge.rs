@@ -1169,6 +1169,16 @@ fn check_native_resources(
             "(Ljava/lang/Object;Ljava/lang/String;III)I",
         ),
         (
+            "blockRenderData",
+            plan.includes("content.render_read"),
+            "(Ljava/lang/Object;III)J",
+        ),
+        (
+            "biomeId",
+            plan.includes("content.biome_read"),
+            "(Ljava/lang/Object;III)Ljava/lang/String;",
+        ),
+        (
             "blockLookup",
             plan.includes("content.block_lookup"),
             "(Ljava/lang/Object;Ljava/lang/String;IIII)J",

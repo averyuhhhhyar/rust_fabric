@@ -369,6 +369,7 @@ pub(super) fn register() -> Result<(), RegistrationError> {
             .light(12)
             .block_entity(
                 fabric::content::BlockEntity::new(-1)
+                    .publish_render_data()
                     .item_store(
                         fabric::content::inventory::ItemStore::new(2, 5)
                             .unwrap()
@@ -397,6 +398,15 @@ pub(super) fn register() -> Result<(), RegistrationError> {
                     return Ok(InteractionResult::Pass);
                 }
                 let at = BlockPos::new(position.x()?, position.y()?, position.z()?);
+                use fabric::content::lookup::{biome_id, render_data};
+                let outside = BlockPos::new(at.x, i32::MAX, at.z);
+                if render_data(level, at)?.is_none()
+                    || !biome_id(level, at)?.is_some_and(|id| id.contains(':'))
+                    || render_data(level, outside)?.is_some()
+                    || biome_id(level, outside)?.is_some()
+                {
+                    return Ok(InteractionResult::Fail);
+                }
                 let local = BlockLookup::parse(POWER).unwrap();
                 if local.find(level, at, Some(Direction::Up))? != Some(at.y)
                     || local.find(level, at, Some(Direction::Down))?.is_some()

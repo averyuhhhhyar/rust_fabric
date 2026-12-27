@@ -62,12 +62,18 @@ final class ContentBlocks {
     }
     // @end
 
-    // Bit 7 is legal only when the fire factory is linked. Bits 4–6 are reserved.
+    // The upper flags are accepted only by their selected block factories.
     static int soundId(int encoded, int flags) {
         // @if content.fire_block
         if ((encoded & 128) != 0) {
             if ((flags & ~15) != 0) throw invalid();
             encoded &= 127;
+        }
+        // @end
+        // @if content.render_data
+        if ((encoded & 64) != 0) {
+            if ((flags & 32) == 0) throw invalid();
+            encoded &= ~64;
         }
         // @end
         if (encoded > 8) throw invalid();
@@ -236,6 +242,9 @@ final class ContentBlocks {
                 }
                 // @end
                 entities.put(key, new ContentBlockEntity.Settings(initial, tick
+                    // @if content.render_data
+                    , (encodedSound & 64) != 0
+                    // @end
                     // @if content.item_store
                     , slots, limit, itemFaces
                     // @end

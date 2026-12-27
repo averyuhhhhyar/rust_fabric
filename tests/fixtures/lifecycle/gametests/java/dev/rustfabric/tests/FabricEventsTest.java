@@ -198,6 +198,7 @@ public final class FabricEventsTest implements FabricClientGameTest {
             ClientKeyChecks.run(context);
             ItemClientChecks.run(context, world);
             liquid = FluidClientChecks.place(context, world);
+            GetterClientChecks.verify(context, world);
             dial = SwitchChecks.place(context, world);
             int preparations = dev.tests.RenderProbe.preparations();
             actor = MobRendererChecks.trackAndReload(context, world);

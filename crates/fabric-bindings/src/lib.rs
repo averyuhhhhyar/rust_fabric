@@ -651,6 +651,15 @@ macro_rules! if_content_items {
 }
 
 #[doc(hidden)]
+pub const CONTENT_RENDER_DATA: bool = cfg!(rf_content_render_data);
+
+#[doc(hidden)]
+pub const CONTENT_RENDER_READ: bool = cfg!(rf_content_render_read);
+
+#[doc(hidden)]
+pub const CONTENT_BIOME_READ: bool = cfg!(rf_content_biome_read);
+
+#[doc(hidden)]
 pub const CONTENT_BLOCK_ENTITY: bool = cfg!(rf_content_block_entity);
 
 #[doc(hidden)]

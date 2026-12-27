@@ -131,6 +131,10 @@
       "17ef3f7173b69bf83b5249cf566fff83baefabace7ffe05044ebc9a3e834044f"
     ],
     [
+      "https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-block-getter-api-v2/2.0.16+d014d2f6ed/fabric-block-getter-api-v2-2.0.16+d014d2f6ed.jar",
+      "a993c1de6517fefac4cc9a890dce4847ff16f86323bf4bfb20382ff490468710"
+    ],
+    [
       "https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-command-api-v2/4.0.6+d014d2f6ed/fabric-command-api-v2-4.0.6+d014d2f6ed.jar",
       "7e5192d88a1a601471e3e4872ae668929daf822e2391a729aacfbd923e476ca5"
     ],
