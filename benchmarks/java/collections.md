@@ -53,3 +53,42 @@ The 2,048-entry JOL run on Linux x86-64, Java 25 reported the following total re
 | LongList | 60,296 | 22,248 | 18,392 |
 
 For the map and set cases here Eclipse Collections saved at most 72 bytes relative to Minecraft's fastutil. The tested lists used less allocated capacity in Eclipse Collections. These results do not separate growth policy from implementation, and the extra library would add its own classes and metadata. No production dependency was introduced for this experiment. See the separate [identity study](registry.md) for objects with identity-based semantics.
+
+## Incoming block-entity rows
+
+`EntityRows` compares the index built by `ServerCommands.readEntities` and probed by
+`applyWithEntities`. One operation constructs and validates the entire row index
+and scans one ordered edit window. Both the control and candidates see the same
+decoded objects, eligibility holes and budget boundary. The row whose previous
+tag exceeds budget is probed before stopping. The current JDK map with its
+conditional BitSet is first in fork zero. Compare it with a plain boxed map and
+a fastutil primitive map initially sized for two entries. The latter uses the
+existing managed game dependency.
+
+Compile `Meter.java` and `EntityRows.java` with the managed JDK and the `registry`
+group. Invoke `rustfabric.bench.EntityRows verify` with `-ea` for timer-free
+per-row reference checks, checksums, unsorted input and malformed final keys.
+For measurements, give each case a separate output directory and fresh forks.
+
+```sh
+python3 benchmarks/java/run.py --offline --group registry --balanced --forks 6 \
+  --source benchmarks/java/src/rustfabric/bench/EntityRows.java \
+  --main rustfabric.bench.EntityRows --out target/entity-rows-sparse -- measure sparse
+```
+
+| Case | Rows | Tags | Traversal |
+| --- | ---: | ---: | --- |
+| small, below, threshold | 125, 255, 256 | 1 | Last row tagged |
+| quarter, above | 256 | 64, 65 | Either side of the density cutoff |
+| dense | 4,096 | 4,096 | All tagged |
+| empty, last, sparse, mixed | 65,536 | 0, 1, 65, 655 | Whole edit window |
+| blocked, prefix | 65,536 | 655 | Through row 0 or 128 inclusive |
+| holes, repeated | 65,536 | 655 | Skip every third row or reuse one position |
+
+The large count matches a WorldEdit history window. Tag counts and placement
+are controlled inputs. Report time and allocations per window. Use a separate
+diagnostic run for GC. Verification loads the classes before the first batch,
+so startup costs require fresh process evidence. This kernel excludes wire
+decoding, JNI, NBT, world access and undo. Before changing the bridge, confirm
+the effect in a real tagged edit with identical previous states, ordered
+updates, replay, history and completion indices.
