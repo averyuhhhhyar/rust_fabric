@@ -327,6 +327,63 @@ pub(super) fn check_classes<'a>(
 }
 
 impl Tools {
+    /// The caller supplies a reviewed Maven Central pin, never a mod URL.
+    pub(crate) fn relocation_input(
+        &self,
+        coordinate: &str,
+        license: &str,
+        sha: &str,
+    ) -> Result<Vec<u8>> {
+        let dep = Artifact {
+            coordinate: coordinate.into(),
+            repository: Repository::Central,
+            license: license.into(),
+            sha256: Some(sha.into()),
+            requires: Vec::new(),
+        };
+        let pin = dep.download(&self.manifest, &Coordinate::parse(coordinate)?)?;
+        Ok(std::fs::read(self.download(&pin)?)?)
+    }
+
+    /// The final staged JAR holds authored and relocated classes. Each
+    /// preceding JAR is a separate nested Fabric module.
+    pub(crate) fn check_relocation(&self, cp: &[PathBuf], nested: &[PathBuf]) -> Result<()> {
+        let (staged, modules) = nested.split_last().context("missing relocation archive")?;
+        let java = versions()["java"].parse()?;
+        let mut owners = BTreeMap::new();
+        check_classes(staged, "supplied classes", &mut owners, java)?;
+        for module in modules {
+            check_classes(
+                module,
+                module.to_str().context("non-UTF8 module name")?,
+                &mut owners,
+                java,
+            )?;
+        }
+        // The signed game manifest exceeds 5 MiB. Use the ZIP index for
+        // managed, digest-verified classpaths without overlays. Preserve
+        // strict manifest checks for staged modules and version selection.
+        for path in cp {
+            let name = path.to_str().context("non-UTF8 classpath")?;
+            let archive = ZipArchive::new(File::open(path)?)?;
+            if self.classpath_pin(path).is_none()
+                || archive
+                    .file_names_raw()
+                    .any(|n| n.starts_with(b"META-INF/versions/"))
+            {
+                check_classes(path, name, &mut owners.clone(), java)?;
+                continue;
+            }
+            for (class, source) in &owners {
+                ensure!(
+                    archive.index_for_name(&format!("{class}.class")).is_none(),
+                    "duplicate class {class} in {source} and {name}"
+                );
+            }
+        }
+        Ok(())
+    }
+
     pub fn locked_classpath(&self, path: &Path, group: &str) -> Result<Vec<PathBuf>> {
         let lock: Lock = serde_json::from_reader(File::open(path)?)
             .with_context(|| format!("reading classpath lock {}", path.display()))?;

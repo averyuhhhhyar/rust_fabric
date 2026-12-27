@@ -33,6 +33,7 @@ mod natives;
 mod nested;
 #[cfg(test)]
 mod publication_tests;
+mod relocated;
 mod sections;
 #[cfg(test)]
 mod tests;
@@ -473,6 +474,11 @@ fn prepare_java(
     if m.vulkan {
         cp.extend(tools.vulkan_classpath()?);
     }
+    if package.metadata["fabric"].get("java-relocated").is_some() {
+        // Check the supplied bytecode against the base classpath too,
+        // including mods without java-provided runtime groups.
+        tools.check_relocation(&cp, &nested)?;
+    }
     cp.extend_from_slice(&provided.paths);
     cp.extend(nested);
     javac
@@ -599,8 +605,14 @@ pub fn package(
     ensure!(!plan.probing(), "cannot package a discovery library");
     let mut files = BTreeMap::new();
     let mut modules = nested::package(&project.package, &m.id, tmp.path(), &mut files)?;
-    if let Some(dir) = hooks::class_directory(&project.package)? {
-        modules.push(javac::stage_classes(&dir, tmp.path(), &mut files)?);
+    let settings = &project.package.metadata["fabric"];
+    let classes = hooks::class_directory(&project.package)?;
+    if let Some(dir) = &classes {
+        hooks::classes(dir, dir, &mut files)?;
+    }
+    relocated::package(tools, settings, &mut files)?;
+    if classes.is_some() || settings.get("java-relocated").is_some() {
+        modules.push(javac::stage_classes(tmp.path(), &files)?);
     }
     let (mut java, provided) =
         prepare_java(tools, &project.package, m, libs, tmp.path(), &plan, modules)?;
@@ -1102,6 +1114,7 @@ pub fn verify(tools: &Tools, project: &Project, jar: &Path) -> Result<VerifiedJa
 // still uses its normal persistent cache when the mod runs in Minecraft.
 fn verify_in_scratch(tools: &Tools, project: &Project, jar: &Path) -> Result<tempfile::TempDir> {
     let namespace = inspect(project, jar)?;
+    relocated::verify(tools, &project.package.metadata["fabric"], jar)?;
     let temp = tempdir_in(&project.target)?;
     let verify = temp.path().join("Verify.java");
     fs::write(&verify, include_str!("../templates/Verify.java"))?;

@@ -28,12 +28,7 @@ const BYTECODE: &str = ".author-classes.jar";
 /// Snapshot the supplied class files once. javac, mixin validation, the key
 /// and the final mod all see these bytes even if a producer rebuilds in place.
 /// Stored entries avoid an unnecessary compression pass over the classpath.
-pub(super) fn stage_classes(
-    root: &Path,
-    tmp: &Path,
-    files: &mut jar::Files<'_>,
-) -> Result<PathBuf> {
-    hooks::classes(root, root, files)?;
+pub(super) fn stage_classes(tmp: &Path, files: &jar::Files<'_>) -> Result<PathBuf> {
     let path = tmp.join(BYTECODE);
     let mut zip = ZipWriter::new(fs::File::create_new(&path)?);
     let options = SimpleFileOptions::default()
