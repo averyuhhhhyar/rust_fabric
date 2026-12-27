@@ -61,6 +61,8 @@ pub mod java {
     pub use jni::objects::JByteArray;
     /// Borrow a Java double array inside a callback with `java.env.cast_local::<JDoubleArray>(object)`.
     pub use jni::objects::JDoubleArray;
+    /// Borrow a Java int array inside a callback with `java.env.cast_local::<JIntArray>(object)`.
+    pub use jni::objects::JIntArray;
     pub use jni::objects::{JObject, JString};
 
     /// Build a local Java string without normalizing unpaired UTF-16 surrogates.
