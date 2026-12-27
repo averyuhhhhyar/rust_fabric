@@ -29,14 +29,14 @@ pub(super) fn pattern(source: &mut Context, input: &str) -> fabric::Result<Vec<S
     } else if token.starts_with("##") {
         categories(source, token, true)?
     } else if let Some(block) = token.strip_prefix('*') {
-        suggest(source, block)?
+        block_choices(source, block, Some(input))?
             .into_iter()
             .map(|word| format!("*{word}"))
             .collect()
     } else {
         let mut words = pattern_prefixes(token);
         if !token.starts_with('#') {
-            words.extend(suggest(source, token)?);
+            words.extend(block_choices(source, token, Some(input))?);
         }
         words
     };
@@ -121,7 +121,84 @@ fn clipboard(input: &str) -> Vec<String> {
     }
 }
 
+/// Piston advances only when the whole argument parsed. A lone weighted
+/// term is incomplete and an invalid earlier term can leave an exact
+/// block name editable. Conversely a second '%' can terminate an already
+/// valid legacy ID even if the displayed suffix is still incomplete.
+fn consumed(
+    pattern: Option<&str>,
+    exact: bool,
+    validate: impl FnOnce(&str) -> fabric::Result<bool>,
+) -> fabric::Result<bool> {
+    let Some(input) = pattern else {
+        return Ok(exact);
+    };
+    let (earlier, last) = mask::tail(input);
+    if earlier.is_empty() {
+        return Ok(exact && crate::function::unweighted(last) == last);
+    }
+    if exact
+        || last
+            .split_once('%')
+            .is_some_and(|(_, rest)| rest.contains('%'))
+    {
+        return validate(input);
+    }
+    Ok(false)
+}
+
+fn valid_pattern(source: &mut Context, input: &str) -> fabric::Result<bool> {
+    use crate::{
+        Error,
+        function::{BlockCatalog, Pattern},
+        local_session,
+    };
+    let identity = source.player_id()?.unwrap_or_default();
+    // Drop the borrow before registry and permission callbacks. The
+    // holder shares its immutable clipboard volume with the session.
+    let clipboard = if input.contains('#') {
+        local_session::clipboard(&identity)
+    } else {
+        None
+    };
+    let check = |ctx: &mut Context| {
+        let primary = if input
+            .as_bytes()
+            .windows(4)
+            .any(|s| s.eq_ignore_ascii_case(b"pos1"))
+        {
+            super::assigned_primary(&identity, &ctx.dimension()?)
+        } else {
+            None
+        };
+        match Pattern::parse(
+            &mut BlockCatalog::default(),
+            ctx,
+            clipboard.as_ref(),
+            input,
+            "<pattern>",
+            primary,
+        ) {
+            Ok(_) => Ok(true),
+            Err(Error::Game(error)) => Err(error),
+            Err(_) => Ok(false),
+        }
+    };
+    if let Some(level) = local_session::world(&identity) {
+        return Ok(source.with_level(&level, check)?.unwrap_or(false));
+    }
+    check(source)
+}
+
 pub(super) fn suggest(source: &mut Context, input: &str) -> fabric::Result<Vec<String>> {
+    block_choices(source, input, None)
+}
+
+fn block_choices(
+    source: &mut Context,
+    input: &str,
+    pattern: Option<&str>,
+) -> fabric::Result<Vec<String>> {
     let (previous, part) = mask::tail(input);
     let raw = part.trim_start_matches('!');
     let prefix = &input[..previous.len() + part.len() - raw.len()];
@@ -156,10 +233,10 @@ pub(super) fn suggest(source: &mut Context, input: &str) -> fabric::Result<Vec<S
         let registry = source.blocks()?;
         // An exact argument binds to its command part. Piston would then
         // suggest the next argument, never extensions of the current name.
-        if crate::function::legacy_block_input(raw).is_some()
+        let exact = crate::function::legacy_block_input(raw).is_some()
             || registry.id(&lower).is_some()
-            || !lower.contains(':') && registry.id(&format!("minecraft:{lower}")).is_some()
-        {
+            || !lower.contains(':') && registry.id(&format!("minecraft:{lower}")).is_some();
+        if consumed(pattern, exact, |input| valid_pattern(source, input))? {
             return Ok(Vec::new());
         }
         let mut names = namespaced(registry.keys(), &lower);
@@ -398,6 +475,43 @@ mod tests {
         }
         for input in ["!5%a", ".1%a", "2.1.3%a", "%a", "-3%a"] {
             assert_eq!(weighted_tail(input), input);
+        }
+    }
+
+    #[test]
+    fn exact_suffix_only_advances_when_the_whole_pattern_bound() {
+        for (input, exact, advanced) in [
+            ("stone", true, true),
+            ("^stone", true, true),
+            ("50%stone", true, false),
+            ("0%stone", true, false),
+            ("50%sto", false, false),
+            ("10%stone,50%sto", false, false),
+            ("chest{CustomName:'a,b'}", false, false),
+        ] {
+            assert_eq!(
+                consumed(Some(input), exact, |_| unreachable!()).unwrap(),
+                advanced
+            );
+        }
+        assert!(consumed(None, true, |_| unreachable!()).unwrap());
+        // Use the shared command parser for these ambiguous forms.
+        for (input, exact, valid) in [
+            ("50%stone,50%stone", true, true),
+            ("stone,,stone", true, false),
+            ("+1%stone,stone", true, false),
+            ("stone,10%10%sto", false, true),
+            ("stone,10%%sto", false, false),
+        ] {
+            let mut checked = false;
+            let advanced = consumed(Some(input), exact, |whole| {
+                checked = true;
+                assert_eq!(whole, input);
+                Ok(valid)
+            })
+            .unwrap();
+            assert!(checked);
+            assert_eq!(advanced, valid);
         }
     }
 

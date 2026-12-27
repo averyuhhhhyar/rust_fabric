@@ -152,11 +152,8 @@ impl<'a, 'env, 'local> EditSession<'a, 'env, 'local> {
                         self.pending.iter().skip(start).zip(old.states).enumerate()
                     {
                         self.post.record(self.state.reorder, at, after, raw);
+                        self.state.trace.world_result(at.into(), raw);
                         if let Some(before) = StateId::from_raw(raw) {
-                            self.state.trace.world_result(
-                                at.into(),
-                                before == after && self.entities.get(start + row).is_none(),
-                            );
                             self.history.record(
                                 at,
                                 before,

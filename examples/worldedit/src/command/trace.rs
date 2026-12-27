@@ -132,13 +132,16 @@ impl Trace {
         self.copy_only = self.active;
     }
 
-    // Native setBlockState returns null for an unchanged state. An NBT
-    // update can still succeed. BatchingExtent also collapses repeated
-    // writes, so only report a no-op if every observed write was one.
-    pub(crate) fn world_result(&mut self, at: Point, unchanged: bool) {
+    // TracingExtent records a false world.setBlock result. BlockBatch
+    // stores -1 for unchanged or rejected writes, including states with
+    // no history entry. A nonnegative receipt is a successful write,
+    // even when only the block entity changed. Keep repeated writes
+    // coalesced so unchanged copies of a changed cell stay silent.
+    pub(crate) fn world_result(&mut self, at: Point, previous: i32) {
         if !self.active {
             return;
         }
+        let unchanged = previous < 0;
         if unchanged {
             self.first_same.get_or_insert(at);
         }
@@ -339,9 +342,9 @@ mod tests {
         t.record(a, false);
         t.record(b, false);
         t.record_biome(a, true);
-        t.world_result(a, true);
-        t.world_result(b, false);
-        t.world_result(b, true);
+        t.world_result(a, -1);
+        t.world_result(b, 0);
+        t.world_result(b, -1);
         assert_eq!(t.mark_unchanged(), Some(a));
         assert_eq!(t.attempts[0][3], -1);
         assert_eq!(t.attempts[1][3], 0);
@@ -350,6 +353,30 @@ mod tests {
             "[SET_BIOME]"
         );
         assert_eq!(Failure::at_row(&t.attempts, 0), None);
+    }
+
+    #[test]
+    fn unchanged_paste_and_masked_block_and_biome_are_independent_stacks() {
+        let mut trace = Trace {
+            active: true,
+            ..Trace::default()
+        };
+        let copied = Point::new(30, 160, 30);
+        let masked = Point::new(31, 161, 30);
+        let tagged = Point::new(32, 161, 32);
+        for at in [copied, masked] {
+            trace.record(at, at == masked);
+            trace.record_biome(at, at == masked);
+        }
+        trace.record(tagged, false);
+        trace.world_result(copied, -1);
+        trace.world_result(tagged, 42);
+        assert_eq!(trace.mark_unchanged(), Some(copied));
+        assert_eq!(trace.attempts[0][3], -1);
+        assert_eq!(trace.attempts[4][3], 0);
+        let failed = Failure::at_row(&trace.attempts, 3).unwrap();
+        assert_eq!(failed.at, masked);
+        assert_eq!(failed.label(), "[SET_BLOCK, SET_BIOME]");
     }
 
     #[test]

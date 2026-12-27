@@ -144,19 +144,19 @@ pub(crate) fn world(identity: &str) -> Option<Rc<str>> {
 
 /// Suggestions may inspect a clipboard without opening a session or
 /// holding its borrow across a registry lookup.
+fn read_clipboard<R>(identity: &str, read: impl FnOnce(&ClipboardHolder) -> R) -> Option<R> {
+    let owner = existing(identity)?;
+    let actor = owner.try_borrow().ok()?;
+    let state = actor.worlds.get(actor.current.as_ref()?)?;
+    state.clipboard.as_ref().map(read)
+}
+
 pub(crate) fn has_clipboard(identity: &str) -> bool {
-    SESSIONS.with_borrow(|sessions| {
-        let Some(actor) = sessions.get(identity) else {
-            return false;
-        };
-        actor.try_borrow().is_ok_and(|actor| {
-            actor
-                .current
-                .as_ref()
-                .and_then(|key| actor.worlds.get(key))
-                .is_some_and(|s| s.clipboard.is_some())
-        })
-    })
+    read_clipboard(identity, |_| ()).is_some()
+}
+
+pub(crate) fn clipboard(identity: &str) -> Option<ClipboardHolder> {
+    read_clipboard(identity, Clone::clone)
 }
 
 pub(crate) fn existing(identity: &str) -> Option<Rc<RefCell<Actor>>> {
@@ -211,6 +211,8 @@ mod tests {
         actor.borrow_mut().in_world("a".into()).0.clipboard = Some(holder);
         assert!(has_clipboard("one"));
         assert!(!has_clipboard("two"));
+        let view = clipboard("one").unwrap();
+        assert!(clipboard("two").is_none());
         {
             let mut owner = actor.borrow_mut();
             let (other, _) = owner.in_world("b".into());
@@ -219,6 +221,11 @@ mod tests {
                 &original
             ));
             assert!(!has_clipboard("one"));
+            assert!(clipboard("one").is_none());
+            assert!(std::sync::Arc::ptr_eq(
+                &view.data,
+                &other.clipboard.as_ref().unwrap().data
+            ));
             assert!(owner.worlds["a"].clipboard.is_none());
         }
         assert!(has_clipboard("one"));
@@ -232,6 +239,7 @@ mod tests {
                 .clipboard
                 .is_none()
         );
+        drop(view);
         assert_eq!(Arc::strong_count(&original), 1);
         clear();
     }
