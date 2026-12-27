@@ -100,6 +100,12 @@ final class ClipboardLive {
             run.accept("//paste -o");
             test.assertTrue(level.getBlockState(at).is(Blocks.GRANITE)
                     && session.getClipboard() == holder, "Detached holder changed paste");
+            run.accept("//rotate 45");
+            var angled = holder.getTransform();
+            data.setBlock(point, BlockTypes.DIORITE.getDefaultState());
+            run.accept("//paste -o");
+            test.assertTrue(!angled.isIdentity() && holder.getTransform() == angled
+                    && level.getBlockState(at).is(Blocks.DIORITE), "Lost oblique rotation on API mutation");
             var unsafe = new ClipboardHolder(data);
             unsafe.setTransform(new AffineTransform().translate(2, 3, 4));
             try {

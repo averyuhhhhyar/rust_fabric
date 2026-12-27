@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The biome slots follow the state IDs in the same array. Sparse block
 //! entity indices refer to the state half, never the appended biome half.
-use super::Layout;
+use super::{Layout, Transform};
 use crate::extent::entities::session;
 use crate::extent::{biomes::BiomeVolume, clipboard::ClipboardHolder, transfer};
 use fabric::server::biomes::Biome;
@@ -150,7 +150,7 @@ impl Layout {
     pub(in super::super) fn upload(
         self,
         input: &[i32],
-        matrix: &[f64],
+        transform: Transform,
         keys: &[u8],
         tags: &[u8],
     ) -> Option<ClipboardHolder> {
@@ -158,7 +158,6 @@ impl Layout {
         if keys.len() > KEY_LIMIT || input.len() != if keys.is_empty() { n } else { 2 * n } {
             return None;
         }
-        let transform = super::orientation(matrix)?;
         let (ids, slots) = input.split_at(n);
         let mut clip = self.import(ids, transform)?;
         let data = Arc::get_mut(&mut clip.data)?;
@@ -191,17 +190,18 @@ impl Layout {
 #[cfg(test)]
 mod tests {
     use super::*;
-    const MATRIX: [f64; 12] = [1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0.];
 
     #[test]
     fn archived_records_follow_only_unedited_cells_in_java_order() {
         let layout = Layout::read(&[1, 2, 3, 2, 4, 6, 5, 6, 7]).unwrap();
         let ids = [0; 24];
         let tags = [0, 0, 0, 4, 0, 0, 0, 4, 10, 0, 0, 0];
-        let mut source = layout.upload(&ids, &MATRIX, &[], &tags).unwrap();
+        let mut source = layout
+            .upload(&ids, Transform::default(), &[], &tags)
+            .unwrap();
         let stale: Arc<[u8]> = vec![10, 0, 0, 3, 0, 1, b'x', 0, 0, 0, 5, 0].into();
         Arc::make_mut(&mut source.archive).extend([(0, Arc::clone(&stale)), (16, stale)]);
-        let mut next = layout.upload(&ids, &MATRIX, &[], &[]).unwrap();
+        let mut next = layout.upload(&ids, Transform::default(), &[], &[]).unwrap();
         assert!(layout.inherit(&source, &mut next, &[]).is_none());
         layout.inherit(&source, &mut next, &[0]).unwrap();
         assert!(Arc::ptr_eq(&next.archive, &source.archive));
@@ -209,17 +209,21 @@ mod tests {
             &next.data.entities[&16],
             &source.data.entities[&16]
         ));
-        let mut changed = layout.upload(&ids, &MATRIX, &[], &[]).unwrap();
+        let mut changed = layout.upload(&ids, Transform::default(), &[], &[]).unwrap();
         layout.inherit(&source, &mut changed, &[1 << 4]).unwrap();
         assert!(changed.data.entities.is_empty());
         assert!(!changed.archive.contains_key(&16));
         assert!(changed.archive.contains_key(&0));
         assert!(source.archive.contains_key(&16));
-        let mut injected = layout.upload(&ids, &MATRIX, &[], &tags).unwrap();
+        let mut injected = layout
+            .upload(&ids, Transform::default(), &[], &tags)
+            .unwrap();
         assert!(layout.inherit(&source, &mut injected, &[0]).is_none());
         let mut altered = ids;
         altered[4] = 1;
-        let mut mismatch = layout.upload(&altered, &MATRIX, &[], &[]).unwrap();
+        let mut mismatch = layout
+            .upload(&altered, Transform::default(), &[], &[])
+            .unwrap();
         assert!(layout.inherit(&source, &mut mismatch, &[0]).is_none());
     }
 
@@ -230,7 +234,9 @@ mod tests {
         let mut input = [0; 48];
         input[24 + 4] = 1;
         let tags = [0, 0, 0, 4, 0, 0, 0, 4, 10, 0, 0, 0];
-        let clip = layout.upload(&input, &MATRIX, keys, &tags).unwrap();
+        let clip = layout
+            .upload(&input, Transform::default(), keys, &tags)
+            .unwrap();
         assert_eq!(clip.data.biomes.as_ref().unwrap().cells[16], 1);
         assert_eq!(&*clip.data.entities[&16], &[10, 0, 0, 0]);
         let mut cells = [-1; 48];
@@ -248,13 +254,26 @@ mod tests {
         assert_eq!(cells, input);
         assert_eq!(names, keys[..]);
         assert_eq!(data, tags);
-        assert!(layout.upload(&input, &MATRIX, keys, &tags[..10]).is_none());
         assert!(
             layout
-                .upload(&input, &MATRIX, b"minecraft:air\nminecraft:air\n", &tags)
+                .upload(&input, Transform::default(), keys, &tags[..10])
+                .is_none()
+        );
+        assert!(
+            layout
+                .upload(
+                    &input,
+                    Transform::default(),
+                    b"minecraft:air\nminecraft:air\n",
+                    &tags
+                )
                 .is_none()
         );
         input[24] = -1;
-        assert!(layout.upload(&input, &MATRIX, keys, &tags).is_none());
+        assert!(
+            layout
+                .upload(&input, Transform::default(), keys, &tags)
+                .is_none()
+        );
     }
 }

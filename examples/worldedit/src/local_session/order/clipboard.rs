@@ -262,7 +262,18 @@ fn upload(
     let Some(layout) = Layout::read(fields) else {
         return UNSUPPORTED;
     };
-    let Some(mut clip) = layout.upload(ids, matrix, keys, blocks) else {
+    // A command can produce oblique rotations. Preserve the actual command
+    // basis verbatim when refreshing this exact holder. New JVM transforms
+    // still require a signed axis permutation. Never round a nearly equal matrix.
+    let unchanged = previous.as_ref().and_then(|old| {
+        let mut current = [0.; 12];
+        objects::coefficients(old.transform, &mut current);
+        (matrix == current).then_some(old.transform)
+    });
+    let Some(transform) = unchanged.or_else(|| objects::orientation(matrix)) else {
+        return UNSUPPORTED;
+    };
+    let Some(mut clip) = layout.upload(ids, transform, keys, blocks) else {
         return UNSUPPORTED;
     };
     if let Some(old) = &previous {
@@ -360,10 +371,44 @@ mod tests {
     const MATRIX: [f64; 12] = [1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0.];
 
     #[test]
+    fn native_oblique_rotation_survives_only_the_matching_alias() {
+        clear();
+        let mut source = Layout::read(&FRAME[..9])
+            .unwrap()
+            .upload(&[0, 1], Transform::default(), &[], &[])
+            .unwrap();
+        let turn = Transform::default().rotate(45., 10., 0.);
+        source.transform = turn;
+        let actor = for_actor("user".to_owned());
+        actor
+            .borrow()
+            .policy
+            .clipboard
+            .pending
+            .replace(Change::Replace(source));
+        let mut matrix = [0.; 12];
+        let initial = describe(b"user", &mut [0; 14], &mut matrix);
+        assert!(initial > 0);
+        assert_eq!(download(b"user", initial, &mut [0; 2], &mut [], &mut []), 2);
+        let write =
+            |version, values: &[f64]| upload(b"user", version, &FRAME, values, &[1, 1], &[], &[]);
+        let mut altered = matrix;
+        altered[0] = altered[0].next_up();
+        assert_eq!(write(initial, &altered), UNSUPPORTED);
+        assert_eq!(write(0, &matrix), UNSUPPORTED);
+        assert!(write(initial, &matrix) > initial);
+        assert_eq!(clipboard("user").unwrap().transform, turn);
+        assert_eq!(write(initial, &matrix), BUSY);
+        clear();
+    }
+
+    #[test]
     fn archive_edits_are_generation_bound_and_never_enter_live_payloads() {
         clear();
         let layout = Layout::read(&FRAME[..9]).unwrap();
-        let mut source = layout.upload(&[0, 1], &MATRIX, &[], &[]).unwrap();
+        let mut source = layout
+            .upload(&[0, 1], Transform::default(), &[], &[])
+            .unwrap();
         Arc::make_mut(&mut source.archive).insert(0, vec![10, 0, 0, 0].into());
         let actor = for_actor("user".to_owned());
         actor
