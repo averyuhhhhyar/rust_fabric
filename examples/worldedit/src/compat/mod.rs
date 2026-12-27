@@ -8,6 +8,7 @@ mod direction;
 mod eventbus;
 mod location;
 mod region_geometry;
+mod registry;
 mod side_effects;
 mod strings;
 mod vector_sort;
