@@ -59,6 +59,22 @@ public final class JnbtTagChecks {
         immutable(() -> child.getValue().clear());
         System.out.println("RF_RESULT compound " + inner.getValue().size());
 
+        for (String[] invalid : new String[][] {
+                {"{}", "1: Unexpected token: '}', expected Text"},
+                {"{id:'minecraft:chest',Items:[]}", "28: Unexpected token: ']'"},
+                {"{invalid}", "8: Unexpected token: '}', expected ':'"},
+                {"{'😺':[]}", "6: Unexpected token: ']'"},
+                {"{a:{b}}", "5: Unexpected token: '}', expected ':'"}}) {
+            try {
+                LinCompoundTag.readFrom(LinStringIO.readFromString(invalid[0]));
+                throw new AssertionError("Accepted " + invalid[0]);
+            } catch (Exception failure) {
+                // WorldEdit reports the diagnostic in its public NoMatchException.
+                String expected = "At character index " + invalid[1];
+                assert expected.equals(failure.getMessage()) : failure;
+            }
+        }
+
         var tree = LinCompoundTag.readFrom(LinStringIO.readFromString("{names:[one,two]}"));
         var list = tree.getListTag("names", LinTagType.stringTag());
         var names = new ListTag<>(list);

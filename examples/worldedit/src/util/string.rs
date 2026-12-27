@@ -56,13 +56,17 @@ fn close_byte(input: &str) -> Option<usize> {
 
 /// Java strings may contain unpaired surrogates. They are never brackets,
 /// escapes or quote delimiters, but still contribute one unit to an offset.
-pub(crate) fn close_utf16(input: &[u16]) -> Option<usize> {
-    match_close(input.iter().copied().enumerate().map(|(offset, unit)| {
+pub(crate) fn indexed_utf16(input: &[u16]) -> impl Iterator<Item = (usize, char)> {
+    input.iter().copied().enumerate().map(|(offset, unit)| {
         (
             offset,
             char::from_u32(u32::from(unit)).unwrap_or(char::REPLACEMENT_CHARACTER),
         )
-    }))
+    })
+}
+
+pub(crate) fn close_utf16(input: &[u16]) -> Option<usize> {
+    match_close(indexed_utf16(input))
 }
 
 pub fn find_matching_close_bracket(input: &str, open: usize) -> Option<usize> {

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package dev.rustfabric.worldedit;
 
+import com.mojang.brigadier.StringReader;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import java.io.ByteArrayOutputStream;
 import java.io.DataInput;
@@ -95,8 +96,15 @@ public final class NativeNbt {
     }
 
     public static LinCompoundTag parse(String text) throws IOException {
+        String error = NbtText.diagnostic(text);
+        if (!error.isEmpty()) throw new IOException(error);
+        return parseValidated(text);
+    }
+
+    static LinCompoundTag parseValidated(String text) throws IOException {
         try {
-            return fromMinecraft(TagParser.parseCompoundFully(text));
+            // WorldEdit reads one root and leaves any following stream content alone.
+            return fromMinecraft(TagParser.parseCompoundAsArgument(new StringReader(text)));
         } catch (CommandSyntaxException invalid) {
             throw new IOException("Invalid compound NBT", invalid);
         }

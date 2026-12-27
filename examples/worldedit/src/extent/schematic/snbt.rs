@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Display blocks and items in WorldEdit's compact syntax. Traverse the
 //! ordered stream so the order of keys survives in both chat and copy text.
+pub(crate) mod syntax;
+
 use super::nbt;
 use crate::{Error, Result};
 use fabric::java::{JByteArray, JObject, Java};
@@ -64,6 +66,13 @@ impl Decimal {
             Self::Double(v) => double(java, v),
         }
     }
+}
+
+/// Direct stream callers and malformed block literals need the original
+/// diagnostic. Valid block literals already passed this check in the span scan.
+#[fabric::java_export(class = "dev.rustfabric.worldedit.NbtText")]
+fn diagnostic(text: String) -> String {
+    syntax::first_tag(&text).err().unwrap_or_default()
 }
 
 /// Share the command formatter with the JVM block and item views. Validate the

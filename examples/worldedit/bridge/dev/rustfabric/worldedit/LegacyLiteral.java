@@ -11,6 +11,7 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import org.enginehub.linbus.tree.LinCompoundTag;
 
 /** Resolves actorless block literals to canonical states. Invalid input returns null. */
 public final class LegacyLiteral {
@@ -19,7 +20,8 @@ public final class LegacyLiteral {
     /**
      * End of the type name and optional NBT range, then key/value ranges in UTF-16 units.
      * Callers supply the trimmed text used for slicing. A malformed assignment has four
-     * negative indices. A structurally invalid literal has no spans.
+     * negative indices. A negative NBT end requests a deferred tag diagnostic.
+     * A structurally invalid literal has no spans.
      */
     public static int[] spans(String text) {
         if (text.length() > 65536) return null;
@@ -27,6 +29,13 @@ public final class LegacyLiteral {
         int used = LegacyKeys.literal(text.toCharArray(), spans);
         if (used < 3) return null;
         return used == spans.length ? spans : Arrays.copyOf(spans, used);
+    }
+
+    /** Valid tags were checked in the same native call that found their bounds. */
+    public static LinCompoundTag readTag(String text, int[] spans) throws IOException {
+        int end = spans[2];
+        String tag = text.substring(spans[1], Math.abs(end));
+        return end < 0 ? NativeNbt.parse(tag) : NativeNbt.parseValidated(tag);
     }
 
     // Legacy entries are literals. There is no actor, wildcard, or recursive legacy lookup.
@@ -61,7 +70,7 @@ public final class LegacyLiteral {
         if (spans[1] != spans[2]) {
             try {
                 // The mapper stores an immutable state, never the block entity payload.
-                NativeNbt.parse(text.substring(spans[1], spans[2]));
+                readTag(text, spans);
             } catch (IOException invalid) {
                 return null;
             }

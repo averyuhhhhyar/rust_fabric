@@ -7,6 +7,7 @@
 //! the iteration order of its reverse HashMultimap.
 
 use super::registry::Object;
+use crate::extent::schematic::snbt::syntax;
 use crate::util::string::close_utf16;
 use serde::Deserialize;
 use serde::de::{Error, MapAccess, Visitor};
@@ -156,11 +157,13 @@ fn literal(input: &[u16], spans: &mut [i32]) -> i32 {
         }
     }
     let tag = cursor;
+    let mut valid_tag = true;
     if input.get(cursor) == Some(&TAG) {
-        let Some(end) = close_utf16(&input[cursor..]) else {
+        let Some((end, valid)) = syntax::bounds(&input[cursor..]) else {
             return -1;
         };
         cursor += end + 1;
+        valid_tag = valid;
     }
     let rest = &input[cursor..];
     if rest.first().is_some_and(|&c| !extra(c))
@@ -168,7 +171,13 @@ fn literal(input: &[u16], spans: &mut [i32]) -> i32 {
     {
         return -1;
     }
-    spans[..3].copy_from_slice(&[name as i32, tag as i32, cursor as i32]);
+    // A negative end defers a syntax error until after property lookup.
+    let end = if valid_tag {
+        cursor as i32
+    } else {
+        -(cursor as i32)
+    };
+    spans[..3].copy_from_slice(&[name as i32, tag as i32, end]);
     used as i32
 }
 
@@ -220,6 +229,10 @@ mod tests {
         assert_eq!(&spans[..11], &[1, 11, 19, 2, 3, 4, 5, 6, 7, 8, 9]);
         assert_eq!(literal(&utf16("x[a=v,b]"), &mut spans), 11);
         assert_eq!(&spans[7..11], &[-1; 4]);
+        assert_eq!(literal(&utf16("x{}"), &mut spans), 3);
+        assert_eq!(&spans[..3], &[1, 1, -3]);
+        assert_eq!(literal(&utf16("x{bad}"), &mut spans), 3);
+        assert_eq!(&spans[..3], &[1, 1, -6]);
         assert_eq!(literal(&utf16("x;meta"), &mut spans), 3);
         for invalid in ["", "x[", "x[]", "x[a=b][c=d]", "x{}|meta", "x{", "x{}tail"] {
             assert_eq!(literal(&utf16(invalid), &mut spans), -1, "{invalid}");

@@ -121,9 +121,9 @@ public class DefaultBlockParser extends InputParser<BaseBlock> {
         values.putAll(properties(text, spans, type, context));
         BlockState state = resolve(type, values, context.isPreferringWildcard());
         LinCompoundTag tag = source == null ? null : source.getNbt();
-        if (spans[1] < spans[2]) {
+        if (spans[1] != spans[2]) {
             try {
-                var supplied = NativeNbt.parse(text.substring(spans[1], spans[2]));
+                var supplied = LegacyLiteral.readTag(text, spans);
                 tag = tag == null ? supplied : NativeNbt.merge(tag, supplied);
             } catch (IOException invalid) {
                 throw new NoMatchException(error("invalid-nbt", input, invalid.getMessage()));

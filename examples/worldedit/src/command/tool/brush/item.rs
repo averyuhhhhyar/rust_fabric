@@ -4,6 +4,7 @@
 //! Each use can change the next target, so hand ordered batches to the game.
 use super::{Arguments, Call, Error, Geometry, Hand, Mode, Point, Region, Result, rich};
 use crate::command::{arguments::direction, feedback::RED};
+use crate::extent::schematic::snbt::syntax::first_tag;
 use fabric::{
     java::{JObject, Java},
     server::{chat::RichSpan, commands::Context},
@@ -204,62 +205,6 @@ fn invalid_tag(input: &str, detail: &str) -> Error {
         component(input),
         component(detail)
     ))
-}
-
-/// LinStringIO reads one compound and ignores subsequent tokens. Validate
-/// missing names and values before Minecraft's more permissive tag parser.
-/// The index refers to UTF-16 units, including quotes and escapes.
-fn first_tag(tag: &str) -> std::result::Result<&str, String> {
-    if tag.is_empty() {
-        return Ok(tag);
-    }
-    let mut quote = None;
-    let mut escaped = false;
-    let mut depth = 0u32;
-    let mut previous = ' ';
-    for (offset, ch) in tag.char_indices() {
-        if let Some(delimiter) = quote {
-            if escaped {
-                escaped = false;
-            } else if ch == '\\' {
-                escaped = true;
-            } else if ch == delimiter {
-                quote = None;
-                previous = ch;
-            }
-            continue;
-        }
-        if ch.is_whitespace() {
-            continue;
-        }
-        match ch {
-            '"' | '\'' => quote = Some(ch),
-            '{' => depth += 1,
-            '}' | ']' => {
-                if matches!(previous, '{' | ':' | ',' | '[') {
-                    let index = tag[..offset].encode_utf16().count();
-                    let expected = if ch == '}' && matches!(previous, '{' | ',') {
-                        ", expected Text"
-                    } else {
-                        ""
-                    };
-                    return Err(format!(
-                        "At character index {index}: Unexpected token: '{ch}'{expected}"
-                    ));
-                }
-                if ch == '}' {
-                    depth -= 1;
-                    if depth == 0 {
-                        return Ok(&tag[..=offset]);
-                    }
-                }
-            }
-            _ => {}
-        }
-        previous = ch;
-    }
-    let end = tag.trim_end().encode_utf16().count().saturating_sub(1);
-    Err(format!("At character index {end}: Unexpected end of input"))
 }
 
 fn capture(source: &mut Context, name: &str, hand: i32, tag: &str) -> Result<String> {
