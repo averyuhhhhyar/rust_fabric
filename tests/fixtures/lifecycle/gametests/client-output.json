@@ -5,6 +5,8 @@
     "rf:a1", "rf:b1", "rf:a2", "rf:b2", "rf:c2",
     "rf:starting dedicated=false", "rf:started 0", "rf:server-start-tick",
     "rf:server-tick", "rf:players-ok", "rf:stopping parallel=true", "rf:stopped",
+    "rf:starting dedicated=false", "rf:started 0",
+    "rf:stopping parallel=true", "rf:stopped",
     "rf:client-stopping parallel=true"
   ]
 }

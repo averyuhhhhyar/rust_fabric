@@ -35,7 +35,7 @@ final class MobRendererChecks {
         check((MobRenderer<ContentMobs.Actor, ? extends LivingEntityRenderState, ?>) live, actor);
     }
 
-    static void trackAndReload(ClientGameTestContext context, TestSingleplayerContext world) {
+    static java.util.UUID trackAndReload(ClientGameTestContext context, TestSingleplayerContext world) {
         var server = world.getServer();
         int id = server.computeOnServer(game -> {
             var player = game.getPlayerList().getPlayers().getFirst();
@@ -49,33 +49,64 @@ final class MobRendererChecks {
             if (!level.addFreshEntity(actor)) throw new AssertionError("Add tracked mob");
             return actor.getId();
         });
-        try {
-            context.waitFor(client -> client.level.getEntity(id) instanceof ContentMobs.Actor actor
-                && actor.getRustData() == ~id, 200);
-            server.runOnServer(game -> {
-                var actor = (ContentMobs.Actor) game.getPlayerList().getPlayers().getFirst().level().getEntity(id);
-                actor.setRustData(2);
-            });
-            context.waitFor(client -> client.level.getEntity(id) instanceof ContentMobs.Actor actor
-                && actor.getRustData() == 2, 200);
-            var before = context.computeOnClient(client ->
-                client.getEntityRenderDispatcher().getRenderer(client.level.getEntity(id)));
-            var reload = context.computeOnClient(Minecraft::reloadResourcePacks);
-            context.waitFor(client -> reload.isDone(), 1200);
-            reload.join();
-            context.runOnClient(client -> {
-                var actor = (ContentMobs.Actor) client.level.getEntity(id);
-                if (actor.getRustData() != 2 || client.getEntityRenderDispatcher().getRenderer(actor) == before) {
-                    throw new AssertionError("Reload must rebuild the renderer and retain tracked state");
-                }
-                run(client);
-            });
-        } finally {
-            server.runOnServer(game -> {
-                var entity = game.getPlayerList().getPlayers().getFirst().level().getEntity(id);
-                if (entity instanceof ContentMobs.Actor actor) actor.discard();
-            });
+        context.waitFor(client -> client.level.getEntity(id) instanceof ContentMobs.Actor actor
+            && actor.getRustData() == ~id, 200);
+        server.runOnServer(game -> {
+            var actor = (ContentMobs.Actor) game.getPlayerList().getPlayers().getFirst().level().getEntity(id);
+            actor.setRustData(2);
+        });
+        context.waitFor(client -> client.level.getEntity(id) instanceof ContentMobs.Actor actor
+            && actor.getRustData() == 2, 200);
+        var before = context.computeOnClient(client ->
+            client.getEntityRenderDispatcher().getRenderer(client.level.getEntity(id)));
+        var reload = context.computeOnClient(Minecraft::reloadResourcePacks);
+        context.waitFor(client -> reload.isDone(), 1200);
+        reload.join();
+        context.runOnClient(client -> {
+            var actor = (ContentMobs.Actor) client.level.getEntity(id);
+            if (actor.getRustData() != 2 || client.getEntityRenderDispatcher().getRenderer(actor) == before) {
+                throw new AssertionError("Reload must rebuild the renderer and retain tracked state");
+            }
+            liveRenderer(client, actor);
+            run(client);
+        });
+        // Keep the same actor through a complete world save. A numeric entity
+        // ID can change between servers, so retain only its persistent UUID.
+        return context.computeOnClient(client -> client.level.getEntity(id).getUUID());
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void liveRenderer(Minecraft client, ContentMobs.Actor actor) {
+        var dispatched = client.getEntityRenderDispatcher().getRenderer(actor);
+        if (!(dispatched instanceof MobRenderer<?, ?, ?>)) throw new AssertionError("Missing tracked renderer");
+        trackedLayer((MobRenderer<ContentMobs.Actor, ? extends LivingEntityRenderState, ?>) dispatched, actor);
+    }
+
+    private static <S extends LivingEntityRenderState> void trackedLayer(
+            MobRenderer<ContentMobs.Actor, S, ?> renderer, ContentMobs.Actor actor) {
+        var state = renderer.createRenderState(actor, 0);
+        if (actor.getRustData() != 2 || !layer(renderer, state)
+                || !renderer.getTextureLocation(state).equals(Identifier.parse("minecraft:textures/entity/slime/slime.png"))) {
+            throw new AssertionError("Restored mob lost its tracked layer or texture");
         }
+    }
+
+    static void reconnected(ClientGameTestContext context, TestSingleplayerContext world, java.util.UUID id) {
+        context.waitFor(client -> client.level.getEntity(id) instanceof ContentMobs.Actor actor
+            && actor.getRustData() == 2, 400);
+        context.runOnClient(client -> {
+            var actor = (ContentMobs.Actor) client.level.getEntity(id);
+            liveRenderer(client, actor);
+            run(client);
+        });
+        world.getServer().runOnServer(game -> {
+            var level = game.getPlayerList().getPlayers().getFirst().level();
+            if (!(level.getEntity(id) instanceof ContentMobs.Actor actor) || actor.getRustData() != 2
+                    || !actor.isPersistenceRequired()) {
+                throw new AssertionError("Saved server actor missing after reconnect");
+            }
+            actor.discard();
+        });
         context.waitFor(client -> client.level.getEntity(id) == null, 200);
     }
 

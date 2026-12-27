@@ -79,7 +79,11 @@ public final class FabricEventsTest implements FabricClientGameTest {
 
     @Override
     public void runTest(ClientGameTestContext context) {
+        net.fabricmc.fabric.api.client.gametest.v1.world.TestWorldSave save;
+        ItemClientChecks.SavedInventory inventory;
+        java.util.UUID actor;
         try (var world = context.worldBuilder().create()) {
+            save = world.getWorldSave();
             world.getConnection().waitForChunksRender();
             context.waitTicks(5);
             new SectionChecks().run(context);
@@ -186,9 +190,17 @@ public final class FabricEventsTest implements FabricClientGameTest {
             });
             ClientKeyChecks.run(context);
             ItemClientChecks.run(context, world);
-            MobRendererChecks.trackAndReload(context, world);
+            actor = MobRendererChecks.trackAndReload(context, world);
             context.runOnClient(ItemClientChecks::afterReload);
             MenuClientChecks.run(context, world);
+            context.runOnClient(BlockAssetChecks::afterReload);
+            inventory = ItemClientChecks.pickUp(context, world);
+        }
+        context.waitFor(client -> client.player == null && client.level == null);
+        try (var world = save.open()) {
+            world.getConnection().waitForChunksRender();
+            inventory.verify(context, world);
+            MobRendererChecks.reconnected(context, world, actor);
             context.runOnClient(BlockAssetChecks::afterReload);
         }
     }

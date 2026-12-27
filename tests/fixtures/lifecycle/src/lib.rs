@@ -47,8 +47,10 @@ impl ModInitializer for Lifecycle {
             println!("rf:started {}", server.player_count()?);
             Ok(())
         });
-        // Two ordinary callbacks exercise worker reads and mutation invalidation.
-        ServerLifecycleEvents::SERVER_STARTED.register(|server| {
+        // Immutable registry snapshots survive a same-JVM world restart.
+        // Verify lazy first use and actual reuse on every subsequent start.
+        let first = AtomicBool::new(true);
+        ServerLifecycleEvents::SERVER_STARTED.register(move |server| {
             if let Some(motd) = server.motd()? {
                 server.set_motd("Rust Fabric ✓")?;
                 assert_eq!(server.motd()?.as_deref(), Some("Rust Fabric ✓"));
@@ -57,15 +59,21 @@ impl ModInitializer for Lifecycle {
             } else {
                 assert!(server.is_dedicated_server()?);
             }
-            assert!(fabric::minecraft::cached_blocks().is_none());
+            let initial = first.swap(false, Ordering::Relaxed);
+            let prior = fabric::minecraft::cached_blocks();
+            assert_eq!(prior.is_none(), initial);
             let items = server.items()?;
             content::check(items);
-            assert!(fabric::minecraft::cached_blocks().is_none());
+            assert_eq!(fabric::minecraft::cached_blocks().is_none(), initial);
             assert_eq!(
                 items.key(items.id("minecraft:diamond").unwrap()),
                 "minecraft:diamond"
             );
             let blocks = server.blocks()?;
+            if let Some(previous) = prior {
+                assert!(std::ptr::eq(previous, blocks));
+            }
+
             assert_eq!(
                 blocks.key(blocks.id("minecraft:stone").unwrap()),
                 "minecraft:stone"
@@ -76,7 +84,8 @@ impl ModInitializer for Lifecycle {
         });
         let completed = std::sync::Arc::new(AtomicBool::new(false));
         let applied = std::sync::Arc::clone(&completed);
-        let submitted = AtomicBool::new(false);
+        let submitted = std::sync::Arc::new(AtomicBool::new(false));
+        let reset = std::sync::Arc::clone(&submitted);
         let listeners = ServerTickEvents::END_SERVER_TICK.parallel_collect(
             move |server| {
                 if submitted.swap(true, Ordering::Relaxed) {
@@ -107,8 +116,12 @@ impl ModInitializer for Lifecycle {
         });
         ServerLifecycleEvents::SERVER_STOPPING.register(move |_| {
             expanded::check_server();
-            assert!(ASYNC_READY.load(Ordering::Acquire));
-            println!("rf:stopping parallel={}", completed.load(Ordering::Relaxed));
+            assert!(ASYNC_READY.swap(false, Ordering::AcqRel));
+            println!(
+                "rf:stopping parallel={}",
+                completed.swap(false, Ordering::Relaxed)
+            );
+            reset.store(false, Ordering::Relaxed);
             Ok(())
         });
         ServerLifecycleEvents::SERVER_STOPPED.register(|_| {

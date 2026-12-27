@@ -128,6 +128,62 @@ final class ItemClientChecks {
         }
     }
 
+    private record Pickup(java.util.UUID drop, int expected) {
+    }
+
+    record SavedInventory(java.util.UUID owner, int plain, int apples) {
+        boolean synchronizedWith(Player player) {
+            var inventory = player.getInventory();
+            return player.getUUID().equals(owner)
+                && inventory.countItem(item("tool")) == 1
+                && inventory.countItem(item("gem")) == 5
+                && inventory.countItem(item("plain")) == plain
+                && inventory.countItem(net.minecraft.world.item.Items.APPLE) == apples
+                && player.getMainHandItem().is(item("tool"))
+                && player.getMainHandItem().getDamageValue() == 47;
+        }
+
+        void verify(ClientGameTestContext context, TestSingleplayerContext world) {
+            world.getServer().runOnServer(game -> {
+                var player = game.getPlayerList().getPlayers().getFirst();
+                if (!synchronizedWith(player)) throw new AssertionError("Missing saved inventory on server");
+                var held = player.getMainHandItem();
+                checkTool(held);
+                if (held.getItem().use(player.level(), player, InteractionHand.MAIN_HAND)
+                    != InteractionResult.CONSUME) {
+                    throw new AssertionError("Reloaded tool lost its Rust behavior");
+                }
+            });
+            context.waitFor(client -> synchronizedWith(client.player), 200);
+            context.runOnClient(ItemClientChecks::afterReload);
+        }
+    }
+
+    static SavedInventory pickUp(ClientGameTestContext context, TestSingleplayerContext world) {
+        var server = world.getServer();
+        var pickup = server.computeOnServer(game -> {
+            var player = game.getPlayerList().getPlayers().getFirst();
+            var plain = item("plain");
+            int before = player.getInventory().countItem(plain);
+            var drop = new net.minecraft.world.entity.item.ItemEntity(player.level(),
+                player.getX(), player.getY(), player.getZ(), new ItemStack(plain, 3), 0, 0, 0);
+            drop.setNoPickUpDelay();
+            if (!player.level().addFreshEntity(drop)) throw new AssertionError("Spawn item drop");
+            return new Pickup(drop.getUUID(), before + 3);
+        });
+        // Let the normal collision tick add the drop to the inventory.
+        context.waitFor(client -> client.player.getInventory().countItem(item("plain")) == pickup.expected(), 200);
+        return server.computeOnServer(game -> {
+            var player = game.getPlayerList().getPlayers().getFirst();
+            var saved = new SavedInventory(player.getUUID(), pickup.expected(),
+                player.getInventory().countItem(net.minecraft.world.item.Items.APPLE));
+            if (player.level().getEntity(pickup.drop()) != null || !saved.synchronizedWith(player)) {
+                throw new AssertionError("Expected one server pickup and synchronized inventory");
+            }
+            return saved;
+        });
+    }
+
     static void afterReload(Minecraft client) {
         if (!client.player.getMainHandItem().getItemName().getString().equals("Test Tool")) {
             throw new AssertionError("Authored translation lost after reload");
