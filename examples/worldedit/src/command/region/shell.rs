@@ -3,11 +3,7 @@
 
 //! RegionShape visits blocks in region iterator order. Its pattern is
 //! sampled *before* testing membership, once per distinct probe.
-use crate::{
-    Error, Result,
-    math::BlockVector3 as Point,
-    regions::{Selection, round::Kind},
-};
+use crate::{Error, Result, math::BlockVector3 as Point, regions::Selection};
 
 pub(super) fn visit(
     shape: &Selection,
@@ -38,10 +34,7 @@ pub(super) fn visit(
         }
         draws[i]
     };
-    let mut visit_point = |p: Point| -> Result<()> {
-        if !shape.contains(p) {
-            return Ok(());
-        }
+    shape.points().try_for_each(|p| {
         let pick = draw(p);
         for offset in [
             Point::EAST,
@@ -62,33 +55,13 @@ pub(super) fn visit(
             }
         }
         Ok(())
-    };
-
-    let columns =
-        shape.polygon_count().is_some() || shape.round.is_some_and(|s| s.kind == Kind::Cylinder);
-    for z in min.z..=max.z {
-        if columns {
-            // FlatRegion3DIterator finishes each column before advancing X.
-            for x in min.x..=max.x {
-                for y in min.y..=max.y {
-                    visit_point(Point::new(x, y, z))?;
-                }
-            }
-        } else {
-            for y in min.y..=max.y {
-                for x in min.x..=max.x {
-                    visit_point(Point::new(x, y, z))?;
-                }
-            }
-        }
-    }
-    Ok(())
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::regions::{SelectionMode, Selector};
+    use crate::regions::{SelectionMode, Selector, round::Kind};
 
     fn column_shape() -> Selection {
         let mut s = Selector::default();

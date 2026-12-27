@@ -45,6 +45,40 @@ impl Selection {
         self.round.is_none() && self.polygon.is_none() && self.hull.is_none()
     }
 
+    /// WorldEdit's region iterators advance the fastest coordinate first.
+    /// Cuboids use X/Z/Y, polygon and cylinder columns use Y/X/Z, and
+    /// the remaining regions use X/Y/Z. A limited edit observes this order.
+    pub fn points(&self) -> impl Iterator<Item = Point> + '_ {
+        let (min, max) = (self.bounds.min(), self.bounds.max());
+        let columns =
+            self.polygon.is_some() || self.round.is_some_and(|s| s.kind == Kind::Cylinder);
+        let cuboid = self.is_cuboid();
+        let (planes, rows, cells) = if cuboid {
+            (min.y..=max.y, min.z..=max.z, min.x..=max.x)
+        } else if columns {
+            (min.z..=max.z, min.x..=max.x, min.y..=max.y)
+        } else {
+            (min.z..=max.z, min.y..=max.y, min.x..=max.x)
+        };
+        planes.flat_map(move |outer| {
+            let cells = cells.clone();
+            rows.clone()
+                .filter(move |&middle| !columns || self.contains(Point::new(middle, min.y, outer)))
+                .flat_map(move |middle| {
+                    cells.clone().filter_map(move |inner| {
+                        if cuboid {
+                            return Some(Point::new(inner, outer, middle));
+                        }
+                        if columns {
+                            return Some(Point::new(middle, inner, outer));
+                        }
+                        let point = Point::new(inner, middle, outer);
+                        self.contains(point).then_some(point)
+                    })
+                })
+        })
+    }
+
     /// Regions.asFlatRegion preserves polygons and cylinders. Regions
     /// without their own column iterator use the whole bounding cuboid.
     pub fn covers_column(&self, point: Point) -> bool {
@@ -606,6 +640,37 @@ mod tests {
             min_y: -8,
             max_y: 11,
         }
+    }
+
+    #[test]
+    fn region_visitor_advances_the_shape_specific_axis_first() {
+        let mut selector = Selector::default();
+        selector.switch(SelectionMode::Polygon { extend: false });
+        selector.update(false, Point::ZERO);
+        selector.update(true, Point::EAST * 2);
+        selector.update(true, Point::UP + Point::SOUTH * 2);
+        let selection = selector.selection().unwrap();
+        assert_eq!(
+            selection.points().take(4).collect::<Vec<_>>(),
+            [Point::ZERO, Point::UP, Point::EAST, Point::EAST + Point::UP]
+        );
+        let bounds = selection.bounds;
+        assert_eq!(
+            Selection::from(bounds).points().collect::<Vec<_>>(),
+            bounds.points().collect::<Vec<_>>()
+        );
+
+        let mut selector = Selector::default();
+        selector.switch(SelectionMode::Convex);
+        selector.update(false, Point::ZERO);
+        for p in [Point::EAST * 2, Point::UP * 2, Point::SOUTH * 2] {
+            selector.update(true, p);
+        }
+        let shape = selector.selection().unwrap();
+        assert_eq!(
+            shape.points().take(4).collect::<Vec<_>>(),
+            [Point::ZERO, Point::EAST, Point::EAST * 2, Point::UP]
+        );
     }
 
     #[test]
