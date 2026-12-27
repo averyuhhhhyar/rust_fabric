@@ -87,7 +87,7 @@ public final class ClipboardEntities {
             var child = children.getCompoundOrEmpty(i);
             var rider = riders.get(i);
             var id = world.registryAccess().lookupOrThrow(Registries.ENTITY_TYPE).getKey(rider.getType());
-            if (rider.getVehicle() != entity || id == null || !id.toString().equals(child.getStringOr("id", ""))
+            if (rider.getVehicle() != entity || id == null || !id.equals(Identifier.tryParse(child.getStringOr("id", "")))
                     || !matches(world, rider, child, depth + 1)) return false;
         }
         return true;
@@ -192,10 +192,7 @@ public final class ClipboardEntities {
         var registry = world.registryAccess().lookupOrThrow(Registries.ENTITY_TYPE);
         var type = registry.getOptional(Identifier.parse(tag.getStringOr("id", ""))).orElse(null);
         if (type == null || type == EntityTypes.PLAYER) return 0;
-        var created = EntityType.loadEntityRecursive(type, tag, world, EntitySpawnReason.COMMAND, loaded -> {
-            loaded.absSnapTo(x, y, z, yaw, pitch);
-            return loaded;
-        });
+        var created = load(world, type, tag, x, y, z, yaw, pitch);
         if (created == null || created.isPassenger() || !collect(world, created, group, 0)
                 || group.size() != expected) return 0;
         // Keep the handles of *all* generated objects before insertion. A mod
@@ -216,13 +213,73 @@ public final class ClipboardEntities {
         return reported && present == expected ? 1 : 2;
     }
 
+    private static Entity load(ServerLevel world, EntityType<?> type, CompoundTag tag,
+                               double x, double y, double z, float yaw, float pitch) {
+        return EntityType.loadEntityRecursive(type, tag, world, EntitySpawnReason.COMMAND, loaded -> {
+            loaded.absSnapTo(x, y, z, yaw, pitch);
+            return loaded;
+        });
+    }
+
+    /** Typed extent copies can remove their source on success. Confirm every destination first. */
+    public static Entity create(ServerLevel world, EntityType<?> type, CompoundTag tag,
+                                double x, double y, double z, float yaw, float pitch) {
+        check(world);
+        if (type == EntityTypes.PLAYER) return null;
+        var root = load(world, type, tag, x, y, z, yaw, pitch);
+        return root != null && insert(world, root, tag) ? root : null;
+    }
+
+    // Only for freshly loaded entities. Minecraft can silently omit an invalid
+    // passenger during load, and tryAdd checks UUIDs but ignores individual
+    // insertion failures. Unlike command history, a failed API call keeps no
+    // ledger, so clean up only the captured objects before returning failure.
+    static boolean insert(ServerLevel world, Entity root, CompoundTag tag) {
+        var group = new ArrayList<Entity>();
+        if (root.isPassenger() || !collect(world, root, group, 0) || !matches(world, root, tag, 0)) return false;
+        for (var member : group) if (world.getEntity(member.getId()) == member) return false;
+        RuntimeException failure = null;
+        try {
+            if (world.tryAddFreshEntityWithPassengers(root) && !root.isPassenger()
+                    && confirmed(world, group) && matches(world, root, tag, 0)) return true;
+        } catch (RuntimeException interrupted) {
+            failure = interrupted;
+        }
+        for (int i = group.size() - 1; i >= 0; i--) {
+            var member = group.get(i);
+            try {
+                if (!eligible(member) || member.level() != world || !linkedOnlyTo(member, group)) continue;
+                var byId = world.getEntity(member.getId());
+                var byUuid = world.getEntity(member.getUUID());
+                if ((byId == null || byId == member) && (byUuid == null || byUuid == member)) member.discard();
+            } catch (RuntimeException cleanup) {
+                // Do not strand the rest of the group or mask the insertion failure.
+                if (failure == null) failure = cleanup;
+                else if (cleanup != failure) failure.addSuppressed(cleanup);
+            }
+        }
+        if (failure != null) throw failure;
+        return false;
+    }
+
+    private static boolean confirmed(ServerLevel world, List<Entity> group) {
+        for (var member : group) {
+            if (!owned(world, member, group) || world.getEntity(member.getUUID()) != member) return false;
+        }
+        return true;
+    }
+
     private static boolean contains(List<Entity> members, Entity value) {
         for (var member : members) if (member == value) return true;
         return false;
     }
 
     private static boolean owned(ServerLevel world, Entity entity, List<Entity> members) {
-        if (!eligible(entity) || entity.level() != world || world.getEntity(entity.getId()) != entity) return false;
+        return eligible(entity) && entity.level() == world && world.getEntity(entity.getId()) == entity
+                && linkedOnlyTo(entity, members);
+    }
+
+    private static boolean linkedOnlyTo(Entity entity, List<Entity> members) {
         if (entity.isPassenger() && !contains(members, entity.getVehicle())) return false;
         for (var rider : entity.getPassengers()) if (!contains(members, rider)) return false;
         return true;

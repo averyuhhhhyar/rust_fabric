@@ -55,6 +55,8 @@ With `-e`, copy, stack and revolve include the non-player passengers of each sel
 
 To avoid losing source entities, cut and move still reject vehicles carrying passengers before changing blocks or replacing the clipboard. All operations reject mounted groups that contain a player or exceed the safety limits. Dismount passengers or omit `-e`.
 
+The typed `CoreMcWorld.createEntity` API also verifies that every passenger loaded, remained attached and is visible by both runtime ID and UUID in the destination level. Upstream can report a successful copy after a failed insertion. Here a rejected group returns `null`, and an exception from an insertion callback propagates. Both cases leave the source in place when using `ExtentEntityCopy.setRemoving(true)`. Cleanup skips objects that moved to another level or acquired unrelated riders.
+
 When a Sponge v3 schematic contains mobile entities, `//paste -e` and `/brush clipboard -e` refuse the request before editing the world or replacing a brush. Omit `-e` for block placement. `//paste -en` still selects the destination without editing it. Imported records can be saved again in Sponge v3. Loading the file never spawns entities.
 
 Schematic I/O runs synchronously. MCEdit conversion, Mojang data upgrades and online sharing are unfinished. Retain the originals when converting a schematic. The format names follow the reference command vocabulary. Local files use a confined directory, regular file checks and a staged write with no overwrite by default. The default config path assumes the process starts in its game directory. Schematic imports are limited to 128 MiB of decompressed NBT, 64 levels of nesting, 65,536 block states and 32 MiB of block-entity tags.

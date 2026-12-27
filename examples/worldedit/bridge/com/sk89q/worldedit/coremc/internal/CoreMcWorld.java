@@ -29,6 +29,7 @@ import com.sk89q.worldedit.world.block.BlockStateHolder;
 import com.sk89q.worldedit.world.item.ItemTypes;
 import com.sk89q.worldedit.world.weather.WeatherType;
 import com.sk89q.worldedit.world.weather.WeatherTypes;
+import dev.rustfabric.worldedit.ClipboardEntities;
 import dev.rustfabric.worldedit.NativeNbt;
 import java.lang.ref.WeakReference;
 import java.nio.file.Path;
@@ -45,8 +46,6 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.Clearable;
 import net.minecraft.world.InteractionHand;
-import net.minecraft.world.entity.EntitySpawnReason;
-import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.context.UseOnContext;
@@ -254,13 +253,9 @@ public final class CoreMcWorld extends AbstractWorld {
         var tag = data == null ? new CompoundTag() : NativeNbt.toMinecraft(data);
         removeIdentity(tag);
         tag.putString("id", id);
-        var entity = EntityType.loadEntityRecursive(type.get(), tag, level, EntitySpawnReason.COMMAND, loaded -> {
-            loaded.absSnapTo(location.getX(), location.getY(), location.getZ(), location.getYaw(), location.getPitch());
-            return loaded;
-        });
-        if (entity == null) return null;
-        level.addFreshEntityWithPassengers(entity);
-        return new CoreMcEntity(platform, entity);
+        var entity = ClipboardEntities.create(level, type.get(), tag, location.getX(), location.getY(),
+            location.getZ(), location.getYaw(), location.getPitch());
+        return entity == null ? null : new CoreMcEntity(platform, entity);
     }
 
     static void removeIdentity(CompoundTag tag) {
