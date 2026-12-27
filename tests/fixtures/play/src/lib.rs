@@ -12,8 +12,20 @@ impl ModInitializer for PlayTest {
     fn on_initialize() {
         // Deliberately retain a single token to probe wrong-player and stale sends.
         static SAVED: Mutex<Option<PlayConnection>> = Mutex::new(None);
-        static PEER: PlayChannel = PlayChannel::new("playtest:peer", 256, 256);
+        static OWNED: PlayChannel =
+            PlayChannel::new("playtest:owned", 1, 1).unless_mod_loaded("rustfabric-play-test");
+        static PEER: PlayChannel =
+            PlayChannel::new("playtest:peer", 256, 256).unless_mod_loaded("playtest-absent");
+
+        OWNED
+            .register(|_, _, _| panic!("foreign channel reached Rust"))
+            .unwrap();
         PEER.register(|ctx, peer, bytes| {
+            assert!(!OWNED.is_registered());
+            assert_eq!(OWNED.connection(ctx)?, None);
+            assert!(!OWNED.send(ctx, peer, bytes)?);
+            assert!(!OWNED.send_unannounced(ctx, peer, bytes)?);
+            assert!(PEER.is_registered());
             assert_eq!(PEER.connection(ctx)?, Some(peer));
             assert!(!PEER.send(ctx, peer, bytes)?);
             assert!(PEER.send_unannounced(ctx, peer, &[0; 257]).is_err());
