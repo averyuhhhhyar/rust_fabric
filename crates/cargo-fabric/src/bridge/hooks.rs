@@ -107,6 +107,7 @@ pub fn reflection(m: &Mod, plan: &Plan) -> Result<String> {
 
 pub fn source(root: &Path, class: &str, body: &str, cmd: &mut Command) -> Result<()> {
     ensure!(class_name(class), "expected a fully qualified class name");
+    super::templates::check(class, body)?;
     let path = root.join(format!("{}.java", class.replace('.', "/")));
     ensure!(!path.exists(), "duplicate Java class {class}");
     fs::create_dir_all(path.parent().context("missing Java source root")?)?;
@@ -176,18 +177,18 @@ pub fn compile(m: &Mod, tmp: &Path, cmd: &mut Command, classpath: &[PathBuf]) ->
     }
     for (class, template, selected) in vulkan_classes(m) {
         if selected {
-            let body = template
-                .replace("@PACKAGE@", &m.namespace)
-                .replace("@SYMBOL@", &m.vulkan_symbol())
-                .replace(
-                    "@FEATURES@",
-                    if m.ray_query {
-                        "RayQuery.enabled(backend)"
-                    } else {
-                        "0"
-                    },
-                )
-                .replace("@ID@", &m.id.replace('_', "_1").replace('-', "_0"));
+            let mut body = super::client::names(m, template);
+            if body.contains("@SYMBOL@") {
+                body = body.replace("@SYMBOL@", &m.vulkan_symbol());
+            }
+            if body.contains("@FEATURES@") {
+                let features = if m.ray_query {
+                    "RayQuery.enabled(backend)"
+                } else {
+                    "0"
+                };
+                body = body.replace("@FEATURES@", features);
+            }
             source(tmp, &format!("{}.{class}", m.namespace), &body, cmd)?;
         }
     }

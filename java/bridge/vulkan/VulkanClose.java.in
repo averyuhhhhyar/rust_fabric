@@ -8,7 +8,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 abstract class VulkanClose {
     // RenderPearl waited for the graphics queue here. The device is still alive.
     @Inject(method = "destroy()V", at = @At("RETURN"))
-    private void rf$@ID@$close(CallbackInfo ci) {
+    private void rf$@UNIQUE@$close(CallbackInfo ci) {
         @PACKAGE@.VulkanBridge.close((VulkanAccess) this);
     }
 }

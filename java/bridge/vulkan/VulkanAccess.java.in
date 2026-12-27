@@ -7,7 +7,7 @@ import org.spongepowered.asm.mixin.gen.Invoker;
 
 @Mixin(VulkanCommandEncoder.class)
 public interface VulkanAccess {
-    @Accessor("device") VulkanDevice rf$@ID@$device();
-    @Accessor("currentSubmitIndex") long rf$@ID@$submission();
-    @Invoker("commandBuffer") VkCommandBuffer rf$@ID@$commands();
+    @Accessor("device") VulkanDevice rf$@UNIQUE@$device();
+    @Accessor("currentSubmitIndex") long rf$@UNIQUE@$submission();
+    @Invoker("commandBuffer") VkCommandBuffer rf$@UNIQUE@$commands();
 }

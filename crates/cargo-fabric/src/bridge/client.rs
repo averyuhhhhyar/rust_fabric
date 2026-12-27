@@ -37,9 +37,25 @@ pub(super) fn adapters(m: &Mod) -> impl Iterator<Item = (&'static str, &'static 
     .into_iter()
 }
 
+/// Graphics mixin members need one Java-safe name on both sides of
+/// accessor calls. Resource keys and labels still use the raw Fabric ID.
+pub(super) fn names(m: &Mod, source: &str) -> String {
+    let mut source = source.replace("@PACKAGE@", &m.namespace);
+    if source.contains("@ID@") {
+        source = source.replace("@ID@", &m.id);
+    }
+    if source.contains("@UNIQUE@") {
+        // Match the last segment emitted by #[fabric::init]. Escape the
+        // underscore first so foo-bar, foo_bar and foo_0bar stay distinct.
+        let unique = m.id.replace('_', "_1").replace('-', "_0");
+        source = source.replace("@UNIQUE@", &unique);
+    }
+    source
+}
+
 fn materialize(m: &Mod, template: &str) -> String {
     let c = m.client;
-    super::selected(template, |name| match name {
+    let body = super::selected(template, |name| match name {
         "ui" => c.options || c.startup,
         "options" => c.options,
         "startup" => c.startup,
@@ -49,10 +65,8 @@ fn materialize(m: &Mod, template: &str) -> String {
         "lifecycle" => c.lifecycle(),
         "vulkan" => m.vulkan,
         _ => panic!("unknown client template key {name}"),
-    })
-    .replace("@PACKAGE@", &m.namespace)
-    .replace("@ID@", &m.id)
-    .replace("@UNIQUE@", &m.id.replace('_', "_1").replace('-', "_0"))
+    });
+    names(m, &body)
 }
 
 pub(super) fn compile(m: &Mod, plan: &Plan, tmp: &Path, javac: &mut Command) -> Result<()> {

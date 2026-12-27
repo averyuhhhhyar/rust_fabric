@@ -36,6 +36,7 @@ mod nested;
 mod publication_tests;
 mod relocated;
 mod sections;
+mod templates;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -530,7 +531,9 @@ fn prepare_java(
     let classes = tmp.join("classes");
     fs::create_dir_all(&classes)?;
     let native = tmp.join("NativeBridge.java");
-    fs::write(&native, bridge(m, libs, plan)?)?;
+    let body = bridge(m, libs, plan)?;
+    templates::check("NativeBridge", &body)?;
+    fs::write(&native, body)?;
     let mut javac = tools.java("javac")?;
     let sources = hooks::java_sources(package, tmp, &mut javac)?;
     let provided = tools.java_provided(

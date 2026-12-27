@@ -87,7 +87,7 @@ public final class VulkanBridge {
     private static VulkanAccess open() {
         if (!(RenderSystem.getDevice().createCommandEncoder() instanceof FrontendCommandEncoder front)
                 || !(front.backend() instanceof VulkanAccess access)) return null;
-        var backend = access.rf$@ID@$device();
+        var backend = access.rf$@UNIQUE@$device();
         var queue = backend.graphicsQueue();
         var device = backend.vkDevice();
         long handle = device.address();
@@ -107,7 +107,7 @@ public final class VulkanBridge {
         int result;
         try {
             result = (int) Renderer.RENDER.invokeExact(
-                active.rf$@ID@$commands().address(), color.vkImage(), active.rf$@ID@$submission(), packet,
+                active.rf$@UNIQUE@$commands().address(), color.vkImage(), active.rf$@UNIQUE@$submission(), packet,
                 color.getWidth(0), color.getHeight(0), VulkanConst.toVk(color.getFormat()), stage);
         } catch (Throwable e) {
             throw new IllegalStateException("Vulkan frame downcall failed", e);

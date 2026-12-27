@@ -5,5 +5,5 @@ import org.spongepowered.asm.mixin.gen.Accessor;
 
 @Mixin(VulkanDevice.class)
 public interface VulkanFeatures {
-    @Accessor("enabledFeatures") FeatureSet rf$@ID@$features();
+    @Accessor("enabledFeatures") FeatureSet rf$@UNIQUE@$features();
 }

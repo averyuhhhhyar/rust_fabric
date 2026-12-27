@@ -7,7 +7,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(GameRenderer.class)
 abstract class VulkanPrepare {
     @Inject(method = "render()V", at = @At("HEAD"))
-    private void rf$@ID@$prepare(CallbackInfo ci) {
+    private void rf$@UNIQUE@$prepare(CallbackInfo ci) {
         @PACKAGE@.VulkanBridge.prepare(((GameRenderer) (Object) this).mainRenderTarget());
     }
 }

@@ -9,7 +9,7 @@ abstract class RustFrameMixin {
     @Inject(method = "render()V", at = @At(value = "INVOKE",
         target = "Lnet/minecraft/client/renderer/GameRenderer;applyPostEffects()V",
         shift = At.Shift.AFTER))
-    private void rf$@ID@$frame(CallbackInfo ci) {
+    private void rf$@UNIQUE@$frame(CallbackInfo ci) {
         if (!@PACKAGE@.VulkanBridge.postEnabled()) return;
         @PACKAGE@.VulkanBridge.draw(((GameRenderer) (Object) this).mainRenderTarget(), 0, 0);
     }

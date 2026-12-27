@@ -10,7 +10,7 @@ import org.spongepowered.asm.mixin.injection.At;
 @Mixin(VulkanFeatureSets.class)
 abstract class RayQueryMixin {
     @ModifyReturnValue(method = "optionalFeatureSets()Ljava/util/Set;", at = @At("RETURN"))
-    private static Set<FeatureSet> rf$@ID@$optional(Set<FeatureSet> original) {
+    private static Set<FeatureSet> rf$@UNIQUE@$optional(Set<FeatureSet> original) {
         if (Boolean.getBoolean("rustfabric.vulkan.disableRayQuery")) return original;
         var requested = new HashSet<>(original);
         requested.add(RayQuery.REQUEST);

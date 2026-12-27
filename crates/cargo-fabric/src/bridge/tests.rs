@@ -140,6 +140,74 @@ fn vulkan_lookups_preserve_the_full_mod_namespace() -> Result<()> {
 }
 
 #[test]
+fn graphics_mixins_share_the_escaped_id_and_keep_raw_translation_keys() -> Result<()> {
+    use fabric_codegen::usage::{Mode, Selection};
+
+    let plan = Selection::new(Mode::Selected, BTreeSet::new()).plan()?;
+    for (id, unique) in [
+        ("ice-ray", "ice_0ray"),
+        ("ice_ray", "ice_1ray"),
+        ("ice_0ray", "ice_10ray"),
+    ] {
+        let namespace = format!("dev.example.{unique}");
+        let mut m: Mod = serde_json::from_value(json!({
+            "package": "sample", "id": id, "class": "Sample", "namespace": namespace,
+            "symbol": "rustfabric_test_initialize"
+        }))?;
+        m.client.startup = true;
+        m.client.options = true;
+        m.client.sections = true;
+        m.client.light = true;
+        m.client.neighborhood = true;
+        m.vulkan = true;
+        m.ray_query = true;
+        m.world = true;
+        m.prepare = true;
+        m.post = true;
+
+        // Render the actual selected classes. Creating a Command only records
+        // source arguments and does not require a system JDK.
+        let root = tempfile::tempdir()?;
+        let mut compiler = std::process::Command::new("javac");
+        hooks::compile(&m, root.path(), &mut compiler, &[])?;
+        client::compile(&m, &plan, root.path(), &mut compiler)?;
+        let mut checked = BTreeSet::new();
+        for argument in compiler.get_args() {
+            let path = Path::new(argument);
+            if path.extension().is_none_or(|extension| extension != "java") {
+                continue;
+            }
+            let source = fs::read_to_string(path)?;
+            for token in [
+                "@PACKAGE@",
+                "@ID@",
+                "@UNIQUE@",
+                "@FEATURES@",
+                "@SYMBOL@",
+                "// @if ",
+                "// @end",
+            ] {
+                assert!(!source.contains(token), "left {token} in {path:?}");
+            }
+            let name = path.file_stem().unwrap().to_str().unwrap();
+            if matches!(name, "VulkanAccess" | "VulkanBridge" | "ClientLifecycle") {
+                assert!(
+                    source.contains(&format!("rf${unique}$")),
+                    "{name} in {namespace}"
+                );
+                checked.insert(name.to_owned());
+            }
+            if name == "Startup" {
+                assert!(source.contains(&format!("{id}.continue")));
+                checked.insert(name.to_owned());
+            }
+        }
+        assert_eq!(checked.len(), 4);
+    }
+    Ok(())
+}
+
+#[test]
 fn declared_java_entrypoints_can_use_inactive_initializer_names() -> Result<()> {
     let mut m: Mod = serde_json::from_value(json!({
         "package":"foo", "id":"foo", "class":"Foo", "namespace":"dev.example.foo",

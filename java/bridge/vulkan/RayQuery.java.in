@@ -25,7 +25,7 @@ public final class RayQuery {
     private static int mask;
 
     static int enabled(VulkanDevice device) {
-        var features = ((VulkanFeatures) (Object) device).rf$@ID@$features();
+        var features = ((VulkanFeatures) (Object) device).rf$@UNIQUE@$features();
         if (last != features) {
             mask = features.contains(REQUEST) ? 1 : 0;
             last = features;
