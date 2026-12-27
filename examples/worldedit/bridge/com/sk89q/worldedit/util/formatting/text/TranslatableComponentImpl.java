@@ -22,10 +22,16 @@ record TranslatableComponentImpl(dev.rustfabric.worldedit.adventure.text.Transla
         return new TranslatableComponentImpl(asAdventure.style(next.asAdventure()), next, children, args);
     }
 
+    @Override public TranslatableComponent args(Component... values) { return args(List.of(values)); }
+
     @Override public TranslatableComponent args(List<? extends Component> values) {
         List<Component> copy = List.copyOf(values);
         return new TranslatableComponentImpl(
             asAdventure.arguments(copy.stream().map(Component::asAdventure).toList()), style, children, copy);
+    }
+
+    @Override public TranslatableComponent.Builder toBuilder() {
+        return TranslatableComponent.builder(key()).args(args).style(style).append(children);
     }
 
     @Override public String toString() {

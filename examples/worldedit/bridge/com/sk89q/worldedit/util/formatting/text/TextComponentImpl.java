@@ -31,6 +31,10 @@ record TextComponentImpl(dev.rustfabric.worldedit.adventure.text.TextComponent a
         return new TextComponentImpl(asAdventure.style(next.asAdventure()), next, children);
     }
 
+    @Override public TextComponent.Builder toBuilder() {
+        return TextComponent.builder(content()).style(style).append(children);
+    }
+
     @Override public String toString() {
         return "TextComponentImpl{content=" + content()
             + ", children=" + children + ", style=" + style + "}";

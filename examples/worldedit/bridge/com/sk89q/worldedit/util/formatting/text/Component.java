@@ -6,7 +6,6 @@ import com.sk89q.worldedit.util.formatting.text.event.HoverEvent;
 import com.sk89q.worldedit.util.formatting.text.format.Style;
 import com.sk89q.worldedit.util.formatting.text.format.TextColor;
 import com.sk89q.worldedit.util.formatting.text.format.TextDecoration;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Consumer;
@@ -34,11 +33,35 @@ public interface Component {
     List<Component> children();
     Component children(List<Component> children);
 
-    default Component append(Component child) {
-        var next = new ArrayList<>(children());
-        next.add(child);
-        return children(next);
+    Component append(Component child);
+    default Component append(ComponentBuilder<?, ?> child) { return append(child.build()); }
+
+    default boolean contains(Component target) {
+        if (this == target) return true;
+        for (var child : children()) if (child.contains(target)) return true;
+        if (hoverEvent() != null) return hoverEvent().value().contains(target);
+        return false;
     }
+
+    default void detectCycle(Component child) {
+        if (child.contains(this)) {
+            throw new IllegalStateException("Component cycle detected between " + this + " and " + child);
+        }
+    }
+
+    default Component style(Consumer<Style.Builder> edit, Style.Merge.Strategy strategy) {
+        return style(style().edit(edit, strategy));
+    }
+    default Component mergeStyle(Component other) { return style(style().merge(other.style())); }
+    default Component mergeStyle(Component other, Style.Merge... fields) {
+        return mergeStyle(other, Style.Merge.of(fields));
+    }
+    default Component mergeStyle(Component other, Set<Style.Merge> fields) {
+        return style(style().merge(other.style(), fields));
+    }
+    default Component mergeColor(Component other) { return mergeStyle(other, Style.Merge.COLOR); }
+    default Component mergeDecorations(Component other) { return mergeStyle(other, Style.Merge.DECORATIONS); }
+    default Component mergeEvents(Component other) { return mergeStyle(other, Style.Merge.EVENTS); }
 
     Style style();
     Component style(Style style);

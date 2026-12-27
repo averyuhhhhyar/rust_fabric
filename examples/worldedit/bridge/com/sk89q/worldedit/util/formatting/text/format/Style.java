@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package com.sk89q.worldedit.util.formatting.text.format;
 
+import com.sk89q.worldedit.util.formatting.text.Component;
 import com.sk89q.worldedit.util.formatting.text.event.ClickEvent;
 import com.sk89q.worldedit.util.formatting.text.event.HoverEvent;
 import dev.rustfabric.worldedit.adventure.text.format.NamedTextColor;
@@ -54,6 +55,52 @@ public final class Style {
         operation.accept(result);
         return result.build();
     }
+
+    public enum Merge {
+        COLOR, DECORATIONS, EVENTS, INSERTION;
+
+        public enum Strategy {
+            ALWAYS { @Override boolean replaces(Object current) { return true; } },
+            NEVER { @Override boolean replaces(Object current) { return false; } },
+            IF_ABSENT_ON_TARGET { @Override boolean replaces(Object current) { return current == null; } };
+
+            abstract boolean replaces(Object current);
+        }
+
+        private static final Set<Merge> ALL = of(values());
+        private static final Set<Merge> VISUAL = of(COLOR, DECORATIONS);
+
+        public static Set<Merge> all() { return ALL; }
+        public static Set<Merge> colorAndDecorations() { return VISUAL; }
+        public static Set<Merge> of(Merge... values) {
+            var fields = EnumSet.noneOf(Merge.class);
+            java.util.Collections.addAll(fields, values);
+            return java.util.Collections.unmodifiableSet(fields);
+        }
+    }
+
+    public Style edit(Consumer<Builder> edit, Merge.Strategy strategy) {
+        if (strategy == Merge.Strategy.ALWAYS) return edit(edit);
+        return of(edit).merge(this, strategy);
+    }
+
+    public Style merge(Style value) { return merge(value, Merge.all()); }
+    public Style merge(Style value, Merge.Strategy strategy) { return merge(value, strategy, Merge.all()); }
+    public Style merge(Style value, Merge field) { return merge(value, Set.of(field)); }
+    public Style merge(Style value, Merge.Strategy strategy, Merge field) {
+        return merge(value, strategy, Set.of(field));
+    }
+    public Style merge(Style value, Merge... fields) { return merge(value, Merge.of(fields)); }
+    public Style merge(Style value, Merge.Strategy strategy, Merge... fields) {
+        return merge(value, strategy, Merge.of(fields));
+    }
+    public Style merge(Style value, Set<Merge> fields) { return merge(value, Merge.Strategy.ALWAYS, fields); }
+    public Style merge(Style value, Merge.Strategy strategy, Set<Merge> fields) {
+        return toBuilder().merge(value, strategy, fields).build();
+    }
+    public Style mergeColor(Style value) { return merge(value, Merge.COLOR); }
+    public Style mergeDecorations(Style value) { return merge(value, Merge.DECORATIONS); }
+    public Style mergeEvents(Style value) { return merge(value, Merge.EVENTS); }
 
     public boolean isEmpty() { return delegate.isEmpty() && click == null && hover == null; }
     public TextColor color() {
@@ -110,7 +157,9 @@ public final class Style {
         private ClickEvent click;
         private HoverEvent hover;
 
-        private Builder(Style base) {
+        protected Builder() { this(EMPTY); }
+        protected Builder(Component component) { this(component.style()); }
+        protected Builder(Style base) {
             delegate = base.delegate.toBuilder();
             click = base.click;
             hover = base.hover;
@@ -149,6 +198,31 @@ public final class Style {
 
         public Builder insertion(String value) {
             delegate.insertion(value);
+            return this;
+        }
+
+        public Builder merge(Style value) { return merge(value, Merge.all()); }
+        public Builder merge(Style value, Merge.Strategy strategy) { return merge(value, strategy, Merge.all()); }
+        public Builder merge(Style value, Merge... fields) { return merge(value, Merge.of(fields)); }
+        public Builder merge(Style value, Merge.Strategy strategy, Merge... fields) {
+            return merge(value, strategy, Merge.of(fields));
+        }
+        public Builder merge(Style value, Set<Merge> fields) { return merge(value, Merge.Strategy.ALWAYS, fields); }
+        public Builder merge(Style value, Merge.Strategy strategy, Set<Merge> fields) {
+            if (strategy == Merge.Strategy.NEVER || fields.isEmpty()) return this;
+            var selected = EnumSet.noneOf(dev.rustfabric.worldedit.adventure.text.format.Style.Merge.class);
+            for (var field : fields) {
+                if (field != Merge.EVENTS) {
+                    selected.add(dev.rustfabric.worldedit.adventure.text.format.Style.Merge.valueOf(field.name()));
+                }
+            }
+            delegate.merge(value.delegate,
+                dev.rustfabric.worldedit.adventure.text.format.Style.Merge.Strategy.valueOf(strategy.name()), selected);
+            // Retain the legacy event payload even when its URI or page cannot be mapped.
+            if (fields.contains(Merge.EVENTS)) {
+                if (value.click != null && strategy.replaces(click)) clickEvent(value.click);
+                if (value.hover != null && strategy.replaces(hover)) hoverEvent(value.hover);
+            }
             return this;
         }
 

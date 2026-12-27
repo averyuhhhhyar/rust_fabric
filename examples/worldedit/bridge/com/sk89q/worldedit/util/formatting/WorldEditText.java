@@ -6,7 +6,7 @@ package com.sk89q.worldedit.util.formatting;
 import com.sk89q.worldedit.util.formatting.text.Component;
 import com.sk89q.worldedit.util.formatting.text.TextComponent;
 import com.sk89q.worldedit.util.formatting.text.TranslatableComponent;
-import dev.rustfabric.worldedit.adventure.text.renderer.TranslatableComponentRenderer;
+import com.sk89q.worldedit.util.formatting.text.renderer.TranslatableComponentRenderer;
 import java.text.MessageFormat;
 import java.util.Locale;
 import java.util.ResourceBundle;
@@ -14,10 +14,7 @@ import java.util.ResourceBundle;
 /** Component formatting for the built-in parser vocabulary. */
 public final class WorldEditText {
     private static final TranslatableComponentRenderer<Locale> RENDERER =
-        new TranslatableComponentRenderer<>() {
-            @Override
-            protected MessageFormat translate(String key, Locale locale) { return lookup(locale, key); }
-        };
+        TranslatableComponentRenderer.from(WorldEditText::lookup);
 
     private WorldEditText() {}
 
@@ -28,7 +25,7 @@ public final class WorldEditText {
     }
 
     public static Component format(Component component, Locale locale) {
-        return Component.fromAdventure(RENDERER.render(component.asAdventure(), locale));
+        return RENDERER.render(component, locale);
     }
 
     public static String reduceToText(Component component, Locale locale) {

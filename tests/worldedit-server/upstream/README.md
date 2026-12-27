@@ -84,6 +84,15 @@ empty and styled literals, command and hover actions, decorations, numeric text
 and translation arguments. These are call-level checks. The complete legacy text
 library API extends beyond the covered WorldEdit signatures.
 
+Run [BuilderChecks.java](BuilderChecks.java) with the same two classpaths.
+Compare all 59 lines, including builder reuse, command output, style merges,
+translated arguments, lookup order and the original errors for item and entity
+hover payloads. Preserve empty arguments and the distinction between missing
+keys and translated text. Also compile against the candidate and run against
+the release to check the opposite direction of binary compatibility. With a
+fresh native cache containing a regular file named `worldedit`, the candidate
+must fail at `StyleFormat.layout` while initializing the JSON codec.
+
 The upstream core replay includes the original `DeprecationUtilTest`. For additional cases, compile [OverrideChecks.java](OverrideChecks.java) once against the pinned release, then run its unchanged classes against the release and the candidate separately. Use the same managed JDK and the core replay dependencies. Check for five matching `RF_RESULT` lines, including both incomplete-override entrypoints, an inherited override, an invalid delegate and a missing annotation. This checks only the delegation guard and its annotation. The separate methods that depend on WorldEdit block and platform classes remain outside this check.
 
 ## Replay callers compiled against the published JAR
