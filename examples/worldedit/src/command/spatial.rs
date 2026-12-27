@@ -6,7 +6,7 @@
 use super::{Call, biomes, calculate, formula::MaskExpression};
 use crate::{
     Error, Result,
-    extent::clipboard::BlockArrayClipboard,
+    extent::clipboard::{BlockArrayClipboard, ClipboardView},
     function::{BlockCatalog, Mask, Noise, split_state},
     math::BlockVector3 as Point,
     regions::Selection,
@@ -347,33 +347,40 @@ impl Mask {
         point: Point,
         state: StateId,
     ) -> Result<bool> {
+        self.at_source(blocks, source, point, state, None)
+    }
+
+    pub(crate) fn at_source(
+        &mut self,
+        blocks: &mut BlockCatalog,
+        source: &mut Context,
+        point: Point,
+        state: StateId,
+        extent: Option<ClipboardView<'_>>,
+    ) -> Result<bool> {
         let Some(filter) = self.filter.as_deref_mut() else {
             return self.test(blocks, source, state);
         };
         Ok(match filter {
             Filter::And(all) => {
                 for mask in all {
-                    if !mask.at(blocks, source, point, state)? {
+                    if !mask.at_source(blocks, source, point, state, extent)? {
                         return Ok(false);
                     }
                 }
                 true
             }
-            Filter::Not(mask) => !mask.at(blocks, source, point, state)?,
+            Filter::Not(mask) => !mask.at_source(blocks, source, point, state, extent)?,
             Filter::Region(region, _) => region.as_ref().is_some_and(|r| r.contains(point)),
-            Filter::Clipboard(data, air) => {
-                let region = &data.selection;
-                let expected = if region.contains(point) {
-                    region.bounds.index(point).map_or(*air, |i| data.states[i])
-                } else {
-                    *air
-                };
-                state == expected
-            }
+            Filter::Clipboard(data, air) => state == data.block_at(point).unwrap_or(*air),
             Filter::Tag(_, entries) => {
                 entries.contains(split_state(&blocks.info(source, state)?.name).0)
             }
             Filter::Biomes(selected) => {
+                if let Some(data) = extent {
+                    let key = data.biome_at(point);
+                    return Ok(selected.iter().any(|biome| biome.key() == key));
+                }
                 let pos = point.into();
                 source
                     .snapshot_biomes(Volume { min: pos, max: pos })?
@@ -381,13 +388,13 @@ impl Mask {
                     .is_some_and(|biome| selected.contains(biome))
             }
             Filter::Chance(random, probability) => random.sample(1.) <= *probability,
-            Filter::Formula(expression) => expression.test(source, point)?,
+            Filter::Formula(expression) => expression.test(source, point, extent)?,
             Filter::Neighbors(offset, mask) => {
-                neighbors(blocks, source, point, *offset, Some(mask))?
+                neighbors(blocks, source, point, *offset, Some(mask), extent)?
             }
             Filter::Surface => {
                 !blocks.info(source, state)?.traits.air
-                    && neighbors(blocks, source, point, Offset::Adjacent, None)?
+                    && neighbors(blocks, source, point, Offset::Adjacent, None, extent)?
             }
         })
     }
@@ -399,6 +406,7 @@ fn neighbors(
     origin: Point,
     offset: Offset,
     mut mask: Option<&mut Mask>,
+    extent: Option<ClipboardView<'_>>,
 ) -> Result<bool> {
     let directions = offset.directions();
     let mut points = [[0; 3]; 6];
@@ -408,7 +416,15 @@ fn neighbors(
         *slot = [p.x, p.y, p.z];
     }
     let n = directions.len();
-    source.snapshot_points_into(&points[..n], &mut raw[..n])?;
+    if let Some(data) = extent {
+        for (&[x, y, z], id) in points[..n].iter().zip(&mut raw) {
+            if let Some(state) = data.block_at(Point::new(x, y, z)) {
+                *id = state.raw();
+            }
+        }
+    } else {
+        source.snapshot_points_into(&points[..n], &mut raw[..n])?;
+    }
     let mut matched = false;
     for (&[x, y, z], id) in points[..n].iter().zip(raw) {
         let state = match StateId::from_raw(id) {
@@ -416,7 +432,7 @@ fn neighbors(
             None => blocks.state(source, "minecraft:air", "<mask>")?,
         };
         matched |= if let Some(inner) = &mut mask {
-            inner.at(blocks, source, Point::new(x, y, z), state)?
+            inner.at_source(blocks, source, Point::new(x, y, z), state, extent)?
         } else {
             blocks.info(source, state)?.traits.air
         };

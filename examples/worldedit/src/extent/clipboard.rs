@@ -50,14 +50,57 @@ pub(crate) enum Palette {
     Identity,
     SkipVoid(StateId),
     Remapped(HashMap<StateId, Option<StateId>>),
+    // A state can match a spatial predicate at one row and fail at another.
+    // Store that answer separately from the (potentially shared) state map.
+    Located(Box<Palette>, Accepted),
+}
+
+/// FactoryConverter wraps rotated clipboards in a BlockTransformExtent.
+/// Reads stay in source coordinates, with properties already transformed.
+#[derive(Clone, Copy)]
+pub(crate) struct ClipboardView<'a> {
+    data: &'a BlockArrayClipboard,
+    palette: &'a Palette,
+}
+
+impl<'a> ClipboardView<'a> {
+    pub(crate) fn block_at(self, point: Point) -> Option<StateId> {
+        self.data
+            .block_at(point)
+            .map(|id| self.palette.transformed(id))
+    }
+    pub(crate) fn biome_at(self, point: Point) -> &'a str {
+        self.data.biome_at(point)
+    }
 }
 
 impl Palette {
-    pub(crate) fn destination(&self, state: StateId) -> Option<StateId> {
+    fn transformed(&self, state: StateId) -> StateId {
+        match self {
+            Self::Remapped(states) => states[&state].unwrap_or(state),
+            Self::Located(base, _) => base.transformed(state),
+            _ => state,
+        }
+    }
+    pub(crate) fn restrict(&mut self, rows: Accepted) {
+        match self {
+            Self::Located(_, previous) => *previous = rows,
+            _ => *self = Self::Located(Box::new(std::mem::replace(self, Self::Identity)), rows),
+        }
+    }
+
+    pub(crate) fn destination(&self, index: usize, state: StateId) -> Option<StateId> {
         match self {
             Self::Identity => Some(state),
             Self::SkipVoid(id) => (state != *id).then_some(state),
             Self::Remapped(states) => states[&state],
+            Self::Located(base, rows) => {
+                if rows.get(index) == Some(true) {
+                    base.destination(index, state)
+                } else {
+                    None
+                }
+            }
         }
     }
 }
@@ -69,9 +112,14 @@ pub(crate) struct Filter {
     pub ignore_void: bool,
 }
 
-/// For a biome transfer under a global
-/// block mask, retain its original answer across flushes and replacement
-/// writes. One bit per source cell, at most 2 MiB per operation.
+impl Filter {
+    pub(crate) fn take_located(&mut self) -> Option<Mask> {
+        self.mask.take_if(|m| m.filter.is_some())
+    }
+}
+
+/// Preserve row answers across flushes and replacement writes. Each bitset
+/// takes one bit per source cell, at most 2 MiB per operation.
 pub(crate) struct Accepted(Vec<u64>);
 
 impl Accepted {
@@ -98,6 +146,45 @@ impl Accepted {
 }
 
 impl BlockArrayClipboard {
+    /// Original absolute coordinates are used even by rotated paste operations.
+    /// An uncaptured row behaves like air, including inside a shape's bounding box.
+    pub(crate) fn block_at(&self, point: Point) -> Option<StateId> {
+        if !self.selection.contains(point) {
+            return None;
+        }
+        self.selection.bounds.index(point).map(|i| self.states[i])
+    }
+
+    pub(crate) fn biome_at(&self, point: Point) -> &str {
+        if let Some(volume) = &self.biomes
+            && let Some(i) = self.selection.bounds.index(point)
+        {
+            volume.palette[volume.cells[i] as usize].key()
+        } else {
+            "minecraft:ocean"
+        }
+    }
+
+    pub(crate) fn filter_rows(
+        &self,
+        source: &mut Context,
+        blocks: &mut BlockCatalog,
+        mask: &mut Mask,
+        source_palette: Option<&Palette>,
+    ) -> Result<Accepted> {
+        let mut rows = Accepted::new(self.states.len())?;
+        let extent = source_palette.map(|palette| ClipboardView {
+            data: self,
+            palette,
+        });
+        for (index, point) in self.selected_points() {
+            let raw = self.states[index];
+            let state = source_palette.map_or(raw, |palette| palette.transformed(raw));
+            rows.record(index, mask.at_source(blocks, source, point, state, extent)?);
+        }
+        Ok(rows)
+    }
+
     /// Validate an entity request before opening an edit or binding a brush.
     /// Imported records are for schematic I/O only. A mixed clipboard must
     /// never paste just its in-game entities and silently omit the rest.
@@ -169,7 +256,7 @@ impl BlockArrayClipboard {
                 .filter_map(|(i, (point, state))| {
                     if !self.selection.contains(point)
                         || !accept(point)
-                        || cut.is_some_and(|mask| mask.destination(*state).is_none())
+                        || cut.is_some_and(|mask| mask.destination(i, *state).is_none())
                     {
                         count -= 1;
                         Some(i)
@@ -205,6 +292,43 @@ impl BlockArrayClipboard {
         source: &mut Context,
         blocks: &mut BlockCatalog,
         transform: Transform,
+        filter: Filter,
+    ) -> Result<Palette> {
+        self.build_palette(source, blocks, transform, filter, false)
+    }
+
+    pub fn paste_palette(
+        &self,
+        source: &mut Context,
+        blocks: &mut BlockCatalog,
+        transform: Transform,
+        filter: Filter,
+    ) -> Result<Palette> {
+        self.build_palette(source, blocks, transform, filter, true)
+    }
+
+    fn build_palette(
+        &self,
+        source: &mut Context,
+        blocks: &mut BlockCatalog,
+        transform: Transform,
+        mut filter: Filter,
+        detached: bool,
+    ) -> Result<Palette> {
+        let located = filter.take_located();
+        let mut palette = self.state_palette(source, blocks, transform, filter)?;
+        if let Some(mut mask) = located {
+            let rows = self.filter_rows(source, blocks, &mut mask, detached.then_some(&palette))?;
+            palette.restrict(rows);
+        }
+        Ok(palette)
+    }
+
+    fn state_palette(
+        &self,
+        source: &mut Context,
+        blocks: &mut BlockCatalog,
+        transform: Transform,
         mut filter: Filter,
     ) -> Result<Palette> {
         // A straight copy needs neither block metadata nor a pass over
@@ -225,12 +349,6 @@ impl BlockArrayClipboard {
             let Entry::Vacant(entry) = palette.entry(state) else {
                 continue;
             };
-            if let Some(mask) = &mut filter.mask
-                && !mask.test(blocks, source, state)?
-            {
-                entry.insert(None);
-                continue;
-            }
             let info = blocks.info(source, state)?;
             let target = if (filter.ignore_air && info.traits.air)
                 || (filter.ignore_void && info.name == "minecraft:structure_void")
@@ -243,7 +361,13 @@ impl BlockArrayClipboard {
                 // A horizontal-only property may not admit a vertical value.
                 Some(source.block_state(&mapped)?.unwrap_or(state))
             };
-            entry.insert(target);
+            if let Some(mask) = &mut filter.mask
+                && !mask.test(blocks, source, target.unwrap_or(state))?
+            {
+                entry.insert(None);
+            } else {
+                entry.insert(target);
+            }
         }
         Ok(Palette::Remapped(palette))
     }
@@ -274,7 +398,7 @@ impl BlockArrayClipboard {
         {
             if self.selection.contains(point)
                 && accept(point)
-                && palette.destination(*state).is_some()
+                && palette.destination(index, *state).is_some()
             {
                 count += 1;
             } else {
@@ -328,7 +452,7 @@ impl BlockArrayClipboard {
         palette: &'a Palette,
     ) -> impl Iterator<Item = (usize, Point, StateId)> + 'a {
         self.selected_points()
-            .filter_map(move |(i, p)| Some((i, p, palette.destination(self.states[i])?)))
+            .filter_map(move |(i, p)| Some((i, p, palette.destination(i, self.states[i])?)))
     }
 
     pub fn paste(
@@ -370,7 +494,7 @@ impl BlockArrayClipboard {
         let rows = self.selected_points().map(|(i, p)| {
             let decision = accepted
                 .get(i)
-                .filter(|_| palette.destination(self.states[i]).is_some());
+                .filter(|_| palette.destination(i, self.states[i]).is_some());
             (target(p), &data.palette[data.cells[i] as usize], decision)
         });
         Ok((count, edit.copy_biomes(rows)?))
@@ -387,6 +511,32 @@ mod tests {
     }
 
     #[test]
+    fn repeated_source_states_are_decided_individually_across_windows() {
+        let size = 65539;
+        let mut palette = Palette::Remapped(HashMap::from([
+            (state(1), Some(state(6))),
+            (state(2), None),
+        ]));
+        let mut rows = Accepted::new(size).unwrap();
+        for i in [0, 65_535, 65_536, 65_538] {
+            rows.record(i, true);
+        }
+        palette.restrict(rows);
+        assert_eq!(palette.transformed(state(1)), state(6));
+        assert_eq!(palette.transformed(state(2)), state(2));
+        for i in 0..size {
+            let matches = matches!(i, 0 | 65_535 | 65_536 | 65_538);
+            assert_eq!(palette.destination(i, state(1)), matches.then(|| state(6)));
+            assert_eq!(palette.destination(i, state(2)), None);
+        }
+        let mut next = Accepted::new(size).unwrap();
+        next.record(1, true);
+        palette.restrict(next);
+        assert_eq!(palette.destination(0, state(1)), None);
+        assert_eq!(palette.destination(1, state(1)), Some(state(6)));
+    }
+
+    #[test]
     fn direct_copy_keeps_air_void_and_tags_while_default_paste_excludes_only_void() {
         let mut clip = BlockArrayClipboard {
             occupants: Vec::new(),
@@ -397,6 +547,11 @@ mod tests {
             biomes: None,
             entities: BTreeMap::from([(2, Arc::from([1u8]))]),
         };
+        assert_eq!(clip.block_at(Point::ZERO), Some(state(5)));
+        assert_eq!(clip.block_at(Point::EAST * 3), Some(state(5)));
+        assert_eq!(clip.block_at(-Point::EAST), None);
+        assert_eq!(clip.block_at(Point::UP), None);
+        assert_eq!(clip.biome_at(Point::ZERO), "minecraft:ocean");
         let original = clip.states.clone();
         assert_eq!(clip.clear_unselected(&Palette::Identity, state(0)), 4);
         assert_eq!(clip.states, original);

@@ -14,6 +14,7 @@ use fabric::server::blocks::StateId;
 pub(super) struct Stamp {
     holder: ClipboardHolder,
     palette: Palette,
+    located: Option<Mask>,
     offset: Point,
     biomes: bool,
     occupants: bool,
@@ -37,7 +38,8 @@ fn center(bounds: CuboidRegion) -> Point {
 
 impl Stamp {
     pub(super) fn bind(call: &mut Call, args: &Arguments) -> Result<Self> {
-        let filter = clipboard::filter(call, args, true)?;
+        let mut filter = clipboard::filter(call, args, true)?;
+        let located = filter.take_located();
         let holder = clipboard::holder(call)?;
         let bounds = holder.data.selection.bounds;
         let size = bounds.size();
@@ -51,7 +53,7 @@ impl Stamp {
         } else {
             center(bounds) - holder.data.origin
         };
-        let palette = holder.data.palette(
+        let palette = holder.data.paste_palette(
             call.source,
             &mut call.state.blocks,
             holder.transform,
@@ -60,6 +62,7 @@ impl Stamp {
         Ok(Self {
             holder,
             palette,
+            located,
             offset,
             biomes: args.flag('b'),
             occupants,
@@ -67,12 +70,23 @@ impl Stamp {
     }
 
     pub(super) fn paste(
-        &self,
+        &mut self,
         call: &mut Call,
         position: Point,
         mut mask: Option<&mut Mask>,
     ) -> Result<()> {
         let ClipboardHolder { data, transform } = &self.holder;
+        // A dynamic selector follows the player, but neighboring source
+        // blocks come from the immutable clipboard bound to this brush.
+        if let Some(mask) = &mut self.located {
+            call.prepare_tool(Some(mask))?;
+            self.palette.restrict(data.filter_rows(
+                call.source,
+                &mut call.state.blocks,
+                mask,
+                Some(&self.palette),
+            )?);
+        }
         let to = position - self.offset;
         let read = mask.is_some() || call.state.mask.is_some();
         call.edit(|session| {

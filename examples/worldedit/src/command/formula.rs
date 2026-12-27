@@ -14,6 +14,7 @@ use super::{
 use crate::{
     Error, Result,
     edit_session::EditSession,
+    extent::clipboard::ClipboardView,
     function::{Pattern, split_state},
     history::BATCH,
     internal::expression::{Environment, ErrorKind, Expression, QuerySpace},
@@ -96,8 +97,8 @@ struct Formula {
     mappings: Mappings,
 }
 
-enum Input {
-    Mask,
+enum Input<'a> {
+    Mask(Option<ClipboardView<'a>>),
     Block(StateId),
     Biome,
     Deform,
@@ -126,8 +127,13 @@ impl MaskExpression {
         self.0.mappings = Mappings::default();
     }
 
-    pub(super) fn test(&mut self, source: &mut Context, current: Point) -> Result<bool> {
-        self.0.evaluate(source, current, Input::Mask)
+    pub(super) fn test(
+        &mut self,
+        source: &mut Context,
+        current: Point,
+        extent: Option<ClipboardView<'_>>,
+    ) -> Result<bool> {
+        self.0.evaluate(source, current, Input::Mask(extent))
     }
 }
 
@@ -149,7 +155,7 @@ impl Formula {
         })
     }
 
-    fn evaluate(&mut self, source: &mut Context, current: Point, input: Input) -> Result<bool> {
+    fn evaluate(&mut self, source: &mut Context, current: Point, input: Input<'_>) -> Result<bool> {
         let [x, y, z] = self.coordinates.input(current);
         let (id, data) = match input {
             Input::Block(state) => self.mappings.legacy(source, state)?,
@@ -165,6 +171,12 @@ impl Formula {
             coordinates: self.coordinates,
             current,
             read: RefCell::new(|at: Point| {
+                if let Input::Mask(Some(data)) = input {
+                    return match data.block_at(at) {
+                        Some(state) => self.mappings.legacy(source, state),
+                        None => Ok((0, 0)),
+                    };
+                }
                 let mut raw = [-1];
                 source.snapshot_points_into(&[[at.x, at.y, at.z]], &mut raw)?;
                 match StateId::from_raw(raw[0]) {
@@ -183,8 +195,8 @@ impl Formula {
         match outcome {
             // ExpressionMask uses a positive comparison and treats evaluation
             // errors as a non-match. A failed world read still propagates above.
-            Ok(value) if matches!(input, Input::Mask) => Ok(value > 0.),
-            Err(_) if matches!(input, Input::Mask) => Ok(false),
+            Ok(value) if matches!(input, Input::Mask(_)) => Ok(value > 0.),
+            Err(_) if matches!(input, Input::Mask(_)) => Ok(false),
             // The Java implementation rejects values <= 0, including -0.
             // NaN compares false there and must still select the point.
             Ok(value) => Ok(value > 0. || value.is_nan()),

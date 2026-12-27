@@ -168,7 +168,7 @@ impl Brush {
                 )?;
                 return Ok(true);
             }
-            Shape::Clipboard(ref stamp) => {
+            Shape::Clipboard(ref mut stamp) => {
                 stamp.paste(call, origin, self.mask.as_mut())?;
                 return Ok(true);
             }

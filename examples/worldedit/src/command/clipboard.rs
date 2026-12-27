@@ -41,7 +41,7 @@ pub(super) fn filter(call: &mut Call, args: &Arguments, paste: bool) -> Result<F
     Ok(Filter {
         mask: args
             .option('m')
-            .map(|spec| call.mask(spec, mask_label(paste)))
+            .map(|spec| call.mask_at(spec, mask_label(paste)))
             .transpose()?,
         ignore_air: args.flag('a'),
         ignore_void: paste && !args.flag('v'),
@@ -70,7 +70,7 @@ pub(super) fn transfer(
     let mut leave = None;
     let args = Arguments::parse_ordered(tokens, rules, usize::from(cut), |flag, value| {
         if flag.is_some() {
-            filter.mask = Some(call.mask(value, mask_label(pasting))?);
+            filter.mask = Some(call.mask_at(value, mask_label(pasting))?);
         } else {
             leave = Some(call.parse_pattern(value, "[leavePattern]")?);
         }
@@ -176,7 +176,7 @@ fn paste(call: &mut Call, args: &Arguments, filter: Filter) -> Result<()> {
     let mut biomes = 0;
     if !only_select {
         let entities = data.entities_for_paste(args.flag('e'))?;
-        let palette = data.palette(call.source, &mut call.state.blocks, transform, filter)?;
+        let palette = data.paste_palette(call.source, &mut call.state.blocks, transform, filter)?;
         call.edit(|edit| {
             (count, biomes) =
                 data.paste_with_biomes(edit, &palette, to, transform, 0., args.flag('b'))?;

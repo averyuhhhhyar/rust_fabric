@@ -31,7 +31,7 @@ fn biome_rows<'a>(
         // Stacking has no source function. It copies biomes even
         // where the source mask omitted a block. Moving has one, so
         // it retests the original states behind the edit buffer.
-        let included = palette.destination(data.states[i]).is_some();
+        let included = palette.destination(i, data.states[i]).is_some();
         let at = p + offset;
         if pass != BiomePass::Stack
             && (!included || data.selection.contains(at) != (pass == BiomePass::Replay))
