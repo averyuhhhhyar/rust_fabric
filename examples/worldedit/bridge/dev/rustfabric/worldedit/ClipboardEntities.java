@@ -247,19 +247,30 @@ public final class ClipboardEntities {
         // Check the entire connected set before touching even one passenger.
         // Never detach a new rider or one now mounted on an unrelated vehicle.
         for (var target : members) if (!owned(world, target, members)) return false;
+        int status = members.isEmpty() ? 0 : 1;
         for (int i = members.size() - 1; i >= 0; i--) {
             var target = members.get(i);
             if (!owned(world, target, members) || target.isVehicle()) return false;
-            target.remove(Entity.RemovalReason.KILLED);
+            try {
+                target.remove(Entity.RemovalReason.KILLED);
+            } catch (RuntimeException failure) {
+                // A mod may throw after the final removal. Acknowledge this
+                // row for undo, but never claim an incomplete passenger group.
+                if (i != 0 || target.getRemovalReason() != Entity.RemovalReason.KILLED
+                        || world.getEntity(target.getId()) == target) throw failure;
+                System.getLogger(ClipboardEntities.class.getName()).log(System.Logger.Level.ERROR,
+                        "Clipboard entity removal interrupted after completion", failure);
+                status = 2;
+            }
             if (!target.isRemoved()) return false;
         }
-        out.writeBoolean(!members.isEmpty());
+        out.writeByte(status);
         if (!members.isEmpty()) {
             out.writeInt(root);
             out.writeLong(uuid.getMostSignificantBits());
             out.writeLong(uuid.getLeastSignificantBits());
         }
-        return true;
+        return status != 2;
     }
 
     /**

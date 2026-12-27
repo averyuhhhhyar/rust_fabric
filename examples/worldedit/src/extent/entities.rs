@@ -463,13 +463,16 @@ impl Changes {
                         ));
                     }
                 }
-                1 => {
+                1 | 2 => {
                     if row.key != Some(take(&mut reply)?) {
                         return Err(malformed());
                     }
                     row.key = None;
                     row.riders = Box::default();
                     row.incomplete = false;
+                    if status == 2 {
+                        return Err(Error::message("Clipboard entity removal interrupted."));
+                    }
                 }
                 _ => return Err(malformed()),
             }
@@ -679,14 +682,36 @@ mod tests {
 
     #[test]
     fn wrong_removal_identity_does_not_consume_a_history_handle() {
-        let mut changes = Changes::cut(&[sample(0.5)]);
-        let mut reply = vec![1];
-        reply.extend([2; 20]);
-        assert!(changes.accept(&reply, &[0], false, false).is_err());
-        assert_eq!(
-            changes.request(false, false, false).unwrap().0,
-            [[0, 0].as_slice(), &[1; 20]].concat()
-        );
+        for status in [1, 2] {
+            let mut changes = Changes::cut(&[sample(0.5)]);
+            let mut reply = vec![status];
+            reply.extend([2; 20]);
+            assert!(changes.accept(&reply, &[0], false, false).is_err());
+            assert_eq!(
+                changes.request(false, false, false).unwrap().0,
+                [[0, 0].as_slice(), &[1; 20]].concat()
+            );
+        }
+    }
+
+    #[test]
+    fn late_removal_failure_records_the_cut_and_skips_the_completed_row_on_retry() {
+        let mut rows = [sample(0.5), sample(0.75)];
+        rows[1].key = Some([2; 20]);
+        let mut reply = vec![2];
+        reply.extend([1; 20]);
+        let mut cut = Changes::cut(&rows);
+        assert!(cut.accept(&reply, &[0, 1], false, true).is_err());
+        assert!(cut.is_recorded());
+        assert_eq!(cut.rows.len(), 1);
+        assert_eq!(cut.rows[0].position[0], 0.5);
+        assert_eq!(cut.request(true, true, false).unwrap().1, [0]);
+
+        let mut redo = Changes::cut(&rows);
+        assert!(redo.accept(&reply, &[0, 1], false, false).is_err());
+        assert_eq!(redo.request(false, false, false).unwrap().1, [1]);
+        assert!(redo.accept(&reply, &[1], false, false).is_err());
+        assert_eq!(redo.rows[1].key, Some([2; 20]));
     }
 
     #[test]

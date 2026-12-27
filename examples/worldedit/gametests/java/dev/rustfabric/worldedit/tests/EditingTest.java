@@ -105,6 +105,7 @@ public final class EditingTest {
         run.accept("//schem delete " + schematic + ".schem");
         run.accept("/clearclipboard");
         mountedClipboard(test, run, center.above(8));
+        interruptedRemoval(test, run, center.above(8));
         deformation(test, run, center);
         treePlacement(test, run, center.above(20));
         sideEffects(test, run, center.above(20));
@@ -131,6 +132,44 @@ public final class EditingTest {
         // Far from the origin, Double.toString switches to exponents that vanilla rejects.
         return String.format(java.util.Locale.ROOT, "%.1f %d %.1f",
             base.getX() + 0.5, base.getY() + 1, base.getZ() + 0.5);
+    }
+
+    // Model a removal callback that fails only after the world accepted the
+    // mutation. The source and the block written before it must both undo.
+    private static void interruptedRemoval(GameTestHelper test, Consumer<String> run, BlockPos base) {
+        var level = test.getLevel();
+        var before = level.getBlockState(base);
+        String tag = "rf_removed_" + UUID.randomUUID();
+        var source = new ArmorStand(level, base.getX() + 0.5, base.getY() + 1, base.getZ() + 0.5) {
+            @Override public void onRemoval(RemovalReason reason) {
+                super.onRemoval(reason);
+                if (reason == RemovalReason.KILLED) throw new IllegalStateException("Expected late removal callback");
+            }
+        };
+        source.addTag(tag);
+        source.setNoGravity(true);
+        try {
+            level.setBlockAndUpdate(base, Blocks.STONE.defaultBlockState());
+            if (!level.addFreshEntity(source)) throw new AssertionError("Could not spawn test stand");
+            run.accept("//pos1 " + base.getX() + "," + base.getY() + "," + base.getZ());
+            run.accept("//pos2 " + base.getX() + "," + (base.getY() + 1) + "," + base.getZ());
+            run.accept("//cut -e");
+            check(test, base, Blocks.AIR);
+            if (!source.isRemoved() || !stands(test, tag).isEmpty())
+                throw new AssertionError("Expected removal before failure");
+            run.accept("//undo");
+            check(test, base, Blocks.STONE);
+            var restored = stands(test, tag);
+            if (restored.size() != 1 || restored.getFirst() == source)
+                throw new AssertionError("Lost removal from cut history");
+            run.accept("//redo");
+            check(test, base, Blocks.AIR);
+            if (!stands(test, tag).isEmpty()) throw new AssertionError("Redo left restored stand");
+        } finally {
+            for (var stand : stands(test, tag)) stand.discard();
+            level.setBlockAndUpdate(base, before);
+            run.accept("/clearclipboard");
+        }
     }
 
     private static void mountedClipboard(GameTestHelper test, Consumer<String> run, BlockPos base) {
