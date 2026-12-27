@@ -1,0 +1,175 @@
+[invalid world]
+//sel sphere
+//pos1 31,109,30
+//pos2 34,113,33
+//size
+//world no_such_qa_world
+//size
+//world
+//size
+
+[no-op override]
+//sel sphere
+//pos1 31,109,30
+//pos2 34,113,33
+//size
+//world world_minecraft:the_nether
+//world
+//size
+
+[unrelated command]
+//sel sphere
+//pos1 31,109,30
+//pos2 34,113,33
+//size
+//world world_minecraft:the_nether
+//fast off
+//world
+//size
+
+[invalid position]
+//sel sphere
+//pos1 31,109,30
+//pos2 34,113,33
+//size
+//world world_minecraft:the_nether
+//pos1 bad
+//world
+//size
+
+[invalid selector]
+//sel sphere
+//pos1 31,109,30
+//pos2 34,113,33
+//size
+//world world_minecraft:the_nether
+//sel missing_qa_mode
+//world
+//size
+
+[rejected radius]
+//sel sphere
+//pos1 31,109,30
+//pos2 34,113,33
+//size
+//world world_minecraft:the_nether
+//pos2 33,113,34
+//world
+//size
+
+[rejected position group]
+//sel sphere
+//pos1 31,109,30
+//pos2 34,113,33
+//size
+//world world_minecraft:the_nether
+//pos 33,113,34 bad -s cyl
+//world
+//size
+
+[read missing region]
+//sel sphere
+//pos1 31,109,30
+//pos2 34,113,33
+//size
+//world world_minecraft:the_nether
+//size
+//world
+//size
+
+[clear selector]
+//sel sphere
+//pos1 31,109,30
+//pos2 34,113,33
+//size
+//world world_minecraft:the_nether
+//sel
+//world
+//size
+
+[choose cylinder]
+//sel sphere
+//pos1 31,109,30
+//pos2 34,113,33
+//size
+//world world_minecraft:the_nether
+//sel cyl
+//world
+//size
+
+[choose same type]
+//sel sphere
+//pos1 31,109,30
+//pos2 34,113,33
+//size
+//world world_minecraft:the_nether
+//sel sphere
+//world
+//size
+
+[successful primary]
+//sel sphere
+//pos1 31,109,30
+//pos2 34,113,33
+//size
+//world world_minecraft:the_nether
+//pos1 33,112,34
+//world
+//size
+
+[unrelated actor]
+//sel sphere
+//pos1 31,109,30
+//pos2 34,113,33
+//size
+other //world world_minecraft:the_nether
+other //sel cyl
+other //pos1 30,110,30
+other //pos2 33,113,34
+other //world
+//world
+//size
+
+[cyl repeated overrides]
+//sel cyl
+//pos1 31,109,30
+//pos2 34,113,33
+//size
+//world world_minecraft:the_nether
+//fast off
+//world
+//size
+//world world_minecraft:the_nether
+//pos1 bad
+//world
+//size
+//world world_minecraft:the_nether
+//pos2 33,113,34
+//world
+//size
+//world world_minecraft:the_nether
+//sel
+//world
+//size
+
+[sphere repeated overrides]
+//sel sphere
+//pos1 31,109,30
+//pos2 34,113,33
+//size
+//world world_minecraft:the_nether
+//fast off
+//world
+//size
+//world world_minecraft:the_nether
+//pos1 bad
+//world
+//size
+//world world_minecraft:the_nether
+//pos2 33,113,34
+//world
+//size
+//world world_minecraft:the_nether
+//sel
+//world
+//size

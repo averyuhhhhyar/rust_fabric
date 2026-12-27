@@ -124,7 +124,8 @@ def launch(args, folder, java, gradle):
     game.mkdir()
     script = game / "commands.txt"
     shutil.copyfile(args.commands, script)
-    commands = script_inputs(script, connected=args.host in CLIENTS)
+    packets = os.environ.get("RUST_FABRIC_WE_SELECTION_PACKETS") == "1"
+    commands = script_inputs(script, connected=args.host in CLIENTS, packets=packets)
     shutil.copyfile(script, args.out / "commands.txt")
     imported = None
     if args.schematic:
@@ -172,7 +173,7 @@ def launch(args, folder, java, gradle):
         "schematic": imported,
         "unicode_schematic": args.unicode_schematic,
     }
-    if os.environ.get("RUST_FABRIC_WE_SELECTION_PACKETS") == "1":
+    if packets:
         plan["selection_packets"] = True
     if args.host in CLIENTS:
         plan["client_options"] = digest(game / "options.txt")
@@ -238,7 +239,7 @@ def launch(args, folder, java, gradle):
     print(f"{args.host} {version} produced {len(rows) - 2} observations under {out}")
 
 
-def script_inputs(script, *, connected=False):
+def script_inputs(script, *, connected=False, packets=False):
     """Check the fixture syntax without interpreting WorldEdit's command text."""
     commands = []
     grouped = False
@@ -268,7 +269,21 @@ def script_inputs(script, *, connected=False):
             raise ValueError(f"{at} console supports commands only")
         if complete and click:
             raise ValueError(f"{at} clicks do not provide suggestions")
-        commands.append(line[start:])
+        command = line[start:]
+        if command.startswith(("/fixture-cui", "/fixture-reconnect")):
+            if connected or complete or actor == "console" or not packets:
+                raise ValueError(
+                    f"{at} expected a dedicated player with packet capture"
+                )
+            if command not in {
+                "/fixture-cui v|4",
+                "/fixture-cui V|4",
+                "/fixture-cui +v|4",
+                "/fixture-cui v|bad",
+                "/fixture-reconnect",
+            }:
+                raise ValueError(f"{at} unknown selection packet action")
+        commands.append(command)
     if not commands:
         raise ValueError(f"{script} has no commands or clicks")
     return commands
@@ -527,8 +542,13 @@ def main():
     packets = os.environ.get("RUST_FABRIC_WE_SELECTION_PACKETS") == "1"
     if packets and args.host != "dedicated":
         parser.error("RUST_FABRIC_WE_SELECTION_PACKETS=1 requires --host dedicated")
-    if not packets and digest(args.commands) == digest(HERE / "drawsel.txt"):
-        parser.error("drawsel.txt requires RUST_FABRIC_WE_SELECTION_PACKETS=1")
+    if not packets and digest(args.commands) in {
+        digest(HERE / name)
+        for name in ("drawsel.txt", "cui-protocol.txt", "cui-shapes.txt")
+    }:
+        parser.error(
+            f"{args.commands.name} requires RUST_FABRIC_WE_SELECTION_PACKETS=1"
+        )
     if args.host != "dedicated" and digest(args.commands) in {
         digest(HERE / name) for name in ("edge-cases.txt", "placement.txt")
     }:
@@ -540,7 +560,7 @@ def main():
             "Read https://aka.ms/MinecraftEULA and pass --eula-accepted only if you accept it"
         )
     try:
-        script_inputs(args.commands, connected=args.host in CLIENTS)
+        script_inputs(args.commands, connected=args.host in CLIENTS, packets=packets)
     except (OSError, ValueError) as error:
         parser.error(str(error))
     java, gradle = tools(args.offline)

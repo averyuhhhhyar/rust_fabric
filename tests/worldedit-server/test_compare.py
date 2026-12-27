@@ -109,6 +109,27 @@ class Comparison(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Unexpected script order"):
             compare([console], [observation()])
 
+    def test_fixture_packets_require_a_dedicated_player(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            script = Path(tmp) / "commands.txt"
+            for command in (
+                "console /fixture-cui v|4",
+                "complete /fixture-cui v|4",
+                "/fixture-cui v|-1",
+                "/fixture-cui v|4 extra",
+                "/fixture-reconnect other",
+            ):
+                script.write_text(f"[peer]\n{command}\n", encoding="utf-8")
+                with self.subTest(command), self.assertRaises(ValueError):
+                    script_inputs(script, packets=True)
+            for command in ("/fixture-cui v|4", "/fixture-reconnect"):
+                script.write_text(f"[connected]\n{command}\n", encoding="utf-8")
+                with self.assertRaises(ValueError):
+                    script_inputs(script)
+                with self.assertRaises(ValueError):
+                    script_inputs(script, packets=True, connected=True)
+                self.assertEqual(script_inputs(script, packets=True), [command])
+
     def test_exact_command_spacing_and_unicode(self):
         with tempfile.TemporaryDirectory() as tmp:
             script = Path(tmp) / "commands.txt"
@@ -180,6 +201,24 @@ class Comparison(unittest.TestCase):
             with self.subTest(changed=changed):
                 got = dict(left, updates=changed)
                 self.assertEqual(compare([left], [got])["counts"], {"updates": 1})
+
+    def test_cui_packets_compare_payload_and_recipient(self):
+        packet = {
+            "recipient": "operator1",
+            "dimension": "minecraft:overworld",
+            "type": "worldedit:cui",
+            "position": "",
+            "tag": "s|cuboid",
+            "wire": "737c6375626f6964",
+        }
+        left = dict(observation(), updates=[packet])
+        for change in [
+            dict(packet, recipient="guest1"),
+            dict(packet, wire="737c6375626f6965"),
+            dict(packet, tag="s|sphere"),
+        ]:
+            right = dict(left, updates=[change])
+            self.assertEqual(compare([left], [right])["counts"], {"updates": 1})
 
     def test_same_rgb_still_checks_click_targets(self):
         left = observation()

@@ -186,7 +186,9 @@ def probe_coverage(report, file, script):
         raise ValueError("The given coverage manifest describes another script")
     # A manifest with a deleted case can still have the right script digest.
     # Reconstruct every path, switch, value, setup step and permission list.
-    expected, scripts = matrix_plan((file.parent / "catalog.json").read_bytes())
+    expected, scripts = matrix_plan(
+        (file.parent / "catalog.json").read_bytes(), scope=data.get("scope", "full")
+    )
     if data != expected or script.read_bytes() != scripts[suite]:
         raise ValueError("Generated probes differ from the installed command catalog")
     steps = {}
@@ -211,7 +213,7 @@ def probe_coverage(report, file, script):
             matches=step not in failures,
             setup_matches=setup.isdisjoint(failures),
         )
-    return {
+    coverage = {
         "suite": suite,
         "handlers": len(groups),
         "matching_handlers": sum(
@@ -224,6 +226,9 @@ def probe_coverage(report, file, script):
         ),
         "cases": cases,
     }
+    if "scope" in data:
+        coverage.update(scope=data["scope"], omitted=data["omitted"], full=data["full"])
+    return coverage
 
 
 def print_summary(report, limit):
@@ -231,6 +236,9 @@ def print_summary(report, limit):
     if report.get("artifacts"):
         print("Schematic outputs differ", report["artifacts"])
     if probes := report.get("probes"):
+        if "scope" in probes:
+            total = probes["full"]["flags" if probes["suite"] == "flag" else "paths"]
+            print(f"{probes['scope']} covers {probes['count']}/{total} catalog probes")
         print(
             f"{probes['matching']}/{probes['count']} {probes['suite']} probes match, excluding setup"
         )

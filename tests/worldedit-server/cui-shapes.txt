@@ -1,0 +1,75 @@
+[ellipsoid and sphere]
+/fixture-cui v|4
+//sel ellipsoid
+//pos1 31,159,30
+//pos2 34,163,33
+//pos2 36,164,35
+/fixture-cui v|4
+//sel
+//sel sphere
+//pos1 31,159,30
+//pos2 34,163,33
+//pos2 32,160,31
+/fixture-cui v|4
+//sel
+//sel cuboid
+//pos1 31,159,30
+//pos2 34,163,33
+//sel
+
+[cylinder before and after activation]
+//sel cyl
+//pos1 30,159,30
+//pos2 34,162,32
+/fixture-cui v|4
+//pos2 35,157,33
+//pos2 36,163,35
+/fixture-cui v|4
+//sel
+//sel cyl
+//pos1 32,161,32
+//pos2 35,161,32
+//sel cuboid
+//sel
+
+[convex four point activation]
+//sel convex
+//pos1 31,159,30
+//pos2 34,159,30
+//pos2 31,159,33
+//pos2 32,162,31
+/fixture-cui v|4
+//pos2 33,163,33
+//pos2 33,163,33
+/fixture-cui v|4
+//sel
+//pos1 31,159,30
+//pos2 34,159,30
+//pos2 31,159,33
+//pos2 32,162,31
+//sel poly
+//pos1 31,159,30
+//pos2 34,159,30
+//pos2 31,159,33
+//sel cuboid
+//sel
+
+[transitions retain only issuing actor]
+/fixture-cui v|4
+other /fixture-cui v|4
+//sel ellipsoid
+other //sel sphere
+//pos1 31,160,31
+other //pos1 30,159,30
+//pos2 35,163,33
+other //pos2 32,162,31
+//sel cyl
+other //sel convex
+//pos1 31,159,30
+other //pos1 31,159,30
+//pos2 34,160,33
+other //pos2 34,159,30
+other //pos2 31,159,33
+other //pos2 32,162,31
+//sel
+other //sel

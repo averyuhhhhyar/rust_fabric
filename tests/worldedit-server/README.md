@@ -40,7 +40,11 @@ Use [reorder-multi.txt](reorder-multi.txt) on a dedicated server to check report
 
 Run [drawsel.txt](drawsel.txt) with `RUST_FABRIC_WE_SELECTION_PACKETS=1` and `--host dedicated` on both launches. During commands and clicks the recorder captures outgoing block updates and block entity data for all fixture players. It compares recipient, dimension, position, block state or entity type, complete tag and packet order. This includes restoration of the original block, two operators sharing a world, guest and console requests, dimension changes and the 48-block size and 32-block offset limits. An update from another thread invalidates the capture before the observer can read any game state. The test checks synchronous sends on the server. It does not measure delivery or rendering on a remote client.
 
+Run [cui-protocol.txt](cui-protocol.txt) and [cui-shapes.txt](cui-shapes.txt) with the same packet capture settings. The recorder sends a fixed set of version announcements through the registered `worldedit:cui` PLAY decoder. It records the destination player, dimension, UTF-8 text and exact serialized payload bytes of every CUI response. The scripts check silent peers, malformed and repeated handshakes, a replacement connection with the same player ID and selection changes across shape types. They use in-memory server connections and do not open a game client.
+
 Use [paging.txt](paging.txt) on a dedicated server to verify biome restoration between sections and compare console pagination of biome names and a selection with 23 different blocks.
+
+Run [selector-order.txt](selector-order.txt) on a dedicated server to check when a world override replaces the actor’s selection. After returning from the Nether, `//size` still reports the original sphere after a read or a malformed `//pos1` argument. A valid `//pos2` reaches the selector and clears the old region even if the cylinder or sphere has no center and rejects the radius. A second operator checks that this state belongs to one player.
 
 Use [placement.txt](placement.txt) on a dedicated server to compare player and console placement, world selection, reversed corners, arithmetic overflow, permissions and completions. The remote positions are selection inputs only. Keep block edits near the origin.
 
@@ -80,6 +84,8 @@ for scope in alias guest flag; do
         --coverage "$out/matrix/coverage.json" --json "$out/$scope.json"
 done
 ```
+
+For a smaller run, pass `--scope core-edits` to `matrix.py`. This omits both scripting commands, regeneration, watchdog, chunk deletion, schematic deletion and sharing, and environment reports. The pinned subset has 178 handlers, 403 spellings and 128 switches. The original catalog stays intact. The coverage file records the omitted handlers and full counts, and the comparator checks the subset against that catalog. The default `--scope full` still generates all probes.
 
 For a separate English help catalog, run the observer with `RUST_FABRIC_WE_HELP_METADATA=1`. Its `catalog.json` contains `schema` set to `1` and a `commands` array. Each command includes its plain-text description and footer. Each argument or flag includes its description. Subcommand groups contain their own command entries. The observer renders the text with WorldEdit’s US English locale. Use the default command array above for matrix generation.
 
