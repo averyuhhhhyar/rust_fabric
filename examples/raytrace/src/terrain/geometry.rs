@@ -6,10 +6,11 @@ const SOLID: u32 = 1;
 const GLASS: u32 = 2;
 const EMITTER: u32 = 3;
 const WATER: u32 = 4;
+const DIM_EMITTER: u32 = 5;
 const PANE: u32 = 0x10;
 const FLUID: u32 = 0x20;
-// Bit 31 is spare above the six possible normals. Glass owns the shared
-// boundary with water. The GPU uses this bit to identify its outer medium.
+// Bit 31 marks water contact on glass and holds the high emission bit
+// on dim lamps. The three normal bits below it are shared by all faces.
 const WET: u32 = 1 << 31;
 // The pane tag bit doubles as the always-present center post in the mask.
 const POST: u32 = PANE;
@@ -28,6 +29,19 @@ fn step(cell: Pos, face: usize) -> Pos {
 
 fn water(raw: u32) -> u32 {
     WATER << 24 | (raw & 0xffffff)
+}
+
+// Keep full RGB and the three normal bits. A dim lamp stores the low
+// three bits of its emission in tags 5..=12 and the high bit in bit 31.
+// See lamp_power in rays.wgsl.
+fn emitter(raw: u32) -> u32 {
+    let level = raw >> 24 & 15;
+    let tag = if level == 15 {
+        EMITTER << 24
+    } else {
+        (DIM_EMITTER + (level & 7)) << 24 | (level >> 3) << 31
+    };
+    tag | (raw & 0xffffff)
 }
 
 fn medium(value: u32) -> u32 {
@@ -132,7 +146,7 @@ impl Surface {
                             }
                         };
                     } else if cube_light(raw) {
-                        *entry = EMITTER << 24 | (raw & 0xffffff);
+                        *entry = emitter(raw);
                     } else {
                         *entry = raw;
                     }
@@ -305,6 +319,10 @@ mod tests {
     use super::*;
     use std::sync::Arc;
 
+    fn wet_glass(word: u32) -> bool {
+        word & WET != 0 && word >> 24 & 15 == GLASS
+    }
+
     fn area_on(surface: &Surface, axis: usize, plane: f32) -> f32 {
         let u = (axis + 1) % 3;
         let v = (axis + 2) % 3;
@@ -318,19 +336,42 @@ mod tests {
     }
 
     #[test]
-    fn solid_lamp_levels_merge_without_leaking_into_face_normals() {
+    fn lamp_faces_keep_all_levels_colors_and_normals() {
+        for level in 1..=15 {
+            let mut region = Region::new();
+            let mut cells = [0; 4096];
+            cells[0] = (0x50 | level) << 24 | 0xff8844;
+            cells[1] = cells[0];
+            cells[2] = 0x4eff8844; // A point source has no surface.
+            region.update([0; 3], Some(Arc::new(cells)));
+            let surface = Surface::extract(&region, [0; 3]).unwrap();
+            assert_eq!(area_on(&surface, 0, 2.), 1.);
+            assert_eq!(surface.faces.len(), 6);
+            for (face, &word) in surface.faces.iter().enumerate() {
+                assert_eq!(word >> 28 & 7, face as u32);
+                assert_eq!(word & 0xffffff, 0xff8844);
+                assert!(!wet_glass(word));
+                let tag = word >> 24 & 15;
+                if level == 15 {
+                    assert_eq!(word, (face as u32) << 28 | 0x03ff8844);
+                } else {
+                    assert!((5..=12).contains(&tag));
+                    assert_eq!((word >> 31) << 3 | (tag - 5), level);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn differently_lit_blocks_hide_their_shared_face_but_keep_distinct_shading() {
         let mut region = Region::new();
         let mut cells = [0; 4096];
         cells[0] = 0x53ff8844;
         cells[1] = 0x5fff8844;
-        cells[2] = 0x4eff8844; // A point source has no surface.
         region.update([0; 3], Some(Arc::new(cells)));
         let surface = Surface::extract(&region, [0; 3]).unwrap();
-        assert_eq!(area_on(&surface, 0, 2.), 1.);
-        assert_eq!(surface.faces.len(), 6);
-        for face in 0..6 {
-            assert!(surface.faces.contains(&(face << 28 | 0x03ff8844)));
-        }
+        assert_eq!(area_on(&surface, 0, 1.), 0.);
+        assert_eq!(surface.faces.len(), 10);
     }
 
     #[test]
@@ -347,7 +388,7 @@ mod tests {
             let tops = surface
                 .faces
                 .iter()
-                .filter(|&&word| word >> 28 == 3)
+                .filter(|&&word| word >> 28 & 7 == 3)
                 .count();
             assert_eq!(tops, if a == b { 1 } else { 2 });
         }
@@ -359,6 +400,7 @@ mod tests {
         let mut cells = [0; 4096];
         cells[0] = 0x02e0fafa;
         cells[1] = 0x28ccddff;
+        cells[3] = 0x58ff8844; // The lamp also uses bit 31 on its faces.
         region.update([0; 3], Some(Arc::new(cells)));
         let surface = Surface::extract(&region, [0; 3]).unwrap();
         assert_eq!(area_on(&surface, 0, 1.), 1.);
@@ -366,7 +408,7 @@ mod tests {
             .faces
             .iter()
             .enumerate()
-            .filter(|(_, m)| **m & WET != 0);
+            .filter(|(_, m)| wet_glass(**m));
         let (index, word) = wet.next().unwrap();
         assert_eq!(*word, WET | 1 << 28 | 0x02e0fafa);
         assert_eq!(surface.mesh.vertices[index * 4 + 2][1], 8. / 9.);
@@ -405,7 +447,7 @@ mod tests {
             let surface = Surface::extract(&region, [0; 3]).unwrap();
             assert_eq!(area_on(&surface, 1, 1.), 1.);
             assert_eq!(area_on(&surface, 1, 8. / 9.) == 1., gap);
-            assert_eq!(surface.faces.iter().any(|m| *m & WET != 0), !gap);
+            assert_eq!(surface.faces.iter().copied().any(wet_glass), !gap);
         }
     }
 

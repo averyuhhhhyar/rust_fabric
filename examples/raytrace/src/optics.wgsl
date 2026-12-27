@@ -148,13 +148,15 @@ fn surface_color(p: vec3f, material: u32) -> vec3f {
         let incoming = direct(p + n * 0.004, view.sun.xyz);
         ambient += sun_color() * (0.43 * diffuse * view.sun.w) * incoming;
     }
-    return tint(material) * (ambient + local_lighting(p + n * 0.004, n, true));
+    // The raster sample above already includes Minecraft's lighting. Add
+    // self-emission only to offscreen estimates, independently of sunlight.
+    let emission = vec3f(0.65 * lamp_power(material));
+    return tint(material) * (ambient + local_lighting(p + n * 0.004, n, true) + emission);
 }
 
 fn radiance(p: vec3f, ray: vec3f, hit: vec2u) -> vec3f {
     if hit.y == 0u { return sky(ray); }
-    let color = surface_color(p + bitcast<f32>(hit.x) * ray, hit.y);
-    return color * select(1.0, 1.65, kind(hit.y) == LAMP);
+    return surface_color(p + bitcast<f32>(hit.x) * ray, hit.y);
 }
 
 fn dielectric(point: vec3f, incident: vec3f, material: u32, original: vec3f) -> vec3f {

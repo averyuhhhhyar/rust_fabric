@@ -13,6 +13,7 @@ const AIR = 0u;
 const WINDOW = 2u;
 const LAMP = 3u;
 const LIQUID = 4u;
+const DIM_LAMP = 5u;
 const EPS = 0.002;
 const TAU = 6.28318530718;
 
@@ -42,6 +43,15 @@ fn kind(material: u32) -> u32 {
     return (material >> 24u) & 15u;
 }
 
+// See terrain/geometry.rs. Tags 5..12 encode three low emission bits.
+// Bit 31 is the high bit on those lamps and marks water only on glass.
+fn lamp_power(material: u32) -> f32 {
+    let k = kind(material);
+    if k == LAMP { return 1.0; }
+    if k < DIM_LAMP || k > 12u { return 0.0; }
+    return f32(((material >> 31u) << 3u) | (k - DIM_LAMP)) / 15.0;
+}
+
 fn tint(material: u32) -> vec3f {
     let channels = (vec3u(material) >> vec3u(16u, 8u, 0u)) & vec3u(255u);
     return vec3f(channels) / 255.0;
@@ -56,7 +66,8 @@ fn normal(material: u32) -> vec3f {
 // Bit 31 marks a glass surface in contact with water. One oriented face
 // represents both directions of travel, even exactly at a section seam.
 fn exterior(material: u32) -> u32 {
-    return select(AIR, LIQUID, (material & 0x80000000u) != 0u && enabled(WATER));
+    let wet_glass = kind(material) == WINDOW && (material & 0x80000000u) != 0u;
+    return select(AIR, LIQUID, wet_glass && enabled(WATER));
 }
 
 fn interior(material: u32) -> u32 {
