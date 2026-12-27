@@ -4,13 +4,17 @@
 package com.sk89q.worldedit.internal.registry;
 
 import com.sk89q.worldedit.WorldEdit;
+import com.sk89q.worldedit.extension.input.InputParseException;
+import com.sk89q.worldedit.extension.input.NoMatchException;
 import com.sk89q.worldedit.extension.input.ParserContext;
+import com.sk89q.worldedit.util.formatting.text.TextComponent;
+import com.sk89q.worldedit.util.formatting.text.TranslatableComponent;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 
-/** Registered completion providers precede the factory's fallback in registration order. */
+/** Registered parsers precede the factory's fallback in registration order. */
 public abstract class AbstractFactory<E> {
     protected final WorldEdit worldEdit;
     private final List<InputParser<E>> parsers = new ArrayList<>();
@@ -38,5 +42,14 @@ public abstract class AbstractFactory<E> {
             }
         }
         return matches;
+    }
+
+
+    public E parseFromInput(String input, ParserContext context) throws InputParseException {
+        for (var parser : getParsers()) {
+            E result = parser.parseFromInput(input, context);
+            if (result != null) return result;
+        }
+        throw new NoMatchException(TranslatableComponent.of("worldedit.error.no-match", TextComponent.of(input)));
     }
 }

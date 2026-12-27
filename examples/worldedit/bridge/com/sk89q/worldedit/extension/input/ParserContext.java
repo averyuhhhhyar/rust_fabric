@@ -6,9 +6,10 @@ package com.sk89q.worldedit.extension.input;
 import com.sk89q.worldedit.LocalSession;
 import com.sk89q.worldedit.extension.platform.Actor;
 import com.sk89q.worldedit.extent.Extent;
+import com.sk89q.worldedit.util.formatting.text.TranslatableComponent;
 import com.sk89q.worldedit.world.World;
 
-/** Live references and parse flags for one completion request. */
+/** Live references and parse flags for one parser or completion request. */
 public class ParserContext {
     private Extent extent;
     private World world;
@@ -47,4 +48,17 @@ public class ParserContext {
     public void setTryLegacy(boolean value) { tryLegacy = value; }
     public boolean isPreferringWildcard() { return preferWildcard; }
     public void setPreferringWildcard(boolean value) { preferWildcard = value; }
+
+
+    private static <T> T require(T value, String name) throws InputParseException {
+        if (value == null) {
+            throw new InputParseException(TranslatableComponent.of("worldedit.error.missing-" + name));
+        }
+        return value;
+    }
+
+    public Extent requireExtent() throws InputParseException { return require(getExtent(), "extent"); }
+    public World requireWorld() throws InputParseException { return require(getWorld(), "world"); }
+    public LocalSession requireSession() throws InputParseException { return require(getSession(), "session"); }
+    public Actor requireActor() throws InputParseException { return require(getActor(), "actor"); }
 }

@@ -6,6 +6,7 @@ package com.sk89q.worldedit.command.util;
 import com.sk89q.worldedit.registry.Keyed;
 import com.sk89q.worldedit.registry.NamespacedRegistry;
 import com.sk89q.worldedit.registry.state.Property;
+import com.sk89q.worldedit.world.block.BlockCategory;
 import com.sk89q.worldedit.world.block.BlockType;
 import java.util.HashSet;
 import java.util.List;
@@ -89,5 +90,15 @@ public final class SuggestionHelper {
 
     private static Stream<String> values(Property<?> property) {
         return property.values().stream().map(value -> value.toString().toLowerCase(Locale.ROOT));
+    }
+
+
+    public static Stream<String> getBlockCategorySuggestions(String tag, boolean allowRandom) {
+        if (tag.isEmpty() || tag.equals("#")) return allowRandom ? Stream.of("##", "##*") : Stream.of("##");
+        if (!tag.startsWith("##")) return Stream.empty();
+        String prefix = allowRandom && tag.startsWith("##*") ? "##*" : "##";
+        var names = getNamespacedRegistrySuggestions(BlockCategory.REGISTRY, tag.substring(prefix.length()));
+        var values = names.map(prefix::concat);
+        return allowRandom && tag.equals("##") ? Stream.concat(Stream.of("##*"), values) : values;
     }
 }

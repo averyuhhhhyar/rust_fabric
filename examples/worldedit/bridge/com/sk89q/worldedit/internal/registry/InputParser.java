@@ -4,10 +4,11 @@
 package com.sk89q.worldedit.internal.registry;
 
 import com.sk89q.worldedit.WorldEdit;
+import com.sk89q.worldedit.extension.input.InputParseException;
 import com.sk89q.worldedit.extension.input.ParserContext;
 import java.util.stream.Stream;
 
-/** The optional suggestion provider of a WorldEdit parser. */
+/** A typed parser with optional completion support. */
 public abstract class InputParser<E> {
     protected final WorldEdit worldEdit;
 
@@ -20,4 +21,8 @@ public abstract class InputParser<E> {
     public Stream<String> getSuggestions(String input, ParserContext context) {
         return getSuggestions(input);
     }
+
+
+    /** Return null only when another registered parser may try the same input. */
+    public abstract E parseFromInput(String input, ParserContext context) throws InputParseException;
 }
