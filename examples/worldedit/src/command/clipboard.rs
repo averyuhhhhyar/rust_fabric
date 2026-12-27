@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: sk89q, WorldEdit team and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! ClipboardCommands and the buffered overlapping copies used by RegionCommands.
+mod movement;
 use super::{
     Arguments, Call,
     arguments::{FlagRules, coordinates, direction, double, integer},
@@ -273,14 +274,13 @@ pub(super) fn move_stack(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let palette = data.palette(call.source, &mut call.state.blocks, transform, filter)?;
     let mut changed = 0;
     call.edit(|edit| {
-        if let Some(pattern) = &mut replace {
-            for (_, p, state) in data.selected(&palette) {
-                edit.set_pattern(p, pattern, Some(state))?;
-            }
-        }
         for n in 1..=copies {
             let to = origin + stride * n;
-            changed += data.paste(edit, &palette, to, transform, 0.)?;
+            changed += if let Some(pattern) = &mut replace {
+                movement::apply(edit, &data, &palette, stride, pattern)?
+            } else {
+                data.paste(edit, &palette, to, transform, 0.)?
+            };
             changed += data.paste_biomes(edit, to, transform)?;
             if !data.occupants.is_empty() {
                 let added = edit.occupants(crate::extent::entities::Changes::paste(
