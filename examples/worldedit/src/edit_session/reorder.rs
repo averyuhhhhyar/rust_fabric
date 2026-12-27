@@ -5,7 +5,7 @@
 use super::{BlockEntities, Context, Edits, Error, MAX_ENTITY_BYTES, Result, StateId};
 use crate::history::{BATCH, StageRow};
 use fabric::{
-    java::Java,
+    java::{JObject, Java},
     server::blocks::{BlockBatch, BlockPos},
 };
 use std::{
@@ -158,24 +158,82 @@ fn classify(
     })
 }
 
+// Every migration between state IDs and NBT changes the table visitation
+// order. Keep those requests until the running fastutil tables resolve them.
 #[derive(Default)]
 struct Stage<'a> {
-    // The most recent value wins per position in each stage.
-    slots: HashMap<BlockPos, usize>,
     writes: Vec<StageRow<'a>>,
 }
-
 impl<'a> Stage<'a> {
     fn put(&mut self, p: BlockPos, state: StateId, tag: Option<&'a Arc<[u8]>>) {
-        let write = (p, state, tag);
-        match self.slots.entry(p) {
-            Entry::Occupied(e) => self.writes[*e.get()] = write,
-            Entry::Vacant(e) => {
-                e.insert(self.writes.len());
-                self.writes.push(write);
-            }
-        }
+        self.writes.push((p, state, tag));
     }
+}
+
+#[fabric::java_method(
+    class = "dev.rustfabric.worldedit.BatchOrder",
+    name = "positions",
+    descriptor = "([I)I"
+)]
+fn positions(java: &mut Java, keys: &JObject<'_>) -> fabric::Result<i32> {}
+
+fn key(at: BlockPos, tagged: bool) -> [i32; 3] {
+    use crate::util::collection;
+    let group = collection::group(at.x, at.y, at.z);
+    let cell = collection::inner(at.x, at.y, at.z);
+    [
+        group as i32,
+        (group >> 32) as i32,
+        if tagged { !cell } else { cell },
+    ]
+}
+
+/// Return the last row for each cell in the order of the world's BlockMap.
+/// Only integer coordinates and a partition bit are sent to the adapter.
+fn ordered<'a>(source: &mut Context, rows: Vec<StageRow<'a>>) -> Result<Vec<StageRow<'a>>> {
+    const PAGE: usize = 4096;
+    if rows.len() < 2 {
+        return Ok(rows);
+    }
+    let indices = source.with_java(|java| {
+        let keys = java.env.new_int_array(rows.len() * 3)?;
+        let mut words = vec![[0; 3]; PAGE.min(rows.len())];
+        for (page, part) in rows.chunks(PAGE).enumerate() {
+            for (target, &(at, _, tag)) in words.iter_mut().zip(part) {
+                *target = key(at, tag.is_some());
+            }
+            keys.set_region(
+                java.env,
+                (page * PAGE * 3) as i32,
+                words[..part.len()].as_flattened(),
+            )?;
+        }
+        let count = positions(java, &keys)? as usize;
+        if count == 0 || count > rows.len() {
+            return Ok(Vec::new());
+        }
+        let mut indices = vec![0; count];
+        keys.get_region(java.env, 0, &mut indices)?;
+        Ok(indices)
+    })?;
+    select(&rows, &indices)
+}
+
+fn select<'a>(rows: &[StageRow<'a>], indices: &[i32]) -> Result<Vec<StageRow<'a>>> {
+    let invalid = || Error::message("Invalid batch traversal.");
+    if indices.is_empty() || indices.len() > rows.len() {
+        return Err(invalid());
+    }
+    let mut seen = vec![false; rows.len()];
+    let mut sorted = Vec::with_capacity(indices.len());
+    for &i in indices {
+        let at = i as usize;
+        if std::mem::replace(seen.get_mut(at).ok_or_else(invalid)?, true) {
+            return Err(invalid());
+        }
+        sorted.push(rows[at]);
+    }
+    Ok(sorted)
 }
 
 // CLEAR_FINAL, CLEAR_LAST, CLEAR_LATE, FIRST, LATE, LAST, FINAL.
@@ -232,6 +290,40 @@ pub(crate) struct Queue {
 }
 
 impl Queue {
+    pub(crate) fn would_overflow(&self, edits: &Edits, tags: &BlockEntities) -> bool {
+        self.rows + edits.len() > MAX_REQUESTS
+            || self.tag_bytes + tags.encoded_len() > MAX_TAG_BYTES
+    }
+
+    // NONE bypasses the priority stages, but not BatchingExtent. Its
+    // physical prefix is the only part to remember on transfer failure.
+    pub(crate) fn write_plain(
+        self,
+        source: &mut Context,
+        mut previous: impl FnMut(&Edits, &BlockEntities, usize, BlockBatch),
+    ) -> Result<usize> {
+        if self.rows == 0 {
+            return Ok(0);
+        }
+        let rows = self
+            .windows
+            .iter()
+            .flat_map(|w| {
+                w.edits
+                    .iter()
+                    .enumerate()
+                    .map(|(i, (at, s))| (at, s, w.tags.get(i)))
+            })
+            .collect();
+        let plan = Plan(ordered(source, rows)?);
+        plan.submit(|edits, tags| {
+            crate::history::write_batches(source, edits, tags, |start, old| {
+                previous(edits, tags, start, old)
+            })
+        })?;
+        Ok(self.rows - plan.0.len())
+    }
+
     pub(crate) fn push(&mut self, edits: &mut Edits, tags: &mut BlockEntities) -> Result<()> {
         if edits.len() > BATCH || tags.iter().any(|(row, _)| row >= edits.len()) {
             return Err(Error::message("Invalid multi-stage input window."));
@@ -298,8 +390,13 @@ impl Queue {
             }
         }
 
-        // Release deduplication maps before the first physical transfer.
-        let plan = Plan(stages.0.map(|stage| stage.writes));
+        // SetBlockMap visits each priority table via entrySet. All seven
+        // passes target one BatchingExtent, which commits via forEach.
+        let mut combined = Vec::with_capacity(self.rows);
+        for stage in stages.0 {
+            combined.extend(ordered(source, stage.writes)?);
+        }
+        let plan = Plan(ordered(source, combined)?);
         let mut completed = 0;
         let result = plan.submit(|batch, entities| {
             crate::history::write_batches(source, batch, entities, |_, old| {
@@ -340,14 +437,14 @@ impl Queue {
 
 // Borrow tags directly from the queued windows. Duplicate destinations
 // retain only the winning tag, without translating sparse row numbers.
-struct Plan<'a>([Vec<StageRow<'a>>; 7]);
+struct Plan<'a>(Vec<StageRow<'a>>);
 impl<'a> Plan<'a> {
     fn rows(&self) -> impl Iterator<Item = StageRow<'a>> + '_ {
-        self.0.iter().flatten().copied()
+        self.0.iter().copied()
     }
 
     fn submit(&self, mut write: impl FnMut(&Edits, &BlockEntities) -> Result<()>) -> Result<()> {
-        let mut batch = Edits::with_capacity(self.0.iter().map(Vec::len).sum::<usize>().min(BATCH));
+        let mut batch = Edits::with_capacity(self.0.len().min(BATCH));
         let mut entities = BlockEntities::default();
         for (at, state, tag) in self.rows() {
             if batch.len() == BATCH
@@ -411,6 +508,14 @@ mod counts {
 mod tests {
     use super::*;
     #[test]
+    fn batch_keys_separate_nbt_from_ids_without_losing_coordinates() {
+        assert_eq!(key(BlockPos::new(0, 0, 0), false), [0, 0, 0]);
+        assert_eq!(key(BlockPos::new(0, 0, 0), true), [0, 0, -1]);
+        assert_eq!(key(BlockPos::new(-1, -1, -1), false), [-1, -1, 0xfffff]);
+        assert_eq!(key(BlockPos::new(-1, -1, -1), true), [-1, -1, !0xfffff]);
+    }
+
+    #[test]
     fn multi_stage_capacity_is_checked_before_transfers() {
         assert!(check_size(MAX_REQUESTS, MAX_TAG_BYTES).is_ok());
         assert!(check_size(MAX_REQUESTS + 1, 0).is_err());
@@ -427,6 +532,7 @@ mod tests {
                 .is_err()
         );
         assert_eq!(edits.len(), 1);
+        assert!(queue.would_overflow(&edits, &BlockEntities::default()));
         assert!(queue.windows.is_empty());
     }
 
@@ -474,7 +580,7 @@ mod tests {
             }
         }
         queue.push(&mut edits, &mut tags).unwrap();
-        let placements = queue
+        let placements: Vec<_> = queue
             .windows
             .iter()
             .flat_map(|input| {
@@ -485,7 +591,7 @@ mod tests {
                     .map(|(i, (p, s))| (p, s, input.tags.get(i)))
             })
             .collect();
-        let plan = Plan([clears, vec![], vec![], placements, vec![], vec![], vec![]]);
+        let plan = Plan(clears.into_iter().chain(placements).collect());
         let mut count = 0;
         plan.submit(|batch, entities| {
             if count == 0 {
@@ -520,7 +626,7 @@ mod tests {
     }
 
     #[test]
-    fn clear_dependent_before_support_and_replace_only_last_value() {
+    fn clear_dependent_before_support_and_keep_migrations_until_traversal() {
         let id = |n| StateId::from_raw(n).unwrap();
         let mut stages = Stages::default();
         let at = BlockPos::new(0, 0, 0);
@@ -548,10 +654,19 @@ mod tests {
             writes,
             [
                 (at, id(0), None),
+                (at, id(0), None),
                 (wall, id(1), None),
+                (at, id(2), None),
                 (at, id(3), Some(&tag))
             ]
         );
+        assert_eq!(
+            select(&writes, &[2, 4]).unwrap(),
+            [(wall, id(1), None), (at, id(3), Some(&tag))]
+        );
+        for bad in [&[][..], &[-1], &[5], &[2, 2]] {
+            assert!(select(&writes, bad).is_err());
+        }
         assert_eq!(Reorder::parse("FAST").unwrap(), Reorder::Fast);
         assert!(Reorder::parse("multi_stage").is_err());
     }

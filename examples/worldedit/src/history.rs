@@ -181,14 +181,15 @@ impl ChangeSet {
         }
         let mut queued = reorder::Queue::default();
         let mut write = |edits: &mut Edits, entities: &mut BlockEntities| {
-            if mode == Reorder::Multi {
+            if mode != Reorder::Fast {
+                if mode == Reorder::None && queued.would_overflow(edits, entities) {
+                    std::mem::take(&mut queued).write_plain(source, |_, _, _, _| {})?;
+                }
                 queued.push(edits, entities)
             } else {
                 write_batches(source, edits, entities, |start, old| {
-                    if mode == Reorder::Fast {
-                        for ((at, after), previous) in edits.iter().skip(start).zip(old.states) {
-                            post.record(mode, at, after, previous);
-                        }
+                    for ((at, after), previous) in edits.iter().skip(start).zip(old.states) {
+                        post.record(mode, at, after, previous);
                     }
                 })
             }
@@ -220,7 +221,11 @@ impl ChangeSet {
                 .try_for_each(&mut add)?;
         }
         write(&mut edits, &mut entities)?;
-        queued.write(source, None)?;
+        if mode == Reorder::None {
+            queued.write_plain(source, |_, _, _, _| {})?;
+        } else {
+            queued.write(source, None)?;
+        }
         if redo {
             for changes in &self.biomes {
                 changes.redo(source)?;

@@ -129,14 +129,57 @@ impl<'a, 'env, 'local> EditSession<'a, 'env, 'local> {
         result
     }
 
-    // A transfer limit never ends a logical multi-stage pass. Explicit
-    // flushes still make edits visible before another game-side operation.
+    // A transfer boundary alone must not change the BlockMap traversal.
+    // Keep NONE streaming when the existing memory budget fills.
     fn end_window(&mut self) -> Result<()> {
-        if self.state.reorder == reorder::Reorder::Multi {
-            self.deferred.push(&mut self.pending, &mut self.entities)
-        } else {
-            self.flush()
+        if self.state.reorder == reorder::Reorder::Fast {
+            return self.commit_direct();
         }
+        if self.state.reorder == reorder::Reorder::None
+            && self.deferred.would_overflow(&self.pending, &self.entities)
+        {
+            self.commit_direct()?;
+        }
+        self.deferred.push(&mut self.pending, &mut self.entities)
+    }
+
+    fn commit_direct(&mut self) -> Result<()> {
+        let mode = self.state.reorder;
+        let mut record = |edits: &Edits,
+                          tags: &BlockEntities,
+                          start: usize,
+                          old: fabric::server::blocks::BlockBatch| {
+            self.history.affected += old.states.len();
+            for (row, ((at, after), raw)) in edits.iter().skip(start).zip(old.states).enumerate() {
+                self.post.record(mode, at, after, raw);
+                self.state.trace.world_result(at.into(), raw);
+                if let Some(before) = StateId::from_raw(raw) {
+                    self.history.record(
+                        at,
+                        before,
+                        after,
+                        old.entities.get(row),
+                        tags.get(start + row),
+                    );
+                }
+            }
+        };
+        if mode == reorder::Reorder::None {
+            let duplicates = std::mem::take(&mut self.deferred).write_plain(self.source, record)?;
+            self.history.affected += duplicates;
+        } else if !self.pending.is_empty() {
+            crate::history::write_batches(
+                self.source,
+                &self.pending,
+                &self.entities,
+                |start, old| {
+                    record(&self.pending, &self.entities, start, old);
+                },
+            )?;
+            self.entities.clear();
+            self.pending.clear();
+        }
+        Ok(())
     }
 
     pub fn flush(&mut self) -> Result<()> {
@@ -144,36 +187,11 @@ impl<'a, 'env, 'local> EditSession<'a, 'env, 'local> {
             self.deferred.push(&mut self.pending, &mut self.entities)?;
             return std::mem::take(&mut self.deferred).write(self.source, Some(&mut self.history));
         }
-        if !self.pending.is_empty() {
-            crate::history::write_batches(
-                self.source,
-                &self.pending,
-                &self.entities,
-                |start, old| {
-                    self.history.affected += old.states.len();
-                    for (row, ((at, after), raw)) in
-                        self.pending.iter().skip(start).zip(old.states).enumerate()
-                    {
-                        self.post.record(self.state.reorder, at, after, raw);
-                        self.state.trace.world_result(at.into(), raw);
-                        if let Some(before) = StateId::from_raw(raw) {
-                            self.history.record(
-                                at,
-                                before,
-                                after,
-                                old.entities.get(row),
-                                self.entities.get(start + row),
-                            );
-                        }
-                    }
-                },
-            )?;
+        if self.state.reorder == reorder::Reorder::None {
+            self.end_window()?;
         }
-        self.entities.clear();
-        self.pending.clear();
-        Ok(())
+        self.commit_direct()
     }
-
     /// The heightmap's top-surface probe must not consume edit budget
     /// or record a rejection. The actual write checks the mask again.
     pub(crate) fn accepts(

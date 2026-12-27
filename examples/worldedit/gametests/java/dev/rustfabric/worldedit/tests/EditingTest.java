@@ -113,10 +113,44 @@ public final class EditingTest {
         changeLimit(test, run, center.above(20));
         limitedLine(test, run, center.above(20));
         buriedTreasure(test, run, center);
+        batchNeighbors(test, run, center);
         fastNeighbors(test, run, center);
         run.accept("//world");
         System.out.println("worldedit:command-history-ok");
         test.succeed();
+    }
+
+    // Keep the same low cell bits as the original five-block operation
+    // at 30,160,30. The last survivor crosses the chunk edge at X=32.
+    private static void batchNeighbors(GameTestHelper test, Consumer<String> run, BlockPos origin) {
+        var level = test.getLevel();
+        var first = new BlockPos((origin.getX() & ~63) + 30, 160, (origin.getZ() & ~63) + 30);
+        var last = first.offset(4, 0, 0);
+        var middle = first.offset(2, 0, 0);
+        for (var pos : BlockPos.betweenClosed(first.below(), last)) check(test, pos, Blocks.AIR);
+        try {
+            run.accept("//pos1 " + first.getX() + ",160," + first.getZ());
+            run.accept("//pos2 " + last.getX() + ",160," + last.getZ());
+            for (String mode : new String[] {"none", "multi"}) {
+                run.accept("//reorder " + mode);
+                for (var pos : BlockPos.betweenClosed(first, last)) {
+                    level.setBlockAndUpdate(pos, Blocks.STONE.defaultBlockState());
+                }
+                for (String command : new String[] {"//set snow[layers=3]", "//redo"}) {
+                    run.accept(command);
+                    for (var pos : BlockPos.betweenClosed(first, last)) {
+                        check(test, pos, pos.equals(middle) ? Blocks.SNOW : Blocks.AIR);
+                    }
+                    run.accept("//undo");
+                    for (var pos : BlockPos.betweenClosed(first, last)) check(test, pos, Blocks.STONE);
+                }
+            }
+        } finally {
+            for (var pos : BlockPos.betweenClosed(first, last)) {
+                level.setBlockAndUpdate(pos, Blocks.AIR.defaultBlockState());
+            }
+            run.accept("//reorder fast");
+        }
     }
 
     // FAST places the entire line before simulating the first neighbor.
