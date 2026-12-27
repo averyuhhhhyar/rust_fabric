@@ -100,7 +100,7 @@ ClientTickEvents::END_CLIENT_TICK
     });
 ```
 
-Java reads the fields requested by eligible listeners once per event, on the game thread. It gathers them after filtering and before the first Rust callback. Several inventory listeners share the resulting immutable Rust allocation. The compiler selects the stack fields the whole mod observes. For example, asking only for slot counts avoids converting display names and enumerating item keys. An empty eligibility mask skips capture and dispatch. An earlier callback can change the player or a stack without changing these snapshots. Use a live view when you need the new values.
+Java reads the fields requested by eligible listeners once per event, on the game thread. It gathers them after filtering and before the first Rust callback. Several inventory listeners share the resulting immutable Rust allocation. The compiler selects the stack fields the whole mod observes. For example, asking only for slot counts avoids converting display names and enumerating item keys. An empty eligibility mask skips snapshot capture and listener delivery. An earlier callback can change the player or a stack without changing these snapshots. Use a live view when you need the new values.
 
 Reads occur in inventory, position, velocity and health order. A modded getter can run more game logic between reads. The tuple records the values returned by those reads. No lock freezes the game during capture. If a getter invokes the same event again, each invocation has separate scratch data. If a getter throws, Java propagates the exception and skips that dispatch.
 
@@ -158,7 +158,7 @@ Register during initialization whenever possible. A synchronous event callback c
 
 Keep client-local registrations on the client thread. A background task cannot install a new Java adapter by itself. If an asynchronous result changes which events matter, register up front and update state on the owning game thread.
 
-On the Minecraft thread the generated adapter evaluates predicates and timing, using shared primitive flags for repeated tests. It sends the first 64 eligible slots in one word. A reusable array carries extra words for larger sets. Rust snapshots those words before running code that might reenter Java. When the selection is empty, the adapter returns without a native event dispatch.
+On the Minecraft thread the generated adapter evaluates predicates and timing, using shared primitive flags for repeated tests. It sends the first 64 eligible slots in one word. A reusable array carries extra words for larger sets. Rust snapshots those words before running code that might reenter Java. An empty selection normally skips the native call. If a tick discovers a replacement connection before `JOIN`, the adapter may need one call with an empty mask to cancel the previous connection’s work. This releases capacity even when that work has filled the listener’s queue.
 
 Local callbacks run first in their registration order. One eligible ordinary callback runs inline. Multiple ordinary notification callbacks can use the existing Rayon pool and scoped game-thread reader. Use `register_local` when ordering matters or several writes must stay together. Nested events run inline. Rust never moves a live Java reference to a worker thread.
 
