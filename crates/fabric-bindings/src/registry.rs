@@ -407,6 +407,7 @@ fn stack_data<'local>(frame: Frame<'_, 'local>, source: &JObject<'_>) -> Result<
 fn read_payload<T>(
     frame: Frame<'_, '_>,
     data: JObject<'_>,
+    single: bool,
     decode: impl FnOnce(StackReader<'_>) -> Result<T>,
 ) -> Result<T> {
     #[cfg(rf_field_item)]
@@ -422,11 +423,22 @@ fn read_payload<T>(
     };
     let env = frame.env()?;
     let array = Auto::new(env.cast_local::<JByteArray>(data)?);
-    decode(StackReader {
-        bytes: &env.convert_byte_array(&*array)?,
-        #[cfg(rf_field_item)]
-        items,
-    })
+    let decode = |bytes: &[u8]| {
+        decode(StackReader {
+            bytes,
+            #[cfg(rf_field_item)]
+            items,
+        })
+    };
+    if single && !cfg!(rf_field_name) {
+        // slots-v2 has at most five integers (slot count, item, count,
+        // damage and max damage) and two flags without a display name.
+        let mut slot = [0_i8; 5 * size_of::<i32>() + 2];
+        let len = array.len(&env)?;
+        array.get_region(&env, 0, slot.get_mut(..len).ok_or_else(invalid)?)?;
+        return decode(&slot.map(i8::cast_unsigned)[..len]);
+    }
+    decode(&env.convert_byte_array(&*array)?)
 }
 
 #[cfg(rf_inventory)]
@@ -434,7 +446,7 @@ pub(super) fn inventory_payload(
     frame: Frame<'_, '_>,
     data: JObject<'_>,
 ) -> Result<InventorySnapshot> {
-    read_payload(frame, data, |reader| reader.inventory())
+    read_payload(frame, data, false, |reader| reader.inventory())
 }
 
 impl Inventory<'_, '_> {
@@ -477,7 +489,7 @@ impl ItemStack<'_, '_> {
             });
         }
         let (frame, raw) = self.local()?;
-        read_payload(frame, stack_data(frame, raw.as_ref())?, |reader| {
+        read_payload(frame, stack_data(frame, raw.as_ref())?, true, |reader| {
             reader.single()
         })
     }
