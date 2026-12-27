@@ -80,18 +80,9 @@ pub(super) fn update(call: &mut Call, args: &mut Arguments) -> Result<()> {
     args.finish()?;
     let selection = call.selection()?;
     selection.bounds.checked_len()?;
-    let settings = crate::settings::load(call.source)?;
-    let limit = call
-        .state
-        .change_limit
-        .unwrap_or(settings.default_change_limit);
+    let limit = crate::edit_session::change_limit(call.source, call.state)?;
     let mut points = Vec::new();
-    for (visited, point) in selection
-        .bounds
-        .points()
-        .filter(|&p| selection.contains(p))
-        .enumerate()
-    {
+    for (visited, point) in selection.points().enumerate() {
         // The change limiter is outside the region mask.
         if limit >= 0 && visited >= limit as usize {
             flush(call.source, &mut points, effects)?;

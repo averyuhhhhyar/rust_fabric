@@ -5,7 +5,7 @@
 use super::{biomes::BiomeVolume, block_transform};
 use crate::{
     Error, Result,
-    edit_session::EditSession,
+    edit_session::{Destination, EditSession},
     function::{BlockCatalog, Mask},
     math::{BlockVector3 as Point, transform::Transform},
     regions::{CuboidRegion, Selection},
@@ -67,6 +67,34 @@ pub(crate) struct Filter {
     pub mask: Option<Mask>,
     pub ignore_air: bool,
     pub ignore_void: bool,
+}
+
+/// For a biome transfer under a global
+/// block mask, retain its original answer across flushes and replacement
+/// writes. One bit per source cell, at most 2 MiB per operation.
+pub(crate) struct Accepted(Vec<u64>);
+
+impl Accepted {
+    pub(crate) fn new(count: usize) -> Result<Self> {
+        let words = count.div_ceil(64);
+        let mut bits = Vec::new();
+        bits.try_reserve_exact(words)
+            .map_err(|_| crate::Error::message("Clipboard too large."))?;
+        bits.resize(words, 0);
+        Ok(Self(bits))
+    }
+
+    pub(crate) fn record(&mut self, index: usize, accepted: bool) {
+        if accepted && !self.0.is_empty() {
+            self.0[index / 64] |= 1u64 << (index % 64);
+        }
+    }
+
+    pub(crate) fn get(&self, index: usize) -> Option<bool> {
+        self.0
+            .get(index / 64)
+            .map(|word| word & (1u64 << (index % 64)) != 0)
+    }
 }
 
 impl BlockArrayClipboard {
@@ -143,15 +171,6 @@ impl BlockArrayClipboard {
         }
         self.biomes = (count != 0).then(|| Arc::new(biomes));
         Ok(count)
-    }
-
-    pub fn paste_biomes(
-        &self,
-        edit: &mut EditSession,
-        to: Point,
-        transform: Transform,
-    ) -> Result<usize> {
-        self.paste_biomes_masked(edit, to, transform, None)
     }
 
     pub fn paste_biomes_masked(
@@ -245,11 +264,22 @@ impl BlockArrayClipboard {
     }
 
     pub fn transformed_region(&self, to: Point, transform: Transform) -> CuboidRegion {
-        let transform_point = |p| to + transform.point(p - self.origin, 0.);
-        CuboidRegion::new(
-            transform_point(self.selection.bounds.min()),
-            transform_point(self.selection.bounds.max()),
-        )
+        // ClipboardCommands.paste keeps the offset fractional until
+        // both corners have been transformed. Flooring the two source
+        // positions independently can move a boundary after rotation.
+        let min = self.selection.bounds.min();
+        let apply = |point: Point| transform.vector([point.x, point.y, point.z].map(f64::from));
+        let [x, y, z] = apply(min - self.origin);
+        let [dx, dy, dz] = apply(self.selection.bounds.max() - min);
+        let (x, y, z) = (
+            x + f64::from(to.x),
+            y + f64::from(to.y),
+            z + f64::from(to.z),
+        );
+        let floor = |x: f64, y: f64, z: f64| {
+            Point::new(x.floor() as i32, y.floor() as i32, z.floor() as i32)
+        };
+        CuboidRegion::new(floor(x, y, z), floor(x + dx, y + dy, z + dz))
     }
 
     pub fn selected_states(&self) -> impl Iterator<Item = StateId> {
@@ -291,13 +321,41 @@ impl BlockArrayClipboard {
         transform: Transform,
         rounding_offset: f64,
     ) -> Result<usize> {
+        self.paste_with_biomes(edit, palette, to, transform, rounding_offset, false)
+            .map(|(blocks, _)| blocks)
+    }
+
+    pub fn paste_with_biomes(
+        &self,
+        edit: &mut EditSession,
+        palette: &Palette,
+        to: Point,
+        transform: Transform,
+        rounding_offset: f64,
+        copy_biomes: bool,
+    ) -> Result<(usize, usize)> {
+        let biomes = self.biomes.as_ref().filter(|_| copy_biomes);
+        let track = biomes.is_some() && edit.destination() != Destination::Any;
+        let mut accepted = Accepted::new(if track { self.states.len() } else { 0 })?;
+        let target = |p| to + transform.point(p - self.origin, rounding_offset);
         let mut count = 0;
-        for (index, p, state) in self.selected(palette) {
-            let destination = to + transform.point(p - self.origin, rounding_offset);
-            edit.set_full(destination, state, None, self.entities.get(&index))?;
-            count += 1;
+        for (i, p, state) in self.selected(palette) {
+            let placed = edit.queue(target(p), state, None, self.entities.get(&i))?;
+            accepted.record(i, placed);
+            count += usize::from(placed);
         }
-        Ok(count)
+        let Some(data) = biomes else {
+            return Ok((count, 0));
+        };
+        // PasteBuilder never installs a source function. Its biome pass
+        // includes cells omitted by -a, -m or structure-void filtering.
+        let rows = self.selected_points().map(|(i, p)| {
+            let decision = accepted
+                .get(i)
+                .filter(|_| palette.destination(self.states[i]).is_some());
+            (target(p), &data.palette[data.cells[i] as usize], decision)
+        });
+        Ok((count, edit.copy_biomes(rows)?))
     }
 }
 
@@ -414,6 +472,30 @@ mod tests {
             })
             .collect::<Vec<_>>();
         assert_eq!(indices, [0, 9, 10, 2, 11, 3, 12, 4, 13, 6, 15]);
+    }
+
+    #[test]
+    fn transformed_selector_adds_the_offset_before_flooring() {
+        let min = Point::new(28, 159, 30);
+        let max = Point::new(34, 162, 34);
+        let clip = BlockArrayClipboard {
+            selection: CuboidRegion::new(min, max).into(),
+            origin: min + Point::new(1, 2, 1),
+            states: vec![state(0); 140],
+            entities: BTreeMap::new(),
+            biomes: None,
+            occupants: Vec::new(),
+            stored: Vec::new(),
+        };
+        let rotation = Transform::default().rotate(45., 0., 0.);
+        let to = Point::new(-29_999_994, 319, 29_999_994);
+        assert_eq!(
+            clip.transformed_region(to, rotation),
+            CuboidRegion::new(
+                Point::new(-29_999_994, 317, 29_999_992),
+                Point::new(-29_999_993, 320, 29_999_999)
+            )
+        );
     }
 
     #[test]

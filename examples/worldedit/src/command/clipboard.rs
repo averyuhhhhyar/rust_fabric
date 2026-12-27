@@ -173,10 +173,8 @@ fn paste(call: &mut Call, args: &Arguments, filter: Filter) -> Result<()> {
         let entities = data.entities_for_paste(args.flag('e'))?;
         let palette = data.palette(call.source, &mut call.state.blocks, transform, filter)?;
         call.edit(|edit| {
-            count = data.paste(edit, &palette, to, transform, 0.)?;
-            if args.flag('b') {
-                biomes = data.paste_biomes(edit, to, transform)?;
-            }
+            (count, biomes) =
+                data.paste_with_biomes(edit, &palette, to, transform, 0., args.flag('b'))?;
             if !entities.is_empty() {
                 occupants = edit.occupants(crate::extent::entities::Changes::paste(
                     entities,
@@ -406,7 +404,7 @@ pub(super) fn move_stack(call: &mut Call, args: &mut Arguments) -> Result<()> {
 
 pub(super) fn revolve(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let count = integer(args.required("<pasteCount>")?, "<pasteCount>")?;
-    let mut filter = filter(call, args, true)?;
+    let filter = filter(call, args, false)?;
     args.finish()?;
     let selection = copy_selection(call)?;
     if count < 2 {
@@ -429,7 +427,6 @@ pub(super) fn revolve(call: &mut Call, args: &mut Arguments) -> Result<()> {
         data.occupants = crate::extent::entities::capture(call.source, &data.selection)?;
         crate::extent::entities::check_repetitions(&data.occupants, (count - 1) as usize)?;
     }
-    filter.ignore_air = true;
     let selected = data.palette(
         call.source,
         &mut call.state.blocks,
@@ -437,10 +434,11 @@ pub(super) fn revolve(call: &mut Call, args: &mut Arguments) -> Result<()> {
         filter,
     )?;
     data.clear_unselected(&selected, call.block("air")?);
-    let step = if args.flag('r') { -360. } else { 360. } / f64::from(count);
+    let sign = if args.flag('r') { -1. } else { 1. };
     call.edit(|edit| {
         for i in 1..count {
-            let transform = Transform::default().rotate(step * f64::from(i), 0., 0.);
+            let angle = sign * f64::from(360i32.wrapping_mul(i)) / f64::from(count);
+            let transform = Transform::default().rotate(angle, 0., 0.);
             let (source, blocks) = edit.registry();
             let palette = data.palette(
                 source,
@@ -448,12 +446,11 @@ pub(super) fn revolve(call: &mut Call, args: &mut Arguments) -> Result<()> {
                 transform,
                 Filter {
                     ignore_air: true,
-                    ignore_void: true,
+                    ignore_void: false,
                     mask: None,
                 },
             )?;
-            data.paste(edit, &palette, origin, transform, 0.5)?;
-            data.paste_biomes(edit, origin, transform)?;
+            data.paste_with_biomes(edit, &palette, origin, transform, 0.5, args.flag('b'))?;
             if !data.occupants.is_empty() {
                 edit.occupants(crate::extent::entities::Changes::paste(
                     &data.occupants,

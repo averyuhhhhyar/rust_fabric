@@ -5,41 +5,13 @@
 use super::{BlockArrayClipboard, Pattern, Point, Result};
 use crate::{
     edit_session::{Destination, EditSession},
-    extent::clipboard::Palette,
+    extent::clipboard::{Accepted, Palette},
 };
 use fabric::server::blocks::StateId;
 
 enum Write {
     Copy(usize),
     Replace,
-}
-
-/// A translation is one-to-one. For a biome transfer under a global
-/// block mask, retain its original answer across flushes and replacement
-/// writes. One bit per source cell, at most 2 MiB per operation.
-struct Accepted(Vec<u64>);
-
-impl Accepted {
-    fn new(count: usize) -> Result<Self> {
-        let words = count.div_ceil(64);
-        let mut bits = Vec::new();
-        bits.try_reserve_exact(words)
-            .map_err(|_| crate::Error::message("Clipboard too large."))?;
-        bits.resize(words, 0);
-        Ok(Self(bits))
-    }
-
-    fn record(&mut self, index: usize, accepted: bool) {
-        if accepted && !self.0.is_empty() {
-            self.0[index / 64] |= 1u64 << (index % 64);
-        }
-    }
-
-    fn get(&self, index: usize) -> Option<bool> {
-        self.0
-            .get(index / 64)
-            .map(|word| word & (1u64 << (index % 64)) != 0)
-    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
