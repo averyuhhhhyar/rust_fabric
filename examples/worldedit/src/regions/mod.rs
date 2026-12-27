@@ -350,7 +350,23 @@ impl Selector {
     pub fn switch(&mut self, mode: SelectionMode) {
         self.setup_epoch = self.setup_epoch.wrapping_add(1);
         self.assigned = true;
-        if self.mode == mode {
+        // ExtendingCuboidRegionSelector copies even an incomplete corner
+        // from a cuboid before normalizing a complete selection.
+        if matches!(self.mode, SelectionMode::Cuboid | SelectionMode::Extend)
+            && matches!(mode, SelectionMode::Cuboid | SelectionMode::Extend)
+        {
+            if mode == SelectionMode::Extend
+                && let Some((a, b)) = self.primary.zip(self.secondary)
+            {
+                self.primary = Some(a.min(b));
+                self.secondary = Some(a.max(b));
+            }
+            self.mode = mode;
+            return;
+        }
+        // An asymmetric adjustment can turn a sphere into an ellipsoid.
+        // Re-selecting sphere equalizes the radii again.
+        if self.mode == mode && mode != SelectionMode::Round(Kind::Sphere) {
             return;
         }
         if matches!(
@@ -376,7 +392,7 @@ impl Selector {
                     hull.add(Point::new(x, b.y, z));
                 }
                 self.hull = Some(Arc::new(hull));
-                self.primary = Some(a);
+                self.primary = Some(polygon.primary());
                 self.secondary = Some(b);
             }
         } else if matches!(mode, SelectionMode::Polygon { .. }) {
@@ -388,7 +404,7 @@ impl Selector {
         } else if let SelectionMode::Round(kind) = mode {
             if let Some(shape) = previous
                 && shape.kind != Kind::Cylinder
-                && kind == Kind::Ellipsoid
+                && (kind == Kind::Ellipsoid || (kind == Kind::Sphere && old.is_none()))
             {
                 let mut next = shape;
                 next.kind = kind;
@@ -627,6 +643,44 @@ mod tests {
             );
             assert_eq!(start, selector.revision());
         }
+    }
+
+    #[test]
+    fn switching_selector_keeps_partial_positions_and_restores_sphere_radii() {
+        let a = Point::new(2, 4, -2);
+        let mut selector = Selector::default();
+        selector.set(false, a).unwrap();
+        selector.switch(SelectionMode::Extend);
+        assert_eq!(selector.primary, Some(a));
+        assert!(selector.selection().is_err());
+        selector.switch(SelectionMode::Round(Kind::Ellipsoid));
+        selector.set(false, a).unwrap();
+        selector.switch(SelectionMode::Round(Kind::Sphere));
+        assert_eq!(selector.primary, Some(a));
+        assert!(selector.selection().is_err());
+        selector.set(true, a + Point::EAST * 3).unwrap();
+        selector
+            .resize(&[[Point::EAST * 2, Point::ZERO]], false, limits())
+            .unwrap();
+        assert_eq!(selector.round.unwrap().radius(), Point::new(4, 3, 3));
+        selector.switch(SelectionMode::Round(Kind::Sphere));
+        assert_eq!(selector.primary, Some(a + Point::EAST));
+        assert_eq!(selector.round.unwrap().radius(), Point::new(4, 4, 4));
+    }
+
+    #[test]
+    fn polygon_to_convex_uses_first_vertex_at_lower_height() {
+        let mut selector = Selector::default();
+        selector.switch(SelectionMode::Polygon { extend: false });
+        selector.set(false, Point::new(2, 4, -2)).unwrap();
+        selector.set(true, Point::new(-2, 1, 1)).unwrap();
+        selector.set(true, Point::new(-3, 5, -1)).unwrap();
+        selector.switch(SelectionMode::Convex);
+        assert_eq!(selector.placement_primary(), Some(Point::new(2, 1, -2)));
+        assert_eq!(
+            selector.selection().unwrap().bounds.min(),
+            Point::new(-3, 1, -2)
+        );
     }
 
     #[test]
