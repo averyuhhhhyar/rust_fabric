@@ -1,0 +1,146 @@
+package rustfabric.bench;
+
+import java.lang.foreign.Arena;
+import java.lang.foreign.MemorySegment;
+import java.util.concurrent.TimeUnit;
+import org.openjdk.jmh.annotations.*;
+
+import static java.lang.foreign.ValueLayout.JAVA_INT;
+
+/** Cost of binding synchronous server buffers. No world or native library. */
+@State(Scope.Thread)
+@BenchmarkMode(Mode.AverageTime)
+@OutputTimeUnit(TimeUnit.NANOSECONDS)
+public class ScopeBench {
+    @Param({"1", "17", "4096", "65536"}) public int size;
+    @Param({"volume", "points", "edits"}) public String access;
+
+@TRANSFER_SCOPE@
+
+    private static final int GUARD = 0x57ac243b;
+    private Arena owner;
+    private MemorySegment source, target, input, output;
+    private int width, words, seed;
+    private long sourceAddress, targetAddress;
+
+    private static int word(int index) { return 0x7398aa11 * (index + 1); }
+
+    @Setup
+    public void setup() {
+        width = switch (access) {
+            case "volume" -> 0;
+            case "points" -> 3;
+            case "edits" -> 4;
+            default -> throw new IllegalArgumentException(access);
+        };
+        if (size < 1 || size > 65536) throw new IllegalArgumentException("Invalid rows");
+        words = size * width;
+        owner = Arena.ofConfined();
+        try {
+            source = owner.allocate(JAVA_INT, words + 2);
+            target = owner.allocate(JAVA_INT, size + 2);
+            for (int i = 0; i < words + 2; ++i) source.setAtIndex(JAVA_INT, i, word(i));
+            target.setAtIndex(JAVA_INT, 0, GUARD);
+            target.setAtIndex(JAVA_INT, size + 1, GUARD);
+            input = source.asSlice(Integer.BYTES, (long) words * Integer.BYTES).asReadOnly();
+            output = target.asSlice(Integer.BYTES, (long) size * Integer.BYTES);
+            sourceAddress = input.address();
+            targetAddress = output.address();
+            seed = 0;
+            prebound();
+            check();
+            scoped();
+            check();
+        } catch (RuntimeException | Error failure) {
+            owner.close();
+            throw failure;
+        }
+    }
+
+    // An identical synthetic transform touches every input and output word.
+    // A changing seed and sampled result make each invocation observable.
+    private int transfer(MemorySegment in, MemorySegment out) {
+        int salt = ++seed;
+        for (int row = 0; row < size; ++row) {
+            int value = row + salt;
+            for (int j = 0; j < width; ++j)
+                value = 31 * value + in.getAtIndex(JAVA_INT, row * width + j);
+            out.setAtIndex(JAVA_INT, row, value);
+        }
+        return out.getAtIndex(JAVA_INT, (salt & Integer.MAX_VALUE) % size);
+    }
+
+    @Benchmark public int prebound() {
+        return transfer(input, output);
+    }
+
+    @Benchmark public int scoped() {
+        try (var scope = new TransferScope()) {
+            var in = width == 0 ? null : scope.inputInts(sourceAddress, words);
+            return transfer(in, scope.outputInts(targetAddress, size));
+        }
+    }
+
+    private void check() {
+        for (int i = 0; i < words + 2; ++i)
+            if (source.getAtIndex(JAVA_INT, i) != word(i)) throw new AssertionError("Input changed");
+        if (target.getAtIndex(JAVA_INT, 0) != GUARD || target.getAtIndex(JAVA_INT, size + 1) != GUARD)
+            throw new AssertionError("Guard changed");
+        int cursor = 1;
+        for (int row = 0; row < size; ++row) {
+            int expected = row + seed;
+            for (int j = 0; j < width; ++j) expected = 31 * expected + word(cursor++);
+            if (target.getAtIndex(JAVA_INT, row + 1) != expected) throw new AssertionError("Row " + row);
+        }
+    }
+
+    @TearDown public void finish() {
+        try { check(); } finally { owner.close(); }
+    }
+
+    private static void invalid(TransferScope scope, long address, int length) {
+        try {
+            scope.outputInts(address, length);
+            throw new AssertionError("Invalid range accepted");
+        } catch (IllegalArgumentException expected) {}
+    }
+
+    private void lifetime() {
+        MemorySegment read, write;
+        try (var scope = new TransferScope()) {
+            invalid(scope, 0, 1);
+            invalid(scope, output.address() + 1, 1);
+            invalid(scope, output.address(), -1);
+            invalid(scope, -4L, 1);
+            read = scope.inputInts(sourceAddress, words);
+            write = scope.outputInts(targetAddress, size);
+            if (!read.isReadOnly() || write.isReadOnly() || read.byteSize() != input.byteSize()
+                    || write.byteSize() != output.byteSize()) throw new AssertionError("View shape");
+        }
+        if (read.scope().isAlive() || write.scope().isAlive()) throw new AssertionError("Lingering view");
+        try {
+            write.get(JAVA_INT, 0);
+            throw new AssertionError("Closed view readable");
+        } catch (IllegalStateException expected) {}
+    }
+
+    public static void main(String[] args) {
+        for (int count : new int[]{1, 17, 4096, 65536}) {
+            for (String shape : new String[]{"volume", "points", "edits"}) {
+                var bench = new ScopeBench();
+                bench.size = count;
+                bench.access = shape;
+                bench.setup();
+                try {
+                    bench.lifetime();
+                    bench.seed = Integer.MAX_VALUE;
+                    int control = bench.prebound();
+                    bench.check();
+                    bench.seed = Integer.MAX_VALUE;
+                    if (control != bench.scoped()) throw new AssertionError("Checksum");
+                } finally { bench.finish(); }
+                System.out.println("Verified " + shape + " " + count);
+            }
+        }
+    }
+}
