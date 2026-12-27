@@ -150,10 +150,12 @@ pub mod inventory;
 pub mod lookup;
 pub mod resource;
 mod storage;
+pub mod tags;
 pub use attachment::{
     AttachmentChange, AttachmentObserver, AttachmentOptions, AttachmentTarget, AttachmentValue,
     EntityAttachment,
 };
+pub use tags::{EntryKey, TagKey};
 mod batch;
 pub mod reload;
 pub use reload::{DataError, DataLayer, DataSnapshot, ServerData};
@@ -439,8 +441,20 @@ impl std::error::Error for RegistrationError {}
 
 #[doc(hidden)]
 pub fn initialize(entries: &fabric_runtime::Entries, kind: i32, id: &'static str) -> i32 {
-    if kind == 2 && fabric_bindings::CLIENT_KEYS {
-        return crate::client::keys::initialize(id, || fabric_runtime::initialize(entries, kind));
+    if kind == 2 {
+        let init = || fabric_runtime::initialize(entries, kind);
+        let client = || {
+            if fabric_bindings::CLIENT_KEYS {
+                crate::client::keys::initialize(id, init)
+            } else {
+                init()
+            }
+        };
+        return if fabric_bindings::MODEL_MODIFIERS {
+            crate::events::models::initialize(client)
+        } else {
+            client()
+        };
     }
     if kind != 1
         || !(fabric_bindings::CONTENT_ITEMS

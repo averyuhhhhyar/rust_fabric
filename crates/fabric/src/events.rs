@@ -3,6 +3,7 @@
 mod chain;
 pub(crate) mod eligibility;
 pub mod filter;
+pub(crate) mod models;
 mod offers;
 mod permissions;
 mod program;
@@ -523,7 +524,9 @@ fn delivery(wire_id: i32, session: Option<i64>) -> Result<(i32, bool)> {
     let off_owner = wire_id < 0;
     if event > i32::from(u8::MAX)
         || (off_owner && !fabric_bindings::unconfined_delivery(event))
-        || (!off_owner && fabric_bindings::resource_preparation(event))
+        || (!off_owner
+            && (fabric_bindings::resource_preparation(event)
+                || fabric_bindings::model_modifier(event)))
     {
         return Err(Error::WrongObjectType);
     }
@@ -575,6 +578,10 @@ pub fn dispatch<'local>(
             session::stop(event);
             if let Some(offline) = fabric_bindings::permission_kind(event) {
                 let result = permissions::dispatch(env, event, offline, inputs, scalars)?;
+                return Ok((subscriptions() << 8) | i32::from(result));
+            }
+            if fabric_bindings::model_modifier(event) {
+                let result = models::dispatch(env, event, inputs)?;
                 return Ok((subscriptions() << 8) | i32::from(result));
             }
             if Some(event) == fabric_bindings::FLUID_PROVIDER {

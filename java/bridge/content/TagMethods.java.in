@@ -1,0 +1,47 @@
+    // @if content.tag_access
+    private static <T> boolean matchesTag(net.minecraft.core.Registry<T> registry,
+            net.minecraft.resources.Identifier tag, net.minecraft.resources.Identifier entry) {
+        var holder = registry.get(entry);
+        return holder.isPresent() && holder.get().is(net.minecraft.tags.TagKey.create(registry.key(), tag));
+    }
+
+    private static boolean inTag(Object target, int kind, String tagName, String entryName) {
+        var server = target instanceof net.minecraft.server.level.ServerLevel level
+            ? level.getServer() : (net.minecraft.server.MinecraftServer) target;
+        if (!server.isSameThread() || server.isStopped()
+                || (target instanceof net.minecraft.server.level.ServerLevel level
+                    && server.getLevel(level.dimension()) != level)) {
+            throw new IllegalStateException("Tag read outside the active server");
+        }
+        var tag = net.minecraft.resources.Identifier.parse(tagName);
+        var entry = net.minecraft.resources.Identifier.parse(entryName);
+        var access = server.registryAccess();
+        switch (kind) {
+            // @if content.tag_item
+            case 0 -> { return matchesTag(access.lookupOrThrow(net.minecraft.core.registries.Registries.ITEM), tag, entry); }
+            // @end
+            // @if content.tag_block
+            case 1 -> { return matchesTag(access.lookupOrThrow(net.minecraft.core.registries.Registries.BLOCK), tag, entry); }
+            // @end
+            // @if content.tag_fluid
+            case 2 -> { return matchesTag(access.lookupOrThrow(net.minecraft.core.registries.Registries.FLUID), tag, entry); }
+            // @end
+            // @if content.tag_entity_type
+            case 3 -> { return matchesTag(access.lookupOrThrow(net.minecraft.core.registries.Registries.ENTITY_TYPE), tag, entry); }
+            // @end
+            // @if content.tag_biome
+            case 4 -> { return matchesTag(access.lookupOrThrow(net.minecraft.core.registries.Registries.BIOME), tag, entry); }
+            // @end
+            // @if content.tag_enchantment
+            case 5 -> { return matchesTag(access.lookupOrThrow(net.minecraft.core.registries.Registries.ENCHANTMENT), tag, entry); }
+            // @end
+            // @if content.tag_potion
+            case 6 -> { return matchesTag(access.lookupOrThrow(net.minecraft.core.registries.Registries.POTION), tag, entry); }
+            // @end
+            // @if content.tag_structure
+            case 7 -> { return matchesTag(access.lookupOrThrow(net.minecraft.core.registries.Registries.STRUCTURE), tag, entry); }
+            // @end
+            default -> throw new IllegalArgumentException("Unselected tag registry");
+        }
+    }
+    // @end

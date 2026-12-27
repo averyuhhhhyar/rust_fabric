@@ -158,12 +158,16 @@ pub fn lookup(query: &str) -> Result<Vec<ApiEntry>> {
             }
             Behavior::PrepareOffline => "subject: PermissionSubject".into(),
             Behavior::CombinedFluids => "item: FluidContainer".into(),
+            Behavior::ModelGeometry => "id: &str, previous: Geometry".into(),
+            Behavior::ModelOcclusion => "id: &str, previous: Occlusion".into(),
             _ => params,
         };
         let value = match event.behavior {
             Behavior::PermissionRequest => "Option<PermissionValue>",
             Behavior::PrepareOffline => "Option<String>",
             Behavior::CombinedFluids => "Option<ItemFluid>",
+            Behavior::ModelGeometry => "Geometry",
+            Behavior::ModelOcclusion => "Occlusion",
             Behavior::Notify | Behavior::Ordered => "()",
             Behavior::FirstTriState => "TriState",
             Behavior::FirstNonPass => "InteractionResult",
@@ -181,17 +185,25 @@ pub fn lookup(query: &str) -> Result<Vec<ApiEntry>> {
             _ => "bool",
         };
         for owner in event.owners() {
-            let family = owner.rsplit('.').next().unwrap();
+            let family = if event.model_factory.is_some() {
+                event.family()
+            } else {
+                owner.rsplit('.').next().unwrap()
+            };
             add(ApiEntry {
                 key: event.key(),
                 rust: format!(
                     "{root}::{family}::{}  ({params}) -> Result<{value}>",
                     event.name
                 ),
-                java: event.screen_factory.as_ref().map_or_else(
-                    || format!("{owner}.{}", event.name),
-                    |name| format!("{owner}.{name}(Screen)"),
-                ),
+                java: if let Some(method) = &event.model_factory {
+                    format!("{owner}.{method}()")
+                } else {
+                    event.screen_factory.as_ref().map_or_else(
+                        || format!("{owner}.{}", event.name),
+                        |name| format!("{owner}.{name}(Screen)"),
+                    )
+                },
                 module: event.module.clone(),
                 behavior: Some(event.behavior),
             });

@@ -200,9 +200,14 @@ fn inventory(tools: &Tools) -> Result<(String, Inventory)> {
     }
     for event in events {
         for owner in event.owners() {
-            let (name, descriptor) = match event.screen_factory.as_deref() {
-                Some(name) => (name, fabric_codegen::SCREEN_FACTORY_DESCRIPTOR),
-                None => (event.name.as_str(), EVENT),
+            let (name, descriptor) = match (
+                event.screen_factory.as_deref(),
+                event.model_factory.as_deref(),
+            ) {
+                (Some(name), None) => (name, fabric_codegen::SCREEN_FACTORY_DESCRIPTOR),
+                (None, Some(name)) => (name, fabric_codegen::MODEL_FACTORY_DESCRIPTOR),
+                (Some(_), Some(_)) => anyhow::bail!("ambiguous event factory"),
+                (None, None) => (event.name.as_str(), EVENT),
             };
             bind(&mut owners, owner, name, descriptor, event.key())?;
         }

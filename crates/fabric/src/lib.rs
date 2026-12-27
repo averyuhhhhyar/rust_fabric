@@ -135,6 +135,10 @@ pub mod client {
         Custom(fabric_bindings::ClientTooltipComponent<'frame, 'local>),
     }
     pub mod keys;
+    /// Decisions for Fabric resource reloads. Model objects stay in Java.
+    pub mod model {
+        pub use crate::events::models::{Geometry, Occlusion, OutsideClientInit};
+    }
     pub mod sections;
     pub mod ui;
 

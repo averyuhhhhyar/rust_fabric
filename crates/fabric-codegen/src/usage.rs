@@ -244,6 +244,7 @@ pub(super) fn schema_fingerprint(catalog: &str, statics: &str) -> String {
     digest.update(b":neighborhood-v1:52464e01:xyz-sky:20x20x20:27-xzy:kind-quarts-planes");
     digest.update(b":tick-ready-v1:512-publication-words");
     digest.update(b":screen-factory-v1:before-init:consume-object");
+    digest.update(b":model-factory-v1:worker-id:geometry-occlusion");
     digest.update(b":interactions-v1:side-hand-mask64");
     digest.update(b":tick-snapshot-v1:slots-v2:position-velocity-health:3-inline:4-overflow");
     digest.update(b":level-context-v1:dimension-type-name");
@@ -267,6 +268,7 @@ pub(super) fn schema_fingerprint(catalog: &str, statics: &str) -> String {
     digest.update(
         b":attachments-v2:RFA1:u16-key:flags-bool1-persistent2-copy4-watch8:slot32:present32+value32:observe-slot32-uuid128-before64-after64",
     );
+    digest.update(b":tag-key-v1:server-or-level:i32-item-block-fluid-entity_type-biome-enchantment-potion-structure:tag:entry:bool");
     digest.update(b":server-data-v1:RFD1:u16-utf8-pack:u32-bytes:64-layers:1mib");
     digest.update(
         b":rules-v1:RFR1:u16-key:u8-bool1-category2-watch16:i32-default-min-max:i32-slot-value",
@@ -320,6 +322,17 @@ pub fn client_registration(key: &str) -> bool {
             | "vulkan.ray_query"
     )
 }
+
+const TAG_KEYS: [&str; 8] = [
+    "content.tag_item",
+    "content.tag_block",
+    "content.tag_fluid",
+    "content.tag_entity_type",
+    "content.tag_biome",
+    "content.tag_enchantment",
+    "content.tag_potion",
+    "content.tag_structure",
+];
 
 /// A full build skips the discovery pass. Keep optional registrations
 /// off until an actual linked call requests them in the first library.
@@ -381,6 +394,15 @@ pub fn linked_registration(key: &str) -> bool {
             | "content.attachment_access"
             | "content.attachment_read"
             | "content.attachments.set.v1"
+            | "content.tag_access"
+            | "content.tag_item"
+            | "content.tag_block"
+            | "content.tag_fluid"
+            | "content.tag_entity_type"
+            | "content.tag_biome"
+            | "content.tag_enchantment"
+            | "content.tag_potion"
+            | "content.tag_structure"
             | "content.server_data"
             | "content.rules"
             | "content.rule_access"
@@ -765,6 +787,10 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
         api.private_writes.contains_key("content.rules.set.v1"),
         "missing game rule write"
     );
+    graph.insert("content.tag_access".into(), vec![]);
+    for key in TAG_KEYS {
+        graph.insert(key.into(), vec!["content.tag_access".into()]);
+    }
     graph.insert(
         "content.server_data".into(),
         ["SERVER_STARTING", "END_DATA_PACK_RELOAD", "SERVER_STOPPED"]
@@ -1175,6 +1201,23 @@ pub fn prepare(dir: &Path, selection: &Selection) -> Result<PathBuf> {
         (
             "content_attachment_write",
             plan.includes("content.attachments.set.v1"),
+        ),
+        ("content_tag_item", plan.includes("content.tag_item")),
+        ("content_tag_block", plan.includes("content.tag_block")),
+        ("content_tag_fluid", plan.includes("content.tag_fluid")),
+        (
+            "content_tag_entity_type",
+            plan.includes("content.tag_entity_type"),
+        ),
+        ("content_tag_biome", plan.includes("content.tag_biome")),
+        (
+            "content_tag_enchantment",
+            plan.includes("content.tag_enchantment"),
+        ),
+        ("content_tag_potion", plan.includes("content.tag_potion")),
+        (
+            "content_tag_structure",
+            plan.includes("content.tag_structure"),
         ),
         ("content_server_data", plan.includes("content.server_data")),
         ("content_rules", plan.includes("content.rules")),
@@ -1637,6 +1680,33 @@ mod tests {
             assert!(!access.includes(unused));
             assert!(!access.includes("content.mobs") && !access.includes("content.items"));
             assert!(!access.snapshots() && access.events.is_empty());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn tag_registry_access_requires_a_linked_membership_read() -> Result<()> {
+        for mode in [Mode::Selected, Mode::Full] {
+            let plan = Selection::new(mode, Default::default()).plan()?;
+            assert!(!plan.includes("content.tag_access"));
+            assert!(TAG_KEYS.iter().all(|key| !plan.includes(key)));
+        }
+        for key in TAG_KEYS {
+            let plan = select(&[key])?;
+            assert!(plan.includes("content.tag_access"));
+            for other in TAG_KEYS {
+                assert_eq!(plan.includes(other), key == other);
+            }
+            assert!(!plan.snapshots() && plan.events.is_empty());
+            for unused in [
+                "table.items",
+                "table.blocks",
+                "content.items",
+                "content.blocks",
+                "content.rules",
+            ] {
+                assert!(!plan.includes(unused));
+            }
         }
         Ok(())
     }

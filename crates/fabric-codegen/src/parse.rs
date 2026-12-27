@@ -1,5 +1,6 @@
 //! Inspect declarations only. Bodies are never emitted or executed.
 use super::Behavior;
+mod model;
 mod screen;
 use anyhow::{Context, Result, bail, ensure};
 use cafebabe::{FieldAccessFlags as Field, MethodAccessFlags as Method, ParseOptions};

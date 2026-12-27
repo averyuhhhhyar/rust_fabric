@@ -20,7 +20,81 @@ fn preparations() -> i32 {
     PREPARATIONS.load(Ordering::Acquire)
 }
 
+static MODEL_STAGES: AtomicI32 = AtomicI32::new(0);
+
+#[fabric::java_export(class = "dev.tests.RenderProbe", abi = "panama")]
+fn model_stages() -> i32 {
+    MODEL_STAGES.swap(0, Ordering::AcqRel)
+}
+
+fn models() {
+    use fabric::client::{
+        event::ModelLoadingPlugin as Models,
+        model::{Geometry, Occlusion, OutsideClientInit},
+    };
+
+    Models::MODIFY_MODEL_ON_LOAD
+        .register(|id, prior| {
+            if id == "minecraft:block/stone" {
+                assert_eq!(
+                    Models::MODIFY_MODEL_ON_LOAD.register(|_, v| Ok(v)),
+                    Err(OutsideClientInit)
+                );
+                MODEL_STAGES.fetch_or(1, Ordering::Release);
+                return Ok(Occlusion::Disabled);
+            }
+            Ok(prior)
+        })
+        .unwrap();
+    for (i, (stage, target)) in [
+        (
+            Models::MODIFY_BLOCK_MODEL_ON_LOAD,
+            "minecraft:green_concrete",
+        ),
+        (
+            Models::MODIFY_BLOCK_MODEL_BEFORE_BAKE,
+            "minecraft:yellow_concrete",
+        ),
+        (
+            Models::MODIFY_BLOCK_MODEL_AFTER_BAKE,
+            "minecraft:red_concrete",
+        ),
+        (Models::MODIFY_ITEM_MODEL_ON_LOAD, "minecraft:wooden_shovel"),
+        (
+            Models::MODIFY_ITEM_MODEL_BEFORE_BAKE,
+            "minecraft:stone_shovel",
+        ),
+        (
+            Models::MODIFY_ITEM_MODEL_AFTER_BAKE,
+            "minecraft:golden_shovel",
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        stage
+            .register(move |id, prior| {
+                Ok(if id == target {
+                    Geometry::Hidden
+                } else {
+                    prior
+                })
+            })
+            .unwrap();
+        stage
+            .register(move |id, prior| {
+                if id == target {
+                    assert_eq!(prior, Geometry::Hidden);
+                    MODEL_STAGES.fetch_or(2 << i, Ordering::Release);
+                }
+                Ok(prior)
+            })
+            .unwrap();
+    }
+}
+
 pub(super) fn install() {
+    models();
     LevelRenderEvents::END_EXTRACTION.register(|context| {
         let _time = context.level_state()?.game_time()?;
         assert_eq!(EXTRACTIONS.fetch_add(1, Ordering::AcqRel) & 1, 0);

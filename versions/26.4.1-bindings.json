@@ -105,6 +105,11 @@
       "classes": "b6654227e317cf3127f6a43a4d99205c0f7d313e1594e81c432aafa4775c1f2b",
       "sources": "6bee519df23ef64ce44aee2fd19683ff50cc38c5ccb6cefb376088eb31943464"
     },
+    "fabric-model-loading-api-v1": {
+      "version": "8.1.7+d014d2f6ed",
+      "classes": "ddf074842411aadcecfa0d567ba1f79024d912d5256ce95c367b6e266d7528af",
+      "sources": "da516e4e12debdf285a53e91e55f4908c7a9bd897b10c0023892f88cd2451f26"
+    },
     "fabric-rendering-v1": {
       "version": "30.0.4+d014d2f6ed",
       "classes": "4f3b949c4efc030122a732f5cce6cbeaeb1d0dee0e6bc3f65dc762191e2c16cd",

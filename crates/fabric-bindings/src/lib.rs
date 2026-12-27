@@ -376,6 +376,22 @@ macro_rules! if_content_attachments {
 }
 
 #[doc(hidden)]
+pub const TAG_ITEM: bool = cfg!(rf_content_tag_item);
+#[doc(hidden)]
+pub const TAG_BLOCK: bool = cfg!(rf_content_tag_block);
+#[doc(hidden)]
+pub const TAG_FLUID: bool = cfg!(rf_content_tag_fluid);
+#[doc(hidden)]
+pub const TAG_ENTITY_TYPE: bool = cfg!(rf_content_tag_entity_type);
+#[doc(hidden)]
+pub const TAG_BIOME: bool = cfg!(rf_content_tag_biome);
+#[doc(hidden)]
+pub const TAG_ENCHANTMENT: bool = cfg!(rf_content_tag_enchantment);
+#[doc(hidden)]
+pub const TAG_POTION: bool = cfg!(rf_content_tag_potion);
+#[doc(hidden)]
+pub const TAG_STRUCTURE: bool = cfg!(rf_content_tag_structure);
+#[doc(hidden)]
 pub const CONTENT_SERVER_DATA: bool = cfg!(rf_content_server_data);
 #[doc(hidden)]
 pub const CONTENT_RULES: bool = cfg!(rf_content_rules);

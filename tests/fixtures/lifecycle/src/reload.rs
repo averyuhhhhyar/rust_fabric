@@ -41,6 +41,7 @@ fn report(
         Some(DataError::Rejected(message)) if message == "Invalid speed" => -1,
         cause => panic!("unexpected load error {cause:?}"),
     };
+    inspect_tags(server, sign > 0)?;
     let code = sign * (snapshot.revision as i32 * 10 + value);
     assert_eq!(signal.set(server, code)?, RuleUpdate::Applied);
     Ok(())
@@ -65,4 +66,40 @@ pub fn register() {
         assert!(data.current().is_none());
         Ok(())
     });
+}
+
+// Reuse keys across the high pack, the lower-only reload and recovery.
+// Numeric registry IDs and previous Holder sets must never decide this.
+fn inspect_tags(server: &MinecraftServer<'_, '_>, priority: bool) -> fabric::Result<()> {
+    use fabric::content::{
+        BlockKey, EntryKey, ItemKey, TagKey,
+        tags::{ConventionalBiomeTags, ConventionalBlockItemTags, registry},
+    };
+
+    let ore = ConventionalBlockItemTags::DIAMOND_ORES;
+    let diamond = "minecraft:diamond_ore";
+    assert!(
+        ore.item
+            .contains(server, ItemKey::parse(diamond).unwrap())?
+    );
+    assert!(
+        ore.block
+            .contains(server, BlockKey::parse(diamond).unwrap())?
+    );
+    assert!(!ore.item.contains(
+        server,
+        ItemKey::parse("rustfabric_lifecycle:absent").unwrap()
+    )?);
+    let plains = EntryKey::<registry::Biome>::parse("minecraft:plains").unwrap();
+    assert!(ConventionalBiomeTags::IS_OVERWORLD.contains(server, plains)?);
+
+    let name = "rustfabric_lifecycle:priority";
+    let item = TagKey::<registry::Item>::parse(name).unwrap();
+    let biome = TagKey::<registry::Biome>::parse(name).unwrap();
+    let block = TagKey::<registry::Block>::parse(name).unwrap();
+    let gem = ItemKey::parse("rustfabric_lifecycle:gem").unwrap();
+    assert_eq!(item.contains(server, gem)?, priority);
+    assert_eq!(biome.contains(server, plains)?, priority);
+    assert!(!block.contains(server, BlockKey::parse(diamond).unwrap())?);
+    Ok(())
 }

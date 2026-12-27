@@ -10,6 +10,9 @@ mod parse;
 /// Erased signature of Fabric's screen-scoped event accessors.
 pub const SCREEN_FACTORY_DESCRIPTOR: &str =
     "(Lnet/minecraft/client/gui/screens/Screen;)Lnet/fabricmc/fabric/api/event/Event;";
+/// Erased signature of a model plugin context's modifier factories.
+pub const MODEL_FACTORY_DESCRIPTOR: &str = "()Lnet/fabricmc/fabric/api/event/Event;";
+pub use events::model::model_adapters;
 pub use events::screen::screen_adapters;
 pub mod statics;
 mod tags;
@@ -116,6 +119,8 @@ struct Family {
     ordered: bool,
     #[serde(default)]
     screen_factory: bool,
+    #[serde(default)]
+    model_factory: bool,
     /// A field in this owner is an exact alias, not another Fabric subscription.
     alias_owner: Option<String>,
     owner: String,
@@ -145,6 +150,8 @@ pub enum Behavior {
     StopOnTrue,
     /// Run every listener and propagate consumption to the next.
     Consume,
+    ModelOcclusion,
+    ModelGeometry,
     AllTrue,
     FirstNonPass,
     FirstNonNull,
@@ -178,6 +185,9 @@ pub struct Event {
     /// Per-screen method name. Its result is recreated before each BEFORE_INIT.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub screen_factory: Option<String>,
+    /// Factory on Fabric's per-reload model plugin context.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_factory: Option<String>,
     pub name: String,
     pub module: String,
     pub client: bool,
@@ -223,6 +233,9 @@ impl Event {
     }
 
     pub fn family(&self) -> &str {
+        if self.model_factory.is_some() {
+            return "ModelLoadingPlugin";
+        }
         self.owner.rsplit('.').next().unwrap()
     }
     pub fn command_registration(&self) -> bool {
@@ -342,7 +355,16 @@ fn event_family(
     events: &mut Vec<Event>,
 ) -> Result<()> {
     let mut jar = jar.inspect();
-    let fields = if family.screen_factory {
+    let fields = if family.model_factory {
+        ensure!(
+            family.module == "fabric-model-loading-api-v1"
+                && !family.screen_factory
+                && !family.ordered
+                && family.alias_owner.is_none(),
+            "invalid model family"
+        );
+        jar.model_factories(&family.owner, &family.names)?
+    } else if family.screen_factory {
         ensure!(
             family.module == "fabric-screen-api-v1"
                 && !family.ordered
@@ -368,7 +390,9 @@ fn event_family(
             .iter()
             .find(|f| &f.name == name)
             .context("missing event field")?;
-        let parse::Callback { args, behavior } = if family.screen_factory {
+        let parse::Callback { args, behavior } = if family.model_factory {
+            jar.check_model(field)
+        } else if family.screen_factory {
             jar.check_factory(field)
         } else {
             jar.check_event(field, game)
@@ -405,7 +429,8 @@ fn event_family(
             owner: family.owner.clone(),
             alias_owner: family.alias_owner.clone(),
             screen_factory: family.screen_factory.then(|| name.clone()),
-            name: if family.screen_factory {
+            model_factory: family.model_factory.then(|| name.clone()),
+            name: if family.screen_factory || family.model_factory {
                 use heck::ToShoutySnakeCase;
                 name.to_shouty_snake_case()
             } else {

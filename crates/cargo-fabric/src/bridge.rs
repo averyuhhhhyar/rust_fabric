@@ -240,10 +240,17 @@ fn adapters(plan: &Plan) -> String {
         } else {
             BTreeMap::new()
         };
+        let models = if client {
+            fabric_codegen::model_adapters(plan, &mut ticks)
+        } else {
+            BTreeMap::new()
+        };
         for event in plan.events.iter().filter(|e| e.client == client) {
             let id = event.id;
             ids.push(id.to_string());
-            if let Some(bit) = screens.get(&id) {
+            if let Some(bit) = models.get(&id) {
+                cases.push(format!("                case {id} -> enableModel({bit});"));
+            } else if let Some(bit) = screens.get(&id) {
                 cases.push(format!("                case {id} -> enableScreen({bit});"));
             } else if plan.held_interactions()
                 && let Some(flag) = event.held_observer_flag()
@@ -503,6 +510,10 @@ fn bridge(m: &Mod, libs: &[Library], plan: &Plan) -> Result<String> {
     } else {
         String::new()
     };
+    let tags = selected(
+        include_str!("../../../java/bridge/content/TagMethods.java.in"),
+        |key| plan.includes(key),
+    );
     let data = selected(
         include_str!("../../../java/bridge/content/ServerData.java.in"),
         |key| plan.includes(key),
@@ -551,7 +562,7 @@ fn bridge(m: &Mod, libs: &[Library], plan: &Plan) -> Result<String> {
         .replace(
             "@HELPERS@",
             &format!(
-                "{}{storage}{lookups}{attachments}{data}{rules}{menus}{held}{decorators}",
+                "{}{storage}{lookups}{attachments}{tags}{data}{rules}{menus}{held}{decorators}",
                 game_data(plan)
             ),
         )
@@ -1091,6 +1102,16 @@ fn check_native_resources(
             "attachmentWrite",
             plan.includes("content.attachments.set.v1"),
             "(Ljava/lang/Object;IJ)J",
+        ),
+        (
+            "inTag",
+            plan.includes("content.tag_access"),
+            "(Ljava/lang/Object;ILjava/lang/String;Ljava/lang/String;)Z",
+        ),
+        (
+            "matchesTag",
+            plan.includes("content.tag_access"),
+            "(Lnet/minecraft/core/Registry;Lnet/minecraft/resources/Identifier;Lnet/minecraft/resources/Identifier;)Z",
         ),
         (
             "serverData",

@@ -456,6 +456,8 @@ mod tests {
             ),
             (Mode::Selected, vec!["content.attachment_read"], false),
             (Mode::Selected, vec!["content.attachments.set.v1"], false),
+            (Mode::Selected, vec!["content.tag_item"], false),
+            (Mode::Selected, vec!["content.tag_structure"], false),
             (Mode::Selected, vec!["content.server_data"], false),
             (Mode::Selected, vec!["content.rules"], false),
             (Mode::Selected, vec!["content.rule_read"], false),
@@ -598,6 +600,29 @@ mod tests {
                     assert_eq!(java.contains(method), plan.includes(key));
                     assert_eq!(native.contains(exposed), plan.includes(key));
                 }
+            }
+            assert_eq!(
+                native.contains("boolean inTag("),
+                plan.includes("content.tag_access")
+            );
+            for kind in [
+                "item",
+                "block",
+                "fluid",
+                "entity_type",
+                "biome",
+                "enchantment",
+                "potion",
+                "structure",
+            ] {
+                let field = format!(
+                    "matchesTag(access.lookupOrThrow(net.minecraft.core.registries.Registries.{})",
+                    kind.to_ascii_uppercase()
+                );
+                assert_eq!(
+                    native.contains(&field),
+                    plan.includes(&format!("content.tag_{kind}"))
+                );
             }
             assert_eq!(
                 native.contains("getResourceStack("),

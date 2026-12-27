@@ -12,9 +12,27 @@ use std::{
     fmt::Write,
 };
 
+pub mod model;
 mod providers;
 pub mod screen;
 mod snapshot;
+
+// A selected build can retain an arbitrary subset. Compress adjacent
+// IDs only, so a hole between two retained listeners stays unreachable.
+fn id_test(ids: &[i32]) -> TokenStream {
+    let alternatives = ids
+        .chunk_by(|a, b| a.checked_add(1) == Some(*b))
+        .map(|run| {
+            let start = run[0];
+            let end = run[run.len() - 1];
+            if start == end {
+                quote!(#start)
+            } else {
+                quote!(#start..=#end)
+            }
+        });
+    quote!(matches!(id, #(#alternatives)|*))
+}
 
 pub fn roots(events: &[Event], filters: &crate::filters::Groups) -> Result<TokenStream> {
     use crate::filters::Snapshot;
@@ -33,7 +51,12 @@ pub fn roots(events: &[Event], filters: &crate::filters::Groups) -> Result<Token
     let mut offline = Vec::new();
     let mut fluid_id = quote!(None);
     let mut text_ids = Vec::new();
+    let mut model_ids = vec![];
     for e in events {
+        if e.model_factory.is_some() {
+            model_ids.push(e.id);
+            continue;
+        }
         if e.behavior.projected_provider() {
             if e.behavior == Behavior::CombinedFluids {
                 let id = e.id;
@@ -115,6 +138,7 @@ pub fn roots(events: &[Event], filters: &crate::filters::Groups) -> Result<Token
     } else {
         let setup = if events.iter().any(|e| {
             !e.behavior.projected_provider()
+                && e.model_factory.is_none()
                 && e.behavior != Behavior::ChainText
                 && e.args.iter().any(|a| !a.scalar())
         }) {
@@ -135,7 +159,7 @@ pub fn roots(events: &[Event], filters: &crate::filters::Groups) -> Result<Token
     });
     let unconfined_ids: Vec<_> = events
         .iter()
-        .filter(|e| e.network_delivery() || e.loading_callback())
+        .filter(|e| e.network_delivery() || e.loading_callback() || e.model_factory.is_some())
         .map(|e| e.id)
         .collect();
     let object_chains = events.iter().any(|e| {
@@ -151,9 +175,10 @@ pub fn roots(events: &[Event], filters: &crate::filters::Groups) -> Result<Token
             }
         )
     } else {
+        let test = id_test(&text_ids);
         quote!(
             pub const fn text_chain(id: i32) -> bool {
-                matches!(id, #(#text_ids)|*)
+                #test
             }
         )
     };
@@ -168,6 +193,21 @@ pub fn roots(events: &[Event], filters: &crate::filters::Groups) -> Result<Token
             quote!(pub const fn resource_preparation(event:i32)->bool {event==#id})
         },
     );
+    let models = !model_ids.is_empty();
+    let predicates = if models {
+        let test = id_test(&model_ids);
+        quote!(
+            pub const fn model_modifier(id: i32) -> bool {
+                #test
+            }
+        )
+    } else {
+        quote!(
+            pub const fn model_modifier(_: i32) -> bool {
+                false
+            }
+        )
+    };
     let off_owner = !unconfined_ids.is_empty();
     let unrestricted_delivery = if unconfined_ids.is_empty() {
         quote!(
@@ -176,9 +216,10 @@ pub fn roots(events: &[Event], filters: &crate::filters::Groups) -> Result<Token
             }
         )
     } else {
+        let test = id_test(&unconfined_ids);
         quote!(
             pub const fn unconfined_delivery(id: i32) -> bool {
-                matches!(id, #(#unconfined_ids)|*)
+                #test
             }
         )
     };
@@ -186,6 +227,8 @@ pub fn roots(events: &[Event], filters: &crate::filters::Groups) -> Result<Token
         pub const OBJECT_CHAINS: bool = #object_chains;
         pub const UNCONFINED_EVENTS: bool = #off_owner;
         #loading
+        pub const MODEL_MODIFIERS:bool=#models;
+        #predicates
         #unrestricted_delivery
         #text_chain
         pub const FLUID_PROVIDER: Option<i32> = #fluid_id;
@@ -277,6 +320,8 @@ pub fn api(events: &[Event]) -> Result<String> {
                     Behavior::PermissionRequest => Some(("permissions","PermissionChecks")),
                     Behavior::PrepareOffline => Some(("permissions","OfflinePlayers")),
                     Behavior::CombinedFluids => Some(("offers","FluidProviders")),
+                    Behavior::ModelGeometry=>Some(("models","GeometryModifier")),
+                    Behavior::ModelOcclusion=>Some(("models","OcclusionModifier")),
                     _ => None,
                 };
                 if let Some((module,ty)) = projected {
@@ -363,12 +408,19 @@ pub fn api(events: &[Event]) -> Result<String> {
                 Behavior::PermissionRequest => "`subject` and `permission`".into(),
                 Behavior::PrepareOffline => "`subject`".into(),
                 Behavior::CombinedFluids => "`item`".into(),
+                Behavior::ModelOcclusion | Behavior::ModelGeometry => {
+                    "`id` and the previous Rust decision".into()
+                }
                 _ => parameters,
             };
             let mut doc = format!(
                 "{}.{} from {}. Callback arguments are {parameters}. Policy is `{:?}`.",
                 event.owner,
-                event.screen_factory.as_ref().unwrap_or(&event.name),
+                event
+                    .screen_factory
+                    .as_ref()
+                    .or(event.model_factory.as_ref())
+                    .unwrap_or(&event.name),
                 event.module,
                 event.behavior
             );
@@ -378,6 +430,9 @@ pub fn api(events: &[Event]) -> Result<String> {
                     " Deprecated by Fabric. Prefer `{replacement}` in new code."
                 )
                 .unwrap();
+            }
+            if event.model_factory.is_some() {
+                doc.push_str(" Register during client initialization. Runs on the resource loading thread, in the default phase. Receives no live Java objects.");
             }
             if event.screen_factory.is_some() {
                 doc.push_str(" Runs on the client thread. Each screen subscribes at its next initialization or resize.");
@@ -640,6 +695,9 @@ fn decision(call: &str, class: &str, names: &[&str], nullable: bool) -> String {
 }
 
 fn render_adapter(event: &Event, layout: Layout, route: Route) -> String {
+    if event.model_factory.is_some() {
+        return model::render(event, layout);
+    }
     if event.behavior.projected_provider() {
         return providers::render(event, layout);
     }
@@ -1081,6 +1139,15 @@ mod tests {
 
     fn selected(event: &str) -> Result<Plan> {
         Selection::new(Mode::Selected, BTreeSet::from([format!("event.{event}")])).plan()
+    }
+
+    #[test]
+    fn event_id_runs_keep_gaps_between_selected_callbacks() {
+        let actual = super::id_test(&[1, 2, 3, 6, 10, 11, 13]);
+        assert_eq!(
+            actual.to_string(),
+            quote::quote!(matches!(id, 1i32..=3i32 | 6i32 | 10i32..=11i32 | 13i32)).to_string()
+        );
     }
 
     #[test]

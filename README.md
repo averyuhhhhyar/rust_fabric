@@ -126,6 +126,10 @@ There is one Fabric listener per subscribed event per mod. The adapter makes one
 
 For example, `ScreenKeyboardEvents::ALLOW_KEY_PRESS.register(|_, key| Ok(key.key()? != 65));` rejects the A key on every screen. Returning `false` from an `ALLOW_*` listener stops later listeners. Each `AFTER_MOUSE_*` listener receives the current `consumed` flag, including earlier votes. Return `true` to consume the input, or `false` to leave that flag unchanged. Every after-listener still runs in order.
 
+**Model loading** uses `fabric::client::event::ModelLoadingPlugin`. Register during `on_initialize_client`. The seven modifiers run during resource loading or baking and require `Send + Sync` closures. Fabric calls one plugin per mod at the default modifier phase on each reload. Each closure receives an identifier and the previous Rust decision for that stage. Returning the previous decision preserves it. Returning `Input` restores the model the mod received at the start of that stage.
+
+`MODIFY_MODEL_ON_LOAD` accepts `fabric::client::model::Occlusion::{Input, Enabled, Disabled}` and receives the model resource ID. For blocks and items, the load and before/after bake callbacks receive the block or item ID and accept `Geometry::{Input, Hidden}`. Hiding keeps the block particle material or the item properties. These effects operate on all states of a given block. Arbitrary model replacement, custom phases and access to live game objects are outside this API.
+
 **Notification events** return `Ok(())`. Choose a registration method based on the work.
 
 - **`register`** accepts an independent `FnMut` listener that can own ordinary Rust state. One listener runs inline. Multiple listeners run through a bounded Rayon pool and join before the event returns. The crate serializes concurrent access to each listener's state, including from the client and integrated server. Game reads go through the originating thread and share a per-event cache. Game writes use exclusive access and invalidate the cache.

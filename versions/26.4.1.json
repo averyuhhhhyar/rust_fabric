@@ -2195,6 +2195,20 @@
         "beforeMouseScroll",
         "afterMouseScroll"
       ]
+    },
+    {
+      "module": "fabric-model-loading-api-v1",
+      "owner": "net.fabricmc.fabric.api.client.model.loading.v1.ModelLoadingPlugin$Context",
+      "model_factory": true,
+      "names": [
+        "modifyModelOnLoad",
+        "modifyBlockModelOnLoad",
+        "modifyBlockModelBeforeBake",
+        "modifyBlockModelAfterBake",
+        "modifyItemModelOnLoad",
+        "modifyItemModelBeforeBake",
+        "modifyItemModelAfterBake"
+      ]
     }
   ]
 }

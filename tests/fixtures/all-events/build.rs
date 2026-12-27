@@ -20,6 +20,20 @@ fn main() {
                 Behavior::Notify | Behavior::Ordered => "()",
                 Behavior::FirstTriState => "fabric::event::TriState::Default",
                 Behavior::StopOnFalse | Behavior::AllTrue => "true",
+                Behavior::ModelGeometry | Behavior::ModelOcclusion => {
+                    writeln!(
+                        source,
+                        r#"{path}::{family}::{name}.register({{
+                        let seen=std::sync::Once::new();
+                        move |_, current| {{
+                            seen.call_once(|| println!("RUST_FABRIC_OBSERVED {family}.{name}"));
+                            Ok(current)
+                        }}
+                    }}).unwrap();"#
+                    )
+                    .unwrap();
+                    continue;
+                }
                 Behavior::StopOnTrue | Behavior::Consume => "false",
                 Behavior::FirstNonPass => "fabric::minecraft::InteractionResult::Pass",
                 Behavior::PrepareOffline => {

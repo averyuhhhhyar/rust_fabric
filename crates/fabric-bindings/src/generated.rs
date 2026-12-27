@@ -22,7 +22,7 @@ macro_rules! export_dispatch {
     };
 }
 const _: () = assert!(
-    SIGNATURES_API == 13836888023155971832u64,
+    SIGNATURES_API == 6699439066826583479u64,
     "Cargo Fabric and the mod use different binding catalogs"
 );
 pub mod raw {
@@ -1357,7 +1357,8 @@ pub const ENABLED: &[i32] = &[
     188i32, 189i32, 190i32, 191i32, 192i32, 193i32, 194i32, 195i32, 196i32, 198i32,
     199i32, 200i32, 201i32, 202i32, 203i32, 204i32, 205i32, 206i32, 207i32, 208i32,
     209i32, 210i32, 211i32, 212i32, 213i32, 214i32, 215i32, 216i32, 217i32, 218i32,
-    219i32, 220i32, 221i32, 222i32, 223i32, 224i32, 225i32,
+    219i32, 220i32, 221i32, 222i32, 223i32, 224i32, 225i32, 226i32, 227i32, 228i32,
+    229i32, 230i32, 231i32, 232i32,
 ];
 pub const FILTERS: &[(i32, &str)] = &[];
 pub const PUBLICATION_WORDS: usize = 512usize;
@@ -17987,15 +17988,18 @@ pub const UNCONFINED_EVENTS: bool = true;
 pub const fn resource_preparation(event: i32) -> bool {
     event == 178i32
 }
+pub const MODEL_MODIFIERS: bool = true;
+pub const fn model_modifier(id: i32) -> bool {
+    matches!(id, 226i32..= 232i32)
+}
 pub const fn unconfined_delivery(id: i32) -> bool {
     matches!(
-        id, 88i32 | 89i32 | 91i32 | 94i32 | 97i32 | 98i32 | 99i32 | 102i32 | 121i32 |
-        122i32 | 123i32 | 124i32 | 125i32 | 126i32 | 127i32 | 128i32 | 129i32 | 130i32 |
-        131i32 | 132i32 | 133i32 | 134i32 | 135i32 | 178i32
+        id, 88i32..= 89i32 | 91i32 | 94i32 | 97i32..= 99i32 | 102i32 | 121i32..= 135i32 |
+        178i32 | 226i32..= 232i32
     )
 }
 pub const fn text_chain(id: i32) -> bool {
-    matches!(id, 156i32 | 157i32)
+    matches!(id, 156i32..= 157i32)
 }
 pub const FLUID_PROVIDER: Option<i32> = None;
 pub const fn permission_kind(id: i32) -> Option<bool> {

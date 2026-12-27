@@ -195,6 +195,18 @@ fn match_catalog(modules: &mut Modules, events: &[fabric_codegen::Event]) -> Res
                 .get_mut(&event.module)
                 .and_then(|classes| classes.get_mut(owner))
                 .with_context(|| format!("missing event owner {owner}"))?;
+            if let Some(name) = &event.model_factory {
+                let key = format!("{name}{}", fabric_codegen::MODEL_FACTORY_DESCRIPTOR);
+                ensure!(
+                    matches!(class.methods.get(&key), Some(Receiver::Instance)),
+                    "missing model context method {owner}.{key}"
+                );
+                ensure!(
+                    class.generated_methods.insert(key, event.id).is_none(),
+                    "duplicate registration for {owner}.{name}"
+                );
+                continue;
+            }
             if let Some(name) = &event.screen_factory {
                 let key = format!("{name}{}", fabric_codegen::SCREEN_FACTORY_DESCRIPTOR);
                 ensure!(
@@ -394,7 +406,7 @@ mod tests {
         let events = fabric_codegen::events();
         let selected: usize = events
             .iter()
-            .filter(|e| e.screen_factory.is_none())
+            .filter(|e| e.screen_factory.is_none() && e.model_factory.is_none())
             .map(|e| e.owners().count())
             .sum();
         match_catalog(&mut modules, &events)?;
@@ -402,7 +414,7 @@ mod tests {
         assert_eq!((counts.top_level, counts.nested), (391, 322));
         assert_eq!((counts.fields, counts.event_methods), (200, 47));
         assert_eq!(counts.generated, selected);
-        assert_eq!(counts.generated_methods, 28);
+        assert_eq!(counts.generated_methods, 35);
         Ok(())
     }
 }

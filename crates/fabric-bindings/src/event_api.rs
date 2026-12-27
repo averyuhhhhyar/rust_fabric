@@ -489,6 +489,8 @@ pub mod client {
         .scalars[2usize] as u64), arg4 : [f64] => f64::from_bits(args.scalars[3usize] as
         u64), arg5 : [bool] => matches!(args.slots[5], fabric_bindings::Stored::Consumed)
     );
+    pub use super::models::OcclusionModifier;
+    pub use super::models::GeometryModifier;
     pub struct BuiltInBlockModelsCallback;
     impl BuiltInBlockModelsCallback {
         ///net.fabricmc.fabric.api.client.rendering.v1.BuiltInBlockModelsCallback.EVENT from fabric-rendering-v1. Callback arguments are `builder`. Policy is `Ordered`. Runs synchronously on the resource preparation worker. Use Send Rust state only. Access to Java objects is disabled.
@@ -1062,6 +1064,58 @@ pub mod client {
             Key::new(
                 182i32,
                 "__rustfabric_use_v2[event.LivingEntityRenderLayerRegistrationCallback.EVENT]__",
+            ),
+        );
+    }
+    pub struct ModelLoadingPlugin;
+    impl ModelLoadingPlugin {
+        ///net.fabricmc.fabric.api.client.model.loading.v1.ModelLoadingPlugin$Context.modifyModelOnLoad from fabric-model-loading-api-v1. Callback arguments are `id` and the previous Rust decision. Policy is `ModelOcclusion`. Register during client initialization. Runs on the resource loading thread, in the default phase. Receives no live Java objects.
+        pub const MODIFY_MODEL_ON_LOAD: OcclusionModifier = OcclusionModifier(
+            Key::new(
+                226i32,
+                "__rustfabric_use_v2[event.ModelLoadingPlugin.MODIFY_MODEL_ON_LOAD]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.client.model.loading.v1.ModelLoadingPlugin$Context.modifyBlockModelOnLoad from fabric-model-loading-api-v1. Callback arguments are `id` and the previous Rust decision. Policy is `ModelGeometry`. Register during client initialization. Runs on the resource loading thread, in the default phase. Receives no live Java objects.
+        pub const MODIFY_BLOCK_MODEL_ON_LOAD: GeometryModifier = GeometryModifier(
+            Key::new(
+                227i32,
+                "__rustfabric_use_v2[event.ModelLoadingPlugin.MODIFY_BLOCK_MODEL_ON_LOAD]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.client.model.loading.v1.ModelLoadingPlugin$Context.modifyBlockModelBeforeBake from fabric-model-loading-api-v1. Callback arguments are `id` and the previous Rust decision. Policy is `ModelGeometry`. Register during client initialization. Runs on the resource loading thread, in the default phase. Receives no live Java objects.
+        pub const MODIFY_BLOCK_MODEL_BEFORE_BAKE: GeometryModifier = GeometryModifier(
+            Key::new(
+                228i32,
+                "__rustfabric_use_v2[event.ModelLoadingPlugin.MODIFY_BLOCK_MODEL_BEFORE_BAKE]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.client.model.loading.v1.ModelLoadingPlugin$Context.modifyBlockModelAfterBake from fabric-model-loading-api-v1. Callback arguments are `id` and the previous Rust decision. Policy is `ModelGeometry`. Register during client initialization. Runs on the resource loading thread, in the default phase. Receives no live Java objects.
+        pub const MODIFY_BLOCK_MODEL_AFTER_BAKE: GeometryModifier = GeometryModifier(
+            Key::new(
+                229i32,
+                "__rustfabric_use_v2[event.ModelLoadingPlugin.MODIFY_BLOCK_MODEL_AFTER_BAKE]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.client.model.loading.v1.ModelLoadingPlugin$Context.modifyItemModelOnLoad from fabric-model-loading-api-v1. Callback arguments are `id` and the previous Rust decision. Policy is `ModelGeometry`. Register during client initialization. Runs on the resource loading thread, in the default phase. Receives no live Java objects.
+        pub const MODIFY_ITEM_MODEL_ON_LOAD: GeometryModifier = GeometryModifier(
+            Key::new(
+                230i32,
+                "__rustfabric_use_v2[event.ModelLoadingPlugin.MODIFY_ITEM_MODEL_ON_LOAD]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.client.model.loading.v1.ModelLoadingPlugin$Context.modifyItemModelBeforeBake from fabric-model-loading-api-v1. Callback arguments are `id` and the previous Rust decision. Policy is `ModelGeometry`. Register during client initialization. Runs on the resource loading thread, in the default phase. Receives no live Java objects.
+        pub const MODIFY_ITEM_MODEL_BEFORE_BAKE: GeometryModifier = GeometryModifier(
+            Key::new(
+                231i32,
+                "__rustfabric_use_v2[event.ModelLoadingPlugin.MODIFY_ITEM_MODEL_BEFORE_BAKE]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.client.model.loading.v1.ModelLoadingPlugin$Context.modifyItemModelAfterBake from fabric-model-loading-api-v1. Callback arguments are `id` and the previous Rust decision. Policy is `ModelGeometry`. Register during client initialization. Runs on the resource loading thread, in the default phase. Receives no live Java objects.
+        pub const MODIFY_ITEM_MODEL_AFTER_BAKE: GeometryModifier = GeometryModifier(
+            Key::new(
+                232i32,
+                "__rustfabric_use_v2[event.ModelLoadingPlugin.MODIFY_ITEM_MODEL_AFTER_BAKE]__",
             ),
         );
     }

@@ -13,6 +13,20 @@ public final class RenderChecks {
     private static int observed;
     private static int calls;
 
+    private static void models(net.minecraft.client.Minecraft client) {
+        int stages = RenderProbe.model_stages();
+        if (stages != 127) throw new AssertionError("Missing model callbacks " + stages);
+        var manager = client.getModelManager();
+        var empty = net.minecraft.client.renderer.item.EmptyModel.INSTANCE;
+        for (var tool : new String[]{"wooden_shovel", "stone_shovel", "golden_shovel"}) {
+            var id = net.minecraft.resources.Identifier.parse("minecraft:" + tool);
+            if (manager.getItemModel(id) != empty) throw new AssertionError("Expected hidden " + id);
+        }
+        if (manager.getItemModel(net.minecraft.resources.Identifier.parse("minecraft:iron_shovel")) == empty) {
+            throw new AssertionError("Other item changed");
+        }
+    }
+
     public static void onNativeExtraction() {
         calls++;
     }
@@ -39,6 +53,7 @@ public final class RenderChecks {
             if (component == null || component.getWidth(client.font) != client.font.width("rf-tooltip")) {
                 throw new AssertionError("First client tooltip result lost");
             }
+            models(client);
             int start = RenderProbe.extractions();
             int baseline = calls;
             LevelExtractionEvents.END_EXTRACTION.register(frame -> {
@@ -54,6 +69,7 @@ public final class RenderChecks {
     static void after(ClientGameTestContext context, int preparations) {
         context.runOnClient(client -> {
             System.out.println("Observed " + observed + " alias events, each with one native call and two callbacks");
+            models(client);
             if (RenderProbe.preparations() <= preparations) {
                 throw new AssertionError("No model preparation during resource reload");
             }
