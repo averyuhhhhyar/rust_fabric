@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from compare import compatible
+from core_diff import verify_source_role
 from run import REFERENCE, stage
 from upstream import distribution as source
 
@@ -94,6 +95,27 @@ class SourceBuild(unittest.TestCase):
                 )
         with self.assertRaises(ValueError):
             compatible(release, original)
+
+    def test_core_reference_requires_the_exact_passing_source_replay(self):
+        report = {
+            "source_receipt": source.digest(self.build / source.RECEIPT),
+            "jar": self.receipt["jar"],
+            "version": self.receipt["version"],
+            "issues": [],
+        }
+        verify_source_role(report, self.build)
+        with self.assertRaisesRegex(ValueError, "explicit source"):
+            verify_source_role(report, None)
+        for field in report:
+            with (
+                self.subTest(field=field),
+                self.assertRaisesRegex(ValueError, "passing core replay"),
+            ):
+                verify_source_role({**report, field: "different"}, self.build)
+        del report["source_receipt"]
+        with self.assertRaisesRegex(ValueError, "passing core replay"):
+            verify_source_role(report, self.build)
+        verify_source_role(report, None)
 
     def test_changed_source_after_build_never_writes_receipt(self):
         destination = self.root / "result"

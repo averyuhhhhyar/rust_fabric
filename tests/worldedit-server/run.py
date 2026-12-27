@@ -543,6 +543,10 @@ def verify_reference(plan, rows, out):
             0,
             "An error occurred: Invalid page number",
         )
+    elif rows[0]["group"] == "origin sequence cyl":
+        from placement_origins import verify
+
+        verify(rows)
     elif plan["script"] == digest(HERE / "placement.txt"):
         check(
             "player placement",
@@ -567,6 +571,10 @@ def verify_reference(plan, rows, out):
             0,
             "Now placing at (-2, 0, 0).",
         )
+    elif rows[0]["group"] == "resize ellipsoid":
+        from resize import verify
+
+        verify(rows)
     elif plan["script"] == digest(HERE / "navigation.txt"):
         check("up blocked", "/up 1", 0, "You would hit something above you.")
         for command, message, y in (

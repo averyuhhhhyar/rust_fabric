@@ -9,6 +9,7 @@ from collections import Counter
 from pathlib import Path
 
 from run import CACHE, HERE, digest, stage, tools
+from upstream import distribution
 from upstream.core_inputs import inputs, verify
 from upstream.results import DISABLED, IDENTITIES, identities, origins
 from upstream.source import REVISION, checkout
@@ -119,6 +120,9 @@ def execute(args):
     java, _ = tools(args.offline)
     launcher = compile_launcher(java, output, dependencies)
     artifact, checksum, version = stage(args, output)
+    source_receipt = (
+        digest(args.source_build / distribution.RECEIPT) if args.source_build else None
+    )
     runtime = [launcher, tests, resources, artifact, *dependencies]
     prefix = "dev.rustfabric.worldedit.replay."
     with (output / "surface.json").open("w") as stream:
@@ -173,6 +177,8 @@ def execute(args):
         **pristine,
         surface=digest(output / "surface.json"),
     )
+    if source_receipt:
+        summary["source_receipt"] = source_receipt
     (output / "tests.json").write_text(json.dumps(summary, indent=2) + "\n")
     print(
         "Core observations", summary["counts"], "implementation classes", len(classes)
@@ -190,6 +196,11 @@ def main():
     parser.add_argument("--out", type=Path, required=True)
     choice = parser.add_mutually_exclusive_group(required=True)
     choice.add_argument("--stock", nargs="?", const="download", metavar="REFERENCE_JAR")
+    choice.add_argument(
+        "--source-build",
+        type=Path,
+        help="Local distribution from upstream.py --build-reference",
+    )
     choice.add_argument("--jar", type=Path, help="Unmodified candidate Fabric JAR")
     parser.add_argument("--offline", action="store_true")
     execute(parser.parse_args())

@@ -82,4 +82,16 @@ python3 "$suite/core_diff.py" --baseline "$out/source" \
     --stock "$out/control-core" --candidate "$out/rust-core" --out "$out/core-diff.json"
 ```
 
-The JSON pairs each unique test ID with its owning suite and records both display names and statuses. A missing observation has a null status, including when discovery failed. A renamed case keeps its observed status even when that status also differs. The command writes the comparison before failing on differences or incomplete execution. Inspect the candidate's `suites.jsonl` for the original failures. A matching skip is still a skip. This diagnostic covers core only and requires a passing pinned release replay.
+The JSON pairs each unique test ID with its owning suite and records both display names and statuses. A missing observation has a null status, including when discovery failed. A renamed case keeps its observed status even when that status also differs. The command writes the comparison before failing on differences or incomplete execution. Inspect the candidate's `suites.jsonl` for the original failures. A matching skip is still a skip. This diagnostic covers core only. The default reference is a passing replay of the pinned release.
+
+For a separate comparison against the locally built upstream Java distribution, use the verified output of `upstream.py --build-reference` as follows.
+
+```bash
+python3 "$suite/core_replay.py" --baseline "$out/source" --source-build "$out/build" --out "$out/java-core"
+python3 "$suite/core_diff.py" --baseline "$out/source" --source-build "$out/build" \
+    --source-replay "$out/java-core" --candidate "$out/rust-core" --out "$out/source-diff.json"
+```
+
+This comparison requires a passing core replay with the same pinned test identity digest and matching build receipt, JAR and version. The report records the reference kind. Keep the complete source Gradle run and the two isolated distribution diagnostics separate.
+
+`candidateKind` is `release` for the pinned official JAR and `candidate` for any other JAR. Comparing the source build with the official release checks only the Java baseline. Before reporting Rust results, run [the Linux release check](../README.md#check-a-linux-release) on the original build and match its JAR SHA-512 (`sha512sum "$candidate"`) to `candidate` in the comparison. The release check itself prints SHA-256.

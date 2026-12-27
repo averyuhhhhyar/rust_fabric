@@ -93,6 +93,8 @@ Run [cui-protocol.txt](cui-protocol.txt) and [cui-shapes.txt](cui-shapes.txt) wi
 
 Use [paging.txt](paging.txt) on a dedicated server to verify biome restoration between sections and compare console pagination of biome names and a selection with 23 different blocks.
 
+Generate `python3 "$suite/resize.py" > "$out/resize.txt"` and pass the same file with `--commands "$out/resize.txt" --host dedicated` on both sides. The script checks ellipsoid, cylinder, sphere, polygon and four-point convex selections. It compares size and air counts after each resize, including failed polygon adjustments that can leave a partial change. Each group starts with a counted fill and undo. Full-height expansion runs last with only a size query afterward.
+
 Run [selector-order.txt](selector-order.txt) on a dedicated server to check when a world override replaces the actor’s selection. After returning from the Nether, `//size` still reports the original sphere after a read or a malformed `//pos1` argument. A valid `//pos2` reaches the selector and clears the old region even if the cylinder or sphere has no center and rejects the radius. A second operator checks that this state belongs to one player.
 
 Use [placement.txt](placement.txt) on a dedicated server to compare player and console placement, world selection, reversed corners, arithmetic overflow, permissions and completions. The remote positions are selection inputs only. Keep block edits near the origin.
@@ -155,6 +157,8 @@ The pinned tree has 186 handlers, 422 complete spellings including nested aliase
 These are bounded samples. Scripts use missing local files or destinations for external operations. The upload flag of `/worldedit report` is probed through completion only. The runner preserves `trace.raw.jsonl` whenever it replaces the disposable installation path with `<game>`. Other text, including version and time-dependent output, remains subject to comparison.
 
 ## Player interactions and section reads
+
+Use `python3 "$suite/placement_origins.py" > "$out/origins.txt"` to generate a dedicated script for all eight selection types. Pass `--commands "$out/origins.txt" --host dedicated` to each launch. The script queries minimum, maximum and primary placement before and after shifting and resizing. Each copy is followed by `//size -c` to expose its origin without pasting. The reference must copy successfully at every step and match the initial four-point placement controls.
 
 Run `--commands "$suite/edge-cases.txt" --host dedicated --eula-accepted` with each JAR if you have accepted the Minecraft EULA. The script depends on the dedicated superflat terrain at Y = −64. It copies block states from distant chunks into the observed volume to check otherwise invisible reads, then exercises undo and redo. The first access and repeated accesses use the same coordinates. No deliberate chunk unload occurs between those reads.
 
