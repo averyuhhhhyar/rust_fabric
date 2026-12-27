@@ -61,7 +61,7 @@ fn selection_validation_precedes_network_and_cache_access() -> Result<()> {
 fn minecraft_provided_pins_cover_runtime_dependencies_and_use_no_base_slot() -> Result<()> {
     let tmp = tempdir()?;
     let tools = Tools::in_directory(tmp.path(), true)?;
-    let options = json!({"java-provided": ["guava", "log4j-api"]});
+    let options = json!({"java-provided": ["authlib", "guava", "log4j-api"]});
     let selected = tools.manifest.select_provided(&options, true)?;
     let names: Vec<_> = selected
         .iter()
@@ -70,6 +70,7 @@ fn minecraft_provided_pins_cover_runtime_dependencies_and_use_no_base_slot() -> 
     assert_eq!(
         names,
         [
+            "authlib-13.0.85.jar",
             "guava-33.8.0-jre.jar",
             "failureaccess-1.0.3.jar",
             "log4j-api-2.26.0.jar"
@@ -158,7 +159,9 @@ fn check_packaged_jar(path: &Path) -> Result<()> {
     for name in zip.file_names() {
         let name = name?;
         assert!(
-            !name.starts_with("com/google/") && !name.ends_with(".jar"),
+            !name.starts_with("com/google/")
+                && !name.starts_with("com/mojang/authlib/")
+                && !name.ends_with(".jar"),
             "{name}"
         );
     }
@@ -237,12 +240,26 @@ fn checked_provided() -> Result<()> {
         "{error:#}"
     );
 
+    // Request Authlib independently. A type reference must compile against
+    // the provided JAR without adding that JAR or its classes to the mod.
     project.package.metadata =
-        json!({"fabric":{"java-sources":"bridge","java-provided":["guava"]}});
+        json!({"fabric":{"java-sources":"bridge","java-provided":["authlib"]}});
+    fs::write(
+        root.join("bridge/Consumer.java"),
+        "package app; public final class Consumer { public com.mojang.authlib.GameProfile profile; }",
+    )?;
+    for tool in [&tools, &Tools::in_directory(&tools.root, true)?] {
+        let jar = bridge::package(tool, &project, libraries, "-authlib")?;
+        bridge::verify(tool, &project, &jar)?;
+        check_packaged_jar(&jar)?;
+    }
+
+    project.package.metadata["fabric"]["java-provided"] = json!(["guava", "authlib"]);
     fs::write(
         root.join("bridge/Consumer.java"),
         r#"package app;
         public final class Consumer {
+            public com.mojang.authlib.GameProfile profile;
             public com.google.common.collect.Multimap<String, String> entries;
             public com.google.common.util.concurrent.internal.InternalFutureFailureAccess failure;
         }

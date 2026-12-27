@@ -40,6 +40,12 @@
     ]
   ],
   "provided": {
+    "authlib": [
+      [
+        "https://libraries.minecraft.net/com/mojang/authlib/13.0.85/authlib-13.0.85.jar",
+        "2f1ea4749c4ac87004d4c25abcb7e77bb96757c9c2c3f3e6b7da42e5b65578f1"
+      ]
+    ],
     "log4j-api": [
       [
         "https://libraries.minecraft.net/org/apache/logging/log4j/log4j-api/2.26.0/log4j-api-2.26.0.jar",

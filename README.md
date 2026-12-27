@@ -165,27 +165,30 @@ for the 26.4.1 target. With both keys omitted the manifest contains only its ver
 
 ## Minecraft-provided Java libraries
 
-If your Java adapters expose Guava types, opt in to the version supplied by the
-game. Add these settings to the mod's Cargo manifest.
+If your Java adapters reference Minecraft libraries, select the groups they
+need in the mod's Cargo manifest. For example, use Authlib to expose a
+`com.mojang.authlib.GameProfile` field.
 
 ```toml
 [package.metadata.fabric]
 java-sources = "bridge"
-java-provided = ["guava"]
+java-provided = ["authlib"]
 ```
 
-For Minecraft 26.4.1 the `guava` group pins Guava 33.8.0-jre and failureaccess
-1.0.3 from the official Minecraft library manifest. The base classpath already
-includes JSpecify 1.0.1. Cargo Fabric verifies SHA-256 on download and cache
-reuse against [the version pin file](versions/26.4.1-tools.json). Both
-additional libraries carry Apache-2.0 licenses and stay on the compile
-classpath. Minecraft supplies them at runtime. A standalone Java launcher
-must provide its own runtime classpath if it calls these adapters.
+| Group | Libraries supplied by Minecraft 26.4.1 |
+| --- | --- |
+| `authlib` | Mojang Authlib 13.0.85 |
+| `guava` | Guava 33.8.0-jre and failureaccess 1.0.3 |
+| `log4j-api` | Log4j API 2.26.0 |
 
-Omit `java-provided` for mods that do not use Guava. The only supported group
-is `guava`. Run `cargo test -p cargo-fabric checked_provided -- --ignored`
-to compile an adapter and check both cached offline packaging and the absence
-of library copies in its JAR.
+Omit `java-provided` if no group is needed. The base classpath already
+includes JSpecify 1.0.1. Cargo Fabric checks SHA-256 on download and cache
+reuse against [the version pins](versions/26.4.1-tools.json). It adds the
+selected libraries to the compile classpath and leaves them out of your
+JAR. A standalone Java launcher must supply its own runtime classpath.
+
+Run `cargo test -p cargo-fabric checked_provided -- --ignored` to compile
+an adapter, exercise cached offline packaging and check the JAR contents.
 
 ## What ships in the JAR
 
