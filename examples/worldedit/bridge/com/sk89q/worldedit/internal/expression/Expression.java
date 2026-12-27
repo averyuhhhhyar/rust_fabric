@@ -3,6 +3,7 @@
 
 package com.sk89q.worldedit.internal.expression;
 
+import com.google.common.collect.ImmutableList;
 import com.sk89q.worldedit.WorldEdit;
 import dev.rustfabric.worldedit.Expressions;
 
@@ -12,7 +13,7 @@ import java.util.Objects;
 public class Expression {
     private final String source;
     private final String parameters;
-    private final int arguments;
+    private final ImmutableList<String> arguments;
     private final SlotTable slots;
     private ExpressionEnvironment environment;
     private boolean optimize;
@@ -24,9 +25,9 @@ public class Expression {
     private Expression(String source, String[] variables) {
         this.source = Objects.requireNonNull(source, "Expression cannot be null.");
         if (source.isEmpty()) throw new IllegalArgumentException("Expression cannot be empty string.");
-        arguments = variables.length;
+        arguments = ImmutableList.copyOf(variables);
         var encoded = new StringBuilder();
-        for (String name : variables) {
+        for (String name : arguments) {
             encoded.append(name.codePointCount(0, name.length())).append(':').append(name);
         }
         parameters = encoded.toString();
@@ -43,7 +44,13 @@ public class Expression {
     }
 
     public double evaluate(double[] values, int timeout) throws EvaluationException {
-        if (values.length > arguments) throw new IndexOutOfBoundsException(arguments);
+        if (values.length > arguments.size()) {
+            // WorldEdit binds each valid argument before discovering the first extra one.
+            // Do not execute the program or change slots for any later argument.
+            for (int i = 0; i < values.length; i++) {
+                slots.getVariable(arguments.get(i)).orElseThrow().setValue(values[i]);
+            }
+        }
         return Expressions.evaluate(source, parameters, slots.storage, values, this, timeout, optimize);
     }
 
