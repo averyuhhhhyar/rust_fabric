@@ -411,8 +411,10 @@ fn bridge(m: &Mod, libs: &[Library], plan: &Plan) -> Result<String> {
         (
             format!("{install}\n            if (kind == 1) playDispatch(null, -1, 0L, null);"),
             r#"    static native void playDispatch(Object source, int slot, long token, byte[] bytes);
-    private static void registerPlay(int slot, String name, int incoming, int outgoing) {
+    private static boolean registerPlay(int slot, String name, int incoming, int outgoing, String owner) {
+        if (owner != null && net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded(owner)) return false;
         ServerCommands.registerPlay(slot, name, incoming, outgoing);
+        return true;
     }
 "#,
         )
@@ -797,7 +799,7 @@ fn check_native_resources(
         (
             "registerPlay",
             plan.includes("server.play"),
-            "(ILjava/lang/String;II)V",
+            "(ILjava/lang/String;IILjava/lang/String;)Z",
         ),
         (
             "commandDispatch",

@@ -9,9 +9,25 @@ impl ModInitializer for Usage {
     fn on_initialize() {
         use fabric::server::play::PlayChannel;
         static ECHO: PlayChannel = PlayChannel::new("usage:echo", 256, 256);
+        static SKIPPED: PlayChannel =
+            PlayChannel::new("usage:skip", 256, 256).unless_mod_loaded("fabricloader");
+        static LAST: PlayChannel =
+            PlayChannel::new("usage:last", 256, 256).unless_mod_loaded("absent_owner");
         ECHO.register(|ctx, peer, bytes| {
+            assert!(ECHO.is_registered() && !SKIPPED.is_registered() && LAST.is_registered());
             assert_eq!(ECHO.connection(ctx)?, Some(peer));
-            ECHO.send(ctx, peer, bytes)?;
+            assert_eq!(SKIPPED.connection(ctx)?, None);
+            assert!(!SKIPPED.send(ctx, peer, bytes)?);
+            assert!(!SKIPPED.send_unannounced(ctx, peer, bytes)?);
+            assert!(ECHO.send(ctx, peer, bytes)?);
+            Ok(())
+        })
+        .unwrap();
+        SKIPPED
+            .register(|_, _, _| panic!("skipped channel received a payload"))
+            .unwrap();
+        LAST.register(|ctx, peer, bytes| {
+            assert!(LAST.send(ctx, peer, bytes)?);
             Ok(())
         })
         .unwrap();

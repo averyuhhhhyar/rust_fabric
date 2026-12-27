@@ -120,7 +120,38 @@ fn checked_usage_play_channel() -> Result<()> {
         assert_eq!(plan.includes("server.play"), play);
         assert_eq!(plan.includes("server.context"), play);
         assert!(!plan.includes("server.commands"));
-        let jar = bridge::package(&tools, &project, &[lib], "-play")?;
+        let suffix = if play { "-play" } else { "-no-play" };
+        let jar = bridge::package(&tools, &project, &[lib], suffix)?;
+        if play {
+            let classes = tempfile::tempdir()?;
+            let sources = project.root.join("tests/fixtures/usage/play");
+            tools::run(
+                tools
+                    .java("javac")?
+                    .args([
+                        "-proc:none",
+                        "-encoding",
+                        "UTF-8",
+                        "-Xlint:all",
+                        "-Werror",
+                        "-classpath",
+                    ])
+                    .arg(&jar)
+                    .arg("-d")
+                    .arg(classes.path())
+                    .arg(sources.join("FabricLoader.java"))
+                    .arg(sources.join("PlayChecks.java")),
+            )?;
+            tools::run(
+                tools
+                    .java("java")?
+                    .args(["--enable-native-access=ALL-UNNAMED", "-ea", "-Xcheck:jni"])
+                    .arg(format!("-Drustfabric.cache={}", classes.path().display()))
+                    .arg("-cp")
+                    .arg(env::join_paths([classes.path(), &jar])?)
+                    .arg("dev.rustfabric.usage.PlayChecks"),
+            )?;
+        }
         let source = fs::read_to_string(jar.with_extension("java"))?;
         assert_eq!(source.contains("playDispatch("), play);
         let archive = ZipArchive::new(fs::File::open(jar)?)?;

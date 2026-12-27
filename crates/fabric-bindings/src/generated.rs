@@ -14,7 +14,7 @@ macro_rules! export_dispatch {
     };
 }
 const _: () = assert!(
-    SIGNATURES_API == 7465682565846229489u64,
+    SIGNATURES_API == 6503894582959944769u64,
     "Cargo Fabric and the mod use different binding catalogs"
 );
 pub mod raw {

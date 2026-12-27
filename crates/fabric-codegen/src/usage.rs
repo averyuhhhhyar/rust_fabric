@@ -200,7 +200,7 @@ pub(super) fn schema_fingerprint(catalog: &str) -> String {
     ));
     digest.update(b":tick-session-v3:optional-i64:client-slot32:play-generation31:join");
     digest.update(b":interaction-held-v2:actor-identity:command-level:slot-u16");
-    digest.update(b":server-play-v1:bounded-bytes:session-i64");
+    digest.update(b":server-play-v2:bounded-bytes:session-i64:optional-owner");
     digest.update(b":network-delivery-v2:shared-local:off-owner-sign-bit");
     for key in STACK_FIELDS {
         digest.update(key);
