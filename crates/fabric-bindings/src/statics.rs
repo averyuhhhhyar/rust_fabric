@@ -638,6 +638,15 @@ pub mod file_fixer_upper {
         )
     }
 }
+pub mod fluid_constants {
+    ///net.fabricmc.fabric.api.transfer.v1.fluid.FluidConstants.fromBucketFraction(JJ)J
+    #[inline]
+    pub fn from_bucket_fraction(p0: i64, p1: i64) -> Result<i64, super::StaticError> {
+        super::unlinked(
+            "__rustfabric_use_v2[static.fluid_constants::from_bucket_fraction]__",
+        )
+    }
+}
 pub mod food_constants {
     ///net.minecraft.world.food.FoodConstants.saturationByModifier(IF)F
     #[inline]

@@ -227,6 +227,15 @@ fn checked_statics() -> Result<()> {
                 }
             }
         }
+        if m.rust.as_deref() == Some("fluid_constants::from_bucket_fraction") {
+            // Multiplication wraps before the remainder test. A zero divisor
+            // throws even for zero droplets. MIN / -1 wraps on the JVM.
+            for numerator in [0, 1, -1, 7, 1_i64 << 60, i64::MIN, i64::MAX] {
+                for denominator in [0, 1, -1, 3, -7, 81_000, 81_001, i64::MIN] {
+                    writeln!(cases, "{index} {numerator} {denominator}")?;
+                }
+            }
+        }
         if m.id() == "net.minecraft.util.Mth.smallestSquareSide(I)I" {
             for side in [0, 1, 2, 3, 4096, 46_340] {
                 for count in [side * side - 1, side * side, side * side + 1] {

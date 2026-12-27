@@ -74,7 +74,7 @@ Run from the framework root. For a prebuilt JAR, use `--jar <file>` in place of 
 | Local hook | `bash scripts/test-hook.sh` | Isolated Git fixtures exercise installation, existing hooks, forced local configuration, partial commits and staging during validation |
 | Offline catalog | `cargo fabric --offline api UseItemCallback --json` | Rust parameter types, game names, continuation policy and binding key |
 | Projection | `cargo test -p fabric-codegen` | Each validated event selected independently, dependency closure, enum conversion and an empty projection |
-| Static translation | `cargo test -p cargo-fabric checked_statics -- --ignored --nocapture` | Compare every native method with the pinned Java bytecode. Packed coordinates use the original `BlockPos` and `SectionPos` initializers. Run `cargo fabric test -p statics-fixture --server` to exercise the selected Rust methods. Explicit Rust calls use the pinned original layout, so use Java when a mod changes that behavior. |
+| Static translation | `cargo test --locked -p cargo-fabric checked_statics -- --ignored --nocapture` | Compare every native method with the pinned Java bytecode. See [static translation checks](#static-translation-checks) for dependencies and game verification. |
 | Mod-specific generation | `cargo test -p cargo-fabric checked_usage -- --ignored --nocapture` | Generated sources, packaged classes, JVM first-use counts, feature variants and full-API controls |
 | Deferred target mismatch | `cargo test -p cargo-fabric checked_target_usage -- --ignored --nocapture` | Reject differing Windows and Linux binding selections |
 | Code generation | `cargo fabric generate --check` | The checked-in API matches the pinned source and class descriptors |
@@ -96,6 +96,14 @@ Run from the framework root. For a prebuilt JAR, use `--jar <file>` in place of 
 For a minimal feature check use `cargo test -p fabric --no-default-features --features mc-26-4-1`. Repeat with `,async` or `,parallel` appended to the feature. Omitting the Minecraft feature must fail compilation.
 
 The JVM test runs a small instrumented Java fixture under `-Xcheck:jni` with a 512-reference limit. It checks that 1,000 concurrent reads of the same getter in a single event make one Java call on the original thread. An injected getter fires a nested event while the outer workers wait. The inner callbacks must finish inline. The fixture also checks listener registration during dispatch and that a new event starts with a fresh read cache.
+
+### Static translation checks
+
+Use `cargo fabric api --statics smallestSquareSide` to inspect a method and `cargo fabric coverage --json` for the full translation report. Explicit Rust calls use the original pinned behavior and bypass JVM initialization and later mixins. Use Java when live changes matter.
+
+The [Java oracle](../tests/statics/StaticOracle.java) runs on the managed JDK. It exercises the original `BlockPos` and `SectionPos` initializers and checks `StringUtil.isWhitespace` across the Unicode range. On the first run, `checked_statics` resolves the `positions` group in the [test dependency lock](../tests/statics/dependencies.json) and verifies each artifact by digest. Ordinary mod builds skip this lock.
+
+After a game update, review the packed fields, initializers and argument checks before changing any class pins. An unrecognized class revision must keep the affected operations on the JVM. Run `cargo fabric generate`, then `cargo fabric generate --check` and repeat `checked_statics`. Run `cargo fabric test -p statics-fixture --server` to exercise the selected Rust methods in Minecraft and check for `RUST_FABRIC_STATICS_OK`.
 
 ### Real game tests
 

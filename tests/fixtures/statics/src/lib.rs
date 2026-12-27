@@ -1,13 +1,25 @@
 //! This mod needs no event registration or JNI dispatch.
 use fabric::{
     ModInitializer,
-    statics::{StaticError, argb, block_pos, mth, section_pos, string_util, vec_delta_codec},
+    statics::{
+        StaticError, argb, block_pos, fluid_constants, mth, section_pos, string_util,
+        vec_delta_codec,
+    },
 };
 
 #[fabric::init]
 pub struct StaticChecks;
 impl ModInitializer for StaticChecks {
     fn on_initialize() {
+        assert_eq!(fluid_constants::from_bucket_fraction(1, 3), Ok(27_000));
+        assert_eq!(
+            fluid_constants::from_bucket_fraction(1, 7),
+            Err(StaticError::InvalidBounds)
+        );
+        assert_eq!(
+            fluid_constants::from_bucket_fraction(0, 0),
+            Err(StaticError::DivisionByZero)
+        );
         assert_eq!(argb::red(0x12345678), Ok(0x34));
         assert_eq!(mth::floor_div(-23, 5), Ok(-5));
         assert_eq!(mth::floor_div(i32::MIN, -1), Ok(i32::MIN));

@@ -291,7 +291,7 @@ pub(super) fn translate(
     entry: &Method,
     code: &CodeData<'_>,
     fields: &PositionFields<'_>,
-    invalid_size: Option<usize>,
+    invalid_argument: Option<usize>,
 ) -> Result<String> {
     use Opcode::*;
     let mut f = Function::default();
@@ -412,8 +412,8 @@ pub(super) fn translate(
                     let unordered = if matches!(op, Dcmpg | Fcmpg) { 1 } else { -1 };
                     f.push(&mut b,Int,format!("if {left}<{right} {{-1}} else if {left}>{right} {{1}} else if {left}=={right} {{0}} else {{{unordered}}}"));
                 }
-                New(_) if invalid_size == Some(*pc) => {
-                    ensure!(b.types.is_empty(), "unexpected operands at size guard");
+                New(_) if invalid_argument == Some(*pc) => {
+                    ensure!(b.types.is_empty(), "unexpected operands at argument guard");
                     b.statements
                         .push_str("return Err(StaticError::InvalidBounds);");
                     ended = true;

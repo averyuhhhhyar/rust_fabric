@@ -77,6 +77,11 @@ const BLOCK_POS: &str = "net/minecraft/core/BlockPos";
 const BLOCK_POS_SHA: &str = "20bdf9264dcd2d2eca70a582fb1104ff389b0b6af02a096772350b71f6423624";
 const MTH_SHA: &str = "a18a9abace210677ac605bc540980e772547da7ce29b7fd60f1b7b3413355a56";
 
+// Fabric Transfer API 8.0.41. Recheck the exception contract on upgrades.
+const BUCKET_FRACTION: &str =
+    "net.fabricmc.fabric.api.transfer.v1.fluid.FluidConstants.fromBucketFraction(JJ)J";
+const FLUID_SHA: &str = "7ba8a816745adaf14ef41c762963ab1e8a793d174fb0cc30ee6362e34451f340";
+
 #[derive(Default)]
 struct PositionFields<'a>(&'a [FieldInfo<'a>]);
 
@@ -106,15 +111,30 @@ impl PositionFields<'_> {
     }
 }
 
-// Only the pinned size check may lower a literal IllegalArgumentException.
-// Its failure block is terminal. The success branch must skip the entire
-// allocation, including the constructor, and use the normal numeric lowering.
-fn negative_size_guard(ops: &[(usize, Opcode<'_>)]) -> Option<Range<usize>> {
+// Only pinned methods may lower a literal IllegalArgumentException. Keep
+// arithmetic (including Java long overflow and division by zero) on the normal
+// path. The success branch must skip the entire terminal failure block.
+fn argument_guard(ops: &[(usize, Opcode<'_>)]) -> Option<Range<usize>> {
     use Opcode::*;
     use cafebabe::constant_pool::{LiteralConstant, Loadable};
+    let (branch, delta, failure) = match ops {
+        [(_, Iload(0)), (branch, Ifge(delta)), failure @ ..]
+        | [
+            (_, Lload(0)),
+            (_, Ldc2W(Loadable::LiteralConstant(LiteralConstant::Long(81_000)))),
+            (_, Lmul),
+            (_, Lstore(4)),
+            (_, Lload(4)),
+            (_, Lload(2)),
+            (_, Lrem),
+            (_, Lconst0),
+            (_, Lcmp),
+            (branch, Ifeq(delta)),
+            failure @ ..,
+        ] => (branch, delta, failure),
+        _ => return None,
+    };
     let [
-        (_, Iload(0)),
-        (branch, Ifge(delta)),
         (start, New(class)),
         (_, Dup),
         (_, Ldc(text) | LdcW(text)),
@@ -122,7 +142,7 @@ fn negative_size_guard(ops: &[(usize, Opcode<'_>)]) -> Option<Range<usize>> {
         (_, Athrow),
         (next, _),
         ..,
-    ] = ops
+    ] = failure
     else {
         return None;
     };
@@ -229,11 +249,14 @@ impl Scan {
                         }
                     }
                 }
-                let guard = if pinned_math && id == "net.minecraft.util.Mth.smallestSquareSide(I)I"
+                let guard = if (pinned_math
+                    && id == "net.minecraft.util.Mth.smallestSquareSide(I)I")
+                    || (id == BUCKET_FRACTION
+                        && HEXLOWER.encode(&Sha256::digest(bytes)) == FLUID_SHA)
                 {
                     code.bytecode
                         .as_ref()
-                        .and_then(|bc| negative_size_guard(&bc.opcodes))
+                        .and_then(|bc| argument_guard(&bc.opcodes))
                 } else {
                     None
                 };
@@ -449,7 +472,7 @@ mod tests {
     };
 
     #[test]
-    fn size_guard_requires_a_literal_message_and_an_exact_exit() {
+    fn argument_guard_requires_a_literal_message_and_an_exact_exit() {
         use Opcode::*;
         use cafebabe::constant_pool::{LiteralConstant, Loadable};
         let class = "java/lang/IllegalArgumentException";
@@ -475,7 +498,7 @@ mod tests {
             (13, Athrow),
             (14, Iload(0)),
         ];
-        assert_eq!(negative_size_guard(&code), Some(4..14));
+        assert_eq!(argument_guard(&code), Some(4..14));
         for (i, op) in [
             (1, Ifge(12)),
             (2, New("other/Error".into())),
@@ -485,7 +508,7 @@ mod tests {
         ] {
             let mut other = code.clone();
             other[i].1 = op;
-            assert_eq!(negative_size_guard(&other), None);
+            assert_eq!(argument_guard(&other), None);
         }
     }
 
