@@ -297,6 +297,20 @@ impl Changes {
 
     fn apply(&mut self, source: &mut Context, undo: bool, initial: bool) -> Result<usize> {
         let create = self.spawn != undo;
+        let (bytes, selected) = self.request(create, undo)?;
+        if bytes.is_empty() {
+            return Ok(0);
+        }
+        let reply = source.with_level_java(|java, level| {
+            let data = java.env.byte_array_from_slice(&bytes)?;
+            let result = change(java, level, create, &data)?;
+            let output = java.env.cast_local::<JByteArray>(result)?;
+            java.env.convert_byte_array(&output)
+        })?;
+        self.accept(&reply, &selected, create, initial)
+    }
+
+    fn request(&self, create: bool, undo: bool) -> Result<(Vec<u8>, Vec<usize>)> {
         let mut bytes = Vec::new();
         let mut selected = Vec::new();
         for i in 0..self.rows.len() {
@@ -313,54 +327,67 @@ impl Changes {
             }
             selected.push(index);
         }
-        if bytes.is_empty() {
-            return Ok(0);
-        }
         if bytes.len() > BUDGET || selected.len() > MAX_COUNT {
             return Err(malformed());
         }
-        let reply = source.with_level_java(|java, level| {
-            let data = java.env.byte_array_from_slice(&bytes)?;
-            let result = change(java, level, create, &data)?;
-            let output = java.env.cast_local::<JByteArray>(result)?;
-            java.env.convert_byte_array(&output)
-        })?;
-        self.accept(&reply, &selected, create, initial)
+        Ok((bytes, selected))
     }
 
     fn accept(
+        &mut self,
+        reply: &[u8],
+        selected: &[usize],
+        create: bool,
+        initial: bool,
+    ) -> Result<usize> {
+        let result = self.confirm_rows(reply, selected, create, initial);
+        if initial {
+            // Keep confirmed writes in history even if the last reply was incomplete.
+            self.rows.retain(|entry| entry.key.is_some() == create);
+            self.recorded = !self.rows.is_empty();
+        }
+        result.map(|()| self.rows.len())
+    }
+
+    fn confirm_rows(
         &mut self,
         mut reply: &[u8],
         selected: &[usize],
         create: bool,
         initial: bool,
-    ) -> Result<usize> {
-        let mut changed = 0;
+    ) -> Result<()> {
+        let mut refused = false;
         for &index in selected {
             let Some((&status, rest)) = reply.split_first() else {
-                break;
+                return Err(Error::message("Clipboard entity transfer interrupted."));
             };
             reply = rest;
             match status {
+                // An absent removal target is already gone. A refused spawn is
+                // different: keep history on this edit, but accept later successes
+                // so retry does not duplicate them.
                 0 if !initial && !create => self.rows[index].key = None,
+                0 if !initial => refused = true,
                 0 => {}
                 1 => {
                     let live = take(&mut reply)?;
+                    if !create && self.rows[index].key != Some(live) {
+                        return Err(malformed());
+                    }
                     self.rows[index].key = create.then_some(live);
                 }
                 _ => return Err(malformed()),
             }
-            changed += 1;
         }
-        if initial {
-            // Preserve only confirmed writes for undo, even on a later error.
-            self.rows.retain(|entry| entry.key.is_some() == create);
-            self.recorded = !self.rows.is_empty();
+        if !reply.is_empty() {
+            return Err(malformed());
         }
-        if changed != selected.len() || !reply.is_empty() {
-            return Err(Error::message("Clipboard entity transfer interrupted."));
+        if refused {
+            return Err(Error::message(
+                "Could not restore every clipboard entity. Retry undo or redo.",
+            ));
         }
-        Ok(self.rows.len())
+        Ok(())
     }
 }
 
@@ -487,6 +514,68 @@ mod tests {
         replacement.extend([2; 20]);
         assert_eq!(changes.accept(&replacement, &[0], true, false).unwrap(), 1);
         assert_eq!(changes.rows[0].key, Some([2; 20]));
+    }
+
+    #[test]
+    fn replay_retries_only_refused_spawns_and_removes_confirmed_identities() {
+        for undo in [false, true] {
+            let mut changes = Changes::cut(&[sample(0.5), sample(0.75), sample(1.25)]);
+            changes.spawn = !undo;
+            for row in &mut changes.rows {
+                row.key = None;
+            }
+            let (_, order) = changes.request(true, undo).unwrap();
+            let mut reply = vec![1];
+            reply.extend([2; 20]);
+            reply.extend([0, 1]);
+            reply.extend([3; 20]);
+            assert!(changes.accept(&reply, &order, true, false).is_err());
+            let (wire, retry) = changes.request(true, undo).unwrap();
+            assert_eq!(retry, [1]);
+            let mut expected = Vec::new();
+            changes.rows[1].write(&mut expected);
+            assert_eq!(wire, expected);
+            let mut done = vec![1];
+            done.extend([4; 20]);
+            changes.accept(&done, &retry, true, false).unwrap();
+            assert!(changes.request(true, undo).unwrap().0.is_empty());
+            let (keys, remove) = changes.request(false, !undo).unwrap();
+            assert_eq!(keys, [[3; 20], [4; 20], [2; 20]].concat());
+            // A vanished target cannot authorize removal of its replacement.
+            changes.accept(&[0, 0, 0], &remove, false, false).unwrap();
+            assert!(changes.request(false, !undo).unwrap().0.is_empty());
+        }
+    }
+
+    #[test]
+    fn malformed_tail_does_not_discard_a_confirmed_cut_or_paste() {
+        for create in [false, true] {
+            for tail in [&[1, 2, 3][..], &[2]] {
+                let mut changes = Changes::cut(&[sample(0.5), sample(0.75)]);
+                if create {
+                    for row in &mut changes.rows {
+                        row.key = None;
+                    }
+                }
+                let mut reply = vec![1];
+                reply.extend([1; 20]);
+                reply.extend(tail);
+                assert!(changes.accept(&reply, &[0, 1], create, true).is_err());
+                assert!(changes.is_recorded());
+                assert_eq!(changes.rows.len(), 1);
+                assert_eq!(changes.rows[0].position[0], 0.5);
+                assert_eq!(changes.rows[0].key, create.then_some([1; 20]));
+            }
+        }
+    }
+
+    #[test]
+    fn wrong_removal_identity_does_not_consume_a_history_handle() {
+        let mut changes = Changes::cut(&[sample(0.5)]);
+        let mut reply = vec![1];
+        reply.extend([2; 20]);
+        assert!(changes.accept(&reply, &[0], false, false).is_err());
+        assert_eq!(changes.request(false, false).unwrap().0, [1; 20]);
     }
 
     #[test]
