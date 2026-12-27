@@ -1,7 +1,6 @@
 // SPDX-FileCopyrightText: sk89q, WorldEdit team and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Sponge v2/v3 writers and the block and biome data of the Sponge v1–v3
-//! readers. The encoded indices run along X, then Z, then Y.
+//! MCEdit Alpha and Sponge v1–v3 readers and Sponge v2/v3 writers. The encoded indices run along X, then Z, then Y.
 use super::{
     BiomeVolume, Schematic, Sponge,
     nbt::{self, invalid},
@@ -17,6 +16,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+mod alpha;
 mod occupants;
 mod upgrade;
 mod v2;
@@ -395,20 +395,38 @@ pub(super) fn load(
     input: impl Read,
     source: &mut fabric::server::commands::Context,
 ) -> Result<Schematic> {
-    read_with(input, |version, clip| upgrade::run(source, version, clip))
+    let (named, root) = read_root(input)?;
+    if named && root.contains_key("Materials") {
+        return alpha::load(source, root);
+    }
+    read_sponge(root, |version, clip| upgrade::run(source, version, clip))
 }
 
+#[cfg(test)]
 fn read_with(
     input: impl Read,
     convert: impl FnOnce(i32, &mut Schematic) -> Result<()>,
 ) -> Result<Schematic> {
+    let (_, root) = read_root(input)?;
+    read_sponge(root, convert)
+}
+
+fn read_root(input: impl Read) -> Result<(bool, Compound)> {
     let mut bytes = Vec::new();
     GzDecoder::new(input)
         .take(nbt::BYTES as u64 + 1)
         .read_to_end(&mut bytes)
         .map_err(io_error)?;
-    let mut root: Compound = nbt::read(&bytes)?;
-    drop(bytes);
+    Ok((
+        bytes.starts_with(b"\x0a\x00\x09Schematic"),
+        nbt::read(&bytes)?,
+    ))
+}
+
+fn read_sponge(
+    mut root: Compound,
+    convert: impl FnOnce(i32, &mut Schematic) -> Result<()>,
+) -> Result<Schematic> {
     let mut s = match root.remove("Schematic") {
         Some(v) => compound(Some(v))?,
         None => root,
