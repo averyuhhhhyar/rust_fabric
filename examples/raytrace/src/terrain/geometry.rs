@@ -8,6 +8,16 @@ const EMITTER: u32 = 3;
 const WATER: u32 = 4;
 const PANE: u32 = 0x10;
 const FLUID: u32 = 0x20;
+// The pane tag bit doubles as the always-present center post in the mask.
+const POST: u32 = PANE;
+const SIDE: [u32; 6] = [8, 2, 0, 0, 1, 4];
+const A: f32 = 7. / 16.;
+const B: f32 = 9. / 16.;
+
+fn pane_parts(raw: u32) -> u32 {
+    let shape = raw >> 24;
+    if shape & 0xf0 == PANE { shape } else { 0 }
+}
 
 fn medium(value: u32) -> u32 {
     match value >> 24 {
@@ -42,8 +52,9 @@ impl Surface {
                     let raw = cells[offset(cell)];
                     let here = medium(raw);
                     if here == 0 {
-                        if face == 0 && (raw >> 24) & 0xf0 == PANE {
-                            surface.pane(cell, raw);
+                        if face == 0 && pane_parts(raw) != 0 {
+                            let neighbors = std::array::from_fn(|i| region.adjacent(at, cell, i));
+                            surface.pane(cell, raw, neighbors);
                         }
                         continue;
                     }
@@ -56,6 +67,11 @@ impl Surface {
                     };
                     let there = medium(adjacent);
                     if there == here || there == SOLID {
+                        continue;
+                    }
+                    let pane = pane_parts(adjacent);
+                    if here == GLASS && pane != 0 && (axis == 1 || pane & SIDE[face ^ 1] != 0) {
+                        surface.glass_around_pane(cell, face, raw, pane);
                         continue;
                     }
                     if here == WATER {
@@ -124,31 +140,69 @@ impl Surface {
         }
     }
 
-    fn pane(&mut self, cell: Pos, raw: u32) {
-        let mask = (raw >> 24) & 15;
+    fn pane(&mut self, cell: Pos, raw: u32, neighbors: [u32; 6]) {
+        let mask = pane_parts(raw);
         let material = GLASS << 24 | (raw & 0xffffff);
-        let (a, b) = (7. / 16., 9. / 16.);
-        // Union of the center post and its four possible connections.
-        // Omit all shared end caps to prevent false internal refraction.
+        // A pane is a union of a center post and up to four arms. A shared
+        // cap would make a ray leave the glass while still inside the pane.
         for (piece, bounds, open) in [
-            (0, [a, a, b, b], mask),
-            (1, [a, 0., b, a], 1 | 4),
-            (2, [b, a, 1., b], 2 | 8),
-            (4, [a, b, b, 1.], 1 | 4),
-            (8, [0., a, a, b], 2 | 8),
+            (POST, [A, A, B, B], mask),
+            (1, [A, 0., B, A], 4),
+            (2, [B, A, 1., B], 8),
+            (4, [A, B, B, 1.], 1),
+            (8, [0., A, A, B], 2),
         ] {
-            if piece != 0 && mask & piece == 0 {
+            if mask & piece == 0 {
                 continue;
             }
             let [x, y, z] = cell.map(|coord| coord as f32);
             let [x0, z0, x1, z1] = bounds;
-            for (face, side) in [8, 2, 0, 0, 1, 4].into_iter().enumerate() {
-                if open & side == 0 {
+            for (face, side) in SIDE.into_iter().enumerate() {
+                if open & side != 0 {
+                    continue;
+                }
+                if side == 0 || side == piece {
+                    let other = neighbors[face];
+                    let overlap = if side == 0 { piece } else { SIDE[face ^ 1] };
+                    if matches!(medium(other), SOLID | GLASS) || pane_parts(other) & overlap != 0 {
+                        continue;
+                    }
+                }
+                self.face(
+                    [x + x0, y, z + z0],
+                    [x + x1, y + 1., z + z1],
+                    face,
+                    material,
+                );
+            }
+        }
+    }
+
+    fn glass_around_pane(&mut self, cell: Pos, face: usize, glass: u32, pane: u32) {
+        let lo = cell.map(|v| v as f32);
+        let hi = lo.map(|v| v + 1.);
+        if face / 2 != 1 {
+            // The connecting arm occupies the full height of the middle strip.
+            let axis = 2 - face / 2;
+            let mut end = hi;
+            end[axis] = lo[axis] + A;
+            self.face(lo, end, face, glass);
+            let mut start = lo;
+            start[axis] += B;
+            self.face(start, hi, face, glass);
+            return;
+        }
+        let [x, y, z] = lo;
+        let edges = [0., A, B, 1.];
+        let parts = [[0, 1, 0], [8, POST, 2], [0, 4, 0]];
+        for (row, cells) in parts.into_iter().enumerate() {
+            for (column, part) in cells.into_iter().enumerate() {
+                if pane & part == 0 {
                     self.face(
-                        [x + x0, y, z + z0],
-                        [x + x1, y + 1., z + z1],
+                        [x + edges[column], y, z + edges[row]],
+                        [x + edges[column + 1], y + 1., z + edges[row + 1]],
                         face,
-                        material,
+                        glass,
                     );
                 }
             }
@@ -185,6 +239,67 @@ impl Surface {
 mod tests {
     use super::*;
     use std::sync::Arc;
+
+    fn area_on(surface: &Surface, axis: usize, plane: f32) -> f32 {
+        let u = (axis + 1) % 3;
+        let v = (axis + 2) % 3;
+        let (quads, tail) = surface.mesh.vertices.as_chunks::<4>();
+        assert!(tail.is_empty());
+        quads
+            .iter()
+            .filter(|quad| quad.iter().all(|p| p[axis] == plane))
+            .map(|quad| ((quad[2][u] - quad[0][u]) * (quad[2][v] - quad[0][v])).abs())
+            .sum()
+    }
+
+    #[test]
+    fn stacked_panes_share_only_overlapping_parts_across_sections() {
+        let mut region = Region::new();
+        let mut below = [0; 4096];
+        let mut above = [0; 4096];
+        below[offset([0, 15, 0])] = 0x13ffffff; // North and east
+        above[0] = 0x15ffffff; // North and south
+        region.update([0, -1, 0], Some(Arc::new(below)));
+        region.update([0; 3], Some(Arc::new(above)));
+        let lower = Surface::extract(&region, [0, -1, 0]).unwrap();
+        let upper = Surface::extract(&region, [0; 3]).unwrap();
+        // Only the east and south arms have exposed caps.
+        let arm = (B - A) * A;
+        assert_eq!(area_on(&lower, 1, 16.), arm);
+        assert_eq!(area_on(&upper, 1, 0.), arm);
+        region.update([0; 3], None);
+        let lower = Surface::extract(&region, [0, -1, 0]).unwrap();
+        assert_eq!(area_on(&lower, 1, 16.), 2. * arm + (B - A).powi(2));
+    }
+
+    #[test]
+    fn horizontal_pane_ends_close_only_when_exposed() {
+        for (adjacent, area) in [
+            (0, B - A),
+            (0x18ffffff, 0.),
+            (0x02ffffff, 1. - (B - A)),
+            (0x01ffffff, 1.),
+        ] {
+            let mut region = Region::new();
+            let mut cells = [0; 4096];
+            cells[0] = 0x12ffffff; // East
+            cells[1] = adjacent;
+            region.update([0; 3], Some(Arc::new(cells)));
+            let surface = Surface::extract(&region, [0; 3]).unwrap();
+            assert_eq!(area_on(&surface, 0, 1.), area, "{adjacent:#x}");
+        }
+    }
+
+    #[test]
+    fn glass_above_a_pane_leaves_its_footprint_open() {
+        let mut region = Region::new();
+        let mut cells = [0; 4096];
+        cells[0] = 0x1fffffff;
+        cells[offset([0, 1, 0])] = 0x02ffffff;
+        region.update([0; 3], Some(Arc::new(cells)));
+        let surface = Surface::extract(&region, [0; 3]).unwrap();
+        assert_eq!(area_on(&surface, 1, 1.), 4. * A * A);
+    }
 
     #[test]
     fn adjacent_sections_have_no_internal_walls() {
