@@ -937,6 +937,37 @@ mod tests {
     }
 
     #[test]
+    fn repeating_a_test_in_one_expression_resets_its_cache_even_with_one_listener() -> Result<()> {
+        let repeated = selected(&["filter.38.sneaking.sprinting.sneaking.not.or.and.when"])?;
+        let reset = "frame.evaluated0 = frame.matched0 = 0L;";
+        assert!(repeated.lines().any(|line| line.trim() == reset));
+        assert_eq!(repeated.matches("player.isShiftKeyDown()").count(), 1);
+
+        let once = selected(&["filter.38.sneaking.sprinting.or.when"])?;
+        assert!(once.contains(&format!("if (frame.size > 1) {reset}")));
+        Ok(())
+    }
+
+    #[test]
+    fn related_tick_tests_share_only_the_inputs_selected_by_the_mod() -> Result<()> {
+        let single = selected(&["filter.38.singleplayer.when", "filter.38.nether.when"])?;
+        assert!(!single.contains("frame.mode") && !single.contains("frame.dimension"));
+
+        let shared = selected(&[
+            "filter.38.singleplayer.when",
+            "filter.38.multiplayer.when",
+            "filter.38.overworld.when",
+            "filter.38.nether.when",
+        ])?;
+        assert_eq!(shared.matches("source.hasSingleplayerServer()").count(), 1);
+        assert_eq!(shared.matches("world.dimension()").count(), 1);
+        assert!(shared.contains("world != null && !frame.singleplayer(source)"));
+        assert!(shared.contains("frame.dimension = 0;") && shared.contains("frame.mode = 0;"));
+        assert!(!shared.contains("Level.END") && !shared.contains("frame.evaluated"));
+        Ok(())
+    }
+
+    #[test]
     fn multiple_guards_capture_fields_once_and_keep_only_selected_state() -> Result<()> {
         let source = selected(&[
             "filter.38.player.sneaking.when",
