@@ -19,6 +19,12 @@ import java.util.stream.Stream;
 public final class SuggestionHelper {
     private SuggestionHelper() {}
 
+    // Qualified searches require a longer match. Bare default-namespace names
+    // deliberately keep exact matches alongside longer names.
+    private static boolean strictPrefix(String key, String term, int first) {
+        return key.length() - first > term.length() && key.startsWith(term, first);
+    }
+
     public static <V extends Keyed> Stream<String> getNamespacedRegistrySuggestions(
             NamespacedRegistry<V> registry, String input) {
         String term = input.toLowerCase(Locale.ROOT);
@@ -32,9 +38,9 @@ public final class SuggestionHelper {
         int colon = term.indexOf(':');
         if (colon == 0) {
             String path = term.substring(1);
-            return keys.filter(key -> key.startsWith(path, key.indexOf(':') + 1));
+            return keys.filter(key -> strictPrefix(key, path, key.indexOf(':') + 1));
         }
-        if (colon > 0) return keys.filter(key -> key.startsWith(term));
+        if (colon > 0) return keys.filter(key -> strictPrefix(key, term, 0));
         String fallback = registry.getDefaultNamespace() + ":";
         return Stream.concat(
             keys.filter(key -> key.startsWith(fallback + term)).map(key -> key.substring(fallback.length())),
