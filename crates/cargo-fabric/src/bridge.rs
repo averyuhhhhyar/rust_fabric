@@ -25,6 +25,7 @@ mod client;
 mod commands;
 mod content;
 mod datagen;
+pub(crate) use datagen::INDEX as DATAGEN_INDEX;
 mod filter_validation;
 mod filters;
 mod hooks;

@@ -1,4 +1,5 @@
 //! Managed Gradle is used only for generating bindings and launching games.
+pub(crate) mod datagen;
 pub(crate) mod inputs;
 #[cfg(test)]
 mod offline_tests;

@@ -160,6 +160,14 @@ enum Action {
         #[arg(long)]
         output: Option<PathBuf>,
     },
+    /// Export the selected Rust server data through Fabric to a fresh directory.
+    Datagen {
+        #[command(flatten)]
+        selection: Selection,
+        /// Reuse a host-compatible mod JAR instead of building for the host.
+        #[arg(long)]
+        jar: Option<PathBuf>,
+    },
     /// Launch the mod in an isolated Minecraft instance.
     Run {
         #[arg(value_parser = ["client","server"])]
@@ -271,6 +279,22 @@ fn main() -> Result<()> {
         }
         Action::Generate { check, output } => {
             loom::generate(&Tools::new(cli.offline)?, check, output)
+        }
+        Action::Datagen { selection, jar } => {
+            let tools = Tools::new(cli.offline)?;
+            let project = selection.project(cli.offline)?;
+            let jar = match jar {
+                Some(jar) => jar.canonicalize()?,
+                None => {
+                    let lib = project.build(&tools, &tools::platform(), false, true)?;
+                    bridge::package(&tools, &project, &[lib], "-dev")?
+                }
+            };
+            let verified = bridge::verify(&tools, &project, &jar)?;
+            let output = loom::datagen::generate(&tools, &project, &verified)?;
+            verified.close()?;
+            println!("Generated server data in {}", output.display());
+            Ok(())
         }
         Action::Run { selection, side } => {
             let tools = Tools::new(cli.offline)?;

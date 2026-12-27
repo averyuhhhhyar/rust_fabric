@@ -1,3 +1,5 @@
+import java.nio.file.Files
+
 plugins {
     id 'net.fabricmc.fabric-loom'
 }
@@ -62,6 +64,18 @@ if (providers.gradleProperty('modJar').isPresent()) {
         task.mods.setFrom(configurations.productionRuntimeMods, files(modJar))
         task.jvmArgs.addAll(['--enable-native-access=ALL-UNNAMED', '-Xmx2G',
             "-Drustfabric.cache=${runRoot.absolutePath}/natives".toString()])
+        def generate = providers.gradleProperty('rustFabricDataGen').orNull
+        if (generate != null) {
+            if (client || gameTest || harness.isPresent() || !(generate ==~ /[a-z][a-z0-9_-]{1,63}/)) {
+                throw new GradleException('Data generation requires one dedicated mod')
+            }
+            // Minecraft purges stale files. Only admit a fresh subdirectory.
+            def destination = new File(runRoot, 'generated')
+            task.doFirst { Files.createDirectory(destination.toPath()) }
+            task.jvmArgs.addAll(['-Dfabric-api.datagen', '-Dfabric-api.datagen.strict-validation',
+                "-Dfabric-api.datagen.modid=${generate}".toString(),
+                "-Dfabric-api.datagen.output-dir=${destination.absolutePath}".toString()])
+        }
         if (gameTest) {
             task.mods.from(tasks.named('jar'))
             task.jvmArgs.add(client ? '-Dfabric.client.gametest' : '-Dfabric-api.gametest')

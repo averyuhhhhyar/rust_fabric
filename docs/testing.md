@@ -124,6 +124,14 @@ python3 scripts/verify-gradle-inputs.py "$GRADLE_ZIP"
 cargo test --locked -p cargo-fabric checked_tool_install -- --ignored --nocapture
 ```
 
+### Exporting server data
+
+Use [`cargo fabric datagen`](datagen.md) to run a selected mod's generated
+Fabric data provider. For example, `cargo fabric datagen -p lifecycle-fixture`
+must produce `data/rustfabric_lifecycle/dimension/quarry.json` with the same
+bytes as the packaged file. A mod without the opt-in entrypoint must fail
+before Gradle starts.
+
 ## Relocated Java API checks
 
 Run `cargo test --locked -p cargo-fabric checked_relocation -- --ignored --nocapture` to

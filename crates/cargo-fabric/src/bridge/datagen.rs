@@ -6,7 +6,7 @@ use anyhow::{Context, Result, ensure};
 use std::{borrow::Cow, fs, io::Read, path::Path, process::Command};
 use zip::ZipArchive;
 
-const INDEX: &str = "META-INF/rustfabric/datagen.sha256";
+pub(crate) const INDEX: &str = "META-INF/rustfabric/datagen.sha256";
 const TEMPLATE: &str = include_str!("../../../../java/bridge/content/ServerPack.java.in");
 
 pub(super) fn compile(m: &Mod, plan: &Plan, tmp: &Path, javac: &mut Command) -> Result<()> {
