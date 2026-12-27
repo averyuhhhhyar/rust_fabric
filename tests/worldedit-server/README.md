@@ -2,6 +2,10 @@
 
 Run the same player commands on two fresh Minecraft 26.4.1 installations. The reference is the [WorldEdit 7.4.7-beta-01 Fabric release](https://modrinth.com/plugin/worldedit/version/Fgorsc3u) from [EngineHub revision 113916974](https://github.com/EngineHub/WorldEdit/tree/1139169747ba8c7ff164a0e1d4dd6556788eef63). The runner verifies its SHA-512 before launch. The candidate can be any trusted Fabric JAR with the mod ID `worldedit`. Both runs use the workspace's pinned production loader, Fabric API and managed JDK.
 
+## Check a Linux release
+
+For a local Rust candidate built with `cargo fabric build -p worldedit --target linux-x86_64`, keep the adjacent `.bindings.json` receipt and run `python3 tests/worldedit-server/check_release.py "$candidate"` from the same checkout. This offline check prints the verified JAR SHA-256. It compares notices, native checksum, Java class owners and archive contents with the sources and receipt. Use only trusted builds. A matching receipt cannot authenticate an externally supplied pair. The launch checks and upstream replay still apply.
+
 ## Build a local Java reference
 
 To compare against unmodified upstream source, use [the pinned checkout](upstream/README.md) and the managed JDK. The following example assumes a prepared checkout and dependencies. The build invokes the upstream Gradle wrapper and its Fabric `shadowJar` task. Use fresh output directories outside the checkout. Keep the JAR, build log and `source.json` together. Only use your own trusted build directory. Its hashes detect changes after the build and cannot authenticate files supplied by others.
