@@ -8,6 +8,55 @@ use std::collections::{BTreeMap, BTreeSet};
 type Fields<'a> = BTreeMap<&'a str, &'a str>;
 
 impl Assets {
+    pub(super) fn block_loot(
+        &mut self,
+        id: &str,
+        mut options: Fields<'_>,
+        paired: bool,
+    ) -> Result<()> {
+        let (owner, path) = identifier(id)?;
+        ensure!(!path.ends_with(".json"), "omit the loot table extension");
+        let drop = options.remove("drop").context("missing drop")?;
+        let count = options.remove("drop_count").unwrap_or("1").parse::<u8>()?;
+        let silk = options
+            .remove("silk_touch")
+            .unwrap_or("false")
+            .parse::<bool>()?;
+        ensure!(options.is_empty(), "unknown loot options");
+        ensure!((1..=99).contains(&count), "drop count outside 1..=99");
+        let item = if drop == "self" { id } else { drop };
+        validate(item, false)?;
+        ensure!(
+            paired || (!silk && item != id),
+            "returning the block requires a registered block item"
+        );
+        let mut entry = json!({"type":"minecraft:item","name":item});
+        if count > 1 {
+            entry["modifier"] = json!([
+                {"type":"minecraft:set_count","count":count},
+                {"type":"minecraft:explosion_decay"}
+            ]);
+        }
+        if silk {
+            entry = json!({"type":"minecraft:alternatives","children":[
+                {"condition":"minecraft:tool/can_silk_touch","type":"minecraft:item","name":id},
+                entry
+            ]});
+        }
+        let mut pool = json!({"rolls":1,"entries":[entry]});
+        if count == 1 {
+            pool["condition"] = json!({"type":"minecraft:survives_explosion"});
+        }
+        self.add_json(
+            format!("data/{owner}/loot_table/blocks/{path}.json"),
+            json!({
+                "type":"minecraft:block",
+                "random_sequence":format!("{owner}:blocks/{path}"),
+                "pools":[pool]
+            }),
+        )
+    }
+
     pub(super) fn data(&mut self, kind: &str, id: &str, fields: &[(String, String)]) -> Result<()> {
         let (owner, path) = identifier(id)?;
         ensure!(!path.ends_with(".json"), "omit the data file extension");

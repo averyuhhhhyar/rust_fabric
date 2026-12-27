@@ -80,8 +80,14 @@ impl Assets {
         }
         let mut model = None;
         let mut item = None;
+        let mut loot = BTreeMap::new();
         for (name, value) in &fields {
-            if name == "item" && kind == "block" {
+            if kind == "block" && matches!(name.as_str(), "drop" | "drop_count" | "silk_touch") {
+                ensure!(
+                    loot.insert(name.as_str(), value.as_str()).is_none(),
+                    "duplicate {name} option for {id}"
+                );
+            } else if name == "item" && kind == "block" {
                 ensure!(item.is_none(), "duplicate item option for {id}");
                 item = Some(
                     value
@@ -134,6 +140,10 @@ impl Assets {
                     "duplicate {name} translation {translation}"
                 );
             }
+        }
+        if !loot.is_empty() {
+            self.block_loot(&id, loot, paired)
+                .with_context(|| format!("invalid block loot for {id}"))?;
         }
         if item.is_some() {
             ensure!(

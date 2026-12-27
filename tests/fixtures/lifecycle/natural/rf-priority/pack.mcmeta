@@ -1,0 +1,7 @@
+{
+  "pack": {
+    "description": "Higher priority recipe for the isolated lifecycle test",
+    "min_format": 129,
+    "max_format": 129
+  }
+}

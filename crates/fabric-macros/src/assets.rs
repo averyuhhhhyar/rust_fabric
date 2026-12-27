@@ -40,8 +40,13 @@ fn record(input: ParseStream<'_>, kind: &str) -> syn::Result<(LitStr, String)> {
         }
         let field: Ident = input.parse()?;
         input.parse::<Token![=]>()?;
-        let value = if kind == "block" && field == "item" {
+        let value = if kind == "block" && (field == "item" || field == "silk_touch") {
             input.parse::<syn::LitBool>()?.value.to_string()
+        } else if kind == "block" && field == "drop_count" {
+            input
+                .parse::<syn::LitInt>()?
+                .base10_parse::<u8>()?
+                .to_string()
         } else {
             input.parse::<LitStr>()?.value()
         };
@@ -51,6 +56,15 @@ fn record(input: ParseStream<'_>, kind: &str) -> syn::Result<(LitStr, String)> {
                 format!("duplicate asset option {field}"),
             ));
         }
+    }
+    if kind == "block"
+        && !fields.contains_key("drop")
+        && (fields.contains_key("drop_count") || fields.contains_key("silk_touch"))
+    {
+        return Err(syn::Error::new(
+            id.span(),
+            "drop_count and silk_touch require drop",
+        ));
     }
     if fields.keys().all(|name| name == "item") {
         return Err(syn::Error::new(
@@ -99,6 +113,24 @@ mod tests {
         );
         assert!(block.parse_str(r#""m:cube", item=true"#).is_err());
         assert!(item.parse_str(r#""m:cube", item=true"#).is_err());
+    }
+
+    #[test]
+    fn drops_take_typed_options() {
+        assert!(block.parse_str(r#""m:q", drop = "self""#).is_ok());
+        assert!(
+            block
+                .parse_str(r#""m:q", drop = "m:i", drop_count=2, silk_touch=true"#)
+                .is_ok()
+        );
+        for invalid in [
+            r#""m:q", drop_count=2"#,
+            r#""m:q", silk_touch=false"#,
+            r#""m:q", drop="m:i", drop_count="2""#,
+            r#""m:q", drop="m:i", silk_touch="true""#,
+        ] {
+            assert!(block.parse_str(invalid).is_err(), "{invalid}");
+        }
     }
 
     #[test]

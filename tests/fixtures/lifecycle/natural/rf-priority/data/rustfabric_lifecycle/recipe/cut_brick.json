@@ -1,0 +1,8 @@
+{
+  "type": "minecraft:stonecutting",
+  "ingredient": "rustfabric_lifecycle:beacon_brick",
+  "result": {
+    "id": "rustfabric_lifecycle:gem",
+    "count": 3
+  }
+}

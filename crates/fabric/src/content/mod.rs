@@ -37,6 +37,13 @@
 //! For custom states and multipart variants, supply your own blockstate
 //! and use the macro only for translations.
 //!
+//! `block!("amber:ore", drop = "amber:gem", drop_count = 2, silk_touch = true)`
+//! emits a vanilla block loot table. Without Silk Touch it drops two gems,
+//! subject to vanilla explosion decay. With Silk Touch it drops one ore item.
+//! A plain `drop = "self"` drops the block item. Both forms that return the
+//! block itself need [BlockKey::register_item]. Omit `drop` to supply a custom
+//! table in `resources/data/amber/loot_table/blocks/ore.json`.
+//!
 //! Use the macros at registration sites. Cargo Fabric packages declarations
 //! retained in linked code, even behind runtime conditions. A declaration
 //! alone does not select registration support. Translation keys merge with

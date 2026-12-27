@@ -162,6 +162,9 @@ pub(super) fn register() -> Result<(), RegistrationError> {
     let brick = fabric::content::block!(
         "rustfabric_lifecycle:beacon_brick",
         texture = "minecraft:block/gold_block",
+        drop = "rustfabric_lifecycle:gem",
+        drop_count = 2,
+        silk_touch = true,
         item = true,
         en_us = "Beacon Brick",
         fr_fr = "Brique phare",

@@ -93,6 +93,7 @@ public final class NaturalSpawnTest {
             test.assertTrue(glider.save(output)
                 && output.buildResult().getInt("RustFabricData").orElseThrow() == ~glider.getId(),
                 "Natural spawn uses the Rust factory");
+            DropChecks.check(test, observer, site.west(3));
         } finally {
             try {
                 spawned.forEach(Mob::discard);

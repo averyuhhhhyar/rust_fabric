@@ -456,3 +456,65 @@ fn reject_invalid_data_before_packaging() {
     }
     invalid([record("recipe", "amber:tool", &cut), shaped(r#"["X"]"#, x)].concat());
 }
+
+#[test]
+fn block_loot_is_selected_with_the_block() -> Result<()> {
+    let path = "data/amber/loot_table/blocks/ore/raw.json";
+    let recipe = |fields: &[(&str, &str)]| record("block", "amber:ore/raw", fields);
+    let mut data = Assets::default();
+    let this = recipe(&[("drop", "self")]);
+    data.scan(&this, "amber", |k| {
+        matches!(k, "content.blocks" | "content.block_item")
+    })?;
+    assert_eq!(data.paths(), [path]);
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&data.generated[path])?,
+        json!({
+            "type":"minecraft:block", "random_sequence":"amber:blocks/ore/raw",
+            "pools":[{"rolls":1,"condition":{"type":"minecraft:survives_explosion"},
+                      "entries":[{"type":"minecraft:item","name":"amber:ore/raw"}]}]
+        })
+    );
+    let mut existing = BTreeMap::from([(path.to_owned(), Cow::Borrowed(b"{}".as_slice()))]);
+    assert!(data.package(&mut existing).is_err());
+    let gem = recipe(&[
+        ("drop", "amber:gem"),
+        ("drop_count", "2"),
+        ("silk_touch", "true"),
+    ]);
+    assert!(data.scan(&gem, "amber", |_| true).is_err());
+    let mut custom = Assets::default();
+    custom.scan(&gem, "amber", |_| true)?;
+    let table: serde_json::Value = serde_json::from_slice(&custom.generated[path])?;
+    let choices = &table["pools"][0]["entries"][0]["children"];
+    assert_eq!(choices[0]["condition"], "minecraft:tool/can_silk_touch");
+    assert_eq!(choices[0]["name"], "amber:ore/raw");
+    assert_eq!(choices[1]["name"], "amber:gem");
+    assert_eq!(
+        choices[1]["modifier"],
+        json!([{"type":"minecraft:set_count","count":2},{"type":"minecraft:explosion_decay"}])
+    );
+    assert!(table["pools"][0].get("condition").is_none());
+    for bad in [
+        this,
+        gem,
+        recipe(&[("drop", "amber:ore/raw")]),
+        recipe(&[("drop", "minecraft:air")]),
+        recipe(&[("drop", "#minecraft:stone")]),
+        recipe(&[("drop", "amber:gem"), ("drop", "amber:gem")]),
+        recipe(&[("drop_count", "2")]),
+        recipe(&[("drop", "amber:gem"), ("drop_count", "0")]),
+        recipe(&[("drop", "amber:gem"), ("drop_count", "100")]),
+        recipe(&[("drop", "amber:gem"), ("silk_touch", "1")]),
+    ] {
+        assert!(
+            Assets::default()
+                .scan(&bad, "amber", |k| k == "content.blocks")
+                .is_err()
+        );
+    }
+    Assets::default().scan(&recipe(&[("drop", "minecraft:stone")]), "amber", |k| {
+        k == "content.blocks"
+    })?;
+    Ok(())
+}

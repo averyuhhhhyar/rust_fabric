@@ -24,6 +24,9 @@ pub fn item(input: TokenStream) -> TokenStream {
 /// Declare a typed block key. A texture generates a uniform cube and a
 /// blockstate. A model references an existing block model. Add `item = true`
 /// to generate the matching item definition for a registered block item.
+/// Use `drop = "self"` or a qualified item ID for a generated loot table.
+/// Optional `drop_count` sets a fixed amount. With `silk_touch = true` the
+/// vanilla Silk Touch predicate selects the block item instead.
 #[proc_macro]
 pub fn block(input: TokenStream) -> TokenStream {
     assets::block
