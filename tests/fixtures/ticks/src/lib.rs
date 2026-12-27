@@ -46,6 +46,7 @@ impl ClientModInitializer for TickChecks {
             "guards" => guards(),
             "shared" => shared(),
             "servers" => servers(),
+            "server_guard" => server_guard(),
             "ready" => ready(),
             "ready_routes" => ready_routes(),
             _ => panic!("unknown mode"),
@@ -347,6 +348,30 @@ fn shared() {
     });
     end.in_dimension::<Nether>().register_local(|_| {
         hit(3);
+        Ok(())
+    });
+}
+
+struct Due;
+
+impl fabric::event::filter::ServerTickPredicate for Due {
+    const CLASS: &'static str = "dev.rustfabric.ticks.ServerGuard";
+    const METHOD: &'static str = "due";
+}
+
+fn server_guard() {
+    ready();
+    let due = ServerTickEvents::END_SERVER_TICK.when_java::<Due>();
+    due.register_local(move |_| {
+        hit(5);
+        if hits(5) == 1 {
+            for _ in 0..65 {
+                due.register_local(|_| {
+                    hit(6);
+                    Ok(())
+                });
+            }
+        }
         Ok(())
     });
 }

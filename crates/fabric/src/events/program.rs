@@ -67,6 +67,37 @@ impl Code {
         Self::EMPTY.text(word)
     }
 
+    const fn java_path(mut self, text: &str, class: bool) -> Self {
+        let mut i = 0;
+        let mut start = true;
+        let mut qualified = false;
+        let bytes = text.as_bytes();
+        while i < bytes.len() {
+            let b = bytes[i];
+            if class && !start && b == b'.' {
+                self = self.byte(b'/');
+                start = true;
+                qualified = true;
+            } else {
+                assert!(
+                    b.is_ascii_alphabetic()
+                        || b == b'_'
+                        || b == b'$'
+                        || (!start && b.is_ascii_digit()),
+                    "expected a Java identifier"
+                );
+                self = self.byte(b);
+                start = false;
+            }
+            i += 1;
+        }
+        assert!(
+            !start && (!class || qualified),
+            "expected a qualified class and a method name"
+        );
+        self
+    }
+
     pub(super) const fn screen(name: &str) -> Self {
         assert!(
             !name.is_empty(),
@@ -134,6 +165,15 @@ impl<P: Program, S: super::snapshot::Snapshot, const ADMISSION: bool, const D: b
             (true, true) => "session_pending_",
         })
         .decimal(S::FIELDS as u32);
+}
+
+pub struct ServerGuard<T>(PhantomData<fn() -> T>);
+impl<P: Program, T: super::filter::ServerTickPredicate> Program for Step<P, ServerGuard<T>> {
+    const CODE: Code = P::CODE
+        .once(256, "guard_")
+        .java_path(T::CLASS, true)
+        .byte(b'#')
+        .java_path(T::METHOD, false);
 }
 
 pub struct RequirePlayer;

@@ -18,6 +18,7 @@ pub type Groups = BTreeMap<i32, Vec<Filter>>;
 #[serde(rename_all = "snake_case")]
 pub enum Atom {
     Ready,
+    ServerGuard(ServerGuard),
     Screen(String),
     Sneaking,
     Sprinting,
@@ -31,6 +32,46 @@ pub enum Atom {
     Overworld,
     Nether,
     End,
+}
+
+/// Only qualified identifiers may reach Java emission. Packaging also checks
+/// the declaring class and the exact static descriptor in the mod's bytecode.
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+pub struct ServerGuard {
+    class: String,
+    method: String,
+}
+
+impl ServerGuard {
+    fn parse(name: &str) -> Result<Self> {
+        fn identifier(s: &str) -> bool {
+            !s.is_empty()
+                && s.bytes().enumerate().all(|(i, b)| {
+                    b.is_ascii_alphabetic()
+                        || b == b'_'
+                        || b == b'$'
+                        || i != 0 && b.is_ascii_digit()
+                })
+        }
+        let (owner, method) = name
+            .split_once('#')
+            .context("expected a server predicate class and method")?;
+        ensure!(
+            owner.contains('/') && owner.split('/').all(identifier) && identifier(method),
+            "invalid server predicate class or method"
+        );
+        Ok(Self {
+            class: owner.replace('/', "."),
+            method: method.to_owned(),
+        })
+    }
+
+    pub fn class(&self) -> &str {
+        &self.class
+    }
+    pub fn method(&self) -> &str {
+        &self.method
+    }
 }
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
@@ -315,6 +356,14 @@ fn parse(api: &Projection, event: &Event, key: &str, ops: &str) -> Result<Filter
                 let condition = stack.pop().context("missing condition")?;
                 filter.predicate = filter.predicate.combine(condition, true);
             }
+            _ if token.starts_with("guard_") && owner.ty == "MinecraftServer" => {
+                ensure!(
+                    filter.predicate == Predicate::Constant(true),
+                    "duplicate server predicate"
+                );
+                let guard = ServerGuard::parse(&token["guard_".len()..])?;
+                filter.predicate = Predicate::Test(Atom::ServerGuard(guard));
+            }
             _ if token.starts_with("screen_") && client => {
                 stack.push(Predicate::Test(atom(api, token)?))
             }
@@ -501,6 +550,42 @@ mod tests {
         );
         assert_eq!(groups[1].timing.every, Some(20));
         assert_eq!(groups[1].timing.offset, Some(8));
+        Ok(())
+    }
+
+    #[test]
+    fn server_predicates_require_a_qualified_method_and_server_owner() -> Result<()> {
+        let valid = "filter.63.every_3.guard_org/demo_2/Clock#isDue";
+        let plan = Selection::new(Mode::Selected, [valid.to_owned()].into()).plan()?;
+        let entry = &plan.filters[&63][0];
+        let Predicate::Test(Atom::ServerGuard(guard)) = &entry.predicate else {
+            panic!("missing server predicate")
+        };
+        assert_eq!(
+            (guard.class(), guard.method()),
+            ("org.demo_2.Clock", "isDue")
+        );
+        assert_eq!(entry.timing.every, Some(3));
+        for invalid in [
+            "filter.38.guard_org/demo/Clock#due",
+            "filter.64.guard_org/demo/Clock#due",
+            "filter.63.guard_org/demo/Clock#due.guard_org/demo/Clock#due",
+            "filter.63.guard_Clock#due",
+            "filter.63.guard_org/demo/Clock",
+            "filter.63.guard_org/demo/Clock#",
+            "filter.63.guard_org//Clock#due",
+            "filter.63.guard_org/1Clock#due",
+            "filter.63.guard_org/Clock#due()",
+            "filter.63.guard_org/Clock#due#other",
+            "filter.63.guard_org/Clock#due;return",
+        ] {
+            assert!(
+                Selection::new(Mode::Selected, [invalid.to_owned()].into())
+                    .plan()
+                    .is_err(),
+                "{invalid}"
+            );
+        }
         Ok(())
     }
 

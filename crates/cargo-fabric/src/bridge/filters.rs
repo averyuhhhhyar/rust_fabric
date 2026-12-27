@@ -313,6 +313,7 @@ fn expression(atom: &Atom, player: bool, world: bool) -> String {
     let active = if world { "" } else { "world != null && " };
     let connected = if player { "" } else { "player != null && " };
     match atom {
+        Atom::ServerGuard(guard) => format!("{}.{}(source)", guard.class(), guard.method()),
         Atom::Ready => "Registrations.count(256 + EVENT) != 0".to_owned(),
         Atom::Screen(class) => format!("source.gui.screen() instanceof {class}"),
         Atom::Focused => "source.isWindowActive()".to_owned(),
@@ -400,7 +401,7 @@ impl Invocation {
         }
     }
 
-    fn inputs(&mut self, state: &State, groups: &[Filter], epoch: bool) {
+    fn inputs(&mut self, state: &State, groups: &[Filter], epoch: bool, owner: &str) {
         let player = groups.iter().any(|g| g.player)
             || state.tests.keys().any(|atom| {
                 matches!(
@@ -427,11 +428,15 @@ impl Invocation {
         let source = state.tests.keys().any(|atom| {
             matches!(
                 atom,
-                Atom::Focused | Atom::Singleplayer | Atom::Multiplayer | Atom::Screen(_)
+                Atom::Focused
+                    | Atom::Singleplayer
+                    | Atom::Multiplayer
+                    | Atom::Screen(_)
+                    | Atom::ServerGuard(_)
             )
         });
         if source {
-            self.parameter(CLIENT, "source", None);
+            self.parameter(owner, "source", None);
         }
         if player {
             self.parameter(PLAYER, "player", (!epoch).then_some("source.player"));
@@ -795,7 +800,7 @@ pub(super) fn tick(
         .count()
         > 1;
     let mut invocation = Invocation::default();
-    invocation.inputs(&state, groups, epoch);
+    invocation.inputs(&state, groups, epoch, source);
     invocation.timers(&state, epoch);
     invocation.changes(&state, groups);
     invocation.tests(&mut state, groups, screen);
@@ -1036,6 +1041,23 @@ mod tests {
         assert!(!source.contains("player.blockPosition()"));
         let limited = source.split_once("if (delivered[slot] >= 2L)").unwrap().1;
         assert!(limited.contains("frame.selectedSlot(player)"));
+        Ok(())
+    }
+
+    #[test]
+    fn server_predicate_is_evaluated_once_and_can_share_readiness_routes() -> Result<()> {
+        let source = selected(&[
+            "filter.63.guard_org/demo/Clock#due",
+            "filter.63.guard_org/demo/Clock#due.every_2",
+            "filter.63.ready",
+        ])?;
+        assert_eq!(source.matches("org.demo.Clock.due(source)").count(), 1);
+        assert_eq!(source.matches("Tick63::accept").count(), 1);
+        assert!(source.contains("net.minecraft.server.MinecraftServer source"));
+        assert!(source.contains("Registrations.count(256 + EVENT)"));
+        assert!(
+            !source.contains("net.minecraft.client.") && !source.contains("java.lang.reflect.")
+        );
         Ok(())
     }
 

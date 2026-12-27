@@ -726,7 +726,7 @@ pub fn resources(
 
 // Only generated cross-package calls use this contract. Mixin targets,
 // reflection targets and author-supplied classes may be instance-based.
-fn public_static(class: &ClassFile<'_>, name: &str, descriptor: &str) -> bool {
+pub(super) fn public_static(class: &ClassFile<'_>, name: &str, descriptor: &str) -> bool {
     class.access_flags.contains(ClassAccessFlags::PUBLIC)
         && !class.access_flags.contains(ClassAccessFlags::INTERFACE)
         && class.methods.iter().any(|method| {

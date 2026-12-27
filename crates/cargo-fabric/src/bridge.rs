@@ -641,6 +641,14 @@ pub fn package(
     }
     let prefix = m.namespace.replace('.', "/");
     provided.check_output(files.keys())?;
+    filter_validation::server_guards(&plan, |name| {
+        Ok(Cow::Borrowed(
+            files
+                .get(name)
+                .context("missing predicate bytecode")?
+                .as_ref(),
+        ))
+    })?;
     if hooks::mixins(m) {
         files.insert(
             hooks::config_name(m),

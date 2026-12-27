@@ -1,12 +1,62 @@
 //! Validate only classes implied by selected event registrations. A ZIP with
 //! valid checksums can still contain a stale adapter from an earlier build.
-use super::{Plan, filters};
+use super::{Plan, filters, hooks};
 use anyhow::{Context, Result, ensure};
 use cafebabe::{MethodAccessFlags as Method, ParseOptions};
-use std::{collections::BTreeMap, fs::File, io::Read};
+use fabric_codegen::filters::{Atom, Predicate};
+use std::{
+    borrow::Cow,
+    collections::{BTreeMap, BTreeSet},
+    fs::File,
+    io::Read,
+};
 use zip::ZipArchive;
 
+// A Java widening conversion (e.g. a method taking Object) could compile
+// without the exact declared predicate. Check both fresh and reused classes.
+pub(super) fn server_guards<'a>(
+    plan: &Plan,
+    mut load: impl FnMut(&str) -> Result<Cow<'a, [u8]>>,
+) -> Result<()> {
+    let mut classes = BTreeMap::<_, BTreeSet<_>>::new();
+    for filter in plan.filters.values().flatten() {
+        if let Predicate::Test(Atom::ServerGuard(guard)) = &filter.predicate {
+            classes
+                .entry(guard.class())
+                .or_default()
+                .insert(guard.method());
+        }
+    }
+    for (owner, methods) in classes {
+        let name = owner.replace('.', "/");
+        let bytes = load(&format!("{name}.class")).with_context(|| {
+            format!("package the server tick predicate class {owner} in the mod")
+        })?;
+        let class = cafebabe::parse_class_with_options(
+            &bytes,
+            ParseOptions::default().parse_bytecode(false),
+        )
+        .with_context(|| format!("invalid server tick predicate class {owner}"))?;
+        ensure!(
+            *class.this_class == name,
+            "wrong server tick predicate class {owner}"
+        );
+        for method in methods {
+            ensure!(
+                hooks::public_static(&class, method, "(Lnet/minecraft/server/MinecraftServer;)Z"),
+                "expected a public static boolean {owner}.{method}(MinecraftServer)"
+            );
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn inspect(archive: &mut ZipArchive<File>, prefix: &str, plan: &Plan) -> Result<()> {
+    server_guards(plan, |name| {
+        let mut bytes = Vec::new();
+        archive.by_name(name)?.read_to_end(&mut bytes)?;
+        Ok(Cow::Owned(bytes))
+    })?;
     let root = format!("{prefix}/NativeBridge$");
     let mut required = BTreeMap::new();
     if !plan.filters.is_empty() {
@@ -120,4 +170,27 @@ pub(super) fn inspect(archive: &mut ZipArchive<File>, prefix: &str, plan: &Plan)
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use fabric_codegen::usage::{Mode, Selection};
+
+    #[test]
+    fn only_selected_predicate_owners_need_mod_bytecode() -> Result<()> {
+        let select = |suffix: &str| {
+            Selection::new(Mode::Selected, [format!("filter.63.{suffix}")].into()).plan()
+        };
+        server_guards(&select("ready")?, |_| panic!("unnecessary class lookup"))?;
+        let plan = select("guard_org/demo/Clock#due")?;
+        let missing = server_guards(&plan, |name| {
+            assert_eq!(name, "org/demo/Clock.class");
+            anyhow::bail!("missing")
+        })
+        .unwrap_err();
+        assert!(missing.to_string().contains("org.demo.Clock"));
+        assert!(server_guards(&plan, |_| Ok(Cow::Borrowed(b"invalid"))).is_err());
+        Ok(())
+    }
 }

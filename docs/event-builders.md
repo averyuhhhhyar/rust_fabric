@@ -63,6 +63,29 @@ The client view dereferences to `Minecraft`. A call to `require_player()` adds a
 - `singleplayer()` requires a client world and a local integrated server. `multiplayer()` requires a client world with no local integrated server. `in_dimension::<Overworld>()`, `in_dimension::<Nether>()` and `in_dimension::<TheEnd>()` compare the active level's key.
 - For a runtime setting use `.when_rust(move |client| Ok(enabled.load(Ordering::Acquire)))` after the static filter. Put cheap static checks first. The runtime test receives the same captured input as the callback. It runs in Rust after Java decides to dispatch and counts towards the selected timing budget.
 
+### Check a server deadline in Java
+
+Use a declared Java predicate when the earliest useful test lives in your mod’s JVM state. For example, a cache can check whether its next refresh is due on the server that fired the event. Supply a public class through the mod’s `java-sources` or `java-classes` directory with a `public static boolean due(net.minecraft.server.MinecraftServer server)` method. The packager checks the exact descriptor. The generated adapter calls the method directly on the current server thread.
+
+```rust
+use fabric::event::{ServerTickEvents, filter::ServerTickPredicate};
+
+struct Maintenance;
+impl ServerTickPredicate for Maintenance {
+    const CLASS: &'static str = "org.example.Maintenance";
+    const METHOD: &'static str = "due";
+}
+
+ServerTickEvents::END_SERVER_TICK.when_java::<Maintenance>()
+    .register_local(|server| {
+        // Perform owner-thread work for this server.
+        let _ = server;
+        Ok(())
+    });
+```
+
+Use a read-only test. Store deadlines separately for each server, clear them when that server stops and check ownership again before applying results. A false test suppresses this registration. Other listeners, including ready work queues, remain independent. Repeated tests of the same method share the first result for one invocation. A nested tick evaluates it afresh. If the test throws, the exception propagates and this invocation skips dispatch.
+
 ## Timing semantics
 
 Builder order expresses a policy. Java advances it in the following sequence on each source tick.

@@ -476,6 +476,55 @@ public final class Check {
         counts(3, 2, 2, 1, 2, 1);
     }
 
+    private static void serverGuard() throws InterruptedException {
+        var tick = END_SERVER_TICK.handler();
+        var a = new MinecraftServer();
+        var b = new MinecraftServer();
+        ServerGuard.check = server -> false;
+        for (int i = 0; i < 512; ++i) {
+            tick.onEndTick(a);
+            tick.onEndTick(b);
+        }
+        counts(0, 0, 0, 0, 0, 0, 0, 0);
+        check(ServerGuard.calls == 1024, "idle server checks");
+
+        ServerGuard.check = server -> {
+            check(server == a, "wrong outer server");
+            ServerGuard.check = nested -> nested == a;
+            // Nested delivery grows the table beyond a word. The outer
+            // invocation keeps the registration prefix it started with.
+            tick.onEndTick(a);
+            return true;
+        };
+        tick.onEndTick(a);
+        counts(2, 0, 0, 0, 0, 0, 2, 0);
+        tick.onEndTick(b);
+        tick.onEndTick(a);
+        counts(3, 0, 0, 0, 0, 0, 3, 65);
+        check(ServerGuard.calls == 1028, "one server check per invocation");
+
+        var failure = new IllegalStateException("server predicate");
+        ServerGuard.check = server -> { throw failure; };
+        try {
+            tick.onEndTick(a);
+            throw new AssertionError("missing predicate exception");
+        } catch (IllegalStateException expected) {
+            check(expected == failure, "wrong predicate exception");
+        }
+        ServerGuard.check = server -> server == a;
+        Trace.submit(1);
+        awaitReady(2);
+        tick.onEndTick(b);
+        counts(4, 0, 1, 0, 1, 0, 3, 65);
+        Trace.submit(0);
+        awaitReady(1);
+        tick.onEndTick(a);
+        counts(5, 1, 1, 1, 1, 0, 4, 130);
+        tick.onEndTick(b);
+        counts(5, 1, 1, 1, 1, 0, 4, 130);
+        check(ServerGuard.calls == 1032, "wrong shared predicate count");
+    }
+
     private static void servers() throws InterruptedException {
         var tick = END_SERVER_TICK.handler();
         var a = new MinecraftServer();
@@ -504,7 +553,7 @@ public final class Check {
         String mode = args[0];
         boolean start = mode.equals("ready_routes");
         check(START_CLIENT_TICK.registered() == start, "active start event");
-        boolean server = mode.equals("servers") || mode.equals("ready");
+        boolean server = mode.equals("servers") || mode.equals("ready") || mode.equals("server_guard");
         check(END_CLIENT_TICK.registered() == (!start && !server), "active client event");
         check(END_SERVER_TICK.registered() == server, "active server event");
         var client = new Minecraft();
@@ -525,6 +574,7 @@ public final class Check {
             case "guards" -> guards(client);
             case "shared" -> shared(client);
             case "servers" -> servers();
+            case "server_guard" -> serverGuard();
             case "ready" -> ready();
             case "ready_routes" -> readyRoutes(client);
             default -> throw new AssertionError(mode);

@@ -108,6 +108,34 @@ impl<const ID: i32, E, P, const A: bool, const B: bool> Tick<ID, E, P, A, B> {
     }
 }
 
+impl<const ID: i32, P> Tick<ID, server::ServerEvent, P> {
+    /// Check a declared static Java predicate before entering Rust. Unrelated
+    /// registrations keep their own eligibility and registration order.
+    ///
+    /// ```
+    /// use fabric::event::{ServerTickEvents, filter::ServerTickPredicate};
+    /// struct Maintenance;
+    /// impl ServerTickPredicate for Maintenance {
+    ///     const CLASS: &'static str = "org.example.Maintenance";
+    ///     const METHOD: &'static str = "due";
+    /// }
+    /// ServerTickEvents::END_SERVER_TICK.when_java::<Maintenance>()
+    ///     .register_local(|_server| Ok(()));
+    /// ```
+    ///
+    /// ```compile_fail
+    /// use fabric::{client::event::ClientTickEvents, event::filter::ServerTickPredicate};
+    /// fn invalid<T: ServerTickPredicate>() {
+    ///     ClientTickEvents::END_CLIENT_TICK.when_java::<T>();
+    /// }
+    /// ```
+    pub const fn when_java<T: filter::ServerTickPredicate>(
+        self,
+    ) -> Tick<ID, server::ServerEvent, Step<P, ServerGuard<T>>> {
+        Tick::new()
+    }
+}
+
 type ClientTick<const ID: i32, P, const A: bool, const B: bool> =
     Tick<ID, client::ClientEvent, P, A, B>;
 
@@ -337,6 +365,25 @@ ready_listener!(
 #[cfg(test)]
 mod tests {
     use super::{client::ClientTickEvents, filter::Player, server::ServerTickEvents};
+
+    #[test]
+    fn declared_server_test_preserves_the_exact_class_and_method() {
+        struct Due;
+        impl super::filter::ServerTickPredicate for Due {
+            const CLASS: &'static str = "org.demo_2.Clock";
+            const METHOD: &'static str = "isDue";
+        }
+        let event = ServerTickEvents::END_SERVER_TICK
+            .every::<2>()
+            .when_java::<Due>();
+        assert_eq!(std::mem::size_of_val(&event), 0);
+        assert!(
+            event
+                .key()
+                .label
+                .contains("every_2.guard_org/demo_2/Clock#isDue")
+        );
+    }
 
     #[test]
     fn handles_and_composed_static_builders_store_no_state() {

@@ -53,6 +53,20 @@ impl<E> Not for Predicate<E> {
     }
 }
 
+/// Declare a read-only Java test for a server tick.
+///
+/// Supply a public class packaged by this mod and a public static Java method
+/// with the exact signature `boolean method(MinecraftServer server)`. The
+/// generated adapter invokes it directly on the server thread before dispatch.
+/// The result is shared by listeners in this invocation only. Never mutate
+/// the server or retain it beyond the call.
+pub trait ServerTickPredicate: 'static {
+    /// Fully qualified Java class name, using dots between packages.
+    const CLASS: &'static str;
+    /// Simple method name, without parentheses.
+    const METHOD: &'static str;
+}
+
 /// Test the current GUI by its actual Minecraft screen type.
 pub struct Screen;
 
