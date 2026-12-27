@@ -5,6 +5,7 @@
 //! separately from actual world changes.
 pub(crate) mod biomes;
 pub(crate) mod mining;
+mod region;
 pub(crate) mod reorder;
 use crate::{
     Error, Result,
@@ -335,11 +336,16 @@ impl<'a, 'env, 'local> EditSession<'a, 'env, 'local> {
         let selection = selection.into();
         let region = selection.bounds;
         region.checked_len()?;
+        if !selection.is_cuboid() {
+            if self.state.mask.is_none() && filter.is_none() {
+                return selection
+                    .points()
+                    .try_for_each(|p| self.set_pattern(p, pattern, None));
+            }
+            return self.set_masked_region(&selection, pattern, filter);
+        }
         if self.state.mask.is_none() && filter.is_none() {
             for p in region.points() {
-                if !selection.contains(p) {
-                    continue;
-                }
                 self.set_pattern(p, pattern, None)?;
             }
             return Ok(());
@@ -348,9 +354,6 @@ impl<'a, 'env, 'local> EditSession<'a, 'env, 'local> {
             let points = CuboidRegion::new(tile.min.into(), tile.max.into()).points();
             let snapshot = self.source.snapshot(tile)?;
             for (p, raw) in points.zip(snapshot) {
-                if !selection.contains(p) {
-                    continue;
-                }
                 let Some(current) = StateId::from_raw(raw) else {
                     continue;
                 };
