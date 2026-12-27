@@ -10,10 +10,14 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.WorldGenRegion;
 import net.minecraft.world.DifficultyInstance;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.border.WorldBorder;
 import net.minecraft.world.level.chunk.ChunkSource;
+import net.minecraft.world.level.chunk.LightChunk;
+import net.minecraft.world.level.chunk.LightChunkGetter;
 import net.minecraft.world.level.chunk.ProtoChunk;
 import net.minecraft.world.level.lighting.LevelLightEngine;
 import net.minecraft.world.level.storage.LevelData;
@@ -27,6 +31,7 @@ final class FeatureRegion extends WorldGenRegion {
     private final long deadline;
     private final long gameTime;
     private final TerrainGrid grid;
+    private LevelLightEngine light;
 
     FeatureRegion(ServerLevel source, TerrainGrid grid, ProtoChunk center, long deadline) {
         super(source, grid.holders, TerrainGrid.FEATURES, center);
@@ -52,6 +57,30 @@ final class FeatureRegion extends WorldGenRegion {
     @Override public DifficultyInstance getCurrentDifficultyAt(BlockPos pos) { throw unavailable(); }
     @Override public boolean addFreshEntity(Entity entity) { throw unavailable(); }
     @Override public boolean isOldChunkAround(ChunkPos pos, int range) { return false; }
+
+    // Snow and freeze decorators query brightness before INITIALIZE_LIGHT.
+    // Use the vanilla empty layer values for this dimension. Never use or
+    // expose the server's light engine, even for a read of the same position.
+    private record Unlit(BlockGetter getLevel) implements LightChunkGetter {
+        @Override public LightChunk getChunkForLighting(int x, int z) { return null; }
+    }
+
+    private LevelLightEngine lighting() {
+        if (light == null) {
+            var center = getCenter();
+            var source = new Unlit(grid.chunk(center.x(), center.z()));
+            light = new LevelLightEngine(source, true, dimensionType().hasSkyLight());
+        }
+        return light;
+    }
+
+    @Override public int getBrightness(LightLayer layer, BlockPos pos) {
+        return lighting().getLayerListener(layer).getLightValue(pos);
+    }
+
+    @Override public int getRawBrightness(BlockPos pos, int darkening) {
+        return lighting().getRawBrightness(pos, darkening);
+    }
 
     @Override
     public boolean setBlock(BlockPos pos, BlockState next, int flags, int recursionLeft) {
