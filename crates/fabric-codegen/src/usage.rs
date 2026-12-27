@@ -12,6 +12,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
     path::{Path, PathBuf},
+    sync::LazyLock,
 };
 
 /// Saturation hints are available only for selected tick events. Larger
@@ -92,7 +93,7 @@ pub(super) fn class_for<'a>(api: &'a Projection, name: &str) -> Option<&'a Strin
                 || c.java
                     .rsplit('.')
                     .next()
-                    .is_some_and(|n| n.replace('$', ".") == name)
+                    .is_some_and(|n| n.split('$').eq(name.split('.')))
         })
         .map(|(ty, _)| ty)
 }
@@ -173,8 +174,13 @@ pub struct Plan {
     pub layout: Layout,
 }
 
+// Only the embedded inputs are shared. Regeneration hashes its own catalog,
+// and each plan still resolves the current selection independently.
+static INPUTS: LazyLock<(Projection, Report)> = LazyLock::new(|| (projection(), catalog()));
+
 pub fn fingerprint() -> String {
-    schema_fingerprint(CATALOG)
+    static FINGERPRINT: LazyLock<String> = LazyLock::new(|| schema_fingerprint(CATALOG));
+    FINGERPRINT.clone()
 }
 
 pub(super) fn schema_fingerprint(catalog: &str) -> String {
@@ -247,7 +253,8 @@ impl Selection {
             self.api == fingerprint(),
             "Fabric API version mismatch. Rebuild the CLI and mod from the same checkout"
         );
-        plan(&projection(), &catalog(), self.clone())
+        let (api, report) = &*INPUTS;
+        plan(api, report, self.clone())
     }
 }
 
@@ -337,7 +344,7 @@ fn dependencies(api: &Projection, owner: &str, m: &Member) -> Vec<String> {
     let result = api
         .classes
         .iter()
-        .find(|(_, spec)| desc == format!("L{};", spec.java.replace('.', "/")))
+        .find(|(_, spec)| spec.matches_descriptor(desc))
         .map(|(name, _)| name)
         .or_else(|| class_for(api, ty));
     if let Some(target) = result {
@@ -585,10 +592,9 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
 /// Write a content-addressed directory to avoid different mods or targets
 /// overwriting each other's inputs during concurrent Cargo invocations.
 pub fn prepare(dir: &Path, selection: &Selection) -> Result<PathBuf> {
-    let api = projection();
-    let report = catalog();
-    let plan = plan(&api, &report, selection.clone())?;
-    let generated = emit::bindings(&api, &report, &plan, false)?;
+    let (api, report) = &*INPUTS;
+    let plan = plan(api, report, selection.clone())?;
+    let generated = emit::bindings(api, report, &plan, false)?;
     let json = serde_json::to_string(&plan.selection)?;
     let mut options = [
         ("subset", true),
@@ -702,6 +708,19 @@ mod tests {
             calls.iter().copied().map(str::to_owned).collect(),
         )
         .plan()
+    }
+
+    #[test]
+    fn descriptors_preserve_binary_names_and_reject_source_names() {
+        let api = projection();
+        for class in api.classes.values() {
+            let descriptor = format!("L{};", class.java.replace('.', "/"));
+            assert!(class.matches_descriptor(&descriptor));
+            assert!(!class.matches_descriptor(&format!("[{descriptor}")));
+            if class.java.contains('.') {
+                assert!(!class.matches_descriptor(&format!("L{};", class.java)));
+            }
+        }
     }
 
     #[test]
@@ -1294,6 +1313,14 @@ mod tests {
         assert!(adapter.contains("a5.ordinal()"));
         assert!(adapter.contains("Interactions.result("));
         Ok(())
+    }
+
+    #[test]
+    fn fingerprint_only_reuses_the_embedded_catalog() {
+        let embedded = fingerprint();
+        assert_eq!(embedded, schema_fingerprint(CATALOG));
+        assert_ne!(embedded, schema_fingerprint("{}"));
+        assert_eq!(embedded, fingerprint());
     }
 
     #[test]

@@ -41,6 +41,19 @@ struct Class {
     #[serde(default)]
     rename: BTreeMap<String, String>,
 }
+
+impl Class {
+    // Compare the binary name directly. A plan visits every candidate class
+    // for each member, including primitives that cannot name a class.
+    fn matches_descriptor(&self, descriptor: &str) -> bool {
+        descriptor.len() == self.java.len() + 2
+            && descriptor
+                .strip_prefix('L')
+                .and_then(|s| s.strip_suffix(';'))
+                .is_some_and(|s| s.split('/').eq(self.java.split('.')))
+    }
+}
+
 #[derive(Deserialize)]
 struct Family {
     owner: String,
@@ -163,7 +176,7 @@ fn argument(api: &Projection, descriptor: &str, nullable: bool, name: String) ->
             } else {
                 api.classes
                     .iter()
-                    .find(|(_, c)| descriptor == format!("L{};", c.java.replace('.', "/")))
+                    .find(|(_, c)| c.matches_descriptor(descriptor))
                     .map(|(name, _)| name.to_owned())
                     .with_context(|| format!("unbound Fabric argument {descriptor}"))?
             }
