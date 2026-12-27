@@ -62,13 +62,24 @@ A candidate replay uses the source run's test engines with the verified Minecraf
 
 Check `tests.json` and `suites.jsonl` for every suite's discovered count, individual unique IDs, statuses and failures. A disabled class contributes its discovered tests as skips. Cases absent due to a discovery error do not count as skips or successes. The diagnostic exits unsuccessfully if the inventory or statuses differ from the pinned reference. Compare `surface.json` for public class headers and directly declared public and protected JVM members under `com.sk89q`. These declarations alone cannot establish runtime compatibility. Keep this diagnostic separate from the complete Gradle result.
 
+## Check the candidate in isolation
+
+Run the five candidate-only assertions on a completed candidate core replay. These exercise the packaged mod with the verified game libraries. They are separate from upstream JUnit results and the stock-compiled comparisons.
+
+```bash
+python3 "$suite/candidate_checks.py" --offline --baseline "$out/source" \
+    --candidate "$out/rust-core" --out "$out/assertions"
+```
+
+Use the same optional `--shared-server-cache PATH` as the core replay. The managed compiler builds the mixed NBT, actor, mask completion, placement and session checks together. Each runs with assertions and checked JNI in a fresh JVM. The four native checks run again with extraction blocked. A pass requires the expected failure in the first native call through the named bridge. Output includes class origins, runtime hashes and caller bytecode digests in `assertions.json`.
+
 ## Check compatibility overrides
 
-[ChatChecks.java](ChatChecks.java) tests the text API calls used by command help and pagination.
+[ChatChecks.java](ChatChecks.java) tests the text API calls used by command help and pagination, including nested styles on translated messages and clickable arguments.
 Compile it once against the pinned stock release and its core replay dependencies.
 Run that unchanged caller against stock and against the candidate in separate JVMs.
 On the candidate, use only the caller classes, the verified candidate JAR and the
-same game libraries as the core replay. Compare all 18 `RF_RESULT` lines, including
+same game libraries as the core replay. Compare all 20 `RF_RESULT` lines, including
 empty and styled literals, command and hover actions, decorations, numeric text
 and translation arguments. These are call-level checks. The complete legacy text
 library API extends beyond the covered WorldEdit signatures.

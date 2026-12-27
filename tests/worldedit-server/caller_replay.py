@@ -292,6 +292,7 @@ def check_declarations(name, original, candidate):
 # Only API owners whose exercised implementation must delegate to Rust.
 # Ordinary record and JNBT view classes may be equivalent JVM bytecode.
 EXPORTS = {
+    "JnbtTagChecks": ("NbtText", "CompoundTag"),
     "EntityCopyChecks": ("EntityValues", "ExtentEntityCopy"),
     "AffineChecks": ("AffineValues", "AffineTransform"),
     "BlockTransformChecks": ("AffineValues", "BlockTransformExtent"),
@@ -331,27 +332,30 @@ def check_native_owners(name, pair, stock, candidate):
 def check_blocked(name, status, output, marker):
     """A broken classpath, unrelated exception or successful fallback must fail."""
     export = "dev.rustfabric.worldedit." + FIRST_EXPORT.get(name, EXPORTS[name][0])
+    check_rejection(
+        f"dev.rustfabric.worldedit.replay.{name}", export, status, output, marker
+    )
+
+
+def check_rejection(main_class, export, status, output, marker, *, wrapped=False):
     lines = output.splitlines()
     frames = [
         line.strip()[3:].partition("(")[0]
         for line in lines
         if line.strip().startswith("at ")
     ]
+    prefix = "Caused by: " if wrapped else 'Exception in thread "main" '
+    failure = prefix + "java.lang.LinkageError: Cannot load worldedit for "
     if (
         status != 1
-        or not any(
-            line.startswith(
-                'Exception in thread "main" java.lang.LinkageError: Cannot load worldedit for '
-            )
-            for line in lines
-        )
+        or not any(line.startswith(failure) for line in lines)
         or f"Caused by: java.nio.file.FileAlreadyExistsException: {marker}" not in lines
         or f"{BRIDGE}.load" not in frames
         or f"{BRIDGE}$Library.extract" not in frames
         or not any(frame.startswith(export + ".") for frame in frames)
-        or f"dev.rustfabric.worldedit.replay.{name}.main" not in frames
+        or f"{main_class}.main" not in frames
     ):
-        raise ValueError(f"Expected native cache rejection for {name}")
+        raise ValueError(f"Expected native cache rejection for {main_class}")
 
 
 def run(
@@ -365,6 +369,28 @@ def run(
     *,
     cache,
     blocked=False,
+):
+    main_class = "dev.rustfabric.worldedit.replay." + name
+    status, text, loaded = launch(
+        java,
+        output,
+        classes,
+        dependencies,
+        artifact,
+        main_class,
+        cache,
+        blocked=blocked,
+    )
+    lines = [line for line in text.splitlines() if line.startswith("RF_RESULT ")]
+    if blocked:
+        check_blocked(name, status, text, cache / "worldedit")
+    else:
+        check_output(name, lines, loaded, windows=windows)
+    return {"lines": lines, "jar": artifact[1], "loaded": loaded}
+
+
+def launch(
+    java, output, classes, dependencies, artifact, main_class, cache, *, blocked=False
 ):
     jar, checksum, _ = artifact
     output.mkdir(parents=True)
@@ -384,7 +410,7 @@ def run(
                 f"-Drustfabric.cache={cache}",
                 "-cp",
                 classpath([classes, jar, *dependencies]),
-                "dev.rustfabric.worldedit.replay." + name,
+                main_class,
             ],
             cwd=output,
             stdin=subprocess.DEVNULL,
@@ -395,14 +421,9 @@ def run(
         )
     text = log.read_text()
     loaded = origins(output, jar, [classes], candidate=checksum != REFERENCE)
-    lines = [line for line in text.splitlines() if line.startswith("RF_RESULT ")]
-    if blocked:
-        check_blocked(name, process.returncode, text, marker)
-    else:
-        check_output(name, lines, loaded, windows=windows)
     if digest(jar, "sha512") != checksum:
-        raise ValueError(f"Artifact changed during {name}")
-    return {"lines": lines, "jar": checksum, "loaded": loaded}
+        raise ValueError(f"Artifact changed during {main_class}")
+    return process.returncode, text, loaded
 
 
 def execute(args):

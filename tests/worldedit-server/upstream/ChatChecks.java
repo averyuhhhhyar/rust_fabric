@@ -60,5 +60,21 @@ public final class ChatChecks {
         }
         var tr = TranslatableComponent.of("count", TextColor.GRAY, List.of(TextComponent.of(7)));
         result("translation", codec.serialize(tr));
+        Component nested = codec.deserialize("""
+            {"text":"outer","color":"gold","italic":true,"extra":[
+              {"translate":"message","color":"gray","italic":false,"with":[
+                {"text":"inner","color":"red","bold":true,
+                 "click_event":{"action":"suggest_command","command":"/help "}}
+              ]}
+            ]}
+            """);
+        var message = (TranslatableComponent) nested.children().getFirst();
+        var argument = (TextComponent) message.args().getFirst();
+        assert nested.color() == TextColor.GOLD && nested.hasDecoration(TextDecoration.ITALIC);
+        assert message.color() == TextColor.GRAY;
+        assert message.decoration(TextDecoration.ITALIC) == TextDecoration.State.FALSE;
+        assert argument.color() == TextColor.RED && argument.hasDecoration(TextDecoration.BOLD);
+        result("nested-style", message.key() + " " + argument.content() + " " + argument.clickEvent().value());
+        result("nested-json", codec.serialize(nested));
     }
 }
