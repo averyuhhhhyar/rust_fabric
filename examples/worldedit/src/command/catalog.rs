@@ -429,7 +429,7 @@ pub(super) const COMMANDS: &[Spec] = &[
     ),
     group!(
         ["superpickaxe", "pickaxe", "sp"],
-        "",
+        "superpickaxe" | "superpickaxe.area" | "superpickaxe.recursive",
         "<single|area|recursive>",
         PICKAXES
     ),
@@ -705,13 +705,13 @@ pub(super) const COMMANDS: &[Spec] = &[
     ),
     command!(
         ["undo", "/undo"],
-        "history.undo",
+        "history.undo" | "history.undo.self",
         "[times] [player]",
         history::undo_redo
     ),
     command!(
         ["redo", "/redo"],
-        "history.redo",
+        "history.redo" | "history.redo.self",
         "[times] [player]",
         history::undo_redo
     ),
@@ -951,19 +951,42 @@ mod tests {
     use std::collections::HashSet;
 
     #[test]
-    fn schematic_access_includes_each_childs_permission_aliases() {
-        let root = COMMANDS
-            .iter()
-            .find(|spec| spec.literals.contains(&"schem"))
-            .unwrap();
-        let Handler::Group(children) = root.handler else {
-            panic!("expected a command group");
-        };
-        let expected: HashSet<_> = children
-            .iter()
-            .flat_map(|child| child.permissions)
-            .collect();
-        assert_eq!(root.permissions.iter().collect::<HashSet<_>>(), expected);
+    fn restricted_groups_accept_each_childs_permission_aliases() {
+        for name in ["schem", "sp", "snap"] {
+            let root = COMMANDS
+                .iter()
+                .find(|spec| spec.literals.contains(&name))
+                .unwrap();
+            let Handler::Group(children) = root.handler else {
+                panic!("expected a command group");
+            };
+            let expected: HashSet<_> = children
+                .iter()
+                .flat_map(|child| child.permissions)
+                .collect();
+            assert_eq!(
+                root.permissions.iter().collect::<HashSet<_>>(),
+                expected,
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn history_allows_self_but_never_treats_other_as_a_root_permission() {
+        for name in ["undo", "redo"] {
+            let spec = COMMANDS
+                .iter()
+                .find(|spec| spec.literals.contains(&name))
+                .unwrap();
+            assert_eq!(
+                spec.permissions,
+                &[
+                    format!("worldedit:history.{name}"),
+                    format!("worldedit:history.{name}.self")
+                ]
+            );
+        }
     }
 
     #[test]

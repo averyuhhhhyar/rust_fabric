@@ -19,11 +19,21 @@ pub(super) fn undo_redo(call: &mut Call, args: &mut Arguments) -> Result<()> {
             n.max(1)
         })
         .unwrap_or(1);
+    let redo = call.literal == "redo";
     if let Some(name) = args.next() {
         args.finish()?;
+        let permission = if redo {
+            "worldedit:history.redo.other"
+        } else {
+            "worldedit:history.undo.other"
+        };
+        if !call.source.has_permission(permission)? {
+            return Err(Error::message(
+                "You are not permitted to do that. Are you in the right mode?",
+            ));
+        }
         return Err(Error::message(format!("Unable to find session for {name}")));
     }
-    let redo = call.literal == "redo";
     let policy = super::performance::policy(call.state.effects);
     let done = call.source.with_block_updates(policy, |source| {
         let mut done = 0;
