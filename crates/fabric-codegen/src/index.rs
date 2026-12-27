@@ -8,6 +8,7 @@ use heck::{ToSnakeCase, ToUpperCamelCase};
 use serde::Serialize;
 
 mod factories;
+mod tables;
 pub use factories::{EVENT_ADAPTERS, EventAdapter};
 
 #[derive(Serialize)]
@@ -788,6 +789,7 @@ pub fn lookup(query: &str) -> Result<Vec<ApiEntry>> {
             behavior: None,
         });
     }
+    tables::append(&mut add);
     Ok(entries)
 }
 
