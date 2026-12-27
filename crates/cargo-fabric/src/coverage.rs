@@ -1,4 +1,6 @@
 //! Local static analysis of the same version-pinned inputs used for packaging.
+pub(crate) mod events;
+
 use crate::tools::{Tools, digest};
 use anyhow::Result;
 use fabric_codegen::statics::{self, Catalog};

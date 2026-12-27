@@ -372,6 +372,10 @@ impl Tools {
             .collect()
     }
 
+    pub fn fabric_bundle(&self) -> Result<PathBuf> {
+        self.download(&self.manifest.fabric_bundle)
+    }
+
     pub fn static_inputs(&self) -> Result<[PathBuf; 3]> {
         let find = |part: &str| {
             self.manifest
@@ -383,7 +387,7 @@ impl Tools {
         };
         Ok([
             find("/client.jar")?,
-            self.download(&self.manifest.fabric_bundle)?,
+            self.fabric_bundle()?,
             find("/fabric-loader/")?,
         ])
     }

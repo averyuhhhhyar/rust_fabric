@@ -5,7 +5,7 @@ A Rust-only mod should be able to declare content, implement behavior and
 exchange data with existing Java mods. Generated JVM adapters may implement
 the contracts that Minecraft or other mods must call.
 
-## Current reach
+## Baseline reach
 
 The [pinned Fabric API](../versions/26.4.1.properties) contains 45 nested
 modules. Of these, 42 expose public types under `net.fabricmc.fabric.api`.
@@ -158,6 +158,22 @@ rule. Choose separate Rust types for events with distinct result semantics.
 | `rendering-v1` | `LivingEntityFeatureRenderEvents` | `ALLOW_CAPE_RENDER` |
 | `rendering-v1` | `LivingEntityRenderLayerRegistrationCallback` | `EVENT` |
 | `transfer-api-v1` | `FluidStorage` | `GENERAL_COMBINED_PROVIDER` |
+
+## Inspect the current bindings
+
+Run `cargo fabric coverage --events` to compare the generated registration
+catalog in this CLI with the verified Fabric API bundle. Add `--json` to see
+all public types in each module, including those without events. With the
+bundle cached, `cargo fabric --offline coverage --events --json` needs no
+game download, JDK or Gradle.
+
+Under each type, `fields` maps a static event name to its generated numeric
+identifier or `null` for a missing binding. Zero is a valid identifier.
+`methods` distinguishes static and instance methods by full JVM signature.
+An event method may return a different event for each target. It requires
+separate adapter and lifetime tests. Public type counts establish the scope
+of this inventory. They say nothing about constructor, callback, method or
+in-game behavior coverage on their own.
 
 ## How to refresh the inventory
 

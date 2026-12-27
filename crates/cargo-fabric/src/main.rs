@@ -141,9 +141,12 @@ enum Action {
         #[arg(long)]
         json: bool,
     },
-    /// Report native translation coverage across the pinned game, API and Loader.
+    /// Report native static translation or Fabric event coverage.
     Coverage {
-        /// Include every descriptor and JVM fallback reason.
+        /// Compare generated registrations with the pinned Fabric API bundle.
+        #[arg(long)]
+        events: bool,
+        /// Emit individual fields and methods, including missing bindings.
         #[arg(long)]
         json: bool,
     },
@@ -222,7 +225,14 @@ fn main() -> Result<()> {
             true,
             cli.offline,
         ),
-        Action::Coverage { json } => coverage::report(&Tools::new(cli.offline)?, None, json),
+        Action::Coverage { events, json } => {
+            let tools = Tools::new(cli.offline)?;
+            if events {
+                coverage::events::report(&tools, json)
+            } else {
+                coverage::report(&tools, None, json)
+            }
+        }
         Action::Api {
             query,
             json,
