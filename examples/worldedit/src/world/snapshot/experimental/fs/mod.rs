@@ -3,9 +3,11 @@
 //! FileSystemSnapshotDatabase. A snapshot ID belongs to the snapfs: scheme.
 //! IDs refer to folders or ZIP members under an explicitly opened database.
 //! Snapshots own their readers and can outlive the database independently.
+mod bridge;
 mod chunk;
 mod date;
 mod folder;
+mod storage;
 
 use cap_std::{ambient_authority, fs::Dir};
 use chunk::ChunkStore;
@@ -125,24 +127,36 @@ impl FileSystemSnapshotDatabase {
 
     pub fn get_snapshot_infos(&self, world_name: &str) -> io::Result<Vec<SnapshotInfo>> {
         let mut output = Vec::new();
+        self.visit_snapshot_infos(world_name, &mut |info| {
+            output.push(info);
+            Ok(())
+        })?;
+        Ok(output)
+    }
+
+    fn visit_snapshot_infos(
+        &self,
+        world_name: &str,
+        visit: &mut impl FnMut(SnapshotInfo) -> io::Result<()>,
+    ) -> io::Result<()> {
         if !valid_component(world_name) {
-            return Ok(output);
+            return Ok(());
         }
         let root = Folder::new(self.directory.try_clone()?);
         for name in root.entries()? {
             if Self::world_entry(&root, &name, world_name) {
-                self.append(&name, &mut output)?;
+                self.append(&name, visit)?;
             } else if name == world_name && root.is_dir(&name) {
                 if let Some(world) = self.folder(&[&name])? {
                     for child in world.entries()? {
-                        self.timestamped(&[&name, &child], world_name, &mut output)?;
+                        self.timestamped(&[&name, &child], world_name, visit)?;
                     }
                 }
             } else {
-                self.timestamped(&[&name], world_name, &mut output)?;
+                self.timestamped(&[&name], world_name, visit)?;
             }
         }
-        Ok(output)
+        Ok(())
     }
 
     fn world_entry(root: &Folder, name: &str, world: &str) -> bool {
@@ -158,7 +172,7 @@ impl FileSystemSnapshotDatabase {
         &self,
         parts: &[&str],
         world: &str,
-        out: &mut Vec<SnapshotInfo>,
+        out: &mut impl FnMut(SnapshotInfo) -> io::Result<()>,
     ) -> io::Result<()> {
         if parts
             .last()
@@ -178,9 +192,13 @@ impl FileSystemSnapshotDatabase {
         Ok(())
     }
 
-    fn append(&self, id: &str, out: &mut Vec<SnapshotInfo>) -> io::Result<()> {
+    fn append(
+        &self,
+        id: &str,
+        out: &mut impl FnMut(SnapshotInfo) -> io::Result<()>,
+    ) -> io::Result<()> {
         if let Some(snapshot) = self.get_snapshot(id)? {
-            out.push(snapshot.info);
+            out(snapshot.info)?;
         }
         Ok(())
     }

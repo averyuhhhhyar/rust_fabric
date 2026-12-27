@@ -5,6 +5,7 @@
 use super::{
     folder::{Folder, Input},
     invalid,
+    storage::legacy_path,
 };
 use crate::extent::schematic::nbt;
 use flate2::read::{GzDecoder, ZlibDecoder};
@@ -111,44 +112,5 @@ fn region_chunk(file: &mut Input<'_>, x: i32, z: i32) -> io::Result<Option<Vec<u
         1 => read_nbt(GzDecoder::new(bytes.as_slice())).map(Some),
         2 => read_nbt(ZlibDecoder::new(bytes.as_slice())).map(Some),
         _ => Err(invalid("unsupported chunk compression")),
-    }
-}
-
-fn base36(value: i32) -> String {
-    let mut magnitude = value.unsigned_abs();
-    let mut data = Vec::with_capacity(8);
-    loop {
-        data.push(b"0123456789abcdefghijklmnopqrstuvwxyz"[(magnitude % 36) as usize]);
-        magnitude /= 36;
-        if magnitude == 0 {
-            break;
-        }
-    }
-    if value < 0 {
-        data.push(b'-');
-    }
-    data.into_iter().rev().map(char::from).collect()
-}
-
-fn legacy_path(x: i32, z: i32) -> String {
-    format!(
-        "{}/{}/c.{}.{}.dat",
-        base36(x.rem_euclid(64)),
-        base36(z.rem_euclid(64)),
-        base36(x),
-        base36(z)
-    )
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn negative_legacy_names_use_the_divisor_mod_for_each_directory() {
-        assert_eq!(legacy_path(0, 10), "0/a/c.0.a.dat");
-        assert_eq!(legacy_path(-1, -65), "1r/1r/c.-1.-1t.dat");
-        assert_eq!(legacy_path(-64, 36), "0/10/c.-1s.10.dat");
-        assert_eq!(base36(i32::MIN), "-zik0zk");
     }
 }

@@ -59,6 +59,10 @@ Schematic I/O runs synchronously. MCEdit conversion, Mojang data upgrades and on
 
 The [snapshot reader](src/world/snapshot/experimental/fs/mod.rs) reads directories and ZIP archives within a configured root. It accepts one nested world ZIP up to 256 MiB and up to 64 MiB of decompressed NBT per chunk. The outer archive stays on disk. Reading several chunks from a compressed region file may inflate the same prefix repeatedly.
 
+The JVM `FileSystemSnapshotDatabase` accepts local directories and ZIPs. Open a trusted root and keep it, its ancestors and its backups unchanged for the lifetime of the reader. Each query reopens the selected backup. Symlinks and custom archive providers are unsupported. The combined archive adapter currently selects ZIP. One metadata query can return up to 65,536 records or 16 MiB, whichever comes first. The adapter retries once if the initial buffer is too small.
+
+Use `Snapshot.getChunkTag` to inspect raw data or `Snapshot.getChunk` to resolve block states through the active platform's registries. For old worlds, conversion calls the platform's data fixer when available. Without one, the JVM adapter supports pre-region chunks, legacy Anvil and the 1.13, 1.16 and 1.18 section layouts. Rust decodes the packed indices and legacy nibbles in bulk. The compatibility stream API preserves the root name and lets Minecraft decode one compound at a time under a separate 64 MiB allocation budget.
+
 ## Undo across worlds
 
 `//undo` and `//redo` replay each edit in the world where it was made. A missing or replaced level stops replay. The cursor stays at the failed edit. Changes made before an interruption can persist. An explicit player name requires the corresponding additional permission, `worldedit:history.undo.other` or `worldedit:history.redo.other`, even for your own name. Named replay supports active players with unique, exact names. Cached offline names and names that changed during a session may behave differently from upstream.
