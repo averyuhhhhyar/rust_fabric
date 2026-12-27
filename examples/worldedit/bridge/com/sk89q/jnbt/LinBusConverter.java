@@ -3,6 +3,9 @@
 
 package com.sk89q.jnbt;
 
+import java.io.DataOutputStream;
+import org.enginehub.linbus.stream.LinBinaryIO;
+import org.enginehub.linbus.stream.LinStream;
 import org.enginehub.linbus.tree.*;
 
 /** Adapts the closed LinBus tag family to the legacy JVM types. */
@@ -28,5 +31,14 @@ public class LinBusConverter {
             case END -> new EndTag();
         };
         return (Tag<V, LT>) view;
+    }
+
+    /** Hand off the existing stream at its current position, without copying or closing it. */
+    public static LinStream convertStream(NBTInputStream input) {
+        return LinBinaryIO.read(input.is);
+    }
+
+    public static DataOutputStream convertStream(NBTOutputStream output) {
+        return output.os;
     }
 }
