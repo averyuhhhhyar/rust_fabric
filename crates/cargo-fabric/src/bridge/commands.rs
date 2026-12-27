@@ -493,6 +493,14 @@ mod tests {
                     "server.biomes" | "server.level_java" | "server.block_updates"
                 )
             );
+            let entities = matches!(
+                key,
+                "server.snapshot_points_with_entities" | "server.destroy_blocks"
+            );
+            for name in ["CapturedEntities", "CapturedEntities$Frames"] {
+                let class = format!("ServerCommands${name}.class");
+                assert_eq!(classes.join(&class).exists(), entities, "{key}: {class}");
+            }
             eprintln!("verified isolated Java adapter: {key}");
         }
         Ok(())

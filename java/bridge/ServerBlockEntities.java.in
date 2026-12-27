@@ -10,7 +10,15 @@
     }
 
     private static final class CapturedEntities {
-        private java.io.ByteArrayOutputStream bytes;
+        // Only the framing writer sees this stream. NBT encoders receive
+        // separate scratch space, never the bytes handed off to Rust.
+        private static final class Frames extends java.io.ByteArrayOutputStream {
+            byte[] finish() {
+                return count == buf.length ? buf : toByteArray();
+            }
+        }
+
+        private Frames bytes;
         private java.io.DataOutputStream output;
         private java.io.ByteArrayOutputStream scratch;
 
@@ -28,7 +36,7 @@
 
         void add(int row, java.io.ByteArrayOutputStream data) throws java.io.IOException {
             if (bytes == null) {
-                bytes = new java.io.ByteArrayOutputStream();
+                bytes = new Frames();
                 output = new java.io.DataOutputStream(bytes);
             }
             output.writeInt(row);
@@ -39,7 +47,10 @@
     }
 
     private int[] finishEntities(int[] states, CapturedEntities capture) {
-        pendingEntities = capture.bytes == null ? null : capture.bytes.toByteArray();
+        pendingEntities = capture.bytes == null ? null : capture.bytes.finish();
+        // The result can own the backing array. Release both write handles.
+        capture.bytes = null;
+        capture.output = null;
         states[states.length - 1] = pendingEntities == null ? 0 : pendingEntities.length;
         return states;
     }
