@@ -269,6 +269,61 @@ pub(super) fn adjust(call: &mut Call, args: &mut Arguments) -> Result<()> {
     }
 }
 
+// The supported masks are predicates of the observed block state. A
+// single pass gives the same six extrema as SelectionCommands.trim while
+// keeping the JNI reads tiled and respecting the original region shape.
+fn include(bounds: &mut Option<CuboidRegion>, point: Point) {
+    let region = bounds.get_or_insert(CuboidRegion::new(point, point));
+    region.pos1 = region.pos1.min(point);
+    region.pos2 = region.pos2.max(point);
+}
+
+pub(super) fn trim(call: &mut Call, args: &mut Arguments) -> Result<()> {
+    let mut mask = call.mask(args.next().unwrap_or("#existing"), "[mask]")?;
+    args.finish()?;
+    let selection = call.selection()?;
+    let region = selection.bounds;
+    region.checked_len()?;
+    let mut bounds = None;
+    for tile in region.tiles() {
+        let batch = CuboidRegion::new(tile.min.into(), tile.max.into());
+        for (point, raw) in batch.points().zip(call.source.snapshot(tile)?) {
+            if !selection.contains(point) {
+                continue;
+            }
+            let Some(state) = super::StateId::from_raw(raw) else {
+                continue;
+            };
+            if mask.test(&mut call.state.blocks, call.source, state)? {
+                include(&mut bounds, point);
+            }
+        }
+    }
+    let Some(bounds) = bounds else {
+        return Err(Error::message("No blocks matched the trim mask."));
+    };
+    // Selector::select retains extending cuboids and replaces other shapes.
+    call.state.selector.select(bounds);
+    call.info("Region trimmed.")
+}
+
+#[test]
+fn trim_extrema_need_not_be_selected_points() {
+    let mut bounds = None;
+    let first = Point::new(-6, 3, 4);
+    include(&mut bounds, first);
+    assert_eq!(bounds, Some(CuboidRegion::new(first, first)));
+    include(&mut bounds, Point::new(9, 0, 2));
+    include(&mut bounds, Point::new(1, 18, 6));
+    assert_eq!(
+        bounds,
+        Some(CuboidRegion::new(
+            Point::new(-6, 0, 2),
+            Point::new(9, 18, 6)
+        ))
+    );
+}
+
 pub(super) fn count(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let mut mask = call.mask(args.required("<mask>")?, "<mask>")?;
     args.finish()?;
