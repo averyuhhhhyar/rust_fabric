@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! NavigationCommands and AbstractPlayerActor movement. Column queries
 //! preserve the world's inclusive height and batch all reads for one X/Z.
+mod actor;
+
 use super::{
     Arguments, Call,
     target_block::{Target, trace},
@@ -9,6 +11,21 @@ use super::{
 };
 use crate::{Error, Result, function::split_state, math::BlockVector3 as Point};
 use fabric::server::blocks::{Edits, StateId, Volume};
+
+// Java actors permit reentrant callbacks at every height. Commands can
+// snapshot whole columns, but both forms use the same inclusive endpoints.
+fn headroom(begin: i32, max_y: i32, height: i32) -> i32 {
+    max_y.min(begin.wrapping_add(height)).wrapping_add(2)
+}
+
+fn ground_floor(begin: i32, min_y: i32, height: i32) -> i32 {
+    min_y.min(begin.wrapping_sub(height)).wrapping_add(2)
+}
+
+fn ceiling_feet(top: i32, initial: i32, clearance: i32) -> Option<i32> {
+    let floor = top.wrapping_sub(3).wrapping_sub(clearance);
+    (floor > initial).then_some(floor.wrapping_add(1))
+}
 
 const NO_UP: &str = "No free spot above you found.";
 const NO_DOWN: &str = "No free spot below you found.";
@@ -122,11 +139,7 @@ pub(super) fn free_position(call: &mut Call, start: Point) -> Result<FreePositio
     }
     let config = crate::settings::load(call.source)?;
     let begin = start.y.max(call.pos.min_y);
-    let end = call
-        .pos
-        .max_y
-        .min(begin.wrapping_add(config.vertical_height))
-        + 2;
+    let end = headroom(begin, call.pos.max_y, config.vertical_height);
     let column = Column::read(call, start, begin, end)?;
     Ok(FreePosition {
         start,
@@ -189,7 +202,7 @@ pub(super) fn levels(call: &mut Call, args: &mut Arguments) -> Result<()> {
     loop {
         let destination = if up {
             let min = call.pos.min_y.max(feet.saturating_add(1));
-            let max = call.pos.max_y.min(min.wrapping_add(config.vertical_height)) + 2;
+            let max = headroom(min, call.pos.max_y, config.vertical_height);
             column.try_level(min..=max, |y| teleport(call, point, y))?
         } else {
             let top = feet.saturating_sub(1).min(call.pos.max_y + 1);
@@ -221,7 +234,7 @@ pub(super) fn jump(call: &mut Call, range: u32) -> Result<()> {
 // build height the world reads as air, so only query the intersection.
 fn ground_range(y: i32, min: i32, max: i32, height: i32) -> std::ops::RangeInclusive<i32> {
     let start = y.max(min);
-    let bottom = min.min(start.wrapping_sub(height)).wrapping_add(2).max(min);
+    let bottom = ground_floor(start, min, height).max(min);
     bottom..=start.min(max)
 }
 
@@ -281,11 +294,9 @@ pub(super) fn elevate(call: &mut Call, args: &mut Arguments) -> Result<()> {
         let y = start.saturating_add(2);
         let max = call.pos.max_y.min(y.wrapping_add(config.vertical_height));
         let top = (y..=max).find(|&height| column.at(height).solid);
-        let base = top
-            .map(|t| t.wrapping_sub(3).wrapping_sub(amount))
-            .filter(|&floor| column.at(y).air && floor > start)
-            .ok_or_else(|| Error::message(NO_UP))?;
-        base.wrapping_add(1)
+        top.filter(|_| column.at(y).air)
+            .and_then(|top| ceiling_feet(top, start, amount))
+            .ok_or_else(|| Error::message(NO_UP))?
     } else {
         let max = (call.pos.max_y + 1).min(start.wrapping_add(amount));
         if max < start || (start + 1..=max + 1).any(|y| column.at(y).solid) {

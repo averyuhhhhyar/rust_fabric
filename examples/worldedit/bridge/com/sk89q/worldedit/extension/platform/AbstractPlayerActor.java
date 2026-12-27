@@ -3,7 +3,9 @@
 
 package com.sk89q.worldedit.extension.platform;
 
+import com.sk89q.worldedit.MaxChangedBlocksException;
 import com.sk89q.worldedit.NotABlockException;
+import com.sk89q.worldedit.WorldEdit;
 import com.sk89q.worldedit.WorldEditException;
 import com.sk89q.worldedit.entity.Player;
 import com.sk89q.worldedit.extent.Extent;
@@ -19,9 +21,11 @@ import com.sk89q.worldedit.util.auth.AuthorizationException;
 import com.sk89q.worldedit.util.formatting.text.TranslatableComponent;
 import com.sk89q.worldedit.world.block.BaseBlock;
 import com.sk89q.worldedit.world.block.BlockStateHolder;
+import com.sk89q.worldedit.world.block.BlockTypes;
 import com.sk89q.worldedit.world.gamemode.GameMode;
 import com.sk89q.worldedit.world.gamemode.GameModes;
 import com.sk89q.worldedit.world.item.ItemTypes;
+import dev.rustfabric.worldedit.ActorColumn;
 import dev.rustfabric.worldedit.DirectionValues;
 import java.io.File;
 
@@ -51,6 +55,54 @@ public abstract class AbstractPlayerActor implements Actor, Player, Cloneable {
         var block = type.getBlockType();
         if (block == null) throw new NotABlockException(type);
         return block.getDefaultState().toBaseBlock();
+    }
+
+    @Override public void findFreePosition(Location position) { ActorColumn.search(this, position, false); }
+    @Override public void findFreePosition() { findFreePosition(getBlockLocation()); }
+    @Override public void setOnGround(Location position) { ActorColumn.search(this, position, true); }
+    @Override public boolean ascendLevel() { return ActorColumn.level(this, false); }
+    @Override public boolean descendLevel() { return ActorColumn.level(this, true); }
+    @Override public boolean ascendToCeiling(int clearance) { return ascendToCeiling(clearance, true); }
+    @Override public boolean ascendUpwards(int distance) { return ascendUpwards(distance, true); }
+
+    @Override public boolean ascendToCeiling(int clearance, boolean alwaysGlass) {
+        return ActorColumn.rise(this, true, clearance, alwaysGlass);
+    }
+
+    @Override public boolean ascendUpwards(int distance, boolean alwaysGlass) {
+        return ActorColumn.rise(this, false, distance, alwaysGlass);
+    }
+
+    @Override public void floatAt(int x, int y, int z, boolean alwaysGlass) {
+        if (alwaysGlass || !isAllowedToFly()) {
+            var below = BlockVector3.at(x, y - 1, z);
+            if (!getWorld().getBlock(below).getBlockType().getMaterial().isSolid()) {
+                try (var edit = WorldEdit.getInstance().newEditSession(this)) {
+                    edit.setBlock(below, BlockTypes.GLASS.getDefaultState());
+                } catch (MaxChangedBlocksException ignored) {
+                    // WorldEdit attempts the teleport even if it cannot place the platform.
+                }
+            }
+        } else {
+            setFlying(true);
+        }
+        trySetPosition(Vector3.at(x + 0.5, y, z + 0.5));
+    }
+
+    private static boolean advance(TargetBlock trace, boolean solid) {
+        for (Location cell = trace.getCurrentBlock(); cell != null; cell = trace.getNextBlock()) {
+            var block = cell.getExtent().getBlock(cell.toVector().toBlockPoint());
+            if (block.getBlockType().getMaterial().isSolid() == solid) return true;
+        }
+        return false;
+    }
+
+    @Override public boolean passThroughForwardWall(int range) {
+        var trace = new TargetBlock(this, range, 0.2);
+        // Recheck the wall cell before advancing to free space.
+        if (!advance(trace, true) || !advance(trace, false)) return false;
+        setOnGround(trace.getCurrentBlock());
+        return true;
     }
 
     protected boolean isAllowedToFly() { return false; }
