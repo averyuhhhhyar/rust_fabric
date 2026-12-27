@@ -169,6 +169,7 @@ class Replay(unittest.TestCase):
                         required.append("dev.rustfabric.worldedit.EditGeometry")
                         required.append("dev.rustfabric.worldedit.RegionResize")
                         required.append("dev.rustfabric.worldedit.ShapePages")
+                        required.append("dev.rustfabric.worldedit.VectorSort")
                     if name in FIRST_EXPORT:
                         required.append(
                             "dev.rustfabric.worldedit." + FIRST_EXPORT[name]

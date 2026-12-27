@@ -28,16 +28,20 @@ import com.sk89q.worldedit.session.ClipboardHolder;
 import com.sk89q.worldedit.session.Placement;
 import com.sk89q.worldedit.session.PlacementType;
 import com.sk89q.worldedit.session.request.Request;
+import com.sk89q.worldedit.util.Countable;
 import com.sk89q.worldedit.util.SideEffectSet;
 import com.sk89q.worldedit.util.formatting.text.TranslatableComponent;
 import com.sk89q.worldedit.world.World;
+import com.sk89q.worldedit.world.block.BlockState;
 import com.sk89q.worldedit.world.item.ItemType;
 import com.sk89q.worldedit.world.snapshot.Snapshot;
 import com.sk89q.worldedit.world.snapshot.experimental.SnapshotInfo;
 import dev.rustfabric.worldedit.ToolInput;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -69,6 +73,7 @@ public class LocalSession {
     private transient Mask mask;
     private transient boolean useInventory;
     private transient boolean tickingWatchdog = true;
+    private transient List<Countable<BlockState>> lastDistribution;
     // Constructing a session for selection alone need not load the native effects adapter.
     private transient SideEffectSet effects;
     private transient boolean effectsAssigned;
@@ -381,6 +386,14 @@ public class LocalSession {
         }
         if (tool == null) tools.remove(item);
         else tools.put(item, tool);
+    }
+
+    public List<Countable<BlockState>> getLastDistribution() {
+        return lastDistribution == null ? null : Collections.unmodifiableList(lastDistribution);
+    }
+
+    public void setLastDistribution(List<Countable<BlockState>> distribution) {
+        lastDistribution = distribution;
     }
 
     public boolean hasCUISupport() { return cuiSupport; }

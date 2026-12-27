@@ -26,9 +26,11 @@ import com.sk89q.worldedit.extent.buffer.ForgetfulExtentBuffer;
 import com.sk89q.worldedit.extent.buffer.internal.BatchingExtent;
 import com.sk89q.worldedit.extent.clipboard.BlockArrayClipboard;
 import com.sk89q.worldedit.extent.inventory.BlockBag;
+import com.sk89q.worldedit.extent.reorder.ChunkBatchingExtent;
 import com.sk89q.worldedit.extent.validation.BlockChangeLimiter;
 import com.sk89q.worldedit.extent.world.SideEffectExtent;
 import com.sk89q.worldedit.function.biome.BiomeReplace;
+import com.sk89q.worldedit.function.block.BlockDistributionCounter;
 import com.sk89q.worldedit.function.mask.Mask;
 import com.sk89q.worldedit.function.mask.MaskIntersection;
 import com.sk89q.worldedit.function.operation.Operations;
@@ -45,15 +47,18 @@ import com.sk89q.worldedit.regions.Region;
 import com.sk89q.worldedit.regions.RegionIntersection;
 import com.sk89q.worldedit.regions.RegionOperationException;
 import com.sk89q.worldedit.regions.selector.CuboidRegionSelector;
+import com.sk89q.worldedit.registry.state.BooleanProperty;
 import com.sk89q.worldedit.registry.state.Property;
 import com.sk89q.worldedit.session.ClipboardHolder;
 import com.sk89q.worldedit.session.request.Request;
 import com.sk89q.worldedit.session.request.RequestSelection;
+import com.sk89q.worldedit.util.Countable;
 import com.sk89q.worldedit.util.Location;
 import com.sk89q.worldedit.util.SideEffect;
 import com.sk89q.worldedit.util.SideEffectSet;
 import com.sk89q.worldedit.util.eventbus.EventHandler;
 import com.sk89q.worldedit.util.eventbus.Subscribe;
+import com.sk89q.worldedit.util.io.ResourceLoader;
 import com.sk89q.worldedit.util.io.file.ArchiveUnpacker;
 import com.sk89q.worldedit.util.translation.TranslationManager;
 import com.sk89q.worldedit.world.DataException;
@@ -978,6 +983,182 @@ public final class EditSessionChecks {
         System.out.println("RF_RESULT brush-paste " + pasted.values.keySet().stream().map(Object::toString).sorted().toList());
     }
 
+    private static void distribution(WorldEdit api) throws Exception {
+        var store = new Storage();
+        var property = new BooleanProperty("on", List.of(false, true));
+        var type = new BlockType("test:switch") {
+            @Override public Map<String, ? extends Property<?>> getPropertyMap() { return Map.of("on", property); }
+        };
+        var first = type.getDefaultState();
+        var second = first.with(property, !first.getState(property));
+        var next = A.add(1, 0, 0);
+        var last = A.add(2, 0, 0);
+        store.values.put(A, first.toBaseBlock());
+        store.values.put(next, second.toBaseBlock());
+        store.values.put(last, second.toBaseBlock());
+        var region = new CuboidRegion(A, last);
+        try (var edit = api.newEditSession(store)) {
+            var merged = edit.getBlockDistribution(region, false);
+            assert merged.size() == 1 && merged.getFirst().getAmount() == 3;
+            assert merged.getFirst().getID() == first;
+            var split = edit.getBlockDistribution(region, null, true);
+            assert split.size() == 2 && split.getFirst().getID() == second;
+            assert split.getFirst().getAmount() == 2 && split.getLast().getAmount() == 1;
+            var filtered = edit.getBlockDistribution(region, p -> !last.equals(p), true);
+            assert filtered.size() == 2 && filtered.getFirst().getID() == second;
+            System.out.println("RF_RESULT distribution " + split.stream().map(Countable::getAmount).toList());
+        }
+
+        var counter = new BlockDistributionCounter(store, true);
+        assert counter.apply(A) && counter.apply(next);
+        var rows = counter.getDistribution();
+        assert rows.getFirst().getID() == second;
+        assert counter.getDistribution() == rows && rows.getFirst().getID() == first;
+        var local = new LocalSession();
+        assert local.getLastDistribution() == null;
+        local.setLastDistribution(rows);
+        var view = local.getLastDistribution();
+        try {
+            view.clear();
+            throw new AssertionError("Writable session distribution");
+        } catch (UnsupportedOperationException expected) {
+            assert view.getFirst() == rows.getFirst();
+        }
+        var shared = rows.getFirst();
+        shared.setID(second);
+        shared.setAmount(Integer.MAX_VALUE);
+        assert counter.apply(A);
+        assert shared.getAmount() == Integer.MIN_VALUE && shared.getID() == second;
+        shared.decrement();
+        assert shared.getAmount() == Integer.MAX_VALUE;
+        var comparisons = new ArrayList<Integer>();
+        var extra = new Countable<BlockState>(first, 0) {
+            @Override public int compareTo(Countable<BlockState> other) {
+                comparisons.add(other.getAmount());
+                return super.compareTo(other);
+            }
+        };
+        rows.add(extra);
+        assert counter.getDistribution().getLast() == extra;
+        assert !comparisons.isEmpty() && view.getLast() == extra;
+        rows.clear();
+        assert counter.apply(A) && counter.getDistribution().isEmpty();
+        local.setLastDistribution(null);
+        assert local.getLastDistribution() == null && view.isEmpty();
+        System.out.println("RF_RESULT row-alias " + comparisons + " " + shared.getAmount());
+    }
+
+    private static void terrain(WorldEdit api) throws Exception {
+        var origin = BlockVector3.ZERO;
+        var store = new Storage();
+        var air = BlockType.REGISTRY.get("air").getDefaultState();
+        var stone = new BlockType("minecraft:stone").getDefaultState();
+        store.values.put(origin, stone.toBaseBlock());
+        store.values.put(origin.add(0, 1, 0), air.toBaseBlock());
+        var visits = new ArrayList<Integer>();
+        try (var edit = api.newEditSession(store)) {
+            int top = edit.getHighestTerrainBlock(0, 0, 0, 1);
+            assert top == (air.getBlockType().getMaterial().isSolid() ? 1 : 0);
+            trace.add("terrain-material:" + top);
+            assert edit.getHighestTerrainBlock(0, 0, 1, -1, p -> {
+                throw new AssertionError("Visited empty height range");
+            }) == 1;
+            assert edit.getHighestTerrainBlock(1, -1, -3, 3, point -> {
+                assert point.x() == 1 && point.z() == -1;
+                visits.add(point.y());
+                return point.y() == -1;
+            }) == -1;
+            assert visits.equals(List.of(3, 2, 1, 0, -1));
+            assert edit.getHighestTerrainBlock(0, 0, 1, 4, p -> false) == 1;
+            assert edit.removeAbove(B, 2, 5) == 9;
+            assert edit.removeBelow(A, 1, 4) == 1;
+            assert edit.removeNear(origin, point -> point.x() == 1, 2) == 9;
+            try {
+                edit.removeBelow(A, 0, 0);
+                throw new AssertionError("Missing size validation");
+            } catch (IllegalArgumentException expected) {
+                assert expected.getMessage().equals("apothem >= 1");
+            }
+            try {
+                edit.removeAbove(A, 1, -1);
+                throw new AssertionError("Missing height validation");
+            } catch (IllegalArgumentException expected) {
+                assert expected.getMessage().equals("height >= 1");
+            }
+        }
+        assert store.values.size() == 21;
+        assert store.getBlock(A) == air && store.getBlock(B) == air && store.getBlock(origin) == stone;
+        assert store.getBlock(origin.add(1, -1, 1)) == air;
+        System.out.println("RF_RESULT terrain " + visits + " " + trace);
+        trace.clear();
+        try (var edit = api.newEditSession(store)) {
+            assert edit.moveCuboidRegion(new CuboidRegion(origin, origin), BlockVector3.UNIT_Z, 2, true, air) == 1;
+        }
+        assert store.getBlock(origin) == air && store.getBlock(origin.add(0, 0, 2)) == stone;
+        System.out.println("RF_RESULT cuboid-move " + trace);
+    }
+
+    @SuppressWarnings("deprecation")
+    private static void batching(WorldEdit api) throws Exception {
+        try (var empty = api.newEditSessionBuilder().build()) {
+            empty.setBatchingChunks(false);
+            empty.setFastMode(false);
+            assert !empty.hasFastMode() && !empty.isBatchingChunks();
+            try {
+                empty.setBatchingChunks(true);
+                throw new AssertionError("Missing destination");
+            } catch (UnsupportedOperationException expected) {
+                assert "Chunk batching not supported by this session.".equals(expected.getMessage());
+            }
+        }
+        var first = state("chunk-a");
+        var second = state("chunk-b");
+        var store = new Storage();
+        var chunks = new ChunkBatchingExtent(store, false);
+        assert !chunks.commitRequired();
+        assert chunks.setBlock(A, first) && store.getBlock(A) == first;
+        chunks.setEnabled(true);
+        assert chunks.setBlock(B, first) && chunks.setBlock(A, second);
+        assert chunks.setBlock(B, second) && chunks.getBlock(B) == second;
+        assert chunks.setBlock(A.withX(17), first);
+        store.fail = true;
+        try {
+            Operations.complete(chunks.commit());
+            throw new AssertionError("Missing flush failure");
+        } catch (Failure expected) {
+            assert expected == store.failure && chunks.getBlock(A) == second;
+        }
+        store.fail = false;
+        Operations.complete(chunks.commit());
+        assert store.values.size() == 3 && store.getBlock(B) == second;
+        assert store.getBlock(A) == second;
+        System.out.println("RF_RESULT chunk-retry " + trace);
+        trace.clear();
+
+        var destination = new Storage();
+        try (var edit = api.newEditSession(destination)) {
+            edit.setFastMode(false);
+            assert edit.getSideEffectApplier() == SideEffectSet.none();
+            assert edit.hasFastMode() == !SideEffectSet.none().doesApplyAny();
+            edit.setFastMode(true);
+            assert !edit.hasFastMode() && edit.getSideEffectApplier() == SideEffectSet.defaults();
+            assert !edit.isBatchingChunks();
+            edit.setBatchingChunks(true);
+            assert edit.isBatchingChunks() && edit.isBufferingEnabled();
+            assert edit.setBlock(B, first) && edit.setBlock(A, second) && edit.setBlock(B, second);
+            assert edit.getBlockWithBuffer(B) == second && destination.values.isEmpty();
+            edit.setBatchingChunks(false);
+            assert !edit.isBatchingChunks() && destination.values.size() == 2;
+            assert destination.getBlock(B) == second;
+            edit.setBatchingChunks(true);
+            assert edit.setBlock(A, first);
+            edit.disableBuffering();
+            assert !edit.isBatchingChunks() && !edit.isBufferingEnabled();
+            assert destination.getBlock(A) == first;
+        }
+        System.out.println("RF_RESULT chunk-order " + trace);
+    }
+
     public static void main(String[] args) throws Exception {
         // Initialize this native dependency outside EventBus, which wraps and reports failures.
         assert SideEffectSet.defaults().doesApplyAny();
@@ -991,6 +1172,7 @@ public final class EditSessionChecks {
                 case "getPlatformName", "id", "toString" -> "test:edits";
                 case "getConfiguration" -> config;
                 case "getTranslationManager" -> Messages.get();
+                case "getResourceLoader" -> (ResourceLoader) Path.of("registry")::resolve;
                 case "getCapabilities" -> Map.of(Capability.CONFIGURATION, Preference.NORMAL,
                     Capability.GAME_HOOKS, Preference.NORMAL);
                 case "getRegistries" -> BundledRegistries.getInstance();
@@ -1000,6 +1182,9 @@ public final class EditSessionChecks {
                 case "equals" -> self == params[0];
                 default -> throw new AssertionError(method);
             });
+        if (args.length == 0 || args[0].equals("terrain")) {
+            BlockType.REGISTRY.register("minecraft:air", new BlockType("minecraft:air"));
+        }
         var api = WorldEdit.getInstance();
         var listener = new Listener();
         api.getPlatformManager().register(platform);
@@ -1034,6 +1219,16 @@ public final class EditSessionChecks {
             if (args.length == 0 || args[0].equals("brushes")) {
                 trace.clear();
                 brushes(api, platform);
+            }
+            if (args.length == 0 || args[0].equals("terrain")) {
+                trace.clear();
+                distribution(api);
+                trace.clear();
+                terrain(api);
+            }
+            if (args.length == 0 || args[0].equals("batch")) {
+                trace.clear();
+                batching(api);
             }
         } finally {
             api.getEventBus().unregister(listener);

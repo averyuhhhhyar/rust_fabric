@@ -24,7 +24,7 @@ OBSERVATIONS = {
     "OverrideChecks": 5,
     "ChatChecks": 20,
     "BuilderChecks": 59,
-    "EditSessionChecks": 27,
+    "EditSessionChecks": 33,
     "LegacyBlockChecks": 17,
     "EntityCopyChecks": 7,
     "AffineChecks": 19,
@@ -86,9 +86,11 @@ CHECKS = {
             "command.tool.brush.SphereBrush",
             "extent.buffer.ForgetfulExtentBuffer",
             "extent.buffer.internal.BatchingExtent",
+            "extent.reorder.ChunkBatchingExtent",
             "extent.validation.BlockChangeLimiter",
             "extent.world.SideEffectExtent",
             "function.biome.BiomeReplace",
+            "function.block.BlockDistributionCounter",
             "function.block.Counter",
             "function.operation.ChangeSetExecutor",
             "regions.AbstractFlatRegion",
@@ -102,6 +104,7 @@ CHECKS = {
             "regions.iterator.RegionIterator",
             "session.request.Request",
             "session.request.RequestSelection",
+            "util.Countable",
             "util.SideEffectSet",
             "world.snapshot.SnapshotRestore",
             "world.snapshot.experimental.SnapshotRestore",
@@ -429,6 +432,7 @@ def check_native_owners(name, pair, stock, candidate):
         required.add("dev.rustfabric.worldedit.EditGeometry")
         required.add("dev.rustfabric.worldedit.RegionResize")
         required.add("dev.rustfabric.worldedit.ShapePages")
+        required.add("dev.rustfabric.worldedit.VectorSort")
     if name in FIRST_EXPORT:
         required.add(f"dev.rustfabric.worldedit.{FIRST_EXPORT[name]}")
     if required.intersection(pair["stock"]["loaded"]) or not required.issubset(

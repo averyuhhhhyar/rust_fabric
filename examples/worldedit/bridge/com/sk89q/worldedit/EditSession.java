@@ -18,6 +18,7 @@ import com.sk89q.worldedit.extent.buffer.internal.BatchingExtent;
 import com.sk89q.worldedit.extent.cache.LastAccessExtentCache;
 import com.sk89q.worldedit.extent.inventory.BlockBag;
 import com.sk89q.worldedit.extent.inventory.BlockBagExtent;
+import com.sk89q.worldedit.extent.reorder.ChunkBatchingExtent;
 import com.sk89q.worldedit.extent.validation.BlockChangeLimiter;
 import com.sk89q.worldedit.extent.validation.DataValidatorExtent;
 import com.sk89q.worldedit.extent.world.ChunkLoadingExtent;
@@ -26,6 +27,7 @@ import com.sk89q.worldedit.extent.world.SurvivalModeExtent;
 import com.sk89q.worldedit.extent.world.WatchdogTickingExtent;
 import com.sk89q.worldedit.function.RegionMaskingFilter;
 import com.sk89q.worldedit.function.biome.BiomeReplace;
+import com.sk89q.worldedit.function.block.BlockDistributionCounter;
 import com.sk89q.worldedit.function.block.BlockReplace;
 import com.sk89q.worldedit.function.block.Counter;
 import com.sk89q.worldedit.function.mask.BlockMask;
@@ -50,6 +52,7 @@ import com.sk89q.worldedit.regions.FlatRegion;
 import com.sk89q.worldedit.regions.Region;
 import com.sk89q.worldedit.regions.RegionOperationException;
 import com.sk89q.worldedit.util.Location;
+import com.sk89q.worldedit.util.Countable;
 import com.sk89q.worldedit.util.SideEffectSet;
 import com.sk89q.worldedit.util.eventbus.EventBus;
 import com.sk89q.worldedit.util.formatting.text.TranslatableComponent;
@@ -79,6 +82,8 @@ public class EditSession implements Extent, AutoCloseable {
     protected final World world;
     private final ChangeSet changes = new BlockOptimizedHistory();
     private final List<WatchdogTickingExtent> watchdogs = new ArrayList<>(2);
+    private final BatchingExtent batch;
+    private final ChunkBatchingExtent chunks;
     private final SideEffectExtent effects;
     private final SurvivalModeExtent survival;
     private final BlockBagExtent inventory;
@@ -95,6 +100,8 @@ public class EditSession implements Extent, AutoCloseable {
         if (maxBlocks < -1) throw new IllegalArgumentException("maxBlocks >= -1 required");
         this.world = world;
         if (world == null) {
+            batch = null;
+            chunks = null;
             effects = null;
             survival = new SurvivalModeExtent(new NullExtent(), NullWorld.getInstance());
             inventory = new BlockBagExtent(survival, bag);
@@ -114,7 +121,9 @@ public class EditSession implements Extent, AutoCloseable {
         inventory = new BlockBagExtent(cache, bag);
         var inner = wrap(bus, event, Stage.BEFORE_CHANGE, inventory);
         beforeChange = new DataValidatorExtent(inner, world);
-        var middle = wrap(bus, event, Stage.BEFORE_REORDER, new BatchingExtent(inner));
+        batch = new BatchingExtent(inner);
+        chunks = new ChunkBatchingExtent(batch, false);
+        var middle = wrap(bus, event, Stage.BEFORE_REORDER, chunks);
         var observed = watch(middle, watchdog);
         beforeReorder = new DataValidatorExtent(observed, world);
         history = new ChangeSetExtent(observed, changes);
@@ -173,12 +182,48 @@ public class EditSession implements Extent, AutoCloseable {
         if (effects != null) effects.setSideEffectSet(set);
     }
 
-    public boolean isBufferingEnabled() { return effects != null && effects.isPostEditSimulationEnabled(); }
+    // The deprecated EditSession setter selects the *default effects* for
+    // true. Its getter, and LocalSession's setter, use the opposite convention.
+    @Deprecated public void setFastMode(boolean enabled) {
+        if (effects != null) effects.setSideEffectSet(enabled ? SideEffectSet.defaults() : SideEffectSet.none());
+    }
+
+    @Deprecated public boolean hasFastMode() {
+        return effects != null && !effects.getSideEffectSet().doesApplyAny();
+    }
+
+    public boolean isBatchingChunks() {
+        return chunks != null && chunks.isEnabled();
+    }
+
+    public void setBatchingChunks(boolean enabled) {
+        if (chunks == null) {
+            if (enabled) throw new UnsupportedOperationException("Chunk batching not supported by this session.");
+            return;
+        }
+        if (!enabled && isBatchingChunks()) flush();
+        chunks.setEnabled(enabled);
+        batch.setEnabled(!enabled);
+    }
+
+    public boolean isBufferingEnabled() {
+        return isBatchingChunks() || (effects != null && effects.isPostEditSimulationEnabled());
+    }
+
+    private boolean commitRequired() {
+        return (chunks != null && chunks.commitRequired()) || (effects != null && effects.commitRequired());
+    }
 
     public void disableBuffering() {
-        if (effects == null) return;
-        if (effects.commitRequired()) flush();
-        effects.setPostEditSimulationEnabled(false);
+        if (commitRequired()) flush();
+        if (effects != null) effects.setPostEditSimulationEnabled(false);
+        // Stock switches the reorder mode to NONE before deactivating
+        // chunk buffering. Delegates can still observe a second commit.
+        if (commitRequired()) flush();
+        if (chunks != null) {
+            chunks.setEnabled(false);
+            batch.setEnabled(true);
+        }
     }
 
     @Override public BlockVector3 getMinimumPoint() { return getWorld().getMinimumPoint(); }
@@ -250,6 +295,16 @@ public class EditSession implements Extent, AutoCloseable {
         return visitor.getAffected();
     }
 
+    public List<Countable<BlockState>> getBlockDistribution(Region region, boolean separateStates) {
+        return getBlockDistribution(region, Masks.alwaysTrue(), separateStates);
+    }
+
+    public List<Countable<BlockState>> getBlockDistribution(Region region, Mask filter, boolean separateStates) {
+        var counter = new BlockDistributionCounter(this, filter, separateStates);
+        Operations.completeBlindly(new RegionVisitor(region, counter));
+        return counter.getDistribution();
+    }
+
     public int countBlocks(Region region, Set<BaseBlock> filter) {
         return countBlocks(region, new BlockMask(this, filter));
     }
@@ -278,6 +333,52 @@ public class EditSession implements Extent, AutoCloseable {
         var visitor = new RegionVisitor(region, new RegionMaskingFilter(mask, replace));
         Operations.completeLegacy(visitor);
         return visitor.getAffected();
+    }
+
+    public int getHighestTerrainBlock(int x, int z, int minY, int maxY) {
+        return getHighestTerrainBlock(x, z, minY, maxY, null);
+    }
+
+    public int getHighestTerrainBlock(int x, int z, int minY, int maxY, Mask filter) {
+        // A user mask replaces the material lookup and can observe each visit.
+        for (int y = maxY; y >= minY; y--) {
+            var point = BlockVector3.at(x, y, z);
+            if (filter == null ? getBlock(point).getBlockType().getMaterial().isSolid() : filter.test(point)) {
+                return y;
+            }
+            if (y == minY) break;
+        }
+        return minY;
+    }
+
+    private CuboidRegion removal(BlockVector3 position, int apothem, int height, boolean below) {
+        Objects.requireNonNull(position);
+        if (apothem < 1) throw new IllegalArgumentException("apothem >= 1");
+        if (height < 1) throw new IllegalArgumentException("height >= 1");
+        int edge = apothem - 1;
+        return new CuboidRegion(getWorld(), position.add(-edge, 0, -edge),
+            position.add(edge, below ? 1 - height : height - 1, edge));
+    }
+
+    public int removeAbove(BlockVector3 position, int apothem, int height) throws MaxChangedBlocksException {
+        return setBlocks(removal(position, apothem, height, false), BlockTypes.AIR.getDefaultState());
+    }
+
+    public int removeBelow(BlockVector3 position, int apothem, int height) throws MaxChangedBlocksException {
+        return setBlocks(removal(position, apothem, height, true), BlockTypes.AIR.getDefaultState());
+    }
+
+    public int removeNear(BlockVector3 position, Mask filter, int apothem) throws MaxChangedBlocksException {
+        Objects.requireNonNull(position);
+        if (apothem < 1) throw new IllegalArgumentException("apothem >= 1");
+        var delta = BlockVector3.ONE.multiply(apothem - 1);
+        var bounds = new CuboidRegion(getWorld(), position.subtract(delta), position.add(delta));
+        return replaceBlocks(bounds, filter, BlockTypes.AIR.getDefaultState());
+    }
+
+    public int moveCuboidRegion(Region region, BlockVector3 direction, int distance, boolean copyAir,
+                                Pattern replacement) throws MaxChangedBlocksException {
+        return moveRegion(region, direction, distance, copyAir, replacement);
     }
 
     private enum Shape { SPHERE, CYLINDER, CONE, PYRAMID }
