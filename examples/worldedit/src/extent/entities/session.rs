@@ -20,8 +20,12 @@ pub(crate) fn size(data: &BlockArrayClipboard) -> Option<usize> {
     if data.stored.len() + data.occupants.len() > MAX_COUNT {
         return None;
     }
+    transfer_size(records(data))
+}
+
+fn transfer_size<'a>(rows: impl Iterator<Item = &'a Snapshot>) -> Option<usize> {
     let mut size = 0;
-    for row in records(data) {
+    for row in rows {
         if row.key.is_some()
             || !row.riders.is_empty()
             || row.incomplete
@@ -38,8 +42,23 @@ pub(crate) fn size(data: &BlockArrayClipboard) -> Option<usize> {
 }
 
 pub(crate) fn write(data: &BlockArrayClipboard, mut output: &mut [u8]) -> std::io::Result<()> {
-    use std::io::Write;
-    for row in records(data) {
+    send(records(data), &mut output)
+}
+
+pub(crate) fn append(stored: &[Stored], output: &mut Vec<u8>) -> Option<()> {
+    if stored.len() > MAX_COUNT {
+        return None;
+    }
+    let rows = stored.iter().map(|entry| &entry.0);
+    output.try_reserve(transfer_size(rows.clone())?).ok()?;
+    send(rows, output).ok()
+}
+
+fn send<'a>(
+    rows: impl Iterator<Item = &'a Snapshot>,
+    output: &mut impl std::io::Write,
+) -> std::io::Result<()> {
+    for row in rows {
         for value in row.position {
             output.write_all(&value.to_be_bytes())?;
         }

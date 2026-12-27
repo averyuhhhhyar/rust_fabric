@@ -21,7 +21,7 @@ const MAX_TRANSFER: usize = 64 << 20;
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
 #[repr(i32)]
-enum Kind {
+pub(super) enum Kind {
     State = 0,
     Biome = 1,
     BlockEntity = 2,
@@ -49,21 +49,36 @@ pub(super) fn run(source: &mut Context, version: i32, clip: &mut Schematic) -> R
 // legacy tile payloads pass through the 1.13.2 compatibility boundary.
 // MCEditSchematicReader sends entity compounds through the entire chain.
 pub(super) fn alpha(source: &mut Context, clip: &mut Schematic) -> Result<()> {
+    alpha_using(clip, |version, kind, bytes| {
+        send(source, version, kind, bytes)
+    })
+}
+
+pub(super) fn alpha_using(
+    clip: &mut Schematic,
+    mut page: impl FnMut(i32, Kind, &[u8]) -> Result<Vec<u8>>,
+) -> Result<()> {
     const MC_1_13_2: i32 = 1631;
     let min = clip.region.min();
-    Transfer::new(|kind, bytes: &[u8]| send(source, MC_1_13_2, kind, bytes))
-        .tiles(clip, Some(min))?;
-    Transfer::new(|kind, bytes: &[u8]| send(source, -1, kind, bytes)).entities(clip, true)
+    Transfer::new(|kind, bytes: &[u8]| page(MC_1_13_2, kind, bytes)).tiles(clip, Some(min))?;
+    Transfer::new(|kind, bytes: &[u8]| page(-1, kind, bytes)).entities(clip, true)
 }
 
 fn send(source: &mut Context, version: i32, kind: Kind, bytes: &[u8]) -> Result<Vec<u8>> {
     // Give each page its own local-reference frame on the command thread.
-    Ok(source.with_level_java(|java, _| {
-        let rows = java.env.byte_array_from_slice(bytes)?;
-        let fixed = upgrade(java, version, kind as i32, &rows)?;
-        let output = java.env.cast_local::<JByteArray>(fixed)?;
-        java.env.convert_byte_array(&output)
-    })?)
+    Ok(source.with_level_java(|java, _| invoke(java, version, kind, bytes))?)
+}
+
+pub(super) fn invoke(
+    java: &mut Java,
+    version: i32,
+    kind: Kind,
+    bytes: &[u8],
+) -> fabric::Result<Vec<u8>> {
+    let rows = java.env.byte_array_from_slice(bytes)?;
+    let fixed = upgrade(java, version, kind as i32, &rows)?;
+    let output = java.env.cast_local::<JByteArray>(fixed)?;
+    java.env.convert_byte_array(&output)
 }
 
 fn name(bytes: &[u8]) -> Result<&str> {
@@ -82,7 +97,10 @@ fn tag(raw: &[u8]) -> Result<Compound> {
     Ok(data)
 }
 
-fn convert(s: &mut Schematic, send: impl FnMut(Kind, &[u8]) -> Result<Vec<u8>>) -> Result<()> {
+pub(super) fn convert(
+    s: &mut Schematic,
+    send: impl FnMut(Kind, &[u8]) -> Result<Vec<u8>>,
+) -> Result<()> {
     let mut transfer = Transfer::new(send);
     transfer.page(
         Kind::State,

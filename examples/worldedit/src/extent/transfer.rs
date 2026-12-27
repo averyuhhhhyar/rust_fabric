@@ -22,6 +22,10 @@ impl<'a> Reader<'a> {
         self.bytes.split_off(..n).ok_or_else(self.invalid)
     }
 
+    pub fn remaining(self) -> &'a [u8] {
+        self.bytes
+    }
+
     pub fn int(&mut self) -> Result<i32> {
         Ok(i32::from_be_bytes(
             self.take(4)?.try_into().map_err(|_| (self.invalid)())?,

@@ -22,19 +22,21 @@ use std::collections::{HashMap, hash_map::Entry};
 )]
 fn lookup(java: &mut Java, pairs: &JObject<'_>) -> fabric::Result<String> {}
 
+pub(super) fn names(java: &mut Java, pairs: &[[i32; 2]]) -> fabric::Result<String> {
+    let ids = java.env.new_int_array(pairs.len() * 2)?;
+    ids.set_region(java.env, 0, pairs.as_flattened())?;
+    lookup(java, &ids)
+}
+
 pub(super) fn load(source: &mut Context, tags: Compound) -> Result<Schematic> {
     let mut clip = read(tags, |pairs| {
-        Ok(source.with_level_java(|java, _| {
-            let ids = java.env.new_int_array(pairs.len() * 2)?;
-            ids.set_region(java.env, 0, pairs.as_flattened())?;
-            lookup(java, &ids)
-        })?)
+        Ok(source.with_level_java(|java, _| names(java, pairs))?)
     })?;
     super::upgrade::alpha(source, &mut clip)?;
     Ok(clip)
 }
 
-fn bounds(tags: &Compound) -> Result<(CuboidRegion, Point)> {
+pub(super) fn bounds(tags: &Compound) -> Result<(CuboidRegion, Point)> {
     let dimension = |key: &str| match tags.get(key) {
         Some(Value::Short(n)) if *n > 0 => Ok(i32::from(*n) - 1),
         _ => Err(invalid()),
@@ -170,7 +172,7 @@ fn resolve(
     Ok(palette)
 }
 
-fn read(
+pub(super) fn read(
     mut tags: Compound,
     mut names: impl FnMut(&[[i32; 2]]) -> Result<String>,
 ) -> Result<Schematic> {

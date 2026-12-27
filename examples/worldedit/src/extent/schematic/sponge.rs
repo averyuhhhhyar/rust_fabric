@@ -18,6 +18,7 @@ use std::{
 
 mod alpha;
 mod occupants;
+mod streams;
 mod upgrade;
 mod v2;
 type Compound = HashMap<String, Value>;
@@ -186,6 +187,13 @@ fn encode_blocks(s: &Schematic, format: Sponge) -> Result<Compound> {
 }
 
 pub(super) fn write(s: &Schematic, format: Sponge, mut file: impl Write) -> Result<()> {
+    let mut encoder = GzEncoder::new(&mut file, Compression::default());
+    write_root(s, format, DATA_VERSION, &mut encoder)?;
+    encoder.finish().map_err(io_error)?;
+    Ok(())
+}
+
+fn write_root(s: &Schematic, format: Sponge, version: i32, mut output: impl Write) -> Result<()> {
     let size = s.region.size();
     let dim = |n| {
         u16::try_from(n)
@@ -197,7 +205,7 @@ pub(super) fn write(s: &Schematic, format: Sponge, mut file: impl Write) -> Resu
     }
     let mut schematic = Compound::from([
         ("Version".into(), Value::Int(format as i32)),
-        ("DataVersion".into(), Value::Int(DATA_VERSION)),
+        ("DataVersion".into(), Value::Int(version)),
         ("Width".into(), dim(size.x)?),
         ("Height".into(), dim(size.y)?),
         ("Length".into(), dim(size.z)?),
@@ -213,12 +221,11 @@ pub(super) fn write(s: &Schematic, format: Sponge, mut file: impl Write) -> Resu
         schematic.insert("Entities".into(), occupants::encode(&s.occupants, base)?);
     }
     let blocks = encode_blocks(s, format)?;
-    let mut encoder = GzEncoder::new(&mut file, Compression::default());
     match format {
         Sponge::V2 => {
             v2::populate(s, &mut schematic, blocks)?;
             let options = fastnbt::SerOpts::new().root_name("Schematic");
-            fastnbt::to_writer_with_opts(&mut encoder, &schematic, options)
+            fastnbt::to_writer_with_opts(&mut output, &schematic, options)
         }
         Sponge::V3 => {
             schematic.insert("Metadata".into(), metadata(s.origin));
@@ -229,12 +236,10 @@ pub(super) fn write(s: &Schematic, format: Sponge, mut file: impl Write) -> Resu
                 schematic.insert("Biomes".into(), Value::Compound(tags));
             }
             let root = Compound::from([("Schematic".into(), Value::Compound(schematic))]);
-            fastnbt::to_writer(&mut encoder, &root)
+            fastnbt::to_writer(&mut output, &root)
         }
     }
-    .map_err(|_| Error::message("Failed to save schematic."))?;
-    encoder.finish().map_err(io_error)?;
-    Ok(())
+    .map_err(|_| Error::message("Failed to save schematic."))
 }
 
 fn extent(s: &Compound, version: i32) -> Result<(CuboidRegion, Point)> {

@@ -53,6 +53,7 @@ OBSERVATIONS = {
     "MaskChecks": 20,
     "ConfigurationChecks": 18,
     "AssetChecks": 16,
+    "FileClipboardChecks": 21,
     "SchematicChecks": 12,
     "TranslationChecks": 12,
     "RegenChecks": 6,
@@ -402,6 +403,27 @@ CHECKS = {
         "com.sk89q.worldedit.util.asset.AssetLoadTask",
         "com.sk89q.worldedit.util.asset.ImageHeightmapLoader",
         "com.sk89q.worldedit.util.asset.holder.ImageHeightmap",
+    ],
+    "FileClipboardChecks": [
+        "com.sk89q.worldedit.extent.clipboard.io." + name
+        for name in (
+            "BuiltInClipboardFormat",
+            "ClipboardFormat",
+            "ClipboardFormats",
+            "ClipboardReader",
+            "ClipboardWriter",
+            "MCEditSchematicReader",
+            "NBTSchematicReader",
+            "SchematicLoadException",
+            "SpongeSchematicReader",
+            "SpongeSchematicWriter",
+            "sponge.ReaderUtil",
+            "sponge.SpongeSchematicV1Reader",
+            "sponge.SpongeSchematicV2Reader",
+            "sponge.SpongeSchematicV2Writer",
+            "sponge.SpongeSchematicV3Reader",
+            "sponge.SpongeSchematicV3Writer",
+        )
     ],
     "SchematicChecks": [
         "com.sk89q.worldedit.internal.SchematicsEventListener",
@@ -807,6 +829,7 @@ def check_declarations(name, original, candidate):
 EXPORTS = {
     "PlatformChecks": ("PlatformSelection", "PlatformManager"),
     "MaskChecks": ("Splatter", "SplatterMask"),
+    "FileClipboardChecks": ("SchematicStreams", "SpongeSchematicV3Writer"),
     "SchematicChecks": ("SchematicPaths", "SchematicsManager"),
     "AssetChecks": ("AssetColors", "ImageHeightmap"),
     "CommonRegistryChecks": ("PlatformSelection", "PlatformManager"),
@@ -849,6 +872,7 @@ EXPORTS = {
 }
 # The first native call can precede the operation whose export we require.
 FIRST_EXPORT = {
+    "FileClipboardChecks": "PlatformSelection",
     "SchematicChecks": "PlatformSelection",
     "BundledChecks": "SideEffects",
     "ProxyChecks": "EventDispatch",
@@ -930,6 +954,7 @@ def check_blocked(name, status, output, marker):
             "ToolChecks",
             "TranslationChecks",
             "PlatformChecks",
+            "FileClipboardChecks",
             "SchematicChecks",
         ),
     )
