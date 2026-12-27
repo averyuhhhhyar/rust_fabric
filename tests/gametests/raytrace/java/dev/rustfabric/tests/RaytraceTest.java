@@ -36,14 +36,17 @@ public final class RaytraceTest implements FabricClientGameTest {
         settings.framerateLimit().set(Options.UNLIMITED_FRAMERATE_CUTOFF);
     }
 
-    private static void verifyVideo(Minecraft client) {
+    private static void verifyVideo(Minecraft client, String backend) {
+        String current = RenderSystem.getDevice().getDeviceInfo().backendName();
+        if (!backend.equalsIgnoreCase(current))
+            throw new AssertionError("Backend changed from " + backend + " to " + current);
         var settings = client.options;
         if (settings.enableVsync().get()
             || settings.framerateLimit().get() != Options.UNLIMITED_FRAMERATE_CUTOFF
             || settings.graphicsPreset().get() != GraphicsPreset.FANCY
             || settings.renderDistance().get() != 16 || settings.simulationDistance().get() != 12)
             throw new AssertionError("GameTest changed video settings");
-        System.out.println("RT_VIDEO preset=fancy vsync=false fps=unlimited render=16 simulation=12");
+        System.out.println("RT_VIDEO preset=fancy vsync=false fps=unlimited render=16 simulation=12 backend=" + current);
     }
 
     private static boolean playerLoaded(Minecraft client) {
@@ -82,7 +85,7 @@ public final class RaytraceTest implements FabricClientGameTest {
         try {
             return (long) Class.forName("dev.rustfabric.raytrace.Native")
                 .getMethod("renderCalls").invoke(null);
-        } catch (NoSuchMethodException e) {
+        } catch (ClassNotFoundException e) {
             return -1;
         } catch (ReflectiveOperationException e) {
             throw new AssertionError(e);
@@ -271,9 +274,9 @@ public final class RaytraceTest implements FabricClientGameTest {
 
     @Override
     public void runTest(ClientGameTestContext context) {
-        boolean available = context.computeOnClient(c ->
-            RenderSystem.getDevice().getDeviceInfo().backendName().equalsIgnoreCase("Vulkan")
-            && !Boolean.getBoolean("rustfabric.vulkan.disableRayQuery"));
+        String backend = context.computeOnClient(c -> RenderSystem.getDevice().getDeviceInfo().backendName());
+        boolean available = backend.equalsIgnoreCase("Vulkan")
+            && !Boolean.getBoolean("rustfabric.vulkan.disableRayQuery");
         context.waitFor(c -> c.gui.screen() != null
             && c.gui.screen().getClass().getSimpleName().equals("Startup"));
         context.waitTicks(2);
@@ -300,7 +303,7 @@ public final class RaytraceTest implements FabricClientGameTest {
             context.waitFor(RaytraceTest::playerLoaded, TestServerConnection.DEFAULT_CHUNK_LOAD_TIMEOUT);
             // Still drain Fabric's lighting and render queues after each check.
             world.getConnection().waitForChunksRender(false);
-            context.runOnClient(RaytraceTest::verifyVideo);
+            context.runOnClient(c -> verifyVideo(c, backend));
             if (available) {
                 var server = world.getServer();
                 server.runCommand("gamemode spectator @a");

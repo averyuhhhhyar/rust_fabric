@@ -10,7 +10,7 @@ Build Minecraft Fabric mods in Rust 2024. Cargo Fabric generates a Java entrypoi
 | --- | --- |
 | [HelloWorld](examples/hello-world/src/lib.rs) | Open the survival inventory. Each opening prints the occupied slots once. |
 | [WorldEdit](examples/worldedit/README.md) | Test selections, block edits and undo on a disposable world. This is a partial port with its own [GPL license](examples/worldedit/resources/LICENSE.txt) and [notices](examples/worldedit/resources/NOTICE.txt). |
-| [Ray tracing](examples/raytrace/src/lib.rs) | Try hardware ray queries on a compatible Vulkan device. See the [rendering tests and limits](docs/testing.md). |
+| [Ray tracing](examples/raytrace/src/lib.rs) | Try hardware ray queries on a compatible Vulkan device. See the [rendering tests and limits](examples/raytrace/README.md). |
 
 ## Build HelloWorld
 
