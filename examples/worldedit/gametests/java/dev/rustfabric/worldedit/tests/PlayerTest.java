@@ -66,6 +66,10 @@ public final class PlayerTest {
     public void liveActor(GameTestHelper test) throws Exception {
         var level = test.getLevel();
         var server = level.getServer();
+        var manager = WorldEdit.getInstance().getPlatformManager();
+        test.assertTrue(manager.getPreferred(Capability.WORLD_EDITING).valueOrThrow() == FabricWorldEdit.getPlatform(),
+            "Fabric editing provider lost");
+        test.assertTrue(!manager.getExecutorService().isShutdown(), "Platform not ready");
         var players = server.getPlayerList();
         var profile = new GameProfile(UUID.randomUUID(), "RFActor");
         var cookie = CommonListenerCookie.createInitial(profile, false);
