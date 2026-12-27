@@ -97,17 +97,34 @@ impl Mask {
         source: &mut Context,
         input: &str,
         arg: &str,
+        primary: Option<crate::math::BlockVector3>,
     ) -> Result<Self> {
-        Self::parse_with(input, arg, |spec| {
-            let state = blocks.state(source, spec, arg)?;
-            Ok(split_state(&blocks.info(source, state)?.name).0.to_owned())
+        let mut reader = super::input::Reader::new(primary, false);
+        Self::parse_with(input, arg, |spec, term| {
+            let parsed = reader.read(
+                blocks,
+                source,
+                spec,
+                super::input::Argument::Mask(arg, term),
+            )?;
+            let name = &blocks.info(source, parsed.state)?.name;
+            let (id, all) = split_state(name);
+            Ok(BlockMatch {
+                id: id.to_owned(),
+                properties: parsed.fixed.unwrap_or_else(|| {
+                    all.split(',')
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_owned)
+                        .collect()
+                }),
+            })
         })
     }
 
     fn parse_with(
         input: &str,
         arg: &str,
-        mut resolve: impl FnMut(&str) -> Result<String>,
+        mut resolve: impl FnMut(&str, &str) -> Result<BlockMatch>,
     ) -> Result<Self> {
         let no_match =
             |name: &str| Error::bad_value(arg, format!("No match for '{name}'."), "any mask");
@@ -129,17 +146,7 @@ impl Mask {
                 _ => {
                     let mut blocks = Vec::new();
                     for block in parts(spec) {
-                        let id = resolve(block).map_err(|error| match error {
-                            Error::Invalid { .. } => no_match(spec),
-                            error => error,
-                        })?;
-                        let (_, values) = split_state(super::block_spec(block));
-                        let properties = values
-                            .split(',')
-                            .filter(|s| !s.is_empty())
-                            .map(str::to_lowercase)
-                            .collect();
-                        blocks.push(BlockMatch { id, properties });
+                        blocks.push(resolve(block, spec)?);
                     }
                     Predicate::Blocks(blocks)
                 }
@@ -195,9 +202,23 @@ mod tests {
     use super::*;
     use fabric::server::blocks::StateTraits;
     fn parse(input: &str) -> Result<Mask> {
-        Mask::parse_with(input, "<mask>", |name| match split_state(name).0 {
-            "stone" | "glass" | "oak_slab" => Ok(format!("minecraft:{}", split_state(name).0)),
-            _ => Err(Error::bad_value("<mask>", "unknown block", "any pattern")),
+        Mask::parse_with(input, "<mask>", |name, term| match split_state(name).0 {
+            "stone" | "glass" | "oak_slab" => {
+                let (id, values) = split_state(name);
+                Ok(BlockMatch {
+                    id: format!("minecraft:{id}"),
+                    properties: values
+                        .split(',')
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_owned)
+                        .collect(),
+                })
+            }
+            _ => Err(Error::bad_value(
+                "<mask>",
+                format!("No match for '{term}'."),
+                "any mask",
+            )),
         })
     }
 

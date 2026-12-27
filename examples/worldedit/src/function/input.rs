@@ -1,0 +1,444 @@
+// SPDX-FileCopyrightText: sk89q, WorldEdit team and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Block inputs shared by patterns, masks and fuzzy random-state choices.
+//! A hand or primary position captures a value when the input is parsed.
+//! Never memoize those names as stable block IDs in the player's catalog.
+use super::{BlockCatalog, Error, Result, block_spec, mask::resolve_properties, split_state};
+use crate::{
+    math::BlockVector3 as Point,
+    util::{
+        numbers::integer,
+        string::{byte_index, find_matching_close_bracket, split_outside_brackets},
+    },
+    world::registry::legacy_block,
+};
+use fabric::server::{blocks::StateId, commands::Context, player::Hand};
+use std::{collections::HashMap, sync::Arc};
+
+type Snapshot = (StateId, Option<Arc<[u8]>>);
+pub(super) struct Reader {
+    primary: Option<Point>,
+    captured: Option<Snapshot>,
+    tags: bool,
+}
+
+pub(super) struct Parsed {
+    pub state: StateId,
+    pub tag: Option<Arc<[u8]>>,
+    /// None fixes every property, as with a legacy ID, hand or pos1.
+    /// An ordinary unqualified name has an empty list of fixed properties.
+    pub fixed: Option<Vec<String>>,
+}
+
+impl Reader {
+    pub fn new(primary: Option<Point>, tags: bool) -> Self {
+        Self {
+            primary,
+            captured: None,
+            tags,
+        }
+    }
+    fn position(&mut self, source: &mut Context, arg: Argument<'_>) -> Result<Snapshot> {
+        if let Some(sample) = &self.captured {
+            return Ok(sample.clone());
+        }
+        let missing = || arg.invalid("Make a region selection first.");
+        let p = self.primary.ok_or_else(missing)?;
+        let at = [[p.x, p.y, p.z]];
+        let (raw, tag) = if self.tags {
+            let row = source.snapshot_points_with_entities(&at)?;
+            (row.states[0], row.entities.get(0).cloned())
+        } else {
+            let mut raw = [-1];
+            source.snapshot_points_into(&at, &mut raw)?;
+            (raw[0], None)
+        };
+        let value = (StateId::from_raw(raw).ok_or_else(missing)?, tag);
+        self.captured = Some(value.clone());
+        Ok(value)
+    }
+
+    pub fn read(
+        &mut self,
+        blocks: &mut BlockCatalog,
+        source: &mut Context,
+        input: &str,
+        arg: Argument<'_>,
+    ) -> Result<Parsed> {
+        let trimmed = block_spec(input);
+        let raw = if trimmed.contains([';', '|']) {
+            let parts = split_outside_brackets(trimmed, |c| matches!(c, ';' | '|'));
+            let name = parts[0];
+            // Do not discard unimplemented legacy entity data.
+            let kind = name
+                .split(['[', '{'])
+                .next()
+                .unwrap_or_default()
+                .to_ascii_lowercase();
+            if parts[1..].iter().any(|s| !s.is_empty())
+                && (kind.ends_with("_sign")
+                    || kind.ends_with("_head")
+                    || kind.ends_with("_skull")
+                    || kind.ends_with("spawner"))
+            {
+                return Err(arg.invalid("Legacy block entity data is unsupported."));
+            }
+            name
+        } else {
+            trimmed
+        };
+        if let Some(name) = legacy(raw) {
+            return Ok(Parsed {
+                state: blocks.state(source, name, arg.label())?,
+                tag: None,
+                fixed: None,
+            });
+        }
+        let (ty, props) = sections(raw, arg)?;
+        let (base, tag, inherited) = match ty.to_ascii_lowercase().as_str() {
+            "hand" | "offhand" => {
+                let (key, side) = if ty.eq_ignore_ascii_case("hand") {
+                    ("hand", Hand::Main)
+                } else {
+                    ("offhand", Hand::Off)
+                };
+                if source.player_id()?.is_none() {
+                    return Err(arg.invalid(format!("Input '{key}' requires a player!")));
+                }
+                let key = source
+                    .held_item(side)?
+                    .unwrap_or_else(|| "minecraft:air".into());
+                let Some(id) = source.block_state(&key)? else {
+                    let translation =
+                        source.with_java(|java| crate::command::description_keys(java, &key))?;
+                    let item = translation.trim_end_matches('\n');
+                    return Err(arg.invalid(format!("The item '{item}' is not a block.")));
+                };
+                (id, None, true)
+            }
+            "pos1" => {
+                let (base, tag) = self.position(source, arg)?;
+                (base, tag, true)
+            }
+            _ => {
+                let default = match blocks.state(source, ty, arg.label()) {
+                    Ok(state) => state,
+                    Err(Error::Invalid { .. }) => {
+                        return Err(
+                            arg.unknown(format!("Block name '{input}' was not recognized."))
+                        );
+                    }
+                    Err(e) => return Err(e),
+                };
+                (default, None, false)
+            }
+        };
+        let Some(props) = props else {
+            return Ok(Parsed {
+                state: base,
+                tag,
+                fixed: (!inherited).then(Vec::new),
+            });
+        };
+        let info = &blocks.info(source, base)?.name;
+        let (id, defaults) = split_state(info);
+        let properties = source.block_properties(id)?.unwrap_or_default();
+        // Resolve each supplied field in order. An invalid first value takes
+        // precedence over a duplicate or malformed field later in the string.
+        let fixed = fields(props, id, arg, |key, value| {
+            if !properties.iter().any(|p| p.name == key) {
+                return Ok(None);
+            }
+            let requested = HashMap::from([(key.to_owned(), value.to_owned())]);
+            resolve_properties(&requested, &properties, source, base)
+                .map(|v| Some(v.into_iter().next()))
+                .map_err(Error::Game)
+        })?;
+        let request = apply(id, defaults, &fixed);
+        let state = if request == *info {
+            base
+        } else {
+            source
+                .block_state(&request)?
+                .ok_or_else(|| arg.unknown(format!("Block name '{input}' was not recognized.")))?
+        };
+        Ok(Parsed {
+            state,
+            tag,
+            fixed: (!inherited).then_some(fixed),
+        })
+    }
+}
+
+/// BlocksMaskParser only replaces NoMatchException. Format and actor
+/// failures retain the original diagnostic, even inside a negated list.
+#[derive(Clone, Copy)]
+pub(super) enum Argument<'a> {
+    Pattern(&'a str),
+    Mask(&'a str, &'a str),
+}
+impl<'a> Argument<'a> {
+    fn label(self) -> &'a str {
+        match self {
+            Self::Pattern(name) | Self::Mask(name, _) => name,
+        }
+    }
+    fn invalid(self, reason: impl Into<String>) -> Error {
+        let expected = match self {
+            Self::Pattern(_) => "any pattern",
+            Self::Mask(..) => "any mask",
+        };
+        Error::bad_value(self.label(), reason, expected)
+    }
+    fn unknown(self, reason: String) -> Error {
+        match self {
+            Self::Mask(_, term) => self.invalid(format!("No match for '{term}'.")),
+            Self::Pattern(_) => self.invalid(reason),
+        }
+    }
+}
+
+fn legacy(input: &str) -> Option<&'static str> {
+    let (number, data) = input.split_once(':').unwrap_or((input, "0"));
+    if let Some(id) = integer(number) {
+        return legacy_block(id, integer(data)?);
+    }
+    if input.len() > 10 {
+        return None;
+    }
+    Some(match input.to_ascii_lowercase().as_str() {
+        "white" => "minecraft:white_wool",
+        "black" => "minecraft:black_wool",
+        "blue" => "minecraft:blue_wool",
+        "brown" => "minecraft:brown_wool",
+        "cyan" => "minecraft:cyan_wool",
+        "gray" | "grey" => "minecraft:gray_wool",
+        "green" => "minecraft:green_wool",
+        "light_blue" | "lightblue" => "minecraft:light_blue_wool",
+        "light_gray" | "light_grey" | "lightgray" | "lightgrey" => "minecraft:light_gray_wool",
+        "lime" => "minecraft:lime_wool",
+        "magenta" => "minecraft:magenta_wool",
+        "orange" => "minecraft:orange_wool",
+        "pink" => "minecraft:pink_wool",
+        "purple" => "minecraft:purple_wool",
+        "yellow" => "minecraft:yellow_wool",
+        "red" => "minecraft:red_wool",
+        _ => return None,
+    })
+}
+
+fn sections<'a>(input: &'a str, arg: Argument<'_>) -> Result<(&'a str, Option<&'a str>)> {
+    let (ty, values) = if let Some(start) = input.find(['[', '{']) {
+        let index = input[..start].encode_utf16().count();
+        let bracket = input.as_bytes()[start] == b'[';
+        if start + 1 == input.len() {
+            let mark = if bracket { "bracket" } else { "brace" };
+            return Err(arg.invalid(format!("Invalid format. Hanging {mark} at '{index}'.")));
+        }
+        let end = find_matching_close_bracket(input, index)
+            .and_then(|n| byte_index(input, n))
+            .ok_or_else(|| {
+                arg.invalid(if bracket {
+                    "State is missing trailing ']'"
+                } else {
+                    "NBT is missing trailing '}'"
+                })
+            })?;
+        if !bracket || input[end + 1..].starts_with('{') {
+            return Err(arg.invalid("Inline block entity data is unsupported."));
+        }
+        let tail = &input[end + 1..];
+        if !tail.is_empty() {
+            let reason = if tail.starts_with('[') {
+                format!("Only one block state section is allowed, found '{tail}'")
+            } else {
+                format!("Unexpected text after block: '{tail}'")
+            };
+            return Err(arg.unknown(reason));
+        }
+        (&input[..start], Some(&input[start + 1..end]))
+    } else {
+        (input, None)
+    };
+    if ty.is_empty() {
+        return Err(arg.invalid(format!("Missing block type in '{input}'")));
+    }
+    Ok((ty, values))
+}
+
+fn fields(
+    raw: &str,
+    id: &str,
+    arg: Argument<'_>,
+    mut resolve: impl FnMut(&str, &str) -> Result<Option<Option<String>>>,
+) -> Result<Vec<String>> {
+    let tokens = raw.trim_end_matches(',');
+    if tokens.is_empty() && !raw.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut fixed = Vec::new();
+    for field in tokens.split(',') {
+        let malformed = || arg.invalid(format!("Bad state format in {field}"));
+        let (key, value) = field
+            .trim_end_matches('=')
+            .split_once('=')
+            .ok_or_else(malformed)?;
+        if value.contains('=') {
+            return Err(malformed());
+        }
+        if fixed
+            .iter()
+            .any(|pair: &String| pair.split_once('=').is_some_and(|p| p.0 == key))
+        {
+            return Err(arg.invalid(format!("Duplicate property: {key}")));
+        }
+        let entry = resolve(key, value)?
+            .ok_or_else(|| arg.unknown(format!("Unknown property '{key}' for block '{id}'")))?
+            .ok_or_else(|| arg.unknown(format!("Unknown value '{value}' for property '{key}'")))?;
+        fixed.push(entry);
+    }
+    Ok(fixed)
+}
+
+fn apply(id: &str, defaults: &str, fixed: &[String]) -> String {
+    if defaults.is_empty() {
+        return id.to_owned();
+    }
+    let mut text = format!("{id}[");
+    for (i, pair) in defaults.split(',').enumerate() {
+        if i != 0 {
+            text.push(',')
+        }
+        let key = pair.split_once('=').map(|p| p.0);
+        let value = fixed
+            .iter()
+            .find(|item| item.split_once('=').map(|p| p.0) == key);
+        text.push_str(value.map_or(pair, String::as_str));
+    }
+    text.push(']');
+    text
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn reason<T>(r: Result<T>) -> String {
+        if let Err(Error::Invalid { reason, .. }) = r {
+            reason
+        } else {
+            panic!("missing diagnostic")
+        }
+    }
+
+    #[test]
+    fn aliases_include_java_numbers_and_exact_legacy_metadata() {
+        for (input, expected) in [
+            ("1", "minecraft:stone"),
+            ("+１", "minecraft:stone"),
+            ("０１:０", "minecraft:stone"),
+            ("35:14", "minecraft:red_wool"),
+            ("GREY", "minecraft:gray_wool"),
+            ("lightGrey", "minecraft:light_gray_wool"),
+            ("Light_Blue", "minecraft:light_blue_wool"),
+            ("17:4", "minecraft:oak_log[axis=x]"),
+        ] {
+            assert_eq!(legacy(input), Some(expected), "{input}")
+        }
+        for malformed in [
+            "17:16",
+            "17:-1",
+            "2147483648",
+            "minecraft:1",
+            "1:bad",
+            "red[]",
+            "1[x=y]",
+        ] {
+            assert_eq!(legacy(malformed), None, "{malformed}");
+        }
+    }
+
+    #[test]
+    fn sections_count_utf16_units_and_keep_the_invalid_suffix() {
+        assert_eq!(
+            sections("oak_log[axis=z]", Argument::Pattern("test")).unwrap(),
+            ("oak_log", Some("axis=z"))
+        );
+        for (input, error) in [
+            ("[", "Invalid format. Hanging bracket at '0'."),
+            ("🙂[", "Invalid format. Hanging bracket at '2'."),
+            ("oak_log[axis=x", "State is missing trailing ']'"),
+            ("[]", "Missing block type in '[]'"),
+            (
+                "stone[a=b]trailing",
+                "Unexpected text after block: 'trailing'",
+            ),
+            (
+                "stone[a=b][c=d]",
+                "Only one block state section is allowed, found '[c=d]'",
+            ),
+        ] {
+            assert_eq!(reason(sections(input, Argument::Pattern("test"))), error)
+        }
+    }
+
+    #[test]
+    fn masks_preserve_syntax_and_rewrite_only_unknown_blocks_or_properties() {
+        let arg = Argument::Mask("<mask>", "stone,oak_log[axis=X]");
+        let bad = fields("axis=X", "minecraft:oak_log", arg, |_, _| Ok(Some(None)));
+        assert_eq!(reason(bad), "No match for 'stone,oak_log[axis=X]'.");
+        let duplicate = fields("axis=x,axis=z", "minecraft:oak_log", arg, |_, _| {
+            Ok(Some(Some("axis=x".into())))
+        });
+        assert_eq!(reason(duplicate), "Duplicate property: axis");
+        assert_eq!(
+            reason(sections("oak_log[", arg)),
+            "Invalid format. Hanging bracket at '7'."
+        );
+        assert_eq!(
+            reason(sections("oak_log[]extra", arg)),
+            "No match for 'stone,oak_log[axis=X]'."
+        );
+    }
+
+    #[test]
+    fn explicit_state_properties_override_only_matching_keys() {
+        let parse = |s: &str| {
+            fields(
+                s,
+                "minecraft:oak_stairs",
+                Argument::Pattern("test"),
+                |k, v| {
+                    if k != "half" {
+                        return Ok(None);
+                    }
+                    Ok(Some((v == "top").then(|| "half=top".to_owned())))
+                },
+            )
+        };
+        for expr in ["half=top", "half=top=", "half=top,,"] {
+            let changes = parse(expr).unwrap();
+            assert_eq!(
+                apply(
+                    "oak_stairs",
+                    "facing=east,half=bottom,waterlogged=false",
+                    &changes
+                ),
+                "oak_stairs[facing=east,half=top,waterlogged=false]"
+            );
+        }
+        for (s, error) in [
+            ("", "Bad state format in "),
+            ("half=top,half=top", "Duplicate property: half"),
+            ("half=A,half=top", "Unknown value 'A' for property 'half'"),
+            (
+                "Half=top",
+                "Unknown property 'Half' for block 'minecraft:oak_stairs'",
+            ),
+            ("half=", "Bad state format in half="),
+            ("half=x=y", "Bad state format in half=x=y"),
+        ] {
+            assert_eq!(reason(parse(s)), error);
+        }
+    }
+}

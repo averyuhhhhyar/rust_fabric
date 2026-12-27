@@ -35,6 +35,7 @@ mod report;
 mod schematic;
 mod scripting;
 mod search;
+pub(crate) use search::description_keys;
 mod selection;
 mod smooth;
 mod snapshot;
@@ -360,13 +361,20 @@ impl Call<'_, '_, '_> {
             self.state.clipboard.as_ref(),
             input,
             arg,
+            self.state.selector.placement_primary(),
         )
     }
     fn block(&mut self, input: &str) -> Result<StateId> {
         self.state.blocks.state(self.source, input, "<pattern>")
     }
     fn mask(&mut self, input: &str, arg: &str) -> Result<Mask> {
-        Mask::parse(&mut self.state.blocks, self.source, input, arg)
+        Mask::parse(
+            &mut self.state.blocks,
+            self.source,
+            input,
+            arg,
+            self.state.selector.placement_primary(),
+        )
     }
     fn edit(&mut self, action: impl FnOnce(&mut EditSession) -> Result<()>) -> Result<usize> {
         self.require_world()?;

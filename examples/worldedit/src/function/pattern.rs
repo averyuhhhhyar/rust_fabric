@@ -3,7 +3,11 @@
 mod apply;
 mod choices;
 mod repeating;
-use super::{BlockCatalog, parts};
+use super::{
+    BlockCatalog,
+    input::{Argument, Parsed, Reader},
+    parts,
+};
 use crate::{extent::clipboard::ClipboardHolder, math::BlockVector3 as Point};
 use repeating::Repeating;
 use std::sync::Arc;
@@ -47,6 +51,7 @@ pub(crate) enum Pattern {
         noise: Noise,
     },
     Block(StateId),
+    Tagged(StateId, Arc<[u8]>),
     Random {
         choices: Vec<(f64, Pattern)>,
         total: f64,
@@ -66,6 +71,14 @@ impl Sample<'_> {
 }
 
 impl Pattern {
+    fn literal(Parsed { state, tag, .. }: Parsed) -> Self {
+        if let Some(data) = tag {
+            Self::Tagged(state, data)
+        } else {
+            Self::Block(state)
+        }
+    }
+
     fn single(
         blocks: &mut BlockCatalog,
         source: &mut Context,
@@ -73,6 +86,7 @@ impl Pattern {
         input: &str,
         arg: &str,
         remaining: &mut usize,
+        reader: &mut Reader,
     ) -> Result<Self> {
         if let Some(value) = input.strip_prefix('^') {
             if value.len() - value.trim_start_matches('^').len() >= 32 {
@@ -83,11 +97,11 @@ impl Pattern {
                 ));
             }
             return apply::Applying::parse(value, arg, |input| {
-                Self::single(blocks, source, clipboard, input, arg, remaining)
+                Self::single(blocks, source, clipboard, input, arg, remaining, reader)
             });
         }
         if input.starts_with("##") || input.starts_with('*') {
-            return choices::choices(blocks, source, input, arg, remaining);
+            return choices::choices(blocks, source, input, arg, remaining, reader);
         }
         if let Some(offset) = repeating::offset(input, arg)? {
             let holder = clipboard.ok_or_else(|| {
@@ -103,7 +117,9 @@ impl Pattern {
                 air: blocks.state(source, "minecraft:air", arg)?,
             }));
         }
-        Ok(Self::Block(blocks.state(source, input, arg)?))
+        reader
+            .read(blocks, source, input, Argument::Pattern(arg))
+            .map(Self::literal)
     }
 
     pub fn parse(
@@ -112,14 +128,24 @@ impl Pattern {
         clipboard: Option<&ClipboardHolder>,
         input: &str,
         arg: &str,
+        primary: Option<Point>,
     ) -> Result<Self> {
         if input.is_empty() {
             return Err(Error::usage("Not enough arguments."));
         }
         let mut remaining = choices::MAX_STATES;
+        let mut reader = Reader::new(primary, true);
         // RandomPatternParser declines a lone component, even "1%stone".
         if parts(input).nth(1).is_none() {
-            return Self::single(blocks, source, clipboard, input, arg, &mut remaining);
+            return Self::single(
+                blocks,
+                source,
+                clipboard,
+                input,
+                arg,
+                &mut remaining,
+                &mut reader,
+            );
         }
         let mut choices = Vec::new();
         let mut total = 0.;
@@ -137,7 +163,15 @@ impl Pattern {
                 }
                 None => (1., component),
             };
-            let parsed = Self::single(blocks, source, clipboard, block, arg, &mut remaining)?;
+            let parsed = Self::single(
+                blocks,
+                source,
+                clipboard,
+                block,
+                arg,
+                &mut remaining,
+                &mut reader,
+            )?;
             total += weight;
             choices.push((total, parsed));
         }
@@ -190,6 +224,10 @@ impl Pattern {
         Ok(match self {
             Self::Apply(apply) => Sample::block(resolve(apply)?),
             Self::Block(block) => Sample::block(*block),
+            Self::Tagged(state, tag) => Sample {
+                state: *state,
+                tag: Some(tag),
+            },
             Self::Clipboard(pattern) => pattern.sample(at),
             Self::States { ids, noise } => {
                 let index = noise.sample(ids.len() as f64) as usize;

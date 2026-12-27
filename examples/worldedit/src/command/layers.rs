@@ -142,6 +142,7 @@ pub(super) fn flora(call: &mut Call, args: &mut Arguments) -> Result<()> {
             None,
             "300%short_grass,5%poppy,5%dandelion",
             "[density]",
+            None,
         )?;
         let mut desert = Pattern::parse(
             &mut call.state.blocks,
@@ -149,6 +150,7 @@ pub(super) fn flora(call: &mut Call, args: &mut Arguments) -> Result<()> {
             None,
             "30%dead_bush,20%cactus,300%air",
             "[density]",
+            None,
         )?;
         let mut noise = Noise::new();
         call.edit(|edit| {

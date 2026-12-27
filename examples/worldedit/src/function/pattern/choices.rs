@@ -4,7 +4,10 @@
 //! RandomStatePatternParser and BlockCategoryPatternParser. Resolve registry
 //! members at bind time, sample the compact state list locally per visit.
 use super::{BlockCatalog, Context, Error, Noise, Pattern, Result, StateId};
-use crate::function::{block_spec, split_state};
+use crate::function::{
+    input::{Argument, Reader},
+    split_state,
+};
 use fabric::java::{JByteArray, JObject, Java};
 
 /// Count across all weighted alternatives, not per tag. A full 26.4.1
@@ -33,6 +36,7 @@ pub(super) fn choices(
     input: &str,
     arg: &str,
     remaining: &mut usize,
+    reader: &mut Reader,
 ) -> Result<Pattern> {
     let (tag, every, sample, fixed) = if let Some(name) = input.strip_prefix("##") {
         let (every, id) = name
@@ -41,12 +45,14 @@ pub(super) fn choices(
         (id.to_lowercase(), every, -1, String::new())
     } else {
         let raw = &input[1..];
-        let id = blocks.state(source, raw, arg)?;
-        let spec = block_spec(raw).to_lowercase();
-        let (_, states) = split_state(&spec);
-        let fields: Vec<_> = states
-            .split(',')
-            .filter_map(|s| s.split_once('=').map(|p| p.0.trim()))
+        let parsed = reader.read(blocks, source, raw, Argument::Pattern(arg))?;
+        let id = parsed.state;
+        let Some(fixed) = &parsed.fixed else {
+            return Ok(Pattern::literal(parsed));
+        };
+        let fields: Vec<_> = fixed
+            .iter()
+            .filter_map(|s| s.split_once('=').map(|p| p.0))
             .collect();
         let (_, canonical) = split_state(&blocks.info(source, id)?.name);
         if fields.len() == canonical.split(',').filter(|s| !s.is_empty()).count() {

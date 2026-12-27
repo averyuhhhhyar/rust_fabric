@@ -252,7 +252,7 @@ fn valid_mask(source: &mut Context, mask: &str, arg: &str) -> fabric::Result<boo
         Error,
         function::{BlockCatalog, Mask},
     };
-    match Mask::parse(&mut BlockCatalog::default(), source, mask, arg) {
+    match Mask::parse(&mut BlockCatalog::default(), source, mask, arg, None) {
         Ok(_) => Ok(true),
         Err(Error::Game(error)) => Err(error),
         Err(_) => Ok(false),

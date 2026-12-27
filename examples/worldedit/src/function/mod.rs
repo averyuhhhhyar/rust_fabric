@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Patterns select output states. Masks predicate existing states. Both
 //! resolve names once on the server, then work against compact state IDs.
+mod input;
 pub mod mask;
 mod pattern;
 
