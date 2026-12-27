@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: sk89q, WorldEdit team and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
+mod choices;
 mod repeating;
 use super::{BlockCatalog, parts};
 use crate::{extent::clipboard::ClipboardHolder, math::BlockVector3 as Point};
@@ -39,6 +40,10 @@ impl Noise {
 #[derive(Debug)]
 pub(crate) enum Pattern {
     Clipboard(Repeating),
+    States {
+        ids: Box<[StateId]>,
+        noise: Noise,
+    },
     Block(StateId),
     Random {
         choices: Vec<(f64, Pattern)>,
@@ -65,7 +70,11 @@ impl Pattern {
         clipboard: Option<&ClipboardHolder>,
         input: &str,
         arg: &str,
+        remaining: &mut usize,
     ) -> Result<Self> {
+        if input.starts_with("##") || input.starts_with('*') {
+            return choices::choices(blocks, source, input, arg, remaining);
+        }
         if let Some(offset) = repeating::offset(input, arg)? {
             let holder = clipboard.ok_or_else(|| {
                 Error::bad_value(
@@ -93,9 +102,10 @@ impl Pattern {
         if input.is_empty() {
             return Err(Error::usage("Not enough arguments."));
         }
+        let mut remaining = choices::MAX_STATES;
         // RandomPatternParser declines a lone component, even "1%stone".
         if parts(input).nth(1).is_none() {
-            return Self::single(blocks, source, clipboard, input, arg);
+            return Self::single(blocks, source, clipboard, input, arg, &mut remaining);
         }
         let mut choices = Vec::new();
         let mut total = 0.;
@@ -113,7 +123,7 @@ impl Pattern {
                 }
                 None => (1., component),
             };
-            let parsed = Self::single(blocks, source, clipboard, block, arg)?;
+            let parsed = Self::single(blocks, source, clipboard, block, arg, &mut remaining)?;
             total += weight;
             choices.push((total, parsed));
         }
@@ -134,6 +144,10 @@ impl Pattern {
         match self {
             Self::Block(block) => Sample::block(*block),
             Self::Clipboard(pattern) => pattern.sample(at),
+            Self::States { ids, noise } => {
+                let index = noise.sample(ids.len() as f64) as usize;
+                Sample::block(ids[index.min(ids.len() - 1)])
+            }
             Self::Random {
                 choices,
                 total,

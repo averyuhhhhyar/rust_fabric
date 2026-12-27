@@ -19,7 +19,7 @@ use fabric::{
     name = "keys",
     descriptor = "(Lnet/minecraft/server/level/ServerLevel;Ljava/lang/String;)Ljava/lang/String;"
 )]
-fn keys(java: &mut Java, level: &JObject<'_>, name: &str) -> fabric::Result<String> {}
+pub(super) fn keys(java: &mut Java, level: &JObject<'_>, name: &str) -> fabric::Result<String> {}
 
 #[fabric::java_method(
     class = "dev.rustfabric.worldedit.RegistryEntries",

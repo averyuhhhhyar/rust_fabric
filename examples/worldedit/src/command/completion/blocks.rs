@@ -28,10 +28,34 @@ fn weighted_tail(input: &str) -> &str {
 pub(super) fn pattern(source: &mut Context, input: &str) -> fabric::Result<Vec<String>> {
     let (_, part) = mask::tail(input);
     let token = weighted_tail(part);
-    let mut choices = pattern_prefixes(token);
-    if !token.starts_with('#') {
-        choices.extend(suggest(source, token)?);
+    let token = token.trim_start_matches('^');
+    let applied = input[..input.len() - token.len()].ends_with('^');
+    if applied && token.starts_with('[') {
+        return Ok(Vec::new());
     }
+    let mut choices = if applied
+        && let Some((block, props)) = token.split_once('[')
+        && !token.starts_with('#')
+    {
+        let key = block.to_lowercase();
+        let Some(available) = source.block_properties(&key)? else {
+            return Ok(Vec::new());
+        };
+        property_choices(block, props, &available, true)
+    } else if token.starts_with("##") {
+        categories(source, token, true)?
+    } else if let Some(block) = token.strip_prefix('*') {
+        suggest(source, block)?
+            .into_iter()
+            .map(|word| format!("*{word}"))
+            .collect()
+    } else {
+        let mut words = pattern_prefixes(token);
+        if !token.starts_with('#') {
+            words.extend(suggest(source, token)?);
+        }
+        words
+    };
     if token.len() != input.len() {
         let prefix = &input[..input.len() - token.len()];
         for choice in &mut choices {
@@ -39,6 +63,44 @@ pub(super) fn pattern(source: &mut Context, input: &str) -> fabric::Result<Vec<S
         }
     }
     Ok(choices)
+}
+
+/// Fetch current tags only after both prefix characters. The ordinary empty
+/// argument offers the two literals without enumerating the registry.
+fn categories(
+    source: &mut Context,
+    token: &str,
+    allow_states: bool,
+) -> fabric::Result<Vec<String>> {
+    let raw = source
+        .with_level_java(|java, level| crate::command::registry::keys(java, level, "block_tag"))?;
+    Ok(category_terms(raw.lines(), token, allow_states))
+}
+fn category_terms<'a>(
+    keys: impl Iterator<Item = &'a str> + Clone,
+    token: &str,
+    allow_states: bool,
+) -> Vec<String> {
+    let prefix = if allow_states && token.starts_with("##*") {
+        "##*"
+    } else {
+        "##"
+    };
+    let part = &token[prefix.len()..];
+    if keys
+        .clone()
+        .any(|key| key == part || key.strip_prefix("minecraft:") == Some(part))
+    {
+        return Vec::new();
+    }
+    let mut names = namespaced(keys, part);
+    for name in &mut names {
+        name.insert_str(0, prefix)
+    }
+    if allow_states && token == "##" {
+        names.push("##*".to_owned());
+    }
+    names
 }
 
 /// PatternFactory offers parser prefixes for an empty term. The
@@ -79,7 +141,9 @@ pub(super) fn suggest(source: &mut Context, input: &str) -> fabric::Result<Vec<S
     let (previous, part) = mask::tail(input);
     let raw = part.trim_start_matches('!');
     let prefix = &input[..previous.len() + part.len() - raw.len()];
-    let mut choices = if let Some((block, props)) = raw.rsplit_once('[') {
+    let mut choices = if raw.starts_with("##") {
+        categories(source, raw, false)?
+    } else if let Some((block, props)) = raw.rsplit_once('[') {
         let key = block.to_lowercase();
         let hand = match key.as_str() {
             "hand" => Some(Hand::Main),
@@ -184,6 +248,14 @@ pub(in crate::command) fn namespaced<'a>(
 }
 
 fn properties(block: &str, props: &str, available: &[BlockProperty]) -> Vec<String> {
+    property_choices(block, props, available, false)
+}
+fn property_choices(
+    block: &str,
+    props: &str,
+    available: &[BlockProperty],
+    applied: bool,
+) -> Vec<String> {
     if props.ends_with(']') || props.to_lowercase() != props {
         return Vec::new();
     }
@@ -243,7 +315,7 @@ fn properties(block: &str, props: &str, available: &[BlockProperty]) -> Vec<Stri
         .filter(unused)
         .filter(|p| p.name.starts_with(name))
         .collect();
-    if !props.is_empty()
+    if (applied || !props.is_empty())
         && let [property] = matched.as_slice()
     {
         return property
@@ -262,6 +334,28 @@ fn properties(block: &str, props: &str, available: &[BlockProperty]) -> Vec<Stri
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn dynamic_tag_prefixes_distinguish_every_state_and_exact_labels() {
+        let schema = [property("axis", &["x", "y", "z"])];
+        assert_eq!(properties("oak_log", "", &schema), ["oak_log[axis="]);
+        assert_eq!(
+            property_choices("oak_log", "", &schema, true),
+            ["oak_log[axis=x", "oak_log[axis=y", "oak_log[axis=z"]
+        );
+        let words = |input, allow| {
+            super::category_terms(
+                ["minecraft:oak_logs", "minecraft:planks"].into_iter(),
+                input,
+                allow,
+            )
+        };
+        assert_eq!(words("##oak_", true), ["##oak_logs"]);
+        assert_eq!(words("##*oak_", true), ["##*oak_logs"]);
+        assert!(words("##*oak_", false).is_empty());
+        assert!(words("##oak_logs", true).is_empty());
+        assert_eq!(words("##minecraft:pla", true), ["##minecraft:planks"]);
+    }
+
     use super::*;
     fn property(name: &str, values: &[&str]) -> BlockProperty {
         BlockProperty {
