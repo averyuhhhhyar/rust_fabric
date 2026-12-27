@@ -86,6 +86,19 @@ impl CuboidRegion {
         Some((d.y as usize * s.z as usize + d.z as usize) * s.x as usize + d.x as usize)
     }
 
+    /// Inverse of index for a previously checked rectangular snapshot.
+    pub fn point_at(self, index: usize) -> Point {
+        debug_assert!(index < self.volume() as usize);
+        let size = self.size();
+        let row = index / size.x as usize;
+        self.min()
+            + Point::new(
+                (index % size.x as usize) as i32,
+                (row / size.z as usize) as i32,
+                (row % size.z as usize) as i32,
+            )
+    }
+
     pub fn points(self) -> impl Iterator<Item = Point> {
         let (a, b) = (self.min(), self.max());
         (a.y..=b.y).flat_map(move |y| {

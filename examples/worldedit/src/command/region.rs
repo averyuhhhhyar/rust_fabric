@@ -241,24 +241,16 @@ fn exterior(shape: &Selection, solid: &[bool], thickness: i32) -> Result<Vec<boo
     outside.resize(len, false);
     let mut queue = Vec::new();
     queue.try_reserve_exact(len).map_err(too_large)?;
-    let size = bounds.size();
-    let min = bounds.min();
-    // checked_len caps each offset at 2^24 - 1. Invert the X/Z/Y
-    // snapshot index instead of retaining three coordinates per cell.
-    let position = |i: i32| {
-        let row = i / size.x;
-        min + Point::new(i % size.x, row / size.z, row % size.z)
-    };
     for p in bounds.faces(false).flat_map(CuboidRegion::points) {
         let i = bounds.index(p).unwrap();
         if !solid[i] && !outside[i] {
             outside[i] = true;
-            queue.push(i as i32);
+            queue.push(i as u32);
         }
     }
     let mut head = 0;
     while head < queue.len() {
-        let p = position(queue[head]);
+        let p = bounds.point_at(queue[head] as usize);
         head += 1;
         // recurseHollow adds passable cells before testing membership,
         // but only propagates from members of the actual selection.
@@ -271,7 +263,7 @@ fn exterior(shape: &Selection, solid: &[bool], thickness: i32) -> Result<Vec<boo
                 && !outside[i]
             {
                 outside[i] = true;
-                queue.push(i as i32);
+                queue.push(i as u32);
             }
         }
     }
@@ -284,13 +276,13 @@ fn exterior(shape: &Selection, solid: &[bool], thickness: i32) -> Result<Vec<boo
             break;
         }
         for index in start..end {
-            for q in position(queue[index]).neighbors() {
+            for q in bounds.point_at(queue[index] as usize).neighbors() {
                 if let Some(i) = bounds.index(q)
                     && !outside[i]
                     && shape.contains(q)
                 {
                     outside[i] = true;
-                    queue.push(i as i32);
+                    queue.push(i as u32);
                 }
             }
         }
