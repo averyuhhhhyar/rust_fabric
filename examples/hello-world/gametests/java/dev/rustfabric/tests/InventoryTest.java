@@ -19,6 +19,20 @@ public final class InventoryTest implements FabricClientGameTest {
     private static final AtomicLong INVENTORIES = new AtomicLong();
     private static volatile Thread dispatchThread;
 
+    // Client thread only. Arm each expected entry in the same action that
+    // opens the screen. The observer runs after the packaged mod's listener.
+    private static long expectedEntries;
+
+    private static void checkTick(long tick, long initial) {
+        if (expectedEntries < 0) return;
+        long calls = DISPATCHES.get() - initial;
+        long captures = SNAPSHOTS.get();
+        if (calls != (BASELINE ? tick : expectedEntries) || captures != expectedEntries) {
+            throw new AssertionError("At end tick " + tick + ", expected " + expectedEntries
+                    + " inventory entries, got " + calls + " dispatches and " + captures + " snapshots");
+        }
+    }
+
     // This listener runs inline on the client. Count only getters entered
     // while its Rust dispatch is active. Ignore unrelated game and server reads.
     public static void observeDispatch() {
@@ -108,7 +122,10 @@ public final class InventoryTest implements FabricClientGameTest {
 
     private static void open(ClientGameTestContext context, long expected) {
         checkDispatches(expected - 1);
-        context.runOnClient(client -> client.gui.setScreen(new InventoryScreen(client.player)));
+        context.runOnClient(client -> {
+            expectedEntries = expected;
+            client.gui.setScreen(new InventoryScreen(client.player));
+        });
         context.waitForScreen(InventoryScreen.class);
         context.waitTicks(6);
         checkDispatches(expected);
@@ -138,8 +155,10 @@ public final class InventoryTest implements FabricClientGameTest {
         long initial = context.computeOnClient(client -> {
             SCREENS.set(0);
             INVENTORIES.set(0);
-            ClientTickEvents.END_CLIENT_TICK.register(c -> ticks.incrementAndGet());
-            return DISPATCHES.get();
+            expectedEntries = 0;
+            long start = DISPATCHES.get();
+            ClientTickEvents.END_CLIENT_TICK.register(c -> checkTick(ticks.incrementAndGet(), start));
+            return start;
         });
         TestWorldSave save;
         Counts beforeDisconnect;
@@ -168,6 +187,7 @@ public final class InventoryTest implements FabricClientGameTest {
         }
         checkDispatches(3);
         context.runOnClient(client -> {
+            expectedEntries = -1;
             if (ticks.get() < 100) throw new AssertionError("Missing idle and held-inventory ticks");
             long nativeCalls = DISPATCHES.get() - initial;
             if (nativeCalls != (BASELINE ? ticks.get() : 3L)) {
