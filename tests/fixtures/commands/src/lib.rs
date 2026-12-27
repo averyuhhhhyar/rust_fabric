@@ -472,6 +472,22 @@ fn exercise_entities(source: &mut Context<'_, '_>) -> Result<()> {
     assert_eq!(prior.states, [chest.raw(), stone.raw()]);
     assert_eq!(prior.entities, snapshot.entities);
     assert_eq!(source.snapshot_with_entities(volume)?.entities, entities);
+
+    // A single tagged edit after 255 holes at the same coordinate must
+    // capture the previous chest data at its original row.
+    edits.clear();
+    for _ in 0..256 {
+        edits.push(a, chest);
+    }
+    incoming.clear();
+    incoming.insert(255, entities.get(0).unwrap().clone())?;
+    let sparse = source.apply_with_entities(&edits, &incoming)?;
+    assert_eq!(sparse.next_row, None);
+    assert_eq!(sparse.states.len(), 256);
+    assert!(sparse.states[..255].iter().all(|&state| state == -1));
+    assert_eq!(sparse.states[255], chest.raw());
+    assert_eq!(sparse.entities, incoming);
+    assert_eq!(source.snapshot_with_entities(volume)?.entities, entities);
     Ok(())
 }
 

@@ -136,6 +136,13 @@
             previous[count] = -1;
             return finishEntities(previous, captured);
         }
+        // Small row indices already use cached Integers. In large windows
+        // avoid boxing misses when only a few edits carry block entities.
+        java.util.BitSet tagged = null;
+        if (count >= 256 && !incoming.isEmpty() && incoming.size() <= count / 4) {
+            tagged = new java.util.BitSet(count);
+            for (int row : incoming.keySet()) tagged.set(row);
+        }
         int flags = net.minecraft.world.level.block.Block.UPDATE_ALL
             | net.minecraft.world.level.block.Block.UPDATE_SUPPRESS_DROPS
             | net.minecraft.world.level.block.Block.UPDATE_SKIP_BLOCK_ENTITY_SIDEEFFECTS;
@@ -151,7 +158,8 @@
             if (!world.isInWorldBounds(pos)) continue;
             var state = net.minecraft.world.level.block.Block.stateById(id);
             if (net.minecraft.world.level.block.Block.getId(state) != id) continue;
-            var nextEntity = incoming.isEmpty() ? null : incoming.get(row);
+            var nextEntity = incoming.isEmpty() || (tagged != null && !tagged.get(row))
+                ? null : incoming.get(row);
             // @if server.block_updates
             if ((updateOptions & VALIDATE) != 0) {
                 var validated = net.minecraft.world.level.block.Block.updateFromNeighbourShapes(state, world, pos);
