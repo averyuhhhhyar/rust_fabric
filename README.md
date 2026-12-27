@@ -220,6 +220,21 @@ Build once online to populate the managed cache. Subsequent builds support
 `cargo fabric --offline build`. Omit this entry for adapters that do not
 use the API. Minecraft-provided libraries stay outside the mod JAR.
 
+## Bundling LinBus
+
+For a Java adapter that exposes `org.enginehub.linbus` NBT types, add
+`java-bundled = ["lin-bus-0.2.0"]` alongside `java-sources` in
+`[package.metadata.fabric]`. Cargo Fabric fetches the
+[locked tree, stream, common and SNBT modules](versions/26.4.1-bundled.json)
+from EngineHub on first use and verifies the same pins offline. It compiles
+against and packages the original class names. Avoid a second provider
+of these packages in your installation.
+
+The mod JAR includes the GPL-3.0-or-later license and attribution under
+`META-INF/licenses/lin-bus-0.2.0.txt`. Plan for corresponding source,
+including build scripts, before distributing a binary. The notice links
+to [the pinned upstream sources](https://github.com/EngineHub/lin-bus/tree/6a1e200f20b8dabb2efb48c834be6e2c7446c5cf).
+
 ## What ships in the JAR
 
 `cargo fabric build`, `package` and `native` select bindings automatically. The CLI first links a small discovery build with the requested features and target. A second build includes the reachable JNI methods, types, event adapters and data helpers. This follows references through macros, generic functions, trait objects and dependencies. A reachable runtime branch can keep a binding even when the branch never runs in a particular play session. Editors and ordinary `cargo check` retain the complete typed API.
