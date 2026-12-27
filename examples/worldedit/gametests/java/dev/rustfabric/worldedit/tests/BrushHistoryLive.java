@@ -6,19 +6,25 @@ package dev.rustfabric.worldedit.tests;
 import com.sk89q.worldedit.EditSession;
 import com.sk89q.worldedit.LocalSession;
 import com.sk89q.worldedit.WorldEdit;
+import com.sk89q.worldedit.coremc.internal.CoreMcConfiguration;
 import com.sk89q.worldedit.entity.Player;
 import com.sk89q.worldedit.fabric.FabricAdapter;
 import com.sk89q.worldedit.history.UndoContext;
 import com.sk89q.worldedit.history.change.Change;
+import com.sk89q.worldedit.util.SideEffect;
+import com.sk89q.worldedit.util.SideEffectSet;
 import com.sk89q.worldedit.world.block.BlockTypes;
 import com.sk89q.worldedit.world.item.ItemTypes;
 import java.util.ArrayList;
+import java.util.Optional;
+import java.util.Set;
 import java.util.function.Consumer;
 import net.fabricmc.fabric.api.event.player.UseBlockCallback;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.permissions.LevelBasedPermissionSet;
 import net.minecraft.server.permissions.PermissionSet;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
@@ -32,11 +38,32 @@ import net.minecraft.world.phys.Vec3;
 final class BrushHistoryLive {
     private BrushHistoryLive() {}
 
+    @SuppressWarnings("deprecation")
     private static void failedReplay(GameTestHelper test, LocalSession session, Player actor) {
         var expected = new IllegalArgumentException("custom change");
         var change = new Change() {
             int calls;
             private void attempt() {
+                test.assertTrue(session.getReorderMode() == EditSession.ReorderMode.FAST, "Nested order query failed");
+                test.assertTrue(session.getSideEffectSet() == SideEffectSet.defaults(), "Nested effects query failed");
+                try {
+                    session.setFastMode(true);
+                    throw new AssertionError("Reentrant change altered active side effects");
+                } catch (IllegalStateException guarded) {
+                    // The edit owns both settings until its callback returns.
+                }
+                try {
+                    session.setReorderMode(EditSession.ReorderMode.NONE);
+                    throw new AssertionError("Reentrant change altered an active queue");
+                } catch (IllegalStateException guarded) {
+                    // The current write policy must remain stable throughout this replay.
+                }
+                try {
+                    session.setTimeout(Integer.MIN_VALUE);
+                    throw new AssertionError("Changed the timeout in a live replay");
+                } catch (IllegalStateException guarded) {
+                    test.assertTrue(session.getTimeout() == 73, "Reentrant timeout leaked");
+                }
                 try {
                     session.clearHistory();
                     throw new AssertionError("Reentrant mutation moved the live cursor");
@@ -66,6 +93,90 @@ final class BrushHistoryLive {
         session.clearHistory();
     }
 
+    // Temporarily change only the test actor's privileges. The current JVM
+    // owner must clamp an unbounded edit and a positive, oversized timeout.
+    private static void restrict(GameTestHelper test, Player actor, ServerPlayer player, LocalSession session) {
+        var api = WorldEdit.getInstance();
+        var config = (CoreMcConfiguration) api.getConfiguration();
+        var players = player.level().getServer().getPlayerList();
+        int blocks = config.maxChangeLimit;
+        int timeout = config.maxCalculationTimeout;
+        boolean cheat = config.cheatMode;
+        boolean creative = config.creativeEnable;
+        session.setBlockChangeLimit(-1);
+        session.setTimeout(Integer.MAX_VALUE);
+        try {
+            config.maxChangeLimit = 7;
+            config.maxCalculationTimeout = 73;
+            config.cheatMode = false;
+            config.creativeEnable = false;
+            players.deop(player.nameAndId());
+            test.assertTrue(api.getSessionManager().get(actor) == session
+                    && session.getBlockChangeLimit() == 7 && session.getTimeout() == 73,
+                    "Permission loss did not clamp the live limits");
+        } finally {
+            config.maxChangeLimit = blocks;
+            config.maxCalculationTimeout = timeout;
+            config.cheatMode = cheat;
+            config.creativeEnable = creative;
+            players.op(player.nameAndId(), Optional.of(LevelBasedPermissionSet.OWNER), Optional.empty());
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private static void dimensions(GameTestHelper test, Player actor, ServerPlayer player, LocalSession session) {
+        var home = player.level();
+        var server = home.getServer();
+        var other = server.getLevel(net.minecraft.world.level.Level.NETHER);
+        test.assertTrue(other != null && other != home, "Need a second dimension for session policies");
+        var origin = player.position();
+        float yaw = player.getYRot();
+        float pitch = player.getXRot();
+        int version = session.getCUIVersion();
+        boolean cui = session.hasCUISupport();
+        try {
+            server.getCommands().performPrefixedCommand(player.createCommandSourceStack(), "//limit 23");
+            server.getCommands().performPrefixedCommand(player.createCommandSourceStack(), "//timeout 112");
+            test.assertTrue(session.getBlockChangeLimit() == 23 && session.getTimeout() == 112,
+                    "Missing command settings on Java session");
+            // A fresh session uses -1 internally. The public setter only
+            // accepts negotiated, non-negative protocol versions.
+            if (version >= 0) session.setCUIVersion(7);
+            session.setCUISupport(true);
+            server.getCommands().performPrefixedCommand(player.createCommandSourceStack(), "//fast on");
+            test.assertTrue(session.getSideEffectSet() == SideEffectSet.none()
+                    && !session.hasFastMode(), "Hidden network and POI effects must remain active");
+            var custom = SideEffectSet.none().with(SideEffect.LIGHTING, SideEffect.State.DELAYED);
+            session.setSideEffectSet(custom);
+            test.assertTrue(session.getSideEffectSet() == custom, "Lost immutable API side effects");
+            player.teleportTo(other, 0.5, 90, 0.5, Set.of(), yaw, pitch, true);
+            test.assertTrue(player.level() == other && WorldEdit.getInstance().getSessionManager().get(actor) == session,
+                    "Lost the actor session across dimensions");
+            server.getCommands().performPrefixedCommand(player.createCommandSourceStack(), "//perf neighbors on");
+            test.assertTrue(session.getBlockChangeLimit() == 23 && session.getTimeout() == 112,
+                    "Switched dimensions without retaining limits");
+            restrict(test, actor, player, session);
+            var away = session.getSideEffectSet();
+            test.assertTrue(away.getState(SideEffect.LIGHTING) == SideEffect.State.DELAYED
+                    && away.shouldApply(SideEffect.NEIGHBORS)
+                    && session.getReorderMode() == EditSession.ReorderMode.MULTI_STAGE,
+                    "Away command reset the original session policy");
+        } finally {
+            if (player.level() != home) player.teleportTo(home, origin.x, origin.y, origin.z, Set.of(), yaw, pitch, true);
+            boolean retained = session.getCUIVersion() == (version < 0 ? version : 7) && session.hasCUISupport();
+            session.setCUISupport(cui);
+            if (version >= 0) session.setCUIVersion(version);
+            test.assertTrue(retained && player.level() == home, "Failed to restore the player or CUI state");
+        }
+        server.getCommands().performPrefixedCommand(player.createCommandSourceStack(), "//perf lighting on");
+        test.assertTrue(session.getBlockChangeLimit() == 7 && session.getTimeout() == 73,
+                "Returning to the original dimension restored pre-clamp settings");
+        test.assertTrue(session.getSideEffectSet().shouldApply(SideEffect.NEIGHBORS)
+                && session.getSideEffectSet().getState(SideEffect.LIGHTING) == SideEffect.State.ON,
+                "Returning restored stale side effects");
+    }
+
+    @SuppressWarnings("deprecation")
     static void run(GameTestHelper test, Player actor, ServerPlayer player) throws Exception {
         var sessions = WorldEdit.getInstance().getSessionManager();
         var session = sessions.get(actor);
@@ -84,6 +195,11 @@ final class BrushHistoryLive {
             session.clearHistory();
             level.setBlockAndUpdate(at, Blocks.STONE.defaultBlockState());
             player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.STICK));
+            run.accept("//reorder none");
+            test.assertTrue(session.getReorderMode() == EditSession.ReorderMode.NONE, "Missed command mode");
+            session.setReorderMode(EditSession.ReorderMode.MULTI_STAGE);
+            dimensions(test, actor, player, session);
+            var requested = session.getSideEffectSet();
             var brush = session.forceBrush(ItemTypes.STICK, (edit, target, fill, radius) -> {
                 edits.add(edit);
                 edit.setBlock(point, BlockTypes.COBBLESTONE.getDefaultState());
@@ -95,10 +211,20 @@ final class BrushHistoryLive {
             test.assertTrue(result == InteractionResult.SUCCESS && edits.size() == 1
                     && level.getBlockState(at).is(Blocks.COBBLESTONE), "Expected one public brush write");
             var original = edits.getFirst();
+            test.assertTrue(original.getBlockChangeLimit() == 7, "Brush bypassed the latest cap");
+            test.assertTrue(original.isQueueEnabled(), "Brush did not inherit the API reorder mode");
+            test.assertTrue(original.getSideEffectApplier() == requested, "Brush lost the session effects");
+            session.setFastMode(false);
+            run.accept("//reorder fast");
+            test.assertTrue(session.getReorderMode() == EditSession.ReorderMode.FAST, "Mode change was stale");
 
             run.accept("//sel cuboid");
             run.accept("//pos1 " + coordinates);
             run.accept("//pos2 " + coordinates);
+            session.setBlockChangeLimit(0);
+            run.accept("//set glass");
+            test.assertTrue(level.getBlockState(at).is(Blocks.COBBLESTONE), "Command bypassed API limit");
+            run.accept("//limit 7");
             run.accept("//set glass");
             test.assertTrue(level.getBlockState(at).is(Blocks.GLASS), "Native edit did not follow the brush");
             run.accept("//undo");
@@ -134,8 +260,18 @@ final class BrushHistoryLive {
             run.accept("//clearhistory");
             test.assertTrue(session.redo(null, actor) == null, "Command clear left a public redo");
             failedReplay(test, session, actor);
+            run.accept("//limit");
+            run.accept("//timeout");
+            var config = WorldEdit.getInstance().getConfiguration();
+            test.assertTrue(session.getBlockChangeLimit() == config.defaultChangeLimit
+                    && session.getTimeout() == config.calculationTimeout, "Failed to reset session limits");
             session.remember(original);
+            session.setReorderMode(EditSession.ReorderMode.NONE);
+            session.setFastMode(true);
             sessions.remove(actor);
+            test.assertTrue(sessions.get(actor).getSideEffectSet() == SideEffectSet.defaults(), "Stale side effects");
+            test.assertTrue(sessions.get(actor).getReorderMode() == EditSession.ReorderMode.FAST,
+                    "Replacement session retained an old mode");
             level.setBlockAndUpdate(at, Blocks.GLASS.defaultBlockState());
             run.accept("//undo");
             test.assertTrue(level.getBlockState(at).is(Blocks.GLASS), "Replayed an edit from a retired session");
@@ -144,6 +280,9 @@ final class BrushHistoryLive {
             player.setItemInHand(InteractionHand.MAIN_HAND, hand);
             level.setBlockAndUpdate(at, previous);
         }
+        System.out.println("RF_LIMITS command, API, permission cap, dimensions and reset OK");
+        System.out.println("RF_EFFECTS fast, perf, brush and CUI across dimensions OK");
+        System.out.println("RF_REORDER command and brush share mode, nested write rejected, retirement OK");
         System.out.println("RF_HISTORY brush and native undo, console ownership, API identity, branch and retirement OK");
     }
 }

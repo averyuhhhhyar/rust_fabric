@@ -140,6 +140,7 @@ fn dispatch(
 /// Resolve the listener in Java only after the actor borrow and the command
 /// frame have ended. A user callback may bind another tool or execute commands.
 pub(super) struct Pending {
+    pub connection_epoch: u64,
     pub actor: Rc<RefCell<Actor>>,
     pub world: String,
     pub item: String,
@@ -171,7 +172,12 @@ impl Pending {
             )
         })?;
         if let Ok(mut actor) = self.actor.try_borrow_mut() {
-            actor.finish_input(&self.world, self.previous, (self.now, consumed));
+            actor.finish_input(
+                self.connection_epoch,
+                &self.world,
+                self.previous,
+                (self.now, consumed),
+            );
         }
         Ok(consumed)
     }

@@ -16,6 +16,7 @@ import com.sk89q.worldedit.fabric.FabricAdapter;
 import com.sk89q.worldedit.internal.block.BlockStateIdAccess;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerPlayer;
 
 /** The native listener owns the Fabric subscription. One active server per class loader. */
 final class FabricPlatform extends CoreMcPlatform {
@@ -66,6 +67,13 @@ final class FabricPlatform extends CoreMcPlatform {
             stop(server);
             throw failure;
         }
+    }
+
+    boolean currentOrRemoved(ServerPlayer player) {
+        MinecraftServer server = player.level().getServer();
+        if (!ready || !owns(server)) return false;
+        var active = server.getPlayerList().getPlayer(player.getUUID());
+        return active == null || active == player;
     }
 
     void refresh(MinecraftServer server) {

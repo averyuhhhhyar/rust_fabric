@@ -17,6 +17,7 @@ import com.sk89q.worldedit.entity.Player;
 import com.sk89q.worldedit.event.platform.BlockInteractEvent;
 import com.sk89q.worldedit.event.platform.Interaction;
 import com.sk89q.worldedit.event.platform.PlatformsRegisteredEvent;
+import com.sk89q.worldedit.event.platform.SessionIdleEvent;
 import com.sk89q.worldedit.extension.platform.Actor;
 import com.sk89q.worldedit.extension.platform.Capability;
 import com.sk89q.worldedit.extension.platform.Platform;
@@ -61,6 +62,28 @@ public final class ToolChecks {
     private static ItemType held;
 
     private ToolChecks() {}
+
+    private static void idle(Player base, LocalSession session) {
+        session.setLastScript("kept.js");
+        session.setUseServerCUI(true);
+        session.compareAndResetDirty();
+        session.setCUISupport(true);
+        session.setCUIVersion(7);
+        var idle = new SessionIdleEvent(key);
+        assert idle.getKey() == key;
+        api.getEventBus().post(idle);
+        assert !session.hasCUISupport() && session.getCUIVersion() == -1;
+        assert session.shouldUseServerCUI() && "kept.js".equals(session.getLastScript()) && !session.isDirty();
+        session.setCUISupport(true);
+        session.setCUIVersion(9);
+        api.getEventBus().post(idle);
+        assert session.getCUIVersion() == 9;
+        System.out.println("RF_RESULT repeated-idle " + session.getCUIVersion() + " " + session.getLastScript());
+        assert api.getSessionManager().getIfPresent(base) == session;
+        api.getEventBus().post(idle);
+        assert !session.hasCUISupport() && session.getCUIVersion() == -1;
+        System.out.println("RF_RESULT active-idle " + session.getCUIVersion() + " " + session.shouldUseServerCUI());
+    }
 
     private static ItemType item(String id) {
         var result = new ItemType(id);
@@ -304,6 +327,7 @@ public final class ToolChecks {
             inputs(base, session);
             tools(base, session, pick);
             selection(base, session, wand, nav);
+            idle(base, session);
         } finally {
             api.getEventBus().unregister(listener);
             api.getPlatformManager().unregister(provider);

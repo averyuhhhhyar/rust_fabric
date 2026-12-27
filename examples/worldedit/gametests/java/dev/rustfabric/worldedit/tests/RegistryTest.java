@@ -20,6 +20,7 @@ import com.sk89q.worldedit.internal.block.BlockStateIdAccess;
 import com.sk89q.worldedit.registry.state.DirectionalProperty;
 import com.sk89q.worldedit.registry.state.EnumProperty;
 import com.sk89q.worldedit.world.DataFixer;
+import com.sk89q.worldedit.world.biome.BiomeCategories;
 import com.sk89q.worldedit.world.biome.BiomeCategory;
 import com.sk89q.worldedit.world.biome.BiomeType;
 import com.sk89q.worldedit.world.block.BlockCategories;
@@ -176,6 +177,8 @@ public final class RegistryTest {
         test.assertTrue(BlockCategories.LOGS == BlockCategory.REGISTRY.get("logs"), "Block category identity");
         test.assertTrue(ItemCategories.LOGS == ItemCategory.REGISTRY.get("logs"), "Item category identity");
 
+        test.assertTrue(BiomeCategories.IS_OVERWORLD == BiomeCategory.REGISTRY.get("is_overworld")
+            && BiomeCategories.IS_OVERWORLD.contains(BiomeType.REGISTRY.get("plains")), "Live biome category");
         var biomes = access.lookupOrThrow(Registries.BIOME);
         var tag = biomes.getTags().filter(values -> values.size() > 0).findFirst().orElseThrow();
         var expected = new HashSet<BiomeType>();

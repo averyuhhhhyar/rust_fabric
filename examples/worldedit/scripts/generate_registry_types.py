@@ -15,6 +15,7 @@ PINS = {
     "Biome": (107, "f4897165ce2537b099d79fe639572cac1611308a4f23dbdcc199444400e808bd"),
 }
 CATEGORY_PINS = {
+    "Biome": (94, "fd8b98c52364549af9cb2ccba1d1a89f6e735f8cd3bbc85081c6e5039c827eaa"),
     "Block": (337, "0d59c6503e2675f6484da66ef7b9c88e3f5d821caae43068a2929ec19c783ea6"),
     "Item": (253, "9b15149f46d0bfb3c3659664689d8dd54d1beeb56e8a4b7ccd060798b9e42fcc"),
 }

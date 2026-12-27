@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: sk89q, WorldEdit team and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! WorldEdit LocalSession and history, owned by the server thread.
+mod order;
+pub(crate) use order::{SessionLimit, set_command_effects, set_command_order};
 mod placement;
 mod preference;
 mod selection;
@@ -8,6 +10,7 @@ pub use placement::{Placement, PlacementType};
 
 use crate::{
     command::tool::Wands,
+    edit_session::reorder::Reorder,
     extent::clipboard::ClipboardHolder,
     function::{BlockCatalog, Mask},
     history::History,
@@ -33,7 +36,7 @@ pub struct LocalSession {
     pub(crate) change_limit: Option<i32>,
     pub(crate) timeout: Option<i32>,
     pub(crate) trace: crate::command::trace::Trace,
-    pub(crate) reorder: crate::edit_session::reorder::Reorder,
+    pub(crate) reorder: Reorder,
     pub(crate) effects: crate::util::side_effect_set::SideEffectSet,
     placement: Placement,
 }
@@ -44,11 +47,13 @@ pub struct LocalSession {
 pub(crate) struct Actor {
     worlds: HashMap<String, LocalSession>,
     wands: Wands,
+    policy: Rc<order::Policy>,
     current: Option<String>,
     // The JVM may set a preference before the first dimension is entered.
     pending_default: preference::Preference,
     initial_mode: SelectionMode,
     saved_selector: Option<(String, Selector)>,
+    pub(crate) connection_epoch: u64,
 }
 
 impl Actor {
@@ -56,14 +61,26 @@ impl Actor {
         &mut self.wands
     }
 
+    /// Clear only per-connection state. Tool bindings, selection, user
+    /// preferences and undo history belong to the actor across reconnects.
+    pub(crate) fn disconnect(&mut self) {
+        self.connection_epoch = self.connection_epoch.wrapping_add(1);
+        for state in self.worlds.values_mut() {
+            state.last_interaction = None;
+            state.cui = crate::command::cui::Link::default();
+        }
+    }
+
     // The callback may already have recorded a nested hit or changed dimensions.
     pub(crate) fn finish_input(
         &mut self,
+        epoch: u64,
         world: &str,
         previous: Option<(i64, bool)>,
         result: (i64, bool),
     ) {
-        if let Some(state) = self.worlds.get_mut(world)
+        if self.connection_epoch == epoch
+            && let Some(state) = self.worlds.get_mut(world)
             && state.last_interaction == previous
         {
             state.last_interaction = Some(result);
@@ -73,12 +90,16 @@ impl Actor {
     // A moderator can replay history without changing the player's
     // dimension, selection, draw state, or current tool bindings.
     pub(crate) fn current_mut(&mut self) -> Option<&mut LocalSession> {
-        self.worlds.get_mut(self.current.as_ref()?)
+        let state = self.worlds.get_mut(self.current.as_ref()?)?;
+        self.policy.apply_to(state);
+        Some(state)
     }
 
     pub(crate) fn in_world(&mut self, dimension: String) -> (&mut LocalSession, &mut Wands) {
         if self.current.as_ref() == Some(&dimension) {
-            return (self.worlds.entry(dimension).or_default(), &mut self.wands);
+            let state = self.worlds.entry(dimension).or_default();
+            self.policy.apply_to(state);
+            return (state, &mut self.wands);
         }
         // LocalSession.getRegionSelector changes selection worlds only
         // when the user starts choosing a region there. An unrelated
@@ -109,6 +130,7 @@ impl Actor {
             selector = saved;
         }
         let state = self.worlds.entry(dimension).or_default();
+        self.policy.apply_to(state);
         state.selector = selector;
         state.preference = preference;
         state.history = history;
@@ -120,7 +142,7 @@ impl Actor {
     }
 }
 
-type Sessions = HashMap<String, Rc<RefCell<Actor>>>;
+type Sessions = HashMap<String, order::Entry>;
 
 thread_local! {
     // A new integrated server can reuse a Java thread. SERVER_STOPPED
@@ -167,14 +189,22 @@ pub(crate) fn clipboard(identity: &str) -> Option<ClipboardHolder> {
     read_clipboard(identity, Clone::clone)
 }
 
+pub(crate) fn disconnect(identity: &str) {
+    SESSIONS.with_borrow(|sessions| {
+        if let Some(entry) = sessions.get(identity) {
+            entry.disconnect();
+        }
+    });
+}
+
 pub(crate) fn existing(identity: &str) -> Option<Rc<RefCell<Actor>>> {
-    SESSIONS.with_borrow(|sessions| sessions.get(identity).cloned())
+    SESSIONS.with_borrow(|sessions| sessions.get(identity).map(order::Entry::owner))
 }
 
 /// Release the map borrow before touching Java. A same-player recursive
 /// command fails try_borrow_mut without deadlocking or aliasing an edit.
 pub(crate) fn for_actor(identity: String) -> Rc<RefCell<Actor>> {
-    SESSIONS.with_borrow_mut(|sessions| Rc::clone(sessions.entry(identity).or_default()))
+    SESSIONS.with_borrow_mut(|sessions| sessions.entry(identity).or_default().owner())
 }
 
 #[cfg(test)]
@@ -184,14 +214,45 @@ mod tests {
         let mut actor = super::Actor::default();
         actor.in_world("one".into()).0.last_interaction = Some((9, false));
         actor.in_world("two".into());
-        actor.finish_input("one", None, (9, true));
+        actor.finish_input(actor.connection_epoch, "one", None, (9, true));
         assert_eq!(actor.worlds["one"].last_interaction, Some((9, false)));
-        actor.finish_input("one", Some((9, false)), (10, true));
+        actor.finish_input(actor.connection_epoch, "one", Some((9, false)), (10, true));
         assert_eq!(actor.worlds["one"].last_interaction, Some((10, true)));
         assert_eq!(actor.worlds["two"].last_interaction, None);
     }
 
     use super::*;
+
+    #[test]
+    fn a_late_callback_cannot_reinstall_click_state_after_reconnect() {
+        let mut actor = Actor::default();
+        let epoch = actor.connection_epoch;
+        let (state, _) = actor.in_world("one".into());
+        state
+            .selector
+            .update(false, crate::math::BlockVector3::ZERO);
+        state.last_interaction = Some((9, false));
+        let (state, _) = actor.in_world("two".into());
+        state.last_script = Some("saved".into());
+        state.draw_selection = true;
+        actor.disconnect();
+        actor.finish_input(epoch, "two", None, (9, true));
+        assert!(
+            actor
+                .worlds
+                .values()
+                .all(|state| state.last_interaction.is_none())
+        );
+        assert!(actor.current_mut().unwrap().draw_selection);
+        let (state, _) = actor.in_world("one".into());
+        assert_eq!(state.last_script.as_deref(), Some("saved"));
+        assert_eq!(
+            state.selector.primary,
+            Some(crate::math::BlockVector3::ZERO)
+        );
+        actor.finish_input(actor.connection_epoch, "one", None, (9, true));
+        assert_eq!(actor.worlds["one"].last_interaction, Some((9, true)));
+    }
 
     #[test]
     fn clipboard_moves_with_its_owner_and_clears_across_worlds() {

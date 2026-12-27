@@ -11,10 +11,13 @@ import com.sk89q.worldedit.command.tool.SelectionWand;
 import com.sk89q.worldedit.coremc.internal.CoreMcPlayer;
 import com.sk89q.worldedit.coremc.internal.CoreMcWorld;
 import com.sk89q.worldedit.entity.Player;
+import com.sk89q.worldedit.event.platform.SessionIdleEvent;
 import com.sk89q.worldedit.extension.platform.Locatable;
 import com.sk89q.worldedit.math.BlockVector3;
 import com.sk89q.worldedit.session.request.Request;
+import com.sk89q.worldedit.util.eventbus.Subscribe;
 import com.sk89q.worldedit.world.item.ItemType;
+import dev.rustfabric.worldedit.IdleScope;
 import dev.rustfabric.worldedit.PlacementValues;
 import java.util.HashMap;
 import java.util.Map;
@@ -29,6 +32,8 @@ public class SessionManager {
     private static final class Stored {
         final SessionKey key;
         final LocalSession session;
+        boolean idle;
+        boolean checking;
         long lastActive = System.currentTimeMillis();
 
         Stored(SessionKey key, SessionOwner owner) {
@@ -56,8 +61,27 @@ public class SessionManager {
     private long nextSweep;
     private boolean sweeping;
 
+    private boolean registered;
+
+    @SuppressWarnings("this-escape")
     public SessionManager(WorldEdit worldEdit) {
         this.worldEdit = Objects.requireNonNull(worldEdit);
+        subscribe();
+    }
+
+    private void subscribe() {
+        if (registered) return;
+        worldEdit.getEventBus().register(this);
+        registered = true;
+    }
+
+    @Subscribe
+    public synchronized void onSessionIdle(SessionIdleEvent event) {
+        var stored = sessions.get(getKey(event.getKey()));
+        if (stored != null && !stored.idle && IdleScope.current(event)) {
+            stored.idle = true;
+            stored.session.onIdle();
+        }
     }
 
     protected UUID getKey(SessionOwner owner) { return getKey(owner.getSessionKey()); }
@@ -102,7 +126,25 @@ public class SessionManager {
 
     public synchronized LocalSession getIfPresent(SessionOwner owner) {
         checkExpiry();
-        var stored = sessions.get(getKey(owner));
+        var id = getKey(owner);
+        var stored = sessions.get(id);
+        if (stored != null && stored.idle && !stored.checking) {
+            stored.checking = true;
+            try {
+                // The general session-key cache may be one maintenance interval
+                // behind a real reconnect. The live wrapper validates its thread.
+                if (owner instanceof CoreMcPlayer actor) {
+                    var player = actor.getPlayer();
+                    if (player.level().getServer().getPlayerList().getPlayer(id) == player) stored.idle = false;
+                } else if (stored.key.isActive()) {
+                    stored.idle = false;
+                }
+            } finally {
+                stored.checking = false;
+            }
+            // isActive may remove or replace the same owner.
+            stored = sessions.get(id);
+        }
         return stored == null ? null : stored.session;
     }
 
@@ -117,6 +159,7 @@ public class SessionManager {
         var config = worldEdit.getConfiguration();
         var key = owner.getSessionKey();
         if (session == null) {
+            subscribe();
             var id = getKey(owner);
             var stored = sessions.get(id);
             if (stored == null) {
@@ -160,7 +203,13 @@ public class SessionManager {
         sessions.values().forEach(Stored::detach);
         sessions.clear();
     }
-    public synchronized void unload() { clear(); }
+    public synchronized void unload() {
+        clear();
+        if (registered) {
+            worldEdit.getEventBus().unregister(this);
+            registered = false;
+        }
+    }
 
     private static void install(LocalSession session, String id, boolean navigation) {
         var item = ItemType.REGISTRY.get(id);

@@ -1,8 +1,11 @@
 package dev.rustfabric.worldedit.replay;
 
+import com.sk89q.worldedit.WorldEdit;
+import com.sk89q.worldedit.event.platform.PlatformsRegisteredEvent;
 import com.sk89q.worldedit.registry.CommonRegistries;
 import com.sk89q.worldedit.registry.Registries;
 import com.sk89q.worldedit.registry.Registry;
+import com.sk89q.worldedit.world.biome.BiomeCategories;
 import com.sk89q.worldedit.world.biome.BiomeCategory;
 import com.sk89q.worldedit.world.biome.BiomeType;
 import com.sk89q.worldedit.world.block.BlockCategory;
@@ -25,7 +28,7 @@ import java.util.TreeSet;
 
 /** Plugin-facing registry discovery, registration and lazy category reload in a fresh JVM. */
 public final class CommonRegistryChecks {
-    public static void main(String[] args) {
+    public static void main(String[] args) throws IllegalAccessException {
         var existing = new TreeType("worldedit:random");
         TreeType.REGISTRY.register(existing.id(), existing);
         CommonRegistries.init();
@@ -72,13 +75,27 @@ public final class CommonRegistryChecks {
         int[] loads = {0};
         var first = new BiomeType("plugin:one");
         var second = new BiomeType("plugin:two");
-        var biomes = new BiomeCategory("plugin:mutable", () -> Set.of(++loads[0] == 1 ? first : second));
+        var biomes = new BiomeCategory("minecraft:is_ocean", () -> Set.of(++loads[0] == 1 ? first : second));
+        BiomeCategory.REGISTRY.register(biomes.id(), biomes);
+        var instance = WorldEdit.getInstance();
+        instance.getEventBus().post(new PlatformsRegisteredEvent());
+        assert instance.getPlatformManager().isInitialized();
+        assert BiomeCategories.IS_OCEAN == biomes && BiomeCategories.get("is_ocean") == biomes;
+        var entries = new TreeSet<String>();
+        for (var field : BiomeCategories.class.getFields()) {
+            var entry = (BiomeCategory) field.get(null);
+            assert entries.add(field.getName() + "=" + entry.id() + ":" + field.isAnnotationPresent(Deprecated.class));
+        }
+        assert entries.size() == 94;
+        var detached = BiomeCategories.get("plugin:missing");
+        assert detached != BiomeCategories.get("plugin:missing") && detached.getAll().isEmpty();
+        assert BiomeCategory.REGISTRY.get(detached.id()) == null;
         assert loads[0] == 0 && biomes.contains(first);
         var live = biomes.getAll();
         assert loads[0] == 1;
         biomes.invalidateCache();
         assert live.isEmpty() && biomes.getAll() == live && live.equals(Set.of(second));
         assert loads[0] == 2 && new BiomeCategory("plugin:empty").getAll().isEmpty();
-        System.out.println("RF_RESULT biomes " + live + " " + loads[0]);
+        System.out.println("RF_RESULT biomes " + live + " " + loads[0] + " " + entries);
     }
 }

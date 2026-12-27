@@ -164,7 +164,7 @@ fn limit(call: &mut Call, args: &mut Arguments) -> Result<()> {
     {
         ("Your maximum allowable limit is ", max, feedback::RED)
     } else {
-        call.state.change_limit = value;
+        local_session::SessionLimit::Blocks.store(call.source, call.state, limit)?;
         ("Block change limit set to ", limit, feedback::PURPLE)
     };
     call.source.reply_styled(&[

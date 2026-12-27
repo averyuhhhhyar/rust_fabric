@@ -174,7 +174,8 @@ pub(super) fn reorder(call: &mut Call, args: &mut Arguments) -> Result<()> {
         .transpose()?;
     args.finish()?;
     let message = if let Some(mode) = requested {
-        call.state.reorder = mode;
+        let id = call.source.player_id()?.unwrap_or_default();
+        crate::local_session::set_command_order(&id, call.state, mode)?;
         "The reorder mode is now "
     } else {
         "The reorder mode is "
@@ -184,6 +185,11 @@ pub(super) fn reorder(call: &mut Call, args: &mut Arguments) -> Result<()> {
         span(call.state.reorder.name(), PURPLE),
     ])?;
     Ok(())
+}
+
+fn set_effects(call: &mut Call, set: SideEffectSet) -> Result<()> {
+    let id = call.source.player_id()?.unwrap_or_default();
+    crate::local_session::set_command_effects(&id, call.state, set)
 }
 
 pub(super) fn fast(call: &mut Call, args: &mut Arguments) -> Result<()> {
@@ -202,10 +208,10 @@ pub(super) fn fast(call: &mut Call, args: &mut Arguments) -> Result<()> {
         }));
     }
     if active {
-        call.state.effects = SideEffectSet::defaults();
+        set_effects(call, SideEffectSet::defaults())?;
         call.info("Fast mode disabled.")
     } else {
-        call.state.effects = SideEffectSet::none();
+        set_effects(call, SideEffectSet::none())?;
         call.info("Fast mode enabled. Lighting in the affected chunks may be wrong and/or you may need to rejoin to see changes.")
     }
 }
@@ -255,12 +261,13 @@ pub(super) fn perf(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let requested = args.next().map(state).transpose()?;
     args.finish()?;
     let show = args.flag('h');
-    let set = &mut call.state.effects;
+    let mut set = call.state.effects;
     if let Some(effect) = selected {
         let current = set.state(effect);
         let same = requested == Some(current);
         if let Some(next) = requested {
-            *set = set.with(effect, next);
+            set = set.with(effect, next);
+            set_effects(call, set)?;
         }
         if !show || requested.is_none() {
             let color = if same { RED } else { PURPLE };
@@ -283,8 +290,9 @@ pub(super) fn perf(call: &mut Call, args: &mut Arguments) -> Result<()> {
         }
     } else if let Some(next) = requested {
         for effect in SUPPORTED {
-            *set = set.with(effect, next);
+            set = set.with(effect, next);
         }
+        set_effects(call, set)?;
         if !show {
             call.source.reply_styled(&[
                 span("All side effects set to ", PURPLE),

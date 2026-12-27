@@ -75,7 +75,7 @@ pub(crate) fn change_limit(source: &mut Context, state: &mut LocalSession) -> Re
         && (limit < 0 || limit > max)
         && !source.has_permission("worldedit:limit.unrestricted")?
     {
-        state.change_limit = Some(max);
+        crate::local_session::SessionLimit::Blocks.store(source, state, max)?;
         limit = max;
     }
     Ok(limit)

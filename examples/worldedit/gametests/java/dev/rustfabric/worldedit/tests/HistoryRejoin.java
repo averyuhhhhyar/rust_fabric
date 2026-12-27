@@ -8,6 +8,8 @@ import com.sk89q.worldedit.EditSession;
 import com.sk89q.worldedit.LocalSession;
 import com.sk89q.worldedit.WorldEdit;
 import com.sk89q.worldedit.fabric.FabricAdapter;
+import com.sk89q.worldedit.fabric.internal.FabricWorldEdit;
+import com.sk89q.worldedit.regions.selector.RegionSelectorType;
 import com.sk89q.worldedit.world.block.BlockTypes;
 import io.netty.channel.embedded.EmbeddedChannel;
 import java.util.UUID;
@@ -35,6 +37,7 @@ final class HistoryRejoin {
         var before = level.getBlockState(point);
         var admin = moderator.createCommandSourceStack();
         LocalSession first = null;
+        ServerPlayer previous = null;
         EditSession original = null;
         try {
             level.setBlockAndUpdate(point, Blocks.STONE.defaultBlockState());
@@ -51,6 +54,10 @@ final class HistoryRejoin {
                         var session = sessions.get(actor);
                         if (attempt == 0) {
                             first = session;
+                            previous = player;
+                            session.setCUISupport(true);
+                            session.setCUIVersion(7);
+                            session.setDefaultRegionSelector(RegionSelectorType.EXTENDING_CUBOID);
                             try (var edit = api.newEditSession(adapter.fromNativeWorld(level))) {
                                 edit.setBlock(adapter.adapt(point), BlockTypes.DIRT.getDefaultState());
                                 session.remember(edit);
@@ -60,6 +67,16 @@ final class HistoryRejoin {
                             reconnect = true;
                         } else {
                             test.assertTrue(session == first, "The reconnect grace period lost the session");
+                            test.assertTrue(!session.hasCUISupport() && session.getCUIVersion() == -1
+                                    && session.getDefaultRegionSelector() == RegionSelectorType.EXTENDING_CUBOID,
+                                    "The session did not distinguish connection state from saved preferences");
+                            session.setCUISupport(true);
+                            session.setCUIVersion(8);
+                            test.assertTrue(FabricWorldEdit.disconnect(previous).isEmpty() && session.getCUIVersion() == 8,
+                                    "Late disconnect affected a replacement player");
+                            FabricWorldEdit.refresh(server);
+                            test.assertTrue(sessions.get(actor) == session && session.hasCUISupport()
+                                    && session.getCUIVersion() == 8, "Tag refresh reset an active session");
                             server.getCommands().performPrefixedCommand(admin, "//undo 1 RFRejoin");
                             test.assertTrue(level.getBlockState(point).is(Blocks.STONE), "Moderator undo after rejoin");
                             test.assertTrue(session.redo(null, actor) == original
@@ -76,6 +93,8 @@ final class HistoryRejoin {
                     }
                 }
                 if (reconnect) {
+                    test.assertTrue(!first.hasCUISupport() && first.getCUIVersion() == -1,
+                            "Player leave did not discard the negotiated CUI protocol");
                     server.getCommands().performPrefixedCommand(admin, "//undo 1 RFRejoin");
                     test.assertTrue(level.getBlockState(point).is(Blocks.DIRT), "An offline player matched a live name");
                 }
@@ -83,6 +102,7 @@ final class HistoryRejoin {
         } finally {
             level.setBlockAndUpdate(point, before);
         }
+        System.out.println("RF_IDLE disconnect, reconnect and stale leave OK");
         System.out.println("RF_HISTORY_REJOIN offline rejection, named moderator replay and edit identity OK");
     }
 }

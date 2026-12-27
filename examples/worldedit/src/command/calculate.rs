@@ -147,7 +147,7 @@ pub(super) fn timeout(call: &mut Call) -> Result<i32> {
             .has_permission("worldedit:timeout.unrestricted")?
     {
         timeout = limit;
-        call.state.timeout = Some(limit);
+        crate::local_session::SessionLimit::Timeout.store(call.source, call.state, limit)?;
     }
     Ok(timeout)
 }
@@ -171,7 +171,7 @@ pub(super) fn set_timeout(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let (prefix, value, color) = if denied {
         ("Your maximum allowable timeout is ", max, feedback::RED)
     } else {
-        call.state.timeout = value;
+        crate::local_session::SessionLimit::Timeout.store(call.source, call.state, timeout)?;
         ("Timeout time set to ", timeout, feedback::PURPLE)
     };
     // The Java command discards the immutable component returned by

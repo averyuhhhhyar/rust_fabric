@@ -5,7 +5,7 @@
 //! one to a worker. The stop fallback covers aborts before SERVER_STARTED.
 
 use fabric::{
-    event::{ServerLifecycleEvents, ServerTickEvents},
+    event::{ServerLifecycleEvents, ServerPlayerEvents, ServerTickEvents},
     java::{JObject, Java},
 };
 
@@ -56,6 +56,13 @@ fn tick(java: &mut Java, server: &JObject<'_>) -> fabric::Result<()> {}
 )]
 pub(crate) fn reload(java: &mut Java) -> fabric::Result<()> {}
 
+#[fabric::java_method(
+    class = "com.sk89q.worldedit.fabric.internal.FabricWorldEdit",
+    name = "disconnect",
+    descriptor = "(Lnet/minecraft/server/level/ServerPlayer;)Ljava/lang/String;"
+)]
+fn disconnect(java: &mut Java, player: &JObject<'_>) -> fabric::Result<String> {}
+
 struct Maintenance;
 
 impl fabric::event::filter::ServerTickPredicate for Maintenance {
@@ -81,6 +88,15 @@ pub(crate) fn install() {
     ServerTickEvents::END_SERVER_TICK
         .when_java::<Maintenance>()
         .register_local(|server| server.with_java(|java, server| tick(java, server.as_ref())));
+    ServerPlayerEvents::LEAVE.register_local(|player| {
+        // The platform checks for a replacement both before and after posting
+        // the idle event. No session borrow may cross those user callbacks.
+        let id = player.with_java(|java, raw| disconnect(java, raw.as_ref()))?;
+        if !id.is_empty() {
+            crate::local_session::disconnect(&id);
+        }
+        Ok(())
+    });
     ServerLifecycleEvents::SERVER_STOPPING
         .register_local(|server| server.with_java(|java, server| stop(java, server.as_ref())));
     ServerLifecycleEvents::SERVER_STOPPED

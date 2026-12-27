@@ -116,6 +116,7 @@ public final class PlayerTest {
                 ToolInputLive.run(test, actor, player);
                 world(test, actor);
                 dev.rustfabric.worldedit.EntityInsertTest.run(test, actor.getWorld());
+                EntityFilterLive.run(test, player);
                 sessionSelection(test, actor, player);
                 polygonSelection(test, actor, player);
                 BrushHistoryLive.run(test, actor, player);

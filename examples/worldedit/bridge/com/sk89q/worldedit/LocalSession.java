@@ -58,13 +58,17 @@ public class LocalSession {
     private transient BlockTool superPickaxe = new SinglePickaxe();
     private transient boolean cuiSupport;
     private transient int cuiVersion = -1;
+    // JsonFileSessionStore persists just these properties. Keep member names
+    // compatible with existing UUID session files, including nullable flags.
+    private String lastScript;
+    private RegionSelectorType defaultSelector;
+    private boolean useServerCUI;
     private String wandItem;
+    private Boolean wandItemDefault;
     private String navWandItem;
-    private Boolean wandDefault;
-    private Boolean navDefault;
+    private Boolean navWandItemDefault;
     private transient int cursor;
     private transient RegionSelector selector = new CuboidRegionSelector();
-    private RegionSelectorType defaultSelector;
     private transient Placement placement = new Placement(PlacementType.PLAYER, BlockVector3.ZERO);
     private transient World worldOverride;
     private transient ClipboardHolder clipboard;
@@ -153,8 +157,8 @@ public class LocalSession {
 
     @SuppressWarnings("deprecation")
     private void prepare(EditSession session, Actor actor) {
-        session.setSideEffectApplier(effects());
-        session.setReorderMode(reorderMode);
+        session.setSideEffectApplier(this instanceof LiveEdits.Owner ? getSideEffectSet() : effects());
+        session.setReorderMode(this instanceof LiveEdits.Owner ? getReorderMode() : reorderMode);
         if (session.getSurvivalExtent() != null) {
             session.getSurvivalExtent().setStripNbt(!actor.hasPermission("worldedit.setnbt"));
         }
@@ -361,19 +365,19 @@ public class LocalSession {
     public String getNavWandItem() { return navWandItem; }
 
     public boolean isWandItemDefault() {
-        if (wandDefault == null) {
-            wandDefault = Objects.equals(wandItem, config.wandItem);
+        if (wandItemDefault == null) {
+            wandItemDefault = Objects.equals(wandItem, config.wandItem);
             dirty.set(true);
         }
-        return wandDefault;
+        return wandItemDefault;
     }
 
     public boolean isNavWandItemDefault() {
-        if (navDefault == null) {
-            navDefault = Objects.equals(navWandItem, config.navigationWand);
+        if (navWandItemDefault == null) {
+            navWandItemDefault = Objects.equals(navWandItem, config.navigationWand);
             dirty.set(true);
         }
-        return navDefault;
+        return navWandItemDefault;
     }
 
     public BrushTool getBrush(ItemType item) {
@@ -408,12 +412,12 @@ public class LocalSession {
         if (tool instanceof SelectionWand) {
             if (wandItem != null) tools.remove(ItemType.REGISTRY.get(wandItem));
             wandItem = item.id();
-            wandDefault = wandItem.equals(config.wandItem);
+            wandItemDefault = wandItem.equals(config.wandItem);
             dirty.set(true);
         } else if (tool instanceof NavigationWand) {
             if (navWandItem != null) tools.remove(ItemType.REGISTRY.get(navWandItem));
             navWandItem = item.id();
-            navDefault = navWandItem.equals(config.navigationWand);
+            navWandItemDefault = navWandItem.equals(config.navigationWand);
             dirty.set(true);
         } else if (tool == null) {
             if (item.id().equals(wandItem)) {
@@ -434,6 +438,25 @@ public class LocalSession {
 
     public void setLastDistribution(List<Countable<BlockState>> distribution) {
         lastDistribution = distribution;
+    }
+
+    public String getLastScript() { return lastScript; }
+
+    public void setLastScript(String lastScript) {
+        this.lastScript = lastScript;
+        dirty.set(true);
+    }
+
+    public boolean shouldUseServerCUI() { return useServerCUI; }
+
+    public void setUseServerCUI(boolean enabled) {
+        useServerCUI = enabled;
+        dirty.set(true);
+    }
+
+    public void onIdle() {
+        cuiVersion = -1;
+        cuiSupport = false;
     }
 
     public boolean hasCUISupport() { return cuiSupport; }

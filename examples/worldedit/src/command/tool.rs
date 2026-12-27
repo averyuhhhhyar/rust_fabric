@@ -570,6 +570,7 @@ fn click(
         let Ok(mut actor) = session.try_borrow_mut() else {
             return Ok(false);
         };
+        let connection_epoch = actor.connection_epoch;
         let (state, wands) = actor.in_world(dimension);
         let initial = wands.config.is_none();
         wands.prepare(source)?;
@@ -618,6 +619,7 @@ fn click(
                 return Ok(previous);
             }
             pending = Some(binding::Pending {
+                connection_epoch,
                 actor: Rc::clone(&session),
                 world: source.dimension()?,
                 item,

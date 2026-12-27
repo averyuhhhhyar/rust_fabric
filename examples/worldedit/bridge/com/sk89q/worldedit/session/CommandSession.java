@@ -3,6 +3,7 @@
 
 package com.sk89q.worldedit.session;
 
+import com.sk89q.worldedit.EditSession;
 import com.sk89q.worldedit.IncompleteRegionException;
 import com.sk89q.worldedit.LocalSession;
 import com.sk89q.worldedit.command.tool.BlockTool;
@@ -16,15 +17,19 @@ import com.sk89q.worldedit.math.BlockVector3;
 import com.sk89q.worldedit.regions.Region;
 import com.sk89q.worldedit.regions.RegionSelector;
 import com.sk89q.worldedit.regions.selector.RegionSelectorType;
+import com.sk89q.worldedit.util.SideEffect;
+import com.sk89q.worldedit.util.SideEffectSet;
 import com.sk89q.worldedit.world.World;
 import com.sk89q.worldedit.world.item.ItemType;
 import dev.rustfabric.worldedit.LiveEdits;
 import dev.rustfabric.worldedit.PlayerSelection;
+import dev.rustfabric.worldedit.SessionPolicy;
 import dev.rustfabric.worldedit.ToolBindings;
 import dev.rustfabric.worldedit.ToolInput;
 import java.lang.ref.WeakReference;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.EnumMap;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
 import net.minecraft.core.registries.Registries;
@@ -81,6 +86,9 @@ final class CommandSession extends LocalSession implements ToolInput.Owner, Live
         history = null;
         if (edits != null && Thread.currentThread().threadId() == owner) edits.clear(true);
         long previous = bindingId;
+        if (previous != 0 && Thread.currentThread().threadId() == owner) {
+            SessionPolicy.reorder(identity, -1);
+        }
         bindingId = 0;
         server.clear();
         if (customBindings && previous != 0 && Thread.currentThread().threadId() == owner) {
@@ -129,6 +137,102 @@ final class CommandSession extends LocalSession implements ToolInput.Owner, Live
             case 2 -> tool != null && tool.getClass() == NavigationWand.class ? tool : new NavigationWand();
             default -> tool;
         };
+    }
+
+    // Keep the immutable API object when the native state is unchanged.
+    // A command crossing dimensions can replace the bitmap between edits.
+    private int effectBits = -1;
+
+    private static final class Effects {
+        private static final SideEffect[] KEYS = SideEffect.values();
+        private static final SideEffect.State[] STATES = SideEffect.State.values();
+        private static final int DEFAULT = encode(SideEffectSet.defaults());
+        private static final int NONE = encode(SideEffectSet.none());
+
+        static int encode(SideEffectSet set) {
+            int bits = 0;
+            for (var key : KEYS) bits |= set.getState(key).ordinal() << (2 * key.ordinal());
+            return bits;
+        }
+
+        static SideEffectSet decode(int bits) {
+            if (bits == DEFAULT) return SideEffectSet.defaults();
+            if (bits == NONE) return SideEffectSet.none();
+            var values = new EnumMap<SideEffect, SideEffect.State>(SideEffect.class);
+            for (var key : KEYS) values.put(key, STATES[(bits >>> (2 * key.ordinal())) & 3]);
+            return new SideEffectSet(values);
+        }
+    }
+
+    @Override public SideEffectSet getSideEffectSet() {
+        if (bindingId != 0 && liveServer() != null) {
+            int bits = SessionPolicy.effects(identity, -1);
+            if (bits < 0) throw new IllegalStateException("Invalid command side effects");
+            if (bits != effectBits) {
+                super.setSideEffectSet(Effects.decode(bits));
+                effectBits = bits;
+            }
+        }
+        return super.getSideEffectSet();
+    }
+
+    @Override public void setSideEffectSet(SideEffectSet set) {
+        if (bindingId != 0 && liveServer() != null) {
+            int bits = Effects.encode(set);
+            if (SessionPolicy.effects(identity, bits) < 0) {
+                throw new IllegalStateException("Cannot change side effects during an edit");
+            }
+            effectBits = bits;
+        }
+        super.setSideEffectSet(set);
+    }
+
+    @Deprecated
+    @Override public boolean hasFastMode() { return !getSideEffectSet().doesApplyAny(); }
+
+    @Deprecated
+    @Override public void setFastMode(boolean fast) {
+        setSideEffectSet(fast ? SideEffectSet.none() : SideEffectSet.defaults());
+    }
+
+    // SessionManager supplies the initial configuration before attachment.
+    // Once live, both APIs observe the same explicit settings and permission caps.
+    private int limit(boolean timeout, boolean update, int value) {
+        if (bindingId == 0 || liveServer() == null) return value;
+        long result = SessionPolicy.limit(identity, timeout, update, value);
+        if (result == Long.MIN_VALUE) throw new IllegalStateException("Cannot change limits during an edit");
+        return (int) result;
+    }
+
+    @Override public int getBlockChangeLimit() { return limit(false, false, super.getBlockChangeLimit()); }
+
+    @Override public void setBlockChangeLimit(int value) {
+        super.setBlockChangeLimit(limit(false, true, value));
+    }
+
+    @Override public int getTimeout() { return limit(true, false, super.getTimeout()); }
+
+    @Override public void setTimeout(int value) {
+        super.setTimeout(limit(true, true, value));
+    }
+
+    @Deprecated
+    @Override public EditSession.ReorderMode getReorderMode() {
+        if (bindingId == 0 || liveServer() == null) return super.getReorderMode();
+        return switch (SessionPolicy.reorder(identity, 0)) {
+            case 1 -> EditSession.ReorderMode.MULTI_STAGE;
+            case 2 -> EditSession.ReorderMode.FAST;
+            case 3 -> EditSession.ReorderMode.NONE;
+            default -> throw new IllegalStateException("Unknown command reorder mode");
+        };
+    }
+
+    @Deprecated
+    @Override public void setReorderMode(EditSession.ReorderMode mode) {
+        if (bindingId != 0 && liveServer() != null && SessionPolicy.reorder(identity, mode.ordinal() + 1) < 0) {
+            throw new IllegalStateException("Cannot change reorder mode during an edit");
+        }
+        super.setReorderMode(mode);
     }
 
     @Override public boolean hasSuperPickAxe() {

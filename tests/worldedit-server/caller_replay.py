@@ -27,16 +27,18 @@ OBSERVATIONS = {
     "BundledChecks": 7,
     "LifecycleChecks": 4,
     "ProxyChecks": 9,
-    "ToolChecks": 5,
+    "ToolChecks": 7,
     "SelectorChecks": 5,
     "RoundChecks": 7,
     "ConvexChecks": 8,
     "DefaultSelectorChecks": 8,
+    "SessionStoreChecks": 6,
     "OverrideChecks": 5,
     "ChatChecks": 20,
     "BuilderChecks": 59,
     "EditSessionChecks": 36,
     "LegacyBlockChecks": 17,
+    "EntityFilterChecks": 7,
     "EntityCopyChecks": 7,
     "AffineChecks": 19,
     "BlockTransformChecks": 44,
@@ -66,6 +68,9 @@ CHECKS = {
         "com.sk89q.worldedit.registry.Registry",
         "com.sk89q.worldedit.registry.NamespacedRegistry",
         "com.sk89q.worldedit.world.biome.BiomeCategory",
+        "com.sk89q.worldedit.world.biome.BiomeCategories",
+        "com.sk89q.worldedit.world.block.BlockCategory",
+        "com.sk89q.worldedit.world.item.ItemCategory",
         "com.sk89q.worldedit.world.fluid.FluidType",
         "com.sk89q.worldedit.world.fluid.FluidCategory",
         "com.sk89q.worldedit.world.generation.ConfiguredFeatureType",
@@ -114,6 +119,7 @@ CHECKS = {
             "event.platform.InputType",
             "event.platform.Interaction",
             "event.platform.PlayerInputEvent",
+            "event.platform.SessionIdleEvent",
         )
     ],
     "SelectorChecks": [
@@ -148,6 +154,11 @@ CHECKS = {
     ],
     "DefaultSelectorChecks": [
         "com.sk89q.worldedit.regions.selector.RegionSelectorType"
+    ],
+    "SessionStoreChecks": [
+        "com.sk89q.worldedit.session.storage.SessionStore",
+        "com.sk89q.worldedit.session.storage.VoidStore",
+        "com.sk89q.worldedit.session.storage.JsonFileSessionStore",
     ],
     "OverrideChecks": [
         "com.sk89q.worldedit.internal.util.DeprecationUtil",
@@ -224,6 +235,14 @@ CHECKS = {
             "SignBlock",
             "SkullBlock",
         )
+    ],
+    "EntityFilterChecks": [
+        "com.sk89q.worldedit.command.util.CreatureButcher",
+        "com.sk89q.worldedit.command.util.CreatureButcher$Flags",
+        "com.sk89q.worldedit.command.util.EntityRemover",
+        "com.sk89q.worldedit.command.util.EntityRemover$Type",
+        "com.sk89q.worldedit.entity.metadata.EntityProperties",
+        "com.sk89q.worldedit.function.EntityFunction",
     ],
     "EntityCopyChecks": [
         "com.sk89q.worldedit.function." + name
@@ -482,9 +501,14 @@ def windows_jvm(java):
 
 # Check origins for partially implemented owners without claiming their entire public surface.
 ORIGINS_ONLY = {
+    "CommonRegistryChecks": ["com.sk89q.worldedit.extension.platform.PlatformManager"],
     "DefaultSelectorChecks": [
         "com.sk89q.worldedit.LocalSession",
         "com.sk89q.worldedit.world.NullWorld",
+    ],
+    "SessionStoreChecks": [
+        "com.sk89q.worldedit.LocalSession",
+        "com.sk89q.worldedit.regions.selector.RegionSelectorType",
     ],
     "LifecycleChecks": ["com.sk89q.worldedit.extension.platform.PlatformManager"],
     "ProxyChecks": [
@@ -496,6 +520,7 @@ ORIGINS_ONLY = {
         "com.sk89q.worldedit.LocalSession",
         "com.sk89q.worldedit.WorldEdit",
         "com.sk89q.worldedit.extension.platform.PlatformManager",
+        "com.sk89q.worldedit.session.SessionManager",
     ],
     "EventBusChecks": ["com.sk89q.worldedit.internal.command.CommandUtil"],
     "ArgumentChecks": [
@@ -540,6 +565,7 @@ def check_declarations(name, original, candidate):
 # Only API owners whose exercised implementation must delegate to Rust.
 # Ordinary record and JNBT view classes may be equivalent JVM bytecode.
 EXPORTS = {
+    "CommonRegistryChecks": ("PlatformSelection", "PlatformManager"),
     "BundledChecks": ("StateLayout", "BundledRegistries"),
     "LifecycleChecks": ("PlatformSelection", "PlatformManager"),
     "ProxyChecks": ("PlatformSelection", "PlatformManager"),
@@ -551,6 +577,7 @@ EXPORTS = {
     "BuilderChecks": ("StyleFormat", "StyleSerializer"),
     "EditSessionChecks": ("RestoreOrder", "experimental.SnapshotRestore"),
     "JnbtTagChecks": ("NbtText", "CompoundTag"),
+    "EntityFilterChecks": ("EntityFilters", "EntityRemover$Type"),
     "EntityCopyChecks": ("EntityValues", "ExtentEntityCopy"),
     "AffineChecks": ("AffineValues", "AffineTransform"),
     "BlockTransformChecks": ("AffineValues", "BlockTransformExtent"),
@@ -617,8 +644,8 @@ def check_blocked(name, status, output, marker):
         status,
         output,
         marker,
-        # These two first call Rust inside a platform event handler.
-        wrapped=name in ("LifecycleChecks", "ToolChecks"),
+        # These first call Rust inside a platform event handler.
+        wrapped=name in ("CommonRegistryChecks", "LifecycleChecks", "ToolChecks"),
     )
 
 

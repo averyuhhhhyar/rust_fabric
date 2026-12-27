@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: sk89q, WorldEdit team and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! CreatureButcher, EntityRemover and the command permission checks.
+mod filters;
+
 use super::{
     Arguments, Call, Error, Point, Result,
     arguments::integer,
@@ -10,6 +12,8 @@ use fabric::{
     java::{JObject, Java},
     server::commands::Context,
 };
+
+use filters::Target;
 
 const ACCEPTED: &str =
     "projectiles, items, paintings, itemframes, boats, minecarts, tnt, xp, or all";
@@ -25,46 +29,18 @@ pub(super) const TYPES: &[&str] = &[
     "all",
 ];
 
-#[derive(Debug, PartialEq, Eq, Clone, Copy)]
-enum Target {
-    Mobs,
-    Projectiles,
-    Items,
-    FallingBlocks,
-    Paintings,
-    Frames,
-    Boats,
-    Carts,
-    Tnt,
-    Experience,
-    All,
-}
-
 impl Target {
     fn parse(raw: &str) -> Result<Self> {
-        Ok(match raw {
-            "projectile" | "projectiles" | "arrow" | "arrows" => Self::Projectiles,
-            "item" | "items" | "drop" | "drops" => Self::Items,
-            "fallingblock" | "fallingblocks" | "fallingsand" | "fallinggravel" => {
-                Self::FallingBlocks
-            }
-            "painting" | "paintings" | "art" => Self::Paintings,
-            "itemframe" | "itemframes" => Self::Frames,
-            "boat" | "boats" => Self::Boats,
-            "cart" | "carts" | "minecart" | "minecarts" => Self::Carts,
-            "tnt" => Self::Tnt,
-            "xp" => Self::Experience,
-            "all" => Self::All,
-            _ => {
-                return Err(Error::bad_value(
-                    "<remover>",
-                    format!("Acceptable types: {ACCEPTED}"),
-                    ACCEPTED,
-                ));
-            }
+        Self::from_alias(raw).ok_or_else(|| {
+            Error::bad_value(
+                "<remover>",
+                format!("Acceptable types: {ACCEPTED}"),
+                ACCEPTED,
+            )
         })
     }
 
+    #[cfg(test)]
     fn name(self) -> &'static str {
         match self {
             Self::Mobs => "mobs",
@@ -122,7 +98,7 @@ impl Categories {
 #[fabric::java_method(
     class = "dev.rustfabric.worldedit.EntityRemovals",
     name = "remove",
-    descriptor = "(Lnet/minecraft/server/level/ServerLevel;IIDZLjava/lang/String;I)I"
+    descriptor = "(Lnet/minecraft/server/level/ServerLevel;IIDZI)I"
 )]
 fn remove(
     java: &mut Java,
@@ -131,8 +107,7 @@ fn remove(
     z: i32,
     radius: f64,
     everywhere: bool,
-    target: &str,
-    flags: i32,
+    plan: i32,
 ) -> fabric::Result<i32> {
 }
 
@@ -153,8 +128,7 @@ fn apply(
             origin.z,
             radius,
             everywhere,
-            target.name(),
-            i32::from(flags.0),
+            target.plan(flags.0),
         )
     })?)
 }
