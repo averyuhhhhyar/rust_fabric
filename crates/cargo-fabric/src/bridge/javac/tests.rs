@@ -267,6 +267,31 @@ fn checked_java_reuse() -> Result<()> {
     fs::remove_dir_all(&input.dir)?;
     exercise_sibling(&mut input, dir, &classes, &key)?;
     assert_eq!(input.compile(&jar, &supplied, None)?.classes, classes);
+    // Resource-only updates repack generated assets with the same verified classes,
+    // even when the previous archive had its own generated resources.
+    for name in ["Gem", "New Gem"] {
+        let compiled = input.compile(&jar, &supplied, None)?;
+        assert_eq!(compiled.classes, classes);
+        let mut updated = compiled.classes;
+        let mut assets = crate::native::assets::Assets::default();
+        let record = serde_json::to_vec(&("item", "amber:gem", [("en_us", name)]))?;
+        let data = data_encoding::BASE64_NOPAD.encode(&record);
+        assets.scan(
+            format!("__rustfabric_asset_v1[{data}]__").as_bytes(),
+            "amber",
+            true,
+            false,
+        )?;
+        assets.package(&mut updated)?;
+        let hash = package_classes(&jar, updated, compiled.previous)?;
+        let mut changed = receipt.clone();
+        changed["jar_sha256"] = json!(hash);
+        publish(&report, &serde_json::to_vec(&changed)?)?;
+        let mut archive = ZipArchive::new(fs::File::open(&jar)?)?;
+        let lang: Value =
+            serde_json::from_reader(archive.by_name("assets/amber/lang/en_us.json")?)?;
+        assert_eq!(lang["item.amber.gem"], name);
+    }
     // Compile a changed source in a fresh staging directory. Removed inner
     // and anonymous classes must not survive either selection or repacking.
     let next = dir.join("next");

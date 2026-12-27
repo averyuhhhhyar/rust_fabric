@@ -1,0 +1,227 @@
+//! Decode selected asset literals without executing the target library.
+//! No payload participates in discovery, JNI generation or javac inputs.
+use anyhow::{Context, Result, ensure};
+use data_encoding::BASE64_NOPAD;
+use serde::de::{Deserializer, Error, MapAccess, Visitor};
+use serde_json::json;
+use std::{borrow::Cow, collections::BTreeMap, fmt};
+
+pub(crate) const MAX_FILE: usize = 8 * 1024 * 1024;
+const PREFIX: &[u8] = b"__rustfabric_asset_v1[";
+type Record = (String, String, Vec<(String, String)>);
+type Messages = BTreeMap<String, String>;
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Assets {
+    models: BTreeMap<String, Vec<u8>>,
+    languages: BTreeMap<String, Messages>,
+    declarations: BTreeMap<(String, String), Vec<(String, String)>>,
+}
+
+impl Assets {
+    pub fn scan(&mut self, mut section: &[u8], owner: &str, items: bool, mobs: bool) -> Result<()> {
+        while let Some(i) = section.iter().position(|&b| b == b'_') {
+            let Some(bytes) = section[i..].strip_prefix(PREFIX) else {
+                section = &section[i + 1..];
+                continue;
+            };
+            let n = bytes
+                .iter()
+                .take(65537)
+                .position(|&b| b == b']')
+                .context("truncated or oversized content asset")?;
+            section = bytes[n..]
+                .strip_prefix(b"]__")
+                .context("malformed content asset")?;
+            let data = BASE64_NOPAD
+                .decode(&bytes[..n])
+                .context("invalid content asset encoding")?;
+            let record: Record =
+                serde_json::from_slice(&data).context("invalid content asset fields")?;
+            ensure!(
+                (record.0 == "item" && items) || (record.0 == "entity" && mobs),
+                "unexpected {} asset without selected adapter",
+                record.0
+            );
+            self.declare(owner, record)?;
+        }
+        Ok(())
+    }
+
+    fn declare(&mut self, owner: &str, (kind, id, fields): Record) -> Result<()> {
+        let (namespace, path) = identifier(&id)?;
+        ensure!(namespace == owner, "asset {id} does not belong to {owner}");
+        ensure!(!fields.is_empty(), "empty {kind} asset for {id}");
+        let key = (kind.clone(), id.clone());
+        // Identical constants may be merged or repeated across codegen units.
+        if let Some(previous) = self.declarations.get(&key) {
+            ensure!(previous == &fields, "duplicate {kind} asset for {id}");
+            return Ok(());
+        }
+        let translation = format!("{kind}.{owner}.{}", path.replace('/', "."));
+        ensure!(fields.len() <= 256, "too many asset fields for {id}");
+        let mut model = None;
+        for (name, value) in &fields {
+            if matches!(name.as_str(), "texture" | "handheld" | "model") {
+                ensure!(kind == "item", "{name} requires an item, found {id}");
+                ensure!(model.is_none(), "multiple models for {id}");
+                identifier(value)?;
+                ensure!(
+                    !value.ends_with(".json") && !value.ends_with(".png"),
+                    "omit file extensions in asset reference {value}"
+                );
+                model = Some(if name == "model" {
+                    value.clone()
+                } else {
+                    let parent = if name == "texture" {
+                        "minecraft:item/generated"
+                    } else {
+                        "minecraft:item/handheld"
+                    };
+                    let data = json!({"parent":parent,"textures":{"layer0":value}});
+                    self.models.insert(
+                        format!("assets/{owner}/models/item/{path}.json"),
+                        serde_json::to_vec(&data)?,
+                    );
+                    format!("{owner}:item/{path}")
+                });
+            } else {
+                ensure!(
+                    language(name),
+                    "invalid language or asset option {name} for {id}"
+                );
+                ensure!(
+                    !value.trim().is_empty() && !value.contains('\0'),
+                    "invalid {name} translation for {id}"
+                );
+                let file = format!("assets/{owner}/lang/{name}.json");
+                ensure!(
+                    self.languages
+                        .entry(file)
+                        .or_default()
+                        .insert(translation.clone(), value.clone())
+                        .is_none(),
+                    "duplicate {name} translation {translation}"
+                );
+            }
+        }
+        if let Some(model) = model {
+            let definition = json!({"model":{"type":"minecraft:model","model":model}});
+            self.models.insert(
+                format!("assets/{owner}/items/{path}.json"),
+                serde_json::to_vec(&definition)?,
+            );
+        }
+        self.declarations.insert(key, fields);
+        Ok(())
+    }
+
+    pub fn package(&self, files: &mut BTreeMap<String, Cow<'_, [u8]>>) -> Result<()> {
+        for (path, data) in &self.models {
+            ensure!(
+                !files.contains_key(path),
+                "generated asset conflicts with resources/{path}"
+            );
+            files.insert(path.clone(), Cow::Owned(data.clone()));
+        }
+        for (path, generated) in &self.languages {
+            let mut messages = match files.get(path) {
+                Some(bytes) => {
+                    messages(bytes).with_context(|| format!("invalid resources/{path}"))?
+                }
+                None => Messages::new(),
+            };
+            for (key, value) in generated {
+                ensure!(
+                    messages.insert(key.clone(), value.clone()).is_none(),
+                    "duplicate translation {key} in resources/{path}"
+                );
+            }
+            let data = serde_json::to_vec(&messages)?;
+            ensure!(
+                data.len() <= MAX_FILE,
+                "generated language file {path} exceeds 8 MiB"
+            );
+            files.insert(path.clone(), Cow::Owned(data));
+        }
+        Ok(())
+    }
+
+    pub fn paths(&self) -> Vec<&str> {
+        self.models
+            .keys()
+            .chain(self.languages.keys())
+            .map(String::as_str)
+            .collect()
+    }
+
+    pub fn verify(&self, mut read: impl FnMut(&str) -> Result<Vec<u8>>) -> Result<()> {
+        for (path, data) in &self.models {
+            ensure!(read(path)? == *data, "incorrect generated model in {path}");
+        }
+        for (path, expected) in &self.languages {
+            let actual = messages(&read(path)?)?;
+            for (key, value) in expected {
+                ensure!(
+                    actual.get(key) == Some(value),
+                    "incorrect generated translation {key} in {path}"
+                );
+            }
+        }
+        Ok(())
+    }
+}
+
+fn identifier(id: &str) -> Result<(&str, &str)> {
+    let (namespace, path) = id
+        .split_once(':')
+        .with_context(|| format!("missing namespace in {id}"))?;
+    let valid = |s: &str| {
+        !matches!(s, "" | "." | "..")
+            && s.bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"._-".contains(&b))
+    };
+    ensure!(
+        id.len() <= 512 && valid(namespace) && path.split('/').all(valid),
+        "invalid content asset identifier {id}"
+    );
+    Ok((namespace, path))
+}
+
+fn language(name: &str) -> bool {
+    name.split_once('_').is_some_and(|(lang, region)| {
+        (2..=4).contains(&lang.len())
+            && lang.bytes().all(|b| b.is_ascii_lowercase())
+            && (2..=6).contains(&region.len())
+            && region
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+    })
+}
+
+// Deserializing directly into a map would silently discard duplicate author keys.
+fn messages(bytes: &[u8]) -> Result<Messages> {
+    struct Unique;
+    impl<'de> Visitor<'de> for Unique {
+        type Value = Messages;
+        fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.write_str("a language object with unique keys and string values")
+        }
+        fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Messages, A::Error> {
+            let mut entries = Messages::new();
+            while let Some((key, value)) = map.next_entry::<String, String>()? {
+                if entries.insert(key.clone(), value).is_some() {
+                    return Err(A::Error::custom(format!("duplicate translation {key}")));
+                }
+            }
+            Ok(entries)
+        }
+    }
+    let mut parser = serde_json::Deserializer::from_slice(bytes);
+    let result = parser.deserialize_map(Unique)?;
+    parser.end()?;
+    Ok(result)
+}
+
+#[cfg(test)]
+mod tests;

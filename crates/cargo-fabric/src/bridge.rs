@@ -733,6 +733,7 @@ pub fn package(
         resources(&assets, &assets, &mut files)?;
     }
     hooks::resources(&project.package, &info, &mut files)?;
+    m.assets.package(&mut files)?;
     if let Some(icon) = info["icon"].as_str() {
         ensure!(files.contains_key(icon), "missing resources/{icon}");
     }
@@ -764,6 +765,10 @@ pub fn package(
     result["compilation"] = json!(compilation);
     result["javac_sha256"] = json!(java.fingerprint);
     result["generated_classes"] = json!(generated_classes);
+    let resources = m.assets.paths();
+    if !resources.is_empty() {
+        result["generated_resources"] = json!(resources);
+    }
     result["sources"] = json!({
         "adapters":adapters.strip_prefix(&project.target)?,
         "sha256":archive_hash,
@@ -1079,6 +1084,16 @@ fn inspect(project: &Project, jar: &Path) -> Result<String> {
         "missing host binary for {}",
         platform()
     );
+    m.assets.verify(|path| {
+        let mut data = Vec::new();
+        let max = crate::native::assets::MAX_FILE;
+        archive
+            .by_name(path)?
+            .take((max + 1) as u64)
+            .read_to_end(&mut data)?;
+        ensure!(data.len() <= max, "oversized generated asset {path}");
+        Ok(data)
+    })?;
     let prefix = m.namespace.replace('.', "/");
     let mut class = Vec::new();
     archive

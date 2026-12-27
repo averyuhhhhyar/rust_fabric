@@ -1,5 +1,6 @@
 //! The macro emits a concrete trait query. The compiler resolves the impls,
 //! even when they live outside the module that declares the mod.
+mod assets;
 mod hooks;
 use heck::ToKebabCase;
 use proc_macro::TokenStream;
@@ -7,6 +8,26 @@ use proc_macro2::{Literal, TokenStream as Tokens};
 use quote::quote;
 use std::collections::BTreeMap;
 use syn::{Error, ItemStruct, LitStr, parse::Parser};
+
+/// Declare a typed item key with packaged resources. Use a model reference,
+/// texture or handheld texture and zero or more language entries, or just
+/// language entries. All arguments must be literals.
+#[proc_macro]
+pub fn item(input: TokenStream) -> TokenStream {
+    assets::item
+        .parse(input)
+        .unwrap_or_else(Error::into_compile_error)
+        .into()
+}
+
+/// Declare a typed mob key with language entries for its display name.
+#[proc_macro]
+pub fn mob(input: TokenStream) -> TokenStream {
+    assets::mob
+        .parse(input)
+        .unwrap_or_else(Error::into_compile_error)
+        .into()
+}
 
 macro_rules! java_hook {
     ($name:ident,$action:literal,$doc:literal) => {

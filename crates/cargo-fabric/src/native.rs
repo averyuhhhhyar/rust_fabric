@@ -1,4 +1,5 @@
 //! Native build and metadata extraction. Never dlopen a foreign target.
+pub(crate) mod assets;
 mod exchange;
 pub(crate) mod inputs;
 use crate::tools::{self, Tools, digest, run};
@@ -47,6 +48,8 @@ impl ClientServices {
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct Mod {
+    #[serde(skip)]
+    pub assets: assets::Assets,
     #[serde(skip)]
     pub client: ClientServices,
     pub package: String,
@@ -189,10 +192,13 @@ fn check_elf_library(file: &object::read::elf::ElfFile64<'_>) -> Result<()> {
 /// Ignore source paths, debug sections and symbol names. Match only marker
 /// literals retained in a native library or a linked Rust test executable.
 pub(crate) fn binding_keys(bytes: &[u8]) -> Result<BTreeSet<String>> {
-    linked_keys(&object::File::parse(bytes)?)
+    linked_keys(&object::File::parse(bytes)?, |_| Ok(()))
 }
 
-fn linked_keys(obj: &object::File<'_>) -> Result<BTreeSet<String>> {
+fn linked_keys(
+    obj: &object::File<'_>,
+    mut inspect: impl FnMut(&[u8]) -> Result<()>,
+) -> Result<BTreeSet<String>> {
     let mut used = BTreeSet::new();
     for section in obj.sections() {
         if matches!(
@@ -201,7 +207,9 @@ fn linked_keys(obj: &object::File<'_>) -> Result<BTreeSet<String>> {
                 | object::SectionKind::ReadOnlyString
                 | object::SectionKind::Data
         ) {
-            used.extend(usage::markers(section.data()?)?);
+            let bytes = section.data()?;
+            used.extend(usage::markers(bytes)?);
+            inspect(bytes)?;
         }
     }
     Ok(used)
@@ -375,7 +383,14 @@ impl Library {
                 "incorrect export set for {symbol} for {platform}"
             );
         }
-        let guards = linked_keys(&obj)?;
+        let items = plan.includes("content.items");
+        let mobs = plan.includes("content.mobs");
+        let guards = linked_keys(&obj, |section| {
+            if !plan.probing() && (items || mobs) {
+                metadata.assets.scan(section, &metadata.id, items, mobs)?;
+            }
+            Ok(())
+        })?;
         Ok((
             Self {
                 platform: platform.into(),

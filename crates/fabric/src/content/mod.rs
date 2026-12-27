@@ -1,7 +1,7 @@
 //! Register items and [mobs](mob) from the common mod initializer.
 //!
 //! ```no_run
-//! use fabric::content::{Item, ItemKey, Rarity};
+//! use fabric::content::{Item, Rarity, item};
 //! use fabric::prelude::*;
 //!
 //! #[fabric::init(id = "amber")]
@@ -9,7 +9,8 @@
 //!
 //! impl ModInitializer for Amber {
 //!     fn on_initialize() {
-//!         let key = ItemKey::parse("amber:gem").expect("valid item identifier");
+//!         let key = item!("amber:gem", texture = "minecraft:item/amethyst_shard",
+//!             en_us = "Amber", fr_fr = "Ambre").expect("valid item identifier");
 //!         key.register(|| Item::new().stacks_to(16).rarity(Rarity::Rare))
 //!             .expect("register amber");
 //!     }
@@ -17,10 +18,24 @@
 //! ```
 //!
 //! The JVM creates the items in registration order after a successful
-//! `on_initialize`, before installing the mod's listeners. Supply names and
-//! models separately as normal Minecraft resources. The returned keys are
+//! `on_initialize`, before installing the mod's listeners. Use [ItemKey::parse] with hand-authored
+//! resources or [item!] to generate the assets for a literal key. The returned keys are
 //! stable names. Resolve an [item ID](crate::minecraft::ItemId) from the
 //! server's registry later, after every mod has registered.
+//!
+//! `item!` accepts one optional model choice. `model = "minecraft:item/stick"`
+//! references a model directly. `texture = "amber:item/gem"` and
+//! `handheld = "amber:item/axe"` generate a flat or handheld model and its
+//! item definition. Supply your own textures under `resources/assets/` or
+//! reference existing ones by identifier. `mob!("amber:pet", en_us = "Pet")`
+//! creates a [mob::MobKey] with a localized name.
+//!
+//! Use the macros at registration sites. Cargo Fabric packages declarations
+//! retained in linked code, even behind runtime conditions. A declaration
+//! alone does not select registration support. Translation keys merge with
+//! authored language files. Conflicting keys and model files are errors.
+
+pub use fabric_macros::{item, mob};
 
 pub mod mob;
 mod phase;

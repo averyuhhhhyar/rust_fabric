@@ -75,6 +75,14 @@ fn use_gem(
 
 pub(super) fn register() -> Result<(), RegistrationError> {
     assert!(cached_items().is_none());
+    // A dead expression must not leave resource data in the linked library.
+    if false {
+        fabric::content::item!(
+            "rustfabric_lifecycle:unreachable",
+            model = "minecraft:item/coal"
+        )?
+        .register(Item::new)?;
+    }
     MobKey::parse("rustfabric_lifecycle:sentinel")
         .unwrap()
         .register(
@@ -90,7 +98,12 @@ pub(super) fn register() -> Result<(), RegistrationError> {
                 )),
         )
         .expect("register sentinel");
-    let glider = MobKey::parse("rustfabric_lifecycle:glider").unwrap();
+    let glider = fabric::content::mob!(
+        "rustfabric_lifecycle:glider",
+        en_us = "Glider",
+        fr_fr = "Planeur"
+    )
+    .expect("valid glider identifier");
     glider
         .register(
             MobType::new(MobCategory::Creature, |spawn| {
@@ -114,7 +127,13 @@ pub(super) fn register() -> Result<(), RegistrationError> {
     ItemKey::parse("rustfabric_lifecycle:glider_spawn_egg")?
         .register(|| Item::new().spawn_egg(glider))?;
     ItemKey::parse("rustfabric_lifecycle:plain")?.register(Item::new)?;
-    let gem = ItemKey::parse(GEM)?.register(|| {
+    let gem = fabric::content::item!(
+        "rustfabric_lifecycle:gem",
+        texture = "minecraft:item/amethyst_shard",
+        en_us = "Test Gem",
+        fr_fr = "Gemme de test",
+    )?
+    .register(|| {
         Item::new()
             .stacks_to(16)
             .rarity(Rarity::Rare)

@@ -11,6 +11,15 @@ final class MobRendererChecks {
     // The dispatcher erases the relation between entity and render-state types.
     @SuppressWarnings("unchecked")
     static void run(Minecraft client) {
+        for (var path : new String[]{"items/gem.json", "models/item/gem.json", "items/plain.json",
+                "lang/fr_fr.json", "lang/en_us.json"}) {
+            if (client.getResourceManager().getResource(Identifier.parse("rustfabric_lifecycle:" + path)).isEmpty()) {
+                throw new AssertionError("Missing resource " + path);
+            }
+        }
+        if (client.getResourceManager().getResource(Identifier.parse("rustfabric_lifecycle:items/unreachable.json")).isPresent()) {
+            throw new AssertionError("Unused item definition");
+        }
         var type = ContentMobs.type(Identifier.parse("rustfabric_lifecycle:glider"));
         var actor = type.create(client.level, EntitySpawnReason.LOAD);
         if (actor == null || actor.getRustData() != 0) throw new AssertionError("Client mob creation");
