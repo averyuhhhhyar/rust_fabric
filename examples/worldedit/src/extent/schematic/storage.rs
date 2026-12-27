@@ -51,14 +51,36 @@ fn absent() -> Error {
 
 impl Folder {
     pub fn open(context: &mut Context) -> Result<Self> {
+        let settings = crate::settings::load(context)?;
         let base =
             Dir::open_ambient_dir(context.config_dir()?, ambient_authority()).map_err(problem)?;
-        Self::within(&base, "worldedit/schematics")
+        Self::within(&base, &settings.save_dir)
     }
 
     fn within(base: &Dir, relative: &str) -> Result<Self> {
-        base.create_dir_all(relative).map_err(problem)?;
-        base.open_dir(relative).map(Self).map_err(problem)
+        // Validate every component before creating even the first directory.
+        // Each opened directory confines the next lookup, including subfolders.
+        let relative = relative.trim_start_matches("./").trim_end_matches('/');
+        if !valid_relative_name(relative) {
+            return Err(Error::message("Invalid schematic-save-dir."));
+        }
+        let mut dir = base.try_clone().map_err(problem)?;
+        for part in std::iter::once("worldedit").chain(relative.split('/')) {
+            match dir.symlink_metadata(part) {
+                Ok(entry) if entry.is_dir() => {}
+                Ok(_) => {
+                    return Err(Error::message(
+                        "Expected a directory without symbolic links in schematic-save-dir.",
+                    ));
+                }
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                    dir.create_dir(part).map_err(problem)?
+                }
+                Err(e) => return Err(problem(e)),
+            }
+            dir = dir.open_dir(part).map_err(problem)?;
+        }
+        Ok(Self(dir))
     }
 
     pub fn validate_name(&self, name: &str) -> Result<()> {
@@ -231,6 +253,64 @@ mod tests {
     }
 
     #[test]
+    fn configured_folders_share_no_files_across_reloads() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = Dir::open_ambient_dir(tmp.path(), ambient_authority()).unwrap();
+        let custom = Folder::within(&root, "./maps/shared builds/").unwrap();
+        let (name, overwrite) = custom.target("copy", false).unwrap();
+        custom
+            .store(&name, overwrite, Sponge::V3, &sample())
+            .unwrap();
+        assert!(root.exists("worldedit/maps/shared builds/copy.schem"));
+        assert!(!root.exists("worldedit/schematics"));
+        let standard = Folder::within(&root, "schematics").unwrap();
+        assert!(standard.validate_name("copy.schem").is_err());
+        assert!(standard.list().unwrap().is_empty());
+        let reopened = Folder::within(&root, "maps/shared builds").unwrap();
+        assert_eq!(reopened.list().unwrap()[0].name, "copy.schem");
+        assert!(reopened.target("copy", false).is_err());
+        assert!(reopened.target("copy", true).unwrap().1);
+        assert!(reopened.validate_name("copy.schem").is_ok());
+        assert!(standard.delete("copy.schem").is_err());
+        assert!(reopened.validate_name("copy.schem").is_ok());
+    }
+
+    #[test]
+    fn invalid_save_directories_cannot_create_partial_paths_or_use_the_default() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = Dir::open_ambient_dir(tmp.path(), ambient_authority()).unwrap();
+        for path in [
+            "",
+            ".",
+            "./",
+            "/",
+            "../maps",
+            "/maps",
+            "part/../maps",
+            "part//maps",
+            ".hidden",
+            "vol:maps",
+            "part\\maps",
+            "bad\0path",
+        ] {
+            assert!(Folder::within(&root, path).is_err(), "{path:?}");
+        }
+        assert!(!root.exists("worldedit"));
+        root.create_dir("worldedit").unwrap();
+        root.write("worldedit/regular", b"keep").unwrap();
+        assert!(Folder::within(&root, "regular/maps").is_err());
+        assert_eq!(root.read("worldedit/regular").unwrap(), b"keep");
+        #[cfg(unix)]
+        {
+            root.create_dir("worldedit/other").unwrap();
+            std::os::unix::fs::symlink("other", tmp.path().join("worldedit/alias")).unwrap();
+            assert!(Folder::within(&root, "alias/maps").is_err());
+            assert!(!root.exists("worldedit/other/maps"));
+        }
+        assert!(!root.exists("worldedit/schematics"));
+    }
+
+    #[test]
     fn watcher_excludes_invalid_names_but_the_converter_reports_existing_files() {
         let tmp = tempfile::tempdir().unwrap();
         let root = Dir::open_ambient_dir(tmp.path(), ambient_authority()).unwrap();
@@ -278,7 +358,11 @@ mod tests {
         #[cfg(unix)]
         {
             root.create_dir("elsewhere").unwrap();
-            std::os::unix::fs::symlink("../elsewhere", tmp.path().join("schematics/link")).unwrap();
+            std::os::unix::fs::symlink(
+                "../../elsewhere",
+                tmp.path().join("worldedit/schematics/link"),
+            )
+            .unwrap();
             assert!(
                 folder
                     .store(Path::new("link/escape.schem"), false, Sponge::V3, &sample())

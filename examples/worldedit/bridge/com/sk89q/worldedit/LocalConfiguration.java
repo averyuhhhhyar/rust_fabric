@@ -38,6 +38,8 @@ public abstract class LocalConfiguration {
     public int calculationTimeout = 100;
     public int maxCalculationTimeout = 300;
 
+    public String saveDir = "schematics";
+    public String scriptsDir = "craftscripts";
     public boolean snapshotsConfigured;
     public SnapshotRepository snapshotRepo;
     public SnapshotDatabase snapshotDatabase;

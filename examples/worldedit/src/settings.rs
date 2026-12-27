@@ -24,6 +24,7 @@ pub(crate) struct Settings {
     pub max_super_pickaxe_size: i32,
     pub pickaxe_drop: bool,
     pub pickaxe_many_drop: bool,
+    pub save_dir: String,
     pub script_dir: String,
     pub snapshot_dir: String,
     pub experimental_snapshots: bool,
@@ -67,6 +68,7 @@ impl Default for Settings {
             max_super_pickaxe_size: MAX_SUPER_PICKAXE_SIZE,
             pickaxe_drop: true,
             pickaxe_many_drop: true,
+            save_dir: "schematics".into(),
             script_dir: "craftscripts".into(),
             snapshot_dir: String::new(),
             experimental_snapshots: true,
@@ -169,6 +171,8 @@ fn text(index: i32) -> String {
         (Some(settings), 1) => settings.disallowed_blocks.clone().unwrap_or_default(),
         (Some(settings), 2) => settings.selection.clone(),
         (Some(settings), 3) => settings.navigation.clone(),
+        (Some(settings), 4) => settings.save_dir.clone(),
+        (Some(settings), 5) => settings.script_dir.clone(),
         _ => String::new(),
     })
 }
@@ -281,6 +285,7 @@ impl Settings {
             "max-polyhedron-points" => {
                 self.max_polyhedron_points = crate::util::numbers::integer(&value).unwrap_or(20)
             }
+            "schematic-save-dir" => self.save_dir = value,
             "craftscript-dir" => self.script_dir = value,
             "snapshots-dir" => self.snapshot_dir = value,
             "snapshots-experimental" => {
@@ -401,6 +406,7 @@ mod tests {
             "default-max-polyhedron-points=6\nmax-polyhedron-points=7\n",
             "wand-item=stick\nnav-wand-item=mod:wand\nnav-wand-distance=24\nsuper-pickaxe-drop-items=false\n",
             "max-radius=13\nmax-brush-radius=5\n",
+            "schematic-save-dir=first\nschematic-save-dir = QA\\u0020Maps/set1\ncraftscript-dir=tools\n",
             "default-locale=fr_fr\ndisallowed-blocks=mod:stone, minecraft:glass\n",
             "calculation-timeout=8\nmax-calculation-timeout=9\nuse-in-creative=tRuE\ncheat-mode=1\n",
         );
@@ -426,6 +432,8 @@ mod tests {
         assert_eq!(with_limits[14..], [13, 5]);
         assert_eq!(text(2), "minecraft:stick");
         assert_eq!(text(3), "mod:wand");
+        assert_eq!(text(4), "QA Maps/set1");
+        assert_eq!(text(5), "tools");
         assert_eq!(text(0), "fr_fr");
         assert_eq!(text(1), "mod:stone, minecraft:glass");
         let config = CURRENT.with_borrow(Clone::clone).unwrap();
@@ -442,6 +450,9 @@ mod tests {
         assert_eq!(values, [-1, -1, 256, -1, 20, -1, 20, 100, 300, 0, 0, 0]);
         assert_eq!(text(0), "default");
         assert_eq!(text(1), "");
+        assert_eq!(text(4), "schematics");
+        assert_eq!(text(5), "craftscripts");
+        assert_eq!(config.save_dir, "QA Maps/set1");
         assert!(config.cheat_mode);
         assert!(!CURRENT.with_borrow(Clone::clone).unwrap().cheat_mode);
         clear();

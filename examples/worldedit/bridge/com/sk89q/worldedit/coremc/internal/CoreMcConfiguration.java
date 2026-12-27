@@ -63,6 +63,8 @@ public final class CoreMcConfiguration extends LocalConfiguration {
         cheatMode = values[10] != 0;
         wandItem = PlatformSettings.text(2);
         navigationWand = PlatformSettings.text(3);
+        saveDir = PlatformSettings.text(4);
+        scriptsDir = PlatformSettings.text(5);
         navigationWandMaxDistance = values[12];
         superPickaxeDrop = values[13] != 0;
         maxRadius = values[14];
