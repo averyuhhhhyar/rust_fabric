@@ -11,6 +11,7 @@ public final class LinBinaryIO {
     private LinBinaryIO() {}
 
     public static <R> R readUsing(DataInput input, IOFunction<? super LinStream, R> reader) throws IOException {
-        return reader.apply(() -> NativeNbt.readRoot(input));
+        LinStream stream = () -> NativeNbt.readRoot(input);
+        return reader.apply(stream);
     }
 }
