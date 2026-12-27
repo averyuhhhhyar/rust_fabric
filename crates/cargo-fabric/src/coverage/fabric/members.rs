@@ -14,6 +14,8 @@ use std::{
     io::{self, Write},
 };
 
+mod routes;
+
 const API: &str = "net.fabricmc.fabric.api.";
 type Inventory = BTreeMap<String, BTreeMap<String, Declarations>>;
 
@@ -60,6 +62,8 @@ struct Member {
     synthetic: bool,
     bridge: bool,
     bindings: BTreeSet<String>,
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    callback_for: BTreeSet<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     adapter: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -107,6 +111,7 @@ impl Declarations {
                 synthetic: field.access_flags.contains(Field::SYNTHETIC),
                 bridge: false,
                 bindings: BTreeSet::new(),
+                callback_for: BTreeSet::new(),
                 adapter: None,
                 rust_operation: None,
             });
@@ -128,6 +133,7 @@ impl Declarations {
                 synthetic: method.access_flags.contains(Method::SYNTHETIC),
                 bridge: method.access_flags.contains(Method::BRIDGE),
                 bindings: BTreeSet::new(),
+                callback_for: BTreeSet::new(),
                 adapter: None,
                 rust_operation: None,
             });
@@ -295,6 +301,7 @@ fn inventory(tools: &Tools) -> Result<(String, Inventory)> {
             )?;
         }
     }
+    routes::link_callbacks(&mut owners)?;
     // Use the same closed set of translatable static methods as packaging.
     // Some Fabric bodies call other pinned inputs, so a module-only scan
     // would give different answers.
@@ -352,10 +359,13 @@ impl Totals {
     }
 }
 
-pub(crate) fn report(tools: &Tools, json: bool) -> Result<()> {
+pub(crate) fn report(tools: &Tools, json: bool, gaps: bool) -> Result<()> {
     let (version, modules) = inventory(tools)?;
     let summary = Totals::from_types(modules.values().flat_map(|types| types.values()));
     let mut out = io::BufWriter::new(io::stdout().lock());
+    if gaps {
+        return routes::report(&version, &modules, json, out);
+    }
     if json {
         #[derive(Serialize)]
         struct Report {
@@ -397,7 +407,7 @@ mod tests {
     use super::*;
     use clap::Parser;
 
-    fn method(descriptor: &str) -> Member {
+    pub(super) fn method(descriptor: &str) -> Member {
         Member {
             kind: MemberKind::Method,
             name: "place".into(),
@@ -408,12 +418,13 @@ mod tests {
             synthetic: false,
             bridge: false,
             bindings: BTreeSet::new(),
+            callback_for: BTreeSet::new(),
             adapter: None,
             rust_operation: None,
         }
     }
 
-    fn with_methods(members: Vec<Member>) -> Declarations {
+    pub(super) fn with_methods(members: Vec<Member>) -> Declarations {
         Declarations {
             kind: Kind::Class,
             access: Class::PUBLIC.bits(),
@@ -528,6 +539,22 @@ mod tests {
 
     #[test]
     fn ambiguous_bytecode_and_conflicting_scopes_are_rejected() {
+        for args in [
+            vec!["cargo-fabric", "coverage", "--gaps"],
+            vec!["cargo-fabric", "coverage", "--gaps", "--events"],
+        ] {
+            assert!(crate::Cli::try_parse_from(args).is_err());
+        }
+        assert!(
+            crate::Cli::try_parse_from([
+                "cargo-fabric",
+                "coverage",
+                "--fabric",
+                "--gaps",
+                "--json"
+            ])
+            .is_ok()
+        );
         let mut invalid = with_methods(vec![method("()V"), method("()V")]);
         let mut owners = BTreeMap::from([("Block", &mut invalid)]);
         assert!(
@@ -595,6 +622,45 @@ mod tests {
                 .values()
                 .flat_map(|owner| &owner.members)
                 .all(|m| m.rust_operation.is_some())
+        );
+        let callbacks = members()
+            .filter(|m| !m.callback_for.is_empty())
+            .collect::<Vec<_>>();
+        assert_eq!(callbacks.len(), 231);
+        assert_eq!(
+            callbacks
+                .iter()
+                .map(|m| m.callback_for.len())
+                .sum::<usize>(),
+            233
+        );
+        assert!(
+            callbacks
+                .iter()
+                .all(|m| m.kind == MemberKind::Method && m.bindings.is_empty() && !m.is_static)
+        );
+        let mut report = Vec::new();
+        routes::report(&version, &modules, true, &mut report)?;
+        let parsed: serde_json::Value = serde_json::from_slice(&report)?;
+        let candidates = parsed["candidates"].as_array().unwrap();
+        assert_eq!(
+            candidates.len()
+                + counts.bound
+                + counts.synthetic
+                + callbacks.len()
+                + operations.len()
+                + 11,
+            counts.fields + counts.constructors + counts.methods
+        );
+        assert!(candidates.iter().all(
+            |c| c.get("callback_for").is_none() && c["bindings"].as_array().unwrap().is_empty()
+        ));
+        assert!(
+            candidates
+                .iter()
+                .any(|c| c["owner"] == "net.fabricmc.fabric.api.util.TriState"
+                    && c["name"] == "CODEC"
+                    && c["need"] == "static_field")
         );
         let adapted: Vec<_> = members().filter(|m| m.adapter.is_some()).collect();
         assert_eq!(adapted.len(), 11);

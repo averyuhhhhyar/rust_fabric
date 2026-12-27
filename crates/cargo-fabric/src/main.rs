@@ -149,6 +149,9 @@ enum Action {
         /// List public Fabric declarations and their direct generated Rust bindings.
         #[arg(long, conflicts_with = "events")]
         fabric: bool,
+        /// Show Fabric members without an indexed Rust operation, listener or binding.
+        #[arg(long, requires = "fabric", conflicts_with = "events")]
+        gaps: bool,
         /// Emit individual fields and methods, including missing bindings.
         #[arg(long)]
         json: bool,
@@ -240,10 +243,11 @@ fn main() -> Result<()> {
             events,
             fabric,
             json,
+            gaps,
         } => {
             let tools = Tools::new(cli.offline)?;
             if fabric {
-                coverage::fabric::members::report(&tools, json)
+                coverage::fabric::members::report(&tools, json, gaps)
             } else if events {
                 coverage::fabric::report(&tools, json)
             } else {
