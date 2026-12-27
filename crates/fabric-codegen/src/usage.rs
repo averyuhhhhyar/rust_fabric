@@ -292,8 +292,8 @@ impl Plan {
             .any(|filter| filter.interaction.is_some())
     }
 
-    /// Each saturated listener marks its own bit. An event without an
-    /// explicit admission policy consumes no space in the busy table.
+    /// Each saturated listener marks its own bit. Events without a bounded
+    /// queue or skip-if-busy registration consume no space in the busy table.
     pub fn admission(&self) -> impl Iterator<Item = (i32, usize)> + '_ {
         self.filters
             .iter()

@@ -167,9 +167,9 @@ pub(super) fn install() {
         std::env::var("RUST_FABRIC_TICKS").as_deref(),
         Ok("network" | "replacement")
     ) {
+        // Cancellation must recover the default listener's busy bit too.
         network();
         tick.snapshot(Player::inventory())
-            .skip_if_busy()
             .cancel_on_disconnect()
             .register_async(|slots| block(1, slots))
             .unwrap();
@@ -205,9 +205,9 @@ pub(super) fn install() {
         .once()
         .register_local(move |_| {
             add(0, 1);
+            // Slot 64 uses the default policy after a nested registration.
             tick.when(Player::is_creative())
                 .snapshot(Player::inventory())
-                .skip_if_busy()
                 .cancel_on_disconnect()
                 .register_async(|slots| block(4, slots))
                 .unwrap();
@@ -227,7 +227,6 @@ pub(super) fn install() {
     tick.when(Player::is_sprinting())
         .snapshot(Player::inventory())
         .max_concurrency::<2>()
-        .skip_if_busy()
         .cancel_on_disconnect()
         .register_async(|slots| block(3, slots))
         .unwrap();

@@ -140,14 +140,15 @@ public final class Check {
         }
     }
 
-    private static void pending(Minecraft client, boolean gated) throws InterruptedException {
+    private static void pending(Minecraft client) throws InterruptedException {
         tick(client);
         await(0, 7);
         client.player.update(11);
         for (int iteration = 0; iteration < 64; iteration++) tick(client);
         expect("pending future deliveries", Trace.total(0), 7);
-        expect("busy entries", transitions.get(), gated ? 1 : 65);
-        reads(client.player, gated ? 1 : 65, 0, 0, 0);
+        expect("busy entries", transitions.get(), 1);
+        reads(client.player, 1, 0, 0, 0);
+        expect("busy count reads", client.player.inventory.stack.counts, 1);
         CLIENT_STOPPING.handler().onClientStopping(client);
         await(1, 1);
     }
@@ -597,7 +598,7 @@ public final class Check {
             case "identity" -> inventory(client, true);
             case "motion" -> motion(client);
             case "mixed", "full" -> mixed(client);
-            case "pending", "gated" -> pending(client, args[0].equals("gated"));
+            case "pending", "gated" -> pending(client);
             case "admission" -> admission(client);
             case "wide" -> wide(client);
             case "backlog" -> backlog(client);

@@ -19,22 +19,21 @@ pub struct Latest;
 #[doc(hidden)]
 pub trait Queue {
     const CAPACITY: Option<usize>;
-    const ADMISSION: bool;
+    // Every finite queue can reject input before a snapshot is built.
+    // Keep-latest must see new values even when its worker is busy.
+    const ADMISSION: bool = Self::CAPACITY.is_some();
 }
 
 impl Queue for () {
     const CAPACITY: Option<usize> = Some(0);
-    const ADMISSION: bool = false;
 }
 
 impl<const N: usize> Queue for Buffer<N> {
     const CAPACITY: Option<usize> = Some(N);
-    const ADMISSION: bool = true;
 }
 
 impl Queue for Latest {
     const CAPACITY: Option<usize> = None;
-    const ADMISSION: bool = false;
 }
 
 #[doc(hidden)]
@@ -128,7 +127,8 @@ impl<const ID: i32, P: Program, S: Snapshot, Q: Queue, const N: usize, const D: 
     SnapshotTick<ID, P, S, Q, N, D, T>
 {
     /// Run a future on owned data. By default one future is allowed and new
-    /// inputs are skipped while it is active. Stopping the client cancels work.
+    /// inputs are skipped while it is active, just like `skip_if_busy()`.
+    /// Stopping the client cancels work.
     /// A panic in a poll runs the panic hook, releases its slot and leaves
     /// queued inputs available. It does not propagate to the next game tick.
     ///

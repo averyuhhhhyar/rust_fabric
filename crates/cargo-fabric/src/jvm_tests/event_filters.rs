@@ -85,6 +85,7 @@ fn checked_snapshot_filters() -> Result<()> {
         let plan = lib.metadata.selection()?.plan()?;
         ensure!(!plan.full() && plan.filters.len() == 1 && plan.filters.contains_key(&38));
         ensure!(plan.events.len() == if mode == "pending" { 2 } else { 1 });
+        ensure!(plan.publication_words() == if mode == "pending" { 544 } else { 512 });
         ensure!(plan.has_type("LocalPlayer") == (mode == "mixed"));
         ensure!(plan.has_type("ClientLevel") == (mode == "mixed"));
         ensure!(plan.includes("snapshot.Inventory") == (mode != "motion"));
