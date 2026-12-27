@@ -6,6 +6,7 @@ mod context;
 mod convolution;
 mod direction;
 mod eventbus;
+mod legacy;
 mod location;
 mod placement;
 mod platform;

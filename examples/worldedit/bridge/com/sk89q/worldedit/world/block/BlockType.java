@@ -14,8 +14,7 @@ import com.sk89q.worldedit.world.item.ItemType;
 import com.sk89q.worldedit.world.item.ItemTypes;
 import com.sk89q.worldedit.world.registry.BlockMaterial;
 import com.sk89q.worldedit.world.registry.BlockRegistry;
-import dev.rustfabric.worldedit.StateLayout;
-import java.nio.charset.StandardCharsets;
+import com.sk89q.worldedit.world.registry.LegacyMapper;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -41,8 +40,8 @@ public class BlockType implements Keyed {
     @SuppressWarnings({"this-escape", "deprecation"})
     private final LazyReference<String> name = LazyReference.from(() -> registry().getName(this));
     @SuppressWarnings("this-escape")
-    private final LazyReference<Integer> legacy = LazyReference.from(() ->
-        StateLayout.legacy(getDefaultState().getAsString().getBytes(StandardCharsets.UTF_8)));
+    private final LazyReference<int[]> legacy = LazyReference.from(() ->
+        LegacyMapper.getInstance().getLegacyFromBlock(getDefaultState()));
 
     public BlockType(String id) { this(id, null); }
 
@@ -102,10 +101,10 @@ public class BlockType implements Keyed {
     public BlockMaterial getMaterial() { return material.getValue(); }
 
     @Deprecated
-    public int getLegacyId() { return legacy.getValue() >>> 4; }
+    public int getLegacyId() { return legacy.getValue() == null ? 0 : legacy.getValue()[0]; }
 
     @Deprecated
-    public int getLegacyData() { return legacy.getValue() & 15; }
+    public int getLegacyData() { return legacy.getValue() == null ? 0 : legacy.getValue()[1]; }
 
     @Override
     public String toString() { return id(); }
