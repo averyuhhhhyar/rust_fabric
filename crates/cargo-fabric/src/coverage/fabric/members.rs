@@ -1,6 +1,6 @@
 //! A versioned inventory of public JVM declarations. Count a direct binding
 //! only when its owner, name and complete erased descriptor agree.
-use super::{EVENT, Scope, match_catalog, read_bundle};
+use super::{EVENT, Scope, match_catalog, read_bundle, registration_method};
 use crate::tools::Tools;
 use anyhow::{Context, Result, ensure};
 use cafebabe::{
@@ -166,6 +166,14 @@ fn bind(
         candidates.next().is_none(),
         "duplicate declaration {owner}.{name} {descriptor}"
     );
+    if key.starts_with("tag.") {
+        ensure!(
+            member.kind == MemberKind::Field
+                && member.is_static
+                && member.access & Field::FINAL.bits() != 0,
+            "expected public static final tag {owner}.{name} {descriptor}"
+        );
+    }
     ensure!(
         member.bindings.insert(key),
         "duplicate binding for {owner}.{name} {descriptor}"
@@ -200,19 +208,10 @@ fn inventory(tools: &Tools) -> Result<(String, Inventory)> {
     }
     for event in events {
         for owner in event.owners() {
-            let (name, descriptor) = match (
-                event.screen_factory.as_deref(),
-                event.model_factory.as_deref(),
-            ) {
-                (Some(name), None) => (name, fabric_codegen::SCREEN_FACTORY_DESCRIPTOR),
-                (None, Some(name)) => (name, fabric_codegen::MODEL_FACTORY_DESCRIPTOR),
-                (Some(_), Some(_)) => anyhow::bail!("ambiguous event factory"),
-                (None, None) if event.behavior == fabric_codegen::Behavior::ItemFluids => (
-                    "combinedItemApiProvider",
-                    fabric_codegen::ITEM_FACTORY_DESCRIPTOR,
-                ),
-                (None, None) => (event.name.as_str(), EVENT),
-            };
+            let (name, descriptor) = registration_method(&event)
+                .map_or((event.name.as_str(), EVENT), |(name, descriptor, _)| {
+                    (name, descriptor)
+                });
             bind(&mut owners, owner, name, descriptor, event.key())?;
         }
     }
@@ -313,7 +312,7 @@ pub(crate) fn report(tools: &Tools, json: bool) -> Result<()> {
         summary.row("Total", &mut out)?;
         writeln!(
             out,
-            "Bound counts declarations with a generated event, view member or translated static method."
+            "Bound counts declarations with a generated event, tag constant, view member or translated static method."
         )?;
         writeln!(
             out,
@@ -381,6 +380,36 @@ mod tests {
     }
 
     #[test]
+    fn convention_keys_reject_instance_or_mutable_fields() -> Result<()> {
+        let mut field = method("Lnet/minecraft/tags/TagKey;");
+        field.kind = MemberKind::Field;
+        field.name = "ORES".into();
+        let mut tags = with_methods(vec![field]);
+        let bind_tag = |tags: &mut Declarations| {
+            let field = &tags.members[0];
+            let name = field.name.clone();
+            let descriptor = field.descriptor.clone();
+            let mut owners = BTreeMap::from([("Tags", tags)]);
+            bind(
+                &mut owners,
+                "Tags",
+                &name,
+                &descriptor,
+                "tag.Tags.ORES".into(),
+            )
+        };
+        tags.members[0].is_static = false;
+        tags.members[0].access = Field::FINAL.bits();
+        assert!(bind_tag(&mut tags).is_err());
+        tags.members[0].is_static = true;
+        tags.members[0].access = 0;
+        assert!(bind_tag(&mut tags).is_err());
+        tags.members[0].access = Field::FINAL.bits();
+        bind_tag(&mut tags)?;
+        Ok(())
+    }
+
+    #[test]
     fn ambiguous_bytecode_and_conflicting_scopes_are_rejected() {
         let mut invalid = with_methods(vec![method("()V"), method("()V")]);
         let mut owners = BTreeMap::from([("Block", &mut invalid)]);
@@ -441,6 +470,15 @@ mod tests {
                 .iter()
                 .map(|event| event.owners().count())
                 .sum::<usize>()
+        );
+        let tags = &modules["fabric-convention-tags-v2"];
+        let counts = Totals::from_types(tags.values());
+        assert_eq!(counts.bound, 662);
+        assert_eq!(
+            tags.values()
+                .filter(|t| t.members.iter().any(|m| !m.bindings.is_empty()))
+                .count(),
+            9
         );
         let packet = &modules["fabric-networking-api-v1"]["net.fabricmc.fabric.api.networking.v1.PacketSender"];
         assert!(packet.members.iter().any(|m| m.name == "disconnect"

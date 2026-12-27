@@ -1,6 +1,6 @@
 //! Search the checked-in catalog without starting a JVM or resolving a Cargo project.
 use crate::{
-    Behavior, Member, Projection, catalog, parse, projection,
+    Behavior, Member, Projection, catalog, parse, projection, tags,
     usage::{class_for, method_name, screen},
 };
 use anyhow::{Context, Result};
@@ -91,12 +91,31 @@ fn method_key(view: &str, method: &str) -> String {
     format!("method.{view}.{method}")
 }
 
-/// Report the selected instance methods and fields without parsing display
-/// names. Events and translated static calls have their own catalogs.
+/// Each convention field comes from the same checked initializer that
+/// generates its Rust constant. Keep aliases as distinct declarations.
+fn tag_members(
+    families: &tags::Families,
+) -> impl Iterator<Item = (&str, &tags::Value, ProjectedMember)> {
+    families.iter().flat_map(|(kind, fields)| {
+        fields.iter().map(move |(name, value)| {
+            let declaration = ProjectedMember {
+                owner: format!("{}.Conventional{kind}Tags", tags::PACKAGE),
+                name: name.clone(),
+                descriptor: value.descriptor().to_owned(),
+                key: format!("tag.Conventional{kind}Tags.{name}"),
+            };
+            (kind.as_str(), value, declaration)
+        })
+    })
+}
+
+/// Report selected instance members and generated tag constants without
+/// parsing display names. Events and translated statics have separate catalogs.
 pub fn projected_members() -> Vec<ProjectedMember> {
     let api = projection();
     let mut projected = Vec::new();
-    for (name, members) in catalog().generated {
+    let catalog = catalog();
+    for (name, members) in catalog.generated {
         let class = &api.classes[&name];
         for member in &members {
             projected.push(ProjectedMember {
@@ -107,6 +126,7 @@ pub fn projected_members() -> Vec<ProjectedMember> {
             });
         }
     }
+    projected.extend(tag_members(&catalog.conventions).map(|(_, _, member)| member));
     projected
 }
 
@@ -211,6 +231,24 @@ pub fn lookup(query: &str) -> Result<Vec<ApiEntry>> {
                 behavior: Some(event.behavior),
             });
         }
+    }
+    for (kind, value, member) in tag_members(&catalog.conventions) {
+        let ty = tags::rust_type(kind);
+        let detail = match value {
+            tags::Value::Key(id) => format!("{ty}  [{id}]"),
+            tags::Value::BlockItem(block, item) => format!("{ty}  [block={block}, item={item}]"),
+            tags::Value::Colors(_) => format!("[{ty}; 16]"),
+        };
+        add(ApiEntry {
+            key: member.key,
+            rust: format!(
+                "fabric::content::tags::Conventional{kind}Tags::{}: {detail}",
+                member.name
+            ),
+            java: format!("{}.{} {}", member.owner, member.name, member.descriptor),
+            module: tags::MODULE.into(),
+            behavior: None,
+        });
     }
     for (name, members) in &catalog.generated {
         let class = &api.classes[name];
@@ -808,6 +846,40 @@ mod tests {
                 member.key
             );
         }
+        Ok(())
+    }
+
+    #[test]
+    fn convention_fields_keep_pair_aliases_and_color_types() -> Result<()> {
+        let tags = lookup("fabric-convention-tags-v2")?;
+        assert_eq!(tags.len(), 662);
+        let keys: std::collections::BTreeSet<_> = tags.iter().map(|entry| &entry.key).collect();
+        assert_eq!(keys.len(), tags.len());
+        let pair = lookup("ConventionalBlockItemTags::SKULLS")?;
+        assert_eq!(pair.len(), 1);
+        assert!(
+            pair[0]
+                .rust
+                .contains("[block=c:skulls, item=minecraft:skulls]")
+        );
+        assert!(
+            pair[0]
+                .java
+                .ends_with("SKULLS Lnet/minecraft/tags/BlockItemTagId;")
+        );
+        let colors = lookup("ConventionalBlockTags::COLOR_DYED")?;
+        assert_eq!(colors.len(), 1);
+        assert!(colors[0].rust.ends_with("[TagKey<registry::Block>; 16]"));
+        assert!(
+            colors[0]
+                .java
+                .ends_with("Lnet/minecraft/world/level/block/ColorCollection;")
+        );
+        assert!(
+            lookup("c:ores")?
+                .iter()
+                .any(|tag| tag.key == "tag.ConventionalItemTags.ORES")
+        );
         Ok(())
     }
 

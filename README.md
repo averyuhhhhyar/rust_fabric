@@ -91,9 +91,12 @@ Search the local catalog by Fabric module, Java declaration, Rust name or argume
 ```sh
 cargo fabric --offline api UseItemCallback
 cargo fabric api getItemInHand
+cargo fabric --offline api ConventionalItemTags::ORES
 cargo fabric api fabric-networking-api-v1
 cargo fabric api --json
 ```
+
+You can search convention tags by field or by a resource name such as `c:ores`. Constants identify a tag. To check whether an item belongs to it, use [typed membership](crates/fabric/src/content/tags.rs) with the live server or server level. A pack reload can change the result. Block and item keys can differ even when the two fields share a name.
 
 Use `fabric::client::event` for physical client events and `fabric::event` for shared and server events. For example, install this callback from `ModInitializer::on_initialize` to observe item use on the logical server. Returning `Pass` lets Fabric continue handling the action.
 

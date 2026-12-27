@@ -48,7 +48,7 @@ In the event report, `methods` lists event factories by name and descriptor. The
 
 For a new content mod, test item persistence after a save, mob goals and attributes on a dedicated server, and renderer tracking on the client after a reload and reconnect. Verify natural spawns with an eligible player and room under the mob cap. A summon bypasses the weighted draw and placement rules.
 
-Use `cargo fabric coverage --fabric --json` to check a specific public field, constructor or overloaded method. Find the declaring class, member name and JVM descriptor together. `bindings` lists direct event, view and translated static keys. An empty list can also mean a specialized adapter covers the operation. Check `cargo fabric api` and the mod's selected binding report before writing glue. Test inherited contracts, callback ordering and lifecycle behavior in Minecraft.
+Use `cargo fabric coverage --fabric --json` to check a specific public field, constructor or overloaded method. Find the declaring class, member name and JVM descriptor together. `bindings` lists direct event, tag constant, view and translated static keys. An empty list can also mean a specialized adapter covers the operation. Check `cargo fabric api` and the mod's selected binding report before writing glue. Test inherited contracts, callback ordering and lifecycle behavior in Minecraft.
 
 ## Register items and mobs
 
@@ -90,6 +90,8 @@ glider.register(
 The server factory provides initial data. Saved state overrides it on load. Keep renderer declarations in the common registration and let the packager isolate client classes. Pass a registered mob key to `Item::new().spawn_egg(glider)` when registering an egg.
 
 Use `Attribute::ranged` for custom attributes. Attach `.goals(GOALS)` with a static slice of `Goal` values. A `Goal::custom` check sees an owned snapshot. Its action returns a `GoalAction` for synchronous application on the server. Claim the controls the goal uses and test competing priorities, target loss and stop transitions. Exercise both allowed and excluded spawn sites independently of `/summon`. Verify give, use, save, reload, client tracking, models and resource reload on a real installation.
+
+Search `cargo fabric --offline api ConventionalItemTags::ORES` or a resource ID such as `c:ores`. Use `fabric::content::tags` with the matching registry. A tag constant gives its name, while `contains(server, key)?` tests current membership. Repeat the check after a reload. Block and item tag names can differ within the same pair.
 
 Use `fabric::content::ItemComponent::<i32>::register("example:uses")` or its `bool` counterpart during common initialization. A component key can be retained. A stack view belongs to its event. Read with `key.get(&stack)?`. An absent value differs from zero or false. On the logical server call `key.set(player, slot, &stack, value)?` or `key.remove(player, slot, &stack)?` with the current nonempty stack from the same slot. Reacquire it after a replacement.
 
