@@ -29,6 +29,7 @@ pub struct ClientServices {
     pub startup: bool,
     pub sections: bool,
     pub light: bool,
+    pub leaf_coverage: bool,
     pub neighborhood: bool,
 }
 
@@ -354,6 +355,7 @@ impl Library {
             startup: plan.includes("client.startup"),
             sections: plan.includes("client.sections"),
             light: plan.includes("client.light"),
+            leaf_coverage: plan.includes("client.leaf_coverage"),
             neighborhood: plan.includes("client.neighborhood"),
         };
         if metadata.flags & 2 != 0 {

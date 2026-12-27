@@ -241,6 +241,8 @@ pub(super) fn schema_fingerprint(catalog: &str, statics: &str) -> String {
     digest.update(b":vulkan-v4:client-ui-v1:sections-v1:explicit-services");
     digest.update(b":client-keys-v1:RFK1:action8:input8:category8:context8:query-object-iii-z");
     digest.update(b":sections-v2:entity-flag:light-flag:block-and-sky-nibbles");
+    digest
+        .update(b":sections-v3:leaf-coverage:option17:flag8:xyz-pairs:6x16x16:be32-low-bit-first");
     digest.update(b":neighborhood-v1:52464e01:xyz-sky:20x20x20:27-xzy:kind-quarts-planes");
     digest.update(b":tick-ready-v1:512-publication-words");
     digest.update(b":screen-factory-v1:before-init:consume-object");
@@ -327,6 +329,7 @@ pub fn client_registration(key: &str) -> bool {
             | "client.startup"
             | "client.sections"
             | "client.light"
+            | "client.leaf_coverage"
             | "client.neighborhood"
             | "vulkan.frame"
             | "vulkan.world"
@@ -1034,6 +1037,10 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
     graph.insert("client.keys".into(), vec!["type.Minecraft".into()]);
     graph.insert("client.sections".into(), vec!["section.stream".into()]);
     graph.insert(
+        "client.leaf_coverage".into(),
+        vec!["client.sections".into()],
+    );
+    graph.insert(
         "client.neighborhood".into(),
         vec!["section.clip".into(), "section.light".into()],
     );
@@ -1482,6 +1489,10 @@ pub fn prepare(dir: &Path, selection: &Selection) -> Result<PathBuf> {
         ("client_startup", plan.includes("client.startup")),
         ("client_sections", plan.includes("client.sections")),
         ("client_light", plan.includes("client.light")),
+        (
+            "client_leaf_coverage",
+            plan.includes("client.leaf_coverage"),
+        ),
         ("client_neighborhood", plan.includes("client.neighborhood")),
         ("commands", plan.includes("server.commands")),
         ("server_play", plan.includes("server.play")),
@@ -2823,6 +2834,36 @@ mod tests {
             let ui = select(&[feature])?;
             assert!(!ui.includes("section.read"));
             assert!(!ui.includes("client.sections"));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn leaf_coverage_is_opt_in_even_in_full_mode() -> Result<()> {
+        for mode in [Mode::Selected, Mode::Full] {
+            for root in ["client.sections", "client.light", "client.neighborhood"] {
+                let mut selection = Selection::new(mode, BTreeSet::new());
+                selection.calls.insert(root.into());
+                assert!(!selection.plan()?.includes("client.leaf_coverage"));
+            }
+            let mut selection = Selection::new(mode, BTreeSet::new());
+            selection.calls.insert("client.leaf_coverage".into());
+            let plan = selection.plan()?;
+            for key in [
+                "client.leaf_coverage",
+                "client.sections",
+                "section.stream",
+                "section.read",
+            ] {
+                assert!(plan.includes(key), "{key}");
+            }
+            for key in ["client.light", "client.neighborhood"] {
+                assert!(!plan.includes(key), "{key}");
+            }
+            // Full mode includes shared readers even without a client capture.
+            for key in ["section.light", "section.clip"] {
+                assert_eq!(plan.includes(key), mode == Mode::Full, "{key}");
+            }
         }
         Ok(())
     }

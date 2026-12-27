@@ -33,6 +33,7 @@ pub(super) fn adapters(m: &Mod) -> impl Iterator<Item = (&'static str, &'static 
         template!("SectionNeighborhood", "", c.neighborhood),
         template!("SectionRevisions", "", c.neighborhood),
         template!("SectionStream", "", c.sections),
+        template!("LeafCoverage", "", c.leaf_coverage),
     ]
     .into_iter()
 }
@@ -62,6 +63,7 @@ fn materialize(m: &Mod, template: &str) -> String {
         "sections" => c.sections,
         "neighborhood" => c.neighborhood,
         "light" => c.light,
+        "leaf_coverage" => c.leaf_coverage,
         "lifecycle" => c.lifecycle(),
         "vulkan" => m.vulkan,
         _ => panic!("unknown client template key {name}"),
@@ -211,6 +213,31 @@ mod tests {
             assert!(!source.contains("// @if"));
             assert!(super::super::game_data(&keys).contains("queryKey"));
             assert!(!hooks::mixins(&module));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn ordinary_streams_do_not_read_block_models() -> Result<()> {
+        let mut module: Mod = serde_json::from_value(serde_json::json!({
+            "package": "sample", "id": "sample", "class": "Sample",
+            "namespace": "dev.example", "symbol": "sample_initialize"
+        }))?;
+        module.client.sections = true;
+        for enabled in [false, true] {
+            module.client.leaf_coverage = enabled;
+            let sources: std::collections::BTreeMap<_, _> = adapters(&module)
+                .filter(|(_, _, selected)| *selected)
+                .map(|(name, text, _)| (name, materialize(&module, text)))
+                .collect();
+            assert_eq!(sources.contains_key("LeafCoverage"), enabled);
+            let stream = &sources["SectionStream"];
+            assert_eq!(stream.contains("LeafCoverage"), enabled);
+            assert!(!stream.contains("// @if"));
+            assert_eq!(stream.matches("ClientApi.publish(").count(), 1);
+            if enabled {
+                assert!(sources["LeafCoverage"].contains("isTransparent("));
+            }
         }
         Ok(())
     }

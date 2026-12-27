@@ -153,8 +153,10 @@ mod tests {
         // generated native sink, then run against the section probe doubles.
         let stream = selected(
             include_str!("../../../../java/bridge/client/SectionStream.java.in"),
-            |key| key == "light",
+            |key| matches!(key, "light" | "leaf_coverage"),
         );
+        let leaves = include_str!("../../../../java/bridge/client/LeafCoverage.java.in");
+        hooks::source(generated, "streamlight.LeafCoverage", leaves, &mut compiler)?;
         hooks::source(
             generated,
             "streamlight.SectionStream",
@@ -196,6 +198,19 @@ mod tests {
         // codecs via Vec3i. DataLayer shares a signed package with LevelChunkSection,
         // so both need doubles here. LightProbe above tests the real DataLayer.
         let mut probe = tools.java("javac")?;
+        // Keep the real UV codec. Use synthetic face geometry and coverage
+        // instead of booting a client and loading textures in a CPU test.
+        let synthetic = leaves
+            .lines()
+            .filter(|line| !line.starts_with("import net.") || line.ends_with(".UVPair;"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        hooks::source(
+            generated,
+            "leaf.LeafCoverage",
+            &format!("import static leaf.LeafProbe.*;\n{synthetic}"),
+            &mut probe,
+        )?;
         probe
             .args(["-proc:none", "-Xlint:all,-classfile", "-Werror", "-d"])
             .arg(generated)
@@ -214,10 +229,16 @@ mod tests {
             "net/minecraft/world/level/chunk/status/ChunkStatus.java",
             "probe/NeighborhoodProbe.java",
             "streamlight/StreamProbe.java",
+            "leaf/LeafProbe.java",
         ] {
             probe.arg(sources.join(file));
         }
         run(&mut probe)?;
+        run(tools
+            .java("java")?
+            .args(["-Xcheck:jni", "-cp"])
+            .arg(&classpath)
+            .arg("leaf.LeafProbe"))?;
         run(tools
             .java("java")?
             .args(["-Xcheck:jni", "--enable-native-access=ALL-UNNAMED", "-cp"])

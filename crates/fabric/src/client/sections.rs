@@ -30,6 +30,26 @@ pub struct BlockInfo<'a> {
     pub water_height: u8,
 }
 
+/// Binary coverage of the six full faces of a stationary leaf model.
+/// The bytes borrow the current palette update, like the block's key.
+#[derive(Clone, Copy)]
+pub struct LeafCoverage<'a>(&'a [u8; 192]);
+
+impl LeafCoverage<'_> {
+    /// Faces are ordered −X, +X, −Y, +Y, −Z, +Z. Each face is a 16×16
+    /// mask. With X, Y, Z numbered 0, 1, 2, a face perpendicular to axis
+    /// `i` uses axes `(i + 1) % 3` and `(i + 2) % 3` for column and row.
+    /// Bit `(column + 16 * row) % 32` of word `row / 2` is set for a
+    /// covered texel. Rows and columns increase with the world axes.
+    pub fn faces(self) -> [[u32; 8]; 6] {
+        let (words, _) = self.0.as_chunks::<4>();
+        std::array::from_fn(|face| std::array::from_fn(|i| u32::from_be_bytes(words[face * 8 + i])))
+    }
+}
+
+/// Map supported leaves on the client thread once per state and model set.
+pub type LeafMapper = fn(BlockInfo<'_>, LeafCoverage<'_>) -> u32;
+
 /// Cells are indexed by `x | (z << 4) | (y << 8)`. A change contains no
 /// references to JVM objects. Reset precedes new data on level replacement.
 #[derive(Clone, Debug)]
@@ -70,6 +90,7 @@ pub struct SectionStream<T> {
 
 enum Subscription {
     Blocks(Stream),
+    Leaves(Stream, LeafMapper),
     Lit(LitStream),
 }
 static STREAM: OnceLock<Subscription> = OnceLock::new();
@@ -97,6 +118,7 @@ impl Subscription {
     fn settings(&self) -> i32 {
         match self {
             Self::Blocks(s) => s.budget(),
+            Self::Leaves(s, _) => s.budget() | (1 << 17),
             Self::Lit(s) => s.budget() | (1 << 16),
         }
     }
@@ -109,6 +131,17 @@ impl Stream {
                 fabric_bindings::omitted("__rustfabric_use_v2[client.sections]__");
         }
         Subscription::Blocks(self).install();
+    }
+
+    /// Use `leaf` for leaf blocks backed by supported 16×16 cutout faces.
+    /// All other states use the stream's regular mapper. Reloading models
+    /// resets the stream before any replacement palette is delivered.
+    pub fn install_with_leaf_coverage(self, leaf: LeafMapper) {
+        if !fabric_bindings::CLIENT_LEAF_COVERAGE {
+            let _: crate::Result<()> =
+                fabric_bindings::omitted("__rustfabric_use_v2[client.leaf_coverage]__");
+        }
+        Subscription::Leaves(self, leaf).install();
     }
 }
 
@@ -133,7 +166,12 @@ fn word(bytes: &mut &[u8]) -> Option<u32> {
     Some(u32::from_be_bytes(*n))
 }
 
-fn state<'a>(data: &mut &'a [u8]) -> Option<BlockInfo<'a>> {
+struct Addition<'a> {
+    info: BlockInfo<'a>,
+    leaf: Option<(LeafMapper, LeafCoverage<'a>)>,
+}
+
+fn state<'a>(data: &mut &'a [u8], leaf: Option<LeafMapper>) -> Option<Addition<'a>> {
     let state_id = i32::try_from(word(data)?).ok()?;
     let map_color = word(data)?;
     let tint = word(data)?;
@@ -142,10 +180,10 @@ fn state<'a>(data: &mut &'a [u8]) -> Option<BlockInfo<'a>> {
     let (name, rest) = data.split_at_checked(len)?;
     *data = rest;
     let key = std::str::from_utf8(name).ok()?;
-    if key.is_empty() || flags & !0xfff7 != 0 || flags >> 12 > 9 {
+    if key.is_empty() || flags >> 12 > 9 {
         return None;
     }
-    Some(BlockInfo {
+    let info = BlockInfo {
         state_id,
         key,
         air: flags & 1 != 0,
@@ -156,7 +194,20 @@ fn state<'a>(data: &mut &'a [u8]) -> Option<BlockInfo<'a>> {
         connections: (flags >> 4 & 15) as u8,
         emission: (flags >> 8 & 15) as u8,
         water_height: (flags >> 12) as u8,
-    })
+    };
+    let leaf = if flags & 8 != 0 {
+        // A water height may accompany leaves. Reject ordinary streams,
+        // air, glass tints, emitters and any conflicting shape flags.
+        if flags & 0xfff != 8 || tint != u32::MAX {
+            return None;
+        }
+        let (faces, rest) = data.split_first_chunk()?;
+        *data = rest;
+        Some((leaf?, LeafCoverage(faces)))
+    } else {
+        None
+    };
+    Some(Addition { info, leaf })
 }
 
 #[derive(Default)]
@@ -231,7 +282,7 @@ struct Record<'a, Extra> {
 /// A malformed tail must not turn the beginning of a batch into a partial reset.
 struct Batch<'a, T: Payload> {
     reset: bool,
-    additions: Vec<BlockInfo<'a>>,
+    additions: Vec<Addition<'a>>,
     sections: Vec<Record<'a, T::Extra>>,
 }
 
@@ -241,6 +292,7 @@ impl<'a, T: Payload> Batch<'a, T> {
         current: &Palette,
         records: &'a [i32],
         mut metadata: &'a [u8],
+        leaf: Option<LeafMapper>,
     ) -> Option<Self> {
         let (&reset, mut records) = records.split_first()?;
         let reset = match reset {
@@ -254,14 +306,14 @@ impl<'a, T: Payload> Batch<'a, T> {
         let mut sections = Vec::new();
         let mut remaining = usize::from(stream.per_tick);
         while !metadata.is_empty() {
-            let info = state(&mut metadata)?;
+            let addition = state(&mut metadata, leaf)?;
             if additions.len() == 4096 * remaining
-                || exists(info.state_id)
-                || !new.insert(info.state_id)
+                || exists(addition.info.state_id)
+                || !new.insert(addition.info.state_id)
             {
                 return None;
             }
-            additions.push(info);
+            additions.push(addition);
         }
 
         // One tick can replace a whole view and evict the previous one.
@@ -300,8 +352,11 @@ impl<'a, T: Payload> Batch<'a, T> {
             palette.replace(Palette::default());
             (stream.changed)(Change::Reset);
         }
-        for info in self.additions {
-            let value = (stream.map)(info);
+        for Addition { info, leaf } in self.additions {
+            let value = match leaf {
+                Some((map, coverage)) => map(info, coverage),
+                None => (stream.map)(info),
+            };
             palette
                 .borrow_mut()
                 .insert(info.state_id, value)
@@ -338,14 +393,20 @@ thread_local! {
 #[doc(hidden)]
 pub fn publish(records: &[i32], palette: &[u8]) {
     match STREAM.get().expect("inactive section stream") {
-        Subscription::Blocks(s) => dispatch(s, records, palette),
-        Subscription::Lit(s) => dispatch(s, records, palette),
+        Subscription::Blocks(s) => dispatch(s, records, palette, None),
+        Subscription::Leaves(s, leaf) => dispatch(s, records, palette, Some(*leaf)),
+        Subscription::Lit(s) => dispatch(s, records, palette, None),
     }
 }
 
-fn dispatch<T: Payload>(stream: &SectionStream<T>, records: &[i32], palette: &[u8]) {
+fn dispatch<T: Payload>(
+    stream: &SectionStream<T>,
+    records: &[i32],
+    palette: &[u8],
+    leaf: Option<LeafMapper>,
+) {
     PALETTE.with(|current| {
-        let batch = Batch::read(stream, &current.borrow(), records, palette)
+        let batch = Batch::read(stream, &current.borrow(), records, palette, leaf)
             .expect("invalid client section batch");
         batch.deliver(stream, current);
     });
@@ -383,7 +444,7 @@ mod tests {
         let entry = metadata(i32::MAX);
         let full = [1, -2, 3, 4, 1, i32::MAX];
         for end in 0..entry.len() {
-            assert!(Batch::read(&TEST_STREAM, &old, &full, &entry[..end]).is_none());
+            assert!(Batch::read(&TEST_STREAM, &old, &full, &entry[..end], None).is_none());
         }
         for records in [
             &[2][..],
@@ -395,18 +456,64 @@ mod tests {
             &[1, 0, 0, 0, 4096, 1],
             &[1, 0, 0, 0, 0, 0, 0, 0, 1, -1],
         ] {
-            assert!(Batch::read(&TEST_STREAM, &old, records, &entry).is_none());
+            assert!(Batch::read(&TEST_STREAM, &old, records, &entry, None).is_none());
         }
-        assert!(Batch::read(&TEST_STREAM, &old, &full, &entry.repeat(2)).is_none());
-        assert!(Batch::read(&TEST_STREAM, &old, &[0], &metadata(7)).is_none());
+        assert!(Batch::read(&TEST_STREAM, &old, &full, &entry.repeat(2), None).is_none());
+        assert!(Batch::read(&TEST_STREAM, &old, &[0], &metadata(7), None).is_none());
         let mut bad = entry.clone();
         *bad.last_mut().unwrap() = 0xff;
-        assert!(Batch::read(&TEST_STREAM, &old, &full, &bad).is_none());
+        assert!(Batch::read(&TEST_STREAM, &old, &full, &bad, None).is_none());
         let mut over = vec![1];
         over.extend([0, 0, 0, 1, i32::MAX].repeat(3));
-        assert!(Batch::read(&TEST_STREAM, &old, &over, &entry).is_none());
+        assert!(Batch::read(&TEST_STREAM, &old, &over, &entry, None).is_none());
         assert_eq!(old.get(7), Some(8));
         assert!(old.sparse.is_empty());
+    }
+
+    #[test]
+    fn face_masks_are_validated_before_palette_changes() {
+        let mut entry = metadata(3);
+        entry[12..16].copy_from_slice(&0x9008_u32.to_be_bytes());
+        entry[20..].copy_from_slice(b"birch");
+        for number in 0..48_u32 {
+            entry.extend_from_slice(&(0x8001_0001 + number).to_be_bytes());
+        }
+        fn map(info: BlockInfo<'_>, coverage: LeafCoverage<'_>) -> u32 {
+            assert_eq!(info.key, "birch");
+            assert_eq!(info.water_height, 9);
+            let faces = coverage.faces();
+            assert_eq!(faces[0][0], 0x8001_0001);
+            assert_eq!(faces[1][2], 0x8001_000b);
+            assert_eq!(faces[5][7], 0x8001_0030);
+            0xc0ffee
+        }
+        let words = [1, 0, 0, 0, 1, 3, 1, 2, 3, 1, 4];
+        let mut current = Palette::default();
+        current.insert(200, 42).unwrap();
+        entry.extend(metadata(4));
+        let rejected = |data: &[u8], mapper| {
+            Batch::read(&TEST_STREAM, &current, &words, data, mapper).is_none()
+        };
+        assert!(rejected(&entry, None));
+        for end in 0..entry.len() {
+            assert!(rejected(&entry[..end], Some(map)));
+        }
+        for invalid in [1, 2, 4, 16, 256, 1 << 16] {
+            let mut conflict = entry.clone();
+            conflict[12..16].copy_from_slice(&(0x9008_u32 | invalid).to_be_bytes());
+            assert!(rejected(&conflict, Some(map)));
+        }
+        let mut tinted = entry.clone();
+        tinted[8..12].fill(0);
+        assert!(rejected(&tinted, Some(map)));
+        let batch = Batch::read(&TEST_STREAM, &current, &words, &entry, Some(map)).unwrap();
+        assert_eq!(current.get(200), Some(42));
+        let palette = RefCell::new(current);
+        batch.deliver(&TEST_STREAM, &palette);
+        assert_eq!(palette.borrow().get(3), Some(0xc0ffee));
+        assert_eq!(palette.borrow().get(4), Some(4));
+        assert_eq!(palette.borrow().get(200), None);
+        assert_eq!(Subscription::Leaves(TEST_STREAM, map).settings(), 0x20201);
     }
 
     #[test]
@@ -425,13 +532,13 @@ mod tests {
         let mut bytes = metadata(3);
         bytes[15] |= 4;
         let cache = Palette::default();
-        assert!(Batch::read(&stream, &cache, &words[..6], &bytes).is_none());
-        assert!(Batch::read(&TEST_STREAM, &cache, &words, &bytes).is_none());
+        assert!(Batch::read(&stream, &cache, &words[..6], &bytes, None).is_none());
+        assert!(Batch::read(&TEST_STREAM, &cache, &words, &bytes, None).is_none());
         let mut malformed = words;
         malformed[8] = 16;
-        assert!(Batch::read(&stream, &cache, &malformed, &bytes).is_none());
+        assert!(Batch::read(&stream, &cache, &malformed, &bytes, None).is_none());
         assert!(SEEN.take().is_empty());
-        let batch = Batch::read(&stream, &cache, &words, &bytes).unwrap();
+        let batch = Batch::read(&stream, &cache, &words, &bytes, None).unwrap();
         batch.deliver(&stream, &RefCell::default());
         let calls = SEEN.take();
         let [
@@ -468,7 +575,7 @@ mod tests {
                 (&[0, 3, 0, -2, 0], &[]),
                 (&[1], &[]),
             ] {
-                let batch = Batch::read(&stream, &p.borrow(), words, data).unwrap();
+                let batch = Batch::read(&stream, &p.borrow(), words, data, None).unwrap();
                 batch.deliver(&stream, p);
             }
             assert!(p.borrow().dense.is_empty() && p.borrow().sparse.is_empty());

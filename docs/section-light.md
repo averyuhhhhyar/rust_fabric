@@ -45,6 +45,27 @@ The dense path requires 2,048 writable bytes in an accessible and live segment. 
 
 For local coordinates in `0..16`, use `i = x | (z << 4) | (y << 8)`. Byte `offset + (i >> 1)` stores the even cell in the low nibble and the odd cell in the high nibble. There is no host-dependent word order or padding. Both materialized constant layers and lazy defaults return a constant tag. Reading a lazy default keeps it unmaterialized.
 
+## Trace light through leaf cutouts
+
+Call `Stream::install_with_leaf_coverage` to supply a second mapper of type
+`fn(BlockInfo<'_>, LeafCoverage<'_>) -> u32`. A supported leaf state goes
+through this mapper once per palette. The regular mapper handles other
+states, including unsupported models. Ordinary and lit streams skip model
+lookups. No additional per-cell payload is needed.
+
+The client thread reads the active single-variant model and requires six
+full 16 × 16 cutout faces. Animated, translucent and missing textures are
+unsupported. A resource invalidation or model set replacement resets the
+palette. Clear any saved indices on `Change::Reset`. Only keep owned masks
+on workers.
+
+`LeafCoverage::faces()` returns six arrays of eight words, ordered −X, +X,
+−Y, +Y, −Z, +Z. For an axis numbered 0, 1 or 2, columns increase along
+`(axis + 1) % 3` and rows along `(axis + 2) % 3`. An opaque texel sets bit
+`(column + 16 * row) % 32` in word `row / 2`. The wire uses option bit 17,
+palette flag 8 and 192 bytes of big-endian words following the state name.
+A separate water height can accompany coverage.
+
 ## Read the neighbors of one section
 
 Use this path for a renderer that already knows which section to rebuild. The
@@ -98,6 +119,10 @@ shows the capture, publication and stale-result checks.
 Only a consumer that copies the bytes into owned data can retain them after the backing arena expires. Neither workers nor later frames may retain live world objects. Include light-only updates in dirtiness tracking, and invalidate old results when a section, dimension or world changes. Consumers that need to preserve Java object identity should continue using their existing owner-thread layer reference.
 
 Run `cargo test -p cargo-fabric checked_sections -- --ignored --nocapture` with the managed JDK. The harness compiles all seven combinations of clipping, packed states and lighting. It checks the light path against the game’s actual `DataLayer` and compares every decoded cell, including negative and unaligned destination offsets, stale bytes and the two-plane boundary. No Minecraft world is needed for this helper check.
+
+The same `checked_sections` test compiles the leaf reader against the game
+API. A synthetic cutout verifies rotations, mirrored faces, unsupported
+models and resource invalidation using the game's UV codec.
 
 Run `cargo test -p cargo-fabric checked_neighborhood_adapters -- --ignored` with cached managed dependencies. It compiles the neighborhood-only adapters, checks the provided Netty classes and verifies the stream was omitted.
 

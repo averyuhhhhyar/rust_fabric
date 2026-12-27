@@ -35,12 +35,16 @@ public final class StreamProbe {
     }
 
     private static Object install() throws ReflectiveOperationException {
+        return install(0);
+    }
+
+    private static Object install(int extra) throws ReflectiveOperationException {
         CLIENT.level = new ClientLevel(true);
         CLIENT.beforeCamera = () -> {};
         onPublish = () -> {};
         ClientApi.sink = StreamProbe::reset;
         published = 0;
-        SectionStream.install((1 << 16) | (1 << 8));
+        SectionStream.install(extra | (1 << 16) | (1 << 8));
         return field(null, "stream");
     }
 
@@ -63,7 +67,45 @@ public final class StreamProbe {
         }
     }
 
+    private static void modelReload() throws ReflectiveOperationException {
+        var stream = install(1 << 17);
+        var models = (LeafCoverage) field(stream, "leaves");
+        models.dirty = true;
+        SectionStream.tick(CLIENT, false);
+        check(models.polls == 0 && published == 0);
+
+        // A reload between the first model check and the end of collection
+        // must discard this batch, even when the callback reenters tick.
+        CLIENT.level.beforeHeight = () -> {
+            models.dirty = true;
+            SectionStream.tick(CLIENT, true);
+        };
+        SectionStream.tick(CLIENT, true);
+        check(published == 0 && Boolean.TRUE.equals(field(stream, "needsReset")));
+        CLIENT.level.beforeHeight = () -> {};
+        SectionStream.tick(CLIENT, true);
+        SectionStream.tick(CLIENT, true);
+        check(published == 1);
+
+        // A reload during publish must survive for the following tick.
+        models.dirty = true;
+        onPublish = () -> models.dirty = true;
+        SectionStream.tick(CLIENT, true);
+        check(published == 2);
+        onPublish = () -> {};
+        SectionStream.tick(CLIENT, true);
+        check(published == 3);
+
+        int polls = models.polls;
+        SectionStream.tick(CLIENT, false);
+        SectionStream.tick(CLIENT, false);
+        check(models.polls == polls && published == 4);
+        released(stream);
+        SectionStream.close();
+    }
+
     public static void main(String[] args) throws ReflectiveOperationException {
+        modelReload();
         var stream = install();
         CLIENT.beforeCamera = SectionStream::close;
         SectionStream.tick(CLIENT, true);
@@ -118,5 +160,18 @@ public final class StreamProbe {
         released(stream);
         check(published == 1 && field(null, "stream") == null);
         SectionStream.close();
+    }
+}
+
+/** Replaces the compiled model reader for the stream test only. LeafProbe tests the reader itself. */
+final class LeafCoverage {
+    int polls;
+    boolean dirty;
+
+    boolean changed() {
+        ++polls;
+        boolean previous = dirty;
+        dirty = false;
+        return previous;
     }
 }

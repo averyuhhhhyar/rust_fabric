@@ -118,6 +118,7 @@ fn main() {
         "client_startup",
         "client_sections",
         "client_light",
+        "client_leaf_coverage",
         "client_neighborhood",
         "commands",
         "server_play",

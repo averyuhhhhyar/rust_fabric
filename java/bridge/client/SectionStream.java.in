@@ -58,6 +58,9 @@ public final class SectionStream implements SectionRead.Observer {
     private boolean writing;
     private boolean needsReset;
     private boolean closing;
+    // @if leaf_coverage
+    private LeafCoverage leaves;
+    // @end
     // @if light
     private static final AtomicBoolean refreshLight = new AtomicBoolean();
     private boolean lighting;
@@ -79,6 +82,9 @@ public final class SectionStream implements SectionRead.Observer {
     static void install(int settings) {
         if (settings == 0) return;
         var next = new SectionStream(settings & 255, (settings >>> 8) & 255);
+        // @if leaf_coverage
+        if ((settings & (1 << 17)) != 0) next.leaves = new LeafCoverage();
+        // @end
         // @if light
         next.lighting = (settings & (1 << 16)) != 0;
         // @end
@@ -128,6 +134,9 @@ public final class SectionStream implements SectionRead.Observer {
             ClientLevel level = entity == null ? null : client.level;
             if (level == null && s.active == null && !s.needsReset) return;
             boolean reset = level != s.active || s.needsReset;
+            // @if leaf_coverage
+            if (level != null && s.leaves != null && s.leaves.changed()) reset = true;
+            // @end
             if (reset) {
                 s.clear();
                 s.active = level;
@@ -137,6 +146,14 @@ public final class SectionStream implements SectionRead.Observer {
             s.bytes.clear();
             if (level != null) s.collect(SectionPos.blockToSectionCoord(entity.getX()),
                 SectionPos.blockToSectionCoord(entity.getY()), SectionPos.blockToSectionCoord(entity.getZ()));
+            // @if leaf_coverage
+            // A model callback can invalidate its own resources during a read.
+            // Never publish a palette containing pieces of both generations.
+            if (!s.closing && level != null && s.leaves != null && s.leaves.changed()) {
+                s.needsReset = true;
+                return;
+            }
+            // @end
             // A close during collection cancels this unpublished frame.
             if (!s.closing && (reset || s.words.position() != 1)) {
                 ClientApi.publish(s.storage.asSlice(0, (long) s.words.position() * Integer.BYTES),
@@ -300,6 +317,14 @@ public final class SectionStream implements SectionRead.Observer {
             flags |= Math.clamp(Math.round(fluid.getOwnHeight() * 9), 1, 9) << 12;
         byte[] name = BuiltInRegistries.BLOCK.getKey(block).toString().getBytes(StandardCharsets.UTF_8);
         int required = Math.addExact(20, name.length);
+        // @if leaf_coverage
+        int[] faces = leaves != null && (flags & 0xfff) == 0 && tint == -1
+            ? leaves.capture(state) : null;
+        if (faces != null) {
+            flags |= 8;
+            required = Math.addExact(required, faces.length * Integer.BYTES);
+        }
+        // @end
         if (bytes.remaining() < required) {
             int next = Math.max(Math.multiplyExact(bytes.capacity(), 2),
                 Math.addExact(bytes.position(), required));
@@ -309,5 +334,8 @@ public final class SectionStream implements SectionRead.Observer {
         }
         bytes.putInt(id).putInt(state.getMapColor(active, pos).col).putInt(tint)
             .putInt(flags).putInt(name.length).put(name);
+        // @if leaf_coverage
+        if (faces != null) for (int word : faces) bytes.putInt(word);
+        // @end
     }
 }

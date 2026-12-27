@@ -771,6 +771,8 @@ macro_rules! if_client_startup {
 #[doc(hidden)]
 pub const CLIENT_LIGHT: bool = cfg!(rf_client_light) || !cfg!(rf_subset);
 #[doc(hidden)]
+pub const CLIENT_LEAF_COVERAGE: bool = cfg!(rf_client_leaf_coverage) || !cfg!(rf_subset);
+#[doc(hidden)]
 pub const CLIENT_NEIGHBORHOOD: bool = cfg!(rf_client_neighborhood) || !cfg!(rf_subset);
 #[doc(hidden)]
 pub const CLIENT_SECTIONS: bool = cfg!(rf_client_sections) || !cfg!(rf_subset);
