@@ -3,8 +3,13 @@
 # keeps these tests isolated from real workspace builds.
 set -euo pipefail
 root=$(mktemp -d)
+root=$(cd "$root" && pwd -P)
 trap 'rm -rf -- "$root"' EXIT
-unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE GIT_INDEX_FILE
+# These fixtures must not write to an inherited index or object store.
+local_vars=$(git rev-parse --local-env-vars)
+while IFS= read -r name; do
+    unset "$name"
+done <<< "$local_vars"
 export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
 export PATH="$root/bin:$PATH" LOG="$root/cargo.log"
 mkdir "$root/bin"
@@ -60,6 +65,7 @@ printf 'other with trailing space \n' > other
 git add -- other
 git commit -qm partial -- first
 [[ $(git diff --cached --name-only) == other ]]
+[[ $(git status --porcelain --untracked-files=no) == "M  other" ]]
 cat > "$root/expected" <<'CARGO'
 fmt --all -- --check
 check --workspace --all-targets --locked
