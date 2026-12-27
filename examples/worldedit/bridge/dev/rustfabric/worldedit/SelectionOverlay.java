@@ -3,6 +3,8 @@
 package dev.rustfabric.worldedit;
 
 import java.lang.ref.WeakReference;
+import java.util.Collections;
+import java.util.Map;
 import java.util.UUID;
 import java.util.WeakHashMap;
 import net.minecraft.core.BlockPos;
@@ -19,11 +21,13 @@ import net.minecraft.world.level.block.entity.StructureBlockEntity;
 public final class SelectionOverlay {
     private SelectionOverlay() {}
 
-    // Accessed only from the server thread. Neither the previous world nor a
-    // logged-out player can be kept alive by this display bookkeeping.
+    // Each connection belongs to its server thread. Different servers can
+    // share this class loader, so synchronize the weak index alone. Never
+    // hold its lock while reading the world or sending packets.
     private record Marker(WeakReference<ServerLevel> level,
                           WeakReference<ServerPlayer> actor, BlockPos at) {}
-    private static final WeakHashMap<ServerGamePacketListenerImpl, Marker> markers = new WeakHashMap<>();
+    private static final Map<ServerGamePacketListenerImpl, Marker> markers =
+            Collections.synchronizedMap(new WeakHashMap<>());
 
     private static BlockPos anchor(ServerPlayer player, int x, int y, int z) {
         double pitch = Math.toRadians(player.getXRot());
