@@ -1,6 +1,9 @@
 package dev.rustfabric.worldedit.replay;
 
 import com.sk89q.jnbt.CompoundTag;
+import com.sk89q.jnbt.CompoundTagBuilder;
+import com.sk89q.jnbt.ListTagBuilder;
+import com.sk89q.jnbt.StringTag;
 import com.sk89q.worldedit.blocks.BaseItem;
 import com.sk89q.worldedit.blocks.BaseItemStack;
 import com.sk89q.worldedit.entity.BaseEntity;
@@ -31,6 +34,42 @@ public final class ItemNbtChecks {
             writes++;
             super.setNbtReference(tag);
         }
+    }
+
+    private static void expectText(ItemType item, CompoundTag tag, String expected) {
+        var actual = new BaseItem(item, tag).toString();
+        assert actual.equals(item.id() + "{" + expected + "}") : actual;
+    }
+
+    private static void checkItemText(ItemType item) {
+        // Exercise the upstream text representation, including unquoted numeric-looking strings.
+        for (String literal : new String[] {"hello", "", "x.y-z+3_", "123", "true", "abc3",
+                "a+b", "0a", "false", "2e10", "-1b"}) {
+            expectText(item, CompoundTagBuilder.create().putString("text", literal).build(), "text:" + literal);
+        }
+        for (String quoted : new String[] {"x y", "\"", "abc:foo", "日本語", "abc/def", "💙"}) {
+            expectText(item, CompoundTagBuilder.create().putString("text", quoted).build(), "text:'" + quoted + "'");
+        }
+        for (String[] pair : new String[][] {
+                {"'", "\"'\""}, {"\"a'b", "'\"a\\'b'"}, {"'a\"b", "'\\'a\"b'"},
+                {"\\\n\t\r", "'\\\\\n\t\r'"}, {"d\\s\\e", "'d\\\\s\\\\e'"}}) {
+            expectText(item, CompoundTagBuilder.create().putString("text", pair[0]).build(), "text:" + pair[1]);
+        }
+        for (String[] key : new String[][] {
+                {"x y", "'x y'"}, {"", ""}, {"key", "key"}, {"abc:foo", "'abc:foo'"},
+                {"1key", "1key"}, {"'", "\"'\""}, {"hello-world", "hello-world"}, {"日本語", "'日本語'"}}) {
+            expectText(item, CompoundTagBuilder.create().putInt(key[0], 1).build(), key[1] + ":1");
+        }
+        expectText(item, CompoundTagBuilder.create()
+                .putByte("z", (byte) 1).putShort("a", (short) 2).putInt("y", 4)
+                .putLong("d", 5).putDouble("f", 12.5).putFloat("g", 8.75f)
+                .putIntArray("i", new int[] {1, -2}).putLongArray("l", new long[] {4, 7})
+                .putByteArray("b", new byte[] {-1, 20}).build(),
+                "z:1B,a:2S,y:4,d:5L,f:12.5D,g:8.75F,i:[I;1,-2],l:[L;4L,7L],b:[B;-1B,20B]");
+        expectText(item, CompoundTagBuilder.create()
+                .put("obj", CompoundTagBuilder.create().putString("nested", "abc").build())
+                .put("list", ListTagBuilder.createWith(new StringTag("one"), new StringTag("two words")).build())
+                .build(), "obj:{nested:abc},list:[one,'two words']");
     }
 
     public static void main(String[] args) {
@@ -69,6 +108,7 @@ public final class ItemNbtChecks {
         System.out.println("RF_RESULT copy " + copy.writes + " " + reads[0]);
 
         var item = new ItemType("apple");
+        checkItemText(item);
         var stack = new BaseItemStack(item, lazy, Integer.MIN_VALUE);
         assert stack.getAmount() == Integer.MIN_VALUE && stack.getType() == item;
         assert stack.getNbtReference() == lazy && new BaseItemStack(item).getAmount() == 1;
