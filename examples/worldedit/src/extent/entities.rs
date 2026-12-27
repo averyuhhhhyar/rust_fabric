@@ -3,6 +3,7 @@
 //! Detached snapshots. Never persist runtime handles. Reading a file
 //! never activates an entity. Explicit paste uses the imports preflight.
 pub(crate) mod imports;
+pub(crate) mod session;
 
 use crate::{
     Error, Result,

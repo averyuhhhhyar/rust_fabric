@@ -54,11 +54,7 @@ impl Layout {
 
     pub(super) fn for_clip(holder: &ClipboardHolder) -> Option<Self> {
         let data = &holder.data;
-        if !data.selection.is_cuboid()
-            || !data.occupants.is_empty()
-            || !data.stored.is_empty()
-            || !holder.archive.is_empty()
-        {
+        if !data.selection.is_cuboid() || !holder.archive.is_empty() {
             return None;
         }
         let value = Self::new(data.selection.bounds, data.origin)?;

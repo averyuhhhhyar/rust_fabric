@@ -17,6 +17,7 @@ import com.sk89q.worldedit.world.block.BaseBlock;
 import com.sk89q.worldedit.world.block.BlockTypes;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
@@ -34,23 +35,27 @@ public final class ClipboardLink {
     private static Function<BlockArrayClipboard, BiomeType[]> biomes;
     private static BiConsumer<BlockArrayClipboard, BiomeType[]> populate;
     private static ToLongFunction<BlockArrayClipboard> revision;
+    private static ToLongFunction<BlockArrayClipboard> entityRevision;
 
     /** Installed once by BlockArrayClipboard to keep its storage private to this adapter. */
     public static synchronized void bind(Function<BlockArrayClipboard, BaseBlock[]> storage,
                                          Function<BlockArrayClipboard, BiomeType[]> regions,
                                          BiConsumer<BlockArrayClipboard, BiomeType[]> put,
-                                         ToLongFunction<BlockArrayClipboard> changes) {
+                                         ToLongFunction<BlockArrayClipboard> changes,
+                                         ToLongFunction<BlockArrayClipboard> entityChanges) {
         if (states != null) throw new IllegalStateException("Clipboard adapter already installed");
         states = storage;
         biomes = regions;
         populate = put;
         revision = changes;
+        entityRevision = entityChanges;
     }
 
     private final byte[] identity;
     private ClipboardHolder alias;
     private long generation;
     private long observed;
+    private long observedEntities;
     private Transform transform;
     private boolean serializing;
     private boolean retired;
@@ -81,11 +86,13 @@ public final class ClipboardLink {
         generation = version;
         alias = holder;
         transform = holder == null ? null : holder.getTransform();
-        observed = holder == null ? 0 : revision.applyAsLong((BlockArrayClipboard) holder.getClipboard());
+        var copy = holder == null ? null : (BlockArrayClipboard) holder.getClipboard();
+        observed = copy == null ? 0 : revision.applyAsLong(copy);
+        observedEntities = copy == null ? 0 : entityRevision.applyAsLong(copy);
     }
 
     public ClipboardHolder current() {
-        int[] header = new int[12];
+        int[] header = new int[13];
         double[] matrix = new double[12];
         long version = SessionClipboards.describe(identity, header, matrix);
         if (version == -1) throw new IllegalStateException("Clipboard is in use");
@@ -95,7 +102,8 @@ public final class ClipboardLink {
         if (header[10] < 0 || header[10] > LIMIT || header[11] < 0 || header[11] > 4 * LIMIT) throw unsupported();
         int[] ids = new int[header[9] * (header[10] == 0 ? 1 : 2)];
         byte[] palette = new byte[header[10]];
-        byte[] tags = new byte[header[11]];
+        if (header[12] < 0 || header[12] > 4 * LIMIT) throw unsupported();
+        byte[] tags = new byte[header[11] + header[12]];
         if (SessionClipboards.download(identity, version, ids, palette, tags) != ids.length) {
             throw new IllegalStateException("Clipboard changed during transfer");
         }
@@ -103,7 +111,7 @@ public final class ClipboardLink {
         var copy = new BlockArrayClipboard(region);
         copy.setOrigin(point(header, 6));
         try {
-            var entities = new TransferTags(tags);
+            var entities = new TransferTags(header[12] == 0 ? tags : Arrays.copyOf(tags, header[11]));
             var data = states.apply(copy);
             var state = BlockStateIdAccess.getBlockStateById(ids[0]);
             for (int i = 0; i < data.length; i++) {
@@ -112,6 +120,7 @@ public final class ClipboardLink {
                 data[i] = entities.block(i, state);
             }
             entities.finish();
+            if (header[12] != 0) ClipboardRecords.read(copy, tags, header[11]);
             if (palette.length != 0) populate.accept(copy, restoreBiomes(palette, ids, data.length));
         } catch (IOException failure) {
             throw new IllegalStateException("Invalid clipboard metadata", failure);
@@ -171,8 +180,7 @@ public final class ClipboardLink {
         if (holder.getClass() != ClipboardHolder.class
                 || holder.getClipboard().getClass() != BlockArrayClipboard.class) throw unsupported();
         var copy = (BlockArrayClipboard) holder.getClipboard();
-        if (!copy.getEntities().isEmpty()
-                || copy.getRegion().getClass() != CuboidRegion.class) throw unsupported();
+        if (copy.getRegion().getClass() != CuboidRegion.class) throw unsupported();
         var region = (CuboidRegion) copy.getRegion();
         var data = states.apply(copy);
         if (data.length == 0 || data.length > LIMIT) throw unsupported();
@@ -207,7 +215,19 @@ public final class ClipboardLink {
         var b = region.getPos2();
         var origin = copy.getOrigin();
         if (origin == null) throw unsupported();
-        int[] fields = {a.x(), a.y(), a.z(), b.x(), b.y(), b.z(), origin.x(), origin.y(), origin.z()};
+        // Retain native provenance only for unchanged records on this exact alias.
+        int split;
+        if (alias != null && alias.getClipboard() == copy && entityRevision.applyAsLong(copy) == observedEntities) {
+            expected = generation;
+            split = -1;
+        } else {
+            try {
+                split = writer.entities(copy.getEntities());
+            } catch (IOException failure) {
+                throw new UnsupportedOperationException("Invalid clipboard entity", failure);
+            }
+        }
+        int[] fields = {a.x(), a.y(), a.z(), b.x(), b.y(), b.z(), origin.x(), origin.y(), origin.z(), split};
         if (retired || revision.applyAsLong(copy) != stamp || holder.getTransform() != input) {
             throw new IllegalStateException("Clipboard changed during serialization");
         }
@@ -242,7 +262,7 @@ public final class ClipboardLink {
         if (generation != version || alias == null) return !after;
         if (after) {
             double[] matrix = new double[12];
-            if (SessionClipboards.describe(identity, new int[12], matrix) != version) return false;
+            if (SessionClipboards.describe(identity, new int[13], matrix) != version) return false;
             transform = affine(matrix);
             alias.setTransform(transform);
         } else if (alias.getTransform() != transform

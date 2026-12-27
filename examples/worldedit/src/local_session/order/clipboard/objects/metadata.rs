@@ -3,6 +3,7 @@
 //! The biome slots follow the state IDs in the same array. Sparse block
 //! entity indices refer to the state half, never the appended biome half.
 use super::Layout;
+use crate::extent::entities::session;
 use crate::extent::{biomes::BiomeVolume, clipboard::ClipboardHolder, transfer};
 use fabric::server::biomes::Biome;
 use std::{collections::HashSet, sync::Arc};
@@ -18,7 +19,7 @@ impl Layout {
         ((row % first) * second + row / first) * self.width + index % self.width
     }
 
-    pub(in super::super) fn sizes(self, clip: &ClipboardHolder) -> Option<[usize; 2]> {
+    pub(in super::super) fn sizes(self, clip: &ClipboardHolder) -> Option<[usize; 3]> {
         let mut bytes = 0;
         if let Some(volume) = &clip.data.biomes {
             if volume.palette.is_empty()
@@ -37,6 +38,7 @@ impl Layout {
         Some([
             bytes,
             transfer::encoded_size(&clip.data.entities, self.len()).ok()?,
+            session::size(&clip.data)?,
         ])
     }
 
@@ -47,12 +49,12 @@ impl Layout {
         keys: &mut [u8],
         tags: &mut [u8],
     ) -> i32 {
-        let Some([key_size, tag_size]) = self.sizes(clip) else {
+        let Some([key_size, tag_size, entities]) = self.sizes(clip) else {
             return 0;
         };
         let n = self.len();
         let total = if key_size == 0 { n } else { 2 * n };
-        if output.len() < total || keys.len() < key_size || tags.len() < tag_size {
+        if output.len() < total || keys.len() < key_size || tags.len() < tag_size + entities {
             return -(total as i32);
         }
         let ordered = clip
@@ -83,6 +85,9 @@ impl Layout {
             for (source, &slot) in volume.cells.iter().enumerate() {
                 output[n + self.swap(source, self.depth, self.height)] = slot as i32;
             }
+        }
+        if session::write(&clip.data, &mut tags[tag_size..tag_size + entities]).is_err() {
+            return 0;
         }
         tags[..payload.len()].copy_from_slice(&payload);
         self.export(clip, output);

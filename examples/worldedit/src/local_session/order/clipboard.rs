@@ -98,7 +98,7 @@ const UNSUPPORTED: i64 = -2;
 // corners, the origin, and the exact number of cells needed by download.
 #[fabric::java_export(class = "dev.rustfabric.worldedit.SessionClipboards", abi = "panama")]
 fn describe(identity: &[u8], header: &mut [i32], matrix: &mut [f64]) -> i64 {
-    if header.len() != 12 || matrix.len() != 12 {
+    if header.len() != 13 || matrix.len() != 12 {
         return UNSUPPORTED;
     }
     let Some(key) = key(identity) else {
@@ -128,11 +128,12 @@ fn describe(identity: &[u8], header: &mut [i32], matrix: &mut [f64]) -> i64 {
             let Some(view) = view.as_mut() else {
                 return UNSUPPORTED;
             };
-            let Some([keys, tags]) = layout.sizes(clip) else {
+            let Some([keys, tags, entities]) = layout.sizes(clip) else {
                 return UNSUPPORTED;
             };
             header[10] = keys as i32;
             header[11] = tags as i32;
+            header[12] = entities as i32;
             layout.header(&mut header[..9]);
             header[9] = layout.len() as i32;
             objects::coefficients(clip.transform, matrix);
@@ -223,29 +224,60 @@ fn upload(
         scope.retire();
         return 0;
     }
-    if expected != 0 {
+    let Some((&split, fields)) = fields.split_last() else {
+        return UNSUPPORTED;
+    };
+    let previous = if expected != 0 {
         let view = scope.view.borrow();
         let state = actor
             .current
             .as_ref()
             .and_then(|id| actor.worlds.get(id))
             .and_then(|state| state.clipboard.as_ref());
-        if !scope
-            .read(state, |clip| {
-                view.as_ref()
-                    .is_some_and(|v| v.active && v.generation == expected && v.owns(clip))
-            })
-            .unwrap_or(false)
+        let Some(clip) = scope.read(state, Clone::clone) else {
+            return BUSY;
+        };
+        if !view
+            .as_ref()
+            .is_some_and(|v| v.active && v.generation == expected && v.owns(&clip))
         {
             return BUSY;
         }
-    }
+        Some(clip)
+    } else {
+        None
+    };
+    let (blocks, entities) = if split == -1 && previous.is_some() {
+        (tags, None)
+    } else {
+        let Some((blocks, rest)) = tags.split_at_checked(split as usize) else {
+            return UNSUPPORTED;
+        };
+        (blocks, Some(rest))
+    };
     let Some(layout) = Layout::read(fields) else {
         return UNSUPPORTED;
     };
-    let Some(clip) = layout.upload(ids, matrix, keys, tags) else {
+    let Some(mut clip) = layout.upload(ids, matrix, keys, blocks) else {
         return UNSUPPORTED;
     };
+    let Some(data) = Arc::get_mut(&mut clip.data) else {
+        return UNSUPPORTED;
+    };
+    if let Some(bytes) = entities {
+        let Some(records) = crate::extent::entities::session::read(bytes) else {
+            return UNSUPPORTED;
+        };
+        data.stored = records;
+    } else if let Some(previous) = previous {
+        // Unmodified entities in a refreshed alias retain the native source
+        // and rider topology. Never promote Java-supplied bytes to live rows.
+        if previous.data.selection.bounds != data.selection.bounds {
+            return UNSUPPORTED;
+        }
+        data.stored.clone_from(&previous.data.stored);
+        data.occupants.clone_from(&previous.data.occupants);
+    }
     let Some(view) = View::new(&clip, true) else {
         return UNSUPPORTED;
     };
@@ -313,18 +345,65 @@ mod tests {
     use super::*;
     use crate::local_session::{clear, clipboard};
 
-    const FRAME: [i32; 9] = [1, 2, 3, 2, 2, 3, 7, 8, 9];
+    const FRAME: [i32; 10] = [1, 2, 3, 2, 2, 3, 7, 8, 9, 0];
     const MATRIX: [f64; 12] = [1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0.];
+
+    #[test]
+    fn entity_payloads_round_trip_without_adopting_runtime_handles() {
+        clear();
+        let tag = fastnbt::to_bytes(&std::collections::HashMap::from([(
+            "id",
+            "minecraft:armor_stand",
+        )]))
+        .unwrap();
+        let mut bytes = Vec::new();
+        for x in [1.2f64, 1.3] {
+            for coordinate in [x, 2.25, 3.75] {
+                bytes.extend(coordinate.to_be_bytes());
+            }
+            for angle in [-0_f32, 70.] {
+                bytes.extend(angle.to_be_bytes());
+            }
+            bytes.extend((tag.len() as i32).to_be_bytes());
+            bytes.extend(&tag);
+        }
+        let version = upload(b"user", 0, &FRAME, &MATRIX, &[0, 1], &[], &bytes);
+        assert!(version > 0);
+        let clip = clipboard("user").unwrap();
+        assert_eq!(clip.data.stored.len(), 2);
+        assert!(clip.data.occupants.is_empty());
+        let mut copy = vec![0; bytes.len()];
+        let mut ids = [-1; 2];
+        assert_eq!(download(b"user", version, &mut ids, &mut [], &mut copy), 2);
+        assert_eq!(copy, bytes);
+        assert_eq!(
+            upload(b"user", version, &FRAME, &MATRIX, &ids, &[], &bytes[1..]),
+            UNSUPPORTED
+        );
+        let mut keep = FRAME;
+        keep[9] = -1;
+        assert_eq!(
+            upload(b"user", 0, &keep, &MATRIX, &ids, &[], &[]),
+            UNSUPPORTED
+        );
+        let next = upload(b"user", version, &keep, &MATRIX, &ids, &[], &[]);
+        assert!(next > version);
+        assert_eq!(clipboard("user").unwrap().data.stored.len(), 2);
+        let remove = upload(b"user", next, &FRAME, &MATRIX, &ids, &[], &[]);
+        assert!(remove > next);
+        assert!(clipboard("user").unwrap().data.stored.is_empty());
+        clear();
+    }
 
     #[test]
     fn generation_and_actor_bound_transfers_are_atomic() {
         clear();
         let initial = upload(b"first", 0, &FRAME, &MATRIX, &[0, 2], &[], &[]);
         assert!(initial > 0);
-        let mut header = [0; 12];
+        let mut header = [0; 13];
         let mut transform = [0.; 12];
         assert_eq!(describe(b"first", &mut header, &mut transform), initial);
-        assert_eq!(&header[..9], &FRAME);
+        assert_eq!(&header[..9], &FRAME[..9]);
         assert_eq!(header[9], 2);
         assert_eq!(transform, MATRIX);
         assert_eq!(

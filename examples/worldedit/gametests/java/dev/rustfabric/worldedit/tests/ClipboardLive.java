@@ -90,7 +90,7 @@ final class ClipboardLive {
             test.assertTrue(contents.hasBiomes() && contents.getBiome(point) != null
                     && contents.getFullBlock(point).getNbt() != null, "Lost sparse metadata");
             var id = player.getUUID().toString().getBytes(StandardCharsets.UTF_8);
-            int[] header = new int[12];
+            int[] header = new int[13];
             long version = SessionClipboards.describe(id, header, new double[12]);
             test.assertTrue(version > 0 && header[9] == 1 && header[10] > 0 && header[11] > 8, "Transfer lengths");
             int[] cells = {-1, -1};
@@ -106,6 +106,8 @@ final class ClipboardLive {
             test.assertTrue(restored != null && restored.getItem(4).is(Items.DIAMOND)
                     && restored.getItem(4).getCount() == 3, "Block entity was not preserved");
             restored.clearContent();
+            level.setBlockAndUpdate(at, Blocks.AIR.defaultBlockState());
+            ClipboardEntityLive.run(test, session, point, run, id);
             sessions.remove(actor);
             empty(sessions.get(actor));
         } finally {

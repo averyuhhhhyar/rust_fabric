@@ -3,13 +3,18 @@
 
 package dev.rustfabric.worldedit;
 
+import com.sk89q.worldedit.entity.Entity;
+import com.sk89q.worldedit.util.Location;
 import com.sk89q.worldedit.world.block.BaseBlock;
+import com.sk89q.worldedit.world.entity.EntityTypes;
 import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.util.LinkedHashMap;
+import java.util.List;
 import org.enginehub.linbus.tree.LinCompoundTag;
+import org.enginehub.linbus.tree.LinStringTag;
 
 /** Sparse ascending cell index, byte count and anonymous compound NBT. */
 public final class TransferWriter {
@@ -44,6 +49,48 @@ public final class TransferWriter {
         tag.bytes.writeTo(records);
     }
 
+    // Append detached entities after the sparse block records. Rust revalidates
+    // these as imports before any explicit request to paste entities.
+    int entities(List<? extends Entity> rows) throws IOException {
+        if (rows.size() > 1024) throw new IOException("Too many clipboard entities");
+        int offset = records.size();
+        for (var row : rows) {
+            var state = row.getState();
+            var location = row.getLocation();
+            if (location.getClass() != Location.class || state == null || state.getType() == null) {
+                throw new IOException("Unsupported clipboard entity");
+            }
+            var type = state.getType();
+            if (type.id().equals("minecraft:player") || !type.equals(EntityTypes.get(type.id()))) {
+                throw new IOException("Unsupported clipboard entity type");
+            }
+            var root = state.getNbt();
+            if (root == null) {
+                root = LinCompoundTag.builder().putString("id", type.id()).build();
+            } else {
+                var fields = root.value();
+                if (!fields.containsKey("id")) {
+                    var detached = new LinkedHashMap<>(fields);
+                    detached.put("id", LinStringTag.of(type.id()));
+                    root = LinCompoundTag.of(detached);
+                } else if (!(fields.get("id") instanceof LinStringTag id) || !type.id().equals(id.value())) {
+                    throw new IOException("Clipboard entity type mismatch");
+                }
+            }
+            tag.bytes.reset();
+            tag.limit = STREAM_LIMIT - (records.size() - offset) - 36;
+            NativeNbt.writeRoot(encoded, "", root);
+            stream.writeDouble(location.getX());
+            stream.writeDouble(location.getY());
+            stream.writeDouble(location.getZ());
+            stream.writeFloat(location.getYaw());
+            stream.writeFloat(location.getPitch());
+            stream.writeInt(tag.bytes.size());
+            tag.bytes.writeTo(records);
+        }
+        return offset;
+    }
+
     public byte[] finish() { return records.toByteArray(); }
 
     private static final class TagBuffer extends OutputStream {
@@ -51,12 +98,12 @@ public final class TransferWriter {
         private int limit;
 
         @Override public void write(int value) throws IOException {
-            if (bytes.size() >= limit) throw new IOException("Block entity transfer too large");
+            if (bytes.size() >= limit) throw new IOException("NBT transfer too large");
             bytes.write(value);
         }
 
         @Override public void write(byte[] source, int offset, int size) throws IOException {
-            if (size > limit - bytes.size()) throw new IOException("Block entity transfer too large");
+            if (size > limit - bytes.size()) throw new IOException("NBT transfer too large");
             bytes.write(source, offset, size);
         }
     }

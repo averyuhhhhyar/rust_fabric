@@ -30,10 +30,11 @@ public class BlockArrayClipboard implements Clipboard {
     private BlockVector3 origin;
     private BiomeType[] biomes;
     private long revision;
+    private long entityRevision;
 
     static {
         ClipboardLink.bind(copy -> copy.states, copy -> copy.biomes,
-                (copy, values) -> copy.biomes = values, copy -> copy.revision);
+                (copy, values) -> copy.biomes = values, copy -> copy.revision, copy -> copy.entityRevision);
     }
 
     public BlockArrayClipboard(Region region) {
@@ -116,6 +117,7 @@ public class BlockArrayClipboard implements Clipboard {
     @Override public Entity createEntity(Location location, BaseEntity entity) {
         var stored = new ClipboardEntity(location, entity);
         entities.add(stored);
+        entityRevision++;
         revision++;
         return stored;
     }
@@ -126,6 +128,7 @@ public class BlockArrayClipboard implements Clipboard {
         ClipboardEntity(Location location, BaseEntity entity) { super(location, entity); }
         @Override public boolean remove() {
             if (!entities.remove(this)) return false;
+            entityRevision++;
             revision++;
             return true;
         }
