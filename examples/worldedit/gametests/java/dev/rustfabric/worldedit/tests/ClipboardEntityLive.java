@@ -63,7 +63,7 @@ final class ClipboardEntityLive {
             command.accept("//paste -o -e");
             var placed = marked(test, marker);
             test.assertTrue(placed.size() == 1, "Explicit entity paste");
-            test.assertTrue(placed.getFirst().getType() == net.minecraft.world.entity.EntityType.ARMOR_STAND,
+            test.assertTrue(placed.getFirst() instanceof net.minecraft.world.entity.decoration.ArmorStand,
                     "Unexpected pasted entity type " + placed.getFirst().getType());
             command.accept("//copy -e");
             var loaded = session.getClipboard();
