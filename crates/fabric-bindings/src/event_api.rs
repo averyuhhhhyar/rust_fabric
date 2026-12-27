@@ -1457,6 +1457,13 @@ pub mod server {
         fabric_bindings::BlockState < 'frame, 'local >] => object_arg!(args, 2usize,
         BlockState), arg3 : [Option < [f64; 3] >] => chain::position(args.scalars) ?
     );
+    event_api!(
+        ServerMessageDecoratorEventEvent, chain[Option < fabric_bindings::Component <
+        'frame, 'local >>], args, ['frame, 'local], arg0 : [Option < &
+        fabric_bindings::ServerPlayer < 'frame, 'local >>] => optional_arg!(args, 0usize,
+        ServerPlayer), arg1 : [& fabric_bindings::Component < 'frame, 'local >] =>
+        object_arg!(args, 1usize, Component)
+    );
     pub struct AttackBlockCallback;
     impl AttackBlockCallback {
         ///net.fabricmc.fabric.api.event.player.AttackBlockCallback.EVENT from fabric-events-interaction-v0. Callback arguments are `player`, `level`, `hand`, `pos`, `direction`. Policy is `FirstNonPass`.
@@ -2001,6 +2008,16 @@ pub mod server {
             Key::new(
                 127i32,
                 "__rustfabric_use_v2[event.ServerLoginConnectionEvents.DISCONNECT]__",
+            ),
+        );
+    }
+    pub struct ServerMessageDecoratorEvent;
+    impl ServerMessageDecoratorEvent {
+        ///net.fabricmc.fabric.api.message.v1.ServerMessageDecoratorEvent.EVENT from fabric-message-api-v1. Callback arguments are `player`, `plain`. Policy is `ChainComponent`.
+        pub const EVENT: ServerMessageDecoratorEventEvent = ServerMessageDecoratorEventEvent(
+            Key::new(
+                162i32,
+                "__rustfabric_use_v2[event.ServerMessageDecoratorEvent.EVENT]__",
             ),
         );
     }

@@ -235,6 +235,24 @@ fn creative_output() {
 }
 
 pub fn common() {
+    use fabric::event::ServerMessageDecoratorEvent;
+    ServerMessageDecoratorEvent::EVENT.register(|sender, message| {
+        let trigger = if sender.is_some() {
+            "rf-playerrf-middlerf-leaf"
+        } else {
+            "rf-nullrf-middlerf-leaf"
+        };
+        if message.string()? == trigger {
+            return Ok(message.siblings()?.pop());
+        }
+        Ok(None)
+    });
+    ServerMessageDecoratorEvent::EVENT.register_local(|_, message| {
+        if message.string()? == "rf-middlerf-leaf" {
+            return Ok(message.siblings()?.pop());
+        }
+        Ok(None)
+    });
     creative_output();
     item_decisions();
     pick_items();

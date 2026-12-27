@@ -1,0 +1,52 @@
+    // A ChatDecorator has no server argument and may have no sender either.
+    // Only threads which completed server startup can resolve those calls.
+    static final class Decorators {
+        private static final ThreadLocal<java.util.ArrayList<java.lang.ref.WeakReference<net.minecraft.server.MinecraftServer>>> owners =
+            new ThreadLocal<>();
+        private static volatile int observers;
+        private static boolean installed;
+
+        static void install() {
+            if (installed) return;
+            @HOOKS@
+            installed = true;
+        }
+
+        private static boolean alive(net.minecraft.server.MinecraftServer owner) {
+            return owner != null && owner.isSameThread() && owner.isRunning() && !owner.isStopped();
+        }
+
+        private static void started(net.minecraft.server.MinecraftServer server) {
+            if (!alive(server)) return;
+            var current = owners.get();
+            if (current == null) {
+                current = new java.util.ArrayList<>(1);
+                owners.set(current);
+            } else {
+                current.removeIf(ref -> ref.get() == server || !alive(ref.get()));
+            }
+            current.add(new java.lang.ref.WeakReference<>(server));
+        }
+
+        private static void stopped(net.minecraft.server.MinecraftServer server) {
+            var current = owners.get();
+            if (current == null) return;
+            current.removeIf(ref -> ref.get() == server || !alive(ref.get()));
+            if (current.isEmpty()) owners.remove();
+        }
+
+        static boolean active(net.minecraft.server.level.ServerPlayer sender) {
+            var current = owners.get();
+            // A nested server makes the owner ambiguous. Resume after it stops.
+            if (current == null || current.size() != 1) return false;
+            var owner = current.getFirst().get();
+            if (!alive(owner)) return false;
+            if (sender == null) return true;
+            // Don't dereference a player owned by another server or a previous session.
+            var online = owner.getPlayerList().getPlayers();
+            for (int i = 0; i < online.size(); i++) {
+                if (online.get(i) == sender) return true;
+            }
+            return false;
+        }
+    }

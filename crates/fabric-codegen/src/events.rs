@@ -463,6 +463,14 @@ impl Event {
         }
     }
 
+    pub fn decoration_observer_flag(&self) -> Option<u32> {
+        match (self.family(), self.name.as_str()) {
+            ("ServerLifecycleEvents", "SERVER_STARTED") => Some(1),
+            ("ServerLifecycleEvents", "SERVER_STOPPED") => Some(2),
+            _ => None,
+        }
+    }
+
     fn held_cleanup(&self) -> Option<(u32, &'static str)> {
         Some(match (self.family(), self.name.as_str()) {
             ("ServerPlayConnectionEvents", "DISCONNECT") => (1, "retire(a1, a0);"),
@@ -484,9 +492,30 @@ impl Event {
 
 /// Without a subscribed Rust observer this adapter performs only cleanup.
 /// Keep its classes on the Java classpath, outside the native argument layout.
-pub fn held_lifecycle(event: &Event, layout: Option<Layout>) -> Option<String> {
-    let (flag, cleanup) = event.held_cleanup()?;
-    let hook = if let Some(layout) = layout {
+pub fn held_lifecycle(event: &Event, layout: Option<Layout>, decorators: bool) -> Option<String> {
+    let (flag, mut cleanup) = event.held_cleanup()?;
+    if decorators && event.decoration_observer_flag().is_some() {
+        cleanup = "Decorators.stopped(a0); forget(a0, null, -1);";
+    }
+    Some(lifecycle(event, layout, flag, cleanup))
+}
+
+/// The held adapter owns SERVER_STOPPED when both features are present.
+pub fn decoration_lifecycle(event: &Event, layout: Option<Layout>, held: bool) -> Option<String> {
+    let flag = event.decoration_observer_flag()?;
+    if held && event.held_observer_flag().is_some() {
+        return None;
+    }
+    let action = if event.name == "SERVER_STARTED" {
+        "started(a0);"
+    } else {
+        "stopped(a0);"
+    };
+    Some(lifecycle(event, layout, flag, action))
+}
+
+fn lifecycle(event: &Event, layout: Option<Layout>, flag: u32, cleanup: &'static str) -> String {
+    if let Some(layout) = layout {
         render_adapter(event, layout, Route::Cleanup(flag, cleanup))
     } else {
         let params = (0..event.args.len())
@@ -497,8 +526,7 @@ pub fn held_lifecycle(event: &Event, layout: Option<Layout>) -> Option<String> {
             "{}.{}.register(({params}) -> {{ {cleanup} }});",
             event.owner, event.name
         )
-    };
-    Some(hook)
+    }
 }
 
 enum Route {
@@ -650,8 +678,13 @@ fn render_adapter(event: &Event, layout: Layout, route: Route) -> String {
                 .iter()
                 .position(|arg| arg.ty == "Component")
                 .expect("validated component");
+            let guard = if event.family() == "ServerMessageDecoratorEvent" {
+                "\n                    if (!Decorators.active(a0)) return a1;"
+            } else {
+                ""
+            };
             format!(
-                r#"{{
+                r#"{{{guard}
                     var modified = new net.minecraft.network.chat.Component[1];
                     return switch ({fire}) {{
                         case 0 -> a{current};

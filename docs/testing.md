@@ -4,12 +4,12 @@ The initial target is Minecraft **26.4.1** with official names, Java 25, Fabric 
 
 ## Supported surface
 
-The [selection manifest](../versions/26.4.1.json) covers **162 Fabric events in 56 families**. It selects 96 game, Fabric and callback types with 549 method and field bindings, counting inherited members and overloads. Run `cargo fabric --offline api` for the complete list or `cargo fabric api --json` for names, signatures, descriptors, event policies and module IDs.
+The [selection manifest](../versions/26.4.1.json) covers **163 Fabric events in 57 families**. It selects 96 game, Fabric and callback types with 549 method and field bindings, counting inherited members and overloads. Run `cargo fabric --offline api` for the complete list or `cargo fabric api --json` for names, signatures, descriptors, event policies and module IDs.
 
 | Fabric module | Events | Examples |
 | --- | ---: | --- |
 | `fabric-lifecycle-events-v1` | 39 | Client, server and level ticks, loading, chunks, entities and block entities |
-| `fabric-message-api-v1` | 30 | Client send and receive, server chat, commands and game messages |
+| `fabric-message-api-v1` | 31 | Client send and receive, server chat, commands and game messages |
 | `fabric-entity-events-v1` | 31 | Flight, sleep, damage, death, combat, players, status effects and level changes |
 | `fabric-events-interaction-v0` | 19 | Attack, use, block breaking, hotbar scrolling and pre-attack |
 | `fabric-networking-api-v1` | 30 | Login, play and configuration connections, channels, tracking and disconnects |
@@ -19,7 +19,7 @@ The [selection manifest](../versions/26.4.1.json) covers **162 Fabric events in 
 | `fabric-creative-tab-api-v1` | 1 | Modify output across creative tabs |
 | `fabric-object-builder-api-v1` | 1 | Modify default entity attributes |
 
-The 107 notification events return `fabric::Result<()>`. Nine mutable-context events and 46 decisions run in registration order on the calling thread. These synchronous events support neither parallel nor async registration. The table describes how Rust combines listeners into the one answer returned to Fabric.
+The 107 notification events return `fabric::Result<()>`. Nine mutable-context events and 47 decisions run in registration order on the calling thread. These synchronous events support neither parallel nor async registration. The table describes how Rust combines listeners into the one answer returned to Fabric.
 
 | Policy | Event count | Callback result inside `Result` | Continuation rule |
 | --- | ---: | --- | --- |
@@ -33,12 +33,14 @@ The 107 notification events return `fabric::Result<()>`. Nine mutable-context ev
 | `FirstEventResult` | 3 | `event::EventResult` | Continue on `Pass`. Both `Allow` and `Deny` terminate |
 | `FirstSleepingProblem` | 1 | `Option<minecraft::BedSleepingProblem>` | Return the first built-in problem, or `None` to defer |
 | `FirstItemStack` | 2 | `Option<ItemStack>` | Return the first stack, including an empty stack. Only `None` defers |
-| `ChainComponent` | 3 | `Option<Component>` | `Some` replaces the live component for subsequent callbacks. `None` keeps it |
+| `ChainComponent` | 4 | `Option<Component>` | `Some` replaces the live component for subsequent callbacks. `None` keeps it |
 | `ChainPosition` | 1 | `Option<[f64; 3]>` | Pass the new position, including `None`, to the next listener |
 | `ChainText` | 2 | `Option<String>` or `Option<Vec<u16>>` | Each listener can replace the current text. `None` preserves it |
 | `ChainDirection` | 1 | `Option<Direction>` | Pass each result, including `None`, to the next listener |
 
 `ClientSendMessageEvents::MODIFY_CHAT` and `MODIFY_COMMAND` run after the corresponding `ALLOW_*` event accepts a message. Use `register(|text| Ok(Some(text.trim().to_owned())))` to replace Unicode text or return `Ok(None)` to preserve it. Commands omit the leading slash. If a Java string contains unpaired surrogates, Unicode callbacks skip that value. Use `register_utf16` for exact code units. The next Unicode callback runs once the text is well formed again. A veto triggers the matching cancellation event and skips modification.
+
+`ServerMessageDecoratorEvent::EVENT` runs in Fabric's default phase between its content and styling phases. Each listener sees the previous component and an optional online player. On a worker, outside a started server, with an inactive player, or with multiple servers active on the same thread, the adapter keeps the message unchanged without entering Rust.
 
 `ClientReceiveMessageEvents::MODIFY_GAME`, `MODIFY_TITLE` and `MODIFY_SUBTITLE` pass live components, preserving siblings and formatting. For example, `message.siblings()?.pop()` selects the last styled child when present. Return the incoming coordinate array unchanged from `EntitySleepEvents::MODIFY_WAKE_UP_POSITION` to preserve the original position. `None` clears it.
 
@@ -216,7 +218,7 @@ The [lifecycle item test](../tests/fixtures/lifecycle/gametests/java/dev/rustfab
 
 The [lifecycle fixture](../tests/fixtures/lifecycle/src/lib.rs) checks physical-side isolation, registration on a later tick, player lists and names, overloaded methods, snapshot order, async thread identity, independent registry initialization, and cache invalidation after a server write. The [extended event checks](../tests/fixtures/lifecycle/src/expanded.rs) cover level and chunk ticks, entity loading, network joins, screen dimensions, nullable block entities and Unicode messages. [Interaction checks](../tests/fixtures/lifecycle/src/interaction.rs) use [Fabric invokers in the running game](../tests/fixtures/lifecycle/gametests/java/dev/rustfabric/tests/FabricEventsTest.java) to exercise return policies, enum arguments, nullable hit results and six object arguments in one call. The integrated server exercises the message-of-the-day write and restore. The dedicated test also accepts the nullable case.
 
-The [catalog fixture](../tests/fixtures/all-events/build.rs) generates neutral Rust listeners from the validated callback signatures. It registers 100 common and server events and another 56 on the physical client. The Java bridge checks the number installed against the distinct Rust subscriptions. Each listener logs `RUST_FABRIC_OBSERVED` on its first invocation. The GameTests check key lifecycle transitions and reject any client invocation on the dedicated server. Events that depend on other player actions can remain registered without firing.
+The [catalog fixture](../tests/fixtures/all-events/build.rs) generates neutral Rust listeners from the validated callback signatures. It registers 101 common and server events and another 61 on the physical client. The Java bridge checks the number installed against the distinct Rust subscriptions. Each listener logs `RUST_FABRIC_OBSERVED` on its first invocation. The GameTests check key lifecycle transitions and reject any client invocation on the dedicated server. Events that depend on other player actions can remain registered without firing.
 
 By default each GameTest profile lives under `target/fabric/loom/<package>/tests/<side>`. To isolate CI jobs, set `RUST_FABRIC_TEST_ROOT` for one command to an absolute directory owned by that job. GameTests then use `<root>/<package>/<side>`, with a separate side such as `client-vulkan` for a selected renderer. Use a fresh root for a clean world. The CLI leaves the profile in place for inspection. This setting has no effect on ordinary game runs, packaged JARs or Gradle project caches.
 

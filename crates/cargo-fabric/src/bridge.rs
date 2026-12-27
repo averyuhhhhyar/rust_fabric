@@ -243,6 +243,12 @@ fn adapters(plan: &Plan) -> String {
                 cases.push(format!(
                     "                case {id} -> Held.observers |= {flag};"
                 ));
+            } else if plan.decorates_chat()
+                && let Some(flag) = event.decoration_observer_flag()
+            {
+                cases.push(format!(
+                    "                case {id} -> Decorators.observers |= {flag};"
+                ));
             } else if event.command_registration() && plan.includes("server.commands") {
                 cases.push(format!(
                     "                case {id} -> ServerCommands.observeRegistration();"
@@ -390,12 +396,12 @@ fn bridge(m: &Mod, libs: &[Library], plan: &Plan) -> Result<String> {
         let hooks = plan
             .events
             .iter()
-            .filter_map(|event| fabric_codegen::held_lifecycle(event, Some(plan.layout)))
-            .chain(
-                plan.held_cleanup
-                    .iter()
-                    .filter_map(|event| fabric_codegen::held_lifecycle(event, None)),
-            )
+            .filter_map(|event| {
+                fabric_codegen::held_lifecycle(event, Some(plan.layout), plan.decorates_chat())
+            })
+            .chain(plan.held_cleanup.iter().filter_map(|event| {
+                fabric_codegen::held_lifecycle(event, None, plan.decorates_chat())
+            }))
             .collect::<Vec<_>>();
         ensure!(
             hooks.len() == 4,
@@ -421,6 +427,31 @@ fn bridge(m: &Mod, libs: &[Library], plan: &Plan) -> Result<String> {
         install.to_owned()
     } else {
         format!("Held.install();\n            {install}")
+    };
+    let decorators = if plan.decorates_chat() {
+        let hooks = plan
+            .events
+            .iter()
+            .filter_map(|event| {
+                fabric_codegen::decoration_lifecycle(
+                    event,
+                    Some(plan.layout),
+                    plan.held_interactions(),
+                )
+            })
+            .chain(plan.decoration_hooks.iter().filter_map(|event| {
+                fabric_codegen::decoration_lifecycle(event, None, plan.held_interactions())
+            }))
+            .collect::<Vec<_>>();
+        ensure!(
+            hooks.len() == if plan.held_interactions() { 1 } else { 2 },
+            "incomplete chat decorator lifecycle"
+        );
+        install.insert_str(0, "Decorators.install();\n            ");
+        include_str!("../../../java/bridge/Decorators.java.in")
+            .replace("@HOOKS@", &hooks.join("\n            "))
+    } else {
+        String::new()
     };
     if plan.includes("content.items") {
         install.insert_str(0, "if (kind == 1) ContentItems.install();\n            ");
@@ -457,7 +488,10 @@ fn bridge(m: &Mod, libs: &[Library], plan: &Plan) -> Result<String> {
         .replace("@INSTALL@", &install)
         .replace("@COMMANDS@", &format!("{callbacks}\n{player_context}"))
         .replace("@EVENTS@", &adapters(plan))
-        .replace("@HELPERS@", &format!("{}{menus}{held}", game_data(plan)))
+        .replace(
+            "@HELPERS@",
+            &format!("{}{menus}{held}{decorators}", game_data(plan)),
+        )
         .replace("@REFLECTION@", &hooks::reflection(m, plan)?))
 }
 

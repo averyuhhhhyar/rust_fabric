@@ -230,24 +230,8 @@ impl Inspection<'_> {
         Ok(compiled)
     }
 
-    pub fn check_event(&mut self, field: &Member) -> Result<Callback> {
-        let ty = field
-            .java_type
-            .strip_prefix("Event<")
-            .and_then(|s| s.strip_suffix('>'))
-            .context("expected Event<Listener>")?;
-        ensure!(
-            field.descriptor == "Lnet/fabricmc/fabric/api/event/Event;",
-            "invalid event {}",
-            field.name
-        );
-        let inner = ty.rsplit('.').next().unwrap();
-        let path = if field.owner.rsplit('/').next() == Some(inner) {
-            field.owner.clone()
-        } else {
-            format!("{}${inner}", field.owner)
-        };
-        let bytes = self.jars.class(&path)?;
+    fn callback_signature(&mut self, path: &str, owner: &str) -> Result<(String, Vec<Parameter>)> {
+        let bytes = self.jars.class(path)?;
         let info = cafebabe::parse_class(&bytes)?;
         let methods: Vec<_> = info
             .methods
@@ -255,12 +239,12 @@ impl Inspection<'_> {
             .filter(|m| m.access_flags.contains(Method::ABSTRACT))
             .collect();
         let [method] = methods.as_slice() else {
-            bail!("{} must have exactly one callback method", field.name)
+            bail!("{} must have exactly one callback method", path)
         };
         let Source {
             text: src, tree, ..
-        } = self.source(&field.owner)?;
-        let body = class_body(tree.root_node(), src, &path)?;
+        } = self.source(owner)?;
+        let body = class_body(tree.root_node(), src, path)?;
         let params = body
             .named_children(&mut body.walk())
             .find(|n| {
@@ -317,7 +301,41 @@ impl Inspection<'_> {
                 view,
             });
         }
-        let descriptor = method.descriptor.to_string();
+        Ok((method.descriptor.to_string(), signature))
+    }
+
+    pub fn check_event(&mut self, field: &Member, game: &mut Jars) -> Result<Callback> {
+        let ty = field
+            .java_type
+            .strip_prefix("Event<")
+            .and_then(|s| s.strip_suffix('>'))
+            .context("expected Event<Listener>")?;
+        ensure!(
+            field.descriptor == "Lnet/fabricmc/fabric/api/event/Event;",
+            "invalid event {}",
+            field.name
+        );
+        let inner = ty.rsplit('.').next().unwrap();
+        let path = if field.owner.rsplit('/').next() == Some(inner) {
+            field.owner.clone()
+        } else {
+            format!("{}${inner}", field.owner)
+        };
+        // This Fabric field uses a vanilla functional interface, so validate its
+        // single method and nullability against the matching Minecraft inputs.
+        let decorator = field.owner
+            == "net/fabricmc/fabric/api/message/v1/ServerMessageDecoratorEvent"
+            && field.name == "EVENT";
+        let (descriptor, signature) = if decorator {
+            ensure!(ty == "ChatDecorator", "unexpected message decorator type");
+            let callback = "net/minecraft/network/chat/ChatDecorator";
+            game.inspect().callback_signature(callback, callback)?
+        } else {
+            self.callback_signature(&path, &field.owner)?
+        };
+        let Source {
+            text: src, tree, ..
+        } = self.source(&field.owner)?;
         let owner = class_body(tree.root_node(), src, &field.owner)?;
         let value = owner
             .named_children(&mut owner.walk())
@@ -330,6 +348,22 @@ impl Inspection<'_> {
             .and_then(|n| n.child_by_field_name("value"))
             .context("no Fabric event initializer")?;
         let init = &src[value.byte_range()];
+        if decorator {
+            ensure!(
+                init.contains("EventFactory.createWithPhases(ChatDecorator.class")
+                    && init.contains("handle(decorator.decorate(sender, decorated), decorator)")
+                    && init.contains("CONTENT_PHASE, Event.DEFAULT_PHASE, STYLING_PHASE")
+                    && descriptor
+                        == "(Lnet/minecraft/server/level/ServerPlayer;Lnet/minecraft/network/chat/Component;)Lnet/minecraft/network/chat/Component;"
+                    && signature[0].nullable
+                    && !signature[1].nullable,
+                "unexpected decorator signature or invocation order"
+            );
+            return Ok(Callback {
+                args: signature,
+                behavior: Behavior::ChainComponent,
+            });
+        }
         let behavior = match descriptor.rsplit(')').next().unwrap() {
             "V" => Behavior::Notify,
             "Z" if init.contains("ALL_TRUE") => Behavior::AllTrue,

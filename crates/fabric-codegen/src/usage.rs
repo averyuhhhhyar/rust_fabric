@@ -195,6 +195,9 @@ pub struct Plan {
     /// Invalidation endpoints with no user callback and no native entry.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub held_cleanup: Vec<Event>,
+    /// Server ownership for decorators with no native lifecycle listeners.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub decoration_hooks: Vec<Event>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub filters: crate::filters::Groups,
     pub layout: Layout,
@@ -351,6 +354,7 @@ impl Plan {
             .iter()
             .chain(self.session_join.as_deref())
             .chain(&self.held_cleanup)
+            .chain(&self.decoration_hooks)
     }
 
     /// A server callback can publish the first listener for a shared or
@@ -359,6 +363,10 @@ impl Plan {
         !self.probing()
             && (self.includes("server.commands") || self.includes("server.play"))
             && self.events.iter().any(|event| !event.client)
+    }
+
+    pub fn decorates_chat(&self) -> bool {
+        self.includes("event.ServerMessageDecoratorEvent.EVENT")
     }
 
     pub fn held_interactions(&self) -> bool {
@@ -790,7 +798,23 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
     } else {
         Vec::new()
     };
+    let decoration_hooks = if retained.contains_key("event.ServerMessageDecoratorEvent.EVENT") {
+        report
+            .events
+            .iter()
+            .filter(|event| {
+                event.decoration_observer_flag().is_some()
+                    && !retained.contains_key(&event.key())
+                    && !(retained.contains_key("server.held_gate")
+                        && event.held_observer_flag().is_some())
+            })
+            .cloned()
+            .collect()
+    } else {
+        Vec::new()
+    };
     Ok(Plan {
+        decoration_hooks,
         session_join,
         held_cleanup,
         layout: Layout::new(&events, &filters, retained.contains_key("server.commands"))?,
@@ -1251,6 +1275,56 @@ mod tests {
     }
 
     #[test]
+    fn server_message_ownership_uses_only_shared_lifecycle_adapters() -> Result<()> {
+        let key = "event.ServerMessageDecoratorEvent.EVENT";
+        let started = "event.ServerLifecycleEvents.SERVER_STARTED";
+        let stopped = "event.ServerLifecycleEvents.SERVER_STOPPED";
+        let plan = select(&[key])?;
+        assert!(plan.decorates_chat());
+        assert_eq!(plan.events.len(), 1);
+        assert_eq!(plan.layout.objects, 3);
+        assert_eq!(plan.decoration_hooks.len(), 2);
+        assert_eq!(plan.adapter_events().count(), 3);
+        for hook in &plan.decoration_hooks {
+            let source = crate::decoration_lifecycle(hook, None, false).unwrap();
+            assert!(!source.contains("fire("));
+        }
+        let adapter = crate::adapter(&plan.events[0], plan.layout);
+        assert!(
+            adapter.find("Decorators.active(a0)").unwrap() < adapter.find("Component[1]").unwrap()
+        );
+        assert!(adapter.contains("case 0 -> a1;"));
+        let observed = select(&[key, started, stopped])?;
+        assert!(observed.decoration_hooks.is_empty());
+        assert_eq!(observed.adapter_events().count(), 3);
+        for hook in observed
+            .events
+            .iter()
+            .filter(|e| e.decoration_observer_flag().is_some())
+        {
+            let source = crate::decoration_lifecycle(hook, Some(observed.layout), false).unwrap();
+            assert!(source.contains("observers") && source.matches("fire(").count() == 1);
+        }
+        let mixed = select(&[key, "filter.109.server.held_0"])?;
+        assert_eq!(mixed.adapter_events().count(), 7);
+        assert_eq!(mixed.decoration_hooks.len(), 1);
+        let stop = mixed
+            .held_cleanup
+            .iter()
+            .find(|e| e.name == "SERVER_STOPPED")
+            .unwrap();
+        let source = crate::held_lifecycle(stop, None, true).unwrap();
+        assert!(source.contains("Decorators.stopped") && source.contains("forget("));
+        assert!(crate::decoration_lifecycle(stop, None, true).is_none());
+        let plain = select(&[started, stopped])?;
+        assert!(!plain.decorates_chat() && plain.decoration_hooks.is_empty());
+        let client = select(&["event.ClientReceiveMessageEvents.MODIFY_GAME"])?;
+        assert!(!client.decorates_chat() && client.decoration_hooks.is_empty());
+        assert!(!crate::adapter(&client.events[0], client.layout).contains("Decorators"));
+        Ok(())
+    }
+
+    #[test]
     fn defining_items_is_independent_of_reading_the_registry() -> Result<()> {
         let key = "content.items";
         let plan = select(&[key])?;
@@ -1315,9 +1389,9 @@ mod tests {
             .iter()
             .find(|event| event.name == "DISCONNECT")
             .unwrap();
-        let cleanup = crate::held_lifecycle(disconnect, None).unwrap();
+        let cleanup = crate::held_lifecycle(disconnect, None, false).unwrap();
         assert!(cleanup.contains("retire(a1, a0)") && !cleanup.contains("fire("));
-        let notify = crate::held_lifecycle(disconnect, Some(observed.layout)).unwrap();
+        let notify = crate::held_lifecycle(disconnect, Some(observed.layout), false).unwrap();
         assert!(notify.find("retire(a1, a0)").unwrap() < notify.find("fire(").unwrap());
         assert!(notify.contains("a1.isSameThread()") && notify.contains("Integer.MIN_VALUE"));
         let forced = Selection::new(

@@ -8,7 +8,10 @@ pub use index::{ApiEntry, ProjectedMember, lookup, projected_members};
 mod parse;
 pub mod statics;
 pub mod usage;
-pub use events::{adapter, held_lifecycle, interaction_adapter, join_adapter, session_adapter};
+pub use events::{
+    adapter, decoration_lifecycle, held_lifecycle, interaction_adapter, join_adapter,
+    session_adapter,
+};
 
 use anyhow::{Context, Result, ensure};
 use parse::{Jars, Member};
@@ -257,6 +260,7 @@ fn event_family(
     api: &Projection,
     family: &Family,
     jar: &mut Jars,
+    game: &mut Jars,
     events: &mut Vec<Event>,
 ) -> Result<()> {
     let mut jar = jar.inspect();
@@ -267,7 +271,7 @@ fn event_family(
             .find(|f| &f.name == name)
             .context("missing event field")?;
         let parse::Callback { args, behavior } = jar
-            .check_event(field)
+            .check_event(field, game)
             .with_context(|| format!("validating {name}"))?;
         let behavior = if family.ordered {
             ensure!(
@@ -479,7 +483,7 @@ pub fn generate_with_statics(
         let jar = jars
             .get_mut(&family.module)
             .context("missing Fabric API module")?;
-        if let Err(e) = event_family(&api, family, jar, &mut report.events) {
+        if let Err(e) = event_family(&api, family, jar, &mut game, &mut report.events) {
             report.unsupported.push(format!("{}: {e:#}", family.owner));
         }
     }

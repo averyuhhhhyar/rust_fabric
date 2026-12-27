@@ -22,7 +22,7 @@ macro_rules! export_dispatch {
     };
 }
 const _: () = assert!(
-    SIGNATURES_API == 16876745780682291422u64,
+    SIGNATURES_API == 16827633889783613955u64,
     "Cargo Fabric and the mod use different binding catalogs"
 );
 pub mod raw {
@@ -1038,7 +1038,7 @@ pub const ENABLED: &[i32] = &[
     128i32, 129i32, 130i32, 131i32, 132i32, 133i32, 134i32, 135i32, 136i32, 137i32,
     138i32, 139i32, 140i32, 141i32, 142i32, 143i32, 144i32, 145i32, 146i32, 147i32,
     148i32, 149i32, 150i32, 151i32, 152i32, 153i32, 154i32, 155i32, 156i32, 157i32,
-    158i32, 159i32, 160i32, 161i32,
+    158i32, 159i32, 160i32, 161i32, 162i32,
 ];
 pub const FILTERS: &[(i32, &str)] = &[];
 pub const PUBLICATION_WORDS: usize = 512usize;
@@ -21198,6 +21198,39 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     .cast_local::<jni::objects::JDoubleArray>(value)?;
                 slots[5] = Stored::PositionResult(Auto::new(output));
                 (false, Policy::ChainPosition)
+            }
+            162i32 => {
+                let value = inputs.next().unwrap();
+                slots[0usize] = if value.is_null() {
+                    Stored::Empty
+                } else {
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::ServerPlayer>(value)?;
+                        Stored::ServerPlayer(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[1usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ServerMessageDecoratorEvent.EVENT argument 1",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame.env_mut()?.cast_local::<raw::Component>(value)?;
+                        Stored::Component(View::new(frame, raw))
+                    }
+                };
+                let raw = inputs.next().unwrap();
+                let output = frame
+                    .env_mut()?
+                    .cast_local::<jni::objects::JObjectArray>(raw)?;
+                slots[5] = Stored::ObjectResult(Auto::new(output));
+                (false, Policy::ChainComponent)
             }
             _ => return Err(jni::errors::Error::WrongObjectType),
         };

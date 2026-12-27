@@ -86,6 +86,8 @@ public final class FabricEventsTest implements FabricClientGameTest {
             save = world.getWorldSave();
             world.getConnection().waitForChunksRender();
             context.waitTicks(5);
+            world.getServer().runOnServer(game ->
+                PickItemTest.decorate(game, game.getPlayerList().getPlayers().getFirst()));
             new SectionChecks().run(context);
             context.runOnClient(client -> {
                 var chat = ClientSendMessageEvents.ALLOW_CHAT.invoker();

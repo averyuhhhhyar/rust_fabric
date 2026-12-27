@@ -14,6 +14,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
+import net.minecraft.network.chat.Component;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
@@ -28,6 +29,35 @@ import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
 
 public final class PickItemTest {
+    static void decorate(net.minecraft.server.MinecraftServer server, ServerPlayer player) {
+        var decorator = server.getChatDecorator();
+        var styled = Component.literal("rf-leaf").withColor(0xbd7282);
+        var child = Component.literal("rf-middle").append(styled);
+        var root = Component.literal(player == null ? "rf-null" : "rf-player").append(child);
+        if (decorator.decorate(player, root) != styled || decorator.decorate(player, child) != styled
+            || decorator.decorate(player, styled) != styled || root.getSiblings().getFirst() != child) {
+            throw new AssertionError("Expected the same styled leaf from ordered decoration");
+        }
+    }
+
+    @GameTest
+    public void decoration(GameTestHelper test) throws Exception {
+        var server = test.getLevel().getServer();
+        decorate(server, null);
+        var offline = (ServerPlayer) test.makeMockServerPlayer(GameType.CREATIVE);
+        var stale = Component.literal("rf-player").append(Component.literal("rf-middlerf-leaf"));
+        if (server.getChatDecorator().decorate(offline, stale) != stale) {
+            throw new AssertionError("An inactive sender entered the decoration chain");
+        }
+        boolean unchanged = java.util.concurrent.CompletableFuture.supplyAsync(() -> {
+            var text = Component.literal("rf-null").append(Component.literal("rf-middlerf-leaf"));
+            return net.fabricmc.fabric.api.message.v1.ServerMessageDecoratorEvent.EVENT.invoker()
+                .decorate(null, text) == text;
+        }).get(5, java.util.concurrent.TimeUnit.SECONDS);
+        if (!unchanged) throw new AssertionError("Off-thread decoration must preserve the message");
+        test.succeed();
+    }
+
     @GameTest
     public void orderedTabOutput(GameTestHelper test) {
         var tab = BuiltInRegistries.CREATIVE_MODE_TAB.getOptional(Identifier.parse("minecraft:tools_and_utilities")).orElseThrow();
