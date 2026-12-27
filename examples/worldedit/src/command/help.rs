@@ -5,9 +5,7 @@
 mod entries;
 
 use super::{
-    Arguments, Call, Handler, Spec,
-    arguments::integer,
-    catalog,
+    Arguments, Call, Handler, Spec, catalog,
     feedback::{GOLD, GRAY, RED, rich, span, usage_parts},
     lookup,
     pagination::Page,
@@ -205,11 +203,7 @@ pub(super) fn show(call: &mut Call, args: &mut Arguments) -> Result<()> {
     } else {
         "//help"
     };
-    let page = args
-        .option('p')
-        .map(|raw| integer(raw, "[-p <page>]"))
-        .transpose()?
-        .unwrap_or(1);
+    let page = args.page();
     let Some(first) = args.next() else {
         return list(call, root, page, "", catalog::COMMANDS);
     };

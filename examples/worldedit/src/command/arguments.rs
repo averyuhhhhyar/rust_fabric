@@ -13,6 +13,7 @@ pub(super) struct Arguments<'a> {
     words: VecDeque<&'a str>,
     pub usage: Option<&'static str>,
     flags: u32,
+    page: i32,
     options: Vec<(char, &'a str)>,
 }
 
@@ -110,6 +111,13 @@ impl FlagRules {
     }
 }
 
+type Prefix = fn(&str) -> Result<&'static str>;
+
+enum Positionals {
+    Ordinary { variable: usize },
+    Paged { prefix: Option<Prefix> },
+}
+
 impl<'a> Arguments<'a> {
     fn record(&mut self, names: impl Iterator<Item = char>) -> Result<()> {
         for name in names {
@@ -132,10 +140,37 @@ impl<'a> Arguments<'a> {
         rules: FlagRules,
         variable: usize,
     ) -> Result<Self> {
-        let mut args = Self::default();
+        Self::read(input, rules, Positionals::Ordinary { variable })
+    }
+
+    /// Convert the optional fixed prefix and page in input order. The first
+    /// variable word consumes the rest of the line, including flag-like words.
+    pub fn parse_list(
+        input: impl IntoIterator<Item = &'a str>,
+        rules: FlagRules,
+        prefix: Option<Prefix>,
+    ) -> Result<Self> {
+        Self::read(input, rules, Positionals::Paged { prefix })
+    }
+
+    fn read(
+        input: impl IntoIterator<Item = &'a str>,
+        rules: FlagRules,
+        mut positionals: Positionals,
+    ) -> Result<Self> {
+        let mut args = Self {
+            page: 1,
+            ..Self::default()
+        };
         let mut input = input.into_iter();
+        let mut flags = true;
         while let Some(word) = input.next() {
-            let group = match FlagWord::parse(word, |c| rules.kind(c)) {
+            let parsed = if flags {
+                FlagWord::parse(word, |c| rules.kind(c))
+            } else {
+                Ok(FlagWord::Positional)
+            };
+            let group = match parsed {
                 Ok(group) => group,
                 Err(error) => {
                     // Piston checks for repeats before validating whether the
@@ -148,29 +183,56 @@ impl<'a> Arguments<'a> {
                 }
             };
             match group {
-                FlagWord::End => {
-                    args.words.extend(input);
-                    break;
-                }
-                FlagWord::Positional => {
-                    args.words.push_back(word);
-                    if args.words.len() == variable {
-                        args.words.extend(input);
+                FlagWord::End => flags = false,
+                FlagWord::Positional => match &mut positionals {
+                    Positionals::Ordinary { variable } => {
+                        args.words.push_back(word);
+                        if args.words.len() == *variable {
+                            args.words.extend(input);
+                            break;
+                        }
+                    }
+                    Positionals::Paged { prefix } => {
+                        if let Some(convert) = prefix.take() {
+                            args.words.push_back(convert(word)?);
+                            continue;
+                        }
+                        if word.is_empty() {
+                            return Err(Error::usage("Not enough arguments."));
+                        }
+                        args.words.push_back(word);
+                        for rest in input {
+                            if rest.is_empty() {
+                                return Err(Error::usage("Too many arguments."));
+                            }
+                            args.words.push_back(rest);
+                        }
                         break;
                     }
-                }
+                },
                 FlagWord::Group { switches, option } => {
                     args.record(switches.chars().chain(option))?;
                     if let Some(name) = option {
                         let value = input
                             .next()
                             .ok_or_else(|| Error::usage("Not enough arguments."))?;
-                        args.options.push((name, value));
+                        if name == 'p' && matches!(positionals, Positionals::Paged { .. }) {
+                            if value.is_empty() {
+                                return Err(Error::usage("Not enough arguments."));
+                            }
+                            args.page = integer(value, "[-p <page>]")?;
+                        } else {
+                            args.options.push((name, value));
+                        }
                     }
                 }
             }
         }
         Ok(args)
+    }
+
+    pub fn page(&self) -> i32 {
+        self.page
     }
 
     pub fn flag(&self, c: char) -> bool {
@@ -302,6 +364,51 @@ pub fn direction(input: Option<&str>, pos: Position) -> Result<Point> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn ordinary_variable_inputs_leave_the_tail_unconverted() {
+        let flags = FlagRules::from_usage("[-a] <name> [args...]");
+        let mut args = Arguments::parse_variable(["file", "value", "-a", ""], flags, 2).unwrap();
+        assert!(!args.flag('a'));
+        for expected in ["file", "value", "-a", ""] {
+            assert_eq!(args.next(), Some(expected));
+        }
+        assert!(args.finish().is_ok());
+    }
+
+    #[test]
+    fn text_lists_keep_late_flags_and_reject_empty_words_in_order() {
+        const RULES: FlagRules = FlagRules::from_usage("[-bi] [-p <page>] <query...>");
+        let parse = |words: Vec<&'static str>| Arguments::parse_list(words, RULES, None);
+        let mut args = parse(vec!["-b", "-p", "3", "stone", "-p", "bad"]).unwrap();
+        assert!(args.flag('b'));
+        assert_eq!(args.page(), 3);
+        assert_eq!(
+            [args.next(), args.next(), args.next()],
+            [Some("stone"), Some("-p"), Some("bad")]
+        );
+        for (words, expected) in [
+            (vec!["", "-bb"], "Not enough arguments."),
+            (vec!["-p", "", "-p", "bad"], "Not enough arguments."),
+            (vec!["--", ""], "Not enough arguments."),
+            (vec!["stone", "-p", ""], "Too many arguments."),
+            (vec![" ", ""], "Too many arguments."),
+        ] {
+            let result = parse(words);
+            assert!(matches!(result, Err(Error::Usage(error)) if error == expected));
+        }
+        for input in [
+            vec!["-p", "bad", ""],
+            vec!["-p", "bad", "-bb"],
+            vec!["-p", "bad", "-p", "2"],
+        ] {
+            assert!(matches!(parse(input), Err(Error::Invalid { .. })));
+        }
+        assert!(matches!(
+            parse(vec!["-bb", ""]),
+            Err(Error::DuplicateFlag('b'))
+        ));
+    }
+
     #[test]
     fn combined_flags_and_negative_numbers_keep_piston_order() {
         let mut args = Arguments::parse(

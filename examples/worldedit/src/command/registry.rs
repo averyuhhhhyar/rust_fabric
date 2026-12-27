@@ -4,7 +4,6 @@
 //! any names. Tags and feature registries can change on a data pack reload.
 use super::{
     Arguments, Call,
-    arguments::integer,
     feature::Kind,
     feedback::{PURPLE, rich},
     pagination::Page,
@@ -46,29 +45,33 @@ pub(super) const NAMES: &[&str] = &[
     "weather_type",
 ];
 
-struct Query {
-    registry: &'static str,
+pub(super) fn name(raw: &str) -> Result<&'static str> {
+    if raw.is_empty() {
+        return Err(Error::usage("Not enough arguments."));
+    }
+    NAMES
+        .iter()
+        .copied()
+        .find(|s| s.eq_ignore_ascii_case(raw))
+        .ok_or_else(|| {
+            Error::bad_value(
+                "<registry>",
+                format!("Not a valid registry: {raw}"),
+                "any registry",
+            )
+        })
+}
+
+struct Query<'a> {
+    registry: &'a str,
     text: String,
     page: i32,
 }
 
-impl Query {
-    fn parse(args: &mut Arguments) -> Result<Self> {
-        let raw = args.required("<registry>")?;
-        let registry = NAMES
-            .iter()
-            .copied()
-            .find(|s| s.eq_ignore_ascii_case(raw))
-            .ok_or_else(|| {
-                Error::bad_value(
-                    "<registry>",
-                    format!("Not a valid registry: {raw}"),
-                    "any registry",
-                )
-            })?;
-        let page = args
-            .option('p')
-            .map_or(Ok(1), |p| integer(p, "[-p <page>]"))?;
+impl<'q> Query<'q> {
+    fn parse(args: &mut Arguments<'q>) -> Result<Self> {
+        let registry = args.required("<registry>")?;
+        let page = args.page();
         let mut text = args.next().unwrap_or("*").to_string();
         while let Some(word) = args.next() {
             text.push('_');
@@ -224,10 +227,10 @@ mod tests {
     fn variable_query_consumes_late_flags() {
         const RULES: FlagRules = FlagRules::from_usage("<registry> [-p <page>] [queryBits...]");
         let parse = |args: &'static str| {
-            Query::parse(&mut Arguments::parse_variable(
+            Query::parse(&mut Arguments::parse_list(
                 args.split_whitespace(),
                 RULES,
-                2,
+                Some(name),
             )?)
         };
         let q = parse("BLOCK_TYPE -p 2 dark oak").unwrap();

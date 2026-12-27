@@ -232,11 +232,7 @@ fn starting_with(words: &[&str], prefix: &str) -> Vec<String> {
 /// Piston resolves a supplied source mask against the clipboard before
 /// suggesting another flag. Plain switches need no clipboard.
 fn clipboard_mask(source: &mut Context, mask: &str) -> fabric::Result<bool> {
-    use crate::{
-        Error,
-        function::{BlockCatalog, Mask},
-        local_session,
-    };
+    use crate::local_session;
     let identity = source.player_id()?.unwrap_or_default();
     let dimension = match local_session::world(&identity) {
         Some(key) => key.to_string(),
@@ -245,10 +241,38 @@ fn clipboard_mask(source: &mut Context, mask: &str) -> fabric::Result<bool> {
     if !local_session::has_clipboard(identity, dimension) {
         return Ok(false);
     }
-    match Mask::parse(&mut BlockCatalog::default(), source, mask, "<sourceMask>") {
+    valid_mask(source, mask, "<sourceMask>")
+}
+
+fn valid_mask(source: &mut Context, mask: &str, arg: &str) -> fabric::Result<bool> {
+    use crate::{
+        Error,
+        function::{BlockCatalog, Mask},
+    };
+    match Mask::parse(&mut BlockCatalog::default(), source, mask, arg) {
         Ok(_) => Ok(true),
         Err(Error::Game(error)) => Err(error),
         Err(_) => Ok(false),
+    }
+}
+
+/// Only the first -- ends flag parsing. Subsequent occurrences are values.
+/// A second pattern is available to //replace after a valid source mask.
+fn accepts_pattern<'a>(
+    replace: bool,
+    prior: impl Iterator<Item = &'a str>,
+    valid: impl FnOnce(&str) -> fabric::Result<bool>,
+) -> fabric::Result<bool> {
+    let mut ended = false;
+    let mut words = prior.filter(|&word| {
+        let marker = !ended && word == "--";
+        ended |= marker;
+        !marker
+    });
+    match words.next() {
+        None => Ok(true),
+        Some(mask) if replace && !mask.is_empty() && words.next().is_none() => valid(mask),
+        Some(_) => Ok(false),
     }
 }
 
@@ -442,6 +466,15 @@ fn choices(
             &prefix,
         ),
         "lrbuild" if preceding.len() < 2 => blocks::pattern(source, last)?,
+        command @ ("/set" | "/replace") => {
+            let prior = preceding.iter().map(|arg| arg.text.as_ref());
+            if !accepts_pattern(command == "/replace", prior, |mask| {
+                valid_mask(source, mask, "[from]")
+            })? {
+                return Ok(Vec::new());
+            }
+            blocks::pattern(source, last)?
+        }
         _ if spec.usage.contains("pattern") || spec.usage.contains("<to>") => {
             blocks::pattern(source, last)?
         }
@@ -496,6 +529,38 @@ fn biome_mask(keys: &[Biome], input: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn consumed_patterns_and_invalid_source_masks_stop_suggestions() {
+        for (prior, set, replace) in [
+            ("", true, true),
+            ("--", true, true),
+            ("-- --", false, false),
+            ("stone", false, true),
+            ("stone --", false, true),
+            ("-- stone", false, true),
+            ("stone dirt", false, false),
+            ("stone -- dirt", false, false),
+            ("🪓", false, false),
+            ("'stone' ''", false, false),
+        ] {
+            let input = if prior.is_empty() {
+                "d".to_owned()
+            } else {
+                format!("{prior} d")
+            };
+            let args = parse(&input, true).unwrap();
+            let (_, preceding) = args.split_last().unwrap();
+            let words = preceding.iter().map(|arg| arg.text.as_ref());
+            for (replace, expected) in [(false, set), (true, replace)] {
+                assert_eq!(
+                    accepts_pattern(replace, words.clone(), |mask| Ok(mask == "stone")).unwrap(),
+                    expected,
+                    "{prior:?}"
+                );
+            }
+        }
+    }
 
     #[test]
     fn supported_switches_depend_on_the_selected_brush() {

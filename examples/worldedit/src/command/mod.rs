@@ -265,7 +265,9 @@ fn execute_in(
     };
     let mut usage = spec.usage;
     let parsed = match call.literal {
-        "/registry" | "cs" => Arguments::parse_variable(tokens, spec.flags, 2),
+        "/registry" => Arguments::parse_list(tokens, spec.flags, Some(registry::name)),
+        "searchitem" | "help" | "/help" => Arguments::parse_list(tokens, spec.flags, None),
+        "cs" => Arguments::parse_variable(tokens, spec.flags, 2),
         ".s" => Arguments::parse_variable(tokens, spec.flags, 1),
         _ => Arguments::parse(tokens, spec.flags),
     };

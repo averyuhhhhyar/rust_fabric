@@ -4,7 +4,6 @@
 //! names of the requested page. Registry order can differ from key order.
 use super::{
     Arguments, Call,
-    arguments::integer,
     feedback::{PURPLE, rich},
     pagination::Page,
 };
@@ -64,9 +63,7 @@ impl Scope {
 }
 
 pub(super) fn search_item(call: &mut Call, args: &mut Arguments) -> Result<()> {
-    let number = args
-        .option('p')
-        .map_or(Ok(1), |n| integer(n, "[-p <page>]"))?;
+    let number = args.page();
     let mut query = args.required("<query...>")?.to_owned();
     while let Some(word) = args.next() {
         query.push(' ');
