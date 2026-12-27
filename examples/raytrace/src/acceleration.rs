@@ -25,24 +25,40 @@ impl Drop for Structure {
     }
 }
 
+#[derive(Clone, Copy)]
+pub enum Visibility {
+    Opaque,
+    Leaves,
+}
+
 impl Structure {
     fn instance(
         &self,
         id: u32,
         scale: f32,
         [x, y, z]: [f32; 3],
+        visibility: Visibility,
     ) -> vk::AccelerationStructureInstanceKHR {
         let info = vk::AccelerationStructureDeviceAddressInfoKHR::default()
             .acceleration_structure(self.handle);
         // SAFETY: query a live BLAS with device-addressable backing. The
         // referenced BLAS is built before the GPU consumes this instance.
         let address = unsafe { self.api.get_acceleration_structure_device_address(&info) };
+        // Primary and AO rays select only bit zero. Light rays also see
+        // bit one and confirm each non-opaque leaf against its texel mask.
+        let (mask, flags) = match visibility {
+            Visibility::Opaque => (1, 0),
+            Visibility::Leaves => (
+                2,
+                vk::GeometryInstanceFlagsKHR::FORCE_NO_OPAQUE.as_raw() as u8,
+            ),
+        };
         vk::AccelerationStructureInstanceKHR {
             transform: vk::TransformMatrixKHR {
                 matrix: [scale, 0., 0., x, 0., scale, 0., y, 0., 0., scale, z],
             },
-            instance_custom_index_and_mask: vk::Packed24_8::new(id, 0xff),
-            instance_shader_binding_table_record_offset_and_flags: vk::Packed24_8::new(0, 0),
+            instance_custom_index_and_mask: vk::Packed24_8::new(id, mask),
+            instance_shader_binding_table_record_offset_and_flags: vk::Packed24_8::new(0, flags),
             acceleration_structure_reference: vk::AccelerationStructureReferenceKHR {
                 device_handle: address,
             },
@@ -217,10 +233,11 @@ impl<'a> Batch<'a> {
         material: u32,
         scale: f32,
         offset: [f32; 3],
+        visibility: Visibility,
     ) {
         assert!(material <= 0x00ff_ffff);
         self.transforms
-            .push(target.instance(material, scale, offset));
+            .push(target.instance(material, scale, offset, visibility));
         self.instances.push(target.clone());
     }
 
@@ -265,9 +282,9 @@ impl Acceleration {
         let mut batch = Batch::new(frame, api);
         let sphere = batch.upload(Mesh::sphere())?;
         let floor = batch.upload(Mesh::ground())?;
-        batch.instance(&sphere, 1, 0.83, [-0.80, 0.83, 0.]);
-        batch.instance(&sphere, 2, 0.65, [0.85, 0.65, 0.23]);
-        batch.instance(&floor, 3, 1., [0.; 3]);
+        batch.instance(&sphere, 1, 0.83, [-0.80, 0.83, 0.], Visibility::Opaque);
+        batch.instance(&sphere, 2, 0.65, [0.85, 0.65, 0.23], Visibility::Opaque);
+        batch.instance(&floor, 3, 1., [0.; 3], Visibility::Opaque);
         let triangles: u32 = batch.bottom.iter().map(|part| part.build.count).sum();
         println!(
             "RUST_RAYTRACE_ACCELERATION triangles={triangles} instances=3 scratch_bytes={}",

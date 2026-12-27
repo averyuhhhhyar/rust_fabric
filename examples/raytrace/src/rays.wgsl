@@ -20,11 +20,11 @@ const DIM_LAMP = 5u;
 const EPS = 0.002;
 const TAU = 6.28318530718;
 
-// One instance per immutable chunk section. Surface records are shared by
-// the two hardware triangles that form each quad.
+// Primary and optical rays exclude cutouts. The game owns their visible
+// textures. Each pair of hardware triangles shares a surface record.
 fn trace(p: vec3f, d: vec3f, limit: f32) -> vec2u {
     var q: ray_query;
-    rayQueryInitialize(&q, terrain, RayDesc(RAY_FLAG_NONE, 255u, EPS, limit, p, d));
+    rayQueryInitialize(&q, terrain, RayDesc(RAY_FLAG_NONE, 1u, EPS, limit, p, d));
     while rayQueryProceed(&q) {}
     let hit = rayQueryGetCommittedIntersection(&q);
     if hit.kind == RAY_QUERY_INTERSECTION_NONE {
@@ -34,10 +34,44 @@ fn trace(p: vec3f, d: vec3f, limit: f32) -> vec2u {
     return vec2u(bitcast<u32>(hit.t), surfaces[index]);
 }
 
+// One quad spans a rectangular run of identical leaf boundaries. Test
+// the entering face and repeat its coverage once per world block.
+fn leaf_covers(material: u32, p: vec3f, d: vec3f) -> bool {
+    let axis = (material >> 29u) & 3u;
+    let side = select(0u, 1u, d[axis] < 0.0);
+    let id = (material >> (side * 12u)) & 0xfffu;
+    if id == 0u { return false; }
+    let texel = min(vec3u(fract(p) * 16.0), vec3u(15));
+    let column = texel[(axis + 1u) % 3u];
+    let row = texel[(axis + 2u) % 3u];
+    let index = (id - 1u) * 48u + (axis * 2u + side) * 8u + row / 2u;
+    return (surfaces[index] & (1u << (column + (row & 1u) * 16u))) != 0u;
+}
+
+fn trace_light(p: vec3f, d: vec3f, limit: f32, first_blocker: bool) -> vec2u {
+    var q: ray_query;
+    let flags = select(RAY_FLAG_NONE, RAY_FLAG_TERMINATE_ON_FIRST_HIT, first_blocker);
+    rayQueryInitialize(&q, terrain, RayDesc(flags, 3u, EPS, limit, p, d));
+    // Only leaf instances have non-opaque triangles. Other geometry
+    // commits in hardware and keeps the normal glass and water logic.
+    while rayQueryProceed(&q) {
+        let leaf = rayQueryGetCandidateIntersection(&q);
+        let face = surfaces[leaf.instance_custom_data + leaf.primitive_index / 2u];
+        if leaf_covers(face, p + leaf.t * d, d) {
+            rayQueryConfirmIntersection(&q);
+        }
+    }
+    let hit = rayQueryGetCommittedIntersection(&q);
+    if hit.kind == RAY_QUERY_INTERSECTION_NONE {
+        return vec2u(bitcast<u32>(limit), 0u);
+    }
+    return vec2u(bitcast<u32>(hit.t), surfaces[hit.instance_custom_data + hit.primitive_index / 2u]);
+}
+
 fn occluded(p: vec3f, d: vec3f, limit: f32) -> bool {
     var q: ray_query;
     let flags = RAY_FLAG_TERMINATE_ON_FIRST_HIT;
-    rayQueryInitialize(&q, terrain, RayDesc(flags, 255u, EPS, limit, p, d));
+    rayQueryInitialize(&q, terrain, RayDesc(flags, 1u, EPS, limit, p, d));
     while rayQueryProceed(&q) {}
     return rayQueryGetCommittedIntersection(&q).kind != RAY_QUERY_INTERSECTION_NONE;
 }

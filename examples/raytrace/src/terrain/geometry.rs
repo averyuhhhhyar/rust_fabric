@@ -7,6 +7,7 @@ const GLASS: u32 = 2;
 const EMITTER: u32 = 3;
 const WATER: u32 = 4;
 const DIM_EMITTER: u32 = 5;
+const LEAF: u32 = 13;
 const FLUID: u32 = 0x20;
 // Bit 31 marks water contact on glass and holds the high emission bit
 // on dim lamps. The three normal bits below it are shared by all faces.
@@ -58,6 +59,64 @@ fn medium(value: u32) -> u32 {
 }
 
 impl Surface {
+    fn empty() -> Self {
+        Self {
+            mesh: Mesh {
+                vertices: Vec::new(),
+                triangles: Vec::new(),
+            },
+            faces: Vec::new(),
+        }
+    }
+
+    // A plane has one mask for each direction of travel. Keep the internal
+    // layers of a canopy but share a single quad where two leaves touch.
+    // At section seams the lower section owns the shared boundary.
+    pub(super) fn leaves(region: &Region, at: Pos) -> Option<Self> {
+        let cells = region.cells.get(&at)?;
+        if !cells.iter().any(|&v| material::leaf_index(v) != 0) {
+            return None;
+        }
+        let mut surface = Self::empty();
+        for axis in 0..3 {
+            let mut previous = [0; 256];
+            for layer in 0..=16 {
+                let mut plane = [0; 256];
+                let mut occupied = false;
+                for (i, entry) in plane.iter_mut().enumerate() {
+                    let mut cell = [0; 3];
+                    cell[axis] = layer;
+                    cell[(axis + 1) % 3] = (i & 15) as i32;
+                    cell[(axis + 2) % 3] = (i >> 4) as i32;
+                    let lower = previous[i];
+                    let mut upper = if layer == 16 {
+                        0
+                    } else {
+                        material::leaf_index(cells[offset(cell)])
+                    };
+                    previous[i] = upper;
+                    if lower == 0 && upper == 0 {
+                        continue;
+                    }
+                    if layer == 0
+                        && material::leaf_index(region.sample(at, step(cell, axis * 2))) != 0
+                    {
+                        continue;
+                    }
+                    if layer == 16 {
+                        upper = material::leaf_index(region.sample(at, cell));
+                    }
+                    *entry = (LEAF << 24) | (lower << 12) | upper;
+                    occupied = true;
+                }
+                if occupied {
+                    surface.plane(&mut plane, layer, axis * 2);
+                }
+            }
+        }
+        (!surface.faces.is_empty()).then_some(surface)
+    }
+
     pub(super) fn extract(region: &Region, at: Pos) -> Option<Self> {
         let cells = region.cells.get(&at)?;
         let sample = |pos: Pos| {
@@ -76,13 +135,7 @@ impl Surface {
                 (raw >> 24) & 15
             }
         };
-        let mut surface = Surface {
-            mesh: Mesh {
-                vertices: Vec::new(),
-                triangles: Vec::new(),
-            },
-            faces: Vec::new(),
-        };
+        let mut surface = Self::empty();
         for face in 0..6 {
             let axis = face / 2;
             let u = (axis + 1) % 3;
@@ -384,6 +437,65 @@ mod tests {
             .filter(|quad| quad.iter().all(|p| p[axis] == plane))
             .map(|quad| ((quad[2][u] - quad[0][u]) * (quad[2][v] - quad[0][v])).abs())
             .sum()
+    }
+
+    #[test]
+    fn canopy_faces_merge_per_plane_without_rasterizing_each_texel() {
+        let mut region = Region::new();
+        region.update([0; 3], Some(Arc::new([material::leaf(1, 0); 4096])));
+        assert!(Surface::extract(&region, [0; 3]).is_none());
+        let leaves = Surface::leaves(&region, [0; 3]).unwrap();
+        assert_eq!(leaves.faces.len(), 51);
+        assert_eq!(leaves.mesh.triangles.len(), 102);
+        for axis in 0..3 {
+            for layer in 0..=16 {
+                let upper = u32::from(layer != 16);
+                let lower = u32::from(layer != 0);
+                let tag = (axis as u32) << 29 | LEAF << 24 | (lower << 12) | upper;
+                assert_eq!(leaves.faces[axis * 17 + layer], tag);
+                assert_eq!(area_on(&leaves, axis, layer as f32), 256.);
+            }
+        }
+    }
+
+    #[test]
+    fn leaf_seams_keep_both_entering_faces_and_close_after_unload() {
+        for axis in 0..3 {
+            let mut region = Region::new();
+            let lower = AXES[2 * axis];
+            region.update(lower, Some(Arc::new([material::leaf(4095, 0); 4096])));
+            region.update([0; 3], Some(Arc::new([material::leaf(2, 0); 4096])));
+            let a = Surface::leaves(&region, lower).unwrap();
+            let b = Surface::leaves(&region, [0; 3]).unwrap();
+            assert_eq!(a.faces.len() + b.faces.len(), 101);
+            assert_eq!(area_on(&a, axis, 16.), 256.);
+            assert_eq!(area_on(&b, axis, 0.), 0.);
+            assert_eq!(a.faces[axis * 17 + 16] & 0xffffff, (4095 << 12) | 2);
+            let _ = region.changes();
+            region.update(lower, None);
+            assert!(region.dirty.contains(&[0; 3]));
+            let b = Surface::leaves(&region, [0; 3]).unwrap();
+            assert_eq!(area_on(&b, axis, 0.), 256.);
+            assert_eq!(b.faces[axis * 17] & 0xffffff, 2);
+        }
+    }
+
+    #[test]
+    fn waterlogged_leaves_keep_the_fluid_geometry_and_never_glow() {
+        let mut region = Region::new();
+        let mut cells = [0; 4096];
+        cells[0] = material::leaf(201, 7);
+        assert!(material::lamp(cells[0]).is_none());
+        assert_eq!(material::pane(cells[0]), 0);
+        region.update([0; 3], Some(Arc::new(cells)));
+        let leaves = Surface::leaves(&region, [0; 3]).unwrap();
+        let water = Surface::extract(&region, [0; 3]).unwrap();
+        assert_eq!(leaves.faces.len(), 6);
+        assert_eq!(water.faces.len(), 6);
+        assert_eq!(area_on(&water, 1, 7. / 9.), 1.);
+        assert!(water.faces.iter().all(|v| v >> 24 & 15 == WATER));
+        region.update([0; 3], Some(Arc::new([0x0100ff00; 4096])));
+        assert!(Surface::leaves(&region, [0; 3]).is_none());
     }
 
     #[test]

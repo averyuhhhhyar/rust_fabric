@@ -5,6 +5,10 @@ use fabric::client::sections::BlockInfo;
 
 const LIGHT: u32 = 1 << 30;
 const WATER: u32 = 1 << 29;
+// Unlike a raw water surface, a leaf carries a one-based mask index.
+// Two such indices fit in the low 24 bits of a shared boundary.
+const LEAF: u32 = 3 << 28;
+pub(super) const LEAF_LIMIT: usize = 4095;
 pub(super) const CUBE: u32 = 1 << 28;
 // High nibbles 7..=15 identify waterlogged panes at heights 1..=9.
 // The other 28 bits still hold four connections and the exact glass tint.
@@ -13,6 +17,18 @@ const COLORS: [u32; 4] = [0xffad57, 0xb6f9ef, 0x48d9ff, 0xf0d3ff];
 
 fn water(height: u32) -> u32 {
     WATER | height << 24 | 0x69c7de
+}
+
+pub(super) fn leaf(index: u32, water_height: u8) -> u32 {
+    LEAF | (u32::from(water_height) << 24) | index
+}
+
+pub(super) fn leaf_index(cell: u32) -> u32 {
+    if cell >> 28 == LEAF >> 28 {
+        cell & 0xfff
+    } else {
+        0
+    }
 }
 
 // Keep the center post even on panes with no connections.
@@ -26,7 +42,12 @@ pub(super) fn pane(value: u32) -> u32 {
 
 // The medium surrounding a pane is independent of its glass parts.
 pub(super) fn surface(value: u32) -> u32 {
-    if value >= WET_PANE {
+    if leaf_index(value) != 0 {
+        match (value >> 24) & 15 {
+            0 => 0,
+            height => water(height),
+        }
+    } else if value >= WET_PANE {
         water(1 + ((value - WET_PANE) >> 28))
     } else if value & (LIGHT | WATER) == (LIGHT | WATER) {
         water(value & 15)

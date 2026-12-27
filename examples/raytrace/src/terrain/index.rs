@@ -1,8 +1,8 @@
 //! Each replacement references immutable BLASes. Hold on to old material
 //! tables and handles until the renderer's two-deep submission ring retires.
-use super::{Changes, Pos, Worker, current};
+use super::{Changes, Pos, Surface, Worker, current};
 use crate::{
-    acceleration::{Acceleration, Batch, Structure},
+    acceleration::{Acceleration, Batch, Structure, Visibility},
     buffer::Buffer,
     gpu,
 };
@@ -13,6 +13,11 @@ use std::{
 };
 
 struct Section {
+    opaque: Option<Part>,
+    leaves: Option<Part>,
+}
+
+struct Part {
     blas: Arc<Structure>,
     faces: Box<[u32]>,
 }
@@ -76,17 +81,21 @@ impl Index {
         }
         let mut batch = Batch::new(frame, frame.ray_query().expect("negotiated ray queries"));
         let mut sections = self.sections.clone();
-        for (at, change) in changes.sections {
-            match change {
-                None => {
-                    sections.remove(&at);
-                }
-                Some(surface) => {
-                    let blas = batch.upload(surface.mesh)?;
-                    let faces = surface.faces.into_boxed_slice();
-                    sections.insert(at, Arc::new(Section { blas, faces }));
-                }
+        for (at, opaque, leaves) in changes.sections {
+            if opaque.is_none() && leaves.is_none() {
+                sections.remove(&at);
+                continue;
             }
+            let mut upload = |surface: Surface| -> Result<Part, vk::Result> {
+                let blas = batch.upload(surface.mesh)?;
+                let faces = surface.faces.into_boxed_slice();
+                Ok(Part { blas, faces })
+            };
+            let section = Section {
+                opaque: opaque.map(&mut upload).transpose()?,
+                leaves: leaves.map(upload).transpose()?,
+            };
+            sections.insert(at, Arc::new(section));
         }
         if sections.is_empty() {
             self.retire(frame);
@@ -94,14 +103,24 @@ impl Index {
             return Ok(());
         }
         let origin = changes.lights.origin;
-        let mut table = Vec::new();
+        // Prepend the masks to the existing immutable material buffer.
+        // Per-instance custom indices still point to the first face word.
+        let mut table = changes.masks;
+        #[cfg(feature = "validation")]
+        let mask_words = table.len();
         for (at, section) in &sections {
             let offset = std::array::from_fn(|i| (at[i] * 16 - origin[i]) as f32);
-            if table.len() + section.faces.len() > 0x00ff_ffff {
-                return Err(vk::Result::ERROR_OUT_OF_DEVICE_MEMORY);
+            for (visibility, part) in [
+                (Visibility::Opaque, &section.opaque),
+                (Visibility::Leaves, &section.leaves),
+            ] {
+                let Some(part) = part else { continue };
+                if table.len() + part.faces.len() > 0x00ff_ffff {
+                    return Err(vk::Result::ERROR_OUT_OF_DEVICE_MEMORY);
+                }
+                batch.instance(&part.blas, table.len() as u32, 1., offset, visibility);
+                table.extend_from_slice(&part.faces);
             }
-            batch.instance(&section.blas, table.len() as u32, 1., offset);
-            table.extend_from_slice(&section.faces);
         }
         let materials = Buffer::mapped(frame, &table, vk::BufferUsageFlags::STORAGE_BUFFER)?;
         let lights = Buffer::mapped(
@@ -115,8 +134,22 @@ impl Index {
             println!(
                 "RUST_RAYTRACE_TERRAIN sections={} quads={}",
                 sections.len(),
-                table.len()
+                table.len() - mask_words
             );
+        }
+        #[cfg(feature = "validation")]
+        if mask_words != 0 && !self.sections.values().any(|s| s.leaves.is_some()) {
+            let quads: usize = sections
+                .values()
+                .filter_map(|s| s.leaves.as_ref())
+                .map(|part| part.faces.len())
+                .sum();
+            if quads != 0 {
+                println!(
+                    "RUST_RAYTRACE_LEAVES masks={} quads={quads}",
+                    mask_words / 48
+                );
+            }
         }
         self.retire(frame);
         self.sections = sections;

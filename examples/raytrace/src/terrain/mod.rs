@@ -5,7 +5,7 @@ mod index;
 mod lights;
 mod material;
 
-use fabric::client::sections::{Change, Stream};
+use fabric::client::sections::{BlockInfo, Change, LeafCoverage, Stream};
 
 use crate::mesh::Mesh;
 use std::{
@@ -53,6 +53,7 @@ fn seam_changed(before: &Cells, after: &Cells, step: Pos) -> bool {
 #[derive(Default)]
 struct Region {
     cells: BTreeMap<Pos, Arc<Cells>>,
+    masks: Vec<u32>,
     dirty: BTreeSet<Pos>,
     epoch: u64,
 }
@@ -61,9 +62,30 @@ impl Region {
     const fn new() -> Self {
         Self {
             cells: BTreeMap::new(),
+            masks: Vec::new(),
             dirty: BTreeSet::new(),
             epoch: 0,
         }
+    }
+
+    // Several block states can share a model. Keep the same one-based
+    // mask ID for the entire world generation, including cached BLASes.
+    fn intern(&mut self, faces: [[u32; 8]; 6]) -> Option<u32> {
+        let words = faces.as_flattened();
+        if words.iter().all(|&word| word == 0) {
+            return None;
+        }
+        let (saved, tail) = self.masks.as_chunks::<48>();
+        debug_assert!(tail.is_empty());
+        if let Some(index) = saved.iter().position(|item| item == words) {
+            return Some(index as u32 + 1);
+        }
+        let count = saved.len();
+        if count == material::LEAF_LIMIT {
+            return None;
+        }
+        self.masks.extend_from_slice(words);
+        Some(count as u32 + 1)
     }
 
     fn update(&mut self, at: Pos, data: Option<Arc<Cells>>) {
@@ -96,6 +118,7 @@ impl Region {
         Self {
             epoch: self.epoch,
             cells: self.cells.clone(),
+            masks: self.masks.clone(),
             dirty: std::mem::take(&mut self.dirty),
         }
     }
@@ -125,7 +148,14 @@ pub fn install() {
         map: material::classify,
         changed: update,
     }
-    .install();
+    .install_with_leaf_coverage(classify_leaf);
+}
+
+fn classify_leaf(info: BlockInfo<'_>, coverage: LeafCoverage<'_>) -> u32 {
+    match current().intern(coverage.faces()) {
+        Some(index) => material::leaf(index, info.water_height),
+        None => material::classify(info),
+    }
 }
 
 fn update(change: Change) {
@@ -153,7 +183,8 @@ struct Surface {
 
 struct Changes {
     epoch: u64,
-    sections: Vec<(Pos, Option<Surface>)>,
+    sections: Vec<(Pos, Option<Surface>, Option<Surface>)>,
+    masks: Vec<u32>,
     lights: lights::Grid,
 }
 
@@ -176,13 +207,20 @@ impl Worker {
                     let sections = region
                         .dirty
                         .iter()
-                        .map(|&at| (at, Surface::extract(&region, at)))
+                        .map(|&at| {
+                            (
+                                at,
+                                Surface::extract(&region, at),
+                                Surface::leaves(&region, at),
+                            )
+                        })
                         .collect();
                     if done
                         .send(Changes {
                             epoch: region.epoch,
                             sections,
                             lights: sources.rebuild(&region),
+                            masks: region.masks,
                         })
                         .is_err()
                     {
@@ -229,6 +267,7 @@ impl Worker {
             return Ok(Some(Changes {
                 epoch: region.epoch,
                 sections: Vec::new(),
+                masks: Vec::new(),
                 lights: lights::Grid::default(),
             }));
         }
@@ -259,6 +298,26 @@ mod tests {
             pending: false,
         };
         (worker, work, done)
+    }
+
+    #[test]
+    fn masks_keep_stable_indices_across_snapshots_and_refuse_overflow() {
+        let mut region = Region::new();
+        assert_eq!(region.intern([[0; 8]; 6]), None);
+        let mut faces = [[0; 8]; 6];
+        faces[5][7] = 1;
+        assert_eq!(region.intern(faces), Some(1));
+        assert_eq!(region.intern(faces), Some(1));
+        let snapshot = region.changes();
+        faces[2][1] = 2;
+        assert_eq!(region.intern(faces), Some(2));
+        assert_eq!(region.masks[48 + 17], 2);
+        assert_eq!(snapshot.masks.len(), 48);
+        assert_eq!(snapshot.masks[47], 1);
+        region.masks.resize(material::LEAF_LIMIT * 48, 0);
+        assert_eq!(region.intern(faces), Some(2));
+        faces[1][3] = 3;
+        assert_eq!(region.intern(faces), None);
     }
 
     #[test]
@@ -294,7 +353,8 @@ mod tests {
 
         done.try_send(Changes {
             epoch: previous.epoch,
-            sections: vec![([0; 3], None)],
+            sections: vec![([0; 3], None, None)],
+            masks: Vec::new(),
             lights: lights::Grid::default(),
         })
         .unwrap();

@@ -68,7 +68,7 @@ fn visible_light(p: vec3f, direction: vec3f, reach: f32) -> vec3f {
     var remaining = reach;
     for (var i = 0; i < 5; i++) {
         if remaining <= EPS { return light; }
-        let h = trace(origin, direction, remaining);
+        let h = trace_light(origin, direction, remaining, false);
         let k = kind(h.y);
         if k == AIR { return light; }
         if k != WINDOW && k != LIQUID { return vec3f(0); }
@@ -113,7 +113,7 @@ fn local_lighting(p: vec3f, n: vec3f, secondary: bool) -> vec3f {
         let reach = distance - radius;
         var throughput = vec3f(1);
         if secondary {
-            if reach > EPS && occluded(p, dir, reach) { continue; }
+            if reach > EPS && trace_light(p, dir, reach, true).y != 0u { continue; }
         } else {
             throughput = visible_light(p, dir, reach);
         }
