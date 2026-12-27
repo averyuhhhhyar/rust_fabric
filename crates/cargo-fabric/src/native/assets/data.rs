@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 mod advancements;
 mod conditions;
 mod ingredients;
+mod loot;
 mod worldgen;
 
 type Fields<'a> = BTreeMap<&'a str, &'a str>;
@@ -106,7 +107,7 @@ impl Assets {
                 "duplicate option {name}"
             );
         }
-        let condition = if matches!(kind, "advancement" | "recipe") {
+        let condition = if matches!(kind, "advancement" | "recipe" | "loot_table") {
             options
                 .remove("when")
                 .map(conditions::condition)
@@ -120,6 +121,12 @@ impl Assets {
             }
             data
         };
+        if kind == "loot_table" {
+            return self.add_json(
+                format!("data/{owner}/loot_table/{path}.json"),
+                conditional(loot::table(id, &mut options)?),
+            );
+        }
         if matches!(kind, "ore" | "surface_scatter") {
             let (feature, placed) = if kind == "ore" {
                 worldgen::ore(id, &mut options)?

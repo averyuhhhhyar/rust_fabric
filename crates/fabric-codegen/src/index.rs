@@ -771,6 +771,10 @@ pub fn lookup(query: &str) -> Result<Vec<ApiEntry>> {
         ),
         (
             "content.data",
+            "fabric::content::loot_table!(id, context=Chest | Empty, entries=[...], rolls=..., when=...)",
+        ),
+        (
+            "content.data",
             "fabric::content::item_tag!(id, values=[...])",
         ),
         (
@@ -988,6 +992,7 @@ mod tests {
             "recipe!",
             "flat_dimension!",
             "item_tag!",
+            "loot_table!",
             "block_tag!",
             "advancement!",
         ] {

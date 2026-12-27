@@ -105,6 +105,32 @@
 //! Results and recipe book unlock triggers remain simple resource IDs
 //! (or a tag for an unlock).
 //!
+//! # Weighted loot tables
+//!
+//! ```
+//! use fabric::content::loot_table;
+//! loot_table!(
+//!     "amber:chests/ruins",
+//!     context = Chest,
+//!     rolls = 1..=3,
+//!     entries = [
+//!         Item("minecraft:iron_ingot", weight = 3, count = 1..=4),
+//!         Item("minecraft:diamond"),
+//!         Empty(weight = 2),
+//!     ],
+//!     when = AllMods("amber"),
+//! );
+//! ```
+//!
+//! [loot_table!] generates one vanilla loot pool. Reference the table by its
+//! qualified ID. It does not inject drops into existing tables. Use `Chest`
+//! for loot generated with an origin or `Empty` for parameterless rolls.
+//! Minecraft performs the weighted draws with replacement and splits stacks
+//! at their item limits. Entries accept integer weights from 1 to 65535.
+//! Rolls (1–64) and item counts (1–99) accept literals or inclusive ranges.
+//! Defaults are one roll, one item and weight one. Use one to 64 entries.
+//! `when` supports the same conditions as recipes and advancements.
+//!
 //! # Advancements and load conditions
 //!
 //! [advancement!] packages named criteria for Minecraft to evaluate. Each
@@ -249,7 +275,7 @@ fabric_bindings::if_content_block_use! {
     pub use block::use_block;
 }
 pub use fabric_macros::{
-    advancement, block, block_tag, flat_dimension, item, item_tag, mob, ore, recipe,
+    advancement, block, block_tag, flat_dimension, item, item_tag, loot_table, mob, ore, recipe,
     surface_scatter,
 };
 

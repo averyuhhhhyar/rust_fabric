@@ -16,7 +16,10 @@ import net.minecraft.world.item.crafting.CraftingInput;
 import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.item.crafting.SingleRecipeInput;
 import net.minecraft.world.level.storage.loot.LootParams;
+import net.minecraft.world.level.storage.loot.LootTable;
 import net.minecraft.world.level.storage.loot.parameters.LootContextParamSets;
+import net.minecraft.world.level.storage.loot.parameters.LootContextParams;
+import net.minecraft.world.phys.Vec3;
 
 public final class RecipeTest {
     private static Identifier id(String path) {
@@ -53,6 +56,45 @@ public final class RecipeTest {
                     "A later Rust listener sees and mutates the split result");
             }
         }
+    }
+
+    private static void generatedLoot(GameTestHelper test) {
+        var level = test.getLevel();
+        var tables = level.getServer().reloadableRegistries();
+        var empty = new LootParams.Builder(level).create(LootContextParamSets.EMPTY);
+        var bonus = tables.getLootTable(ResourceKey.create(Registries.LOOT_TABLE, id("bonus")));
+        var reward = bonus.getRandomItems(empty);
+        test.assertTrue(reward.size() == 1 && reward.get(0).is(Items.QUARTZ)
+            && reward.get(0).getCount() == 5, "Parameterless table with a fixed count");
+        var suppressed = tables.getLootTable(ResourceKey.create(Registries.LOOT_TABLE, id("suppressed")));
+        test.assertTrue(suppressed == LootTable.EMPTY, "Conditionally suppressed loot");
+
+        var table = tables.getLootTable(ResourceKey.create(Registries.LOOT_TABLE, id("chests/relics")));
+        test.assertTrue(table.getParamSet() == LootContextParamSets.CHEST, "Chest loot context");
+        var chest = new LootParams.Builder(level).withParameter(LootContextParams.ORIGIN, Vec3.ZERO)
+            .create(LootContextParamSets.CHEST);
+        var gem = item("gem").getItem();
+        boolean gems = false;
+        boolean emeralds = false;
+        boolean few = false;
+        boolean many = false;
+        // Fixed, distinct seeds keep the draws independent of the test world's seed.
+        for (long sample = 1; sample <= 32; sample++) {
+            var drops = table.getRandomItems(chest, sample * 0x9e3779b97f4a7c15L);
+            test.assertTrue(drops.size() >= 2 && drops.size() <= 4, "Inclusive roll range");
+            few |= drops.size() == 2;
+            many |= drops.size() == 4;
+            for (var stack : drops) {
+                if (stack.is(gem)) {
+                    test.assertTrue(stack.getCount() >= 2 && stack.getCount() <= 4, "Uniform item count");
+                    gems = true;
+                } else {
+                    test.assertTrue(stack.is(Items.EMERALD) && stack.getCount() == 1, "Alternate entry");
+                    emeralds = true;
+                }
+            }
+        }
+        test.assertTrue(gems && emeralds && few && many, "Both weighted entries and roll endpoints");
     }
 
     private static void ingredients(GameTestHelper test) {
@@ -139,6 +181,7 @@ public final class RecipeTest {
             "Missing item, tag and dependency must suppress recipes, unlocks and advancements");
         test.assertTrue(advancements.get(id("unreachable")) == null, "Unused advancement");
         ingredients(test);
+        generatedLoot(test);
         callbackData(test);
         test.succeed();
     }

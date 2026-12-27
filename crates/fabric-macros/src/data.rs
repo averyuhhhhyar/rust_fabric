@@ -2,6 +2,7 @@
 //! semantics in the packager, which also handles foreign-target libraries.
 mod conditions;
 mod ingredients;
+pub(super) mod loot;
 
 use crate::assets::encode;
 use proc_macro2::TokenStream;
@@ -213,7 +214,16 @@ fn declaration(input: ParseStream<'_>, kind: &str) -> syn::Result<TokenStream> {
             ("flat_dimension", "biome") => input.parse::<LitStr>()?.value(),
             ("flat_dimension", "features") => input.parse::<syn::LitBool>()?.value.to_string(),
             ("item_tag" | "block_tag", "values") | ("recipe", "pattern") => strings(input)?,
-            ("recipe" | "advancement", "when") => conditions::parse(input)?,
+            ("loot_table", "context") => {
+                let kind: Ident = input.parse()?;
+                if kind != "Chest" && kind != "Empty" {
+                    return Err(Error::new(kind.span(), "expected Chest or Empty"));
+                }
+                kind.to_string()
+            }
+            ("loot_table", "rolls") => loot::rolls(input)?,
+            ("loot_table", "entries") => loot::entries(input)?,
+            ("recipe" | "advancement" | "loot_table", "when") => conditions::parse(input)?,
             ("advancement", "criteria") => criteria(input)?,
             ("advancement", "requirements") => requirements(input)?,
             ("advancement", "recipes") => strings(input)?,
@@ -302,6 +312,10 @@ fn declaration(input: ParseStream<'_>, kind: &str) -> syn::Result<TokenStream> {
     } else if kind == "flat_dimension" {
         if !fields.contains_key("biome") || !fields.contains_key("layers") {
             return Err(Error::new(id.span(), "expected a biome and layers"));
+        }
+    } else if kind == "loot_table" {
+        if !fields.contains_key("context") || !fields.contains_key("entries") {
+            return Err(Error::new(id.span(), "expected a loot context and entries"));
         }
     } else if kind == "advancement" {
         if !fields.contains_key("criteria") {

@@ -94,6 +94,17 @@ pub fn recipe(input: TokenStream) -> TokenStream {
         .into()
 }
 
+/// Generate a one-pool loot table with weighted items and optional empty draws.
+/// Supply `context = Chest` or `context = Empty` and an `entries` list. See
+/// the content module for roll ranges, counts and resource conditions.
+#[proc_macro]
+pub fn loot_table(input: TokenStream) -> TokenStream {
+    data::loot::table
+        .parse(input)
+        .unwrap_or_else(Error::into_compile_error)
+        .into()
+}
+
 /// Package a vanilla advancement. Supply a qualified ID and named criteria.
 /// Each requirement group accepts any listed criterion. All groups must pass.
 /// See the content module for supported triggers, display options and rewards.

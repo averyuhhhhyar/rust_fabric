@@ -1,5 +1,5 @@
 //! Selected data files and biome registrations for lifecycle verification.
-use fabric::content::{advancement, block_tag, item_tag, recipe};
+use fabric::content::{advancement, block_tag, item_tag, loot_table, recipe};
 
 #[path = "data_callbacks.rs"]
 mod callbacks;
@@ -157,6 +157,27 @@ pub fn pack() {
         );
     }
 
+    loot_table!(
+        "rustfabric_lifecycle:chests/relics",
+        context = Chest,
+        rolls = 2..=4,
+        entries = [
+            Item("rustfabric_lifecycle:gem", weight = 3, count = 2..=4),
+            Item("minecraft:emerald"),
+        ],
+        when = AllMods("rustfabric_lifecycle"),
+    );
+    loot_table!(
+        "rustfabric_lifecycle:bonus",
+        context = Empty,
+        entries = [Item("minecraft:quartz", count = 5)],
+    );
+    loot_table!(
+        "rustfabric_lifecycle:suppressed",
+        context = Empty,
+        entries = [Item("minecraft:emerald")],
+        when = NoMods("rustfabric_lifecycle"),
+    );
     item_tag!(
         "rustfabric_lifecycle:gems",
         values = ["rustfabric_lifecycle:gem", "rustfabric_lifecycle:plain"],
@@ -267,6 +288,11 @@ pub fn pack() {
         },
     );
     if false {
+        loot_table!(
+            "rustfabric_lifecycle:unreachable",
+            context = Empty,
+            entries = [Item("minecraft:emerald")],
+        );
         advancement!("rustfabric_lifecycle:unreachable", criteria = { ready: Tick });
         recipe!(
             "rustfabric_lifecycle:unreachable",

@@ -55,7 +55,7 @@ impl Assets {
                     "entity" => selected("content.mobs"),
                     "block" => selected("content.blocks"),
                     "recipe" | "item_tag" | "block_tag" | "advancement" | "flat_dimension"
-                    | "ore" | "surface_scatter" => selected("content.data"),
+                    | "ore" | "surface_scatter" | "loot_table" => selected("content.data"),
                     _ => false,
                 },
                 "unexpected {} asset without selected adapter",
@@ -81,6 +81,7 @@ impl Assets {
         if matches!(
             kind.as_str(),
             "recipe"
+                | "loot_table"
                 | "item_tag"
                 | "block_tag"
                 | "advancement"
