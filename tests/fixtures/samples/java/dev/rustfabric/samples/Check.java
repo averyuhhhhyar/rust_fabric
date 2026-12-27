@@ -2,6 +2,7 @@ package dev.rustfabric.samples;
 
 import java.util.concurrent.atomic.AtomicLong;
 import net.minecraft.client.Minecraft;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.client.player.LocalPlayer;
@@ -70,6 +71,76 @@ public final class Check {
 
     private static long bits(float value) {
         return Integer.toUnsignedLong(Float.floatToRawIntBits(value));
+    }
+
+    private static long raw(double value) {
+        return Double.doubleToRawLongBits(value);
+    }
+
+    private static void vectors(Minecraft client) {
+        var player = client.player;
+        player.point = new Vec3(1, 2, 0);
+        player.motion = new Vec3(4, 5, 0);
+        tick(client);
+        tick(client);
+        reads(player, 0, 2, 0, 0);
+        totals(0, 0);
+
+        // The getter mutates the player. Capture its original value once.
+        player.point = new Vec3(1, 2, -0.0);
+        player.onPosition = () -> player.point = new Vec3(1, 3, -0.0);
+        tick(client);
+        totals(1, 1, raw(1), raw(2), raw(-0.0), raw(0), 0);
+        tick(client);
+        totals(2, 2, raw(1), raw(3), raw(-0.0), raw(0), 0);
+        reads(player, 0, 4, 2, 0);
+
+        player.motion = new Vec3(4, 5, -0.0);
+        tick(client);
+        tick(client);
+        totals(3, 2, raw(1), raw(3), raw(-0.0), raw(0), 65, raw(4), raw(5), raw(-0.0));
+        player.motion = new Vec3(4, Double.MIN_VALUE, -0.0);
+        tick(client);
+        totals(4, 2, raw(1), raw(3), raw(-0.0), raw(0), 130, raw(4), 1, raw(-0.0));
+
+        double a = Double.longBitsToDouble(0x7ff8000000000001L);
+        double b = Double.longBitsToDouble(0x7ff8000000000002L);
+        player.point = new Vec3(1.25, 3, -0.0);
+        player.motion = new Vec3(a, Double.MIN_VALUE, -0.0);
+        tick(client);
+        tick(client);
+        totals(5, 3, raw(1.25), raw(3), raw(-0.0), raw(-0.0), 195, raw(a), 1, raw(-0.0));
+        player.motion = new Vec3(b, Double.MIN_VALUE, -0.0);
+        tick(client);
+        totals(6, 3, raw(1.25), raw(3), raw(-0.0), raw(-0.0), 260, raw(b), 1, raw(-0.0));
+
+        player.point = new Vec3(10, 3, -0.0);
+        player.onPosition = () -> {
+            player.point = new Vec3(11, 3, -0.0);
+            tick(client);
+            totals(7, 4, raw(11));
+        };
+        tick(client);
+        totals(8, 5, raw(10));
+        tick(client);
+        totals(9, 6, raw(11));
+        reads(player, 0, 13, 11, 0);
+
+        player.motion = new Vec3(1, 2, 3);
+        client.level = new ClientLevel();
+        tick(client);
+        totals(9, 6);
+        player.motion = new Vec3(1, 2, 4);
+        tick(client);
+        totals(10, 6, raw(11), raw(3), raw(-0.0), raw(-0.0), 325, raw(1), raw(2), raw(4));
+        client.player = new LocalPlayer(42);
+        tick(client);
+        client.player = null;
+        tick(client);
+        client.player = player;
+        tick(client);
+        totals(10, 6);
+        reads(player, 0, 16, 14, 0);
     }
 
     private static void vitals(Minecraft client) {
@@ -724,6 +795,7 @@ public final class Check {
             case "identity" -> inventory(client, true);
             case "motion" -> motion(client);
             case "vitals" -> vitals(client);
+            case "vectors" -> vectors(client);
             case "mixed", "full" -> mixed(client);
             case "pending", "gated" -> pending(client);
             case "admission" -> admission(client);

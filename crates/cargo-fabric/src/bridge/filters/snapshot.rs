@@ -1,6 +1,6 @@
 //! Populate only fields needed by at least one eligible listener. The per-depth
 //! scratch stores primitive words, never game objects or transient byte arrays.
-use super::Invocation;
+use super::{Change, Invocation, Sample};
 use fabric_codegen::filters::Snapshot;
 use std::fmt::Write;
 
@@ -12,16 +12,24 @@ pub(super) struct Payload {
 }
 
 impl Payload {
-    fn vector(&mut self, bit: u8, getter: &str, names: [&'static str; 3]) {
+    fn vector(&mut self, inv: &Invocation, change: Change, names: [&'static str; 3]) {
+        let Sample { bit, name, read } = Sample::from_change(change);
         writeln!(self.code, "long {} = 0L;", names.join(" = 0L, ")).unwrap();
         writeln!(self.code, "if ((frame.requested & {bit}) != 0) {{").unwrap();
-        writeln!(self.code, "    var value = player.{getter}();").unwrap();
-        for (word, axis) in names.into_iter().zip(["x", "y", "z"]) {
-            writeln!(
-                self.code,
-                "    {word} = Double.doubleToRawLongBits(value.{axis});"
-            )
-            .unwrap();
+        if inv.shared & bit != 0 {
+            writeln!(self.code, "    frame.{name}(player);").unwrap();
+            for (word, axis) in names.into_iter().zip(["X", "Y", "Z"]) {
+                writeln!(self.code, "    {word} = frame.{name}{axis};").unwrap();
+            }
+        } else {
+            writeln!(self.code, "    var value = {read};").unwrap();
+            for (word, axis) in names.into_iter().zip(["x", "y", "z"]) {
+                writeln!(
+                    self.code,
+                    "    {word} = Double.doubleToRawLongBits(value.{axis});"
+                )
+                .unwrap();
+            }
         }
         self.code.push_str("}\n");
         self.scalars.extend(names);
@@ -79,16 +87,16 @@ if ((frame.requested & {}) != 0) {{
             payload.objects.push("inventory");
         }
         if fields.position {
-            payload.vector(Snapshot::POSITION, "position", ["px", "py", "pz"]);
+            payload.vector(inv, Change::Coordinates, ["px", "py", "pz"]);
         }
         if fields.velocity {
-            payload.vector(Snapshot::VELOCITY, "getDeltaMovement", ["vx", "vy", "vz"]);
+            payload.vector(inv, Change::Velocity, ["vx", "vy", "vz"]);
         }
         if fields.health {
-            let read = if inv.shared_health {
+            let read = if inv.shared & Snapshot::HEALTH != 0 {
                 "frame.healthBits(player)"
             } else {
-                super::HEALTH
+                Sample::from_change(Change::Health).read
             };
             writeln!(
                 payload.code,

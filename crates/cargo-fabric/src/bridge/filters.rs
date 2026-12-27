@@ -2,14 +2,13 @@
 //! metadata is the group number of each actual registration in Rust.
 use fabric_codegen::{
     Event,
-    filters::{Atom, Change, Edge, Filter, Predicate},
+    filters::{Atom, Change, Edge, Filter, Predicate, Snapshot},
     usage::{Layout, Plan},
 };
 use std::{collections::BTreeMap, fmt::Write};
 
 mod snapshot;
 
-const HEALTH: &str = "Float.floatToRawIntBits(player.getHealth())";
 const CLIENT: &str = "net.minecraft.client.Minecraft";
 const PLAYER: &str = "net.minecraft.client.player.LocalPlayer";
 const WORLD: &str = "net.minecraft.client.multiplayer.ClientLevel";
@@ -25,11 +24,46 @@ struct Test {
     repeated: bool,
 }
 
+/// A primitive comparison input. A nonzero bit can also be requested by a
+/// snapshot, which must use exactly the value seen by the change test.
+#[derive(Clone, Copy)]
+struct Sample {
+    name: &'static str,
+    read: &'static str,
+    bit: u8,
+}
+
+impl Sample {
+    const fn from_change(change: Change) -> Self {
+        let (name, read, bit) = match change {
+            Change::SelectedSlot => ("selectedSlot", "player.getInventory().getSelectedSlot()", 0),
+            Change::BlockPosition => ("blockPosition", "player.blockPosition().asLong()", 0),
+            Change::ChunkPosition => ("chunkPosition", "player.chunkPosition().pack()", 0),
+            Change::Health => (
+                "healthBits",
+                "Float.floatToRawIntBits(player.getHealth())",
+                Snapshot::HEALTH,
+            ),
+            Change::Coordinates => ("positionBits", "player.position()", Snapshot::POSITION),
+            Change::Velocity => (
+                "velocityBits",
+                "player.getDeltaMovement()",
+                Snapshot::VELOCITY,
+            ),
+        };
+        Self { name, read, bit }
+    }
+
+    fn vector(self) -> bool {
+        matches!(self.bit, Snapshot::POSITION | Snapshot::VELOCITY)
+    }
+}
+
 #[derive(Default)]
 struct State {
     fields: BTreeMap<&'static str, &'static str>,
     tests: BTreeMap<Atom, Test>,
-    changes: BTreeMap<&'static str, &'static str>,
+    changes: BTreeMap<&'static str, Sample>,
     methods: String,
 }
 
@@ -123,10 +157,17 @@ impl State {
             writeln!(body, "else if (stable[slot] < {n}L) ++stable[slot];").unwrap();
             writeln!(body, "pass = stable[slot] == {n}L;").unwrap();
         }
-        if t.changed.is_some() {
+        if let Some(change) = t.changed {
             self.flag("observed");
             self.count("last");
-            body.push_str("pass = pass && observed[slot] && last[slot] != value;\n");
+            if Sample::from_change(change).vector() {
+                self.count("lastY");
+                self.count("lastZ");
+                body.push_str("pass = pass && observed[slot] && (last[slot] != value || lastY[slot] != y || lastZ[slot] != z);\n");
+                body.push_str("lastY[slot] = y;\nlastZ[slot] = z;\n");
+            } else {
+                body.push_str("pass = pass && observed[slot] && last[slot] != value;\n");
+            }
             body.push_str("observed[slot] = true;\nlast[slot] = value;\n");
         }
     }
@@ -188,16 +229,19 @@ impl State {
             )
             .unwrap();
             if let Some(change) = t.changed {
-                let (name, read) = match change {
-                    Change::SelectedSlot => {
-                        ("selectedSlot", "player.getInventory().getSelectedSlot()")
-                    }
-                    Change::BlockPosition => ("blockPosition", "player.blockPosition().asLong()"),
-                    Change::Health => ("healthBits", HEALTH),
-                    Change::ChunkPosition => ("chunkPosition", "player.chunkPosition().pack()"),
-                };
-                self.changes.insert(name, read);
-                writeln!(body, "long value = frame.{name}(player);").unwrap();
+                let sample = Sample::from_change(change);
+                let name = sample.name;
+                self.changes.insert(name, sample);
+                if sample.vector() {
+                    writeln!(body, "frame.{name}(player);").unwrap();
+                    writeln!(
+                        body,
+                        "long value = frame.{name}X, y = frame.{name}Y, z = frame.{name}Z;"
+                    )
+                    .unwrap();
+                } else {
+                    writeln!(body, "long value = frame.{name}(player);").unwrap();
+                }
             }
         } else if filter.predicate != Predicate::Constant(true) {
             writeln!(
@@ -337,7 +381,7 @@ fn switches(count: usize, methods: &mut String) -> String {
 
 #[derive(Default)]
 struct Invocation {
-    shared_health: bool,
+    shared: u8,
     fields: String,
     context: String,
     scratch: String,
@@ -454,21 +498,40 @@ impl Invocation {
         self.scratch
             .push_str("                private int sampled;\n");
         // A single listener can both compare and capture the same field.
-        self.shared_health = state.changes.contains_key("healthBits")
-            && groups.iter().any(|group| group.snapshot.health);
-        let guard = if self.shared_health {
+        let observed = state
+            .changes
+            .values()
+            .fold(0, |bits, sample| bits | sample.bit);
+        self.shared = observed & Snapshot::union(groups).bits();
+        let guard = if self.shared != 0 {
             ""
         } else {
             "if (frame.size > 1) "
         };
         writeln!(self.prepare, "                {guard}frame.sampled = 0;").unwrap();
-        for (index, (name, read)) in state.changes.iter().enumerate() {
+        for (index, &Sample { name, read, bit }) in state.changes.values().enumerate() {
             let flag = 1 << index;
-            let cache = if self.shared_health && *name == "healthBits" {
+            let cache = if self.shared & bit != 0 {
                 "true"
             } else {
                 "size > 1"
             };
+            if matches!(bit, Snapshot::POSITION | Snapshot::VELOCITY) {
+                writeln!(
+                    self.scratch,
+                    r"                private long {name}X, {name}Y, {name}Z;
+                private void {name}({PLAYER} player) {{
+                    if ({cache} && (sampled & {flag}) != 0) return;
+                    var value = {read};
+                    {name}X = Double.doubleToRawLongBits(value.x);
+                    {name}Y = Double.doubleToRawLongBits(value.y);
+                    {name}Z = Double.doubleToRawLongBits(value.z);
+                    if ({cache}) sampled |= {flag};
+                }}"
+                )
+                .unwrap();
+                continue;
+            }
             writeln!(
                 self.scratch,
                 r"                private long {name};
@@ -973,6 +1036,27 @@ mod tests {
         assert!(!source.contains("player.blockPosition()"));
         let limited = source.split_once("if (delivered[slot] >= 2L)").unwrap().1;
         assert!(limited.contains("frame.selectedSlot(player)"));
+        Ok(())
+    }
+
+    #[test]
+    fn vector_samples_share_primitive_words_only_when_selected() -> Result<()> {
+        let slot = selected(&["filter.38.player.slot"])?;
+        assert!(!slot.contains("lastY") && !slot.contains("lastZ"));
+        let plain = selected(&["filter.38.player.every_2.snapshot_2"])?;
+        assert!(!plain.contains("positionBits") && !plain.contains("frame.sampled"));
+        let position = selected(&["filter.38.player.coordinates.snapshot_2"])?;
+        assert_eq!(position.matches("player.position()").count(), 1);
+        assert_eq!(position.matches("frame.positionBits(player)").count(), 2);
+        assert!(!position.contains("getDeltaMovement") && !position.contains("frame.values"));
+        let mixed = selected(&[
+            "filter.38.player.velocity",
+            "filter.38.player.health.snapshot_6",
+        ])?;
+        assert_eq!(mixed.matches("player.getDeltaMovement()").count(), 1);
+        assert_eq!(mixed.matches("player.position()").count(), 1);
+        assert_eq!(mixed.matches("frame.velocityBits(player)").count(), 2);
+        assert!(!mixed.contains("positionBits"));
         Ok(())
     }
 

@@ -5,7 +5,7 @@ use super::{
     client::ClientEvent,
     client_local,
     filter::{Observed, Player},
-    program::{Capture, Health, Program, Registration, Step},
+    program::{Capture, Coordinates, Health, Program, Registration, Step, Velocity},
 };
 use fabric_bindings::{EventSamples, InventorySnapshot};
 use fabric_runtime::jni::errors::Result;
@@ -27,11 +27,20 @@ pub trait Snapshot: sealed::Select + Copy + 'static {
     fn read(values: &EventSamples) -> Result<Self::Output>;
 }
 
+#[doc(hidden)]
+#[derive(Clone, Copy)]
+pub struct InventoryField;
+
+impl Player {
+    /// Owned slots in inventory order, including empty slots.
+    #[must_use]
+    pub const fn inventory() -> InventoryField {
+        InventoryField
+    }
+}
+
 macro_rules! field {
-    ($selector:ident, $getter:ident, $output:ty, $mask:literal, $description:literal) => {
-        #[doc(hidden)]
-        #[derive(Clone, Copy)]
-        pub struct $selector;
+    ($selector:ty, $getter:ident, $output:ty, $mask:literal) => {
         impl sealed::Select for $selector {}
         impl Snapshot for $selector {
             type Output = $output;
@@ -40,46 +49,13 @@ macro_rules! field {
                 values.$getter()
             }
         }
-        impl Player {
-            #[doc = $description]
-            #[must_use]
-            pub const fn $getter() -> $selector {
-                $selector
-            }
-        }
     };
 }
 
-field!(
-    InventoryField,
-    inventory,
-    InventorySnapshot,
-    1,
-    "Owned slots in inventory order, including empty slots."
-);
-field!(
-    PositionField,
-    position,
-    [f64; 3],
-    2,
-    "Position in blocks as [x, y, z]."
-);
-field!(
-    VelocityField,
-    velocity,
-    [f64; 3],
-    4,
-    "Delta movement as [x, y, z]."
-);
-
-impl sealed::Select for Observed<Health> {}
-impl Snapshot for Observed<Health> {
-    type Output = f32;
-    const FIELDS: u8 = 8;
-    fn read(values: &EventSamples) -> Result<f32> {
-        values.health()
-    }
-}
+field!(InventoryField, inventory, InventorySnapshot, 1);
+field!(Observed<Coordinates>, position, [f64; 3], 2);
+field!(Observed<Velocity>, velocity, [f64; 3], 4);
+field!(Observed<Health>, health, f32, 8);
 
 macro_rules! tuple {
     ($($element:ident),+) => {
@@ -215,6 +191,41 @@ mod tests {
         let changes = key(event.changed(health).snapshot(health));
         assert!(plain.label.contains("filter.38.player.snapshot_8"));
         assert!(changes.label.contains("filter.38.player.health.snapshot_8"));
+    }
+
+    #[test]
+    fn vectors_reuse_the_snapshot_selector_and_field_order() {
+        fn select<S: Snapshot<Output = [f64; 3]>>(field: S) -> Key {
+            key(ClientTickEvents::END_CLIENT_TICK
+                .require_player()
+                .snapshot(field))
+        }
+        let position = Player::position();
+        let velocity = Player::velocity();
+        assert_eq!(std::mem::size_of_val(&(position, velocity)), 0);
+        assert!(
+            select(position)
+                .label
+                .contains("filter.38.player.snapshot_2")
+        );
+        assert!(
+            select(velocity)
+                .label
+                .contains("filter.38.player.snapshot_4")
+        );
+        let event = ClientTickEvents::END_CLIENT_TICK.require_player();
+        let moved = key(event.changed(position).snapshot((velocity, position)));
+        let accelerated = key(event.changed(velocity).snapshot(velocity));
+        assert!(
+            moved
+                .label
+                .contains("filter.38.player.coordinates.snapshot_6")
+        );
+        assert!(
+            accelerated
+                .label
+                .contains("filter.38.player.velocity.snapshot_4")
+        );
     }
 
     #[test]

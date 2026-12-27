@@ -40,10 +40,10 @@ impl ClientModInitializer for Samples {
         } else if cfg!(feature = "admission") {
             admission::install();
         } else if cfg!(feature = "mixed") {
-            if std::env::var("RUST_FABRIC_TICKS").as_deref() == Ok("vitals") {
-                health_changes();
-            } else {
-                mixed();
+            match std::env::var("RUST_FABRIC_TICKS").as_deref() {
+                Ok("vitals") => health_changes(),
+                Ok("vectors") => vector_changes(),
+                _ => mixed(),
             }
         } else if cfg!(feature = "pending") {
             pending();
@@ -104,6 +104,37 @@ fn health_changes() {
                         TOTALS[3].store(i64::from(sample.to_bits()), Ordering::Release);
                         Ok(())
                     });
+            }
+            Ok(())
+        });
+}
+
+fn vector_changes() {
+    fn record(slot: usize, vector: [f64; 3]) {
+        add(slot, 1);
+        for (offset, component) in vector.into_iter().enumerate() {
+            TOTALS[slot + 1 + offset].store(component.to_bits() as i64, Ordering::Release);
+        }
+    }
+    let tick = ClientTickEvents::END_CLIENT_TICK.require_player();
+    let position = Player::position();
+    let velocity = Player::velocity();
+    let installed = std::cell::Cell::new(false);
+    tick.changed(position)
+        .snapshot((velocity, position))
+        .register_local(move |(motion, point)| {
+            record(0, point);
+            TOTALS[4].store(motion[2].to_bits() as i64, Ordering::Release);
+            if !installed.replace(true) {
+                // The next invocation starts an independent baseline in both mask words.
+                for _ in 0..65 {
+                    tick.changed(velocity)
+                        .snapshot(velocity)
+                        .register_local(|value| {
+                            record(5, value);
+                            Ok(())
+                        });
+                }
             }
             Ok(())
         });

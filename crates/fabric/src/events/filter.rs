@@ -115,7 +115,7 @@ macro_rules! dimension {
 }
 dimension!(Overworld, Nether, TheEnd);
 
-/// A primitive value observed in the generated adapter, scoped to the
+/// A value observed in the generated adapter, scoped to the
 /// current player. The first observation establishes the comparison baseline.
 #[must_use]
 pub struct Observed<T>(PhantomData<fn() -> T>);
@@ -127,6 +127,25 @@ impl<T> Clone for Observed<T> {
 }
 
 impl Player {
+    /// Position in blocks as `[x, y, z]`. A change to any component's
+    /// floating-point bits counts, including movement within a block.
+    pub const fn position() -> Observed<program::Coordinates> {
+        Observed(PhantomData)
+    }
+
+    /// Delta movement as `[x, y, z]`. Compare each component's exact bits.
+    ///
+    /// ```
+    /// use fabric::{client::event::ClientTickEvents, event::filter::Player};
+    /// let velocity = Player::velocity();
+    /// ClientTickEvents::END_CLIENT_TICK.require_player()
+    ///     .changed(velocity).snapshot(velocity)
+    ///     .register(|[x, y, z]| { println!("Velocity {x}, {y}, {z}"); Ok(()) });
+    /// ```
+    pub const fn velocity() -> Observed<program::Velocity> {
+        Observed(PhantomData)
+    }
+
     /// Observe or snapshot health in points. Changes compare the exact
     /// floating-point bits, distinguishing signed zeros and NaN payloads.
     ///

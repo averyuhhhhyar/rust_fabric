@@ -84,6 +84,8 @@ pub enum Change {
     SelectedSlot,
     BlockPosition,
     ChunkPosition,
+    Coordinates,
+    Velocity,
     Health,
 }
 
@@ -297,6 +299,8 @@ fn parse(api: &Projection, event: &Event, key: &str, ops: &str) -> Result<Filter
             "slot" if client => assign(&mut t.changed, Change::SelectedSlot, "changed")?,
             "position" if client => assign(&mut t.changed, Change::BlockPosition, "changed")?,
             "health" if client => assign(&mut t.changed, Change::Health, "changed")?,
+            "coordinates" if client => assign(&mut t.changed, Change::Coordinates, "changed")?,
+            "velocity" if client => assign(&mut t.changed, Change::Velocity, "changed")?,
             "chunk" if client => assign(&mut t.changed, Change::ChunkPosition, "changed")?,
             "and" | "or" => {
                 let b = stack.pop().context("missing right predicate")?;
@@ -501,6 +505,37 @@ mod tests {
     }
 
     #[test]
+    fn vector_changes_need_no_new_payload_fields() -> Result<()> {
+        for (key, change, live, width) in [
+            (
+                "filter.38.player.coordinates",
+                Change::Coordinates,
+                true,
+                (3, 1),
+            ),
+            (
+                "filter.38.player.velocity.snapshot_4",
+                Change::Velocity,
+                false,
+                (2, 4),
+            ),
+            (
+                "filter.38.player.coordinates.snapshot_6",
+                Change::Coordinates,
+                false,
+                (3, 4),
+            ),
+        ] {
+            let plan = Selection::new(Mode::Selected, [key.to_owned()].into()).plan()?;
+            assert_eq!(plan.filters[&38][0].timing.changed, Some(change));
+            assert_eq!(plan.has_type("LocalPlayer"), live);
+            assert_eq!((plan.layout.objects, plan.layout.scalars), width);
+            assert!(!plan.includes("snapshot.Inventory"));
+        }
+        Ok(())
+    }
+
+    #[test]
     fn observed_health_uses_a_scalar_only_for_an_owned_snapshot() -> Result<()> {
         for (key, live, width) in [
             ("filter.38.player.health", true, (3, 1)),
@@ -554,6 +589,11 @@ mod tests {
             "filter.38.not",
             "filter.38.player.player",
             "filter.38.position",
+            "filter.38.coordinates",
+            "filter.38.velocity",
+            "filter.38.player.coordinates.position",
+            "filter.38.player.velocity.health",
+            "filter.63.velocity",
             "filter.38.health",
             "filter.38.player.health.slot",
             "filter.38.player.health.health",

@@ -100,7 +100,7 @@ fn checked_snapshot_filters() -> Result<()> {
         ensure!((plan.layout.objects, plan.layout.scalars) == shape);
         let jar = bridge::package(&tools, &project, &[lib], &format!("-{mode}"))?;
         let cases: &[&str] = if mode == "mixed" {
-            &["mixed", "vitals"]
+            &["mixed", "vitals", "vectors"]
         } else {
             &[mode]
         };

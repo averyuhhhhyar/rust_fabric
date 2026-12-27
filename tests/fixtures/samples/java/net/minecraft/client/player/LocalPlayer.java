@@ -10,7 +10,8 @@ public final class LocalPlayer extends dev.rustfabric.samples.Projected.LocalPla
     public final Inventory inventory = new Inventory();
     public boolean sneak, sprint, creative, ground;
     public int positions, velocities, health, inventories;
-    public Runnable onId, onVelocity, onInventory, onHealth;
+    public Vec3 point, motion;
+    public Runnable onPosition, onId, onVelocity, onInventory, onHealth;
     public float healthPoints;
 
     public LocalPlayer(int id) {
@@ -44,7 +45,11 @@ public final class LocalPlayer extends dev.rustfabric.samples.Projected.LocalPla
     public Vec3 position() {
         checkThread();
         ++positions;
-        return new Vec3(value, -0.0, value + 0.25);
+        var result = point == null ? new Vec3(value, -0.0, value + 0.25) : point;
+        var callback = onPosition;
+        onPosition = null;
+        if (callback != null) callback.run();
+        return result;
     }
 
     public Vec3 getDeltaMovement() {
@@ -53,7 +58,7 @@ public final class LocalPlayer extends dev.rustfabric.samples.Projected.LocalPla
         var callback = onVelocity;
         onVelocity = null;
         if (callback != null) callback.run();
-        return new Vec3(value + 100.0, -2.5, Double.MIN_VALUE);
+        return motion == null ? new Vec3(value + 100.0, -2.5, Double.MIN_VALUE) : motion;
     }
 
     public float getHealth() {
