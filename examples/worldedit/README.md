@@ -31,6 +31,8 @@ Try `//pos1`, move a few blocks, then run `//pos2`, `//size`, `//set stone`, `//
 
 Compare the packaged mod with the [server scenarios](../../tests/worldedit-server/README.md) and the [upstream test replay](../../tests/worldedit-server/upstream/README.md). The replay table counts upstream cases. Check the results for the specific JAR to see which passed.
 
+The Java command adapters cover argument splitting and quoting through `CommandArgParser` and range adjustment through `CommandUtil.fixSuggestions`. Other WorldEdit command registration and formatting APIs remain incomplete.
+
 ## Calculations
 
 Run `//calc (2+3)^2` or use `//calculate`, `//eval`, `//evaluate` or `//solve`. The server parses a [WorldEdit expression](src/internal/expression/mod.rs) into a Rust program. Player calculations run on the bounded CPU pool. A server can hold 32 pending calculations including replies awaiting delivery. Only ready replies activate the server tick handler. It verifies the original connection, UUID, level and permission on the game thread. Console calculations run synchronously because there is no player to look up later.

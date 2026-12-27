@@ -25,6 +25,56 @@ fn same_prefix(a: &str, b: &str) -> bool {
     a.eq_ignore_ascii_case(b) || a.chars().map(simple_case).eq(b.chars().map(simple_case))
 }
 
+// All boundaries are UTF-16 units. Edits wholly before the final word
+// disappear. Overlaps retain an exact prefix length for case comparison.
+fn align(word: usize, start: usize, end: usize) -> Option<(usize, usize)> {
+    if start >= word {
+        Some((start, 0))
+    } else if end <= word {
+        None
+    } else {
+        Some((word, word - start))
+    }
+}
+
+/// One batch per Java list. Slot zero receives the last word offset.
+/// Each input row starts with a signed start and end. Compact surviving
+/// rows in encounter order as source index, preserved end, tail and cut.
+/// Java owns malformed substring exceptions and regionMatches semantics.
+#[fabric::java_export(class = "dev.rustfabric.worldedit.SuggestionRanges", abi = "panama")]
+fn plan(input: &[u16], records: &mut [i32]) -> i32 {
+    let Some((header, rows)) = records.split_first_mut() else {
+        return -1;
+    };
+    let (rows, remainder) = rows.as_chunks_mut::<4>();
+    if !remainder.is_empty()
+        || i32::try_from(input.len()).is_err()
+        || i32::try_from(rows.len()).is_err()
+    {
+        return -1;
+    }
+    let Some(space) = input.iter().rposition(|&c| c == u16::from(b' ')) else {
+        *header = 0;
+        return 0;
+    };
+    let word = space + 1;
+    *header = word as i32;
+    let mut used = 0;
+    for index in 0..rows.len() {
+        let [start, end, _, _] = rows[index];
+        let Ok(start) = usize::try_from(start) else {
+            // String.regionMatches rejects negative source offsets.
+            continue;
+        };
+        let Some((from, cut)) = align(word, start, end.max(0) as usize) else {
+            continue;
+        };
+        rows[used] = [index as i32, from as i32, end, cut as i32];
+        used += 1;
+    }
+    used as i32
+}
+
 pub fn fix_suggestions(arguments: &str, suggestions: &[Suggestion<'_>]) -> Vec<String> {
     let Some(space) = arguments.rfind(' ') else {
         return Vec::new();
@@ -37,14 +87,12 @@ pub fn fix_suggestions(arguments: &str, suggestions: &[Suggestion<'_>]) -> Vec<S
             if s.end < s.start {
                 return None;
             }
+            let (_, prefix) = align(units, s.start, s.end)?;
             let start = byte_index(arguments, s.start)?;
             let end = byte_index(arguments, s.end)?;
             let mut text = s.text;
-            if start < word {
-                if end <= word {
-                    return None;
-                }
-                let cut = byte_index(text, units - s.start)?;
+            if prefix != 0 {
+                let cut = byte_index(text, prefix)?;
                 if !same_prefix(&arguments[start..word], &text[..cut]) {
                     return None;
                 }
@@ -147,5 +195,33 @@ mod tests {
             )
             .is_empty()
         );
+    }
+
+    #[test]
+    fn bulk_plan_preserves_code_units_duplicates_and_raw_java_ranges() {
+        let input: Vec<u16> = "/c 🎶 x".encode_utf16().collect();
+        let mut rows = [0; 1 + 4 * 7];
+        for (row, (start, end)) in rows[1..].as_chunks_mut::<4>().0.iter_mut().zip([
+            (0, 6),
+            (1, 7),
+            (1, 7),
+            (4, 7),
+            (-1, 7),
+            (7, -1),
+            (9, 7),
+        ]) {
+            row[0] = start;
+            row[1] = end;
+        }
+        assert_eq!(plan(&input, &mut rows), 5);
+        assert_eq!(rows[0], 6);
+        assert_eq!(
+            &rows[1..21],
+            &[1, 6, 7, 5, 2, 6, 7, 5, 3, 6, 7, 2, 5, 7, -1, 0, 6, 9, 7, 0]
+        );
+        assert_eq!(plan(&[9, 0xd800], &mut rows), 0);
+        assert_eq!(rows[0], 0);
+        assert_eq!(plan(&[], &mut []), -1);
+        assert_eq!(plan(&input, &mut [0; 3]), -1);
     }
 }
