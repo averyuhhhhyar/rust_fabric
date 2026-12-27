@@ -98,12 +98,24 @@ public final class InventoryChecks {
     public static void main(String[] args) throws Exception {
         verify(slots());
         if (retained() == 0) throw new AssertionError("Small buffer was not reused");
+        // Include every UTF-16 unit, separating surrogates with ASCII.
+        char[] units = new char[64];
+        for (int base = 0; base <= Character.MAX_VALUE; base += 32) {
+            for (int i = 0; i < 32; i++) {
+                units[2 * i] = 'x';
+                units[2 * i + 1] = (char) (base + i);
+            }
+            verify(slots(item(new String(units))));
+        }
+        verify(slots(item("é雪\ud800"), item("雪💎"), item("é\udfff!"), item("after")));
         String prefix = "x".repeat(63);
         verify(slots(item(prefix), item(prefix + "\u007f"), item(prefix + "ab")));
         verify(slots(item(prefix + "\u0080"), item(prefix + "\ud800"), item("after")));
         // Fill the current scratch through the last byte of a second name.
         // Two present slots use a slot count, two flags and four integers.
         int room = retained() - (5 * Integer.BYTES + 2);
+        verify(slots(item("y".repeat(room - 66)), item(prefix + "\u0800")));
+        verify(slots(item("y".repeat(room - 65)), item(prefix + "\u07ff")));
         var leading = item("y".repeat(room - 64));
         verify(slots(leading, item(prefix + "\0")));
         verify(slots(leading, item(prefix + "\u0080"), item("after growth")));

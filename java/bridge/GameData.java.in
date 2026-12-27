@@ -101,10 +101,37 @@
         }
 
         // @if field.name
+        // @if inventory
+        // The caller already wrote the ASCII prefix of a name of at most
+        // 64 UTF-16 units. Leave all surrogate handling to the JDK.
+        private boolean writeBmpTail(String value, int prefix) {
+            int start = used + Integer.BYTES;
+            int end = start + prefix;
+            if ((value.length() - prefix) * 3 > bytes.length - end) return false;
+            for (int i = prefix; i < value.length(); i++) {
+                char c = value.charAt(i);
+                if (c <= 0x7f) {
+                    bytes[end++] = (byte) c;
+                } else if (c <= 0x7ff) {
+                    bytes[end++] = (byte) (0xc0 | (c >> 6));
+                    bytes[end++] = (byte) (0x80 | (c & 0x3f));
+                } else {
+                    if (Character.isSurrogate(c)) return false;
+                    bytes[end++] = (byte) (0xe0 | (c >> 12));
+                    bytes[end++] = (byte) (0x80 | ((c >> 6) & 0x3f));
+                    bytes[end++] = (byte) (0x80 | (c & 0x3f));
+                }
+            }
+            writeInt(end - start);
+            used = end;
+            return true;
+        }
+
+        // @end
         private void writeName(String value) {
             // @if inventory
-            // Short ASCII names fit one byte per character. Bound the scan
-            // before falling back to the JDK for Unicode or buffer growth.
+            // Complete short ASCII names here. Only a non-ASCII suffix
+            // needs the variable-width writer.
             int length = value.length();
             if (length <= 64 && length <= bytes.length - used - Integer.BYTES) {
                 int start = used + Integer.BYTES;
@@ -119,7 +146,8 @@
                     used += length;
                     return;
                 }
-                // The cursor never moved. UTF-8 overwrites the partial prefix.
+                if (writeBmpTail(value, i)) return;
+                // The cursor never moved. The JDK result overwrites the partial prefix.
             }
             // @end
             byte[] utf8 = value.getBytes(StandardCharsets.UTF_8);
