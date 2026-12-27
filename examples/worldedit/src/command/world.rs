@@ -23,6 +23,7 @@ pub(super) fn select(call: &mut Call, args: &mut Arguments) -> Result<()> {
     args.finish()?;
     let identity = call.source.player_id()?.unwrap_or_default();
     let Some(raw) = input else {
+        call.source.forget_items(&super::tool::TOOLS)?;
         local_session::set_world(identity, None);
         return call.info("Removed world override.");
     };
@@ -36,6 +37,7 @@ pub(super) fn select(call: &mut Call, args: &mut Arguments) -> Result<()> {
         })?;
     // The command compares save name + dimension type, while server
     // operations need the actual dimension key. Store only the latter.
+    call.source.forget_items(&super::tool::TOOLS)?;
     local_session::set_world(identity, Some(choice.dimension));
     call.info(format!(
         "Set the world override to {raw}. (Use //world to go back to default)"

@@ -309,7 +309,7 @@ fn held(call: &mut Call) -> Result<String> {
 pub(in crate::command) fn unbind(call: &mut Call, args: &mut Arguments) -> Result<()> {
     args.finish()?;
     let key = held(call)?;
-    let message = if call.wands.unbind(&key) {
+    let message = if call.wands.update(call.source, |wands| wands.unbind(&key))? {
         "Brush unbound from your current item."
     } else {
         "Your current item is not bound."
@@ -544,7 +544,9 @@ pub(in crate::command) fn equip(call: &mut Call, args: &mut Arguments) -> Result
     if matches!(brush.shape, Shape::Extinguish) {
         brush.mask = Some(call.mask("minecraft:fire", "[mask]")?);
     }
-    let installed = install(call.wands, key, brush)?;
+    let installed = call
+        .wands
+        .update(call.source, |wands| install(wands, key, brush))??;
     let brush = installed
         .try_borrow()
         .map_err(|_| Error::message("An operation is already in progress."))?;
@@ -788,12 +790,14 @@ mod tests {
         tools.bind(item.to_owned(), Wand::Selection);
         install(&mut tools, item.to_owned(), brush()).unwrap();
         assert!(!tools.active.contains_key(item));
+        assert!(tools.items().eq([item]));
         let shared = Rc::clone(&tools.brushes[item]);
         let active = shared.borrow_mut();
         assert!(install(&mut tools, item.to_owned(), brush()).is_err());
         assert!(tools.unbind(item));
         assert!(!tools.brushes.contains_key(item));
         assert!(!tools.unbind(item));
+        assert!(tools.items().next().is_none());
         assert_eq!(active.radius, 1.);
         drop(active);
         install(&mut tools, item.to_owned(), brush()).unwrap();

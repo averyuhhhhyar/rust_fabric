@@ -34,7 +34,7 @@ pub(in crate::command) fn toggle(call: &mut Call, args: &mut Arguments) -> Resul
         .transpose()?;
     args.finish()?;
     player(call)?;
-    let pick = &mut call.wands.pickaxe;
+    let pick = call.wands.pickaxe;
     if requested == Some(pick.enabled) {
         return Err(Error::message(if pick.enabled {
             "Super pickaxe already enabled."
@@ -42,8 +42,9 @@ pub(in crate::command) fn toggle(call: &mut Call, args: &mut Arguments) -> Resul
             "Super pickaxe already disabled."
         }));
     }
-    pick.enabled = !pick.enabled;
-    let enabled = pick.enabled;
+    let enabled = !pick.enabled;
+    call.wands
+        .update(call.source, |wands| wands.pickaxe.enabled = enabled)?;
     call.info(if enabled {
         "Super pickaxe enabled."
     } else {
@@ -62,10 +63,12 @@ pub(in crate::command) fn select(call: &mut Call, args: &mut Arguments) -> Resul
     if !matches!(mode, Mode::Single) && !super::check_range(call, mode.range())? {
         return Ok(());
     }
-    call.wands.pickaxe = Pickaxe {
-        enabled: true,
-        mode,
-    };
+    call.wands.update(call.source, |wands| {
+        wands.pickaxe = Pickaxe {
+            enabled: true,
+            mode,
+        };
+    })?;
     call.info(format!(
         "Mode is now {}. Left click with a pickaxe. // to disable.",
         call.literal
@@ -73,18 +76,22 @@ pub(in crate::command) fn select(call: &mut Call, args: &mut Arguments) -> Resul
 }
 
 impl Pickaxe {
+    pub(super) fn items(self) -> &'static [&'static str] {
+        if !self.enabled {
+            return &[];
+        }
+        &[
+            "minecraft:wooden_pickaxe",
+            "minecraft:golden_pickaxe",
+            "minecraft:stone_pickaxe",
+            "minecraft:iron_pickaxe",
+            "minecraft:diamond_pickaxe",
+            "minecraft:netherite_pickaxe",
+        ]
+    }
+
     pub(super) fn held(self, item: &str) -> Option<Mode> {
-        (self.enabled
-            && matches!(
-                item,
-                "minecraft:wooden_pickaxe"
-                    | "minecraft:golden_pickaxe"
-                    | "minecraft:stone_pickaxe"
-                    | "minecraft:iron_pickaxe"
-                    | "minecraft:diamond_pickaxe"
-                    | "minecraft:netherite_pickaxe"
-            ))
-        .then_some(self.mode)
+        self.items().contains(&item).then_some(self.mode)
     }
 }
 
@@ -224,5 +231,13 @@ mod tests {
         ));
         assert!(pick.held("minecraft:copper_pickaxe").is_none());
         assert!(pick.held("custom:stone_pickaxe").is_none());
+        let mut wands = super::super::Wands {
+            pickaxe: pick,
+            ..Default::default()
+        };
+        assert_eq!(wands.items().count(), 6);
+        assert!(wands.items().all(|key| pick.held(key).is_some()));
+        wands.pickaxe.enabled = false;
+        assert!(wands.items().next().is_none());
     }
 }

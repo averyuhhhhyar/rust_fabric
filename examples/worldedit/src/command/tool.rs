@@ -18,6 +18,7 @@ use super::{
 use crate::settings::{self, Settings};
 use crate::{Error, Result, math::BlockVector3 as Point};
 use fabric::{
+    event::HeldItems,
     minecraft::{BlockPos, Direction, InteractionResult, Player},
     server::{
         chat::Click,
@@ -176,6 +177,10 @@ impl Tool {
     }
 }
 
+// A slot identifies a list within this mod. Java scopes it to the player,
+// their play connection and their current level.
+pub(super) static TOOLS: HeldItems<1> = HeldItems::new();
+
 /// LocalSession remembers the preferred item of each wand independently.
 /// Only one tool handles an item at a time. The most recent bind wins.
 #[derive(Debug, Default)]
@@ -190,6 +195,46 @@ pub(crate) struct Wands {
 }
 
 impl Wands {
+    fn items(&self) -> impl Iterator<Item = &str> {
+        self.active
+            .keys()
+            .chain(self.tools.keys())
+            .chain(self.brushes.keys())
+            .map(String::as_str)
+            .chain(self.pickaxe.items().iter().copied())
+    }
+
+    fn publish(&self, source: &mut Context) -> fabric::Result<()> {
+        // A command can target another world. Keep the live click path
+        // available while the player's override differs from this session.
+        if let Some(actor) = source.player_id()?
+            && let Some(world) = crate::local_session::world(&actor)
+            && world.as_ref() != source.dimension()?
+        {
+            return source.forget_items(&TOOLS);
+        }
+        // Unknown keys or a foreign command level restore ordinary delivery.
+        source.publish_items(&TOOLS, self.items())?;
+        Ok(())
+    }
+
+    fn update<T>(
+        &mut self,
+        source: &mut Context,
+        apply: impl FnOnce(&mut Self) -> T,
+    ) -> fabric::Result<T> {
+        // Retire the previous rule before changing membership. Even a
+        // failed publication must leave the new binding reachable.
+        source.forget_items(&TOOLS)?;
+        let result = apply(self);
+        // A superpickaxe toggle can precede lazy wand initialization.
+        // Leave delivery open until the default items are known.
+        if self.config.is_some() {
+            self.publish(source)?;
+        }
+        Ok(result)
+    }
+
     fn prepare(&mut self, source: &mut Context) -> fabric::Result<()> {
         let settings = settings::load(source)?;
         if self.config.is_some() {
@@ -298,7 +343,8 @@ pub(super) fn wand(call: &mut Call, args: &mut Arguments) -> Result<()> {
             .unwrap_or_else(|| item.to_owned());
         return Err(block_item_error(&name));
     }
-    wands.bind(item.to_owned(), wand);
+    let item = item.to_owned();
+    wands.update(call.source, |wands| wands.bind(item, wand))?;
     call.info(wand.help())
 }
 
@@ -404,7 +450,9 @@ pub(super) fn bind(call: &mut Call, args: &mut Arguments) -> Result<()> {
         .unwrap_or_else(|| "minecraft:air".into());
     call.wands.prepare(call.source)?;
     if call.literal == "none" {
-        let removed = call.wands.unbind(&item);
+        let removed = call
+            .wands
+            .update(call.source, |wands| wands.unbind(&item))?;
         return call.info(if removed {
             "Tool unbound from your current item."
         } else {
@@ -419,28 +467,29 @@ pub(super) fn bind(call: &mut Call, args: &mut Arguments) -> Result<()> {
         return Err(block_item_error(&name));
     }
     let mut describe = None;
-    let caption = if let Some(tool) = tool {
-        let tools = &mut *call.wands;
-        tools.active.remove(&item);
-        tools.brushes.remove(&item);
-        let caption = tool.caption();
-        let binding = Rc::new(std::cell::RefCell::new(tool));
-        describe = Some(Rc::clone(&binding));
-        tools.tools.insert(item, binding);
-        caption
-    } else {
-        let wand = if call.literal == "navwand" {
-            Wand::Navigation
+    let caption = call.wands.update(call.source, |tools| {
+        if let Some(tool) = tool {
+            tools.active.remove(&item);
+            tools.brushes.remove(&item);
+            let caption = tool.caption();
+            let binding = Rc::new(std::cell::RefCell::new(tool));
+            describe = Some(Rc::clone(&binding));
+            tools.tools.insert(item, binding);
+            caption
         } else {
-            Wand::Selection
-        };
-        call.wands.bind(item, wand);
-        if wand == Wand::Navigation {
-            "Navigation wand"
-        } else {
-            "Selection wand"
+            let wand = if call.literal == "navwand" {
+                Wand::Navigation
+            } else {
+                Wand::Selection
+            };
+            tools.bind(item, wand);
+            if wand == Wand::Navigation {
+                "Navigation wand"
+            } else {
+                "Selection wand"
+            }
         }
-    };
+    })?;
     call.source.reply_rich(&[
         rich(&format!("{caption} bound to "), PURPLE),
         rich(&name, PURPLE),
@@ -465,10 +514,12 @@ pub(super) fn install() {
     AttackBlockCallback::EVENT
         .server_side()
         .main_hand()
+        .held_in(&TOOLS)
         .register_local(|player, _, _, pos, _| click(player, Some(point(pos)?), false, None));
     UseBlockCallback::EVENT
         .server_side()
         .main_hand()
+        .held_in(&TOOLS)
         .register_local(|player, _, _, hit| {
             // with_player borrows this event's Java environment. Resolve
             // both live views before handing off to the command callback.
@@ -479,6 +530,7 @@ pub(super) fn install() {
     UseItemCallback::EVENT
         .server_side()
         .main_hand()
+        .held_in(&TOOLS)
         .register_local(|player, _, _| click(player, None, true, None));
 }
 
@@ -505,7 +557,11 @@ fn click(
             return Ok(false);
         };
         let (state, wands) = actor.in_world(dimension);
+        let initial = wands.config.is_none();
         wands.prepare(source)?;
+        if initial {
+            wands.publish(source)?;
+        }
         if !right
             && let Some(at) = point
             && let Some(mode) = wands.pickaxe.held(&item)
@@ -538,6 +594,11 @@ fn click(
         let tool = wands.tools.get(&item).cloned();
         let brush = wands.brushes.get(&item).cloned();
         if wand.is_none() && tool.is_none() && (!right || brush.is_none()) {
+            // After a disconnect, reload or level switch Java admits the
+            // first unrelated click. Reinstall the current session's list.
+            if !initial && brush.is_none() && wands.pickaxe.held(&item).is_none() {
+                wands.publish(source)?;
+            }
             return Ok(false);
         }
         let now = source.game_time()?;
@@ -682,6 +743,28 @@ mod tests {
         assert_eq!(wands.binding(Wand::Navigation), Some("minecraft:stick"));
         assert!(wands.unbind("minecraft:stick"));
         assert!(!wands.unbind("minecraft:stick"));
+    }
+
+    #[test]
+    fn tool_keys_follow_active_bindings_and_ignore_preferred_items() {
+        let mut wands = configured();
+        let mut keys = wands.items().collect::<Vec<_>>();
+        keys.sort_unstable();
+        assert_eq!(keys, ["minecraft:compass", "minecraft:wooden_axe"]);
+        wands.bind("minecraft:stick".into(), Wand::Selection);
+        wands.bind("minecraft:stick".into(), Wand::Navigation);
+        assert!(wands.items().eq(["minecraft:stick"]));
+        assert!(wands.unbind("minecraft:stick"));
+        assert!(wands.items().next().is_none());
+        let tool = Rc::new(std::cell::RefCell::new(Tool::Info));
+        wands
+            .tools
+            .insert("minecraft:feather".into(), Rc::clone(&tool));
+        let live = tool.borrow_mut();
+        assert!(wands.items().eq(["minecraft:feather"]));
+        assert!(wands.unbind("minecraft:feather"));
+        assert!(wands.items().next().is_none());
+        assert_eq!(live.permission(), "worldedit:tool.info");
     }
 
     #[test]
