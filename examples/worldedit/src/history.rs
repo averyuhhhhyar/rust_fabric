@@ -6,7 +6,11 @@
 mod biomes;
 use crate::{
     Result,
-    edit_session::reorder::{self, Reorder},
+    edit_session::{
+        post_edit::PostEdit,
+        reorder::{self, Reorder},
+    },
+    util::side_effect_set::SideEffectSet,
 };
 use biomes::BiomeChanges;
 use fabric::java::{JObject, Java};
@@ -137,7 +141,25 @@ impl ChangeSet {
             + (self.before.len() + self.after.len()) * 64
     }
 
-    fn replay(&mut self, source: &mut Context, redo: bool, mode: Reorder) -> Result<()> {
+    fn replay(
+        &mut self,
+        source: &mut Context,
+        redo: bool,
+        mode: Reorder,
+        effects: SideEffectSet,
+    ) -> Result<()> {
+        let mut post = PostEdit::default();
+        let result = self.replay_changes(source, redo, mode, &mut post);
+        result.and(post.commit(source, effects))
+    }
+
+    fn replay_changes(
+        &mut self,
+        source: &mut Context,
+        redo: bool,
+        mode: Reorder,
+        post: &mut PostEdit,
+    ) -> Result<()> {
         let tags = if redo { &self.after } else { &self.before };
         if mode == Reorder::Multi {
             // Reject an oversized replay before changing entities or biomes.
@@ -157,7 +179,13 @@ impl ChangeSet {
             if mode == Reorder::Multi {
                 queued.push(edits, entities)
             } else {
-                write_batches(source, edits, entities, |_, _| {})
+                write_batches(source, edits, entities, |start, old| {
+                    if mode == Reorder::Fast {
+                        for ((at, after), previous) in edits.iter().skip(start).zip(old.states) {
+                            post.record(mode, at, after, previous);
+                        }
+                    }
+                })
             }
         };
         let mut edits = Edits::with_capacity(BATCH.min(self.blocks.len()));
@@ -250,7 +278,13 @@ impl History {
         }
     }
 
-    pub fn step(&mut self, source: &mut Context, redo: bool, mode: Reorder) -> Result<bool> {
+    pub fn step(
+        &mut self,
+        source: &mut Context,
+        redo: bool,
+        mode: Reorder,
+        effects: SideEffectSet,
+    ) -> Result<bool> {
         self.step_with(redo, |change| {
             let dimension = Arc::clone(&change.dimension);
             // Preserve the undo actor and update policy. Never write into a
@@ -260,7 +294,7 @@ impl History {
                     let instance = world.with_level_java(identify)?;
                     Ok(change
                         .require_world(instance)
-                        .and_then(|()| change.replay(world, redo, mode)))
+                        .and_then(|()| change.replay(world, redo, mode, effects)))
                 })?
                 .ok_or_else(unavailable)?
         })

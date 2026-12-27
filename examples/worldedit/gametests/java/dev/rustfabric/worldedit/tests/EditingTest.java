@@ -113,9 +113,49 @@ public final class EditingTest {
         changeLimit(test, run, center.above(20));
         limitedLine(test, run, center.above(20));
         buriedTreasure(test, run, center);
+        fastNeighbors(test, run, center);
         run.accept("//world");
         System.out.println("worldedit:command-history-ok");
         test.succeed();
+    }
+
+    // FAST places the entire line before simulating the first neighbor.
+    // Immediate updates leave a floating end layer at a different position.
+    private static void fastNeighbors(GameTestHelper test, Consumer<String> run, BlockPos origin) {
+        var level = test.getLevel();
+        var chunk = net.minecraft.world.level.ChunkPos.containing(origin);
+        var first = new BlockPos(chunk.getBlockX(14), level.getMaxY() - 16, chunk.getBlockZ(10));
+        var last = first.offset(4, 0, 0);
+        var before = new java.util.HashMap<BlockPos, net.minecraft.world.level.block.state.BlockState>();
+        for (var pos : BlockPos.betweenClosed(first.below(), last)) {
+            before.put(pos.immutable(), level.getBlockState(pos));
+        }
+        try {
+            before.keySet().forEach(pos -> level.setBlockAndUpdate(pos, Blocks.AIR.defaultBlockState()));
+            run.accept("//reorder fast");
+            run.accept("//pos1 " + first.getX() + "," + first.getY() + "," + first.getZ());
+            run.accept("//pos2 " + last.getX() + "," + last.getY() + "," + last.getZ());
+            run.accept("//set glowstone");
+            for (var pos : BlockPos.betweenClosed(first, last)) {
+                check(test, pos, Blocks.GLOWSTONE);
+                test.assertTrue(level.getBlockState(pos).getLightEmission() == 15, "missing light at " + pos);
+            }
+            run.accept("//set snow[layers=3]");
+            for (var pos : BlockPos.betweenClosed(first, last)) check(test, pos, Blocks.AIR);
+            run.accept("//undo");
+            for (var pos : BlockPos.betweenClosed(first, last)) check(test, pos, Blocks.GLOWSTONE);
+            run.accept("//redo");
+            for (var pos : BlockPos.betweenClosed(first, last)) check(test, pos, Blocks.AIR);
+            for (var pos : BlockPos.betweenClosed(first.below(), last.below())) {
+                level.setBlockAndUpdate(pos, Blocks.STONE.defaultBlockState());
+            }
+            run.accept("//set torch");
+            for (var pos : BlockPos.betweenClosed(first, last)) check(test, pos, Blocks.TORCH);
+            run.accept("//undo");
+            for (var pos : BlockPos.betweenClosed(first, last)) check(test, pos, Blocks.AIR);
+        } finally {
+            before.forEach((pos, state) -> level.setBlockAndUpdate(pos, state));
+        }
     }
 
     private static ArrayList<ArmorStand> stands(GameTestHelper test, String tag) {

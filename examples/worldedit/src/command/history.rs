@@ -25,11 +25,14 @@ pub(super) fn clear(call: &mut Call, args: &mut Arguments) -> Result<()> {
 }
 
 fn replay(source: &mut Context, session: &mut LocalSession, times: i32, redo: bool) -> Result<i32> {
-    let policy = super::performance::policy(session.effects);
+    let policy = super::performance::write_policy(session.reorder, session.effects);
     source.with_block_updates(policy, |source| {
         let mut done = 0;
         for _ in 0..times {
-            match session.history.step(source, redo, session.reorder) {
+            match session
+                .history
+                .step(source, redo, session.reorder, session.effects)
+            {
                 Ok(true) => done += 1,
                 Ok(false) => break,
                 Err(error) => return Ok(Err(error)),

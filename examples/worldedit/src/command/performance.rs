@@ -42,7 +42,26 @@ pub(super) fn effect(text: &str) -> Option<SideEffect> {
         .find(|effect| effect.name().eq_ignore_ascii_case(text))
 }
 
-pub(super) fn policy(set: SideEffectSet) -> BlockUpdates {
+pub(super) fn write_policy(
+    mode: crate::edit_session::reorder::Reorder,
+    set: SideEffectSet,
+) -> BlockUpdates {
+    if mode == crate::edit_session::reorder::Reorder::Fast {
+        // SideEffectExtent.INTERNAL_NONE during placement. The later
+        // BlockMap traversal runs the actor's requested effects.
+        BlockUpdates {
+            neighbors: false,
+            on_place: false,
+            validate: false,
+            entity_ai: false,
+            check_light: false,
+        }
+    } else {
+        policy(set)
+    }
+}
+
+fn policy(set: SideEffectSet) -> BlockUpdates {
     BlockUpdates {
         neighbors: set.should_apply(SideEffect::Neighbors),
         on_place: set.should_apply(SideEffect::Update),

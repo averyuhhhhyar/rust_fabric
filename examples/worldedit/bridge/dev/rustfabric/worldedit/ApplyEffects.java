@@ -37,15 +37,35 @@ public final class ApplyEffects {
         for (int i = 0; i < points.length; i += 3) {
             var pos = new BlockPos(points[i], points[i + 1], points[i + 2]);
             if (world.isInWorldBounds(pos)) {
-                applyAt(world, pos, effects);
+                applyAt(world, pos, null, effects);
             }
         }
     }
 
-    private static void applyAt(ServerLevel world, BlockPos pos, int effects) {
+    /** Complete FAST updates after all placements, preserving prior states for callbacks. */
+    public static void commit(ServerLevel world, int[] rows, int count, int effects) {
+        if (!world.getServer().isSameThread()) {
+            throw new IllegalStateException("Block updates require the server thread");
+        }
+        if (count < 0 || count > rows.length / 4 || count > 4096 || (effects & ~255) != 0) {
+            throw new IllegalArgumentException("Invalid post-edit batch");
+        }
+        for (int i = 0; i < count * 4; i += 4) {
+            var pos = new BlockPos(rows[i], rows[i + 1], rows[i + 2]);
+            if (!world.isInWorldBounds(pos)) continue;
+            int encoded = rows[i + 3];
+            int id = encoded < 0 ? ~encoded : encoded;
+            BlockState previous = Block.stateById(id);
+            if (Block.getId(previous) != id) throw new IllegalArgumentException("Invalid prior state");
+            if (encoded < 0 && world.getBlockState(pos) != previous) continue;
+            applyAt(world, pos, previous, effects);
+        }
+    }
+
+    private static void applyAt(ServerLevel world, BlockPos pos, BlockState previous, int effects) {
         var chunk = world.getChunkAt(pos);
-        var old = chunk.getBlockState(pos);
-        var state = old;
+        var state = chunk.getBlockState(pos);
+        var old = previous == null ? state : previous;
         if ((effects & VALIDATION) != 0) {
             state = Block.updateFromNeighbourShapes(old, world, pos);
             if (state != old) {

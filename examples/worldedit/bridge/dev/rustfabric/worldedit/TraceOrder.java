@@ -37,6 +37,22 @@ public final class TraceOrder {
         }
     }
 
+    /** Return indices in BlockMap order, keeping the last prior state for each cell. */
+    public static int positions(int[] keys) {
+        if (keys.length % 3 != 0) throw new IllegalArgumentException("Invalid post-edit keys");
+        var positions = new Points();
+        for (int offset = 0; offset < keys.length; offset += 3) {
+            positions.add(keys, offset);
+        }
+        int count = 0;
+        for (var cells : positions.groups.values()) {
+            for (var it = cells.values().iterator(); it.hasNext();) {
+                keys[count++] = it.nextInt() / 3;
+            }
+        }
+        return count;
+    }
+
     /** Four words per attempt: low group, high group, inner key and action bits (-1 for a world no-op). */
     public static long witness(int[] rows) {
         if (rows.length % 4 != 0 || rows.length > 4 * 262144) {

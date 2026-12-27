@@ -5,6 +5,7 @@
 //! separately from actual world changes.
 pub(crate) mod biomes;
 pub(crate) mod mining;
+pub(crate) mod post_edit;
 mod region;
 pub(crate) mod reorder;
 use crate::{
@@ -61,6 +62,7 @@ pub(crate) struct EditSession<'a, 'env, 'local> {
     deferred: reorder::Queue,
     entities: BlockEntities,
     history: ChangeSet,
+    post: post_edit::PostEdit,
 }
 
 /// Apply the actor's current permission to read-only clipboard checks
@@ -101,8 +103,11 @@ impl<'a, 'env, 'local> EditSession<'a, 'env, 'local> {
             deferred: reorder::Queue::default(),
             entities: BlockEntities::default(),
             history: change,
+            post: post_edit::PostEdit::default(),
         };
         let result = action(&mut session).and_then(|()| session.flush());
+        // A later error must still release notifications for every completed prefix.
+        let result = result.and(session.post.commit(session.source, session.state.effects));
         let affected = session.history.affected;
         // A failed later tile must not discard the history of earlier writes.
         session.state.history.remember(session.history);
@@ -146,6 +151,7 @@ impl<'a, 'env, 'local> EditSession<'a, 'env, 'local> {
                     for (row, ((at, after), raw)) in
                         self.pending.iter().skip(start).zip(old.states).enumerate()
                     {
+                        self.post.record(self.state.reorder, at, after, raw);
                         if let Some(before) = StateId::from_raw(raw) {
                             self.state.trace.world_result(
                                 at.into(),

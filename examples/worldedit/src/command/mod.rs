@@ -379,7 +379,7 @@ impl Call<'_, '_, '_> {
     fn edit(&mut self, action: impl FnOnce(&mut EditSession) -> Result<()>) -> Result<usize> {
         self.require_world()?;
         self.prepare_mask()?;
-        let policy = performance::policy(self.state.effects);
+        let policy = performance::write_policy(self.state.reorder, self.state.effects);
         self.source.with_block_updates(policy, |source| {
             Ok(EditSession::run(source, self.state, self.pos, action))
         })?
