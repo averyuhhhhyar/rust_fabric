@@ -15,7 +15,6 @@ import com.sk89q.worldedit.fabric.FabricAdapter;
 import com.sk89q.worldedit.math.BlockVector3;
 import com.sk89q.worldedit.regions.Region;
 import com.sk89q.worldedit.regions.RegionSelector;
-import com.sk89q.worldedit.regions.selector.CuboidRegionSelector;
 import com.sk89q.worldedit.world.World;
 import com.sk89q.worldedit.world.item.ItemType;
 import dev.rustfabric.worldedit.PlayerSelection;
@@ -41,8 +40,8 @@ final class CommandSession extends LocalSession implements ToolInput.Owner {
     private final long owner = Thread.currentThread().threadId();
     private final UUID id;
     private final byte[] identity;
-    private final int[] corners = new int[8];
-    private final int[] last = new int[8];
+    private int[] corners = new int[SelectionFrame.HEADER];
+    private int[] last = new int[SelectionFrame.HEADER];
     private byte[] key = new byte[64];
     private byte[] assigned;
     private boolean refreshing;
@@ -129,38 +128,34 @@ final class CommandSession extends LocalSession implements ToolInput.Owner {
                 key = new byte[count];
                 count = PlayerSelection.read(identity, key, corners);
             }
+            if (count < -2 && count != Integer.MIN_VALUE && -count > corners.length) {
+                corners = new int[-count];
+                count = PlayerSelection.read(identity, key, corners);
+            }
             if (count < 0 || count > key.length) {
                 throw new IllegalStateException("The command selection is unavailable during a mutation");
             }
             if (count == 0) return;
+            int words = SelectionFrame.length(corners);
             // Independent selector changes by a Java caller survive repeated reads.
             if (assigned != null && Arrays.equals(assigned, 0, assigned.length, key, 0, count)
-                    && Arrays.equals(corners, last)) return;
+                    && Arrays.equals(corners, 0, words, last, 0, last.length)) return;
 
             var dimension = Identifier.parse(new String(key, 0, count, StandardCharsets.UTF_8));
             var level = live.getLevel(ResourceKey.create(Registries.DIMENSION, dimension));
             if (level == null) throw new IllegalStateException("Selection world is no longer loaded");
             var world = FabricAdapter.get().fromNativeWorld(level);
-            var selector = super.getRegionSelector(world);
-            if (selector.getClass() == CuboidRegionSelector.class) {
-                selector.clear();
-            } else {
-                selector = new CuboidRegionSelector(world);
-                super.setRegionSelector(world, selector);
-            }
-            // Only cuboid and extending-cuboid corners have an exact typed projection.
-            if (corners[1] > 0) {
-                if ((corners[1] & 1) != 0) selector.selectPrimary(point(2), null);
-                if ((corners[1] & 2) != 0) selector.selectSecondary(point(5), null);
-            }
+            var previous = super.getRegionSelector(world);
+            var restored = SelectionFrame.apply(world, previous, corners);
+            if (restored != previous) super.setRegionSelector(world, restored);
             assigned = Arrays.copyOf(key, count);
-            System.arraycopy(corners, 0, last, 0, last.length);
+            if (last.length != words) last = new int[words];
+            System.arraycopy(corners, 0, last, 0, words);
+            if (corners.length > 4096 && words < corners.length / 4) corners = new int[words];
         } finally {
             refreshing = false;
         }
     }
-
-    private BlockVector3 point(int i) { return BlockVector3.at(corners[i], corners[i + 1], corners[i + 2]); }
 
     @Override public RegionSelector getRegionSelector(World world) {
         refresh();

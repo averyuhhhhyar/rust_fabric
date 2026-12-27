@@ -3,7 +3,10 @@
 //! Read a JVM player's selection without entering a dimension, allocating
 //! a command session, or retaining a borrow across a Java callback.
 use super::{Actor, existing};
-use crate::{math::BlockVector3 as Point, regions::Selector};
+use crate::{
+    math::BlockVector3 as Point,
+    regions::{SelectionMode, Selector},
+};
 
 impl Actor {
     pub(crate) fn assigned_selection(&self) -> Option<(&str, &Selector)> {
@@ -19,14 +22,16 @@ impl Actor {
     }
 }
 
-/// Return the required dimension byte count (zero if unassigned), publishing
-/// the setup epoch, corner presence and two XYZ triples only on a complete fit.
+/// Return the required dimension byte count (zero if unassigned). Legacy
+/// eight-word reads remain cuboid-only. Longer frames append a vertex count
+/// and XZ pairs. A negative required word count requests growth. -1 and -2
+/// remain invalid input and an outstanding mutation. Never publish a prefix.
 #[fabric::java_export(class = "dev.rustfabric.worldedit.PlayerSelection", abi = "panama")]
 fn read(identity: &[u8], dimension: &mut [u8], corners: &mut [i32]) -> i32 {
     let Ok(key) = str::from_utf8(identity) else {
         return -1;
     };
-    if key.is_empty() || corners.len() != 8 {
+    if key.is_empty() || corners.len() < 8 {
         return -1;
     }
     let Some(owner) = existing(key) else {
@@ -38,14 +43,64 @@ fn read(identity: &[u8], dimension: &mut [u8], corners: &mut [i32]) -> i32 {
     let Some((world, selector)) = actor.assigned_selection() else {
         return 0;
     };
-    publish(
+    let Ok(size) = i32::try_from(world.len()) else {
+        return -1;
+    };
+    if dimension.len() < world.len() {
+        return size;
+    }
+    let (header, extra) = corners.split_at_mut(8);
+    if !extra.is_empty() {
+        if let SelectionMode::Polygon { extend } = selector.mode() {
+            let view = selector.polygon_view();
+            let Ok(count) = i32::try_from(view.vertices.len()) else {
+                return -1;
+            };
+            let Some(words) = count.checked_mul(2).and_then(|n| n.checked_add(9)) else {
+                return -1;
+            };
+            if extra.len() < words as usize - 8 {
+                return -words;
+            }
+            let p = selector.primary.unwrap_or_default();
+            let flags = 8 | (i32::from(extend) << 2) | i32::from(selector.primary.is_some());
+            let [low, high] = view.height;
+            dimension[..world.len()].copy_from_slice(world.as_bytes());
+            header.copy_from_slice(&[
+                selector.setup_epoch as i32,
+                flags,
+                p.x,
+                p.y,
+                p.z,
+                low,
+                high,
+                0,
+            ]);
+            extra[0] = count;
+            for (pair, &(x, z)) in extra[1..]
+                .as_chunks_mut::<2>()
+                .0
+                .iter_mut()
+                .zip(view.vertices)
+            {
+                pair.copy_from_slice(&[x, z]);
+            }
+            return size;
+        }
+        extra[0] = 0;
+    }
+    let result = publish(
         world,
         selector.setup_epoch,
         selector.previewable(),
         [selector.primary, selector.secondary],
         dimension,
-        corners,
-    )
+        header,
+    );
+    if !extra.is_empty() && selector.mode() == SelectionMode::Extend {
+        header[1] |= 4;
+    }
+    result
 }
 
 fn publish(
@@ -77,7 +132,58 @@ fn publish(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{local_session, regions::SelectionMode};
+    use crate::local_session;
+
+    #[test]
+    fn polygon_reads_are_atomic_and_preserve_partial_and_extended_shapes() {
+        local_session::clear();
+        let owner = local_session::for_actor("user".into());
+        let key = b"user";
+        let mut name = [42; 6];
+        let mut frame = [99; 16];
+        {
+            let mut actor = owner.borrow_mut();
+            let selector = &mut actor.in_world("test:a".into()).0.selector;
+            selector.switch(SelectionMode::Polygon { extend: true });
+            selector.update(true, Point::new(-3, -64, 0));
+        }
+        assert_eq!(read(key, &mut name[..5], &mut frame), 6);
+        assert_eq!(read(key, &mut name, &mut frame[..9]), -11);
+        assert_eq!(frame, [99; 16]);
+        assert_eq!(name, [42; 6]);
+        assert_eq!(read(key, &mut name, &mut frame), 6);
+        assert_eq!(&frame[1..11], &[12, 0, 0, 0, -64, -64, 0, 1, -3, 0]);
+        {
+            let mut actor = owner.borrow_mut();
+            let selector = &mut actor.current_mut().unwrap().selector;
+            selector.update(false, Point::new(2, 15, 3));
+            selector.update(true, Point::new(4, 319, 7));
+            selector.update(true, Point::new(-7, -4, 8));
+        }
+        let before = frame;
+        assert_eq!(read(key, &mut name, &mut frame[..14]), -15);
+        assert_eq!(frame, before);
+        assert_eq!(read(key, &mut name, &mut frame), 6);
+        assert_eq!(&frame[1..9], &[13, 2, 15, 3, -4, 319, 0, 3]);
+        assert_eq!(&frame[9..], &[2, 3, 4, 7, -7, 8, 99]);
+        assert_eq!(read(key, &mut name, &mut frame[..8]), 6);
+        assert_eq!(frame[1], -1);
+        owner.borrow_mut().in_world("test:b".into());
+        assert_eq!(read(key, &mut name, &mut frame), 6);
+        assert_eq!(&name, b"test:a");
+        assert_eq!(frame[1], 13);
+        {
+            let mut actor = owner.borrow_mut();
+            let selector = &mut actor.current_mut().unwrap().selector;
+            selector.switch(SelectionMode::Extend);
+            selector.update(true, Point::new(-3, 24, 7));
+        }
+        assert_eq!(read(key, &mut name, &mut frame), 6);
+        assert_eq!(frame[1], 7);
+        assert_eq!(frame[8], 0);
+        assert_eq!(&name, b"test:b");
+        local_session::clear();
+    }
 
     #[test]
     fn all_corner_combinations_preserve_signed_coordinates_and_reject_non_cuboids() {

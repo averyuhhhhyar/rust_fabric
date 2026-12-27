@@ -23,6 +23,9 @@ import com.sk89q.worldedit.internal.cui.SelectionPointEvent;
 import com.sk89q.worldedit.internal.cui.SelectionShapeEvent;
 import com.sk89q.worldedit.math.BlockVector3;
 import com.sk89q.worldedit.regions.selector.CuboidRegionSelector;
+import com.sk89q.worldedit.regions.selector.ExtendingCuboidRegionSelector;
+import com.sk89q.worldedit.regions.selector.ExtendingPolygonal2DRegionSelector;
+import com.sk89q.worldedit.regions.selector.Polygonal2DRegionSelector;
 import com.sk89q.worldedit.util.Direction;
 import com.sk89q.worldedit.util.HandSide;
 import com.sk89q.worldedit.util.Location;
@@ -114,6 +117,7 @@ public final class PlayerTest {
                 world(test, actor);
                 dev.rustfabric.worldedit.EntityInsertTest.run(test, actor.getWorld());
                 sessionSelection(test, actor, player);
+                polygonSelection(test, actor, player);
             } finally {
                 sessions.remove(actor);
             }
@@ -127,6 +131,38 @@ public final class PlayerTest {
         }
         System.out.println("RF_ACTOR live player, permissions, registry, session and tile data OK");
         test.succeed();
+    }
+
+    private static void polygonSelection(GameTestHelper test, CoreMcPlayer actor, ServerPlayer player)
+            throws Exception {
+        var view = WorldEdit.getInstance().getSessionManager().get(actor);
+        var source = player.createCommandSourceStack();
+        Consumer<String> run = text -> source.getServer().getCommands().performPrefixedCommand(source, text);
+        var world = actor.getWorld();
+        run.accept("//sel");
+        run.accept("//sel poly");
+        run.accept("//pos1 -4,160,-4");
+        var selector = view.getRegionSelector(world);
+        test.assertTrue(selector instanceof Polygonal2DRegionSelector && !selector.isDefined(), "Partial polygon");
+        run.accept("//pos2 4,158,-4");
+        run.accept("//pos2 4,161,4");
+        run.accept("//pos2 -4,159,4");
+        test.assertTrue(view.getRegionSelector(world) == selector
+            && selector.getPrimaryPosition().equals(BlockVector3.at(-4, 160, -4))
+            && view.getSelection(world).getVolume() == 324, "Ordered polygon and inclusive range");
+        run.accept("//sel polyextend");
+        run.accept("//pos2 0,162,0");
+        var extended = view.getRegionSelector(world);
+        test.assertTrue(extended instanceof ExtendingPolygonal2DRegionSelector polygon
+            && polygon.getPointCount() == 5 && polygon.getRegion().getPoints().getFirst().x() == 0,
+            "Tied insertion changed vertex order");
+        run.accept("//sel");
+        run.accept("//sel extend");
+        run.accept("//pos1 4,159,4");
+        run.accept("//pos2 3,160,3");
+        test.assertTrue(view.getRegionSelector(world) instanceof ExtendingCuboidRegionSelector
+            && view.getSelection(world).getVolume() == 8, "Extending cuboid");
+        System.out.println("RF_POLYGON ordered command vertices and extending selectors OK");
     }
 
     private static void sessionSelection(GameTestHelper test, CoreMcPlayer actor, ServerPlayer player)

@@ -175,7 +175,7 @@ impl Polygon {
             if self.vertices().contains(&point) {
                 return false;
             }
-            nearest(self.vertices(), point)
+            nearest(self.vertices(), point).0
         } else {
             if self.vertices().last() == Some(&point) {
                 return false;
@@ -190,7 +190,7 @@ impl Polygon {
 
 // ExtendingPolygonal2DRegionSelector checks the closing edge first and
 // retains the earlier edge when multiple distances are equal.
-fn nearest(points: &[(i32, i32)], point: (i32, i32)) -> usize {
+fn nearest<T: Copy + Into<(i32, i32)>>(points: &[T], point: (i32, i32)) -> (usize, f64) {
     let diff = |a: (i32, i32), b: (i32, i32)| {
         (
             f64::from(a.0) - f64::from(b.0),
@@ -199,8 +199,9 @@ fn nearest(points: &[(i32, i32)], point: (i32, i32)) -> usize {
     };
     let mut best = f64::INFINITY;
     let mut index = 0;
-    let mut previous = points[points.len() - 1];
+    let mut previous = points[points.len() - 1].into();
     for (i, &next) in points.iter().enumerate() {
+        let next = next.into();
         let (dx, dz) = diff(next, previous);
         let length = (dx * dx + dz * dz).sqrt();
         let (x, z) = diff(point, previous);
@@ -220,12 +221,42 @@ fn nearest(points: &[(i32, i32)], point: (i32, i32)) -> usize {
         }
         previous = next;
     }
-    index
+    (index, best)
+}
+
+/// The mutable JVM selector owns its list. Search one borrowed snapshot
+/// with the same closing-edge-first order as a command selection.
+#[fabric::java_export(class = "dev.rustfabric.worldedit.SelectionEdges", abi = "panama")]
+fn insertion(coordinates: &[i32], x: i32, z: i32) -> i32 {
+    let (points, remainder) = coordinates.as_chunks::<2>();
+    if points.len() < 3 || !remainder.is_empty() {
+        return -2;
+    }
+    if points.contains(&[x, z]) {
+        return -1;
+    }
+    let (index, distance) = nearest(points, (x, z));
+    if distance < f64::from(i32::MAX) {
+        i32::try_from(index).unwrap_or(-2)
+    } else {
+        -2
+    }
 }
 
 #[cfg(test)]
 mod selector_tests {
     use super::*;
+
+    #[test]
+    fn insertion_preserves_closing_edge_ties_and_duplicate_rejection() {
+        let square = [-4, -4, 4, -4, 4, 4, -4, 4];
+        assert_eq!(insertion(&square, 0, 0), 0);
+        assert_eq!(insertion(&square, 5, -2), 2);
+        assert_eq!(insertion(&square, 4, -4), -1);
+        assert_eq!(insertion(&square[..7], 0, 0), -2);
+        assert_eq!(insertion(&square[..4], 0, 0), -2);
+        assert_eq!(insertion(&square, i32::MIN, i32::MAX), -2);
+    }
 
     #[test]
     fn editing_or_moving_an_indexed_shape_preserves_existing_readers() {

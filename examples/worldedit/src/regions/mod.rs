@@ -279,7 +279,34 @@ pub(crate) struct Selector {
     pub secondary: Option<Point>,
 }
 
+/// Unlike a completed region, a live selector may have a single vertex or
+/// no primary point. Borrow the exact vertex order, including repeated XZs.
+pub(crate) struct PolygonView<'a> {
+    pub vertices: &'a [(i32, i32)],
+    pub height: [i32; 2],
+}
+
 impl Selector {
+    pub(crate) fn mode(&self) -> SelectionMode {
+        self.mode
+    }
+
+    pub(crate) fn polygon_view(&self) -> PolygonView<'_> {
+        match &self.polygon {
+            Some(polygon) => {
+                let bounds = polygon.bounds();
+                PolygonView {
+                    vertices: polygon.vertices(),
+                    height: [bounds.pos1.y, bounds.pos2.y],
+                }
+            }
+            None => PolygonView {
+                vertices: &[],
+                height: [0, 0],
+            },
+        }
+    }
+
     pub(crate) fn previewable(&self) -> bool {
         self.assigned && matches!(self.mode, SelectionMode::Cuboid | SelectionMode::Extend)
     }
