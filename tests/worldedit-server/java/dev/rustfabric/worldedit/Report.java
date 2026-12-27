@@ -33,9 +33,26 @@ final class Report implements AutoCloseable {
             "java", Runtime.version().toString(), "heapLimit", Runtime.getRuntime().maxMemory()));
     }
 
+    // Gson can emit isolated UTF-16 surrogates in parser errors. Encode only
+    // those units as JSON escapes so the UTF-8 writer preserves the exact text.
+    private void writeJson(String json) throws IOException {
+        int start = 0;
+        for (int i = 0; i < json.length();) {
+            int point = json.codePointAt(i);
+            if (point >= Character.MIN_SURROGATE && point <= Character.MAX_SURROGATE) {
+                output.write(json, start, i - start);
+                output.write("\\u");
+                output.write(Integer.toHexString(point));
+                start = i + 1;
+            }
+            i += Character.charCount(point);
+        }
+        output.write(json, start, json.length() - start);
+    }
+
     void append(Object row) {
         try {
-            output.write(JSON.toJson(row));
+            writeJson(JSON.toJson(row));
             output.newLine();
             output.flush();
         } catch (IOException e) {

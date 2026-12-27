@@ -121,6 +121,21 @@ class Comparison(unittest.TestCase):
         self.assertIn('//schem load "🪓 woo', inputs)
         self.assertTrue(all("\t" not in text for text in inputs))
 
+    def test_escaped_surrogates_in_messages_remain_distinct(self):
+        def error(text):
+            row = observation()
+            row["messages"][0]["text"] = text
+            row["messages"][0]["spans"][0]["text"] = text
+            return row
+
+        stock = error(json.loads(r'"\ud83d"'))
+        self.assertEqual(compare([stock], [error("\ud83d")])["matching"], 1)
+        for other in ["😀", "\ude00", "\ufffd", "?"]:
+            with self.subTest(other=other):
+                report = compare([stock], [error(other)])
+                self.assertEqual(report["counts"], {"messages": 1})
+                self.assertIn(r"\ud83d", json.dumps(report))
+
     def test_click_rows_must_match_the_action_and_actor(self):
         left = dict(observation(), record="click", input="click left 31 160 34 north")
         for changed in [

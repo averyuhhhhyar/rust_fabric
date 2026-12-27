@@ -29,9 +29,14 @@ The command script preserves each slash. Each section clears blocks and restores
 | Script | Observations |
 | --- | --- |
 | [commands.txt](commands.txt) | Permissions, selections, patterns, masks, history, clipboard, geometry, fills, schematics, block entities, tools, parsing, completion text and replacement ranges |
+| [quoted.txt](quoted.txt) | Quoted arguments, invalid escapes, supplementary characters and suggestion ranges for patterns and item searches |
 | [extended.txt](extended.txt) | Reversed corners, nested commands, invalid radii, property masks, chests with items, holes, overlapping movement, wand variants and biome history |
 | [interop.txt](interop.txt) | Load an external Sponge schematic, paste, undo, redo, save, reload and paste again |
 | [edge-cases.txt](edge-cases.txt) | Malformed arguments, expressions, wand clicks, unbound tools, mixed air states, section boundaries and initially unloaded terrain on both sides of the origin |
+
+The stock parser reads an invalid escape as one UTF-16 code unit. A supplementary character after a backslash can therefore leave an isolated high surrogate in the error message. The recorder writes isolated surrogates as JSON escapes, preserving the exact message and style spans in the UTF-8 trace. Valid character pairs stay intact.
+
+Use [reorder-multi.txt](reorder-multi.txt) on a dedicated server to check reported counts and the resulting blocks separately. In multi-stage mode, stock WorldEdit counts 54 face writes and 36 wall writes on a 3 × 3 × 3 stone cuboid built from air, including repeated visits. Repeating either command over stone reports zero. The bed cases check that undo restores both halves before and after redo. The final three groups check partial edits at limits of 65,536 and 65,537 and an unrestricted edit of 68,921 blocks, each followed by undo.
 
 Use [paging.txt](paging.txt) on a dedicated server to verify biome restoration between sections and compare console pagination of biome names and a selection with 23 different blocks.
 

@@ -123,6 +123,12 @@ fn bulk(source: &mut Context<'_, '_>, name: &str, args: &str) -> Result<i32> {
         })?;
         return Ok(result.expect("the source level stays loaded"));
     }
+    if args == "utf16" {
+        source.reply_utf16(&[], 0x123456)?;
+        source.reply_utf16(&[0xd83d, 0, 0xde00, 0xd83d, 0xde00], 0xff12_3456)?;
+        source.reply("β\0😀", 0x654321)?;
+        return Ok(1);
+    }
     if args == "styled" {
         exercise_chat(source)?;
         return Ok(1);

@@ -146,6 +146,20 @@ public final class CommandTest {
         }
         malformedFeedback(source);
         test.assertTrue(messages.size() == 1, "malformed feedback leaked a message");
+
+        messages.clear();
+        var utf16 = server.getCommands().parseBox().parse("/rf_bulk utf16", ParseContext.of(source))
+            .unpack().getTopContext().copyFor(source);
+        test.assertTrue(utf16.getCommand().run(utf16) == 1, "UTF-16 command failed");
+        test.assertTrue(messages.size() == 3, "missing literal feedback");
+        String[] expected = {"", "\ud83d\0\ude00😀", "β\0😀"};
+        for (int i = 0; i < expected.length; i++) {
+            var message = messages.get(i);
+            test.assertTrue(message.getString().equals(expected[i]), "changed code units at " + i);
+            var color = message.getStyle().getColor();
+            test.assertTrue(color != null && color.getValue() == (i == 2 ? 0x654321 : 0x123456),
+                "changed feedback color at " + i);
+        }
         test.succeed();
     }
 

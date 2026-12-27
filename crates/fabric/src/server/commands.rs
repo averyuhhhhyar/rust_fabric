@@ -18,7 +18,7 @@ use jni::{
     Env, JValue,
     errors::{Error, JniError},
     jni_sig, jni_str,
-    objects::{Auto, JClass, JDoubleArray, JIntArray, JObject, JString},
+    objects::{Auto, JCharArray, JClass, JDoubleArray, JIntArray, JObject, JString},
 };
 pub use levels::LevelInfo;
 use std::{
@@ -450,13 +450,31 @@ impl<'local> Context<'_, 'local> {
     /// Send literal text to the actor. The low 24 bits encode the RGB color.
     pub fn reply(&mut self, message: &str, rgb: u32) -> Result<()> {
         let message = Auto::new(self.env.new_string(message)?);
+        self.reply_string(&message, rgb)
+    }
+
+    /// Send literal Java text, preserving all UTF-16 code units including
+    /// isolated surrogates. Use [Self::reply] for ordinary Rust strings.
+    /// The low 24 bits encode the RGB color.
+    pub fn reply_utf16(&mut self, units: &[u16], rgb: u32) -> Result<()> {
+        let chars = Auto::new(JCharArray::new(self.env, units.len())?);
+        chars.set_region(self.env, 0, units)?;
+        let message = Auto::new(self.env.new_object(
+            jni_str!("java/lang/String"),
+            jni_sig!("([C)V"),
+            &[JValue::Object(&chars)],
+        )?);
+        self.reply_string(&message, rgb)
+    }
+
+    fn reply_string(&mut self, message: &JObject<'_>, rgb: u32) -> Result<()> {
         self.env
             .call_method(
                 self.raw,
                 jni_str!("reply"),
                 jni_sig!("(Ljava/lang/String;I)V"),
                 &[
-                    JValue::Object(&message),
+                    JValue::Object(message),
                     JValue::Int((rgb & 0xffffff) as i32),
                 ],
             )?
