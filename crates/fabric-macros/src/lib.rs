@@ -309,6 +309,12 @@ fn expand(args: Tokens, item: ItemStruct) -> syn::Result<Tokens> {
                     rf::content_lookup::invoke(slot, entity_id, x, y, z, side)
                 }
             }
+            rf::if_content_attachment_observe! {
+                #[::fabric::java_export(class = #content_api, abi = "panama", name = "attachmentChanged")]
+                fn __rf_attached(slot: i32, msb: i64, lsb: i64, before: i64, after: i64) -> i32 {
+                    rf::attachment_changed(slot, msb, lsb, before, after)
+                }
+            }
             rf::if_content_attachments! {
                 #[::fabric::java_export(class = #content_api, abi = "panama", name = "attachments")]
                 fn __rf_attachments(out: &mut [u8]) -> i32 {

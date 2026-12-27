@@ -272,6 +272,7 @@ pub mod __private {
     fabric_bindings::if_content_block_tick! { pub use crate::content::tick_block; }
     fabric_bindings::if_content_block_use! { pub use crate::content::use_block; }
     fabric_bindings::if_content_item_use! { pub use crate::content::use_item; }
+    pub use crate::content::attachment::changed as attachment_changed;
     pub use crate::content::fluid::item_fluids as content_item_fluids;
     pub use crate::content::lookup as content_lookup;
     pub use crate::content::mob::{
@@ -290,6 +291,7 @@ pub mod __private {
     pub use crate::server::commands::dispatch as dispatch_command;
     pub use crate::server::play::dispatch as dispatch_play;
     pub use fabric_bindings::if_client_keys;
+    pub use fabric_bindings::if_content_attachment_observe;
     pub use fabric_bindings::if_content_item_fluids;
     pub use fabric_bindings::if_content_providers;
     pub use fabric_bindings::{

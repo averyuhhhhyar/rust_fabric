@@ -52,6 +52,7 @@ fn main() {
         "content_entity_lookup",
         "content_block_provider",
         "content_entity_provider",
+        "content_attachment_observe",
         "content_attachments",
         "content_attachment_read",
         "content_attachment_write",

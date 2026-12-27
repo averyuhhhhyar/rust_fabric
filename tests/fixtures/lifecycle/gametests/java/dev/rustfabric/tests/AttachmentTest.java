@@ -1,5 +1,6 @@
 package dev.rustfabric.tests;
 
+import dev.tests.rustfabric_1lifecycle.AttachmentProbe;
 import dev.tests.rustfabric_1lifecycle.ContentAttachments;
 import java.util.ArrayList;
 import java.util.List;
@@ -28,6 +29,8 @@ public final class AttachmentTest {
     }
 
     static void verify(Entity entity, Integer visits, Boolean flag, Boolean session) {
+        if (entity instanceof ServerPlayer && (Integer.valueOf(1).equals(visits)
+                || Integer.valueOf(2).equals(visits))) AttachmentProbe.session(visits);
         var target = (AttachmentTarget) entity;
         if (!Objects.equals(target.getAttached(type("visits")), visits)
                 || !Objects.equals(target.getAttached(type("flag")), flag)
@@ -50,6 +53,15 @@ public final class AttachmentTest {
                 (before, after) -> changes.add(before + ">" + after));
             ServerPlayerEvents.COPY_FROM.invoker().copyFromPlayer(old, replacement, alive);
             test.assertTrue(changes.equals(List.of("null>0", "0>-2147483648")), "Ordered Fabric change notification");
+            verify(old, Integer.MIN_VALUE, false, true);
+            verify(replacement, null, null, null);
+            AttachmentProbe.changes(old, replacement);
+            ServerPlayerEvents.COPY_FROM.invoker().copyFromPlayer(old, replacement, alive);
+            for (var player : List.of(old, replacement)) {
+                Object receipt = ((AttachmentTarget) player).getAttached(type("observer"));
+                test.assertTrue(Integer.valueOf((int) player.getUUID().getLeastSignificantBits()).equals(receipt),
+                    "Primitive callback identity for each instance");
+            }
             verify(old, Integer.MIN_VALUE, false, true);
             verify(replacement, null, null, null);
             // Exercise Fabric's real transfer listener for both death and live replacement.

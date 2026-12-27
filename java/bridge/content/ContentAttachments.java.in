@@ -73,6 +73,51 @@ public final class ContentAttachments {
     }
     // @end
 
+    // @if content.attachments.observe.v1
+    private static final java.util.BitSet observable = new java.util.BitSet();
+    // Fabric owns the event per (target, key). Retain neither the event nor
+    // the entity. A disabled subscription can reuse its original listener.
+    private static final java.util.Map<Object, java.util.concurrent.atomic.AtomicBoolean> watching =
+        new java.util.WeakHashMap<>();
+
+    static boolean open(net.minecraft.server.MinecraftServer server) {
+        return server.isSameThread() && server.isRunning() && !server.isStopped();
+    }
+
+    private static boolean live(Entity entity) {
+        return entity != null && entity.level() instanceof ServerLevel level
+            && open(level.getServer()) && !entity.isRemoved();
+    }
+
+    static int watch(Object target, int slot, boolean enable) {
+        if (!local(target, slot) || !observable.get(slot) || !live((Entity) target)) return -1;
+        return subscribe((Entity) target, entries.get(slot), slot, enable);
+    }
+
+    private static <T> int subscribe(Entity entity, Entry<T> entry, int slot, boolean enable) {
+        var event = ((AttachmentTarget) entity).onAttachedSet(entry.type);
+        synchronized (watching) {
+            var prior = watching.get(event);
+            if (prior != null) return prior.getAndSet(enable) == enable ? 0 : 1;
+            if (!enable) return 0;
+            var source = new java.lang.ref.WeakReference<>(entity);
+            var active = new java.util.concurrent.atomic.AtomicBoolean(true);
+            event.register((before, after) -> {
+                if (!active.get()) return;
+                var owner = source.get();
+                if (!live(owner)) return;
+                var id = owner.getUUID();
+                if (ContentApi.attachmentChanged(slot, id.getMostSignificantBits(),
+                        id.getLeastSignificantBits(), pack(before), pack(after)) != 1) {
+                    throw new IllegalStateException("Failed @ID@ attachment callback for slot " + slot);
+                }
+            });
+            watching.put(event, active);
+            return 1;
+        }
+    }
+    // @end
+
     private static IllegalStateException invalid() {
         return new IllegalStateException("Invalid @ID@ attachment definitions");
     }
@@ -83,6 +128,10 @@ public final class ContentAttachments {
         if (length < 4 || length > bytes.length) throw invalid();
         var input = ByteBuffer.wrap(bytes, 0, length);
         if (input.getInt() != 0x52464131) throw invalid();
+        int supported = 7;
+        // @if content.attachments.observe.v1
+        supported |= 8;
+        // @end
         var seen = new HashSet<Identifier>();
         var definitions = new ArrayList<Definition>();
         while (input.hasRemaining()) {
@@ -93,11 +142,14 @@ public final class ContentAttachments {
             input.position(input.position() + n);
             int flags = Byte.toUnsignedInt(input.get());
             if (!key.getNamespace().equals("@ID@") || key.getPath().isEmpty()
-                    || !seen.add(key) || flags > 7) throw invalid();
+                    || !seen.add(key) || flags > supported) throw invalid();
             definitions.add(new Definition(key, flags));
         }
         var pending = new ArrayList<Entry<?>>();
         for (var definition : definitions) {
+            // @if content.attachments.observe.v1
+            if ((definition.flags & 8) != 0) observable.set(pending.size());
+            // @end
             if ((definition.flags & 1) == 0) {
                 pending.add(definition.register(Codec.INT, Integer::valueOf));
             } else {

@@ -1,3 +1,8 @@
+    // @if content.attachments.observe.v1
+    private static int attachmentWatch(Object target, int slot, boolean active) {
+        return ContentAttachments.watch(target, slot, active);
+    }
+    // @end
     // @if content.attachment_read
     private static long attachmentRead(Object target, int slot) {
         return ContentAttachments.read(target, slot);

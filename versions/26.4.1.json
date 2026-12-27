@@ -43,6 +43,12 @@
       "member": "extract",
       "descriptor": "(Ljava/lang/Object;JLnet/fabricmc/fabric/api/transfer/v1/transaction/TransactionContext;)J"
     },
+    "content.attachments.observe.v1": {
+      "module": "fabric-data-attachment-api-v1",
+      "java": "net.fabricmc.fabric.api.attachment.v1.AttachmentTarget",
+      "member": "onAttachedSet",
+      "descriptor": "(Lnet/fabricmc/fabric/api/attachment/v1/AttachmentType;)Lnet/fabricmc/fabric/api/event/Event;"
+    },
     "content.attachments.set.v1": {
       "module": "fabric-data-attachment-api-v1",
       "java": "net.fabricmc.fabric.api.attachment.v1.AttachmentTarget",

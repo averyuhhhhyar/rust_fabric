@@ -261,7 +261,7 @@ pub(super) fn schema_fingerprint(catalog: &str, statics: &str) -> String {
         b":lookups-v1:RFL1:kind8:u16-api:u16-target:slot-id-xyz-face-i32:present32+value32",
     );
     digest.update(
-        b":attachments-v1:RFA1:u16-key:flags-bool1-persistent2-copy4:slot32:present32+value32",
+        b":attachments-v2:RFA1:u16-key:flags-bool1-persistent2-copy4-watch8:slot32:present32+value32:observe-slot32-uuid128-before64-after64",
     );
     digest.update(b":server-data-v1:RFD1:u16-utf8-pack:u32-bytes:64-layers:1mib");
     digest.update(
@@ -371,6 +371,7 @@ pub fn linked_registration(key: &str) -> bool {
             | "content.lookups"
             | "content.lookup_read"
             | "content.attachments"
+            | "content.attachments.observe.v1"
             | "content.attachment_access"
             | "content.attachment_read"
             | "content.attachments.set.v1"
@@ -741,7 +742,16 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
         "content.attachment_access".into(),
         vec!["content.attachments".into()],
     );
-    for key in ["content.attachment_read", "content.attachments.set.v1"] {
+    ensure!(
+        api.private_writes
+            .contains_key("content.attachments.observe.v1"),
+        "missing per-target attachment listener registration"
+    );
+    for key in [
+        "content.attachment_read",
+        "content.attachments.set.v1",
+        "content.attachments.observe.v1",
+    ] {
         graph.insert(key.into(), vec!["content.attachment_access".into()]);
     }
     ensure!(
@@ -1141,6 +1151,10 @@ pub fn prepare(dir: &Path, selection: &Selection) -> Result<PathBuf> {
         (
             "content_entity_provider",
             plan.includes("content.entity_provider"),
+        ),
+        (
+            "content_attachment_observe",
+            plan.includes("content.attachments.observe.v1"),
         ),
         ("content_attachments", plan.includes("content.attachments")),
         (
@@ -1594,6 +1608,15 @@ mod tests {
         assert!(!registration.includes("content.attachment_access"));
         let read = "content.attachment_read";
         let write = "content.attachments.set.v1";
+        let observe = "content.attachments.observe.v1";
+        let watch = select(&[observe])?;
+        assert!(!registration.includes(observe));
+        assert!(
+            watch.includes("content.attachment_access") && watch.includes("content.attachments")
+        );
+        assert!(!watch.includes(read) && !watch.includes(write));
+        assert!(watch.events.is_empty());
+        assert!(!select(&[read, write])?.includes(observe));
         for (use_key, unused) in [(read, write), (write, read)] {
             let access = select(&[use_key])?;
             assert!(

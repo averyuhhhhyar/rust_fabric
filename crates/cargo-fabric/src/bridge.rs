@@ -1063,6 +1063,11 @@ fn check_native_resources(
             "(Ljava/lang/Object;Ljava/lang/String;I)J",
         ),
         (
+            "attachmentWatch",
+            plan.includes("content.attachments.observe.v1"),
+            "(Ljava/lang/Object;IZ)I",
+        ),
+        (
             "attachmentRead",
             plan.includes("content.attachment_read"),
             "(Ljava/lang/Object;I)J",

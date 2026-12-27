@@ -422,6 +422,11 @@ mod tests {
             (Mode::Selected, vec!["content.block_provider"], false),
             (Mode::Selected, vec!["content.entity_provider"], false),
             (Mode::Selected, vec!["content.attachments"], false),
+            (
+                Mode::Selected,
+                vec!["content.attachments.observe.v1"],
+                false,
+            ),
             (Mode::Selected, vec!["content.attachment_read"], false),
             (Mode::Selected, vec!["content.attachments.set.v1"], false),
             (Mode::Selected, vec!["content.server_data"], false),
@@ -543,6 +548,11 @@ mod tests {
                 assert!(!java.contains("net.minecraft.client.") && !java.contains("@ID@"));
                 let native = super::super::bridge(&m, &[], &plan)?;
                 for (key, method, exposed) in [
+                    (
+                        "content.attachments.observe.v1",
+                        "onAttachedSet(",
+                        "attachmentWatch(",
+                    ),
                     ("content.attachment_read", "getAttached(", "attachmentRead("),
                     (
                         "content.attachments.set.v1",

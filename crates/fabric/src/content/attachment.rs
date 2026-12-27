@@ -22,6 +22,9 @@
 //! to a replacement entity independently. Neither option synchronizes private data
 //! with clients. Keep the same value type for a persistent key across releases.
 
+mod observe;
+pub use observe::{AttachmentChange, AttachmentObserver, changed};
+
 use super::batch::Batch;
 use super::{ItemKey, RegistrationError};
 use crate::{
@@ -203,11 +206,20 @@ thread_local! {
 }
 
 pub(super) fn initialize(owner: &'static str, run: impl FnOnce() -> i32) -> i32 {
-    Batch::initialize(&BATCH, owner, b"RFA1", run)
+    Batch::initialize(&BATCH, owner, b"RFA1", || {
+        if fabric_bindings::CONTENT_ATTACHMENT_OBSERVE {
+            observe::begin();
+        }
+        run()
+    })
 }
 
 pub(super) fn take(out: &mut [u8]) -> i32 {
-    BATCH.with(|batch| batch.take(out))
+    let size = BATCH.with(|batch| batch.take(out));
+    if size >= 0 && fabric_bindings::CONTENT_ATTACHMENT_OBSERVE && !observe::publish() {
+        return -1;
+    }
+    size
 }
 
 fn register<T: AttachmentValue>(

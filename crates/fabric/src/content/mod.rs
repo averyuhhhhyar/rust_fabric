@@ -150,7 +150,10 @@ pub mod inventory;
 pub mod lookup;
 pub mod resource;
 mod storage;
-pub use attachment::{AttachmentOptions, AttachmentTarget, AttachmentValue, EntityAttachment};
+pub use attachment::{
+    AttachmentChange, AttachmentObserver, AttachmentOptions, AttachmentTarget, AttachmentValue,
+    EntityAttachment,
+};
 mod batch;
 pub mod reload;
 pub use reload::{DataError, DataLayer, DataSnapshot, ServerData};

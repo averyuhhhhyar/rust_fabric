@@ -325,6 +325,22 @@ macro_rules! if_content_providers {
 }
 
 #[doc(hidden)]
+pub const CONTENT_ATTACHMENT_OBSERVE: bool = cfg!(rf_content_attachment_observe);
+
+#[cfg(rf_content_attachment_observe)]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! if_content_attachment_observe {
+    ($($body:tt)*) => { $($body)* };
+}
+#[cfg(not(rf_content_attachment_observe))]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! if_content_attachment_observe {
+    ($($body:tt)*) => {};
+}
+
+#[doc(hidden)]
 pub const CONTENT_ATTACHMENTS: bool = cfg!(rf_content_attachments);
 #[doc(hidden)]
 pub const CONTENT_ATTACHMENT_READ: bool = cfg!(rf_content_attachment_read);
