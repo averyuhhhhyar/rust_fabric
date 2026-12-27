@@ -52,6 +52,15 @@ Check `tests.json` and `suites.jsonl` for every suite's discovered count, indivi
 
 ## Check compatibility overrides
 
+[ChatChecks.java](ChatChecks.java) tests the text API calls used by command help and pagination.
+Compile it once against the pinned stock release and its core replay dependencies.
+Run that unchanged caller against stock and against the candidate in separate JVMs.
+On the candidate, use only the caller classes, the verified candidate JAR and the
+same game libraries as the core replay. Compare all 18 `RF_RESULT` lines, including
+empty and styled literals, command and hover actions, decorations, numeric text
+and translation arguments. These are call-level checks. The complete legacy text
+library API extends beyond the covered WorldEdit signatures.
+
 The upstream core replay includes the original `DeprecationUtilTest`. For additional cases, compile [OverrideChecks.java](OverrideChecks.java) once against the pinned release, then run its unchanged classes against the release and the candidate separately. Use the same managed JDK and the core replay dependencies. Check for five matching `RF_RESULT` lines, including both incomplete-override entrypoints, an inherited override, an invalid delegate and a missing annotation. This checks only the delegation guard and its annotation. The separate methods that depend on WorldEdit block and platform classes remain outside this check.
 
 ## Replay callers compiled against the published JAR

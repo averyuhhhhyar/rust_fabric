@@ -19,6 +19,10 @@ public interface TranslatableComponent extends Component {
         return of(key).args(args);
     }
 
+    static TranslatableComponent of(String key, TextColor color, List<? extends Component> args) {
+        return (TranslatableComponent) of(key, args).color(color);
+    }
+
     static TranslatableComponent of(String key, TextColor color, Component... args) {
         return (TranslatableComponent) of(key, args).color(color);
     }
