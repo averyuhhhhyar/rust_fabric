@@ -3,6 +3,7 @@ package dev.rustfabric.worldedit.replay;
 
 import com.sk89q.worldedit.EditSession;
 import com.sk89q.worldedit.EditSessionBuilder;
+import com.sk89q.worldedit.EditSessionFactory;
 import com.sk89q.worldedit.LocalConfiguration;
 import com.sk89q.worldedit.LocalSession;
 import com.sk89q.worldedit.MaxChangedBlocksException;
@@ -463,16 +464,72 @@ public final class EditSessionChecks {
         }
     }
 
-    private static void sessions() throws Exception {
-        var local = new LocalSession();
+    @SuppressWarnings("deprecation")
+    private static void factory(WorldEdit api) {
+        assert WorldEdit.logger.getName().equals(WorldEdit.class.getName());
+        var provider = api.getEditSessionFactory();
+        assert provider == api.getEditSessionFactory();
         var store = new Storage();
-        var inventory = new BlockBag() {
+        var bag = inventory();
+        var actor = player(store, bag);
+        var events = new ArrayList<EditSessionEvent>();
+        var listener = new Object() {
+            @Subscribe public void created(EditSessionEvent event) { events.add(event); }
+        };
+        api.getEventBus().register(listener);
+        try {
+            for (int i = 0; i < 4; i++) {
+                events.clear();
+                int limit = i - 1;
+                try (var edit = switch (i) {
+                    case 0 -> provider.getEditSession(store, limit);
+                    case 1 -> provider.getEditSession(store, limit, actor);
+                    case 2 -> provider.getEditSession(store, limit, bag);
+                    default -> provider.getEditSession(store, limit, bag, actor);
+                }) {
+                    assert edit.getWorld() == store && edit.getBlockChangeLimit() == limit;
+                    assert edit.getBlockBag() == (i >= 2 ? bag : null);
+                    assert events.size() == 3 : events;
+                    for (var event : events) {
+                        assert event.getWorld() == store && event.getMaxBlocks() == limit;
+                        assert event.getActor() == ((i & 1) == 0 ? null : actor);
+                    }
+                }
+            }
+        } finally {
+            api.getEventBus().unregister(listener);
+        }
+        var standalone = new EditSessionFactory();
+        for (Runnable call : List.<Runnable>of(
+                () -> standalone.getEditSession(store, 0),
+                () -> standalone.getEditSession(store, 0, actor),
+                () -> standalone.getEditSession(store, 0, bag),
+                () -> standalone.getEditSession(store, 0, bag, actor))) {
+            try {
+                call.run();
+                throw new AssertionError("Standalone base factory created an edit");
+            } catch (RuntimeException expected) {
+                assert expected.getClass() == RuntimeException.class;
+                assert expected.getMessage().equals("Method needs to be implemented");
+            }
+        }
+        System.out.println("RF_RESULT factory " + WorldEdit.logger.getName() + " " + trace);
+    }
+
+    private static BlockBag inventory() {
+        return new BlockBag() {
             @Override public void fetchBlock(BlockState state) { throw new AssertionError(); }
             @Override public void storeBlock(BlockState state, int amount) { throw new AssertionError(); }
             @Override public void flushChanges() {}
             @Override public void addSourcePosition(Location pos) { throw new AssertionError(); }
             @Override public void addSingleSourcePosition(Location pos) { throw new AssertionError(); }
         };
+    }
+
+    private static void sessions() throws Exception {
+        var local = new LocalSession();
+        var store = new Storage();
+        var inventory = inventory();
         var actor = player(store, inventory);
         settings(local, actor, store, inventory);
         int capacity = LocalSession.MAX_HISTORY_SIZE;
@@ -1271,6 +1328,11 @@ public final class EditSessionChecks {
         api.getEventBus().register(listener);
         try {
             api.getEventBus().post(new PlatformsRegisteredEvent());
+            if (args.length == 0 || args[0].equals("factory")) {
+                trace.clear();
+                factory(api);
+                trace.clear();
+            }
             if (args.length == 0 || args[0].equals("ordinary")) {
                 edits(api);
                 failure();

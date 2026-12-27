@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import os
 import subprocess
 from pathlib import Path
 
@@ -14,6 +15,7 @@ from upstream.source import REVISION
 
 # The native export reached first is also the one expected in a failed load.
 OWNERS = {
+    "ManifestChecks": "com.sk89q.worldedit.WorldEditManifest",
     "NativeNbtChecks": "dev.rustfabric.worldedit.NativeNbt",
     "ActorChecks": "com.sk89q.worldedit.extension.platform.AbstractPlayerActor",
     "MaskCompletionChecks": "com.sk89q.worldedit.extension.factory.parser.mask.BlocksMaskParser",
@@ -81,8 +83,31 @@ def check_native_failure(main, export, status, text, marker):
     check_rejection(main, export, status, text, marker, wrapped=wrapped)
 
 
+def compiler_annotations(baseline, pristine):
+    # The game supplies Gson, but javac also needs its InlineMe annotation
+    # with -Xlint:all -Werror. Keep this dependency off the runtime classpath.
+    name = "error_prone_annotations-2.52.0.jar"
+    checksum = "24822b246a2da324006fc5a1c940b1d2cf9cd716e530155c39fea695d5ab01c4"
+    runtime = baseline / "worldedit-core/test/runtime.txt"
+    paths = [
+        Path(p) for p in runtime.read_text().split(os.pathsep) if Path(p).name == name
+    ]
+    if (
+        pristine["dependencies"].count([name, checksum]) != 1
+        or len(paths) != 1
+        or not paths[0].is_absolute()
+        or not paths[0].is_file()
+        or digest(paths[0]) != checksum
+    ):
+        raise ValueError(
+            "Expected the pinned compiler annotations in the source runtime"
+        )
+    return paths[0]
+
+
 def execute(args):
     _, pristine = source_inventory(args.baseline)
+    annotations = compiler_annotations(args.baseline, pristine)
     game = game_classpath(args.shared_server_cache)
     runtime = [[p.name, digest(p)] for p in game]
     candidate = read_artifact(args.candidate.resolve(), pristine, False, game=runtime)
@@ -103,7 +128,7 @@ def execute(args):
             "-Xlint:all,-path",
             "-Werror",
             "-cp",
-            classpath([jar, *game]),
+            classpath([jar, annotations, *game]),
             "-d",
             classes,
             *sources,
@@ -144,6 +169,7 @@ def execute(args):
         "source": REVISION,
         "jar": checksum,
         "callers": compiled,
+        "compiler_annotations": [annotations.name, digest(annotations)],
         "candidate_runtime": runtime,
         "results": results,
     }

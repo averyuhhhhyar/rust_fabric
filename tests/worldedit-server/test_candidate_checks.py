@@ -1,3 +1,4 @@
+import os
 import unittest
 import zipfile
 from pathlib import Path
@@ -11,6 +12,7 @@ from candidate_checks import (
     MARKERS,
     OWNERS,
     check_native_failure,
+    compiler_annotations,
     validate,
 )
 from run import digest
@@ -18,7 +20,7 @@ from run import digest
 
 class CandidateTests(unittest.TestCase):
     def test_missing_owner_or_trace_is_an_incomplete_check(self):
-        self.assertEqual(len(OWNERS), 5)
+        self.assertEqual(len(OWNERS), 6)
         self.assertEqual(len(EXPORTS), 4)
         for name, owner in OWNERS.items():
             required = {owner}
@@ -37,6 +39,25 @@ class CandidateTests(unittest.TestCase):
             if lines:
                 with self.assertRaises(ValueError):
                     validate(name, required, "\n".join(lines.splitlines()[:-1]))
+
+    def test_compiler_annotations_reject_substitution_and_ambiguity(self):
+        with TemporaryDirectory() as root:
+            base = Path(root)
+            runtime = base / "worldedit-core/test/runtime.txt"
+            runtime.parent.mkdir(parents=True)
+            jar = base / "error_prone_annotations-2.52.0.jar"
+            jar.write_bytes(b"foreign")
+            pin = "24822b246a2da324006fc5a1c940b1d2cf9cd716e530155c39fea695d5ab01c4"
+            inputs = {"dependencies": [[jar.name, pin]]}
+            runtime.write_text(str(jar))
+            with self.assertRaisesRegex(ValueError, "pinned compiler"):
+                compiler_annotations(base, inputs)
+            with patch("candidate_checks.digest", return_value=pin):
+                self.assertEqual(compiler_annotations(base, inputs), jar)
+                for entries in ([], [jar, jar], [jar.name]):
+                    runtime.write_text(os.pathsep.join(map(str, entries)))
+                    with self.assertRaisesRegex(ValueError, "pinned compiler"):
+                        compiler_annotations(base, inputs)
 
     def test_only_the_expected_rejection_counts(self):
         main = "dev.rustfabric.worldedit.replay.ActorChecks"

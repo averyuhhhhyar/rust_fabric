@@ -14,6 +14,7 @@ import com.sk89q.worldedit.extension.factory.MaskFactory;
 import com.sk89q.worldedit.extension.platform.Actor;
 import com.sk89q.worldedit.extension.platform.Locatable;
 import com.sk89q.worldedit.extension.platform.PlatformManager;
+import com.sk89q.worldedit.internal.util.LogManagerCompat;
 import com.sk89q.worldedit.math.BlockVector3;
 import com.sk89q.worldedit.session.SessionManager;
 import com.sk89q.worldedit.util.Direction;
@@ -24,14 +25,18 @@ import dev.rustfabric.worldedit.CommandArguments;
 import java.io.File;
 import java.nio.file.Path;
 import java.util.Locale;
+import org.apache.logging.log4j.Logger;
 
 /** One event bus and platform registry per WorldEdit class loader. */
 public final class WorldEdit {
+    public static final Logger logger = LogManagerCompat.getLogger();
     private static final Direction[] DIRECTIONS = Direction.values();
     private static final WorldEdit INSTANCE = new WorldEdit();
 
     private final EventBus eventBus = new EventBus();
     private final PlatformManager platformManager = new PlatformManager(this);
+    @SuppressWarnings("deprecation")
+    private final EditSessionFactory editSessionFactory = new EditSessionFactory.EditSessionFactoryImpl(this);
     private final SessionManager sessions = new SessionManager(this);
 
     private final BlockFactory blockFactory = new BlockFactory(this);
@@ -40,6 +45,12 @@ public final class WorldEdit {
     private WorldEdit() {}
 
     public static WorldEdit getInstance() { return INSTANCE; }
+    public static String getVersion() { return Version.VALUE; }
+
+    private static final class Version {
+        static final String VALUE = WorldEditManifest.load().getWorldEditVersion();
+    }
+
     public BlockFactory getBlockFactory() { return blockFactory; }
     public MaskFactory getMaskFactory() { return maskFactory; }
     public SessionManager getSessionManager() { return sessions; }
@@ -96,6 +107,10 @@ public final class WorldEdit {
         }
         throw new UnknownDirectionException(direction.name());
     }
+
+    /** @deprecated Prefer {@link #newEditSessionBuilder()}. */
+    @Deprecated
+    public EditSessionFactory getEditSessionFactory() { return editSessionFactory; }
 
     public EditSessionBuilder newEditSessionBuilder() { return new EditSessionBuilder(eventBus); }
 
