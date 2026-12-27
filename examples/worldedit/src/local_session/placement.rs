@@ -23,18 +23,36 @@ pub struct Placement {
 }
 
 impl Placement {
+    /// Resolve a placement for a pair of cuboid corners. Sessions use
+    /// the active selector's own primary position and region extrema.
     pub fn position(
         self,
         primary: Option<Point>,
         secondary: Option<Point>,
         player: Option<Point>,
     ) -> Option<Point> {
+        self.position_with(
+            player,
+            || primary,
+            || {
+                let (a, b) = primary.zip(secondary)?;
+                Some((a.min(b), a.max(b)))
+            },
+        )
+    }
+
+    fn position_with(
+        self,
+        player: Option<Point>,
+        primary: impl FnOnce() -> Option<Point>,
+        corners: impl FnOnce() -> Option<(Point, Point)>,
+    ) -> Option<Point> {
         let base = match self.kind {
             PlacementType::World => Point::ZERO,
             PlacementType::Player => player?,
-            PlacementType::Pos1 => primary?,
-            PlacementType::Min => primary?.min(secondary?),
-            PlacementType::Max => primary?.max(secondary?),
+            PlacementType::Pos1 => primary()?,
+            PlacementType::Min => corners()?.0,
+            PlacementType::Max => corners()?.1,
             PlacementType::Here => return None,
         };
         Some(base.wrapping_add(self.offset))
@@ -114,14 +132,96 @@ impl LocalSession {
     }
 
     pub fn placement_position(&self, player: Option<Point>) -> Option<Point> {
-        self.placement
-            .position(self.selector.primary, self.selector.secondary, player)
+        self.placement.position_with(
+            player,
+            || self.selector.placement_primary(),
+            || self.selector.placement_corners(),
+        )
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn placement_uses_the_full_region_and_distinguishes_primary_from_minimum() {
+        use crate::regions::SelectionMode;
+        let mut session = LocalSession::default();
+        let center = Point::new(32, 160, 32);
+        for (mode, minimum, maximum) in [
+            ("cyl", Point::new(28, 158, 28), Point::new(36, 163, 36)),
+            (
+                "ellipsoid",
+                Point::new(28, 157, 28),
+                Point::new(36, 163, 36),
+            ),
+            ("poly", Point::new(28, 158, 31), Point::new(35, 163, 36)),
+            ("convex", Point::new(28, 158, 31), Point::new(35, 163, 36)),
+        ] {
+            session.selector.switch(SelectionMode::parse(mode).unwrap());
+            session.selector.clear();
+            session.selector.set(false, center).unwrap();
+            session.set_place_at_pos1(true);
+            assert_eq!(
+                session.placement_position(None),
+                (mode != "cyl").then_some(center)
+            );
+            session.selector.set(true, Point::new(35, 163, 31)).unwrap();
+            session.set_placement(Placement {
+                kind: PlacementType::Min,
+                offset: Point::UP,
+            });
+            if matches!(mode, "poly" | "convex") {
+                assert_eq!(session.placement_position(None), None);
+            }
+            session.selector.set(true, Point::new(28, 158, 32)).unwrap();
+            session.selector.set(true, Point::new(33, 159, 36)).unwrap();
+            assert_eq!(
+                session.placement_position(None),
+                Some(minimum + Point::UP),
+                "{mode}"
+            );
+            session.set_placement(Placement {
+                kind: PlacementType::Max,
+                offset: Point::EAST,
+            });
+            assert_eq!(
+                session.placement_position(None),
+                Some(maximum + Point::EAST),
+                "{mode}"
+            );
+            session.set_place_at_pos1(true);
+            assert_eq!(session.placement_position(None), Some(center));
+        }
+    }
+
+    #[test]
+    fn sphere_placement_tracks_the_current_radius() {
+        let mut session = LocalSession::default();
+        session
+            .selector
+            .switch(crate::regions::SelectionMode::parse("sphere").unwrap());
+        session.set_place_at_pos1(true);
+        assert_eq!(session.placement_position(None), Some(Point::ZERO));
+        let center = Point::new(32, 160, 32);
+        session.selector.set(false, center).unwrap();
+        session.set_placement(Placement {
+            kind: PlacementType::Min,
+            offset: Point::ZERO,
+        });
+        assert_eq!(session.placement_position(None), None);
+        session.selector.set(true, Point::new(35, 163, 31)).unwrap();
+        assert_eq!(
+            session.placement_position(None),
+            Some(Point::new(27, 155, 27))
+        );
+        session.selector.set(true, center + Point::UP).unwrap();
+        assert_eq!(
+            session.placement_position(None),
+            Some(Point::new(31, 159, 31))
+        );
+    }
 
     #[test]
     fn pos1_does_not_need_the_second_corner_but_min_and_max_do() {

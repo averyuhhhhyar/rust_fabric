@@ -171,6 +171,28 @@ impl Selector {
             ..Self::default()
         }
     }
+    /// PlacementType.POS1 consults the selector, independently of whether
+    /// its full region is defined. A cylinder alone requires a radius.
+    pub(crate) fn placement_primary(&self) -> Option<Point> {
+        match self.mode {
+            SelectionMode::Round(Kind::Cylinder) if self.secondary.is_none() => None,
+            SelectionMode::Round(_) => Some(self.round.map_or(Point::ZERO, Round::primary)),
+            _ => self.primary,
+        }
+    }
+
+    /// PlacementType.MIN and MAX use the completed region, not the last
+    /// two clicks. Polygon edges preserve their order after a failed inset.
+    pub(crate) fn placement_corners(&self) -> Option<(Point, Point)> {
+        let region = self.selection().ok()?;
+        let bounds = region.bounds;
+        Some(if region.polygon.is_some() {
+            (bounds.pos1, bounds.pos2)
+        } else {
+            (bounds.min(), bounds.max())
+        })
+    }
+
     pub fn region(&self) -> Result<CuboidRegion> {
         let selection = self.selection()?;
         if !selection.is_cuboid() {
