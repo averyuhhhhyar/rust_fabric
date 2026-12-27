@@ -24,7 +24,7 @@ OBSERVATIONS = {
     "OverrideChecks": 5,
     "ChatChecks": 20,
     "BuilderChecks": 59,
-    "EditSessionChecks": 18,
+    "EditSessionChecks": 27,
     "LegacyBlockChecks": 17,
     "EntityCopyChecks": 7,
     "AffineChecks": 19,
@@ -77,6 +77,13 @@ CHECKS = {
     "EditSessionChecks": [
         "com.sk89q.worldedit." + name
         for name in (
+            "command.tool.BrushTool",
+            "command.tool.brush.Brush",
+            "command.tool.brush.ClipboardBrush",
+            "command.tool.brush.CylinderBrush",
+            "command.tool.brush.HollowCylinderBrush",
+            "command.tool.brush.HollowSphereBrush",
+            "command.tool.brush.SphereBrush",
             "extent.buffer.ForgetfulExtentBuffer",
             "extent.buffer.internal.BatchingExtent",
             "extent.validation.BlockChangeLimiter",
@@ -421,6 +428,7 @@ def check_native_owners(name, pair, stock, candidate):
     if name == "EditSessionChecks":
         required.add("dev.rustfabric.worldedit.EditGeometry")
         required.add("dev.rustfabric.worldedit.RegionResize")
+        required.add("dev.rustfabric.worldedit.ShapePages")
     if name in FIRST_EXPORT:
         required.add(f"dev.rustfabric.worldedit.{FIRST_EXPORT[name]}")
     if required.intersection(pair["stock"]["loaded"]) or not required.issubset(

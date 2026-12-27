@@ -8,6 +8,12 @@ import com.sk89q.worldedit.LocalSession;
 import com.sk89q.worldedit.MaxChangedBlocksException;
 import com.sk89q.worldedit.WorldEdit;
 import com.sk89q.worldedit.WorldEditException;
+import com.sk89q.worldedit.command.tool.brush.Brush;
+import com.sk89q.worldedit.command.tool.brush.ClipboardBrush;
+import com.sk89q.worldedit.command.tool.brush.CylinderBrush;
+import com.sk89q.worldedit.command.tool.brush.HollowCylinderBrush;
+import com.sk89q.worldedit.command.tool.brush.HollowSphereBrush;
+import com.sk89q.worldedit.command.tool.brush.SphereBrush;
 import com.sk89q.worldedit.entity.Player;
 import com.sk89q.worldedit.event.extent.EditSessionEvent;
 import com.sk89q.worldedit.event.platform.PlatformsRegisteredEvent;
@@ -18,13 +24,16 @@ import com.sk89q.worldedit.extension.platform.Watchdog;
 import com.sk89q.worldedit.extent.AbstractDelegateExtent;
 import com.sk89q.worldedit.extent.buffer.ForgetfulExtentBuffer;
 import com.sk89q.worldedit.extent.buffer.internal.BatchingExtent;
+import com.sk89q.worldedit.extent.clipboard.BlockArrayClipboard;
 import com.sk89q.worldedit.extent.inventory.BlockBag;
 import com.sk89q.worldedit.extent.validation.BlockChangeLimiter;
 import com.sk89q.worldedit.extent.world.SideEffectExtent;
 import com.sk89q.worldedit.function.biome.BiomeReplace;
 import com.sk89q.worldedit.function.mask.Mask;
+import com.sk89q.worldedit.function.mask.MaskIntersection;
 import com.sk89q.worldedit.function.operation.Operations;
 import com.sk89q.worldedit.function.operation.RunContext;
+import com.sk89q.worldedit.function.pattern.Pattern;
 import com.sk89q.worldedit.math.BlockVector2;
 import com.sk89q.worldedit.math.BlockVector3;
 import com.sk89q.worldedit.regions.AbstractRegion;
@@ -37,6 +46,7 @@ import com.sk89q.worldedit.regions.RegionIntersection;
 import com.sk89q.worldedit.regions.RegionOperationException;
 import com.sk89q.worldedit.regions.selector.CuboidRegionSelector;
 import com.sk89q.worldedit.registry.state.Property;
+import com.sk89q.worldedit.session.ClipboardHolder;
 import com.sk89q.worldedit.session.request.Request;
 import com.sk89q.worldedit.session.request.RequestSelection;
 import com.sk89q.worldedit.util.Location;
@@ -54,6 +64,7 @@ import com.sk89q.worldedit.world.block.BaseBlock;
 import com.sk89q.worldedit.world.block.BlockState;
 import com.sk89q.worldedit.world.block.BlockStateHolder;
 import com.sk89q.worldedit.world.block.BlockType;
+import com.sk89q.worldedit.world.item.ItemType;
 import com.sk89q.worldedit.world.chunk.Chunk;
 import com.sk89q.worldedit.world.registry.BundledRegistries;
 import com.sk89q.worldedit.world.snapshot.SnapshotRepository;
@@ -785,6 +796,56 @@ public final class EditSessionChecks {
         System.out.println("RF_RESULT sections " + cube.getChunks() + " " + cube.getChunkCubes());
     }
 
+    private static void shapes(WorldEdit api) throws Exception {
+        var origin = BlockVector3.ZERO;
+        var points = new ArrayList<BlockVector3>();
+        var pattern = new Pattern() {
+            private final BaseBlock block = state("shape").toBaseBlock();
+            @Override public BaseBlock applyBlock(BlockVector3 point) {
+                points.add(point);
+                return block;
+            }
+        };
+        var store = new Storage();
+        try (var edit = api.newEditSession(store)) {
+            int sphere = edit.makeSphere(origin, pattern, 5, true);
+            assert points.size() > 512;
+            int shell = edit.makeSphere(origin, pattern, 2, 1.5, 3, false);
+            int flat = edit.makeSphere(origin, pattern, -0.5, 1, 0, true);
+            System.out.println("RF_RESULT ellipsoid " + List.of(sphere, shell, flat) + " " + points);
+            points.clear();
+
+            assert edit.makeCylinder(null, null, 23, 0, true) == 0;
+            int bottom = edit.makeCylinder(A, pattern, 1, -3, true);
+            assert points.stream().allMatch(p -> p.y() >= A.y() && p.y() < A.y() + 3);
+            int top = edit.makeCylinder(B, pattern, 2, 3, 4, false);
+            int rows = points.size();
+            assert rows > 0;
+            edit.makeCylinder(origin, pattern, 1, Integer.MIN_VALUE, true);
+            assert points.size() == rows;
+            System.out.println("RF_RESULT cylinder " + List.of(bottom, top) + " " + points);
+            points.clear();
+
+            edit.makeCone(origin, pattern, 0, 1, 4, true, 1);
+            assert points.isEmpty();
+            int cone = edit.makeCone(origin, pattern, 3, 2, -4, false, 0.6);
+            assert points.size() == 36;
+            int pyramid = edit.makePyramid(origin, pattern, 4, false);
+            assert points.size() == 100;
+            System.out.println("RF_RESULT layers " + List.of(cone, pyramid) + " " + points);
+            points.clear();
+        }
+        try (var edit = api.newEditSessionBuilder().world(new Storage()).maxBlocks(3).build()) {
+            try {
+                edit.makePyramid(origin, pattern, 6, true);
+                throw new AssertionError("Missing shape limit");
+            } catch (MaxChangedBlocksException expected) {
+                assert expected.getBlockLimit() == 3 && points.size() == 4;
+                System.out.println("RF_RESULT shape-limit " + edit.size() + " " + points);
+            }
+        }
+    }
+
     private static final class Messages {
         private static TranslationManager manager;
 
@@ -795,6 +856,126 @@ public final class EditSessionChecks {
             }
             return manager;
         }
+    }
+
+    @SuppressWarnings("deprecation")
+    private static void brushes(WorldEdit api, Platform platform) throws Exception {
+        var storage = new Storage();
+        var session = new LocalSession();
+        var item = new ItemType("test:brush") {
+            @Override public boolean hasBlockType() { return false; }
+        };
+        var tool = session.getBrushTool(item);
+        assert tool == session.getBrushTool(item) && tool == session.getBrush(item);
+        assert tool.getBrush() instanceof SphereBrush && tool.getSize() == 1 && tool.getMaterial() == null;
+        var ranges = new ArrayList<Integer>();
+        for (int input : new int[] { -1, 0, 31, 500, 501, Integer.MAX_VALUE, Integer.MIN_VALUE }) {
+            tool.setRange(input);
+            ranges.add(tool.getRange());
+        }
+        assert ranges.equals(List.of(500, 0, 31, 500, 500, 500, 500));
+        var origin = BlockVector3.at(0, 33, -3);
+        var target = new Location[] { new Location(storage, 0.75, 33.5, -2.25) };
+        var calls = new ArrayList<String>();
+        var bag = new BlockBag() {
+            @Override public void fetchBlock(BlockState state) { throw new AssertionError(); }
+            @Override public void storeBlock(BlockState state, int amount) { throw new AssertionError(); }
+            @Override public void flushChanges() { calls.add("flush"); }
+            @Override public void addSourcePosition(Location pos) { throw new AssertionError(); }
+            @Override public void addSingleSourcePosition(Location pos) { throw new AssertionError(); }
+        };
+        Mask stop = p -> false;
+        var actor = (Player) Proxy.newProxyInstance(Player.class.getClassLoader(), new Class<?>[]{Player.class},
+            (self, method, params) -> switch (method.getName()) {
+                case "getExtent", "getWorld" -> storage;
+                case "isPlayer" -> true;
+                case "hasPermission" -> params[0].equals("test.custom");
+                case "getInventoryBlockBag" -> bag;
+                case "printError" -> { calls.add("error"); yield null; }
+                case "getBlockTrace" -> {
+                    assert params.length == 3 && params[0].equals(23) && params[1].equals(true) && params[2] == stop;
+                    calls.add("trace");
+                    yield target[0];
+                }
+                case "hashCode" -> System.identityHashCode(self);
+                case "equals" -> self == params[0];
+                default -> throw new AssertionError(method);
+            });
+        assert !tool.canUse(actor);
+        var fill = state("brush-fill");
+        tool.setSize(1.25);
+        tool.setRange(23);
+        tool.setTraceMask(stop);
+        tool.setFill(fill);
+        tool.setMask(p -> p.y() == 33);
+        session.setMask(p -> p.x() == 0);
+        Brush custom = (edit, at, material, radius) -> {
+            assert at.equals(origin) && radius == 1.25 && material == fill;
+            assert edit.getMask() instanceof MaskIntersection;
+            calls.add("build");
+            edit.setBlock(at, material);
+            edit.setBlock(at.add(1, 0, 0), material);
+            edit.setBlock(at.add(0, 1, 0), material);
+        };
+        assert session.forceBrush(item, custom, "test.custom") == tool && tool.canUse(actor);
+        assert tool.getBrush() == custom && tool.getTraceMask() == stop && tool.getMaterial() == fill;
+        System.out.println("RF_RESULT brush-bind " + ranges + " " + tool.getRange() + " " + tool.getSize());
+        assert tool.actPrimary(platform, api.getConfiguration(), actor, session);
+        assert storage.values.keySet().equals(Set.of(origin)) && storage.getBlock(origin).equals(fill);
+        assert session.undo(null, actor) != null && storage.getBlock(origin).equals(storage.initial.toImmutableState());
+        assert calls.equals(List.of("trace", "build"));
+        System.out.println("RF_RESULT brush-masks " + calls + " " + origin);
+
+        calls.clear();
+        session.setUseInventory(true);
+        session.setMask(new MaskIntersection(p -> true));
+        session.forceBrush(item, (edit, at, material, radius) -> {
+            assert edit.getMask() == session.getMask();
+            throw new MaxChangedBlocksException(1);
+        }, "test.custom");
+        assert tool.actPrimary(platform, api.getConfiguration(), actor, session);
+        var failure = new IllegalStateException("brush");
+        session.forceBrush(item, (edit, at, material, radius) -> { throw failure; }, "test.custom");
+        try {
+            tool.actPrimary(platform, api.getConfiguration(), actor, session);
+            throw new AssertionError("Brush failure lost");
+        } catch (IllegalStateException expected) {
+            assert expected == failure;
+        }
+        target[0] = null;
+        assert tool.actPrimary(platform, api.getConfiguration(), actor, session);
+        assert calls.equals(List.of("trace", "error", "flush", "trace", "flush", "trace", "error")) : calls;
+        session.setTool(item, null);
+        assert session.getBrush(item) == null && session.forceBrush(item, custom, "test.custom") != tool;
+        System.out.println("RF_RESULT brush-errors " + calls);
+
+        var counts = new ArrayList<Integer>();
+        for (var shape : List.<Brush>of(new SphereBrush(), new HollowSphereBrush(),
+                new CylinderBrush(3), new HollowCylinderBrush(3))) {
+            var store = new Storage();
+            try (var edit = api.newEditSessionBuilder().world(store).build()) {
+                shape.build(edit, origin, fill, 2);
+            }
+            counts.add(store.values.size());
+            assert store.values.values().stream().allMatch(block -> block.toImmutableState().equals(fill));
+        }
+        assert counts.get(0) > counts.get(1) && counts.get(1) > 0
+            && counts.get(2) > counts.get(3) && counts.get(3) > 0 : counts;
+        System.out.println("RF_RESULT brush-shapes " + counts);
+
+        var clipboard = new BlockArrayClipboard(new CuboidRegion(BlockVector3.ZERO, BlockVector3.at(2, 0, 0)));
+        clipboard.setOrigin(BlockVector3.ZERO);
+        for (int x = 0; x < 3; x++) clipboard.setBlock(BlockVector3.at(x, 0, 0), fill);
+        var holder = new ClipboardHolder(clipboard);
+        var pasted = new Storage();
+        try (var edit = api.newEditSessionBuilder().world(pasted).build()) {
+            new ClipboardBrush(holder, false, false, false, false, false, p -> p.x() != 1)
+                .build(edit, origin, null, 0);
+            new ClipboardBrush(holder, false, true).build(edit, origin.add(0, 2, 0), null, 0);
+        }
+        assert pasted.values.keySet().equals(Set.of(origin.add(-1, 0, 0), origin.add(1, 0, 0),
+            origin.add(0, 2, 0), origin.add(1, 2, 0), origin.add(2, 2, 0))) : pasted.values;
+        System.out.println("RF_RESULT brush-paste " + pasted.values.keySet().stream().map(Object::toString).sorted().toList());
     }
 
     public static void main(String[] args) throws Exception {
@@ -845,6 +1026,14 @@ public final class EditSessionChecks {
                 resizing();
                 surfaces(api);
                 chunks();
+            }
+            if (args.length == 0 || args[0].equals("shapes")) {
+                trace.clear();
+                shapes(api);
+            }
+            if (args.length == 0 || args[0].equals("brushes")) {
+                trace.clear();
+                brushes(api, platform);
             }
         } finally {
             api.getEventBus().unregister(listener);

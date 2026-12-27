@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! GenerationCommands and EditSession shape algorithms. Keep Java's signed
 //! symmetry order and duplicate axis points, which affect counts and patterns.
+mod geometry;
+
 use super::{
     Arguments, Call,
     arguments::{double, integer},
@@ -57,49 +59,7 @@ pub(super) fn make_sphere(
     hollow: bool,
     mut place: impl FnMut(Point) -> Result<()>,
 ) -> Result<()> {
-    let [rx, ry, rz] = radius.map(|r| r + 0.5);
-    let (ix, iy, iz) = (1. / rx, 1. / ry, 1. / rz);
-    let squared = |v: f64| v * v;
-    for x in 0..=rx.ceil() as i32 {
-        let xx = squared(f64::from(x) * ix);
-        let xx1 = squared(f64::from(x + 1) * ix);
-        if xx > 1. {
-            break;
-        }
-        for y in 0..=ry.ceil() as i32 {
-            let yy = squared(f64::from(y) * iy);
-            let yy1 = squared(f64::from(y + 1) * iy);
-            if xx + yy > 1. {
-                break;
-            }
-            for z in 0..=rz.ceil() as i32 {
-                let zz = squared(f64::from(z) * iz);
-                if xx + yy + zz > 1. {
-                    break;
-                }
-                if hollow
-                    && xx1 + yy + zz <= 1.
-                    && xx + yy1 + zz <= 1.
-                    && xx + yy + squared(f64::from(z + 1) * iz) <= 1.
-                {
-                    continue;
-                }
-                for point in [
-                    Point::new(x, y, z),
-                    Point::new(-x, y, z),
-                    Point::new(x, -y, z),
-                    Point::new(x, y, -z),
-                    Point::new(-x, -y, z),
-                    Point::new(x, -y, -z),
-                    Point::new(-x, y, -z),
-                    Point::new(-x, -y, -z),
-                ] {
-                    place(point)?;
-                }
-            }
-        }
-    }
-    Ok(())
+    geometry::Shape::Sphere(radius).place(hollow, |[x, y, z]| place(Point::new(x, y, z)))
 }
 
 /// EditSession.makeCylinder moves the base first, then clamps the base
@@ -144,38 +104,7 @@ pub(super) fn make_cylinder(
     hollow: bool,
     mut place: impl FnMut(Point) -> Result<()>,
 ) -> Result<()> {
-    let [rx, rz] = radius.map(|r| r + 0.5);
-    let (ix, iz) = (1. / rx, 1. / rz);
-    let squared = |v: f64| v * v;
-    for x in 0..=rx.ceil() as i32 {
-        let xx = squared(f64::from(x) * ix);
-        if xx > 1. {
-            break;
-        }
-        for z in 0..=rz.ceil() as i32 {
-            let zz = squared(f64::from(z) * iz);
-            if xx + zz > 1. {
-                break;
-            }
-            if hollow
-                && squared(f64::from(x + 1) * ix) + zz <= 1.
-                && xx + squared(f64::from(z + 1) * iz) <= 1.
-            {
-                continue;
-            }
-            for y in 0..height {
-                quadrants(x, y, z, &mut place)?;
-            }
-        }
-    }
-    Ok(())
-}
-
-fn quadrants(x: i32, y: i32, z: i32, place: &mut impl FnMut(Point) -> Result<()>) -> Result<()> {
-    for (dx, dz) in [(x, z), (-x, z), (x, -z), (-x, -z)] {
-        place(Point::new(dx, y, dz))?;
-    }
-    Ok(())
+    geometry::Shape::Cylinder(radius, height).place(hollow, |[x, y, z]| place(Point::new(x, y, z)))
 }
 
 pub(super) fn cone(call: &mut Call, args: &mut Arguments) -> Result<()> {
@@ -206,43 +135,13 @@ pub(super) fn cone(call: &mut Call, args: &mut Arguments) -> Result<()> {
 }
 
 fn make_cone(
-    [rx, rz]: [f64; 2],
+    radius: [f64; 2],
     height: i32,
     thickness: Option<f64>,
     mut place: impl FnMut(Point) -> Result<()>,
 ) -> Result<()> {
-    let layers = height.wrapping_abs();
-    let height2 = f64::from(height).powi(2);
-    let x2 = rx * rx;
-    let z2 = rz * rz;
-    for y in 0..layers {
-        let taper = f64::from(y - layers).powi(2) / height2;
-        for x in 0..=rx.ceil() as i32 {
-            let xx = f64::from(x).powi(2) / x2;
-            // Once a nonnegative coordinate passes the surface, no larger
-            // coordinate on the same axis can be inside it.
-            if xx > taper {
-                break;
-            }
-            for z in 0..=rz.ceil() as i32 {
-                let zz = f64::from(z).powi(2) / z2;
-                if xx + zz > taper {
-                    break;
-                }
-                if let Some(t) = thickness {
-                    let next_layer = f64::from(y) + t;
-                    let x_inside = (f64::from(x) + t).powi(2) / x2 + zz <= taper;
-                    let z_inside = xx + (f64::from(z) + t).powi(2) / z2 <= taper;
-                    let y_inside = xx + zz <= (next_layer - f64::from(layers)).powi(2) / height2;
-                    if x_inside && z_inside && y_inside && next_layer != f64::from(layers) {
-                        continue;
-                    }
-                }
-                quadrants(x, if height < 0 { -y } else { y }, z, &mut place)?;
-            }
-        }
-    }
-    Ok(())
+    geometry::Shape::Cone(radius, height, thickness.unwrap_or_default())
+        .place(thickness.is_some(), |[x, y, z]| place(Point::new(x, y, z)))
 }
 
 pub(super) fn pyramid(call: &mut Call, args: &mut Arguments) -> Result<()> {
@@ -268,17 +167,7 @@ fn make_pyramid(
     hollow: bool,
     mut place: impl FnMut(Point) -> Result<()>,
 ) -> Result<()> {
-    for y in 0..height {
-        let size = height - 1 - y;
-        for x in 0..=size {
-            for z in 0..=size {
-                if !hollow || z == size || x == size {
-                    quadrants(x, y, z, &mut place)?;
-                }
-            }
-        }
-    }
-    Ok(())
+    geometry::Shape::Pyramid(height).place(hollow, |[x, y, z]| place(Point::new(x, y, z)))
 }
 
 #[cfg(test)]

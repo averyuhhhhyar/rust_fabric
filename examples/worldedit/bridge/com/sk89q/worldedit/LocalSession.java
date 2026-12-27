@@ -4,11 +4,13 @@
 package com.sk89q.worldedit;
 
 import com.sk89q.worldedit.command.tool.BlockTool;
+import com.sk89q.worldedit.command.tool.BrushTool;
 import com.sk89q.worldedit.command.tool.InvalidToolBindException;
 import com.sk89q.worldedit.command.tool.NavigationWand;
 import com.sk89q.worldedit.command.tool.SelectionWand;
 import com.sk89q.worldedit.command.tool.SinglePickaxe;
 import com.sk89q.worldedit.command.tool.Tool;
+import com.sk89q.worldedit.command.tool.brush.Brush;
 import com.sk89q.worldedit.entity.Player;
 import com.sk89q.worldedit.extension.platform.Actor;
 import com.sk89q.worldedit.extension.platform.Locatable;
@@ -327,6 +329,30 @@ public class LocalSession {
             dirty.set(true);
         }
         return navDefault;
+    }
+
+    public BrushTool getBrush(ItemType item) {
+        return getTool(item) instanceof BrushTool brush ? brush : null;
+    }
+
+    @Deprecated
+    public BrushTool getBrushTool(ItemType item) throws InvalidToolBindException {
+        var existing = getBrush(item);
+        if (existing != null) return existing;
+        var tool = new BrushTool("worldedit.brush.sphere");
+        setTool(item, tool);
+        return tool;
+    }
+
+    public BrushTool forceBrush(ItemType item, Brush brush, String permission) throws InvalidToolBindException {
+        var existing = getBrush(item);
+        if (existing == null) {
+            var tool = new BrushTool(brush, permission);
+            setTool(item, tool);
+            return tool;
+        }
+        existing.setBrush(brush, permission);
+        return existing;
     }
 
     public void setTool(ItemType item, Tool tool) throws InvalidToolBindException {

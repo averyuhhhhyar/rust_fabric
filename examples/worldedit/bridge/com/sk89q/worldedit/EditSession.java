@@ -62,6 +62,7 @@ import com.sk89q.worldedit.world.block.BlockStateHolder;
 import com.sk89q.worldedit.world.block.BlockType;
 import com.sk89q.worldedit.world.block.BlockTypes;
 import dev.rustfabric.worldedit.EditGeometry;
+import dev.rustfabric.worldedit.ShapePages;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -277,6 +278,68 @@ public class EditSession implements Extent, AutoCloseable {
         var visitor = new RegionVisitor(region, new RegionMaskingFilter(mask, replace));
         Operations.completeLegacy(visitor);
         return visitor.getAffected();
+    }
+
+    private enum Shape { SPHERE, CYLINDER, CONE, PYRAMID }
+
+    // The second dimension is the thickness for a cone. Only pure offsets
+    // are batched. The pattern sees every position in order, including
+    // repeated axes, and any failure stops subsequent writes immediately.
+    private int generate(Shape shape, BlockVector3 origin, Pattern pattern, double x, double y, double z,
+                         int height, boolean filled) throws MaxChangedBlocksException {
+        int[] page = new int[3 + 512 * 3];
+        int affected = 0;
+        do {
+            int words = ShapePages.page(page, shape.ordinal(), x, y, z, height, filled);
+            if (words < 0 || words > page.length - 3 || words % 3 != 0) {
+                throw new IllegalStateException("Invalid shape page");
+            }
+            for (int i = 3; i < words + 3; i += 3) {
+                if (setBlock(origin.add(page[i], page[i + 1], page[i + 2]), pattern)) affected++;
+            }
+        } while (page[0] >= 0);
+        return affected;
+    }
+
+    public int makeSphere(BlockVector3 position, Pattern pattern, double radius, boolean filled)
+            throws MaxChangedBlocksException {
+        return makeSphere(position, pattern, radius, radius, radius, filled);
+    }
+
+    public int makeSphere(BlockVector3 position, Pattern pattern, double x, double y, double z, boolean filled)
+            throws MaxChangedBlocksException {
+        return generate(Shape.SPHERE, position, pattern, x, y, z, 0, filled);
+    }
+
+    public int makeCylinder(BlockVector3 position, Pattern pattern, double radius, int height, boolean filled)
+            throws MaxChangedBlocksException {
+        return makeCylinder(position, pattern, radius, radius, height, filled);
+    }
+
+    public int makeCylinder(BlockVector3 position, Pattern pattern, double x, double z, int height, boolean filled)
+            throws MaxChangedBlocksException {
+        if (height == 0) return 0;
+        if (height < 0) {
+            height = -height;
+            position = position.subtract(0, height, 0);
+        }
+        // A floor-clamped start skips the ceiling query in the stock API.
+        if (position.y() < world.getMinY()) {
+            position = position.withY(world.getMinY());
+        } else if (position.y() + height - 1 > world.getMaxY()) {
+            height = world.getMaxY() - position.y() + 1;
+        }
+        return generate(Shape.CYLINDER, position, pattern, x, 0, z, height, filled);
+    }
+
+    public int makeCone(BlockVector3 position, Pattern pattern, double x, double z, int height,
+                        boolean filled, double thickness) throws MaxChangedBlocksException {
+        return generate(Shape.CONE, position, pattern, x, thickness, z, height, filled);
+    }
+
+    public int makePyramid(BlockVector3 position, Pattern pattern, int size, boolean filled)
+            throws MaxChangedBlocksException {
+        return generate(Shape.PYRAMID, position, pattern, 0, 0, 0, size, filled);
     }
 
     public int center(Region region, Pattern pattern) throws MaxChangedBlocksException {

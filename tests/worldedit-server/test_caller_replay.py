@@ -168,6 +168,7 @@ class Replay(unittest.TestCase):
                     if name == "EditSessionChecks":
                         required.append("dev.rustfabric.worldedit.EditGeometry")
                         required.append("dev.rustfabric.worldedit.RegionResize")
+                        required.append("dev.rustfabric.worldedit.ShapePages")
                     if name in FIRST_EXPORT:
                         required.append(
                             "dev.rustfabric.worldedit." + FIRST_EXPORT[name]
