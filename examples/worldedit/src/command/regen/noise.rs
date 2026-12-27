@@ -4,8 +4,8 @@
 //! Decode a complete detached FEATURES snapshot before opening the edit.
 //! The game supplies block states, optional biome palette indices, and
 //! sparse block-entity NBT from the same generation pass.
-use super::super::generation_data::Reader;
 use super::{Biome, BiomeVolume, Context, Error, JObject, Java, Point, Result, Selection, StateId};
+use crate::extent::transfer::Reader;
 use fabric::java::JByteArray;
 use std::{collections::BTreeMap, sync::Arc};
 
@@ -158,10 +158,7 @@ fn decode(payload: &[u8], count: usize, biomes: bool) -> Result<Terrain> {
         palette.push(Biome::from_key(key).ok_or_else(invalid)?);
     }
     let biomes = biomes.then_some(BiomeVolume { palette, cells });
-    let mut entities = BTreeMap::new();
-    input.tags(count, |row, tag| {
-        entities.insert(row, tag);
-    })?;
+    let entities = input.tag_map(count)?;
     Ok(Terrain {
         states,
         biomes,

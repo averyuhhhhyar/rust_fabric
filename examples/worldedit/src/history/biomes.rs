@@ -5,6 +5,7 @@
 use crate::{Error, Result};
 use fabric::server::{
     biomes::{Biome, BiomeBatch, BiomeEdits},
+    blocks::BlockPos,
     commands::Context,
 };
 
@@ -15,6 +16,17 @@ pub(super) struct BiomeChanges {
 }
 
 impl BiomeChanges {
+    pub(super) fn len(&self) -> usize {
+        self.after.len()
+    }
+
+    pub(super) fn rows(&self) -> impl Iterator<Item = (BlockPos, Option<&Biome>, &Biome)> {
+        self.after
+            .iter()
+            .zip(self.before.iter())
+            .map(|((at, key), old)| (at, old, key))
+    }
+
     pub fn bytes(&self) -> usize {
         self.before.retained_bytes() + self.after.retained_bytes()
     }

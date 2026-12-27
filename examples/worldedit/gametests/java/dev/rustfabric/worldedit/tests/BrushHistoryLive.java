@@ -44,6 +44,46 @@ import net.minecraft.world.phys.Vec3;
 final class BrushHistoryLive {
     private BrushHistoryLive() {}
 
+    private static boolean namedBarrel(GameTestHelper test, BlockPos at) {
+        return test.getLevel().getBlockEntity(at) instanceof net.minecraft.world.level.block.entity.BarrelBlockEntity barrel
+                && barrel.getCustomName() != null && barrel.getCustomName().getString().equals("Tin");
+    }
+
+    private static void richHistory(GameTestHelper test, LocalSession session, Player actor,
+                                    Consumer<String> run, BlockPos at) {
+        session.clearHistory();
+        run.accept("//set minecraft:barrel{CustomName:\"Tin\"}");
+        test.assertTrue(namedBarrel(test, at), "No named barrel before history test");
+        run.accept("//set stone");
+        var removal = session.undo(null, actor);
+        test.assertTrue(removal != null && namedBarrel(test, at), "Undo lost previous block entity");
+        var insertion = session.undo(null, actor);
+        test.assertTrue(insertion != null && test.getLevel().getBlockState(at).is(Blocks.DIRT),
+                "Undo retained a removed barrel");
+        test.assertTrue(session.redo(null, actor) == insertion && namedBarrel(test, at),
+                "Redo lost current block entity");
+        test.assertTrue(session.redo(null, actor) == removal && test.getLevel().getBlockState(at).is(Blocks.STONE),
+                "Redo returned a different removal");
+        run.accept("//undo 2");
+        test.assertTrue(test.getLevel().getBlockState(at).is(Blocks.DIRT), "Command could not replay materialized tags");
+
+        var point = FabricAdapter.get().adapt(at);
+        var world = actor.getWorld();
+        var original = world.getBiome(point);
+        var target = original.id().equals("minecraft:desert") ? "minecraft:plains" : "minecraft:desert";
+        run.accept("//setbiome " + target);
+        test.assertTrue(world.getBiome(point).id().equals(target), "Missing native biome edit");
+        var climate = session.undo(null, actor);
+        test.assertTrue(climate != null && world.getBiome(point).equals(original), "Undo lost previous biome");
+        test.assertTrue(session.redo(null, actor) == climate && world.getBiome(point).id().equals(target),
+                "Redo lost biome identity");
+        run.accept("//undo");
+        test.assertTrue(world.getBiome(point).equals(original), "Command could not replay materialized biome");
+        session.clearHistory();
+        System.out.println("RF_HISTORY_DATA native block entities and biomes shared across command and API replay OK");
+    }
+
+
     private static void raisedHistory(GameTestHelper test, LocalSession session, Player actor,
                                       Consumer<String> run, BlockPos at) throws Exception {
         int previous = LocalSession.MAX_HISTORY_SIZE;
@@ -393,6 +433,7 @@ final class BrushHistoryLive {
             run.accept("//undo");
             test.assertTrue(level.getBlockState(at).is(Blocks.DIRT), "Direct clear left stale command edits");
             raisedHistory(test, session, actor, run, at);
+            richHistory(test, session, actor, run, at);
             var detached = MaskLive.run(test, actor, session, run, at);
 
             session.remember(original);

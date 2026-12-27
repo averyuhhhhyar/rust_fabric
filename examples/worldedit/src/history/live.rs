@@ -4,7 +4,7 @@
 //! Keep the original on the JVM. The actor's single cursor holds only the
 //! identity of the owner session and an occurrence slot in that session.
 use super::{ChangeSet, History, identify, unavailable};
-use crate::{Error, Result, local_session};
+use crate::{Error, Result, extent::transfer, local_session};
 use fabric::{
     java::{JByteArray, JObject, Java},
     server::commands::{Context, with_java_player},
@@ -54,9 +54,10 @@ fn invoke(
 ) -> fabric::Result<bool> {
 }
 
+#[allow(clippy::too_many_arguments)]
 #[fabric::java_method(
     class = "dev.rustfabric.worldedit.LiveEdits",
-    descriptor = "(Ljava/lang/Object;Ljava/lang/String;JI[I)Z"
+    descriptor = "(Ljava/lang/Object;Ljava/lang/String;JI[II[B[BLjava/lang/String;)Z"
 )]
 fn materialize(
     java: &mut Java,
@@ -65,34 +66,85 @@ fn materialize(
     instance: i64,
     slot: i32,
     rows: &JObject<'_>,
+    blocks: i32,
+    before: &JObject<'_>,
+    after: &JObject<'_>,
+    palette: &str,
 ) -> fabric::Result<bool> {
 }
 
-// An API caller can inspect, mutate, retain and replay the returned edit.
-// Transfer the exact block rows once, only when this is representable in a
-// single bounded page. Never substitute a partial history for a richer edit.
-fn transferable(change: &ChangeSet) -> bool {
-    (1..=super::BATCH).contains(&change.blocks.len())
-        && change.before.is_empty()
-        && change.after.is_empty()
-        && change.occupants.is_empty()
-        && change.biomes.is_empty()
+// Build one bounded page before touching the JVM or advancing the cursor.
+// Native replay writes the blocks, then the biome edits. The public history
+// walks that same sequence backwards for undo. Source palette slots are
+// batch-local, so translate both sides by key in order of first occurrence.
+struct Page {
+    rows: Vec<[i32; 5]>,
+    before: Vec<u8>,
+    after: Vec<u8>,
+    palette: String,
 }
 
-fn block_rows(change: &ChangeSet) -> Vec<[i32; 5]> {
-    change
-        .blocks
+fn page(change: &ChangeSet) -> Option<Page> {
+    let count = change.blocks.len();
+    let n = change
+        .biomes
         .iter()
-        .map(|row| {
-            [
-                row.at.x,
-                row.at.y,
-                row.at.z,
-                row.before.raw(),
-                row.after.raw(),
-            ]
-        })
-        .collect()
+        .try_fold(count, |n, b| n.checked_add(b.len()))?;
+    if !(1..=super::BATCH).contains(&n) || !change.occupants.is_empty() {
+        return None;
+    }
+    let mut out = Page {
+        rows: Vec::with_capacity(n),
+        before: transfer::encode(&change.before, count).ok()?,
+        after: transfer::encode(&change.after, count).ok()?,
+        palette: String::new(),
+    };
+    out.rows.extend(change.blocks.iter().map(|row| {
+        [
+            row.at.x,
+            row.at.y,
+            row.at.z,
+            row.before.raw(),
+            row.after.raw(),
+        ]
+    }));
+    let mut keys = std::collections::HashMap::new();
+    for batch in &change.biomes {
+        for (at, old, new) in batch.rows() {
+            let previous = palette_slot(&mut keys, &mut out.palette, old?.key())?;
+            let current = palette_slot(&mut keys, &mut out.palette, new.key())?;
+            out.rows.push([at.x, at.y, at.z, previous, current]);
+        }
+    }
+    (out.rows.len() == n).then_some(out)
+}
+
+fn palette_slot<'a>(
+    slots: &mut std::collections::HashMap<&'a str, i32>,
+    keys: &mut String,
+    key: &'a str,
+) -> Option<i32> {
+    if let Some(&slot) = slots.get(key) {
+        return Some(slot);
+    }
+    if !keys.is_empty() {
+        keys.push('\n')
+    }
+    if keys.len().checked_add(key.len())? > 1 << 20 {
+        return None;
+    }
+    let slot = slots.len() as i32;
+    slots.insert(key, slot);
+    keys.push_str(key);
+    Some(slot)
+}
+
+fn tag_array<'a>(java: &mut Java<'_, 'a>, data: &[u8]) -> fabric::Result<JObject<'a>> {
+    if data.is_empty() {
+        Ok(JObject::null())
+    } else {
+        Ok(java.env.byte_array_from_slice(data)?.into())
+    }
 }
 
 impl Ticket {
@@ -286,12 +338,13 @@ fn step<'a>(
     let free = History::free(&state.history.mask());
     match state.history.step_with(redo, |change| {
         if change.live.is_none() {
-            if !transferable(change) {
+            let Some(data) = page(change) else {
                 failure = -2;
                 return Err(unavailable());
-            }
-            let rows = block_rows(change);
-            let cells = rows.as_flattened();
+            };
+            let cells = data.rows.as_flattened();
+            let before = tag_array(java, &data.before)?;
+            let after = tag_array(java, &data.after)?;
             let work = java.env.new_int_array(cells.len())?;
             work.set_region(java.env, 0, cells)?;
             if !materialize(
@@ -301,6 +354,10 @@ fn step<'a>(
                 change.instance,
                 free,
                 &work,
+                change.blocks.len() as i32,
+                &before,
+                &after,
+                &data.palette,
             )? {
                 return Err(unavailable());
             }
@@ -313,6 +370,10 @@ fn step<'a>(
                 slot: free,
             });
             change.blocks = Vec::new();
+            change.biomes = Vec::new();
+            change.before.clear();
+            change.after.clear();
+            change.tag_bytes = 0;
         }
         let ticket = change.live.as_ref().ok_or_else(unavailable)?;
         if ticket.owner != owner || !invoke(java, &request, ticket.slot, change.instance)? {
@@ -354,31 +415,48 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_complete_untagged_block_rows_cross_the_api() {
+    fn complete_pages_capture_both_tag_sets_and_reject_unsupported_actions() {
         use fabric::server::blocks::{BlockPos, StateId};
         let mut change = ChangeSet::default();
-        assert!(!transferable(&change));
+        assert!(page(&change).is_none());
         let at = BlockPos::new(-42, 96, 103);
         let air = StateId::from_raw(0).unwrap();
         let stone = StateId::from_raw(1).unwrap();
         change.record(at, air, stone, None, None);
         change.record(at, stone, air, None, None);
-        assert!(transferable(&change));
+        assert!(page(&change).is_some());
         assert_eq!(
-            block_rows(&change),
+            page(&change).unwrap().rows,
             [[-42, 96, 103, 0, 1], [-42, 96, 103, 1, 0]]
         );
         let payload: Arc<[u8]> = Arc::from([10, 0, 0, 0]);
         change.before.insert(0, payload.clone());
-        assert!(!transferable(&change));
+        change.after.insert(1, payload.clone());
+        let packed = page(&change).unwrap();
+        assert_eq!(transfer::tags(&packed.before, 2).unwrap(), change.before);
+        assert_eq!(transfer::tags(&packed.after, 2).unwrap(), change.after);
+        change.after.insert(2, payload);
+        assert!(page(&change).is_none());
         change.before.clear();
-        change.after.insert(1, payload);
-        assert!(!transferable(&change));
         change.after.clear();
         change
             .occupants
             .push(crate::extent::entities::Changes::interrupted_redo());
-        assert!(!transferable(&change));
+        assert!(page(&change).is_none());
+    }
+
+    #[test]
+    fn biome_keys_in_distinct_batches_share_one_bounded_palette() {
+        let mut keys = std::collections::HashMap::new();
+        let mut text = String::new();
+        let mut translate = |key| palette_slot(&mut keys, &mut text, key);
+        assert_eq!(translate("minecraft:plains"), Some(0));
+        assert_eq!(translate("pack:forest"), Some(1));
+        assert_eq!(translate("minecraft:plains"), Some(0));
+        assert_eq!(translate("test:third"), Some(2));
+        assert_eq!(text, "minecraft:plains\npack:forest\ntest:third");
+        let large = "x".repeat(1 << 20);
+        assert!(palette_slot(&mut keys, &mut text, &large).is_none());
     }
 
     fn edit() -> ChangeSet {

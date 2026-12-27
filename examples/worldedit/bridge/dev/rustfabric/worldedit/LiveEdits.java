@@ -11,10 +11,13 @@ import com.sk89q.worldedit.entity.Player;
 import com.sk89q.worldedit.extension.platform.Actor;
 import com.sk89q.worldedit.extent.inventory.BlockBag;
 import com.sk89q.worldedit.fabric.FabricAdapter;
+import com.sk89q.worldedit.history.change.BiomeChange3D;
 import com.sk89q.worldedit.history.change.BlockChange;
 import com.sk89q.worldedit.internal.block.BlockStateIdAccess;
 import com.sk89q.worldedit.math.BlockVector3;
 import com.sk89q.worldedit.world.World;
+import com.sk89q.worldedit.world.biome.BiomeType;
+import java.io.IOException;
 import java.util.Arrays;
 import java.util.UUID;
 import java.util.function.Function;
@@ -143,22 +146,54 @@ public final class LiveEdits {
         }
     }
 
-    public static boolean materialize(Object raw, String dimension, long instance, int slot, int[] rows) {
+    public static boolean materialize(Object raw, String dimension, long instance, int slot, int[] rows,
+                                      int blocks, byte[] previous, byte[] current, String palette) {
+        if (rows.length % 5 != 0 || rows.length > 65_536 * 5 || blocks < 0 || blocks > rows.length / 5) {
+            return false;
+        }
         var request = (Attempt) raw;
         var live = request.live;
         var server = live.session.historyPlayer().level().getServer();
         var level = server.getLevel(ResourceKey.create(Registries.DIMENSION, Identifier.parse(dimension)));
         if (level == null || HistoryWorld.identify(level) != instance) return false;
+        var names = palette.isEmpty() ? new String[0] : palette.split("\n");
+        var biomes = new BiomeType[names.length];
+        if (names.length != 0) {
+            var registry = level.registryAccess().lookupOrThrow(Registries.BIOME);
+            for (int i = 0; i < names.length; i++) {
+                var id = Identifier.tryParse(names[i]);
+                if (id == null || registry.getValue(id) == null) return false;
+                biomes[i] = BiomeType.REGISTRY.get(names[i]);
+                if (biomes[i] == null) return false;
+            }
+        }
+        // The archived edit records changes only. Publish it after the
+        // complete page has resolved against this exact world instance.
         var edit = request.factory.apply(FabricAdapter.get().fromNativeWorld(level));
         try (edit) {
             var changes = edit.getChangeSet();
-            for (int i = 0; i < rows.length; i += 5) {
+            var oldTags = new TransferTags(previous);
+            var newTags = new TransferTags(current);
+            for (int i = 0; i < blocks * 5; i += 5) {
                 var before = BlockStateIdAccess.getBlockStateById(rows[i + 3]);
                 var after = BlockStateIdAccess.getBlockStateById(rows[i + 4]);
                 if (before == null || after == null) return false;
                 var point = BlockVector3.at(rows[i], rows[i + 1], rows[i + 2]);
-                changes.add(new BlockChange(point, before, after));
+                changes.add(new BlockChange(point, oldTags.block(i / 5, before), newTags.block(i / 5, after)));
             }
+            oldTags.finish();
+            newTags.finish();
+            for (int i = blocks * 5; i < rows.length; i += 5) {
+                int oldIndex = rows[i + 3];
+                int newIndex = rows[i + 4];
+                if (oldIndex < 0 || oldIndex >= biomes.length || newIndex < 0 || newIndex >= biomes.length) {
+                    return false;
+                }
+                var point = BlockVector3.at(rows[i], rows[i + 1], rows[i + 2]);
+                changes.add(new BiomeChange3D(point, biomes[oldIndex], biomes[newIndex]));
+            }
+        } catch (IOException malformed) {
+            return false;
         }
         if (live.session.edits() != live) return false;
         live.store(slot, edit);

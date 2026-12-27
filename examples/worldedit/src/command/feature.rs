@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! GenerationCommands feature placement. Java supplies a bounded, owned
 //! plan. Only the normal edit session can apply it or create an undo entry.
-use super::{Arguments, Call, Point, Result, generation_data::Reader};
+use super::{Arguments, Call, Point, Result};
+use crate::extent::transfer::Reader;
 use crate::{Error, edit_session::EditSession};
 use fabric::server::blocks::StateId;
 use fabric::{

@@ -7,3 +7,4 @@ pub(crate) mod clipboard;
 pub(crate) mod entities;
 mod entity_tags;
 pub(crate) mod schematic;
+pub(crate) mod transfer;
