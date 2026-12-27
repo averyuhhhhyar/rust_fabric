@@ -144,6 +144,25 @@ pub(super) fn install() {
         return;
     }
     let tick = ClientTickEvents::END_CLIENT_TICK.require_player();
+    if std::env::var("RUST_FABRIC_TICKS").as_deref() == Ok("peer_history") {
+        tick.changed(Player::selected_slot())
+            .snapshot(Player::health())
+            .skip_if_busy()
+            .cancel_on_disconnect()
+            .register_async(|_| async { add(0, 1) })
+            .unwrap();
+        tick.once()
+            .snapshot(Player::health())
+            .skip_if_busy()
+            .cancel_on_disconnect()
+            .register_async(|_| async { add(1, 1) })
+            .unwrap();
+        tick.once().register_local(|_| {
+            add(2, 1);
+            Ok(())
+        });
+        return;
+    }
     if matches!(
         std::env::var("RUST_FABRIC_TICKS").as_deref(),
         Ok("network" | "replacement")

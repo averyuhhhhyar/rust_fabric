@@ -278,6 +278,66 @@ public final class Check {
         }
     }
 
+    private static void history(long events, int changes, int once, int local)
+            throws ReflectiveOperationException, InterruptedException {
+        awaitCount(END_BUSY, 0);
+        totals(events, changes, once, local);
+    }
+
+    private static void peerHistory(Minecraft client) throws ReflectiveOperationException, InterruptedException {
+        var player = client.player;
+        var slots = player.inventory;
+        tick(client);
+        history(1, 0, 1, 1);
+        slots.selected = 1;
+        tick(client);
+        history(2, 1, 1, 1);
+
+        // Keep player and level. Only connection-scoped listeners reset.
+        var previous = client.connection;
+        client.connection = new ClientPacketListener();
+        JOIN.handler().onPlayReady(client.connection, new Object(), client);
+        slots.selected = 2;
+        tick(client);
+        history(4, 1, 2, 1);
+        JOIN.handler().onPlayReady(client.connection, new Object(), client);
+        retireFromNetwork(client, previous);
+        tick(client);
+        history(6, 1, 2, 1);
+        slots.selected = 3;
+        tick(client);
+        history(7, 2, 2, 1);
+
+        // The interrupted getter returns 4 after the new session sampled 5.
+        // It cannot change that baseline or trigger an obsolete capture.
+        slots.selected = 4;
+        slots.onSlot = () -> {
+            client.connection = new ClientPacketListener();
+            JOIN.handler().onPlayReady(client.connection, new Object(), client);
+            slots.selected = 5;
+            tick(client);
+        };
+        tick(client);
+        history(9, 2, 3, 1);
+        tick(client);
+        history(9, 2, 3, 1);
+        slots.selected = 6;
+        tick(client);
+        history(10, 3, 3, 1);
+
+        client.level = new ClientLevel();
+        tick(client);
+        history(11, 3, 4, 2);
+        retireFromNetwork(client, client.connection);
+        slots.selected = 7;
+        tick(client);
+        history(12, 3, 4, 2);
+        client.connection = new ClientPacketListener();
+        tick(client);
+        history(13, 3, 5, 2);
+        reads(player, 11, 0, 0, 8);
+    }
+
     private static void replacement(Minecraft client) throws InterruptedException, ReflectiveOperationException {
         var previous = client.connection;
         var player = client.player;
@@ -475,6 +535,7 @@ public final class Check {
             case "scopes" -> scopes(client);
             case "network" -> network(client);
             case "replacement" -> replacement(client);
+            case "peer_history" -> peerHistory(client);
             default -> throw new AssertionError("Unknown snapshot case");
         }
         if (full) System.out.println("full passed with " + Trace.total(0) + " live callbacks on the packaged bridge");

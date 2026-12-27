@@ -108,20 +108,46 @@ impl State {
         }
     }
 
+    // Only connection-scoped listeners with history need a peer stamp.
+    // Clear their slot in place. Other listeners may share these arrays.
+    fn peer_reset(&mut self) {
+        if !self.fields.contains_key("peers") {
+            return;
+        }
+        self.methods
+            .push_str("\n            private void resetPeer(int slot, long peer) {\n");
+        for (&name, &ty) in &self.fields {
+            let value = match (name, ty) {
+                ("peers", _) => "peer",
+                (_, "boolean") => "false",
+                _ => "0L",
+            };
+            writeln!(self.methods, "                {name}[slot] = {value};").unwrap();
+        }
+        self.methods.push_str("            }\n");
+    }
+
     fn group(&mut self, index: usize, filter: &Filter, admission: Option<usize>) {
         let mut body = String::new();
         if filter.player {
             body.push_str("if (player == null) return false;\n");
-        }
-        if filter.scoped {
-            body.push_str("if (frame.session.token == 0L) return false;\n");
         }
         if filter.world {
             body.push_str("if (world == null) return false;\n");
         }
         let t = &filter.timing;
         let tracks = t.edge.is_some() || t.changed.is_some() || t.debounce.is_some_and(|n| n > 1);
-        let reject = self.timer(filter, &mut body);
+        let mut timer = String::new();
+        let reject = self.timer(filter, &mut timer);
+        let scoped_history = filter.scoped && (tracks || !timer.is_empty() || t.skip.is_some());
+        if scoped_history {
+            self.count("peers");
+            body.push_str("long peer = frame.session.token;\nif (peer == 0L) return false;\n");
+            body.push_str("if (peers[slot] != peer) resetPeer(slot, peer);\n");
+        } else if filter.scoped {
+            body.push_str("if (frame.session.token == 0L) return false;\n");
+        }
+        body.push_str(&timer);
         if !reject.is_empty() {
             if tracks {
                 // A getter may synchronously fire more ticks. Keep this slot's
@@ -149,12 +175,6 @@ impl State {
                 self.changes.insert(name, read);
                 writeln!(body, "long value = frame.{name}(player);").unwrap();
             }
-            self.transition(filter, &mut body);
-            if reject.is_empty() {
-                body.push_str("if (!pass) return false;\n");
-            } else {
-                body.push_str("if (!pass || blocked) return false;\n");
-            }
         } else if filter.predicate != Predicate::Constant(true) {
             writeln!(
                 body,
@@ -163,9 +183,23 @@ impl State {
             )
             .unwrap();
         }
+        // A nested tick can replace the connection with the same player and
+        // level. A retired frame must not commit over its successor's state.
+        let reads = !matches!(filter.predicate, Predicate::Constant(_)) || t.changed.is_some();
+        if scoped_history && reads {
+            body.push_str("if (frame.session.token == 0L) return false;\n");
+        }
+        if tracks {
+            self.transition(filter, &mut body);
+            if reject.is_empty() {
+                body.push_str("if (!pass) return false;\n");
+            } else {
+                body.push_str("if (!pass || blocked) return false;\n");
+            }
+        }
         // A nested invocation in a getter can consume the last delivery or
         // start a cooldown. Commit the slot only after all its reads return.
-        if !matches!(filter.predicate, Predicate::Constant(_)) || t.changed.is_some() {
+        if reads {
             if let Some(limit) = t.take {
                 writeln!(body, "if (delivered[slot] >= {limit}L) return false;").unwrap();
             }
@@ -528,6 +562,7 @@ pub(super) fn tick(
     for (index, filter) in groups.iter().enumerate() {
         state.group(index + 1, filter, admission);
     }
+    state.peer_reset();
     let epoch = source == CLIENT && !state.fields.is_empty();
     let screen = state
         .tests
@@ -631,6 +666,39 @@ mod tests {
         let read = scoped.find("stackData(player.getInventory())").unwrap();
         assert!(scoped.find("Session.current(source,").unwrap() < read);
         assert!(read < scoped.find("first, session.token)").unwrap());
+        Ok(())
+    }
+
+    #[test]
+    fn only_scoped_temporal_groups_track_peer_changes() -> Result<()> {
+        let plain = selected(&[
+            "filter.38.player.slot.snapshot_8",
+            "filter.38.player.session_pending_8",
+        ])?;
+        assert!(!plain.contains("peers[") && !plain.contains("resetPeer("));
+        for op in [
+            "slot",
+            "take_1",
+            "skip_1",
+            "every_2",
+            "cooldown_2",
+            "sneaking.when.enter",
+            "sneaking.when.debounce_2",
+        ] {
+            let timed = selected(&[
+                &format!("filter.38.player.{op}.session_pending_8"),
+                "filter.38.player.take_1.snapshot_8",
+            ])?;
+            assert_eq!(timed.matches("resetPeer(slot, peer)").count(), 1);
+            assert!(timed.contains("peers[slot] = peer;"));
+            if op == "slot" {
+                let read = timed
+                    .find("long value = frame.selectedSlot(player);")
+                    .unwrap();
+                let check = timed[read..].find("frame.session.token == 0L").unwrap();
+                assert!(check < timed[read..].find("last[slot] = value;").unwrap());
+            }
+        }
         Ok(())
     }
 
