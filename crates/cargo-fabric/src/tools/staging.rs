@@ -136,9 +136,11 @@ fn remove_with(dir: &Path, mut remove: impl FnMut(fs::DirEntry) -> io::Result<()
 /// Check the paths consumed by the launcher or linker, including legacy
 /// installations. Empty files and symlinks to other toolchains are invalid.
 pub(super) fn ready(dir: &Path, required: &[&str]) -> Result<bool> {
+    use io::ErrorKind::{NotADirectory, NotFound};
+
     match dir.symlink_metadata() {
         Ok(m) => ensure!(m.is_dir(), "invalid cache entry {}", dir.display()),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(e) if e.kind() == NotFound => return Ok(false),
         Err(e) => return Err(e.into()),
     }
     for name in required {
@@ -152,7 +154,8 @@ pub(super) fn ready(dir: &Path, required: &[&str]) -> Result<bool> {
                 );
             }
             Ok(_) => return Ok(false),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
+            // A file in place of bin or lib also makes this installation incomplete.
+            Err(e) if matches!(e.kind(), NotFound | NotADirectory) => return Ok(false),
             Err(e) => return Err(e.into()),
         }
     }

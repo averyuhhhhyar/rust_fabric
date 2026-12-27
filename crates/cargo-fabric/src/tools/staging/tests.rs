@@ -269,10 +269,32 @@ fn offline_install_verifies_zip_before_reuse() -> Result<()> {
     let dir = tools.root.join("downloads").join(&dep.1);
     fs::create_dir_all(&dir)?;
     let cached = dir.join("compiler.zip");
+
+    // A broken layout and a stale extraction must not block offline repair.
+    let slot = format!("example-{}", &dep.1[..16]);
+    let broken = tools.root.join(&slot);
+    fs::create_dir(&broken)?;
+    fs::write(broken.join("bin"), b"keep")?;
+    let entry = Entry::acquire(&tools.root, &slot)?;
+    let stale = entry.stage()?.keep();
+    build(&stale.join("payload"))?;
+    drop(entry);
+
     fs::write(&cached, b"bad")?;
-    assert!(tools.install("example", &dep, INPUTS).is_err());
+    let error = tools.install("example", &dep, INPUTS).unwrap_err();
+    assert!(error.to_string().contains("missing verified cache entry"));
+    assert!(!stale.exists());
+    assert_eq!(fs::read(broken.join("bin"))?, b"keep");
+
     fs::write(&cached, bytes)?;
     let path = tools.install("example", &dep, INPUTS)?;
+    assert_eq!(path, broken);
+    let backup = fs::read_dir(&tools.root)?
+        .filter_map(Result::ok)
+        .map(|entry| entry.path().join(&slot).join("bin"))
+        .find(|path| path.is_file())
+        .context("lost original bin")?;
+    assert_eq!(fs::read(backup)?, b"keep");
     for name in INPUTS {
         assert_eq!(fs::read(path.join(name))?, b"value");
     }
