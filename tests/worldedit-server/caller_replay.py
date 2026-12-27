@@ -47,6 +47,7 @@ OBSERVATIONS = {
     "PaginationChecks": 29,
     "ArgumentChecks": 23,
     "HelpChecks": 24,
+    "ConfigurationChecks": 18,
     "AssetChecks": 16,
     "SchematicChecks": 12,
     "TranslationChecks": 12,
@@ -346,6 +347,10 @@ CHECKS = {
         "com.sk89q.worldedit.world.RegenOptions",
         "com.sk89q.worldedit.world.RegenOptions$Builder",
     ],
+    "ConfigurationChecks": [
+        "com.sk89q.worldedit.LocalConfiguration",
+        "com.sk89q.worldedit.util.PropertiesConfiguration",
+    ],
     "DateChecks": ["com.sk89q.worldedit.LocalSession"],
     "TraceChecks": [
         "com.sk89q.worldedit.EditSessionBuilder",
@@ -601,6 +606,7 @@ def windows_jvm(java):
 
 # Check origins for partially implemented owners without claiming their entire public surface.
 ORIGINS_ONLY = {
+    "ConfigurationChecks": ["com.sk89q.worldedit.coremc.internal.CoreMcConfiguration"],
     "SchematicChecks": [
         "com.sk89q.worldedit.WorldEdit",
         "com.sk89q.worldedit.extension.platform.PlatformManager",

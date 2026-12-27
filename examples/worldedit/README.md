@@ -162,6 +162,10 @@ Use `//structure buried_treasure` to plan a structure in the chunk containing th
 
 Use `/we reload` to reread the supported settings in `worldedit.properties`. Existing tools, clipboards and undo history remain available. Use `/we trace active` to report a representative block or biome write rejected by a global or brush mask. Rejections at the same location can report both actions. Above 262,144 attempts or 4,096 groups of 64 × 256 × 64 blocks, the diagnostic reports the first rejection to limit memory use. Copy-only commands report an unused extent. Unchanged untagged block writes can report SideEffectExtent in fast and none modes. Mask failures appear first when both messages apply. Entity actions and other extent diagnostics are still missing.
 
+Java callers may pass an explicit local path to `PropertiesConfiguration` or a directory to `CoreMcConfiguration`. Loading that file fills in missing defaults and saves repaired values. Keep the parent directories stable during the call. This adapter rejects symbolic links and reads regular files up to 1 MiB. It preserves previously loaded settings if a malformed escape interrupts parsing.
+
+The live Fabric platform reads the server configuration through Rust on the owner thread. A detached reload fails without writing a standalone file. Java fields expose settings for compatibility. They do not grant permissions, enable scripts, consume inventory or relax file access rules.
+
 ## Command help
 
 Players with the help permission can use `//help set`, `/worldedit help` and `//help -s brush`. Lists show the available handlers permitted for that actor. Some entries offer only part of the upstream operation. Descriptions are in English and refer to the upstream behavior. Some options described by the source still have limitations in this port.

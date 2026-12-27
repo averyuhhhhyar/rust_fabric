@@ -6,6 +6,7 @@ use cap_std::{ambient_authority, fs::Dir};
 use fabric::server::commands::Context;
 use std::{
     cell::RefCell,
+    collections::BTreeMap,
     io::{self, Read},
     path::{Path, PathBuf},
     rc::Rc,
@@ -43,6 +44,8 @@ pub(crate) struct Settings {
     pub cheat_mode: bool,
     pub disallowed_blocks: Option<String>,
     pub default_locale: String,
+    // Expose only public adapter settings, never the raw user properties.
+    pub platform_options: BTreeMap<String, String>,
 }
 
 const NAVIGATION_DISTANCE: u32 = 50;
@@ -98,6 +101,7 @@ impl Default for Settings {
             cheat_mode: false,
             disallowed_blocks: None,
             default_locale: "default".into(),
+            platform_options: BTreeMap::new(),
         }
     }
 }
@@ -143,7 +147,7 @@ fn load_from(root: &Path) -> Rc<Settings> {
 // with an invalid output buffer must leave both the cache and buffer alone.
 #[fabric::java_export(class = "dev.rustfabric.worldedit.PlatformSettings", abi = "panama")]
 fn reload(output: &mut [i32]) -> i32 {
-    if !matches!(output.len(), 12 | 14 | 16 | 18) {
+    if !matches!(output.len(), 12 | 14 | 16 | 18 | 23) {
         return -1;
     }
     let Some(root) = CONFIG_DIR.with_borrow(Clone::clone) else {
@@ -171,9 +175,18 @@ fn reload(output: &mut [i32]) -> i32 {
     if output.len() >= 16 {
         output[14..16].copy_from_slice(&[settings.max_radius, settings.max_brush_radius]);
     }
-    if output.len() == 18 {
+    if output.len() >= 18 {
         output[16] = settings.history_size;
         output[17] = i32::from(settings.server_cui);
+    }
+    if output.len() == 23 {
+        output[18..].copy_from_slice(&[
+            settings.butcher_default_radius,
+            settings.butcher_max_radius,
+            settings.max_super_pickaxe_size,
+            i32::from(settings.pickaxe_many_drop),
+            i32::from(settings.navigation_glass),
+        ]);
     }
     output.len() as i32
 }
@@ -189,6 +202,9 @@ fn text(index: i32) -> String {
         (Some(settings), 3) => settings.navigation.clone(),
         (Some(settings), 4) => settings.save_dir.clone(),
         (Some(settings), 5) => settings.script_dir.clone(),
+        (Some(settings), 6) => {
+            serde_json::to_string(&settings.platform_options).unwrap_or_default()
+        }
         _ => String::new(),
     })
 }
@@ -281,6 +297,21 @@ impl Settings {
         let key = unescape(key);
         let value = unescape(value);
         match key.as_str() {
+            "profile"
+            | "trace-unflushed-sessions"
+            | "shell-save-type"
+            | "log-commands"
+            | "log-file"
+            | "log-format"
+            | "register-help"
+            | "use-inventory"
+            | "use-inventory-override"
+            | "use-inventory-creative-override"
+            | "scripting-timeout"
+            | "extended-y-limit"
+            | "command-block-support" => {
+                self.platform_options.insert(key, value);
+            }
             "default-locale" => self.default_locale = value,
             "disallowed-blocks" => self.disallowed_blocks = Some(value),
             "use-in-creative" => {
@@ -427,6 +458,9 @@ mod tests {
             "default-max-polyhedron-points=6\nmax-polyhedron-points=7\n",
             "wand-item=stick\nnav-wand-item=mod:wand\nnav-wand-distance=24\nsuper-pickaxe-drop-items=false\n",
             "max-radius=13\nmax-brush-radius=5\n",
+            "butcher-default-radius=4\nbutcher-max-radius=6\nmax-super-pickaxe-size=7\n",
+            "super-pickaxe-many-drop-items=0\nnav-use-glass=false\n",
+            "log-file=first\nlog-file=server\\u0020events\nprofile=1\nprivate-token=omit\n",
             "schematic-save-dir=first\nschematic-save-dir = QA\\u0020Maps/set1\ncraftscript-dir=tools\n",
             "default-locale=fr_fr\ndisallowed-blocks=mod:stone, minecraft:glass\n",
             "calculation-timeout=8\nmax-calculation-timeout=9\nuse-in-creative=tRuE\ncheat-mode=1\n",
@@ -455,6 +489,13 @@ mod tests {
         assert_eq!(reload(&mut history), 18);
         assert_eq!(history[..16], with_limits);
         assert_eq!(history[16..], [33, 1]);
+        let mut all = [42; 23];
+        assert_eq!(reload(&mut all[..22]), -1);
+        assert_eq!(all, [42; 23]);
+        assert_eq!(reload(&mut all), 23);
+        assert_eq!(all[..18], history);
+        assert_eq!(all[18..], [4, 6, 7, 0, 0]);
+        assert_eq!(text(6), r#"{"log-file":"server events","profile":"1"}"#);
         assert_eq!(super::history_size(), 33);
         assert_eq!(text(2), "minecraft:stick");
         assert_eq!(text(3), "mod:wand");
@@ -478,6 +519,7 @@ mod tests {
         assert_eq!(text(1), "");
         assert_eq!(text(4), "schematics");
         assert_eq!(text(5), "craftscripts");
+        assert_eq!(text(6), "{}");
         assert_eq!(config.save_dir, "QA Maps/set1");
         assert!(config.cheat_mode);
         assert!(!CURRENT.with_borrow(Clone::clone).unwrap().cheat_mode);

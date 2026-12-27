@@ -49,7 +49,7 @@ public abstract class CoreMcPlatform implements MultiUserPlatform {
     @SuppressWarnings("this-escape")
     protected CoreMcPlatform(Path directory, String version) {
         this.version = Objects.requireNonNull(version);
-        this.config = new CoreMcConfiguration(directory);
+        this.config = new CoreMcConfiguration(directory, true);
         this.resources = name -> {
             Path path = directory.resolve(name).normalize();
             if (!path.startsWith(directory)) throw new IllegalArgumentException("Invalid resource path");

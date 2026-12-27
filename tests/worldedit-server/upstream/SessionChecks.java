@@ -2,7 +2,9 @@ package dev.rustfabric.worldedit.replay;
 
 import com.google.gson.JsonParser;
 import com.sk89q.worldedit.LocalConfiguration;
+import com.sk89q.worldedit.LocalSession;
 import com.sk89q.worldedit.WorldEdit;
+import com.sk89q.worldedit.coremc.internal.CoreMcConfiguration;
 import com.sk89q.worldedit.event.platform.PlatformsRegisteredEvent;
 import com.sk89q.worldedit.extension.platform.Actor;
 import com.sk89q.worldedit.extension.platform.Capability;
@@ -13,6 +15,7 @@ import com.sk89q.worldedit.session.PlacementType;
 import com.sk89q.worldedit.session.SessionKey;
 import com.sk89q.worldedit.session.SessionManager;
 import com.sk89q.worldedit.session.SessionOwner;
+import com.sk89q.worldedit.util.PropertiesConfiguration;
 import com.sk89q.worldedit.util.asset.ImageHeightmapLoader;
 import com.sk89q.worldedit.util.asset.holder.ImageHeightmap;
 import com.sk89q.worldedit.util.io.file.ArchiveUnpacker;
@@ -441,6 +444,59 @@ public final class SessionChecks {
         }
     }
 
+    private static void configurationLimits(Path home) throws IOException, ReflectiveOperationException {
+        int history = LocalSession.MAX_HISTORY_SIZE;
+        Path parent = Files.createDirectory(home.resolve("configuration"));
+        Path target = parent.resolve("worldedit.properties");
+        Path file = Files.createTempFile(Path.of("."), "parentless-", ".properties").getFileName();
+        try {
+            var standalone = new PropertiesConfiguration(file);
+            standalone.load();
+            assert Files.size(file) > 0;
+            var core = new CoreMcConfiguration(parent);
+            Files.writeString(target, "profile=true\nmax-radius=17\ncheat-mode=1\nuse-in-creative=true\n");
+            core.load();
+            assert core.profile && core.maxRadius == 17 && core.creativeEnable && core.cheatMode;
+            var constructor = CoreMcConfiguration.class.getDeclaredConstructor(Path.class, boolean.class);
+            constructor.setAccessible(true);
+            var managed = constructor.newInstance(parent, true);
+            String before = Files.readString(target);
+            try {
+                managed.load();
+                throw new AssertionError("Detached live configuration loaded a standalone file");
+            } catch (IllegalStateException expected) {
+                assert !managed.profile && !managed.cheatMode && Files.readString(target).equals(before);
+            }
+            String invalid = "profile=false\nmax-radius=1\nbad=\\uFFFF\\uQQQQ\n";
+            Files.writeString(target, invalid);
+            try {
+                core.load();
+                throw new AssertionError("Malformed configuration accepted");
+            } catch (IllegalArgumentException expected) {
+                assert Files.readString(target).equals(invalid);
+            }
+            Files.writeString(target, "log-file=other\n");
+            core.load();
+            assert core.profile && core.maxRadius == 17 && core.logFile.equals("other");
+            Files.write(target, new byte[(1 << 20) + 1]);
+            core.load();
+            assert Files.size(target) == (1 << 20) + 1 && core.maxRadius == 17;
+            if (home.getFileSystem().supportedFileAttributeViews().contains("posix")) {
+                Files.delete(target);
+                Files.createSymbolicLink(target, file.toAbsolutePath());
+                try {
+                    core.load();
+                    throw new AssertionError("Linked configuration accepted");
+                } catch (IllegalArgumentException expected) {
+                    assert Files.isSymbolicLink(target) && core.maxRadius == 17;
+                }
+            }
+        } finally {
+            LocalSession.MAX_HISTORY_SIZE = history;
+            for (Path entry : List.of(target, file, parent)) Files.deleteIfExists(entry);
+        }
+    }
+
     private static void archives(ArchiveUnpacker unpacker, Path home) throws IOException {
         var file = home.resolve("bad.zip");
         for (String name : List.of("../outside", "/root", "a\\b", ".unpack_finished", "large")) {
@@ -461,7 +517,7 @@ public final class SessionChecks {
         }
     }
 
-    public static void main(String[] args) throws IOException, FilenameException {
+    public static void main(String[] args) throws IOException, FilenameException, ReflectiveOperationException {
         var home = Files.createTempDirectory(Path.of(".").toAbsolutePath().normalize(), "session-check-");
         var callback = new AtomicReference<Runnable>();
         var config = new LocalConfiguration() {
@@ -497,6 +553,7 @@ public final class SessionChecks {
             assetLimits(edit, home);
             brushSamples();
             schematicLimits(edit, home, callback);
+            configurationLimits(home);
         } finally {
             edit.getSessionManager().unload();
             manager.unregister(platform);
