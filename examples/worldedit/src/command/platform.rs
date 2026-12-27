@@ -69,6 +69,15 @@ pub(super) fn version(call: &mut Call, args: &mut Arguments) -> Result<()> {
     Ok(())
 }
 
+/// Re-read the port's supported worldedit.properties settings. Sessions,
+/// current tool bindings, clipboards and history remain owned by their actors.
+pub(super) fn reload(call: &mut Call, args: &mut Arguments) -> Result<()> {
+    args.finish()?;
+    crate::settings::clear();
+    crate::settings::load(call.source)?;
+    call.info("Configuration reloaded!")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

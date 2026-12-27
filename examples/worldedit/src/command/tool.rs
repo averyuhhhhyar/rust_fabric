@@ -191,8 +191,12 @@ pub(crate) struct Wands {
 
 impl Wands {
     fn prepare(&mut self, source: &mut Context) -> fabric::Result<()> {
-        if self.config.is_none() {
-            let settings = settings::load(source)?;
+        let settings = settings::load(source)?;
+        if self.config.is_some() {
+            // Existing tool assignments survive /we reload. Refresh only
+            // the settings used by live actions and future bindings.
+            self.config = Some(settings);
+        } else {
             let items = source.items()?;
             let blocks = source.blocks()?;
             self.defaults(settings, |key| {
