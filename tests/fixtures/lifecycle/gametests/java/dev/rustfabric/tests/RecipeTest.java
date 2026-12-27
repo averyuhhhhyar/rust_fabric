@@ -58,6 +58,17 @@ public final class RecipeTest {
         }
     }
 
+    private static void packOverlays(GameTestHelper test) {
+        var resources = test.getLevel().getServer().getResourceManager();
+        try (var value = resources.openAsReader(id("overlay_probe/value.txt"))) {
+            test.assertTrue("active".equals(value.readLine()), "Matched overlay replaces base data");
+        } catch (java.io.IOException failure) {
+            throw new java.io.UncheckedIOException(failure);
+        }
+        test.assertTrue(resources.getResource(id("overlay_probe/hidden.txt")).isEmpty(),
+            "Unmatched overlay keeps its data hidden");
+    }
+
     private static void generatedLoot(GameTestHelper test) {
         var level = test.getLevel();
         var tables = level.getServer().reloadableRegistries();
@@ -182,6 +193,7 @@ public final class RecipeTest {
         test.assertTrue(advancements.get(id("unreachable")) == null, "Unused advancement");
         ingredients(test);
         generatedLoot(test);
+        packOverlays(test);
         callbackData(test);
         test.succeed();
     }

@@ -131,6 +131,30 @@
 //! Defaults are one roll, one item and weight one. Use one to 64 entries.
 //! `when` supports the same conditions as recipes and advancements.
 //!
+//! # Conditional pack overlays
+//!
+//! [pack_overlays!] writes the root `pack.mcmeta`. Declare all directories
+//! together in load order. The first argument must be your mod ID.
+//!
+//! ```
+//! use fabric::content::pack_overlays;
+//! pack_overlays!("amber",
+//!     "silver_compat" => AllMods("silver"),
+//!     "fallback" => NoMods("silver", "gold"),
+//! );
+//! ```
+//!
+//! Supply files under `resources/silver_compat/data/amber/...` or
+//! `resources/fallback/assets/amber/...`. Keep at least one ordinary
+//! file in the corresponding base `resources/data/<namespace>/` or
+//! `resources/assets/<namespace>/` tree. Use 1–64 distinct directory names
+//! starting with a lowercase letter, followed by lowercase letters,
+//! digits, underscores or hyphens (64 bytes total). Reserve `data`, `assets`,
+//! `meta-inf`, `natives` and `resourcepacks`. Omit authored `pack.mcmeta`.
+//! Pack selection precedes registry access, so compose only `AllMods`,
+//! `AnyMods` and `NoMods` with `All`, `Any` and `Not`. Authored overlay
+//! files stay in the JAR and are excluded from the Rust data generator.
+//!
 //! # Advancements and load conditions
 //!
 //! [advancement!] packages named criteria for Minecraft to evaluate. Each
@@ -275,8 +299,8 @@ fabric_bindings::if_content_block_use! {
     pub use block::use_block;
 }
 pub use fabric_macros::{
-    advancement, block, block_tag, flat_dimension, item, item_tag, loot_table, mob, ore, recipe,
-    surface_scatter,
+    advancement, block, block_tag, flat_dimension, item, item_tag, loot_table, mob, ore,
+    pack_overlays, recipe, surface_scatter,
 };
 
 mod block;

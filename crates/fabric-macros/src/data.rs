@@ -3,6 +3,7 @@
 mod conditions;
 mod ingredients;
 pub(super) mod loot;
+pub(super) mod overlays;
 
 use crate::assets::encode;
 use proc_macro2::TokenStream;

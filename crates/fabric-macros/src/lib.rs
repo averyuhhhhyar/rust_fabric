@@ -105,6 +105,16 @@ pub fn loot_table(input: TokenStream) -> TokenStream {
         .into()
 }
 
+/// Declare ordered mod-dependent directories for Fabric pack overlays.
+/// See the content module for base files and condition syntax.
+#[proc_macro]
+pub fn pack_overlays(input: TokenStream) -> TokenStream {
+    data::overlays::parse
+        .parse(input)
+        .unwrap_or_else(Error::into_compile_error)
+        .into()
+}
+
 /// Package a vanilla advancement. Supply a qualified ID and named criteria.
 /// Each requirement group accepts any listed criterion. All groups must pass.
 /// See the content module for supported triggers, display options and rewards.

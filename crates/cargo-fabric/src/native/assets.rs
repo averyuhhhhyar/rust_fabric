@@ -18,6 +18,7 @@ type Messages = BTreeMap<String, String>;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Assets {
+    overlay_dirs: BTreeSet<String>,
     generated: BTreeMap<String, Vec<u8>>,
     languages: BTreeMap<String, Messages>,
     mining: BTreeMap<String, BTreeSet<String>>,
@@ -55,7 +56,8 @@ impl Assets {
                     "entity" => selected("content.mobs"),
                     "block" => selected("content.blocks"),
                     "recipe" | "item_tag" | "block_tag" | "advancement" | "flat_dimension"
-                    | "ore" | "surface_scatter" | "loot_table" => selected("content.data"),
+                    | "ore" | "surface_scatter" | "loot_table" | "pack_overlays" =>
+                        selected("content.data"),
                     _ => false,
                 },
                 "unexpected {} asset without selected adapter",
@@ -81,6 +83,7 @@ impl Assets {
         if matches!(
             kind.as_str(),
             "recipe"
+                | "pack_overlays"
                 | "loot_table"
                 | "item_tag"
                 | "block_tag"
@@ -244,7 +247,7 @@ impl Assets {
             );
             files.insert(path.clone(), Cow::Owned(data));
         }
-        Ok(())
+        self.check_overlays(files.keys().map(String::as_str))
     }
 
     /// Pin only the server data produced from Rust declarations. In

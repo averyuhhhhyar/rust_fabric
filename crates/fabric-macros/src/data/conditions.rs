@@ -3,10 +3,19 @@ use serde_json::Value;
 use syn::{Error, Ident, LitStr, Token, parenthesized, parse::ParseStream};
 
 pub(super) fn parse(input: ParseStream<'_>) -> syn::Result<String> {
-    Ok(predicate(input, 1, &mut 64)?.to_string())
+    Ok(predicate(input, 1, &mut 64, false)?.to_string())
 }
 
-fn predicate(input: ParseStream<'_>, level: u8, remaining: &mut u8) -> syn::Result<Value> {
+pub(super) fn overlay(input: ParseStream<'_>) -> syn::Result<Value> {
+    predicate(input, 1, &mut 64, true)
+}
+
+fn predicate(
+    input: ParseStream<'_>,
+    level: u8,
+    remaining: &mut u8,
+    mods_only: bool,
+) -> syn::Result<Value> {
     if level > 8 || *remaining == 0 {
         return Err(input.error("resource condition exceeds eight levels or 64 predicates"));
     }
@@ -17,15 +26,14 @@ fn predicate(input: ParseStream<'_>, level: u8, remaining: &mut u8) -> syn::Resu
     parenthesized!(args in input);
     let nested = match name.as_str() {
         "All" | "Any" | "Not" => true,
-        "AllMods" | "AnyMods" | "NoMods" | "RegistryContains" | "TagsExist" | "FeaturesEnabled" => {
-            false
-        }
+        "AllMods" | "AnyMods" | "NoMods" => false,
+        "RegistryContains" | "TagsExist" | "FeaturesEnabled" if !mods_only => false,
         _ => return Err(Error::new(op.span(), "unknown resource condition")),
     };
     let mut values = Vec::new();
     while !args.is_empty() {
         values.push(if nested {
-            predicate(&args, level + 1, remaining)?
+            predicate(&args, level + 1, remaining, mods_only)?
         } else {
             Value::String(args.parse::<LitStr>()?.value())
         });

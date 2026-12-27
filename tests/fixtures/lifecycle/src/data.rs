@@ -1,5 +1,5 @@
 //! Selected data files and biome registrations for lifecycle verification.
-use fabric::content::{advancement, block_tag, item_tag, loot_table, recipe};
+use fabric::content::{advancement, block_tag, item_tag, loot_table, pack_overlays, recipe};
 
 #[path = "data_callbacks.rs"]
 mod callbacks;
@@ -157,6 +157,11 @@ pub fn pack() {
         );
     }
 
+    pack_overlays!(
+        "rustfabric_lifecycle",
+        "rf_active" => All(AllMods("rustfabric_lifecycle"), NoMods("rustfabric_missing_dependency")),
+        "rf_disabled" => Not(AnyMods("minecraft", "rustfabric_lifecycle")),
+    );
     loot_table!(
         "rustfabric_lifecycle:chests/relics",
         context = Chest,

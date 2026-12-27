@@ -9,6 +9,7 @@ mod advancements;
 mod conditions;
 mod ingredients;
 mod loot;
+mod overlays;
 mod worldgen;
 
 type Fields<'a> = BTreeMap<&'a str, &'a str>;
@@ -106,6 +107,9 @@ impl Assets {
                 options.insert(name, value).is_none(),
                 "duplicate option {name}"
             );
+        }
+        if kind == "pack_overlays" {
+            return self.overlays(owner, path, options);
         }
         let condition = if matches!(kind, "advancement" | "recipe" | "loot_table") {
             options

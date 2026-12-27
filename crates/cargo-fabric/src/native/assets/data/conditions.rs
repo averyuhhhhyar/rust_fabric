@@ -6,10 +6,14 @@ use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
 pub(super) fn condition(raw: &str) -> Result<Value> {
-    predicate(&serde_json::from_str(raw)?, 1, &mut 64)
+    predicate(&serde_json::from_str(raw)?, 1, &mut 64, false)
 }
 
-fn predicate(node: &Value, level: u8, remaining: &mut u8) -> Result<Value> {
+pub(super) fn overlay(node: &Value) -> Result<Value> {
+    predicate(node, 1, &mut 64, true)
+}
+
+fn predicate(node: &Value, level: u8, remaining: &mut u8, mods_only: bool) -> Result<Value> {
     ensure!(
         level <= 8 && *remaining > 0,
         "resource condition exceeds eight levels or 64 predicates"
@@ -23,7 +27,7 @@ fn predicate(node: &Value, level: u8, remaining: &mut u8) -> Result<Value> {
         "All" | "Any" => {
             let mut values = Vec::with_capacity(args.len().min(64));
             for child in args {
-                values.push(predicate(child, level + 1, remaining)?);
+                values.push(predicate(child, level + 1, remaining, mods_only)?);
             }
             let kind = if op == "All" {
                 "fabric:and"
@@ -34,9 +38,14 @@ fn predicate(node: &Value, level: u8, remaining: &mut u8) -> Result<Value> {
         }
         "Not" => {
             ensure!(args.len() == 1, "Not requires exactly one condition");
-            Ok(negate(predicate(&args[0], level + 1, remaining)?))
+            Ok(negate(predicate(
+                &args[0],
+                level + 1,
+                remaining,
+                mods_only,
+            )?))
         }
-        "RegistryContains" | "TagsExist" => {
+        "RegistryContains" | "TagsExist" if !mods_only => {
             let registry = args[0].as_str().context("expected a registry id")?;
             identifier(registry)?;
             let kind = if op == "TagsExist" {
@@ -47,7 +56,7 @@ fn predicate(node: &Value, level: u8, remaining: &mut u8) -> Result<Value> {
             let ids = ids(&args[1..], false)?;
             Ok(json!({"condition":kind,"registry":registry,"values":ids}))
         }
-        "FeaturesEnabled" => {
+        "FeaturesEnabled" if !mods_only => {
             Ok(json!({"condition":"fabric:features_enabled","features":ids(args,false)?}))
         }
         "AllMods" | "AnyMods" | "NoMods" => {

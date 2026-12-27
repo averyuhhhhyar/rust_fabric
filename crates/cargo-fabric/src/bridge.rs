@@ -1501,6 +1501,11 @@ fn inspect(project: &Project, jar: &Path) -> Result<String> {
         "missing host binary for {}",
         platform()
     );
+    m.assets.check_overlays(
+        archive
+            .file_names_raw()
+            .filter_map(|path| str::from_utf8(path).ok()),
+    )?;
     m.assets.verify(|path| {
         let mut data = Vec::new();
         let max = crate::native::assets::MAX_FILE;

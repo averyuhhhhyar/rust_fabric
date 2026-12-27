@@ -775,6 +775,10 @@ pub fn lookup(query: &str) -> Result<Vec<ApiEntry>> {
         ),
         (
             "content.data",
+            "fabric::content::pack_overlays!(mod_id, directory => AllMods(...), ...)",
+        ),
+        (
+            "content.data",
             "fabric::content::item_tag!(id, values=[...])",
         ),
         (
@@ -993,6 +997,7 @@ mod tests {
             "flat_dimension!",
             "item_tag!",
             "loot_table!",
+            "pack_overlays!",
             "block_tag!",
             "advancement!",
         ] {
