@@ -48,6 +48,7 @@ OBSERVATIONS = {
     "PaginationChecks": 29,
     "ArgumentChecks": 23,
     "HelpChecks": 24,
+    "FactoryChecks": 20,
     "PlatformChecks": 16,
     "MaskChecks": 20,
     "ConfigurationChecks": 18,
@@ -260,6 +261,7 @@ CHECKS = {
             "regions.iterator.RegionIterator",
             "function.block.Naturalizer",
             "function.block.SnowSimulator",
+            "function.factory.Snow",
             "function.util.RegionOffset",
             "regions.shape.ArbitraryBiomeShape",
             "regions.shape.ArbitraryShape",
@@ -404,6 +406,23 @@ CHECKS = {
         "com.sk89q.worldedit.world.NullWorld",
         "com.sk89q.worldedit.world.RegenOptions",
         "com.sk89q.worldedit.world.RegenOptions$Builder",
+    ],
+    "FactoryChecks": [
+        "com.sk89q.worldedit.function." + name
+        for name in (
+            "Contextual",
+            "EditContext",
+            "FlatRegionMaskingFilter",
+            "ItemUseFunction",
+            "factory.Apply",
+            "factory.ApplyLayer",
+            "factory.ApplyRegion",
+            "factory.BiomeFactory",
+            "factory.Paint",
+            "util.ChangeLimitingFilter",
+            "util.FlatRegionOffset",
+            "visitor.FlatRegionVisitor",
+        )
     ],
     "PlatformChecks": [
         "com.sk89q.worldedit.extension.platform.AbstractPlatform",

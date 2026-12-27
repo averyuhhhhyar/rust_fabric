@@ -35,11 +35,13 @@ import com.sk89q.worldedit.extent.reorder.ChunkBatchingExtent;
 import com.sk89q.worldedit.extent.reorder.MultiStageReorder;
 import com.sk89q.worldedit.extent.validation.BlockChangeLimiter;
 import com.sk89q.worldedit.extent.world.SideEffectExtent;
+import com.sk89q.worldedit.function.EditContext;
 import com.sk89q.worldedit.function.LayerFunction;
 import com.sk89q.worldedit.function.biome.BiomeReplace;
 import com.sk89q.worldedit.function.block.BlockDistributionCounter;
 import com.sk89q.worldedit.function.block.SnowSimulator;
 import com.sk89q.worldedit.function.block.Naturalizer;
+import com.sk89q.worldedit.function.factory.Snow;
 import com.sk89q.worldedit.function.mask.Mask;
 import com.sk89q.worldedit.function.mask.MaskIntersection;
 import com.sk89q.worldedit.function.operation.Operations;
@@ -977,6 +979,15 @@ public final class EditSessionChecks {
         }
         var pile = new Climate();
         var cover = new SnowSimulator(pile, true);
+        var weatherContext = new EditContext();
+        weatherContext.setDestination(pile);
+        var factory = new Snow(true);
+        assert factory.toString().equals("snow stacker");
+        var fromContext = (SnowSimulator) factory.createFromContext(weatherContext);
+        pile.values.put(above, snow.with(layers, 2));
+        assert !fromContext.isGround(above);
+        assert new Snow(false).createFromContext(weatherContext) != fromContext;
+        assert fromContext.getAffected() == 0;
         pile.values.put(center, stone);
         for (int size : List.of(2, 7, 8)) {
             pile.values.put(above, snow.with(layers, size));
