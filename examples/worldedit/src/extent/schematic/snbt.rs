@@ -6,7 +6,7 @@ pub(crate) mod syntax;
 
 use super::nbt;
 use crate::{Error, Result};
-use fabric::java::{JByteArray, JObject, Java};
+use fabric::java::{JByteArray, JObject, JString, Java, string_from_utf16};
 use fastnbt::stream::{Parser, Value};
 use std::fmt::{self, Write};
 
@@ -72,11 +72,14 @@ impl Decimal {
 /// Minecraft needs a different spelling. Diagnostics never start with a brace.
 /// Valid, unchanged block literals skip this call after the UTF-16 span scan.
 #[fabric::java_export(class = "dev.rustfabric.worldedit.NbtText")]
-fn diagnostic(text: String) -> String {
-    match syntax::first_tag(&text) {
-        Ok(std::borrow::Cow::Borrowed(_)) => String::new(),
-        Ok(std::borrow::Cow::Owned(tag)) => tag,
-        Err(message) => message,
+fn diagnostic<'a>(java: &mut Java<'_, 'a>, text: String) -> fabric::Result<JString<'a>> {
+    match syntax::parse_tag(&text) {
+        Ok(std::borrow::Cow::Borrowed(_)) => java.env.new_string(""),
+        Ok(std::borrow::Cow::Owned(tag)) => java.env.new_string(tag),
+        Err(error) => match error.unpaired_message(&text) {
+            Some(units) => string_from_utf16(java.env, &units),
+            None => java.env.new_string(error.message(&text)),
+        },
     }
 }
 

@@ -44,13 +44,8 @@ impl Reorder {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum Priority {
-    First,
-    Late,
-    Last,
-    Final,
-}
+mod placement;
+use placement::Priority;
 
 #[derive(Clone, Copy, Debug)]
 struct Kind {
@@ -72,86 +67,9 @@ fn classify(
             let key = source.with_java(|java| categories(java, state.raw()))?;
             let name = source.block_name(state)?;
             let (name, _) = crate::function::split_state(&name);
-            let direct = match name {
-                "minecraft:cactus"
-                | "minecraft:sugar_cane"
-                | "minecraft:piston_head"
-                | "minecraft:moving_piston" => Priority::Final,
-                "minecraft:black_bed"
-                | "minecraft:blue_bed"
-                | "minecraft:brown_bed"
-                | "minecraft:cyan_bed"
-                | "minecraft:gray_bed"
-                | "minecraft:green_bed"
-                | "minecraft:light_blue_bed"
-                | "minecraft:light_gray_bed"
-                | "minecraft:lime_bed"
-                | "minecraft:magenta_bed"
-                | "minecraft:orange_bed"
-                | "minecraft:pink_bed"
-                | "minecraft:purple_bed"
-                | "minecraft:red_bed"
-                | "minecraft:white_bed"
-                | "minecraft:yellow_bed"
-                | "minecraft:short_grass"
-                | "minecraft:tall_grass"
-                | "minecraft:rose_bush"
-                | "minecraft:dandelion"
-                | "minecraft:brown_mushroom"
-                | "minecraft:red_mushroom"
-                | "minecraft:fern"
-                | "minecraft:large_fern"
-                | "minecraft:oxeye_daisy"
-                | "minecraft:azure_bluet"
-                | "minecraft:torch"
-                | "minecraft:wall_torch"
-                | "minecraft:fire"
-                | "minecraft:redstone_wire"
-                | "minecraft:carrots"
-                | "minecraft:potatoes"
-                | "minecraft:wheat"
-                | "minecraft:beetroots"
-                | "minecraft:cocoa"
-                | "minecraft:ladder"
-                | "minecraft:lever"
-                | "minecraft:redstone_torch"
-                | "minecraft:redstone_wall_torch"
-                | "minecraft:snow"
-                | "minecraft:nether_portal"
-                | "minecraft:end_portal"
-                | "minecraft:repeater"
-                | "minecraft:vine"
-                | "minecraft:lily_pad"
-                | "minecraft:nether_wart"
-                | "minecraft:piston"
-                | "minecraft:sticky_piston"
-                | "minecraft:tripwire_hook"
-                | "minecraft:tripwire"
-                | "minecraft:stone_pressure_plate"
-                | "minecraft:heavy_weighted_pressure_plate"
-                | "minecraft:light_weighted_pressure_plate"
-                | "minecraft:comparator"
-                | "minecraft:iron_trapdoor"
-                | "minecraft:acacia_trapdoor"
-                | "minecraft:birch_trapdoor"
-                | "minecraft:dark_oak_trapdoor"
-                | "minecraft:jungle_trapdoor"
-                | "minecraft:oak_trapdoor"
-                | "minecraft:spruce_trapdoor"
-                | "minecraft:daylight_detector"
-                | "minecraft:cake" => Priority::Last,
-                "minecraft:water" | "minecraft:lava" | "minecraft:sand" | "minecraft:gravel" => {
-                    Priority::Late
-                }
-                _ => Priority::First,
-            };
             *e.insert(Kind {
-                priority: match key {
-                    -1 | 0 => direct,
-                    2 if direct != Priority::Final => Priority::Last,
-                    2 | 3 => Priority::Final,
-                    _ => return Err(Error::message("Unknown block placement priority.")),
-                },
+                priority: Priority::resolve(name, key)
+                    .ok_or_else(|| Error::message("Unknown block placement priority."))?,
                 air: key < 0,
             })
         }
@@ -249,15 +167,15 @@ impl<'a> Stages<'a> {
         tag: Option<&'a Arc<[u8]>>,
         air: StateId,
     ) {
-        if old != Priority::First {
-            let clear = &mut self.0[3 - old as usize];
+        if let Some(index) = old.clear() {
+            let clear = &mut self.0[index];
             if next.air {
                 clear.put(at, state, tag);
                 return;
             }
             clear.put(at, air, None);
         }
-        self.0[3 + next.priority as usize].put(at, state, tag);
+        self.0[next.priority.place()].put(at, state, tag);
     }
 }
 

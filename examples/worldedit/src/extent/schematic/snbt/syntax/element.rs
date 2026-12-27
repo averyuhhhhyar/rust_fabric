@@ -136,7 +136,7 @@ impl Container {
             && actual != expected
         {
             let value = describe(actual, text);
-            return Err(Invalid {
+            return Err(Invalid::Syntax {
                 position: Some(position),
                 message: format!("Expected {expected:?} token, got {actual:?}[value={value}]"),
             });
@@ -187,12 +187,12 @@ impl Container {
                     _ => None,
                 };
                 if let Some(name) = structure {
-                    return Err(Invalid {
+                    return Err(Invalid::Syntax {
                         position: None,
                         message: format!("Expected {name} start"),
                     });
                 }
-                return Err(Invalid {
+                return Err(Invalid::Syntax {
                     position: Some(position),
                     message: format!("Expected {expected:?} list element, got {kind:?}"),
                 });

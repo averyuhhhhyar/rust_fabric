@@ -27,6 +27,7 @@ import com.sk89q.worldedit.extent.buffer.internal.BatchingExtent;
 import com.sk89q.worldedit.extent.clipboard.BlockArrayClipboard;
 import com.sk89q.worldedit.extent.inventory.BlockBag;
 import com.sk89q.worldedit.extent.reorder.ChunkBatchingExtent;
+import com.sk89q.worldedit.extent.reorder.MultiStageReorder;
 import com.sk89q.worldedit.extent.validation.BlockChangeLimiter;
 import com.sk89q.worldedit.extent.world.SideEffectExtent;
 import com.sk89q.worldedit.function.biome.BiomeReplace;
@@ -1159,6 +1160,80 @@ public final class EditSessionChecks {
         System.out.println("RF_RESULT chunk-order " + trace);
     }
 
+    @SuppressWarnings("deprecation")
+    private static void reorder(WorldEdit api) throws Exception {
+        var air = BlockType.REGISTRY.get("air").getDefaultState();
+        var stone = BlockType.REGISTRY.get("stone").getDefaultState();
+        var sand = BlockType.REGISTRY.get("sand").getDefaultState();
+        var torch = BlockType.REGISTRY.get("torch").getDefaultState();
+        var cactus = BlockType.REGISTRY.get("cactus").getDefaultState();
+        var store = new Storage();
+        var queue = new MultiStageReorder(store);
+        var third = B.add(1, 0, 0);
+        var fourth = B.add(2, 0, 0);
+        assert queue.isEnabled() && queue.commitRequired();
+        assert queue.setBlock(A, cactus);
+        assert queue.setBlock(B, sand);
+        assert queue.setBlock(third, torch);
+        assert queue.setBlock(fourth, stone);
+        assert queue.getBlock(A) == cactus && store.values.isEmpty();
+        Operations.complete(queue.commitBefore());
+        assert store.getBlock(A) == cactus && store.getBlock(B) == sand;
+        System.out.println("RF_RESULT multi-place " + trace);
+
+        trace.clear();
+        assert queue.setBlock(A, stone);
+        assert queue.setBlock(B, air);
+        assert queue.setBlock(third, cactus);
+        var pending = queue.commitBefore();
+        var run = new RunContext();
+        assert pending.resume(run) == pending && store.getBlock(A) == air;
+        store.fail = true;
+        try {
+            pending.resume(run);
+            throw new AssertionError("expected removal to fail");
+        } catch (Failure expected) {
+            assert expected == store.failure;
+        }
+        store.fail = false;
+        Operations.complete(pending);
+        assert store.getBlock(A) == stone && store.getBlock(B) == air && store.getBlock(third) == cactus;
+        queue.setEnabled(false);
+        assert queue.commitBefore() == null && queue.setBlock(A, torch);
+        assert store.getBlock(A) == torch;
+        System.out.println("RF_RESULT multi-clear-retry " + trace);
+
+        trace.clear();
+        var local = new LocalSession();
+        assert local.getReorderMode() == EditSession.ReorderMode.FAST;
+        local.setReorderMode(EditSession.ReorderMode.MULTI_STAGE);
+        assert local.getReorderMode().getDisplayName().equals("multi");
+        try (var edit = api.newEditSessionBuilder().build()) {
+            assert edit.isQueueEnabled() && !edit.isBufferingEnabled();
+            edit.setReorderMode(EditSession.ReorderMode.FAST);
+            assert edit.getReorderMode() == local.getReorderMode();
+            edit.disableQueue();
+            assert edit.getReorderMode() == EditSession.ReorderMode.NONE;
+        }
+        var destination = new Storage();
+        try (var edit = api.newEditSession(destination)) {
+            assert edit.getReorderMode() == EditSession.ReorderMode.FAST && !edit.isQueueEnabled();
+            edit.enableQueue();
+            assert edit.isQueueEnabled() && !edit.isBufferingEnabled();
+            assert edit.setBlock(B, sand) && edit.setBlock(A, torch);
+            assert destination.values.isEmpty() && edit.getBlockWithBuffer(A) == torch;
+            edit.setReorderMode(EditSession.ReorderMode.MULTI_STAGE);
+            assert destination.getBlock(A) == torch && destination.getBlock(B) == sand;
+            edit.setBatchingChunks(true);
+            assert edit.isQueueEnabled() && edit.isBufferingEnabled();
+            assert edit.setBlock(A, stone);
+            edit.disableBuffering();
+            assert !edit.isQueueEnabled() && !edit.isBufferingEnabled();
+            assert destination.getBlock(A) == stone;
+        }
+        System.out.println("RF_RESULT multi-modes " + trace);
+    }
+
     public static void main(String[] args) throws Exception {
         // Initialize this native dependency outside EventBus, which wraps and reports failures.
         assert SideEffectSet.defaults().doesApplyAny();
@@ -1182,8 +1257,13 @@ public final class EditSessionChecks {
                 case "equals" -> self == params[0];
                 default -> throw new AssertionError(method);
             });
-        if (args.length == 0 || args[0].equals("terrain")) {
+        if (args.length == 0 || args[0].equals("terrain") || args[0].equals("reorder")) {
             BlockType.REGISTRY.register("minecraft:air", new BlockType("minecraft:air"));
+        }
+        if (args.length == 0 || args[0].equals("reorder")) {
+            for (String id : List.of("stone", "sand", "torch", "cactus")) {
+                BlockType.REGISTRY.register("minecraft:" + id, new BlockType("minecraft:" + id));
+            }
         }
         var api = WorldEdit.getInstance();
         var listener = new Listener();
@@ -1229,6 +1309,10 @@ public final class EditSessionChecks {
             if (args.length == 0 || args[0].equals("batch")) {
                 trace.clear();
                 batching(api);
+            }
+            if (args.length == 0 || args[0].equals("reorder")) {
+                trace.clear();
+                reorder(api);
             }
         } finally {
             api.getEventBus().unregister(listener);

@@ -171,6 +171,7 @@ class Replay(unittest.TestCase):
                         required.append("dev.rustfabric.worldedit.EditGeometry")
                         required.append("dev.rustfabric.worldedit.RegionResize")
                         required.append("dev.rustfabric.worldedit.ShapePages")
+                        required.append("dev.rustfabric.worldedit.PlacementOrder")
                         required.append("dev.rustfabric.worldedit.VectorSort")
                     if name == "EventBusChecks":
                         required.append("dev.rustfabric.worldedit.SuggestionRanges")

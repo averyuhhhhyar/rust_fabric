@@ -25,9 +25,53 @@ enum Need {
     Separator,
 }
 
-struct Invalid {
-    position: Option<usize>,
-    message: String,
+#[derive(Debug)]
+pub(super) enum Invalid {
+    Syntax {
+        position: Option<usize>,
+        message: String,
+    },
+    Character {
+        position: usize,
+        ch: char,
+    },
+}
+
+impl Invalid {
+    fn locate(tag: &str, position: usize, detail: &str) -> String {
+        let index = tag[..position].encode_utf16().count();
+        format!("At character index {index}: {detail}")
+    }
+
+    pub(super) fn message(self, tag: &str) -> String {
+        match self {
+            Self::Syntax {
+                position: None,
+                message,
+            } => message,
+            Self::Syntax {
+                position: Some(offset),
+                message,
+            } => Self::locate(tag, offset, &message),
+            Self::Character { position, ch } => {
+                Self::locate(tag, position, &format!("Unexpected character: {ch}"))
+            }
+        }
+    }
+
+    /// The reference reports one Java char. For a supplementary code point
+    /// that is the high surrogate alone. Preserve this only at the JVM edge.
+    pub(super) fn unpaired_message(&self, tag: &str) -> Option<Vec<u16>> {
+        let &Self::Character { position, ch } = self else {
+            return None;
+        };
+        if ch.len_utf16() == 1 {
+            return None;
+        }
+        let detail = Self::locate(tag, position, "Unexpected character: ");
+        let first = ch.encode_utf16(&mut [0; 2])[0];
+        Some(detail.encode_utf16().chain([first]).collect())
+    }
 }
 
 fn unexpected(position: usize, ch: char, need: Need, container: Container) -> Invalid {
@@ -37,7 +81,7 @@ fn unexpected(position: usize, ch: char, need: Need, container: Container) -> In
         Need::Value if matches!(container, Container::Array(_)) => ", expected Text",
         _ => "",
     };
-    Invalid {
+    Invalid::Syntax {
         position: Some(position),
         message: format!("Unexpected token: '{ch}'{expected}"),
     }
@@ -48,10 +92,7 @@ fn push_char(word: &mut String, position: usize, ch: char) -> Result<(), Invalid
         word.push(ch);
         Ok(())
     } else {
-        Err(Invalid {
-            position: Some(position),
-            message: format!("Unexpected character: {ch}"),
-        })
+        Err(Invalid::Character { position, ch })
     }
 }
 
@@ -94,7 +135,7 @@ fn end(
                         "I" => Kind::Int,
                         "L" => Kind::Long,
                         _ => {
-                            return Err(Invalid {
+                            return Err(Invalid::Syntax {
                                 position: Some(position),
                                 message: format!("Invalid array type: {word}"),
                             });
@@ -112,7 +153,7 @@ fn end(
                     }
                 }
                 _ if whitespace => {
-                    return Err(Invalid {
+                    return Err(Invalid::Syntax {
                         position: Some(position),
                         message: "Found non-terminator after whitespace".into(),
                     });
@@ -137,7 +178,7 @@ fn end(
             }
             '{' | '[' if need == Need::Value && !matches!(frame, Container::Array(_)) => {
                 if stack.len() >= 512 {
-                    return Err(Invalid {
+                    return Err(Invalid::Syntax {
                         position: Some(position),
                         message: "NBT nesting exceeds 512 levels".into(),
                     });
@@ -168,7 +209,7 @@ fn end(
                 let mut escape = false;
                 loop {
                     let Some((i, c)) = chars.next() else {
-                        return Err(Invalid {
+                        return Err(Invalid::Syntax {
                             position: Some(last),
                             message: "Unexpected end of input in quoted value".into(),
                         });
@@ -214,16 +255,20 @@ fn end(
         }
         token = None;
     }
-    Err(Invalid {
+    Err(Invalid::Syntax {
         position: Some(last),
         message: "Unexpected end of input".into(),
     })
 }
 
+pub(crate) fn first_tag(tag: &str) -> Result<Cow<'_, str>, String> {
+    parse_tag(tag).map_err(|error| error.message(tag))
+}
+
 /// Keep canonical input borrowed. WorldEdit also accepts some forms that
 /// Minecraft rejects, e.g. quoted integers in int arrays. Rewrite only those
 /// elements, preserving the original offsets until all diagnostics are done.
-pub(crate) fn first_tag(tag: &str) -> Result<Cow<'_, str>, String> {
+pub(super) fn parse_tag(tag: &str) -> Result<Cow<'_, str>, Invalid> {
     if tag.is_empty() {
         return Ok(Cow::Borrowed(tag));
     }
@@ -233,14 +278,6 @@ pub(crate) fn first_tag(tag: &str) -> Result<Cow<'_, str>, String> {
         rewritten.push_str(&tag[copied..range.start]);
         rewritten.push_str(value);
         copied = range.end;
-    })
-    .map_err(|Invalid { position, message }| {
-        if let Some(offset) = position {
-            let index = tag[..offset].encode_utf16().count();
-            format!("At character index {index}: {message}")
-        } else {
-            message
-        }
     })?;
     if copied == 0 {
         return Ok(Cow::Borrowed(&tag[..=last]));
@@ -263,6 +300,32 @@ pub(crate) fn bounds(tag: &[u16]) -> Option<(usize, bool)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn supplementary_errors_preserve_one_java_unit_at_the_original_offset() {
+        for array in ["B", "I", "L"] {
+            let input = format!("{{a:[{array};😺]}}");
+            let issue = parse_tag(&input).unwrap_err();
+            let mut expected: Vec<_> = "At character index 6: Unexpected character: "
+                .encode_utf16()
+                .collect();
+            expected.push(0xd83d);
+            assert_eq!(issue.unpaired_message(&input), Some(expected));
+            assert_eq!(
+                issue.message(&input),
+                "At character index 6: Unexpected character: 😺"
+            );
+        }
+        for input in ["{a:[I;π]}", "{a:}"] {
+            assert!(
+                parse_tag(input)
+                    .unwrap_err()
+                    .unpaired_message(input)
+                    .is_none()
+            );
+        }
+        assert!(first_tag("{a:'😺'}").is_ok());
+    }
 
     #[test]
     fn block_spans_and_item_errors_agree_on_the_first_bad_token() {

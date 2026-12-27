@@ -35,7 +35,7 @@ OBSERVATIONS = {
     "OverrideChecks": 5,
     "ChatChecks": 20,
     "BuilderChecks": 59,
-    "EditSessionChecks": 33,
+    "EditSessionChecks": 36,
     "LegacyBlockChecks": 17,
     "EntityCopyChecks": 7,
     "AffineChecks": 19,
@@ -187,7 +187,12 @@ CHECKS = {
             "command.tool.brush.SphereBrush",
             "extent.buffer.ForgetfulExtentBuffer",
             "extent.buffer.internal.BatchingExtent",
+            "EditSession$ReorderMode",
             "extent.reorder.ChunkBatchingExtent",
+            "extent.reorder.MultiStageReorder",
+            "extent.reorder.MultiStageReorder$PlacementPriority",
+            "extent.reorder.ReorderingExtent",
+            "function.operation.SetBlockMap",
             "extent.validation.BlockChangeLimiter",
             "extent.world.SideEffectExtent",
             "function.biome.BiomeReplace",
@@ -582,6 +587,7 @@ def check_native_owners(name, pair, stock, candidate):
         required.add("dev.rustfabric.worldedit.EditGeometry")
         required.add("dev.rustfabric.worldedit.RegionResize")
         required.add("dev.rustfabric.worldedit.ShapePages")
+        required.add("dev.rustfabric.worldedit.PlacementOrder")
         required.add("dev.rustfabric.worldedit.VectorSort")
     if name == "EventBusChecks":
         required.add("dev.rustfabric.worldedit.SuggestionRanges")

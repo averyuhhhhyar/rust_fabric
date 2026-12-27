@@ -16,7 +16,6 @@ import com.sk89q.worldedit.extension.platform.Actor;
 import com.sk89q.worldedit.extension.platform.Locatable;
 import com.sk89q.worldedit.extent.inventory.BlockBag;
 import com.sk89q.worldedit.function.mask.Mask;
-import com.sk89q.worldedit.function.operation.Operations;
 import com.sk89q.worldedit.internal.cui.CUIEvent;
 import com.sk89q.worldedit.internal.cui.CUIRegion;
 import com.sk89q.worldedit.internal.cui.SelectionShapeEvent;
@@ -79,6 +78,8 @@ public class LocalSession {
     private transient boolean tickingWatchdog = true;
     private transient List<Countable<BlockState>> lastDistribution;
     // Constructing a session for selection alone need not load the native effects adapter.
+    @SuppressWarnings("deprecation")
+    private transient EditSession.ReorderMode reorderMode = EditSession.ReorderMode.FAST;
     private transient SideEffectSet effects;
     private transient boolean effectsAssigned;
 
@@ -109,6 +110,9 @@ public class LocalSession {
         effects = value;
         effectsAssigned = true;
     }
+
+    @Deprecated public EditSession.ReorderMode getReorderMode() { return reorderMode; }
+    @Deprecated public void setReorderMode(EditSession.ReorderMode mode) { reorderMode = mode; }
 
     public SideEffectSet getSideEffectSet() { return effects(); }
     public void setSideEffectSet(SideEffectSet value) { effects(value); }
@@ -147,10 +151,10 @@ public class LocalSession {
         return session;
     }
 
+    @SuppressWarnings("deprecation")
     private void prepare(EditSession session, Actor actor) {
         session.setSideEffectApplier(effects());
-        // The default FAST extent is already active. Reapplying it also commits plugin extents.
-        if (session.isBufferingEnabled()) Operations.completeBlindly(session.commit());
+        session.setReorderMode(reorderMode);
         if (session.getSurvivalExtent() != null) {
             session.getSurvivalExtent().setStripNbt(!actor.hasPermission("worldedit.setnbt"));
         }

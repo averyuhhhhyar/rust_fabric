@@ -19,6 +19,7 @@ import com.sk89q.worldedit.extent.cache.LastAccessExtentCache;
 import com.sk89q.worldedit.extent.inventory.BlockBag;
 import com.sk89q.worldedit.extent.inventory.BlockBagExtent;
 import com.sk89q.worldedit.extent.reorder.ChunkBatchingExtent;
+import com.sk89q.worldedit.extent.reorder.MultiStageReorder;
 import com.sk89q.worldedit.extent.validation.BlockChangeLimiter;
 import com.sk89q.worldedit.extent.validation.DataValidatorExtent;
 import com.sk89q.worldedit.extent.world.ChunkLoadingExtent;
@@ -79,6 +80,19 @@ import java.util.Set;
 public class EditSession implements Extent, AutoCloseable {
     public enum Stage { BEFORE_HISTORY, BEFORE_REORDER, BEFORE_CHANGE }
 
+    @Deprecated
+    public enum ReorderMode {
+        MULTI_STAGE("multi"), FAST("fast"), NONE("none");
+
+        private final String displayName;
+
+        ReorderMode(String displayName) { this.displayName = displayName; }
+        public String getDisplayName() { return displayName; }
+    }
+
+    @SuppressWarnings("deprecation")
+    private final MultiStageReorder reorder;
+    private ReorderMode reorderMode = ReorderMode.FAST;
     protected final World world;
     private final ChangeSet changes = new BlockOptimizedHistory();
     private final List<WatchdogTickingExtent> watchdogs = new ArrayList<>(2);
@@ -95,6 +109,7 @@ public class EditSession implements Extent, AutoCloseable {
     private final Extent beforeHistory;
     private Mask mask;
 
+    @SuppressWarnings("deprecation")
     EditSession(EventBus bus, World world, int maxBlocks, BlockBag bag, Actor actor) {
         Objects.requireNonNull(bus);
         if (maxBlocks < -1) throw new IllegalArgumentException("maxBlocks >= -1 required");
@@ -106,7 +121,9 @@ public class EditSession implements Extent, AutoCloseable {
             survival = new SurvivalModeExtent(new NullExtent(), NullWorld.getInstance());
             inventory = new BlockBagExtent(survival, bag);
             history = null;
-            filter = new MaskingExtent(inventory, Masks.alwaysTrue());
+            reorderMode = ReorderMode.MULTI_STAGE;
+            reorder = new MultiStageReorder(inventory);
+            filter = new MaskingExtent(reorder, Masks.alwaysTrue());
             limiter = new BlockChangeLimiter(filter, maxBlocks);
             beforeChange = beforeReorder = beforeHistory = limiter;
             return;
@@ -122,7 +139,8 @@ public class EditSession implements Extent, AutoCloseable {
         var inner = wrap(bus, event, Stage.BEFORE_CHANGE, inventory);
         beforeChange = new DataValidatorExtent(inner, world);
         batch = new BatchingExtent(inner);
-        chunks = new ChunkBatchingExtent(batch, false);
+        reorder = new MultiStageReorder(batch, false);
+        chunks = new ChunkBatchingExtent(reorder, false);
         var middle = wrap(bus, event, Stage.BEFORE_REORDER, chunks);
         var observed = watch(middle, watchdog);
         beforeReorder = new DataValidatorExtent(observed, world);
@@ -192,6 +210,31 @@ public class EditSession implements Extent, AutoCloseable {
         return effects != null && !effects.getSideEffectSet().doesApplyAny();
     }
 
+    @Deprecated public ReorderMode getReorderMode() { return reorderMode; }
+
+    @Deprecated public void setReorderMode(ReorderMode mode) {
+        if (world == null && mode == ReorderMode.FAST) mode = ReorderMode.MULTI_STAGE;
+        if (commitRequired()) flush();
+        reorderMode = mode;
+        boolean staged = switch (mode) {
+            case MULTI_STAGE -> true;
+            case NONE, FAST -> false;
+        };
+        if (effects != null) effects.setPostEditSimulationEnabled(mode == ReorderMode.FAST);
+        reorder.setEnabled(staged);
+    }
+
+    @Deprecated public boolean isQueueEnabled() {
+        return reorderMode == ReorderMode.MULTI_STAGE && reorder.isEnabled();
+    }
+
+    @Deprecated public void enableQueue() { setReorderMode(ReorderMode.MULTI_STAGE); }
+
+    @Deprecated public void disableQueue() {
+        if (isQueueEnabled()) flush();
+        setReorderMode(ReorderMode.NONE);
+    }
+
     public boolean isBatchingChunks() {
         return chunks != null && chunks.isEnabled();
     }
@@ -211,15 +254,15 @@ public class EditSession implements Extent, AutoCloseable {
     }
 
     private boolean commitRequired() {
-        return (chunks != null && chunks.commitRequired()) || (effects != null && effects.commitRequired());
+        return reorder.commitRequired() || (chunks != null && chunks.commitRequired())
+            || (effects != null && effects.commitRequired());
     }
 
     public void disableBuffering() {
         if (commitRequired()) flush();
         if (effects != null) effects.setPostEditSimulationEnabled(false);
-        // Stock switches the reorder mode to NONE before deactivating
-        // chunk buffering. Delegates can still observe a second commit.
-        if (commitRequired()) flush();
+        // A still-active reorder or chunk buffer can cause a second observable commit.
+        setReorderMode(ReorderMode.NONE);
         if (chunks != null) {
             chunks.setEnabled(false);
             batch.setEnabled(true);
