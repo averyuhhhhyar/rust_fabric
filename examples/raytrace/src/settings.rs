@@ -1,8 +1,10 @@
 //! One atomic snapshot per frame. The UI cannot publish a partial update.
 use std::sync::atomic::{AtomicU32, Ordering};
 
-pub const ENABLED: u32 = 1 << 6;
-pub const DEMO: u32 = 1 << 5;
+const GLASS: u32 = 1 << 2;
+const WATER: u32 = 1 << 3;
+const DEMO: u32 = 1 << 5;
+const ENABLED: u32 = 1 << 6;
 const LOCAL_LIGHTS: u32 = 1 << 7;
 const EFFECTS: u32 = (DEMO - 1) | LOCAL_LIGHTS;
 
@@ -48,8 +50,18 @@ impl Quality {
         self.rays | (self.bounces << 8) | (self.flags << 16) | (self.scale << 24)
     }
 
-    pub fn enabled(self) -> bool {
+    fn enabled(self) -> bool {
         self.flags & ENABLED != 0
+    }
+
+    pub fn world_lighting(self) -> bool {
+        // Glass and water still filter light from other effects at zero bounces.
+        let effects = if self.bounces == 0 {
+            EFFECTS & !(GLASS | WATER)
+        } else {
+            EFFECTS
+        };
+        self.enabled() && self.flags & effects != 0
     }
 
     pub fn show_demo(self) -> bool {
@@ -69,6 +81,29 @@ static ACTIVE: AtomicU32 = AtomicU32::new(Quality::DEFAULT.pack());
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn zero_bounces_skip_optics_without_disabling_other_passes() {
+        for material in [GLASS, WATER, GLASS | WATER] {
+            let mut quality = Quality {
+                flags: ENABLED | material,
+                bounces: 0,
+                ..Quality::DEFAULT
+            };
+            assert!(!quality.world_lighting());
+            quality.flags |= DEMO;
+            assert!(quality.show_demo());
+            assert!(!quality.world_lighting());
+            quality.flags |= LOCAL_LIGHTS;
+            assert!(quality.world_lighting());
+            quality.flags &= !LOCAL_LIGHTS;
+            quality.bounces = 1;
+            assert!(quality.world_lighting());
+            quality.flags &= !ENABLED;
+            assert!(!quality.world_lighting());
+            assert!(!quality.show_demo());
+        }
+    }
 
     #[test]
     fn quality_is_always_bounded_and_round_trips() {

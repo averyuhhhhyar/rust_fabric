@@ -251,7 +251,7 @@ impl Engine {
         #[cfg(feature = "validation")]
         CALLS.fetch_add(1 << 32, Ordering::Relaxed);
         let quality = Quality::read();
-        if !quality.enabled() || status() != READY {
+        if !quality.world_lighting() || status() != READY {
             return;
         }
         Self::with(frame, |engine| {

@@ -1,5 +1,5 @@
 //! All presentation, defaults, pass selection and failure policy live here.
-use crate::settings::{DEMO, ENABLED, Quality};
+use crate::settings::Quality;
 use fabric::client::ui::{Activity, Control, Page, Values};
 
 const RESOLUTIONS: &[(i32, &str)] = &[(1, "Native"), (2, "Half"), (3, "Third")];
@@ -79,7 +79,7 @@ fn apply(values: &Values<'_>) -> Activity {
         scale: values.number("resolutionDivisor") as u32,
     };
     quality.publish();
-    let lighting = quality.enabled() && flags & !(ENABLED | DEMO) != 0;
+    let lighting = quality.world_lighting();
     Activity {
         world: lighting,
         post: quality.show_demo(),

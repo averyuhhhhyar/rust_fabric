@@ -160,7 +160,6 @@ fn radiance(p: vec3f, ray: vec3f, hit: vec2u) -> vec3f {
 }
 
 fn dielectric(point: vec3f, incident: vec3f, material: u32, original: vec3f) -> vec3f {
-    if view.options.y == 0u { return original; }
     var ray = incident;
     var p = point;
     var face = material;
