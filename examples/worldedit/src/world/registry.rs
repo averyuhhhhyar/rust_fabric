@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Historical WorldEdit item and block numbers. These were retired before dynamic
 //! registry IDs. Always resolve the returned key against the current server.
+pub(crate) mod item_literal;
 mod legacy_blocks;
 mod legacy_items;
 
@@ -55,10 +56,9 @@ pub fn legacy_from_block<E>(
 
 /// Port of LocalConfiguration.convertLegacyItem and LegacyMapper.getItemFromLegacy.
 pub fn legacy_item(value: &str) -> Option<&'static str> {
-    let (number, data) = value.split_once(':').unwrap_or((value, "0"));
-    let number = u16::try_from(crate::util::numbers::integer(number)?).ok()?;
-    let metadata = i8::try_from(crate::util::numbers::integer(data)?).ok()?;
-    let data = u16::try_from(metadata).ok()?;
+    let (number, data) = item_literal::numeric(value)?;
+    let number = u16::try_from(number).ok()?;
+    let data = u16::try_from(data).ok()?;
     if number > 4095 || data > 15 {
         return None;
     }

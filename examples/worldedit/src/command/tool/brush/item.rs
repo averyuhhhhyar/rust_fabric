@@ -176,20 +176,18 @@ fn invalid(reason: impl Into<String>) -> Error {
 }
 
 fn split_item(name: &str) -> Result<(&str, &str)> {
-    if let Some(start) = name.find('{') {
-        let (kind, tag) = name.split_at(start);
-        if tag.len() == 1 {
-            return Err(invalid(format!(
-                "Invalid format. Hanging brace at '{}'.",
-                kind.encode_utf16().count()
-            )));
-        }
-        if !tag.contains('}') {
-            return Err(invalid("NBT is missing trailing '}'"));
-        }
-        return Ok((kind, tag));
+    use crate::world::registry::{
+        convert_legacy_item,
+        item_literal::{Syntax, split},
+    };
+    match split(name) {
+        Ok((kind, "")) => Ok((convert_legacy_item(kind), "")),
+        Ok(parts) => Ok(parts),
+        Err(Syntax::Hanging(offset)) => Err(invalid(format!(
+            "Invalid format. Hanging brace at '{offset}'."
+        ))),
+        Err(Syntax::Missing) => Err(invalid("NBT is missing trailing '}'")),
     }
-    Ok((crate::world::registry::convert_legacy_item(name), ""))
 }
 
 // The English translation for this upstream key is missing. The component

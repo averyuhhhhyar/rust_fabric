@@ -49,6 +49,7 @@ OBSERVATIONS = {
     "HelpChecks": 24,
     "BlockMapChecks": 10,
     "ConvolutionChecks": 65,
+    "ItemParserChecks": 13,
     "ItemNbtChecks": 5,
     "JnbtTagChecks": 18,
     "SideEffectsChecks": 9,
@@ -334,6 +335,10 @@ CHECKS = {
         "com.sk89q.worldedit.world.DataException",
         "com.sk89q.worldedit.world.storage.InvalidFormatException",
     ],
+    "ItemParserChecks": [
+        "com.sk89q.worldedit.extension.factory.ItemFactory",
+        "com.sk89q.worldedit.extension.factory.parser.DefaultItemParser",
+    ],
     "ItemNbtChecks": [
         "com.sk89q.worldedit.blocks.BaseItem",
         "com.sk89q.worldedit.blocks.BaseItemStack",
@@ -581,6 +586,7 @@ EXPORTS = {
     "ChatChecks": ("StyleFormat", "StyleSerializer"),
     "BuilderChecks": ("StyleFormat", "StyleSerializer"),
     "EditSessionChecks": ("RestoreOrder", "experimental.SnapshotRestore"),
+    "ItemParserChecks": ("ItemArguments", "DefaultItemParser"),
     "JnbtTagChecks": ("NbtText", "CompoundTag"),
     "EntityFilterChecks": ("EntityFilters", "EntityRemover$Type"),
     "EntityCopyChecks": ("EntityValues", "ExtentEntityCopy"),
@@ -621,6 +627,10 @@ def check_native_owners(name, pair, stock, candidate):
         required.add("dev.rustfabric.worldedit.ShapePages")
         required.add("dev.rustfabric.worldedit.PlacementOrder")
         required.add("dev.rustfabric.worldedit.VectorSort")
+    if name == "ItemParserChecks":
+        required.update(
+            ("dev.rustfabric.worldedit.NbtText", "dev.rustfabric.worldedit.LegacyKeys")
+        )
     if name == "EventBusChecks":
         required.add("dev.rustfabric.worldedit.SuggestionRanges")
     if name in ("RoundChecks", "ConvexChecks"):
