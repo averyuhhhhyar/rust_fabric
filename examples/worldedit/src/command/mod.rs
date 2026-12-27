@@ -34,6 +34,7 @@ mod snapshot;
 mod target_block;
 pub(crate) mod tool;
 pub(crate) mod trace;
+mod update;
 mod utility;
 mod weather;
 mod world;

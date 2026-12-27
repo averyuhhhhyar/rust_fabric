@@ -621,6 +621,12 @@ pub(super) const COMMANDS: &[Spec] = &[
         "[-hv] <amount>",
         selection::adjust
     ),
+    command!(
+        ["/update"],
+        "update",
+        "[sideEffectSet]",
+        super::update::update
+    ),
     command!(["/trim"], "selection.trim", "[mask]", selection::trim),
     command!(["/count"], "analysis.count", "<mask>", selection::count),
     command!(

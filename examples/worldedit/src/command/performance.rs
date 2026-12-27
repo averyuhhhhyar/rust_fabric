@@ -16,7 +16,7 @@ use fabric::server::{
 
 // CoreMcPlatform only advertises these five effects. The converter accepts
 // all enum names, even those omitted by completion and the all-effects switch.
-const SUPPORTED: [SideEffect; 5] = [
+pub(super) const SUPPORTED: [SideEffect; 5] = [
     SideEffect::EntityAi,
     SideEffect::Lighting,
     SideEffect::Neighbors,
