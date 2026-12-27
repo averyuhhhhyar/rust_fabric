@@ -70,15 +70,6 @@ public final class PermissionTest {
         }, task -> Thread.ofPlatform().daemon().start(task));
     }
 
-    private static void poll(GameTestHelper test, CompletableFuture<Void> done) {
-        if (!done.isDone()) {
-            test.runAfterDelay(1, () -> poll(test, done));
-            return;
-        }
-        done.join();
-        test.succeed();
-    }
-
     @GameTest(maxTicks = 10000)
     public void permissionNodes(GameTestHelper test) {
         requests();
@@ -90,6 +81,10 @@ public final class PermissionTest {
         expect("first", named.resultNow().get(PermissionContext.NAME));
         expect(null, unknown.resultNow().get(PermissionContext.NAME));
         var barrier = new CyclicBarrier(2);
-        poll(test, CompletableFuture.allOf(worker(barrier), worker(barrier)));
+        var completed = CompletableFuture.allOf(worker(barrier), worker(barrier));
+        test.succeedWhen(() -> {
+            test.assertTrue(completed.isDone(), "Waiting for permission workers");
+            completed.join();
+        });
     }
 }
