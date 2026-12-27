@@ -17,6 +17,7 @@ public final class CoreMcConfiguration extends LocalConfiguration {
     private final Path workingDir;
 
     public CoreMcConfiguration(Path workingDir) { this.workingDir = workingDir; }
+    @Override
     public Path getWorkingDirectoryPath() { return workingDir; }
 
     /** Missing types are omitted on older or modified game versions. */
@@ -39,7 +40,7 @@ public final class CoreMcConfiguration extends LocalConfiguration {
 
     @Override
     public void load() {
-        int[] values = new int[14];
+        int[] values = new int[16];
         if (PlatformSettings.reload(values) != values.length) {
             throw new IllegalStateException("No active WorldEdit configuration on this thread");
         }
@@ -64,5 +65,7 @@ public final class CoreMcConfiguration extends LocalConfiguration {
         navigationWand = PlatformSettings.text(3);
         navigationWandMaxDistance = values[12];
         superPickaxeDrop = values[13] != 0;
+        maxRadius = values[14];
+        maxBrushRadius = values[15];
     }
 }

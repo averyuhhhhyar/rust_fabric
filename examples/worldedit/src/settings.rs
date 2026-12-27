@@ -129,7 +129,7 @@ fn load_from(root: &Path) -> Rc<Settings> {
 // with an invalid output buffer must leave both the cache and buffer alone.
 #[fabric::java_export(class = "dev.rustfabric.worldedit.PlatformSettings", abi = "panama")]
 fn reload(output: &mut [i32]) -> i32 {
-    if !matches!(output.len(), 12 | 14) {
+    if !matches!(output.len(), 12 | 14 | 16) {
         return -1;
     }
     let Some(root) = CONFIG_DIR.with_borrow(Clone::clone) else {
@@ -150,12 +150,14 @@ fn reload(output: &mut [i32]) -> i32 {
         i32::from(settings.cheat_mode),
         i32::from(settings.disallowed_blocks.is_some()),
     ]);
-    if let [distance, drop_items] = &mut output[12..] {
+    if let [distance, drop_items, ..] = &mut output[12..] {
         *distance = i32::try_from(settings.navigation_distance).unwrap_or(i32::MAX);
         *drop_items = i32::from(settings.pickaxe_drop);
-        return 14;
     }
-    12
+    if output.len() == 16 {
+        output[14..].copy_from_slice(&[settings.max_radius, settings.max_brush_radius]);
+    }
+    output.len() as i32
 }
 
 /// Keep arbitrary user text out of the numeric settings array. In particular,
@@ -171,10 +173,16 @@ fn text(index: i32) -> String {
     })
 }
 
+/// Commands and mutable JVM configuration share the same inclusive limit.
+/// Non-positive limits disable the check, including for an infinite radius.
+#[fabric::java_export(class = "dev.rustfabric.worldedit.CommandArguments", abi = "panama")]
+pub(crate) fn exceeds(maximum: i32, radius: f64) -> bool {
+    maximum > 0 && radius > f64::from(maximum)
+}
+
 impl Settings {
-    /// WorldEdit.checkMaxRadius treats non-positive values as unlimited.
     pub fn check_radius(&self, radius: f64) -> crate::Result<()> {
-        if self.max_radius > 0 && radius > f64::from(self.max_radius) {
+        if exceeds(self.max_radius, radius) {
             return Err(crate::Error::message(format!(
                 "Maximum radius (in configuration): {}",
                 self.max_radius
@@ -392,6 +400,7 @@ mod tests {
             "default-max-polygon-points=4\nmax-polygon-points=5\n",
             "default-max-polyhedron-points=6\nmax-polyhedron-points=7\n",
             "wand-item=stick\nnav-wand-item=mod:wand\nnav-wand-distance=24\nsuper-pickaxe-drop-items=false\n",
+            "max-radius=13\nmax-brush-radius=5\n",
             "default-locale=fr_fr\ndisallowed-blocks=mod:stone, minecraft:glass\n",
             "calculation-timeout=8\nmax-calculation-timeout=9\nuse-in-creative=tRuE\ncheat-mode=1\n",
         );
@@ -409,6 +418,12 @@ mod tests {
         assert_eq!(reload(&mut expanded), 14);
         assert_eq!(expanded[..12], values);
         assert_eq!(expanded[12..], [24, 0]);
+        let mut with_limits = [42; 16];
+        assert_eq!(reload(&mut with_limits[..15]), -1);
+        assert_eq!(with_limits, [42; 16]);
+        assert_eq!(reload(&mut with_limits), 16);
+        assert_eq!(with_limits[..14], expanded);
+        assert_eq!(with_limits[14..], [13, 5]);
         assert_eq!(text(2), "minecraft:stick");
         assert_eq!(text(3), "mod:wand");
         assert_eq!(text(0), "fr_fr");

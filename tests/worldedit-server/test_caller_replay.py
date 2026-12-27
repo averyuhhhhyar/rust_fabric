@@ -172,6 +172,8 @@ class Replay(unittest.TestCase):
                         required.append("dev.rustfabric.worldedit.RegionResize")
                         required.append("dev.rustfabric.worldedit.ShapePages")
                         required.append("dev.rustfabric.worldedit.VectorSort")
+                    if name == "EventBusChecks":
+                        required.append("dev.rustfabric.worldedit.SuggestionRanges")
                     if name in FIRST_EXPORT:
                         required.append(
                             "dev.rustfabric.worldedit." + FIRST_EXPORT[name]

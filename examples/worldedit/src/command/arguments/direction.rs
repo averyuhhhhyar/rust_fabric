@@ -72,6 +72,32 @@ pub(in crate::command) fn relative_offset(word: &str) -> Option<f32> {
     None
 }
 
+/// The public API accepts arbitrary Player implementations. Resolve names
+/// here, but let the player supply any relative bearing on its own thread.
+/// Absolute enum ordinals and yaw offsets biased by 360 occupy disjoint ranges.
+#[fabric::java_export(class = "dev.rustfabric.worldedit.CommandArguments", abi = "panama")]
+fn bearing(input: &[u16]) -> i32 {
+    // The longest possible compass name is "northwest". Keep malformed
+    // UTF-16 on the JVM for the translated UnknownDirectionException.
+    let mut ascii = [0; 9];
+    let Some(word) = ascii.get_mut(..input.len()) else {
+        return -1;
+    };
+    for (byte, &unit) in word.iter_mut().zip(input) {
+        if unit > 127 {
+            return -1;
+        }
+        *byte = unit as u8;
+    }
+    let Ok(word) = str::from_utf8(word) else {
+        return -1;
+    };
+    if let Some(direction) = named(word) {
+        return direction as i32;
+    }
+    relative_offset(word).map_or(-1, |yaw| 360 + yaw as i32)
+}
+
 pub(in crate::command) fn heading(
     word: &str,
     player: Option<Position>,
@@ -187,6 +213,20 @@ mod tests {
             min_y: -64,
             max_y: 319,
         }
+    }
+
+    #[test]
+    fn names_and_relative_player_queries_are_distinct() {
+        let code = |word: &str| bearing(&word.encode_utf16().collect::<Vec<_>>());
+        assert_eq!(code("northwest"), Direction::NorthWest as i32);
+        assert_eq!(code("seas"), Direction::SouthEast as i32);
+        assert_eq!(code("me"), 360);
+        assert_eq!(code("l"), 270);
+        assert_eq!(code("right"), 450);
+        assert_eq!(code("back"), 540);
+        assert_eq!(bearing(&[0xd800]), -1);
+        assert_eq!(code(""), -1);
+        assert_eq!(code("northwests"), -1);
     }
 
     #[test]

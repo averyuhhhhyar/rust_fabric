@@ -7,6 +7,7 @@ import com.sk89q.worldedit.util.io.file.ArchiveNioSupports;
 import com.sk89q.worldedit.world.snapshot.SnapshotRepository;
 import com.sk89q.worldedit.world.snapshot.experimental.SnapshotDatabase;
 import com.sk89q.worldedit.world.snapshot.experimental.fs.FileSystemSnapshotDatabase;
+import java.io.File;
 import java.io.IOException;
 import java.nio.file.Path;
 
@@ -23,6 +24,8 @@ public abstract class LocalConfiguration {
     }
     public int defaultChangeLimit = -1;
     public int maxChangeLimit = -1;
+    public int maxRadius = -1;
+    public int maxBrushRadius = 6;
     public int defaultVerticalHeight = 256;
     public int defaultMaxPolygonalPoints = -1;
     public int maxPolygonalPoints = 20;
@@ -38,6 +41,11 @@ public abstract class LocalConfiguration {
     public boolean snapshotsConfigured;
     public SnapshotRepository snapshotRepo;
     public SnapshotDatabase snapshotDatabase;
+
+    public Path getWorkingDirectoryPath() { return Path.of("."); }
+
+    @Deprecated
+    public File getWorkingDirectory() { return getWorkingDirectoryPath().toFile(); }
 
     public void initializeSnapshotConfiguration(String directory, boolean experimental) {
         snapshotsConfigured = false;

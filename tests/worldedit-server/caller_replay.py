@@ -38,6 +38,7 @@ OBSERVATIONS = {
     "DelegateChecks": 1,
     "StyleChecks": 16,
     "PaginationChecks": 29,
+    "ArgumentChecks": 23,
     "HelpChecks": 24,
     "BlockMapChecks": 10,
     "ConvolutionChecks": 65,
@@ -45,7 +46,7 @@ OBSERVATIONS = {
     "JnbtTagChecks": 18,
     "SideEffectsChecks": 9,
     "SnapshotStreamChecks": 5,
-    "EventBusChecks": 3,
+    "EventBusChecks": 8,
     "PackedChunkChecks": 25,
     "PathChecks": 14,
     "StringChecks": 8,
@@ -187,6 +188,11 @@ CHECKS = {
         "com.sk89q.worldedit.function.operation." + name
         for name in ("Operation", "OperationQueue", "RunContext")
     ],
+    "ArgumentChecks": [
+        "com.sk89q.worldedit.MaxRadiusException",
+        "com.sk89q.worldedit.MaxBrushRadiusException",
+        "com.sk89q.worldedit.UnknownDirectionException",
+    ],
     "HelpChecks": [
         "com.sk89q.worldedit.util.formatting.component.CommandListBox",
         "com.sk89q.worldedit.util.formatting.component.SideEffectBox",
@@ -285,6 +291,14 @@ CHECKS = {
         for name in ("SideEffect", "SideEffect$State", "SideEffectSet")
     ],
     "EventBusChecks": [
+        "com.sk89q.worldedit.command.util.SuggestionHelper",
+        "com.sk89q.worldedit.event.Event",
+        "com.sk89q.worldedit.event.platform.CommandSuggestionEvent",
+        "com.sk89q.worldedit.internal.command.FullStringSuggestion",
+        "com.sk89q.worldedit.registry.Registry",
+        "com.sk89q.worldedit.registry.NamespacedRegistry",
+    ]
+    + [
         "com.sk89q.worldedit.util.eventbus." + name
         for name in (
             "EventBus",
@@ -418,6 +432,12 @@ ORIGINS_ONLY = {
         "com.sk89q.worldedit.WorldEdit",
         "com.sk89q.worldedit.extension.platform.PlatformManager",
     ],
+    "EventBusChecks": ["com.sk89q.worldedit.internal.command.CommandUtil"],
+    "ArgumentChecks": [
+        "com.sk89q.worldedit.WorldEdit",
+        "com.sk89q.worldedit.LocalConfiguration",
+        "com.sk89q.worldedit.util.Direction",
+    ],
     "HelpChecks": ["com.sk89q.worldedit.util.formatting.WorldEditText"],
     "ChatChecks": [
         "com.sk89q.worldedit.util.formatting.text.Component",
@@ -467,6 +487,7 @@ EXPORTS = {
     "AffineChecks": ("AffineValues", "AffineTransform"),
     "BlockTransformChecks": ("AffineValues", "BlockTransformExtent"),
     "PaginationChecks": ("ChatLayout", "MessageBox"),
+    "ArgumentChecks": ("CommandArguments", "WorldEdit"),
     "HelpChecks": ("SideEffects", "SideEffectBox"),
     "StyleChecks": ("StyleFormat", "StyleSerializer"),
     "BlockMapChecks": ("BlockMapIndex", "BlockMap"),
@@ -498,6 +519,8 @@ def check_native_owners(name, pair, stock, candidate):
         required.add("dev.rustfabric.worldedit.RegionResize")
         required.add("dev.rustfabric.worldedit.ShapePages")
         required.add("dev.rustfabric.worldedit.VectorSort")
+    if name == "EventBusChecks":
+        required.add("dev.rustfabric.worldedit.SuggestionRanges")
     if name in FIRST_EXPORT:
         required.add(f"dev.rustfabric.worldedit.{FIRST_EXPORT[name]}")
     if required.intersection(pair["stock"]["loaded"]) or not required.issubset(

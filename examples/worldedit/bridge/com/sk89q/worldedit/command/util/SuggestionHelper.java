@@ -5,6 +5,7 @@ package com.sk89q.worldedit.command.util;
 
 import com.sk89q.worldedit.registry.Keyed;
 import com.sk89q.worldedit.registry.NamespacedRegistry;
+import com.sk89q.worldedit.registry.Registry;
 import com.sk89q.worldedit.registry.state.Property;
 import com.sk89q.worldedit.world.block.BlockCategory;
 import com.sk89q.worldedit.world.block.BlockType;
@@ -22,7 +23,15 @@ public final class SuggestionHelper {
     // Qualified searches require a longer match. Bare default-namespace names
     // deliberately keep exact matches alongside longer names.
     private static boolean strictPrefix(String key, String term, int first) {
-        return key.length() - first > term.length() && key.startsWith(term, first);
+        return key.length() - first > term.length() && key.regionMatches(true, first, term, 0, term.length());
+    }
+
+    public static <V extends Keyed> Stream<String> getRegistrySuggestions(Registry<V> registry, String input) {
+        if (registry instanceof NamespacedRegistry<V> namespaced) {
+            return getNamespacedRegistrySuggestions(namespaced, input);
+        }
+        // Plain registries capture their current matches before returning the stream.
+        return registry.keySet().stream().filter(key -> strictPrefix(key, input, 0)).toList().stream();
     }
 
     public static <V extends Keyed> Stream<String> getNamespacedRegistrySuggestions(

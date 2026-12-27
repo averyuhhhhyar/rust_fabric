@@ -3,6 +3,7 @@
 
 package com.sk89q.worldedit;
 
+import com.google.common.util.concurrent.ListeningExecutorService;
 import com.sk89q.worldedit.entity.Player;
 import com.sk89q.worldedit.event.platform.BlockInteractEvent;
 import com.sk89q.worldedit.event.platform.InputType;
@@ -13,14 +14,20 @@ import com.sk89q.worldedit.extension.factory.MaskFactory;
 import com.sk89q.worldedit.extension.platform.Actor;
 import com.sk89q.worldedit.extension.platform.Locatable;
 import com.sk89q.worldedit.extension.platform.PlatformManager;
+import com.sk89q.worldedit.math.BlockVector3;
 import com.sk89q.worldedit.session.SessionManager;
 import com.sk89q.worldedit.util.Direction;
 import com.sk89q.worldedit.util.Location;
 import com.sk89q.worldedit.util.eventbus.EventBus;
 import com.sk89q.worldedit.world.World;
+import dev.rustfabric.worldedit.CommandArguments;
+import java.io.File;
+import java.nio.file.Path;
+import java.util.Locale;
 
 /** One event bus and platform registry per WorldEdit class loader. */
 public final class WorldEdit {
+    private static final Direction[] DIRECTIONS = Direction.values();
     private static final WorldEdit INSTANCE = new WorldEdit();
 
     private final EventBus eventBus = new EventBus();
@@ -39,6 +46,56 @@ public final class WorldEdit {
     public EventBus getEventBus() { return eventBus; }
     public PlatformManager getPlatformManager() { return platformManager; }
     public LocalConfiguration getConfiguration() { return platformManager.getConfiguration(); }
+    public ListeningExecutorService getExecutorService() { return platformManager.getExecutorService(); }
+
+    public void checkMaxRadius(double radius) throws MaxRadiusException {
+        if (CommandArguments.exceeds(getConfiguration().maxRadius, radius)) throw new MaxRadiusException();
+    }
+
+    public void checkMaxBrushRadius(double radius) throws MaxBrushRadiusException {
+        if (CommandArguments.exceeds(getConfiguration().maxBrushRadius, radius)) {
+            throw new MaxBrushRadiusException();
+        }
+    }
+
+    public Path getWorkingDirectoryPath(String path) {
+        Path child = Path.of(path);
+        return child.isAbsolute() ? child : getConfiguration().getWorkingDirectoryPath().resolve(path);
+    }
+
+    @Deprecated
+    public File getWorkingDirectoryFile(String path) { return getWorkingDirectoryPath(path).toFile(); }
+
+    public BlockVector3 getDirection(Player player, String input) throws UnknownDirectionException {
+        return direction(player, input, false);
+    }
+
+    public BlockVector3 getDiagonalDirection(Player player, String input) throws UnknownDirectionException {
+        return direction(player, input, true);
+    }
+
+    private static BlockVector3 direction(Player player, String input, boolean diagonal)
+            throws UnknownDirectionException {
+        String name = input.toLowerCase(Locale.ROOT);
+        int code = name.length() > 9 ? -1 : CommandArguments.bearing(name.toCharArray());
+        if (code < 0) throw new UnknownDirectionException(name);
+        Direction direction;
+        if (code < DIRECTIONS.length) {
+            direction = DIRECTIONS[code];
+        } else {
+            if (player == null) throw new UnknownDirectionException("Only a player can use relative directions");
+            // The parser biases offsets by 360 so even left (-90) cannot alias an enum ordinal.
+            int yaw = code - 360;
+            direction = player.getCardinalDirection(yaw);
+            if (yaw == 180 && direction.isUpright()) {
+                direction = direction == Direction.UP ? Direction.DOWN : Direction.UP;
+            }
+        }
+        if (direction.isCardinal() || direction.isUpright() || (diagonal && direction.isOrdinal())) {
+            return direction.toBlockVector();
+        }
+        throw new UnknownDirectionException(direction.name());
+    }
 
     public EditSessionBuilder newEditSessionBuilder() { return new EditSessionBuilder(eventBus); }
 

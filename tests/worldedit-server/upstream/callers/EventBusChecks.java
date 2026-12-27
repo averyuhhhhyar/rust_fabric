@@ -1,5 +1,14 @@
 package dev.rustfabric.worldedit.replay;
 
+import com.sk89q.worldedit.command.util.SuggestionHelper;
+import com.sk89q.worldedit.event.Event;
+import com.sk89q.worldedit.event.platform.CommandSuggestionEvent;
+import com.sk89q.worldedit.extension.platform.Actor;
+import com.sk89q.worldedit.internal.command.CommandUtil;
+import com.sk89q.worldedit.internal.command.FullStringSuggestion;
+import com.sk89q.worldedit.registry.Keyed;
+import com.sk89q.worldedit.registry.NamespacedRegistry;
+import com.sk89q.worldedit.registry.Registry;
 import com.sk89q.worldedit.util.eventbus.EventBus;
 import com.sk89q.worldedit.util.eventbus.EventHandler;
 import com.sk89q.worldedit.util.eventbus.EventHandler.Priority;
@@ -9,6 +18,7 @@ import com.sk89q.worldedit.util.eventbus.Subscribe;
 import java.io.Serializable;
 import java.lang.invoke.MethodHandles;
 import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -199,6 +209,80 @@ public final class EventBusChecks {
         System.out.println("RF_RESULT concurrent " + count);
     }
 
+    private record Entry(String id) implements Keyed {}
+
+    private static void register(Registry<Entry> registry, String... names) {
+        for (String name : names) registry.register(name, new Entry(name));
+    }
+
+    private static void requiresValue(Runnable operation) {
+        try {
+            operation.run();
+            throw new AssertionError("Expected a null rejection");
+        } catch (NullPointerException expected) {
+            // The previously installed suggestion list must survive a rejected replacement.
+        }
+    }
+
+    private static void suggestions() {
+        var plain = new Registry<Entry>("Tests", "tests");
+        register(plain, "stone", "stone_bricks", "st", "granite", "ıtem");
+        var snapshot = SuggestionHelper.getRegistrySuggestions(plain, "ST");
+        register(plain, "stairs");
+        var captured = snapshot.toList();
+        assert !captured.contains("st") && !captured.contains("stairs");
+        System.out.println("RF_RESULT ordinary " + captured + " "
+            + SuggestionHelper.getRegistrySuggestions(plain, "I").toList());
+
+        var scoped = new NamespacedRegistry<Entry>("Blocks", "blocks", "base");
+        register(scoped, "base:stone", "base:stairs", "base:st", "extra:stone", "extra:ıtem");
+        var queries = List.of("st", ":", ":ST", "base:st", "extra:i", ":I", "extra:stone");
+        System.out.println("RF_RESULT namespaces " + queries.stream()
+            .map(query -> SuggestionHelper.getRegistrySuggestions(scoped, query).toList()).toList());
+
+        var actor = (Actor) Proxy.newProxyInstance(Actor.class.getClassLoader(), new Class<?>[]{Actor.class},
+            (self, method, params) -> { throw new AssertionError(method); });
+        var input = "//set 🥾 st";
+        var request = new CommandSuggestionEvent(actor, input);
+        assert request.getActor() == actor && request.getArguments() == input;
+        requiresValue(() -> new CommandSuggestionEvent(null, input));
+        requiresValue(() -> new CommandSuggestionEvent(actor, null));
+        assert request.getSuggestions().isEmpty();
+        try {
+            request.getSuggestions().add(new FullStringSuggestion("ignored", 0, 0));
+            throw new AssertionError("Initial list is writable");
+        } catch (UnsupportedOperationException expected) {
+            System.out.println("RF_RESULT initial " + request.getArguments() + " " + request.getSuggestions());
+        }
+
+        var edits = new ArrayList<FullStringSuggestion>();
+        var bus = new EventBus();
+        bus.register(new Object() {
+            @Subscribe(priority = Priority.EARLY)
+            public void populate(CommandSuggestionEvent event) {
+                int start = input.lastIndexOf(' ') + 1;
+                SuggestionHelper.getRegistrySuggestions(plain, input.substring(start))
+                    .forEach(name -> edits.add(new FullStringSuggestion(name, start, input.length())));
+                event.setSuggestions(edits);
+            }
+
+            @Subscribe(priority = Priority.LATE)
+            public void extend(Event event) {
+                var result = ((CommandSuggestionEvent) event).getSuggestions();
+                result.add(new FullStringSuggestion("//SET 🥾 SLAB", 0, input.length()));
+                result.add(new FullStringSuggestion("other", 0, 5));
+            }
+        });
+        bus.post(request);
+        assert request.getSuggestions() == edits && edits.size() == 5;
+        requiresValue(() -> request.setSuggestions(null));
+        assert request.getSuggestions() == edits;
+        System.out.println("RF_RESULT dispatched " + edits);
+        var fixed = CommandUtil.fixSuggestions(input, request.getSuggestions());
+        assert fixed.size() == 4 && fixed.getLast().equals("SLAB");
+        System.out.println("RF_RESULT last-word " + fixed);
+    }
+
     public static void main(String[] args) throws Exception {
         identity();
         customOrdering();
@@ -206,5 +290,6 @@ public final class EventBusChecks {
         tiedHierarchy();
         reentry();
         concurrentUnregister();
+        suggestions();
     }
 }
