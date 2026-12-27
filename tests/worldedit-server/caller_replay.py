@@ -20,6 +20,7 @@ from upstream.source import REVISION, checkout
 
 OBSERVATIONS = {
     "LegacyBlockChecks": 17,
+    "EntityCopyChecks": 7,
     "AffineChecks": 19,
     "BlockTransformChecks": 44,
     "DelegateChecks": 1,
@@ -46,6 +47,14 @@ CHECKS = {
             "MobSpawnerBlock",
             "SignBlock",
             "SkullBlock",
+        )
+    ],
+    "EntityCopyChecks": [
+        "com.sk89q.worldedit.function." + name
+        for name in (
+            "EntityFunction",
+            "entity.ExtentEntityCopy",
+            "visitor.EntityVisitor",
         )
     ],
     "AffineChecks": [
@@ -276,6 +285,7 @@ def check_declarations(name, original, candidate):
 # Only API owners whose exercised implementation must delegate to Rust.
 # Ordinary record and JNBT view classes may be equivalent JVM bytecode.
 EXPORTS = {
+    "EntityCopyChecks": ("EntityValues", "ExtentEntityCopy"),
     "AffineChecks": ("AffineValues", "AffineTransform"),
     "BlockTransformChecks": ("AffineValues", "BlockTransformExtent"),
     "StyleChecks": ("StyleFormat", "StyleSerializer"),
@@ -289,12 +299,16 @@ EXPORTS = {
     "SnapshotStreamChecks": ("SnapshotStorage", "LegacyChunkStore"),
     "PackedChunkChecks": ("PackedSections", "PackedIntArrayReader"),
 }
+# The caller constructs the affine transform before rotating entity frames.
+FIRST_EXPORT = {"EntityCopyChecks": "AffineValues"}
 BRIDGE = "dev.rustfabric.examples.worldedit.NativeBridge"
 
 
 def check_native_owners(name, pair, stock, candidate):
     export, adapter = EXPORTS[name]
     required = {BRIDGE, f"dev.rustfabric.worldedit.{export}"}
+    if name in FIRST_EXPORT:
+        required.add(f"dev.rustfabric.worldedit.{FIRST_EXPORT[name]}")
     if required.intersection(pair["stock"]["loaded"]) or not required.issubset(
         pair["candidate"]["loaded"]
     ):
@@ -309,7 +323,7 @@ def check_native_owners(name, pair, stock, candidate):
 
 def check_blocked(name, status, output, marker):
     """A broken classpath, unrelated exception or successful fallback must fail."""
-    export = "dev.rustfabric.worldedit." + EXPORTS[name][0]
+    export = "dev.rustfabric.worldedit." + FIRST_EXPORT.get(name, EXPORTS[name][0])
     lines = output.splitlines()
     frames = [
         line.strip()[3:].partition("(")[0]

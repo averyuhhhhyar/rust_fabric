@@ -9,6 +9,7 @@ from caller_replay import (
     BRIDGE,
     CHECKS,
     EXPORTS,
+    FIRST_EXPORT,
     OBSERVATIONS,
     check_blocked,
     check_declarations,
@@ -138,23 +139,27 @@ class Replay(unittest.TestCase):
                         with zipfile.ZipFile(jar, "w") as archive:
                             archive.writestr(member, data)
                     required = [BRIDGE, "dev.rustfabric.worldedit." + export]
+                    if name in FIRST_EXPORT:
+                        required.append(
+                            "dev.rustfabric.worldedit." + FIRST_EXPORT[name]
+                        )
                     pair = {"stock": {"loaded": []}, "candidate": {"loaded": required}}
                     self.assertEqual(
                         check_native_owners(name, pair, stock, candidate), export
                     )
                     with self.assertRaisesRegex(ValueError, "retained the stock"):
                         check_native_owners(name, pair, stock, stock)
-                    for original, actual in (
-                        (required, required),
-                        ([], required[:1]),
-                        ([], required[1:]),
-                    ):
-                        pair = {
-                            "stock": {"loaded": original},
-                            "candidate": {"loaded": actual},
-                        }
-                        with self.assertRaisesRegex(ValueError, "candidate-only"):
-                            check_native_owners(name, pair, stock, candidate)
+                    # Each native class must originate only from the candidate,
+                    # including any earlier export on the same execution path.
+                    for index, owner in enumerate(required):
+                        missing = required[:index] + required[index + 1 :]
+                        for original, actual in (([owner], required), ([], missing)):
+                            pair = {
+                                "stock": {"loaded": original},
+                                "candidate": {"loaded": actual},
+                            }
+                            with self.assertRaisesRegex(ValueError, "candidate-only"):
+                                check_native_owners(name, pair, stock, candidate)
 
     def test_blocked_native_proof_rejects_success_and_unrelated_failures(self):
         name = "StringChecks"
