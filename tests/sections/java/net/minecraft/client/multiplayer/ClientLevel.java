@@ -14,7 +14,11 @@ public final class ClientLevel {
     public ClientLevel registryAccess() { return this; }
     public ClientLevel lookupOrThrow(Registries key) { return this; }
     public int getId(int biome) { return biome; }
-    public int getMinSectionY() { return sky ? -3 : -2; }
+    public Runnable beforeHeight = () -> {};
+    public int getMinSectionY() {
+        beforeHeight.run();
+        return sky ? -3 : -2;
+    }
     public int getMaxSectionY() { return 0; }
     public int getSectionIndexFromSectionY(int y) { return y - getMinSectionY(); }
 

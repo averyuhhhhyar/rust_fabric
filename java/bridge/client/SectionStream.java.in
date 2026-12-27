@@ -119,11 +119,14 @@ public final class SectionStream implements SectionRead.Observer {
     static void tick(Minecraft client, boolean enabled) {
         var s = stream;
         if (s == null || s.writing) return;
-        var entity = enabled ? client.getCameraEntity() : null;
-        ClientLevel level = entity == null ? null : client.level;
-        if (level == null && s.active == null && !s.needsReset) return;
+        // A modded camera getter can reenter tick or close the client.
+        // Claim the stream before the first callback, even on the first tick.
         s.writing = true;
         try {
+            var entity = enabled ? client.getCameraEntity() : null;
+            if (s.closing) return;
+            ClientLevel level = entity == null ? null : client.level;
+            if (level == null && s.active == null && !s.needsReset) return;
             boolean reset = level != s.active || s.needsReset;
             if (reset) {
                 s.clear();
@@ -134,7 +137,8 @@ public final class SectionStream implements SectionRead.Observer {
             s.bytes.clear();
             if (level != null) s.collect(SectionPos.blockToSectionCoord(entity.getX()),
                 SectionPos.blockToSectionCoord(entity.getY()), SectionPos.blockToSectionCoord(entity.getZ()));
-            if (reset || s.words.position() != 1) {
+            // A close during collection cancels this unpublished frame.
+            if (!s.closing && (reset || s.words.position() != 1)) {
                 ClientApi.publish(s.storage.asSlice(0, (long) s.words.position() * Integer.BYTES),
                     s.metadata.asSlice(0, s.bytes.position()));
                 s.needsReset = false;
@@ -144,16 +148,11 @@ public final class SectionStream implements SectionRead.Observer {
             // A retry must replay the metadata even if the level was unloaded.
             s.needsReset = true;
             s.clear();
-            s.release();
             throw failure;
         } finally {
             s.writing = false;
-            if (s.closing) {
-                s.clear();
-                s.release();
-            } else if (level == null) {
-                s.release();
-            }
+            if (s.closing) s.clear();
+            if (s.active == null) s.release();
         }
     }
 

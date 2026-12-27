@@ -149,6 +149,19 @@ mod tests {
             hooks::source(generated, &format!("cliplight.{name}"), body, &mut compiler)?;
         }
         let sources = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/sections/java");
+        // Compile the producer with real game descriptors. Replace only the
+        // generated native sink, then run against the section probe doubles.
+        let stream = selected(
+            include_str!("../../../../java/bridge/client/SectionStream.java.in"),
+            |key| key == "light",
+        );
+        hooks::source(
+            generated,
+            "streamlight.SectionStream",
+            &stream,
+            &mut compiler,
+        )?;
+        compiler.arg(sources.join("streamlight/ClientApi.java"));
         run(compiler.arg(sources.join("probe/LightProbe.java")))?;
         // Link the real DataLayer before compiling the section stand-ins.
         let mut classpath = tools.classpath()?;
@@ -193,11 +206,14 @@ mod tests {
             "net/minecraft/client/Minecraft.java",
             "net/minecraft/client/multiplayer/ClientLevel.java",
             "net/minecraft/client/multiplayer/ClientChunkCache.java",
+            "net/minecraft/core/BlockPos.java",
             "net/minecraft/core/SectionPos.java",
+            "net/minecraft/world/entity/Entity.java",
             "net/minecraft/core/registries/Registries.java",
             "net/minecraft/world/level/chunk/DataLayer.java",
             "net/minecraft/world/level/chunk/status/ChunkStatus.java",
             "probe/NeighborhoodProbe.java",
+            "streamlight/StreamProbe.java",
         ] {
             probe.arg(sources.join(file));
         }
@@ -205,8 +221,13 @@ mod tests {
         run(tools
             .java("java")?
             .args(["-Xcheck:jni", "--enable-native-access=ALL-UNNAMED", "-cp"])
+            .arg(&classpath)
+            .arg("probe.NeighborhoodProbe"))?;
+        run(tools
+            .java("java")?
+            .args(["-Xcheck:jni", "-cp"])
             .arg(classpath)
-            .arg("probe.NeighborhoodProbe"))
+            .arg("streamlight.StreamProbe"))
     }
 
     #[test]
