@@ -1,7 +1,9 @@
 // SPDX-FileCopyrightText: sk89q, WorldEdit team and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Detached in-memory entity snapshots. Never persist runtime handles, or
-//! accept entity bytes from a file as a command to create a live object.
+//! Detached snapshots. Never persist runtime handles. Reading a file
+//! never activates an entity. Explicit paste uses the imports preflight.
+pub(crate) mod imports;
+
 use crate::{
     Error, Result,
     math::{BlockVector3 as Point, transform::Transform},
@@ -246,8 +248,8 @@ impl Snapshot {
 }
 
 /// A schematic can be re-saved or transformed without treating anything it
-/// supplied as a live entity. Keep the field private. Only Snapshot (created
-/// by the server capture path) may be passed to Changes.
+/// supplied as a live entity. Only the imports module may promote it after checking
+/// and sanitizing every member of the detached group.
 #[derive(Clone)]
 pub(crate) struct Stored(Snapshot);
 
@@ -524,7 +526,7 @@ mod tests {
     }
 
     #[test]
-    fn entity_paste_refuses_inert_records_before_even_a_partial_paste() {
+    fn entity_paste_rejects_malformed_or_mixed_imports_before_edit() {
         use crate::extent::clipboard::BlockArrayClipboard;
         use fabric::server::blocks::StateId;
 
@@ -538,12 +540,12 @@ mod tests {
             occupants: Vec::new(),
             stored: Vec::new(),
         };
-        assert!(data.entities_for_paste(true).unwrap().is_empty());
+        assert!(data.entities_for_paste(true).unwrap().rows.is_empty());
         data.occupants.push(sample(0.5));
-        let live = data.entities_for_paste(true).unwrap();
+        let live = data.entities_for_paste(true).unwrap().rows;
         assert_eq!(live.len(), 1);
         assert_eq!(live[0].key, Some([1; 20]));
-        assert!(data.entities_for_paste(false).unwrap().is_empty());
+        assert!(data.entities_for_paste(false).unwrap().rows.is_empty());
 
         let row = &data.occupants[0];
         data.stored.push(Stored::new(
@@ -555,7 +557,7 @@ mod tests {
         assert_eq!(data.occupants[0].key, Some([1; 20]));
         data.occupants.clear();
         assert!(matches!(data.entities_for_paste(true), Err(Error::User(_))));
-        assert!(data.entities_for_paste(false).unwrap().is_empty());
+        assert!(data.entities_for_paste(false).unwrap().rows.is_empty());
         assert_eq!(data.stored[0].raw().0, [0.5, 1.25, 0.5]);
     }
 

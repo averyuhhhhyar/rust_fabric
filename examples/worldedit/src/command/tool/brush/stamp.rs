@@ -17,7 +17,7 @@ pub(super) struct Stamp {
     located: Option<Mask>,
     offset: Point,
     biomes: bool,
-    occupants: bool,
+    occupants: crate::extent::entities::imports::Paste,
 }
 impl std::fmt::Debug for Stamp {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -47,7 +47,8 @@ impl Stamp {
             limit(call, f64::from(edge) / 2. - 1.)?;
         }
         // The brush keeps this exact immutable clipboard even after a new //copy.
-        let occupants = !holder.data.entities_for_paste(args.flag('e'))?.is_empty();
+        let occupants = holder.data.entities_for_paste(args.flag('e'))?;
+        occupants.resolve(call.source, &[])?;
         let offset = if args.flag('o') {
             Point::ZERO
         } else {
@@ -89,6 +90,9 @@ impl Stamp {
         }
         let to = position - self.offset;
         let read = mask.is_some() || call.state.mask.is_some();
+        let changes = self
+            .occupants
+            .prepare(call.source, data.origin, to, *transform)?;
         call.edit(|session| {
             if !read {
                 data.paste(session, &self.palette, to, *transform, 0.)?;
@@ -129,13 +133,8 @@ impl Stamp {
             if self.biomes {
                 data.paste_biomes_masked(session, to, *transform, mask)?;
             }
-            if self.occupants {
-                session.occupants(crate::extent::entities::Changes::paste(
-                    &data.occupants,
-                    data.origin,
-                    to,
-                    *transform,
-                )?)?;
+            if let Some(changes) = changes {
+                session.occupants(changes)?;
             }
             Ok(())
         })?;

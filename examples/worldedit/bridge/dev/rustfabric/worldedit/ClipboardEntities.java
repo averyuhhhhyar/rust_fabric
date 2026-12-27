@@ -148,6 +148,48 @@ public final class ClipboardEntities {
         return data.toByteArray();
     }
 
+    /**
+     * Resolve the sanitized snapshot's distinct registry keys once on the
+     * destination server. Deliberately do not construct or insert entities
+     * here. Return the failing one-based registry row or -1 for bounds.
+     */
+    public static int preflight(ServerLevel world, String registry, int[] positions) {
+        check(world);
+        if (positions.length % 3 != 0 || positions.length > MAX_COUNT * 3
+                || registry.isEmpty() || registry.length() > MAX_COUNT * 2 * 140) return -2;
+        for (int i = 0; i < positions.length; i += 3) {
+            if (!world.isInWorldBounds(new BlockPos(positions[i], positions[i + 1], positions[i + 2]))) return -1;
+        }
+        var entities = world.registryAccess().lookupOrThrow(Registries.ENTITY_TYPE);
+        var items = world.registryAccess().lookupOrThrow(Registries.ITEM);
+        int row = 0;
+        for (String entry : registry.split("\n", -1)) {
+            if (++row > MAX_COUNT * 2 || entry.length() < 2) return -2;
+            var key = Identifier.tryParse(entry.substring(1));
+            if (key == null || !key.getNamespace().equals("minecraft")) return row;
+            if (entry.charAt(0) == 'i') {
+                var item = items.getOptional(key).orElse(null);
+                if (item == null || !item.isEnabled(world.enabledFeatures()) || key.getPath().equals("air")) return row;
+                continue;
+            }
+            if (entry.charAt(0) != 'e') return -2;
+            var type = entities.getOptional(key).orElse(null);
+            if (type == null || type == EntityTypes.PLAYER || !type.canSerialize()
+                    || !type.isEnabled(world.enabledFeatures())) return row;
+            boolean allowed = switch (type.getCategory()) {
+                case CREATURE, AMBIENT, AXOLOTLS, UNDERGROUND_WATER_CREATURE, WATER_CREATURE, WATER_AMBIENT -> true;
+                case MISC -> switch (key.getPath()) {
+                    case "armor_stand", "item", "painting", "item_frame", "glow_item_frame",
+                         "marker", "minecart", "bamboo_raft" -> true;
+                    default -> key.getPath().endsWith("_boat") && !key.getPath().endsWith("_chest_boat");
+                };
+                default -> false;
+            };
+            if (!allowed) return row;
+        }
+        return 0;
+    }
+
     // Copy the same transient fields as WorldEdit's removal list. A copy
     // and every replay have fresh identities.
     private static final String[] TRANSIENT = {

@@ -40,7 +40,7 @@ pub(crate) struct BlockArrayClipboard {
     pub entities: BTreeMap<usize, Arc<[u8]>>,
     /// Detached, movable entities from an in-game copy or cut.
     pub occupants: Vec<super::entities::Snapshot>,
-    /// Imported entities are inert throughout a clipping operation.
+    /// Imported records stay inert. Explicit entity paste validates a private copy.
     pub(crate) stored: Vec<super::entities::Stored>,
 }
 
@@ -185,19 +185,12 @@ impl BlockArrayClipboard {
         Ok(rows)
     }
 
-    /// Validate an entity request before opening an edit or binding a brush.
-    /// Imported records are for schematic I/O only. A mixed clipboard must
-    /// never paste just its in-game entities and silently omit the rest.
-    pub(crate) fn entities_for_paste(&self, include: bool) -> Result<&[super::entities::Snapshot]> {
-        if !include {
-            return Ok(&[]);
-        }
-        if !self.stored.is_empty() {
-            return Err(Error::message(
-                "Pasting entities from a schematic is unsupported. Omit -e to paste blocks.",
-            ));
-        }
-        Ok(&self.occupants)
+    /// Bind to these exact records before opening an edit or arming a brush.
+    pub(crate) fn entities_for_paste(
+        &self,
+        include: bool,
+    ) -> Result<super::entities::imports::Paste> {
+        super::entities::imports::Paste::bind(self, include)
     }
 
     pub fn capture(
