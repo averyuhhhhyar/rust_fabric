@@ -23,6 +23,7 @@ pub(crate) struct Settings {
     pub pickaxe_many_drop: bool,
     pub snapshot_dir: String,
     pub experimental_snapshots: bool,
+    pub server_cui: bool,
     pub navigation_glass: bool,
     pub default_change_limit: i32,
     pub max_change_limit: i32,
@@ -54,6 +55,7 @@ impl Default for Settings {
             pickaxe_many_drop: true,
             snapshot_dir: String::new(),
             experimental_snapshots: true,
+            server_cui: true,
             navigation_glass: true,
             default_change_limit: -1,
             max_change_limit: -1,
@@ -178,6 +180,9 @@ impl Settings {
             }
             "wand-item" => self.selection = item_id(&value),
             "nav-wand-item" => self.navigation = item_id(&value),
+            "server-side-cui" => {
+                self.server_cui = value.eq_ignore_ascii_case("true") || value == "1"
+            }
             "nav-use-glass" => {
                 self.navigation_glass = value.eq_ignore_ascii_case("true") || value == "1"
             }

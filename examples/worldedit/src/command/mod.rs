@@ -11,6 +11,7 @@ mod clipboard;
 mod completion;
 pub mod context;
 pub(crate) mod distribution;
+mod draw;
 mod feature;
 mod feedback;
 mod formula;
@@ -239,6 +240,7 @@ fn execute_in(
     if player.is_none() {
         state.set_place_at_pos1(true);
     }
+    let preview = draw::preview(state);
     let pos = source.position()?;
     let mut call = Call {
         source,
@@ -263,6 +265,9 @@ fn execute_in(
     });
     // EditSession closes before the outer error handler. Successful
     // commands have already emitted their affected count here.
+    if spec.literals[0] != "/drawsel" {
+        draw::changed(source, state, preview)?;
+    }
     state.trace.finish(source)?;
     if let Err(error) = result {
         feedback::send_error(source, &command, usage, error)?;

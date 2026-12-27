@@ -16,6 +16,7 @@ use std::{cell::RefCell, collections::HashMap, rc::Rc};
 #[derive(Default)]
 pub struct LocalSession {
     pub(crate) selector: Selector,
+    pub(crate) draw_selection: bool,
     pub(crate) last_interaction: Option<(i64, bool)>,
     pub(crate) clipboard: Option<ClipboardHolder>,
     pub(crate) history: History,
@@ -51,9 +52,11 @@ impl Actor {
         // when the user starts choosing a region there. An unrelated
         // command in another world must not discard the last selection.
         let mut selector = Selector::default();
+        let mut drawing = false;
         if let Some(last) = self.current.replace(dimension.clone())
             && let Some(previous) = self.worlds.get_mut(&last)
         {
+            drawing = std::mem::take(&mut previous.draw_selection);
             let old = std::mem::take(&mut previous.selector);
             selector = old.unassigned();
             if old.assigned {
@@ -65,6 +68,7 @@ impl Actor {
         }
         let state = self.worlds.entry(dimension).or_default();
         state.selector = selector;
+        state.draw_selection = drawing;
         (state, &mut self.wands)
     }
 }

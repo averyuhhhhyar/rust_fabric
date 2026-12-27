@@ -139,6 +139,9 @@ pub(crate) struct Selector {
 }
 
 impl Selector {
+    pub(crate) fn previewable(&self) -> bool {
+        self.assigned && matches!(self.mode, SelectionMode::Cuboid | SelectionMode::Extend)
+    }
     /// Preserve the current selector kind across a world change, without
     /// carrying over any corners, vertices or dimension-specific bounds.
     pub(crate) fn unassigned(&self) -> Self {

@@ -315,7 +315,7 @@ fn choices(
         "load" | "delete" if spec.usage.contains("<schematic>") => {
             schematic::suggest(source, &prefix)
         }
-        "/fast" | "/" if preceding.is_empty() => {
+        "/drawsel" | "/fast" | "/" if preceding.is_empty() => {
             starting_with(&super::performance::STATES, &prefix)
         }
         "trace" if preceding.is_empty() => starting_with(super::trace::MODES, &prefix),

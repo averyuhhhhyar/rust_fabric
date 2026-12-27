@@ -408,6 +408,12 @@ pub(super) const COMMANDS: &[Spec] = &[
         "[reorderMode]",
         super::performance::reorder
     ),
+    command!(
+        ["/drawsel"],
+        "drawsel",
+        "[drawSelection]",
+        super::draw::toggle
+    ),
     command!(["/fast"], "fast", "[fastMode]", super::performance::fast),
     command!(
         ["/perf"],
