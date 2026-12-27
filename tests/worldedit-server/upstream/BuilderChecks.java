@@ -143,7 +143,8 @@ public final class BuilderChecks {
         result("unknown-child", renderer.render(tr.key("unknown").append(TranslatableComponent.of("plain")), Locale.ENGLISH));
         result("malformed", TextUtils.getLocaleByMinecraftTag("-invalid!") + "/"
             + TextUtils.getLocaleByMinecraftTag("zh_hans_cn") + "/" + TextUtils.getLocaleByMinecraftTag("en_$$"));
-        var unicode = TextComponent.of("\uD83D\uDE3A", TextColor.AQUA).clickEvent(ClickEvent.suggestCommand("/msg "));
+        var unicode = TextComponent.of("\uD83D\uDE3A", TextColor.AQUA).insertion("shift-click")
+            .clickEvent(ClickEvent.suggestCommand("/msg "));
         result("unicode", renderer.render(tr.args(unicode, child)
             .hoverEvent(HoverEvent.showText(TranslatableComponent.of("number", unicode))), Locale.ROOT));
         result("protected-copy", TextComponent.of("copy", new CopyStyle(nested).build()));

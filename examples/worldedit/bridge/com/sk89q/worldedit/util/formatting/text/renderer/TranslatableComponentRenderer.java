@@ -25,7 +25,7 @@ public abstract class TranslatableComponentRenderer<C> extends AbstractComponent
     protected abstract MessageFormat translation(C context, String key);
 
     @Override protected Component renderText(TextComponent text, C context) {
-        if (text.children().isEmpty() && text.hoverEvent() == null) return text;
+        if (text.children().isEmpty() && text.hoverEvent() == null && text.insertion() == null) return text;
         return finish(text, TextComponent.of(text.content()), context);
     }
 
@@ -46,7 +46,8 @@ public abstract class TranslatableComponentRenderer<C> extends AbstractComponent
     }
 
     private Component finish(Component original, Component result, C context) {
-        var style = original.style();
+        // WorldEdit renders colors, decorations and events, but strips shift-click insertion text.
+        var style = original.style().insertion(null);
         var hover = style.hoverEvent();
         if (hover != null) style = style.hoverEvent(HoverEvent.of(hover.action(), render(hover.value(), context)));
         var children = original.children();
