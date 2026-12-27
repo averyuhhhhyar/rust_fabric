@@ -29,6 +29,7 @@ mod platform;
 mod region;
 mod registry;
 mod registry_order;
+mod report;
 mod schematic;
 mod search;
 mod selection;
