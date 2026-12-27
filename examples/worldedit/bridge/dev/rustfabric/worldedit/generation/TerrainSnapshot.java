@@ -24,13 +24,13 @@ final class TerrainSnapshot {
     static final int MAX_CELLS = 32 * 512 * 32;
 
     static boolean allowed(int width, int depth) {
-        return width >= 1 && width <= 8 && depth >= 1 && depth <= 8 && width * depth <= 16;
+        return width >= 1 && width <= 16 && depth >= 1 && depth <= 16 && width * depth <= 16;
     }
 
     static boolean validBounds(int[] box, int minY, int height) {
         if (box.length < 6 || box.length > 38 || (box.length & 1) != 0 || height < 1 || height > 512) return false;
         int x = box[0], y = box[1], z = box[2], width = box[3], rows = box[4], depth = box[5];
-        if (width < 1 || width > 128 || depth < 1 || depth > 128 || rows < 1 || rows > height
+        if (width < 1 || width > 256 || depth < 1 || depth > 256 || rows < 1 || rows > height
                 || width * rows * depth > MAX_CELLS || y < minY || y + (long) rows > minY + (long) height
                 || x < -30_000_000 || x + (long) width > 30_000_000
                 || z < -30_000_000 || z + (long) depth > 30_000_000) {
@@ -101,8 +101,8 @@ final class TerrainSnapshot {
         for (int index = 0; index < count; index++) {
             int x = box[0] + index % box[3], y = box[1] + index / (box[3] * box[5]);
             int z = box[2] + index / box[3] % box[5];
-            var chunk = grid.chunk(x >> 4, z >> 4);
-            if (!chunk.getPersistedStatus().isOrAfter(ChunkStatus.FEATURES)) {
+            var chunk = grid.captured(x >> 4, z >> 4);
+            if (chunk == null || !chunk.getPersistedStatus().isOrAfter(ChunkStatus.FEATURES)) {
                 // Outside the region. Rust verified complete coverage of
                 // active cells and clears these slots after decoding.
                 row.accept(index, null, null, null);

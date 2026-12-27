@@ -3,7 +3,9 @@
 
 package dev.rustfabric.worldedit.generation;
 
+import dev.rustfabric.worldedit.TerrainRows;
 import java.lang.reflect.Proxy;
+import java.util.function.IntFunction;
 import java.util.concurrent.CompletableFuture;
 import net.minecraft.server.level.ChunkLevel;
 import net.minecraft.server.level.GenerationChunkHolder;
@@ -25,7 +27,7 @@ import net.minecraft.world.level.chunk.status.ChunkStep;
 final class TerrainGrid {
     static final ChunkStep FEATURES = ChunkPyramid.GENERATION_PYRAMID.getStepTo(ChunkStatus.FEATURES);
     private int remaining = 1 << 20;
-    // Only allocate the dependency rectangle. Vanilla's per-request square
+    // Index the dependency rectangle. Vanilla's per-request square
     // views share these exact holders, including all existing decorations.
     private final Layout layout;
     private final Slot[] slots;
@@ -35,12 +37,26 @@ final class TerrainGrid {
             int x = box[0] >> 4, z = box[2] >> 4;
             int width = ((box[0] + box[3] - 1) >> 4) - x + 1;
             int depth = ((box[2] + box[5] - 1) >> 4) - z + 1;
-            // width * depth <= 16 and width + depth <= 10. Even with
-            // padding this fits the old (2 * border + 5)^2 storage bound.
             if (border < 0 || border > 10 || !TerrainSnapshot.allowed(width, depth)) {
                 throw new IllegalArgumentException("Detached generation bounds");
             }
             return new Layout(x - border, z - border, width + 2 * border, depth + 2 * border, border);
+        }
+
+        // Steps are one-based. Retire expired cells first, so allocation does
+        // not combine the peaks of two windows. Only the owner calls this,
+        // after the previous step's futures and synchronous decorations finish.
+        static <T> void advance(T[] slots, int[] spans, int step, IntFunction<T> make) {
+            if (spans == null) {
+                if (step == 1) java.util.Arrays.setAll(slots, make);
+                return;
+            }
+            for (int i = 0; i < spans.length; i++) {
+                if ((spans[i] & 255) < step) slots[i] = null;
+            }
+            for (int i = 0; i < spans.length; i++) {
+                if ((spans[i] >>> 8) == step) slots[i] = make.apply(i);
+            }
         }
 
         int index(int x, int z) {
@@ -58,27 +74,60 @@ final class TerrainGrid {
         }
     }
 
-    TerrainGrid(int[] box, LevelHeightAccessor height, PalettedContainerFactory factory) {
+    static TerrainGrid create(int[] box, LevelHeightAccessor height, PalettedContainerFactory factory) {
         if (FEATURES.getAccumulatedRadiusOf(ChunkStatus.TERRAIN) > 1
                 || FEATURES.getAccumulatedRadiusOf(ChunkStatus.NOISE_BIOMES) > 2) {
             throw new UnsupportedOperationException("Unexpected generation radii");
         }
-        layout = Layout.forBox(box, FEATURES.getAccumulatedRadiusOf(ChunkStatus.EMPTY));
-        slots = new Slot[layout.width() * layout.depth()];
-        for (int x = layout.x0(); x < layout.x0() + layout.width(); x++) {
-            for (int z = layout.z0(); z < layout.z0() + layout.depth(); z++) {
-                var chunk = new ProtoChunk(new ChunkPos(x, z), UpgradeData.EMPTY, height, factory, null);
-                slots[layout.index(x, z)] = new Slot(chunk);
-            }
+        int border = FEATURES.getAccumulatedRadiusOf(ChunkStatus.EMPTY);
+        var layout = Layout.forBox(box, border);
+        int slots = layout.width() * layout.depth();
+        int side = 2 * border + 5;
+        int[] spans = null;
+        if (slots > side * side) {
+            // Work out the exact lifetime of each dependency before any
+            // generator callback. Keep all output chunks to the last read.
+            spans = new int[slots];
+            int peak = TerrainRows.windows(box, border, spans);
+            if (peak < 1 || peak > side * side) return null;
         }
+        return new TerrainGrid(layout, height, factory, spans);
     }
+
+    private final int[] spans;
+    private final LevelHeightAccessor height;
+    private final PalettedContainerFactory factory;
+
+    private TerrainGrid(Layout layout, LevelHeightAccessor height, PalettedContainerFactory factory, int[] spans) {
+        this.layout = layout;
+        this.height = height;
+        this.factory = factory;
+        this.spans = spans;
+        slots = new Slot[layout.width() * layout.depth()];
+    }
+
+    void prepare(int step) {
+        Layout.advance(slots, spans, step, index -> {
+            int x = layout.x0() + index / layout.depth();
+            int z = layout.z0() + index % layout.depth();
+            return new Slot(new ProtoChunk(new ChunkPos(x, z), UpgradeData.EMPTY, height, factory, null));
+        });
+    }
+
 
     StaticCache2D<GenerationChunkHolder> window(ChunkPos center) {
         return layout.window(center.x(), center.z(), slots);
     }
 
     ProtoChunk chunk(int x, int z) {
-        return slots[layout.index(x, z)].chunk;
+        var row = captured(x, z);
+        if (row == null) throw new IllegalArgumentException("Inactive generation dependency");
+        return row;
+    }
+
+    ProtoChunk captured(int x, int z) {
+        var slot = slots[layout.index(x, z)];
+        return slot == null ? null : slot.chunk;
     }
 
 

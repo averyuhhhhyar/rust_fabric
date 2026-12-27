@@ -94,10 +94,13 @@ fn failure(code: u8) -> Error {
         1 => "Cannot regenerate an inactive world.",
         2 => "Unsupported terrain generator or flat-world layers.",
         3 => {
-            "Terrain generation requires in-world bounds spanning at most 16 chunks with up to 8 per axis and 512 levels of world height."
+            "Terrain generation requires in-world bounds spanning at most 16 chunks and 512 levels of world height."
         }
         4 => "Another regeneration is still finishing.",
         5 => "Regeneration timed out or the server is stopping.",
+        7 => {
+            "The region requires too many simultaneous generation chunks. Try a smaller selection."
+        }
         6 => "Regeneration requires an unsupported feature or failed. See the server log.",
         _ => return invalid(),
     })
@@ -276,11 +279,11 @@ mod tests {
 
     #[test]
     fn non_square_targets_preserve_coordinate_pairs_across_zero() {
-        for width in 1..=9 {
-            for depth in 1..=9 {
+        for width in 1..=17 {
+            for depth in 1..=17 {
                 let selection = box_at(-48, -32, 16 * width - 49, 16 * depth - 33);
                 let count = width * depth;
-                let accepted = width <= 8 && depth <= 8 && count <= 16 && count > 1;
+                let accepted = count <= 16 && count > 1;
                 let rows = request(&selection, |items| {
                     assert!(accepted);
                     items.reverse();
@@ -316,8 +319,8 @@ mod tests {
             })
             .is_err()
         );
-        let ninth = box_at(15, 31, 128, 31);
-        assert_eq!(request(&ninth, |_| panic!()).unwrap().len(), 6);
+        let too_wide = box_at(15, 31, 256, 31);
+        assert_eq!(request(&too_wide, |_| panic!()).unwrap().len(), 6);
         let over = box_at(15, 31, 80, 48);
         assert_eq!(request(&over, |_| panic!()).unwrap().len(), 6);
     }

@@ -67,6 +67,7 @@ public final class NoiseTerrain {
         try (var batch = TerrainBatch.acquire(() -> active(level), BUDGET)) {
             if (batch == null) return failed.apply(4);
             var grid = build(level, generator, box, batch, deadline);
+            if (grid == null) return failed.apply(7);
             batch.checkpoint();
             T result = snapshot.read(grid);
             batch.checkpoint();
@@ -87,7 +88,8 @@ public final class NoiseTerrain {
                                      int[] box, TerrainBatch batch, long deadline) throws Exception {
         var height = LevelHeightAccessor.create(level.getMinY(), level.getHeight());
         var factory = level.palettedContainerFactory();
-        var grid = new TerrainGrid(box, height, factory);
+        var grid = TerrainGrid.create(box, height, factory);
+        if (grid == null) return null;
         var source = level.getChunkSource();
         var random = source.randomState();
         var structureState = source.getGeneratorState();
@@ -110,6 +112,7 @@ public final class NoiseTerrain {
             batch.checkpoint();
             var center = box.length == 6 ? new ChunkPos(box[0] >> 4, box[2] >> 4)
                 : new ChunkPos(box[6 + 2 * i], box[7 + 2 * i]);
+            grid.prepare(i + 1);
             if (!center.isValid()) throw new IllegalArgumentException("Invalid terrain target");
             // The game's structure calculations operate on registry data,
             // templates and private chunks. In particular do not call
