@@ -207,29 +207,26 @@ impl Snapshot {
         let delta = std::array::from_fn(|i| position[i] - start[i]);
         let relative = transform.vector(delta);
         let position = std::array::from_fn(|i| end[i] + (relative[i] - offset));
-        let (sy, cy) = f64::from(self.yaw).to_radians().sin_cos();
-        let (sp, cp) = f64::from(self.pitch).to_radians().sin_cos();
-        let facing = [-cp * sy, -sp, cp * cy];
-        let [x, y, z] = if transform == Transform::default() {
-            facing
+        let facing =
+            crate::util::location::Location::new((), position).with_angles(self.yaw, self.pitch);
+        let direction = if transform == Transform::default() {
+            facing.direction()
         } else {
-            transform.vector(facing)
+            // AffineTransform.apply adds the translation component even
+            // for a pure rotation. Adding +0.0 normalizes signed zero before
+            // subtracting the transformed origin and normalizing the vector.
+            let direction = transform.vector(facing.direction());
+            crate::util::direction::normalize(direction.map(|v| v + 0.0))
         };
-        let turn = std::f64::consts::TAU;
-        let yaw = (((-x).atan2(z) + turn) % turn).to_degrees() as f32;
-        let pitch = if x == 0. && z == 0. {
-            if y > 0. { -90. } else { 90. }
-        } else {
-            (-y / (x * x + z * z).sqrt()).atan().to_degrees() as f32
-        };
+        let target = facing.with_direction(direction);
         Ok(Snapshot {
             key: None,
             riders: Box::default(),
             rider_count: self.rider_count,
             incomplete: false,
             position,
-            yaw,
-            pitch,
+            yaw: target.yaw(),
+            pitch: target.pitch(),
             tag: placement.tag,
         })
     }
@@ -599,6 +596,11 @@ mod tests {
             .unwrap();
         assert_eq!(turned.yaw, 135.);
         assert_eq!(turned.pitch.to_bits(), (-0_f32).to_bits());
+        source.yaw = 180.;
+        let west = source
+            .transformed(at, at, Transform::default().rotate(90., 0., 0.))
+            .unwrap();
+        assert_eq!((west.yaw, west.pitch.to_bits()), (270., (-0_f32).to_bits()));
     }
 
     #[test]

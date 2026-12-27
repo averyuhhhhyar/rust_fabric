@@ -18,6 +18,28 @@ pub(super) struct Placement {
     pub tile: Option<[f64; 3]>,
 }
 
+// LinNumberTag.value().intValue() accepts every numeric NBT type,
+// including legacy short and long coordinates.
+fn integer(value: &Value) -> Option<i32> {
+    Some(match value {
+        Value::Byte(n) => i32::from(*n),
+        Value::Short(n) => i32::from(*n),
+        Value::Int(n) => *n,
+        Value::Long(n) => *n as i32,
+        Value::Float(n) => *n as i32,
+        Value::Double(n) => *n as i32,
+        _ => return None,
+    })
+}
+
+fn coordinates(tag: &Compound, [x, y, z]: [&str; 3]) -> Option<[i32; 3]> {
+    Some([
+        integer(tag.get(x)?)?,
+        integer(tag.get(y)?)?,
+        integer(tag.get(z)?)?,
+    ])
+}
+
 pub(super) fn transform_tag(
     raw: &Arc<[u8]>,
     from: Point,
@@ -26,7 +48,7 @@ pub(super) fn transform_tag(
     position: [f64; 3],
 ) -> Result<Placement> {
     // Skip allocation and decoding for snapshots without positional tags.
-    if ![&b"block_pos"[..], b"home_pos", b"leash"]
+    if ![&b"block_pos"[..], b"home_pos", b"leash", b"TileX", b"Leash"]
         .iter()
         .any(|needle| raw.windows(needle.len()).any(|s| s == *needle))
     {
@@ -38,28 +60,52 @@ pub(super) fn transform_tag(
     let malformed = || Error::message("Invalid clipboard entity data.");
     let mut nbt: Compound = fastnbt::from_bytes(raw).map_err(|_| malformed())?;
     let painting = matches!(nbt.get("id"),Some(Value::String(id)) if id=="minecraft:painting");
-    let mut tile = None;
+    let from = [from.x, from.y, from.z].map(f64::from);
+    let to = [to.x, to.y, to.z].map(f64::from);
+    let moved = |at: [i32; 3]| {
+        let delta = transform.vector(std::array::from_fn(|i| f64::from(at[i]) - from[i]));
+        std::array::from_fn::<_, 3, _>(|i| (delta[i] + to[i]).floor() as i32)
+    };
     let mut changed = false;
-    for key in ["leash", "home_pos", "block_pos"] {
-        let Some(Value::IntArray(value)) = nbt.get_mut(key) else {
-            continue;
-        };
-        // Four words denote a UUID, not a block anchor.
-        if value.len() != 3 {
-            continue;
+    // The pinned Java reader takes X/Y/Z from the root, then writes those
+    // coordinates back into the Leash compound.
+    const XYZ: [&str; 3] = ["X", "Y", "Z"];
+    if nbt.contains_key("Leash")
+        && let Some(point) = coordinates(&nbt, XYZ)
+        && let Some(Value::Compound(leash)) = nbt.get_mut("Leash")
+    {
+        for (key, n) in XYZ.into_iter().zip(moved(point)) {
+            leash.insert(key.into(), Value::Int(n));
         }
-        let at = [value[0], value[1], value[2]].map(f64::from);
-        let from = [from.x, from.y, from.z].map(f64::from);
-        let to = [to.x, to.y, to.z].map(f64::from);
-        let moved = transform.vector(std::array::from_fn(|i| at[i] - from[i]));
-        *value = IntArray::new((0..3).map(|i| (moved[i] + to[i]).floor() as i32).collect());
         changed = true;
-        if key == "block_pos" {
-            if painting || at == position {
-                tile = Some(at);
-            }
-            turn_frame(&mut nbt, painting, transform);
+    }
+    for key in ["leash", "home_pos"] {
+        if let Some(Value::IntArray(value)) = nbt.get_mut(key)
+            && let Ok(point) = <[i32; 3]>::try_from(&value[..])
+        {
+            // Four words denote a UUID, not a block anchor.
+            *value = IntArray::new(moved(point).to_vec());
+            changed = true;
         }
+    }
+    // When both formats are present, the clipboard pose and the emitted
+    // tag deliberately have opposite preferences in ExtentEntityCopy.
+    let modern = match nbt.get("block_pos") {
+        Some(Value::IntArray(value)) => <[i32; 3]>::try_from(&value[..]).ok(),
+        _ => None,
+    };
+    let legacy = coordinates(&nbt, ["TileX", "TileY", "TileZ"]);
+    let tile = modern
+        .or(legacy)
+        .map(|point| point.map(f64::from))
+        .filter(|at| painting || *at == position);
+    if let Some(at) = legacy.or(modern) {
+        nbt.insert(
+            "block_pos".into(),
+            Value::IntArray(IntArray::new(moved(at).to_vec())),
+        );
+        turn_frame(&mut nbt, painting, transform);
+        changed = true;
     }
     let tag = if changed {
         fastnbt::to_bytes(&nbt).map_err(|_| malformed())?.into()
@@ -72,11 +118,7 @@ pub(super) fn transform_tag(
 fn turn_frame(nbt: &mut Compound, painting: bool, transform: Transform) {
     let Some((key, index)) = ["Facing", "facing"]
         .into_iter()
-        .find_map(|key| match nbt.get(key) {
-            Some(Value::Byte(n)) => Some((key, i32::from(*n))),
-            Some(Value::Int(n)) => Some((key, *n)),
-            _ => None,
-        })
+        .find_map(|key| Some((key, integer(nbt.get(key)?)?)))
     else {
         return;
     };
@@ -183,6 +225,59 @@ mod tests {
         assert!(!axis(0, 128, false, &mut [0.; 3]));
         assert!(!axis(0, 0, false, &mut [0.; 2]));
         assert_eq!(steps(6, false, 1., 2., 3.), -1);
+    }
+
+    #[test]
+    fn legacy_hanging_anchors_convert_to_modern_positions_and_keep_other_fields() {
+        let mut tags = Compound::from([
+            ("id".into(), Value::String("minecraft:item_frame".into())),
+            ("TileX".into(), Value::Double(1.75)),
+            ("TileY".into(), Value::Long(-2)),
+            ("TileZ".into(), Value::Short(3)),
+            ("facing".into(), Value::Short(2)),
+            ("X".into(), Value::Int(9)),
+            ("Y".into(), Value::Int(4)),
+            ("Z".into(), Value::Int(3)),
+            (
+                "Leash".into(),
+                Value::Compound(Compound::from([("X".into(), Value::Int(3))])),
+            ),
+        ]);
+        let apply = |data: &Compound, position| {
+            transform_tag(
+                &fastnbt::to_bytes(data).unwrap().into(),
+                Point::ZERO,
+                Point::new(11, -7, 13),
+                Transform::default().rotate(90., 0., 0.),
+                position,
+            )
+            .unwrap()
+        };
+        let placement = apply(&tags, [1., -2., 3.]);
+        assert_eq!(placement.tile, Some([1., -2., 3.]));
+        let mut both = tags.clone();
+        both.insert(
+            "block_pos".into(),
+            Value::IntArray(IntArray::new(vec![7, 8, 9])),
+        );
+        let mixed = apply(&both, [7., 8., 9.]);
+        assert_eq!(mixed.tile, Some([7., 8., 9.]));
+        tags.insert(
+            "block_pos".into(),
+            Value::IntArray(IntArray::new(vec![8, -9, 14])),
+        );
+        tags.insert("facing".into(), Value::Byte(5));
+        tags.insert(
+            "Leash".into(),
+            Value::Compound(Compound::from([
+                ("X".into(), Value::Int(8)),
+                ("Y".into(), Value::Int(-3)),
+                ("Z".into(), Value::Int(22)),
+            ])),
+        );
+        for result in [placement, mixed] {
+            assert_eq!(fastnbt::from_bytes::<Compound>(&result.tag).unwrap(), tags);
+        }
     }
 
     #[test]
