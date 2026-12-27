@@ -31,10 +31,13 @@ public class BlockArrayClipboard implements Clipboard {
     private BiomeType[] biomes;
     private long revision;
     private long entityRevision;
+    // Only populated for hydrated schematic archives. One bit per cell.
+    private int[] edits;
 
     static {
         ClipboardLink.bind(copy -> copy.states, copy -> copy.biomes,
-                (copy, values) -> copy.biomes = values, copy -> copy.revision, copy -> copy.entityRevision);
+                (copy, values) -> copy.biomes = values, copy -> copy.revision, copy -> copy.entityRevision,
+                (copy, bits) -> copy.edits = bits);
     }
 
     public BlockArrayClipboard(Region region) {
@@ -78,7 +81,9 @@ public class BlockArrayClipboard implements Clipboard {
 
     @Override public <B extends BlockStateHolder<B>> boolean setBlock(BlockVector3 point, B block) {
         if (!region.contains(point)) return false;
-        states[index(point)] = block.toBaseBlock();
+        int cell = index(point);
+        states[cell] = block.toBaseBlock();
+        if (edits != null) edits[cell >>> 5] |= 1 << (cell & 31);
         revision++;
         return true;
     }

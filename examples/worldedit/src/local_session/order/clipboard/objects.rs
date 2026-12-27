@@ -54,7 +54,7 @@ impl Layout {
 
     pub(super) fn for_clip(holder: &ClipboardHolder) -> Option<Self> {
         let data = &holder.data;
-        if !data.selection.is_cuboid() || !holder.archive.is_empty() {
+        if !data.selection.is_cuboid() {
             return None;
         }
         let value = Self::new(data.selection.bounds, data.origin)?;
@@ -184,7 +184,7 @@ mod tests {
         assert!(layout.import(&[-1; 24], transform).is_none());
         let mut copy = clip.clone();
         std::sync::Arc::make_mut(&mut copy.archive).insert(0, vec![1].into());
-        assert!(Layout::for_clip(&copy).is_none());
+        assert!(Layout::for_clip(&copy).is_some());
         assert!(Layout::for_clip(&clip).is_some());
         assert!(Layout::read(&[0, 0, 0, 1 << 20, 0, 0, 0, 0, 0]).is_none());
         assert!(Layout::read(&[i32::MIN, 0, 0, i32::MAX, 0, 0, 0, 0, 0]).is_none());

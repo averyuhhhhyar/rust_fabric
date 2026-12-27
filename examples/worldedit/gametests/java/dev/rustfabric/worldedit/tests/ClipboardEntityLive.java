@@ -51,7 +51,7 @@ final class ClipboardEntityLive {
         try {
             var holder = new ClipboardHolder(copy);
             session.setClipboard(holder);
-            int[] header = new int[13];
+            int[] header = new int[14];
             long version = SessionClipboards.describe(id, header, new double[12]);
             test.assertTrue(version > 0 && header[12] > 36, "Missing entity transfer");
             int[] cells = {-1};

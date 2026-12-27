@@ -35,6 +35,7 @@ impl Layout {
                 }
             }
         }
+        transfer::encoded_size(&clip.archive, self.len()).ok()?;
         Some([
             bytes,
             transfer::encoded_size(&clip.data.entities, self.len()).ok()?,
@@ -94,6 +95,58 @@ impl Layout {
         total as i32
     }
 
+    /// The Java holder never receives obsolete or coordinate-bearing file
+    /// records. It marks writes, including same-state replacements. Recover
+    /// original payloads only for untouched cells of this exact generation.
+    pub(in super::super) fn inherit(
+        self,
+        prior: &ClipboardHolder,
+        next: &mut ClipboardHolder,
+        edits: &[i32],
+    ) -> Option<()> {
+        if edits.is_empty() {
+            return prior.archive.is_empty().then_some(());
+        }
+        let n = self.len();
+        if edits.len() != n.div_ceil(32) || prior.data.selection.bounds != self.region {
+            return None;
+        }
+        let changed = |i| {
+            let index = self.swap(i, self.depth, self.height);
+            edits[index / 32] & (1 << (index % 32)) != 0
+        };
+        let data = Arc::get_mut(&mut next.data)?;
+        if data
+            .states
+            .iter()
+            .zip(&prior.data.states)
+            .enumerate()
+            .any(|(i, (new, old))| new != old && !changed(i))
+            || data.entities.keys().any(|&i| !changed(i))
+        {
+            return None;
+        }
+        for (&i, bytes) in &prior.data.entities {
+            if !changed(i) {
+                data.entities.insert(i, Arc::clone(bytes));
+            }
+        }
+        transfer::encoded_size(&data.entities, n).ok()?;
+        next.archive = if prior.archive.keys().any(|&i| changed(i)) {
+            Arc::new(
+                prior
+                    .archive
+                    .iter()
+                    .filter(|&(&i, _)| !changed(i))
+                    .map(|(&i, tag)| (i, Arc::clone(tag)))
+                    .collect(),
+            )
+        } else {
+            Arc::clone(&prior.archive)
+        };
+        Some(())
+    }
+
     pub(in super::super) fn upload(
         self,
         input: &[i32],
@@ -139,6 +192,36 @@ impl Layout {
 mod tests {
     use super::*;
     const MATRIX: [f64; 12] = [1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0.];
+
+    #[test]
+    fn archived_records_follow_only_unedited_cells_in_java_order() {
+        let layout = Layout::read(&[1, 2, 3, 2, 4, 6, 5, 6, 7]).unwrap();
+        let ids = [0; 24];
+        let tags = [0, 0, 0, 4, 0, 0, 0, 4, 10, 0, 0, 0];
+        let mut source = layout.upload(&ids, &MATRIX, &[], &tags).unwrap();
+        let stale: Arc<[u8]> = vec![10, 0, 0, 3, 0, 1, b'x', 0, 0, 0, 5, 0].into();
+        Arc::make_mut(&mut source.archive).extend([(0, Arc::clone(&stale)), (16, stale)]);
+        let mut next = layout.upload(&ids, &MATRIX, &[], &[]).unwrap();
+        assert!(layout.inherit(&source, &mut next, &[]).is_none());
+        layout.inherit(&source, &mut next, &[0]).unwrap();
+        assert!(Arc::ptr_eq(&next.archive, &source.archive));
+        assert!(Arc::ptr_eq(
+            &next.data.entities[&16],
+            &source.data.entities[&16]
+        ));
+        let mut changed = layout.upload(&ids, &MATRIX, &[], &[]).unwrap();
+        layout.inherit(&source, &mut changed, &[1 << 4]).unwrap();
+        assert!(changed.data.entities.is_empty());
+        assert!(!changed.archive.contains_key(&16));
+        assert!(changed.archive.contains_key(&0));
+        assert!(source.archive.contains_key(&16));
+        let mut injected = layout.upload(&ids, &MATRIX, &[], &tags).unwrap();
+        assert!(layout.inherit(&source, &mut injected, &[0]).is_none());
+        let mut altered = ids;
+        altered[4] = 1;
+        let mut mismatch = layout.upload(&altered, &MATRIX, &[], &[]).unwrap();
+        assert!(layout.inherit(&source, &mut mismatch, &[0]).is_none());
+    }
 
     #[test]
     fn asymmetric_biomes_and_sparse_block_entities_round_trip_without_aliasing() {

@@ -36,19 +36,22 @@ public final class ClipboardLink {
     private static BiConsumer<BlockArrayClipboard, BiomeType[]> populate;
     private static ToLongFunction<BlockArrayClipboard> revision;
     private static ToLongFunction<BlockArrayClipboard> entityRevision;
+    private static BiConsumer<BlockArrayClipboard, int[]> track;
 
     /** Installed once by BlockArrayClipboard to keep its storage private to this adapter. */
     public static synchronized void bind(Function<BlockArrayClipboard, BaseBlock[]> storage,
                                          Function<BlockArrayClipboard, BiomeType[]> regions,
                                          BiConsumer<BlockArrayClipboard, BiomeType[]> put,
                                          ToLongFunction<BlockArrayClipboard> changes,
-                                         ToLongFunction<BlockArrayClipboard> entityChanges) {
+                                         ToLongFunction<BlockArrayClipboard> entityChanges,
+                                         BiConsumer<BlockArrayClipboard, int[]> trackEdits) {
         if (states != null) throw new IllegalStateException("Clipboard adapter already installed");
         states = storage;
         biomes = regions;
         populate = put;
         revision = changes;
         entityRevision = entityChanges;
+        track = trackEdits;
     }
 
     private final byte[] identity;
@@ -56,6 +59,7 @@ public final class ClipboardLink {
     private long generation;
     private long observed;
     private long observedEntities;
+    private int[] edits;
     private Transform transform;
     private boolean serializing;
     private boolean retired;
@@ -83,6 +87,7 @@ public final class ClipboardLink {
     }
 
     private void watch(long version, ClipboardHolder holder) {
+        if (holder == null || alias == null || alias.getClipboard() != holder.getClipboard()) edits = null;
         generation = version;
         alias = holder;
         transform = holder == null ? null : holder.getTransform();
@@ -92,7 +97,7 @@ public final class ClipboardLink {
     }
 
     public ClipboardHolder current() {
-        int[] header = new int[13];
+        int[] header = new int[14];
         double[] matrix = new double[12];
         long version = SessionClipboards.describe(identity, header, matrix);
         if (version == -1) throw new IllegalStateException("Clipboard is in use");
@@ -129,6 +134,10 @@ public final class ClipboardLink {
         var orientation = affine(matrix);
         if (!orientation.isIdentity()) holder.setTransform(orientation);
         watch(version, holder);
+        if (header[13] != 0) {
+            edits = new int[(header[9] + 31) >>> 5];
+            track.accept(copy, edits);
+        }
         return holder;
     }
 
@@ -192,10 +201,16 @@ public final class ClipboardLink {
         byte[] keys = palette(biomes.apply(copy), ids);
         TransferWriter writer = new TransferWriter();
         long stamp = revision.applyAsLong(copy);
+        boolean same = alias != null && alias.getClipboard() == copy;
+        if (same) expected = generation;
+        int[] changes = same ? edits : null;
         for (int i = 0; i < data.length; i++) {
             var block = data[i];
             if (block != null && block.getClass() != BaseBlock.class) throw unsupported();
-            if (block != null && block.getNbtReference() != null) {
+            // Rust keeps the unedited modern payload and its export-only
+            // original together. Don't send either back through a codec.
+            if (block != null && block.getNbtReference() != null
+                    && (changes == null || (changes[i >>> 5] & (1 << (i & 31))) != 0)) {
                 try {
                     writer.block(i, block);
                 } catch (IOException failure) {
@@ -217,8 +232,7 @@ public final class ClipboardLink {
         if (origin == null) throw unsupported();
         // Retain native provenance only for unchanged records on this exact alias.
         int split;
-        if (alias != null && alias.getClipboard() == copy && entityRevision.applyAsLong(copy) == observedEntities) {
-            expected = generation;
+        if (same && entityRevision.applyAsLong(copy) == observedEntities) {
             split = -1;
         } else {
             try {
@@ -231,10 +245,16 @@ public final class ClipboardLink {
         if (retired || revision.applyAsLong(copy) != stamp || holder.getTransform() != input) {
             throw new IllegalStateException("Clipboard changed during serialization");
         }
+        if (changes != null) {
+            int prefix = fields.length;
+            fields = Arrays.copyOf(fields, prefix + changes.length);
+            System.arraycopy(changes, 0, fields, prefix, changes.length);
+        }
         long version = SessionClipboards.upload(identity, expected, fields, orientation.coefficients(),
                 ids, keys, writer.finish());
         if (version == -1) throw new IllegalStateException("Clipboard is in use or has been replaced");
         if (version <= 0) throw unsupported();
+        if (changes != null) Arrays.fill(changes, 0);
         watch(version, holder);
     }
 
@@ -262,7 +282,7 @@ public final class ClipboardLink {
         if (generation != version || alias == null) return !after;
         if (after) {
             double[] matrix = new double[12];
-            if (SessionClipboards.describe(identity, new int[13], matrix) != version) return false;
+            if (SessionClipboards.describe(identity, new int[14], matrix) != version) return false;
             transform = affine(matrix);
             alias.setTransform(transform);
         } else if (alias.getTransform() != transform

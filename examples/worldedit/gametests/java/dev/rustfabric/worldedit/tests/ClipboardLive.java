@@ -36,6 +36,35 @@ final class ClipboardLive {
         }
     }
 
+    // Supplemental disposable profile only. Two note blocks have separate
+    // legacy records, neither of which belongs in a live block. The launcher
+    // also checks the exported file after shutdown for the untouched record.
+    private static void archive(GameTestHelper test, LocalSession session, Consumer<String> run,
+                                byte[] id) throws Exception {
+        run.accept("/clearclipboard");
+        run.accept("//schem load rf_archive_input.schem");
+        var holder = session.getClipboard();
+        var copy = holder.getClipboard();
+        var first = copy.getMinimumPoint();
+        var last = copy.getMaximumPoint();
+        int[] header = new int[14];
+        long initial = SessionClipboards.describe(id, header, new double[12]);
+        test.assertTrue(initial > 0 && header[9] == 2 && header[11] == 0 && header[13] == 1
+                && copy.getBlock(first).getBlockType() == BlockTypes.NOTE_BLOCK
+                && copy.getFullBlock(first).getNbt() == null && copy.getFullBlock(last).getNbt() == null,
+                "Archive metadata reached a live block");
+        copy.setBlock(first, copy.getBlock(first));
+        run.accept("//schem save rf_archive_output");
+        long changed = SessionClipboards.describe(id, header, new double[12]);
+        test.assertTrue(changed > initial && header[13] == 1 && session.getClipboard() == holder,
+                "Changing one cell lost unrelated archive data");
+        copy.setBlock(last, copy.getBlock(last));
+        session.setClipboard(holder);
+        test.assertTrue(SessionClipboards.describe(id, header, new double[12]) > changed && header[13] == 0,
+                "Replacing the last archived cell retained obsolete metadata");
+        System.out.println("RF_CLIPBOARD_ARCHIVE same-state edits retire only their own export records OK");
+    }
+
     static void run(GameTestHelper test, Player actor, ServerPlayer player) throws Exception {
         var sessions = WorldEdit.getInstance().getSessionManager();
         var session = sessions.get(actor);
@@ -90,7 +119,7 @@ final class ClipboardLive {
             test.assertTrue(contents.hasBiomes() && contents.getBiome(point) != null
                     && contents.getFullBlock(point).getNbt() != null, "Lost sparse metadata");
             var id = player.getUUID().toString().getBytes(StandardCharsets.UTF_8);
-            int[] header = new int[13];
+            int[] header = new int[14];
             long version = SessionClipboards.describe(id, header, new double[12]);
             test.assertTrue(version > 0 && header[9] == 1 && header[10] > 0 && header[11] > 8, "Transfer lengths");
             int[] cells = {-1, -1};
@@ -108,6 +137,9 @@ final class ClipboardLive {
             restored.clearContent();
             level.setBlockAndUpdate(at, Blocks.AIR.defaultBlockState());
             ClipboardEntityLive.run(test, session, point, run, id);
+            if (Boolean.getBoolean("rustfabric.worldedit.clipboardArchive")) {
+                archive(test, session, run, id);
+            }
             sessions.remove(actor);
             empty(sessions.get(actor));
         } finally {

@@ -98,7 +98,7 @@ const UNSUPPORTED: i64 = -2;
 // corners, the origin, and the exact number of cells needed by download.
 #[fabric::java_export(class = "dev.rustfabric.worldedit.SessionClipboards", abi = "panama")]
 fn describe(identity: &[u8], header: &mut [i32], matrix: &mut [f64]) -> i64 {
-    if header.len() != 13 || matrix.len() != 12 {
+    if header.len() != 14 || matrix.len() != 12 {
         return UNSUPPORTED;
     }
     let Some(key) = key(identity) else {
@@ -134,6 +134,7 @@ fn describe(identity: &[u8], header: &mut [i32], matrix: &mut [f64]) -> i64 {
             header[10] = keys as i32;
             header[11] = tags as i32;
             header[12] = entities as i32;
+            header[13] = i32::from(!clip.archive.is_empty());
             layout.header(&mut header[..9]);
             header[9] = layout.len() as i32;
             objects::coefficients(clip.transform, matrix);
@@ -224,6 +225,9 @@ fn upload(
         scope.retire();
         return 0;
     }
+    let Some((fields, edits)) = fields.split_at_checked(10) else {
+        return UNSUPPORTED;
+    };
     let Some((&split, fields)) = fields.split_last() else {
         return UNSUPPORTED;
     };
@@ -261,6 +265,13 @@ fn upload(
     let Some(mut clip) = layout.upload(ids, matrix, keys, blocks) else {
         return UNSUPPORTED;
     };
+    if let Some(old) = &previous {
+        if layout.inherit(old, &mut clip, edits).is_none() {
+            return UNSUPPORTED;
+        }
+    } else if !edits.is_empty() {
+        return UNSUPPORTED;
+    }
     let Some(data) = Arc::get_mut(&mut clip.data) else {
         return UNSUPPORTED;
     };
@@ -349,6 +360,44 @@ mod tests {
     const MATRIX: [f64; 12] = [1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0.];
 
     #[test]
+    fn archive_edits_are_generation_bound_and_never_enter_live_payloads() {
+        clear();
+        let layout = Layout::read(&FRAME[..9]).unwrap();
+        let mut source = layout.upload(&[0, 1], &MATRIX, &[], &[]).unwrap();
+        Arc::make_mut(&mut source.archive).insert(0, vec![10, 0, 0, 0].into());
+        let actor = for_actor("user".to_owned());
+        actor
+            .borrow()
+            .policy
+            .clipboard
+            .pending
+            .replace(Change::Replace(source));
+        let mut header = [0; 14];
+        let initial = describe(b"user", &mut header, &mut [0.; 12]);
+        assert!(initial > 0);
+        assert_eq!(&header[11..], &[0, 0, 1]);
+        let mut ids = [0; 2];
+        assert_eq!(download(b"user", initial, &mut ids, &mut [], &mut []), 2);
+        let mut fields = FRAME.to_vec();
+        fields.push(0);
+        assert_eq!(
+            upload(b"user", 0, &fields, &MATRIX, &ids, &[], &[]),
+            UNSUPPORTED
+        );
+        let next = upload(b"user", initial, &fields, &MATRIX, &ids, &[], &[]);
+        assert!(next > initial);
+        fields[10] = 1;
+        assert_eq!(
+            upload(b"user", initial, &fields, &MATRIX, &ids, &[], &[]),
+            BUSY
+        );
+        assert_eq!(clipboard("user").unwrap().archive.len(), 1);
+        assert!(upload(b"user", next, &fields, &MATRIX, &ids, &[], &[]) > next);
+        assert!(clipboard("user").unwrap().archive.is_empty());
+        clear();
+    }
+
+    #[test]
     fn entity_payloads_round_trip_without_adopting_runtime_handles() {
         clear();
         let tag = fastnbt::to_bytes(&std::collections::HashMap::from([(
@@ -400,7 +449,7 @@ mod tests {
         clear();
         let initial = upload(b"first", 0, &FRAME, &MATRIX, &[0, 2], &[], &[]);
         assert!(initial > 0);
-        let mut header = [0; 13];
+        let mut header = [0; 14];
         let mut transform = [0.; 12];
         assert_eq!(describe(b"first", &mut header, &mut transform), initial);
         assert_eq!(&header[..9], &FRAME[..9]);
