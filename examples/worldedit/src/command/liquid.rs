@@ -144,13 +144,7 @@ fn traverse(
     }
     while let Some((point, index, output)) = queue.pop_front() {
         place(point, index, output)?;
-        let [east, west, south, north, down, up] = point.neighbors();
-        let adjacent = if drain {
-            [down, up, west, east, north, south]
-        } else {
-            [east, west, south, north, down, up]
-        };
-        for next in adjacent.into_iter().take(if drain { 6 } else { 5 }) {
+        for next in super::utility::adjacent(point, drain) {
             let Some(i) = region.index(next) else {
                 continue;
             };

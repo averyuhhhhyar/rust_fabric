@@ -37,6 +37,18 @@ pub(super) fn fill(call: &mut Call, args: &mut Arguments) -> Result<()> {
     call.info(format!("{count} blocks have been filled."))
 }
 
+/// RecursiveVisitor uses the default breadth-first axes. DownwardVisitor
+/// and NonRisingVisitor replace them with a horizontal-first list.
+pub(super) fn adjacent(point: Point, recursive: bool) -> impl Iterator<Item = Point> {
+    let [east, west, south, north, down, up] = point.neighbors();
+    let ordered = if recursive {
+        [down, up, west, east, north, south]
+    } else {
+        [east, west, south, north, down, up]
+    };
+    ordered.into_iter().take(if recursive { 6 } else { 5 })
+}
+
 fn flood(
     region: CuboidRegion,
     origin: Point,
@@ -55,11 +67,7 @@ fn flood(
     let squared = |n: i32| (f64::from(n) / radius).powi(2);
     while let Some((p, index)) = pending.pop_front() {
         place(p, index)?;
-        for q in p
-            .neighbors()
-            .into_iter()
-            .take(if recursive { 6 } else { 5 })
-        {
+        for q in adjacent(p, recursive) {
             let Some(i) = region.index(q) else { continue };
             // The reference marks a candidate visited before checking direction.
             if !std::mem::take(&mut air[i]) {
@@ -94,6 +102,43 @@ mod tests {
             })
             .unwrap();
             assert_eq!(count, expected);
+        }
+    }
+
+    #[test]
+    fn fill_order_is_observable_at_the_first_limited_write() {
+        let region = CuboidRegion::new(Point::new(-1, -1, -1), Point::new(1, 0, 1));
+        for (recursive, expected) in [
+            (
+                true,
+                [
+                    -Point::UP,
+                    -Point::EAST,
+                    Point::EAST,
+                    -Point::SOUTH,
+                    Point::SOUTH,
+                ],
+            ),
+            (
+                false,
+                [
+                    Point::EAST,
+                    -Point::EAST,
+                    Point::SOUTH,
+                    -Point::SOUTH,
+                    -Point::UP,
+                ],
+            ),
+        ] {
+            let mut order = Vec::new();
+            let mut air = [true; 18];
+            flood(region, Point::ZERO, 1., recursive, &mut air, |point, _| {
+                order.push(point);
+                Ok(())
+            })
+            .unwrap();
+            assert_eq!(order[0], Point::ZERO);
+            assert_eq!(&order[1..6], &expected);
         }
     }
 
