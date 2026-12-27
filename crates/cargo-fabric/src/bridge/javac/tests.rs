@@ -70,6 +70,30 @@ fn verified_compiler_policy_excludes_legacy_classes_but_ignores_native_bytes() -
     Ok(())
 }
 
+#[cfg(unix)]
+#[test]
+fn javac_source_identity_preserves_literal_backslashes() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    let tools = Tools::in_directory(root, true)?;
+    let cp = tools.test_classpath();
+    let author = root.join(AUTHOR_INPUTS);
+    fs::create_dir_all(author.join("app"))?;
+    let key = |name: &str| -> Result<String> {
+        let path = author.join(name);
+        fs::write(&path, "package app; public class Main {}")?;
+        let mut cmd = Command::new("javac");
+        cmd.arg("-classpath").arg(env::join_paths(&cp)?).arg(path);
+        Inputs::from_command(&tools, cmd, root, &cp, true)?
+            .fingerprint
+            .context("expected managed compiler key")
+    };
+    let valid = key("app/Main.java")?;
+    assert_ne!(valid, key(r"app\Main.java")?);
+    assert_eq!(valid, key("app/Main.java")?);
+    Ok(())
+}
+
 #[test]
 fn exact_java_inputs_and_source_archive() -> Result<()> {
     let first = tempfile::tempdir()?;

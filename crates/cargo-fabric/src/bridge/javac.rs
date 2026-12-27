@@ -133,14 +133,16 @@ impl Inputs {
                     }
                 }
             } else if let Ok(relative) = Path::new(arg).strip_prefix(tmp) {
-                let name = relative
-                    .to_str()
-                    .context("non-UTF8 source path")?
-                    .replace('\\', "/");
+                let name = relative.to_str().context("non-UTF8 source path")?;
                 ensure!(name.ends_with(".java"), "unexpected javac input {name}");
                 let bytes = fs::read(arg)?;
-                arguments.push(format!("source:{name}:{}", digest(&bytes)));
-                if !relative.starts_with(AUTHOR_INPUTS) {
+                if relative.starts_with(AUTHOR_INPUTS) {
+                    // javac checks the actual basename. On Unix a backslash is
+                    // part of that name. Exclude older, slash-normalized keys.
+                    arguments.push(format!("author:{name}:{}", digest(&bytes)));
+                } else {
+                    let name = name.replace('\\', "/");
+                    arguments.push(format!("source:{name}:{}", digest(&bytes)));
                     ensure!(
                         generated.insert(name, bytes).is_none(),
                         "duplicate Java input"
