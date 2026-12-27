@@ -22,6 +22,14 @@ public final class HeldCheck {
     private static int tools;
     private static int wands;
     private static int entries;
+    private static int listeners = 65;
+    static int scans;
+    private static int scratches;
+
+    static <T> T scratch(T value) {
+        ++scratches;
+        return value;
+    }
 
     private static void check(boolean ok, String name) {
         if (!ok) throw new AssertionError(name);
@@ -34,7 +42,7 @@ public final class HeldCheck {
         if (wand) ++wands;
         if (tool || wand) ++entries;
         check(Check.transitions.get() == entries, "unexpected native calls");
-        for (int i = 0; i < 65; ++i) check(Trace.hits(i) == tools, "wrong tools " + i);
+        for (int i = 0; i < listeners; ++i) check(Trace.hits(i) == tools, "wrong tools " + i);
         check(Trace.hits(65) == wands, "wrong wands");
     }
 
@@ -44,6 +52,43 @@ public final class HeldCheck {
         int previous = actor.reads;
         use(actor, level, false, false);
         check(actor.reads == previous, "empty lists read the stack");
+    }
+
+    private static void uniform(String mode, MinecraftServer server, ServerPlayer player, Level level) {
+        if (mode.equals("held-one")) listeners = 1;
+        check(NativeBridge.Held.publish(server, player, level, 1, "demo:axe"), "publish axe");
+        player.item = STICK;
+        for (int i = 0; i < 256; ++i) use(player, level, false, false);
+        check(scans == 256 && player.reads == 256 && scratches == 0, "uniform rejection");
+        player.item = AXE;
+        use(player, level, true, false);
+        check(scans == 257 && player.reads == 257 && scratches == 0, "uniform acceptance");
+        if (mode.equals("held-late")) {
+            // Only the tail distinguishes the new unfiltered slot from the gated listeners.
+            player.item = STICK;
+            use(player, level, false, true);
+            check(scratches == 1, "mixed mask after refresh");
+            player.item = AXE;
+            use(player, level, true, true);
+            return;
+        }
+        check(NativeBridge.Held.publish(server, player, level, 1, ""), "empty list");
+        use(player, level, false, false);
+        check(scans == 258 && player.reads == 257, "empty list read");
+        check(NativeBridge.Held.publish(server, player, level, 1, "demo:axe"), "restore axe");
+        player.item = STICK;
+        player.onRead = () -> {
+            check(NativeBridge.Held.publish(server, player, level, 1, "demo:stick"), "rebind");
+            use(player, level, true, false);
+        };
+        use(player, level, true, false);
+        player.item = AXE;
+        player.onRead = () -> player.connection = new Object();
+        use(player, level, true, false);
+        check(NativeBridge.Held.publish(server, player, level, 1, "demo:stick"), "new owner");
+        player.onRead = () -> DISCONNECT.handler().disconnect(player.connection, server);
+        use(player, level, true, false);
+        check(scratches == 0, "unexpected mixed mask");
     }
 
     public static void main(String[] args) throws Exception {
@@ -56,6 +101,11 @@ public final class HeldCheck {
         var peer = new ServerPlayer();
         player.world = level;
         peer.world = other;
+        if (!args[0].equals("held")) {
+            uniform(args[0], server, player, level);
+            System.out.println(args[0] + " passed with " + entries + " native entries and " + scans + " rule scans");
+            return;
+        }
         use(player, level, true, true);
         check(player.reads == 0, "unpublished access");
         check(!NativeBridge.Held.publish(server, player, level, 3, "demo:stick"), "unselected slot");

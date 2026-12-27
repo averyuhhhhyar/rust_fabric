@@ -86,12 +86,34 @@ fn held() {
         .unwrap();
     }
     let action = UseItemCallback::EVENT.server_side().main_hand();
-    for index in 0..65 {
+    let mode = if cfg!(feature = "held-game") {
+        None
+    } else {
+        std::env::var("RUST_FABRIC_TICKS").ok()
+    };
+    let listeners = if mode.as_deref() == Some("held-one") {
+        1
+    } else {
+        65
+    };
+    let late = mode.as_deref() == Some("held-late");
+    for index in 0..listeners {
         action.held_in(&TOOLS).register_local(move |_, _, hand| {
             assert_eq!(hand, InteractionHand::MainHand);
-            hit(index);
+            if hit(index) == 0 && index == 0 && late {
+                UseItemCallback::EVENT.register_local(|_, _, _| {
+                    hit(65);
+                    Ok(Fail)
+                });
+            }
             Ok(Pass)
         });
+    }
+    if matches!(
+        mode.as_deref(),
+        Some("held-one" | "held-many" | "held-late")
+    ) {
+        return;
     }
     action.held_in(&WANDS).register_local(|_, _, _| {
         hit(65);
