@@ -24,6 +24,46 @@ fn fixture(root: &Path, cp: &[PathBuf]) -> Result<Command> {
     Ok(cmd)
 }
 
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn verified_compiler_policy_excludes_legacy_classes_but_ignores_native_bytes() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let dir = temp.path();
+    let tools = Tools::in_directory(dir, true)?;
+    let cp = tools.test_classpath();
+    let source = dir.join("Main.java");
+    fs::write(&source, b"class Main {}")?;
+    let current = || -> Result<String> {
+        let mut cmd = Command::new("javac");
+        cmd.arg("-classpath")
+            .arg(env::join_paths(&cp)?)
+            .arg(&source);
+        Inputs::from_command(&tools, cmd, dir, &cp, true)?
+            .fingerprint
+            .context("expected managed compiler key")
+    };
+    let mut args = vec![String::from("-classpath")];
+    for entry in &cp {
+        args.push(format!("jar:{}", tools.classpath_pin(entry).unwrap()));
+    }
+    args.push(format!("source:Main.java:{}", file_hash(&source)?));
+    let key = |policy: &str| -> Result<String> {
+        Ok(digest(&serde_json::to_vec(&(
+            policy,
+            tools.jdk_pin()?,
+            &args,
+        ))?))
+    };
+    let library = dir.join("libdemo.so");
+    fs::write(&library, b"one")?;
+    let verified = current()?;
+    assert_ne!(verified, key("rust-fabric/javac/v1")?);
+    assert_eq!(verified, key("rust-fabric/javac/v2-linux-verified")?);
+    fs::write(&library, b"two")?;
+    assert_eq!(verified, current()?);
+    Ok(())
+}
+
 #[test]
 fn exact_java_inputs_and_source_archive() -> Result<()> {
     let first = tempfile::tempdir()?;

@@ -15,7 +15,7 @@ use std::{
 pub enum CacheAction {
     /// Count cached downloads and report logical bytes by category.
     Status,
-    /// Check the SHA-256 of every published download, without fetching anything.
+    /// Check published downloads and supported managed inputs without fetching anything.
     Verify,
     /// Remove abandoned download and installation work, keeping all published entries.
     Clean {
@@ -152,6 +152,10 @@ impl Tools {
             let label = if verify { "Verified" } else { "Published" };
             println!("{label} {} downloads, {} bytes", data.count, data.bytes);
             if verify {
+                #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+                if super::jdk::verify(self)? {
+                    println!("Verified selected managed JDK compiler and runtime inputs");
+                }
                 if crate::loom::inputs::verify(&self.root)? {
                     println!("Verified shared Fabric and Minecraft binding inputs");
                 }

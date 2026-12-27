@@ -156,7 +156,16 @@ impl Inputs {
             }
         }
         let fingerprint = if cacheable && has_classpath {
-            let key = ("rust-fabric/javac/v1", tools.jdk_pin()?, arguments);
+            // Invalidate classes compiled before selected installed JDK
+            // inputs were verified. Keep unrelated hosts on the old policy.
+            // TODO(platform): Bump Windows and macOS keys when their JDK
+            // pins and file identity checks provide equivalent validation.
+            let policy = if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+                "rust-fabric/javac/v2-linux-verified"
+            } else {
+                "rust-fabric/javac/v1"
+            };
+            let key = (policy, tools.jdk_pin()?, arguments);
             Some(digest(&serde_json::to_vec(&key)?))
         } else {
             None

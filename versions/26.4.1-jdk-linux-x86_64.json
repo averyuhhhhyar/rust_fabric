@@ -1,0 +1,25 @@
+{
+  "archive": "760f91b22c3efc9bd1b64ff950598231be82928cc807e30691a0e7a2995a62c0",
+  "inputs": {
+    "bin/java": "119be7dc09c11c805f4face21d268d4b05f807a56d5c6fca1956fc35f6d2c35b",
+    "bin/javac": "beece0dfdfa2b16143618ef6ccf5a3ff49114cd9cf217331fc858e8befc4bca2",
+    "lib/ct.sym": "9cd195ce99c96c3e0e9f22df37906a6a56bce37030574bb4ce00d3c399d942c0",
+    "lib/jrt-fs.jar": "bb9e387af34a44532fca6c2a37c6918e1ab2033b43f0f2a07dd76cb3a6f79348",
+    "lib/jvm.cfg": "aa9efb969444c1484e29adecab55a122458090616e766b2f1230ef05bc3867e0",
+    "lib/libjava.so": "ad82f24b98b5c4ac69cabe6e8b4e084b6fe48fca4d2e3cabf5b64d17cc1e9ea8",
+    "lib/libjimage.so": "88ced83e4ab71de48bc47768dd45f5519bd73d7d0364bff4aa871de3552b6016",
+    "lib/libjli.so": "c8e3d4f8d6c577db436ca390fd3dcb5487f1d43f81f60aabdbda80b13f2d4d8e",
+    "lib/libmanagement.so": "39fb702886f68e16f2c017a1e23fca8a77f05ba951b016e8d3266447e153a75b",
+    "lib/libmanagement_ext.so": "2d9dd9d7cd89b71db467f3fcbbe5c0a8ca8859d3a1b1c92cb84fcdd6d45b8a64",
+    "lib/libnet.so": "b44c0edef325853ec251e3beea1b94becb6d26d43952e2910d68f92dbff28eba",
+    "lib/libnio.so": "1db89f7ef9251543c9bf46c6355046d8ba8b6620ed908c7f9487e52db3ecee08",
+    "lib/libverify.so": "61740d0a2539194e444add1bb3c1adf45b90cf4b4e7062cd7a2e7d66306fdd1f",
+    "lib/libzip.so": "2d2dca90819a74081e9374879f462961cd87ec30093bbc38e6e4285d7ed5cd35",
+    "lib/modules": "b1e4e4a6de031b989b81e6d5bc46ca255df0200d0a1eb7f2ca953add3d55706d",
+    "lib/server/classes.jsa": "4bc663d6d9c2ef6791a52a802b20af9c0c998811fcbf8457734b434bc881e685",
+    "lib/server/classes_coh.jsa": "3f5cd89cc025cfc21bfe1653a5d46d39c21f0bef0455a62522ea7c44dfcadfdd",
+    "lib/server/classes_nocoops.jsa": "a5e19ff0e9c1ac240860a9a88baf1505885cf7728bf05ab8230a1ddd1baaa755",
+    "lib/server/classes_nocoops_coh.jsa": "6ee3bc67112a75a66b1fdd0f8ba705ae731f747cf5ab6108decdd59352aba8cb",
+    "lib/server/libjvm.so": "3b62ec6967779c8060c795e266105a16f3681b31cc88209e288fa5995a43f9e9"
+  }
+}

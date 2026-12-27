@@ -81,7 +81,7 @@ pub(super) fn owned(entry: &fs::DirEntry) -> Result<bool> {
 
 /// Check the paths consumed by the launcher or linker, including legacy
 /// installations. Empty files and symlinks to other toolchains are invalid.
-fn ready(dir: &Path, required: &[&str]) -> Result<bool> {
+pub(super) fn ready(dir: &Path, required: &[&str]) -> Result<bool> {
     match dir.symlink_metadata() {
         Ok(m) => ensure!(m.is_dir(), "invalid cache entry {}", dir.display()),
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),

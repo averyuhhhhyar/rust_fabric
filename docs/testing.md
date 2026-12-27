@@ -37,6 +37,20 @@ The scope follows Fabric mod authoring. Specialized entrypoints, arbitrary Java 
 4. Keep new derived datasets independently lazy. Add dependency edges in [usage.rs](../crates/fabric-codegen/src/usage.rs), implement the corresponding Rust and Java gates, and extend the first-use fixture.
 5. Run `cargo fabric generate --check`, the projection tests and relevant GameTests. Check in the catalog, signatures, event API and generated Rust sources together. Keep downloaded game inputs in the cache.
 
+## Managed JDK verification
+
+On Linux x86-64, `cargo fabric --offline cache verify` rehashes the installed managed JDK's [selected inputs](../versions/26.4.1-jdk-linux-x86_64.json) when present. The selection covers the launchers, module image, shared class archives and listed native compiler and runtime dependencies. This check leaves the installation and receipts unchanged. It excludes custom JDKs supplied through `RUST_FABRIC_JDK`.
+
+Keep the cache private. On ordinary launches the CLI hashes both launchers and uses a local receipt for unchanged files. A missing receipt or a change to the selected files' identities, lengths or timestamps causes a full check against the selected pins. An existing valid installation can pass offline even without a cached archive. Repair needs the verified archive or an online run. Java classes produced under the earlier Linux compiler policy rebuild once. A later Rust-only change can reuse the verified Java classes.
+
+For a toolchain upgrade, first verify and update the archive pin in [the tools manifest](../versions/26.4.1-tools.json). Maintainers can compare the selected file digests with the pinned archive using Python 3.11 or newer. Add `--print` to inspect the replacement JSON. Review the selection before changing the input manifest. Ordinary packaging requires no Python installation.
+
+```sh
+python3 scripts/verify-jdk-inputs.py "$JDK_ARCHIVE"
+cargo test --locked -p cargo-fabric checked_tool_install -- --ignored --nocapture
+cargo test --locked -p cargo-fabric checked_java_reuse -- --ignored --nocapture
+```
+
 ## Shared binding inputs
 
 `cargo fabric generate` and the static coverage scanner share the Minecraft classes and sources and the selected Fabric module pairs. The [input manifest](../versions/26.4.1-bindings.json) pins SHA-256 digests for each pair. The CLI verifies every file before reuse. On a miss it tries the existing project's Loom outputs, then uses the managed JDK and Gradle to resolve the exact inputs. Only a validated set is published under the cache lock. Each worktree keeps its own report and generated sources, including `target/fabric/bindings/inputs.report.json`. Changing the projection still reruns the parser and descriptor checks.

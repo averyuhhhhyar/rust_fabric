@@ -1,6 +1,8 @@
 //! Private, content-pinned tool cache. No process-global JAVA_HOME or PATH edits.
 mod cache;
 mod dependencies;
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+mod jdk;
 mod provided;
 pub(crate) mod staging;
 
@@ -148,7 +150,7 @@ impl Tools {
 
     fn install(&self, name: &str, download: &Download, required: &[&str]) -> Result<PathBuf> {
         let slot = format!("{name}-{}", &download.1[..16]);
-        staging::publish(&self.root, &slot, required, |unpack| {
+        let extract = |unpack: &Path| {
             let archive = File::open(self.download(download)?)?;
             if download.0.ends_with(".zip") {
                 ZipArchive::new(archive)?.extract(unpack)?;
@@ -156,7 +158,18 @@ impl Tools {
                 tar::Archive::new(GzDecoder::new(archive)).unpack(unpack)?;
             }
             staging::single_root(unpack)
-        })
+        };
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        if name == "jdk" {
+            let inputs = jdk::Inputs::pinned(&download.1)?;
+            return staging::publish_checked(
+                &self.root,
+                &slot,
+                |dir| inputs.matches(dir, Some(&self.root)),
+                extract,
+            );
+        }
+        staging::publish(&self.root, &slot, required, extract)
     }
 
     #[cfg(test)]

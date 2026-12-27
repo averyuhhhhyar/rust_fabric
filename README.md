@@ -205,7 +205,7 @@ Use `--features a,b` and `--no-default-features` to control mod features. For re
 | Command | Purpose |
 | --- | --- |
 | `cargo fabric cache status` | Count managed downloads, toolchains, linker inputs and abandoned work |
-| `cargo fabric cache verify` | Recompute the SHA-256 of each cached download offline |
+| `cargo fabric cache verify` | Verify cached downloads and [selected managed JDK inputs](docs/testing.md#managed-jdk-verification) offline |
 | `cargo fabric cache clean [--dry-run]` | Remove interrupted operations whose installer has exited |
 | `cargo fabric api [query] [--json]` | Search supported types, members, helpers and callback signatures offline |
 | `cargo fabric doctor` | Check the managed compiler, classpath and installed Rust targets |
