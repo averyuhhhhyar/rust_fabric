@@ -87,7 +87,11 @@ Keep [dependency findings](DEFECTS.md) separate.
   instances, seven model-loading stages and the item-specific fluid
   provider. Verify the [descriptor and receiver](crates/cargo-fabric/src/coverage/fabric.rs)
   of each against the pinned bundle.
-- [ ] Complete the [47 event-returning methods](docs/fabric-coverage.md#methods-returning-events).
+- [x] Identify all [47 event-returning methods](docs/fabric-coverage.md#methods-returning-events)
+  by declaring module, owner, full descriptor and receiver. Report 36 catalog
+  registrations and 11 [specialized adapters](crates/fabric-codegen/src/index/factories.rs)
+  separately. Check both reports against the managed bundle.
+- [ ] Exercise all 47 methods with other mods and across lifecycle boundaries.
   Verify per-receiver isolation and repeated initialization. Cover all
   six [custom event factories](docs/custom-events.md), attachment updates,
   registry remapping, creative tab output and game rule changes. Require

@@ -4,7 +4,7 @@ The initial target is Minecraft **26.4.1** with official names, Java 25, Fabric 
 
 ## Supported surface
 
-The [selection manifest](../versions/26.4.1.json) covers **200 static Fabric event fields in 74 families**. It selects 145 game, Fabric and callback types with 651 method and field bindings, counting inherited members and overloads. Run `cargo fabric --offline api` for the complete list or `cargo fabric api --json` for names, signatures, descriptors, event policies and module IDs.
+The [selection manifest](../versions/26.4.1.json) covers **200 static Fabric event fields in 74 families**. It selects 146 game, Fabric and callback types with 669 method and field bindings, counting inherited members and overloads. Run `cargo fabric --offline api` for the complete list or `cargo fabric api --json` for names, signatures, descriptors, event policies and module IDs.
 
 | Fabric module | Fields | Examples |
 | --- | ---: | --- |
@@ -29,7 +29,7 @@ The [selection manifest](../versions/26.4.1.json) covers **200 static Fabric eve
 | `fabric-permission-api-v1` | 2 | Permission decisions and offline context preparation |
 | `fabric-transfer-api-v1` | 1 | Contribute item fluid storage rules |
 
-Two deprecated level rendering fields refer to the same Fabric event objects as their replacements. Both `LevelRenderEvents` and `LevelExtractionEvents` expose `END_EXTRACTION` and `AFTER_BLOCK_OUTLINE_EXTRACTION`. Each pair shares a subscription and runs Rust listeners in registration order. These fields account for 198 callback IDs. The catalog also binds 28 screen methods, seven model methods and a per-item fluid provider for 234 distinct callbacks. For factories and instance events see the [public inventory](fabric-coverage.md#methods-returning-events).
+Two deprecated level rendering fields refer to the same Fabric event objects as their replacements. Both `LevelRenderEvents` and `LevelExtractionEvents` expose `END_EXTRACTION` and `AFTER_BLOCK_OUTLINE_EXTRACTION`. Each pair shares a subscription and runs Rust listeners in registration order. These fields account for 198 callback IDs. The catalog also binds 28 screen methods, seven model methods and a per-item fluid provider for 234 distinct callbacks. The other 11 event factories map to specific Rust operations. Look for `adapter_methods` in the event report and `adapter` on members of the full declaration report. For factories and instance events see the [public inventory](fabric-coverage.md#methods-returning-events).
 
 The 107 notifications return `fabric::Result<()>`. The other 127 callbacks run synchronously on the invoking thread. They include 51 ordered callbacks and 76 decisions, transformations or contributions. Each combines results in registration order. Async registration and parallel fan-out are unavailable for these 127 callbacks.
 

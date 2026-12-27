@@ -2,7 +2,7 @@
 
 Build Minecraft Fabric mods in Rust 2024. Cargo Fabric generates a Java entrypoint from the initializer traits you implement, selects the bindings your code uses and packages the native libraries into one JAR.
 
-**Development preview for Minecraft 26.4.1.** The `mc-26-4-1` feature uses official names. The [bindings](docs/testing.md) cover 200 static Fabric event fields, 36 event-returning methods and 651 members across 145 selected types. The [coverage guide](docs/fabric-coverage.md) lists missing APIs and the game tests for implemented features. APIs can change between commits.
+**Development preview for Minecraft 26.4.1.** The `mc-26-4-1` feature uses official names. The [bindings](docs/testing.md) cover 200 static Fabric event fields and 36 methods with numbered registrations. Eleven more event factories have specialized Rust adapters. The selected game and Fabric views expose 669 members across 146 types. The [coverage guide](docs/fabric-coverage.md) lists missing APIs and the game tests for implemented features. APIs can change between commits.
 
 ## Try an example
 

@@ -21,8 +21,9 @@ deprecated rendering fields share listener lists with their replacements.
 **36 of 47 methods returning events** have numbered catalog registrations.
 They add 28 per-screen callbacks, seven model stages and the per-item fluid
 provider. Together with the field bindings that gives **234 callback IDs**.
-The [remaining methods](#methods-returning-events) include factories and
-callbacks tied to a particular registry, rule, creative tab or attachment.
+The [other 11 methods](#methods-returning-events) have specialized adapters.
+Six publish events for Java consumers. Five are tied to a particular
+registry, rule, creative tab or attachment.
 A registration does not establish that all arguments and results are
 available as typed Rust values.
 
@@ -204,7 +205,7 @@ screen instances and follow reinitialization. The model-loading adapters
 run on each reload. A per-item fluid handler is independent of the global
 provider. These three groups account for all 36 numbered method bindings.
 
-Several other methods have operation-specific adapters. The
+The 11 operation-specific adapters are searchable by their Java names. The
 [custom event macro](custom-events.md) selects among the six public
 event factory overloads. [Creative tabs](../java/bridge/content/ContentItems.java.in)
 target a tab by key and [game rules](../java/bridge/content/ContentRules.java.in)
@@ -228,11 +229,20 @@ Under each type, `fields` maps a static event name to its generated numeric
 identifier or `null` for a missing binding. Zero is a valid identifier.
 `methods` distinguishes static and instance methods by full JVM signature.
 The `generated_methods` map associates each catalog-backed method with a
-numeric callback ID. Compare by the entire signature, including static
-versus instance receiver. For a type without a catalog method the map is
-absent. Check its specialized adapters separately. A method that returns
-an event for a key or instance needs adapter and lifetime tests for more
-than one value. Class counts describe scope only.
+numeric callback ID. The `adapter_methods` map gives the search key for
+each specialized operation. Both maps omit empty entries. The CLI checks
+the declaring module and type, the entire descriptor and the receiver.
+Two routes cannot claim the same method.
+
+For example, `cargo fabric --offline api EventFactory.createArrayBacked`
+finds two overloads. Use `cargo fabric --offline api adapter.custom_event.direct`
+to see how to select the one with an explicit empty invoker. Search for
+`adapter.attachment_change` to find the listener tied to one attachment
+and target. Test that another target does not receive that notification.
+
+An event-returning method without a key in either map still needs investigation.
+A key describes the Rust operation available. Check supported values, side
+and lifetime separately. Class counts describe scope only.
 
 ### Check a method, field or constructor
 
@@ -261,7 +271,10 @@ and bridge methods since existing Java mods can link against those
 descriptors.
 
 Each member has a `bindings` array of exact keys. A declaration with
-several keys contributes once to the bound count.
+several keys contributes once to the bound count. The optional `adapter`
+field identifies one of the 11 specialized event routes. This field is
+separate from `bindings` and contributes nothing to the direct total.
+A custom event published by a mod does not add a Fabric callback ID.
 
 | Key prefix | Generated access |
 | --- | --- |
