@@ -113,14 +113,95 @@ fn use_tank(level: &Level<'_, '_>, at: BlockPos) -> fabric::Result<InteractionRe
     let port = FluidPort::new(at, Some(Direction::Up));
     let water = FluidKey::parse("minecraft:water").unwrap();
     let full = FluidPort::new(at, None);
-    if FluidPort::new(at,Some(Direction::Down)).snapshot(level)?.is_some()
-        || port.insert(level,water,BUCKET+1,Transfer::Exact)?!=Some(0)
-        || port.insert(level,water,BUCKET+1,Transfer::Simulate)?!=Some(BUCKET)
-        || !full.snapshot(level)?.is_some_and(|views|matches!(views.as_slice(),[view] if view.fluid.is_none() && view.amount==0 && view.capacity==BUCKET))
-        || port.insert(level,water,BUCKET+1,Transfer::UpTo)?!=Some(BUCKET)
-        || port.extract(level,water,BUCKET+1,Transfer::Exact)?!=Some(0)
-        || port.extract(level,water,1,Transfer::Exact)?!=Some(1)
-        || !full.snapshot(level)?.is_some_and(|views|matches!(views.as_slice(),[view] if view.fluid.as_deref()==Some(water.as_str()) && !view.has_components && view.amount==BUCKET-1)){
+    if FluidPort::new(at, Some(Direction::Down))
+        .snapshot(level)?
+        .is_some()
+        || port.insert(level, water, BUCKET + 1, Transfer::Exact)? != Some(0)
+        || port.insert(level, water, BUCKET + 1, Transfer::Simulate)? != Some(BUCKET)
+    {
+        return Ok(InteractionResult::Fail);
+    }
+    let Some(empty) = full.snapshot(level)? else {
+        return Ok(InteractionResult::Fail);
+    };
+    if !matches!(empty.as_slice(), [view] if view.fluid.is_none() && view.amount == 0 && view.capacity == BUCKET)
+        || port.insert(level, water, BUCKET + 1, Transfer::UpTo)? != Some(BUCKET)
+        || port.extract(level, water, BUCKET + 1, Transfer::Exact)? != Some(0)
+        || port.extract(level, water, 1, Transfer::Exact)? != Some(1)
+    {
+        return Ok(InteractionResult::Fail);
+    }
+    let Some(filled) = full.snapshot(level)? else {
+        return Ok(InteractionResult::Fail);
+    };
+    if !matches!(filled.as_slice(), [view] if view.fluid.as_deref() == Some(water.as_str()) && !view.has_components && view.amount == BUCKET - 1)
+    {
+        return Ok(InteractionResult::Fail);
+    }
+    Ok(InteractionResult::SuccessServer)
+}
+
+fn hand_transfer(
+    player: &Player<'_, '_>,
+    at: BlockPos,
+    stage: i32,
+) -> fabric::Result<InteractionResult> {
+    let source = FluidPort::new(at, None);
+    let water = FluidKey::parse("minecraft:water").unwrap();
+    let hand = InteractionHand::OffHand;
+    let ok = match stage {
+        27 => {
+            source.fill_hand(player, hand, water, BUCKET, Transfer::Exact)? == Some(0)
+                && source.fill_hand(player, hand, water, BUCKET, Transfer::Simulate)?
+                    == Some(BUCKET / 3)
+                && source.fill_hand(player, hand, water, BUCKET / 3, Transfer::Exact)?
+                    == Some(BUCKET / 3)
+        }
+        28 => source
+            .drain_hand(player, hand, water, BUCKET, Transfer::UpTo)
+            .is_err(),
+        29 => {
+            source.drain_hand(player, hand, water, BUCKET / 3, Transfer::Exact)? == Some(BUCKET / 3)
+        }
+        _ => false,
+    };
+    Ok(if ok {
+        InteractionResult::SuccessServer
+    } else {
+        InteractionResult::Fail
+    })
+}
+
+fn transfer(level: &Level<'_, '_>, at: BlockPos) -> fabric::Result<InteractionResult> {
+    use fabric::content::inventory::InventoryPort;
+    let north = InventoryPort::new(BlockPos::new(at.x, at.y, at.z - 1), Some(Direction::Up));
+    let south = InventoryPort::new(BlockPos::new(at.x, at.y, at.z + 1), None);
+    let gem = ItemKey::parse(GEM).unwrap();
+    let Some(views) = north.snapshot(level)? else {
+        return Ok(InteractionResult::Fail);
+    };
+    if !views
+        .iter()
+        .any(|v| v.item.as_deref() == Some(GEM) && v.has_components && v.amount == 1)
+        || north.insert(level, gem, 4, Transfer::Exact)? != Some(4)
+        || north.extract(level, gem, 5, Transfer::Exact)? != Some(0)
+        || north.extract(level, gem, 1, Transfer::Exact)? != Some(1)
+        || north.move_to(level, north, gem, 1, Transfer::Exact).is_ok()
+        || north.move_to(level, south, gem, 3, Transfer::Exact)? != Some(0)
+        || north.move_to(level, south, gem, 3, Transfer::Simulate)? != Some(1)
+        || north.move_to(level, south, gem, 3, Transfer::UpTo)? != Some(1)
+    {
+        return Ok(InteractionResult::Fail);
+    }
+
+    let water = FluidKey::parse("minecraft:water").unwrap();
+    let first = FluidPort::new(at, None);
+    let east = FluidPort::new(BlockPos::new(at.x + 1, at.y, at.z), Some(Direction::Up));
+    if first.move_to(level, east, water, BUCKET, Transfer::Exact)? != Some(0)
+        || first.move_to(level, east, water, BUCKET, Transfer::Simulate)? != Some(BUCKET - 1)
+        || first.move_to(level, east, water, BUCKET, Transfer::UpTo)? != Some(BUCKET - 1)
+        || east.move_to(level, first, water, BUCKET - 1, Transfer::Exact)? != Some(BUCKET - 1)
+    {
         return Ok(InteractionResult::Fail);
     }
     Ok(InteractionResult::SuccessServer)
@@ -224,6 +305,12 @@ pub(super) fn register() -> Result<(), RegistrationError> {
                     .unwrap()
                     .find(level, at, None)?;
                 if let Some(signal) = external {
+                    if (27..=29).contains(&signal) {
+                        return hand_transfer(player, at, signal);
+                    }
+                    if signal == 26 {
+                        return transfer(level, at);
+                    }
                     if signal == i32::MAX {
                         return use_tank(level, at);
                     }

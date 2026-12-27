@@ -315,6 +315,18 @@ fn expand(args: Tokens, item: ItemStruct) -> syn::Result<Tokens> {
                     rf::content_attachments(out)
                 }
             }
+            rf::if_content_rules! {
+                #[::fabric::java_export(class = #content_api, abi = "panama", name = "rules")]
+                fn __rf_rules(out: &mut [u8]) -> i32 {
+                    rf::content_rules(out)
+                }
+            }
+            rf::if_content_rule_change! {
+                #[::fabric::java_export(class = #content_api, abi = "panama", name = "ruleChanged")]
+                fn __rf_rule_changed(slot: i32, value: i32) -> i32 {
+                    rf::rule_changed(slot, value)
+                }
+            }
             rf::if_content_menus! {
                 #[::fabric::java_export(class = #content_api, abi = "panama", name = "menus")]
                 fn __rf_menus(out: &mut [u8]) -> i32 {

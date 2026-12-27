@@ -29,6 +29,8 @@ const STATICS: &str = include_str!("../../fabric-bindings/src/statics.rs");
 
 #[derive(Deserialize)]
 struct PrivateWrite {
+    #[serde(default)]
+    is_static: bool,
     module: Option<String>,
     java: String,
     member: String,
@@ -494,9 +496,7 @@ pub fn generate_with_statics(
             Some(module) => jars.get_mut(module).context("missing write module")?,
             None => &mut game,
         };
-        let methods =
-            jar.inspect()
-                .members(&write.java, std::slice::from_ref(&write.member), false)?;
+        let methods = jar.inspect().private_write(write)?;
         ensure!(
             matches!(methods.as_slice(), [m] if m.is_method
                 && m.owner == write.java.replace('.', "/")

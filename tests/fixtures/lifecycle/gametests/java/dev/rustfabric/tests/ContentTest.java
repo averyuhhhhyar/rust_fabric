@@ -94,6 +94,47 @@ public final class ContentTest {
         signal.set(Integer.MAX_VALUE);
         test.assertTrue(state.useWithoutItem(level, player, use) == InteractionResult.SUCCESS_SERVER,
             "Rust fluid simulation and exact rollback followed by accepted partial insertion");
+        // A partly full destination tests rollback across two independent
+        // containers. The first slot in the source is intentionally nonfungible.
+        level.setBlockAndUpdate(at.north(), Blocks.BARREL.defaultBlockState());
+        level.setBlockAndUpdate(at.south(), Blocks.BARREL.defaultBlockState());
+        level.setBlockAndUpdate(at.east(), state);
+        var north = (net.minecraft.world.Container) level.getBlockEntity(at.north());
+        var south = (net.minecraft.world.Container) level.getBlockEntity(at.south());
+        var gem = item("gem");
+        var named = gem.getDefaultInstance();
+        named.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME, net.minecraft.network.chat.Component.literal("keep"));
+        north.setItem(0, named);
+        south.setItem(0, new ItemStack(gem, 15));
+        for (int i = 1; i < south.getContainerSize(); ++i) south.setItem(i, new ItemStack(Blocks.STONE, 64));
+        signal.set(26);
+        test.assertTrue(state.useWithoutItem(level, player, use) == InteractionResult.SUCCESS_SERVER,
+            "Rust moves items and fluid through Fabric transactions");
+        test.assertTrue(north.getItem(0).getHoverName().getString().equals("keep") && north.getItem(0).getCount() == 1
+            && north.getItem(1).is(gem) && north.getItem(1).getCount() == 2
+            && south.getItem(0).is(gem) && south.getItem(0).getCount() == 16,
+            "A failed exact transfer, simulation and final one-item transfer preserve both inventories");
+        north.clearContent();
+        south.clearContent();
+        level.setBlockAndUpdate(at.north(), Blocks.AIR.defaultBlockState());
+        level.setBlockAndUpdate(at.south(), Blocks.AIR.defaultBlockState());
+        level.setBlockAndUpdate(at.east(), Blocks.AIR.defaultBlockState());
+        var off = InteractionHand.OFF_HAND;
+        player.setItemInHand(off, item("plain").getDefaultInstance());
+        signal.set(27);
+        test.assertTrue(state.useWithoutItem(level, player, use) == InteractionResult.SUCCESS_SERVER
+            && player.getItemInHand(off).is(item) && player.getItemInHand(off).getCount() == 1,
+            "Rust fills the smaller held container only after aborting the partial exact transfer");
+        signal.set(28);
+        try (var outer = Transaction.openOuter()) {
+            test.assertTrue(state.useWithoutItem(level, player, use) == InteractionResult.SUCCESS_SERVER
+                && player.getItemInHand(off).is(item), "An active outer transaction prevents reentrant transfer");
+            outer.commit();
+        }
+        signal.set(29);
+        test.assertTrue(state.useWithoutItem(level, player, use) == InteractionResult.SUCCESS_SERVER
+            && player.getItemInHand(off).is(item("plain")) && player.getItemInHand(off).getCount() == 1
+            && player.getItemInHand(InteractionHand.MAIN_HAND).isEmpty(), "Draining restores the off-hand item only");
         var tank = FluidStorage.SIDED.find(level, at, Direction.UP);
         test.assertTrue(tank != null && FluidStorage.SIDED.find(level, at, Direction.DOWN) == null,
             "Fabric consumer sees only exposed faces");

@@ -146,9 +146,13 @@
 
 pub mod attachment;
 pub mod fluid;
+pub mod inventory;
 pub mod lookup;
+mod storage;
 pub use attachment::{AttachmentOptions, AttachmentTarget, AttachmentValue, EntityAttachment};
 mod batch;
+pub mod rules;
+pub use rules::{GameRule, GameRuleBuilder, RuleCategory, RuleTarget, RuleUpdate, RuleValue};
 mod menu;
 pub use menu::{MenuKey, MenuPayload, MenuSlot, MenuViewer, SimpleMenu};
 mod block_entity;
@@ -388,6 +392,7 @@ pub enum RegistrationError {
     UnregisteredBlock,
     InvalidItemFluid,
     InvalidMenu,
+    InvalidRuleRange { default: i32, min: i32, max: i32 },
     InvalidBlockSettings,
     IncompatibleSpawnEgg,
     UnregisteredMob,
@@ -412,6 +417,7 @@ impl fmt::Display for RegistrationError {
             InvalidMenu => {
                 "menus require one to six rows and a nonempty title of at most 1024 UTF-8 bytes"
             }
+            InvalidRuleRange { default,min,max } => return write!(f,"invalid game rule default {default} or range {min}..={max}, expected min < max and an in-range default"),
             InvalidBlockSettings => "invalid block strength, blast resistance or light level",
             IncompatibleSpawnEgg => "a spawn egg cannot override item use",
             UnregisteredMob => "register this mob before its spawn egg or provider",
@@ -433,13 +439,21 @@ pub fn initialize(entries: &fabric_runtime::Entries, kind: i32, id: &'static str
             || fabric_bindings::CONTENT_ITEM_FLUIDS
             || fabric_bindings::CONTENT_PROVIDERS
             || fabric_bindings::CONTENT_ATTACHMENTS
+            || fabric_bindings::CONTENT_RULES
             || fabric_bindings::CONTENT_MENUS
             || fabric_bindings::CONTENT_BLOCKS)
     {
         return fabric_runtime::initialize(entries, kind);
     }
     fabric_runtime::contain_unwind(|| {
-        let run = || fabric_runtime::initialize(entries, kind);
+        let run = || {
+            let init = || fabric_runtime::initialize(entries, kind);
+            if fabric_bindings::CONTENT_RULES {
+                rules::initialize(id, init)
+            } else {
+                init()
+            }
+        };
         let items = || {
             if fabric_bindings::CONTENT_ITEMS {
                 phase::initialize(id, run)
@@ -494,6 +508,11 @@ pub fn initialize(entries: &fabric_runtime::Entries, kind: i32, id: &'static str
 #[doc(hidden)]
 pub fn attachments(out: &mut [u8]) -> i32 {
     attachment::take(out)
+}
+
+#[doc(hidden)]
+pub fn rule_descriptors(out: &mut [u8]) -> i32 {
+    rules::take(out)
 }
 
 #[doc(hidden)]

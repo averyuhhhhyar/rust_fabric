@@ -71,6 +71,28 @@ pub struct Inspection<'a> {
     source: Option<Source>,
 }
 
+#[derive(Clone, Copy)]
+enum Selection {
+    View,
+    Event,
+    Write { is_static: bool },
+}
+
+impl Selection {
+    fn method(self, flags: Method) -> bool {
+        let is_static = matches!(self, Self::Write { is_static: true });
+        flags.contains(Method::PUBLIC)
+            && !flags.contains(Method::BRIDGE)
+            && flags.contains(Method::STATIC) == is_static
+    }
+
+    fn field(self, flags: Field) -> bool {
+        !matches!(self, Self::Write { .. })
+            && flags.contains(Field::PUBLIC)
+            && flags.contains(Field::STATIC) == matches!(self, Self::Event)
+    }
+}
+
 struct Source {
     owner: String,
     text: String,
@@ -106,6 +128,28 @@ impl Inspection<'_> {
     }
 
     pub fn members(&mut self, java: &str, names: &[String], events: bool) -> Result<Vec<Member>> {
+        self.matching(
+            java,
+            names,
+            if events {
+                Selection::Event
+            } else {
+                Selection::View
+            },
+        )
+    }
+
+    pub(super) fn private_write(&mut self, write: &super::PrivateWrite) -> Result<Vec<Member>> {
+        self.matching(
+            &write.java,
+            std::slice::from_ref(&write.member),
+            Selection::Write {
+                is_static: write.is_static,
+            },
+        )
+    }
+
+    fn matching(&mut self, java: &str, names: &[String], kind: Selection) -> Result<Vec<Member>> {
         let mut missing = names.to_vec();
         let mut found = Vec::new();
         let mut queue = std::collections::VecDeque::from([java.replace('.', "/")]);
@@ -137,15 +181,14 @@ impl Inspection<'_> {
             }
             let outer = class.split('$').next().unwrap();
             let source = self.source(outer)?;
-            let decls = declarations(&source.tree, &source.text, &class, &missing)?;
+            let decls = declarations(kind, &source.tree, &source.text, &class, &missing)?;
             for mut decl in decls {
                 let matches: Vec<String> = if decl.is_method {
                     info.methods
                         .iter()
                         .filter(|m| {
                             m.name == decl.name
-                                && m.access_flags.contains(Method::PUBLIC)
-                                && !m.access_flags.intersects(Method::STATIC | Method::BRIDGE)
+                                && kind.method(m.access_flags)
                                 && m.descriptor.parameters.len() == decl.parameters.len()
                                 && m.descriptor
                                     .parameters
@@ -158,11 +201,7 @@ impl Inspection<'_> {
                 } else {
                     info.fields
                         .iter()
-                        .filter(|f| {
-                            f.name == decl.name
-                                && f.access_flags.contains(Field::PUBLIC)
-                                && f.access_flags.contains(Field::STATIC) == events
-                        })
+                        .filter(|f| f.name == decl.name && kind.field(f.access_flags))
                         .map(|f| f.descriptor.to_string())
                         .collect()
                 };
@@ -607,7 +646,13 @@ fn class_body<'a>(mut parent: Node<'a>, src: &str, class: &str) -> Result<Node<'
     Ok(parent)
 }
 
-fn declarations(tree: &Tree, src: &str, class: &str, names: &[String]) -> Result<Vec<Member>> {
+fn declarations(
+    selection: Selection,
+    tree: &Tree,
+    src: &str,
+    class: &str,
+    names: &[String],
+) -> Result<Vec<Member>> {
     let text = |node: Node<'_>| &src[node.byte_range()];
     let body = class_body(tree.root_node(), src, class)?;
     let body = body
@@ -644,6 +689,21 @@ fn declarations(tree: &Tree, src: &str, class: &str, names: &[String]) -> Result
         };
         if !names.iter().any(|n| n == name) {
             continue;
+        }
+        if let Selection::Write { is_static } = selection {
+            if !is_method {
+                continue;
+            }
+            let declared_static = node
+                .named_children(&mut node.walk())
+                .find(|n| n.kind() == "modifiers")
+                .is_some_and(|mods| {
+                    mods.children(&mut mods.walk())
+                        .any(|token| token.kind() == "static")
+                });
+            if declared_static != is_static {
+                continue;
+            }
         }
         let typ = node
             .child_by_field_name("type")
@@ -723,6 +783,7 @@ mod tests {
         let source = "interface Target { <A> A set(Key<A> key, @Nullable A value); A keep(A value); <A extends Number> A bounded(A value); }";
         let tree = parser.parse(source, None).unwrap();
         let found = declarations(
+            Selection::View,
             &tree,
             source,
             "Target",
@@ -739,12 +800,58 @@ mod tests {
     }
 
     #[test]
+    fn source_write_kind_excludes_fields_and_the_other_invocation_kind() -> Result<()> {
+        let mut parser = Parser::new();
+        parser.set_language(&tree_sitter_java::LANGUAGE.into())?;
+        let source = "class Store { static int move; public static <T> long move(@Nullable Box<T> from,T x) {return 0;} public long move(int count){return 0;} }";
+        let tree = parser.parse(source, None).unwrap();
+        let methods = |is_static| {
+            declarations(
+                Selection::Write { is_static },
+                &tree,
+                source,
+                "Store",
+                &["move".into()],
+            )
+        };
+        let static_methods = methods(true)?;
+        assert_eq!(static_methods.len(), 1);
+        assert_eq!(static_methods[0].parameters, ["Box<T>", "java.lang.Object"]);
+        let instance_methods = methods(false)?;
+        assert_eq!(instance_methods.len(), 1);
+        assert_eq!(instance_methods[0].parameters, ["int"]);
+        Ok(())
+    }
+
+    #[test]
+    fn static_transfer_methods_are_exclusive_to_explicit_private_writes() {
+        let method = Method::PUBLIC | Method::STATIC;
+        let static_write = Selection::Write { is_static: true };
+        let instance = Selection::Write { is_static: false };
+        assert!(static_write.method(method));
+        assert!(!instance.method(method));
+        assert!(instance.method(Method::PUBLIC));
+        assert!(!static_write.method(Method::PUBLIC));
+        assert!(!static_write.method(method | Method::BRIDGE));
+        assert!(!static_write.method(Method::STATIC));
+        assert!(!static_write.field(Field::PUBLIC | Field::STATIC));
+        assert!(!Selection::Event.method(method));
+        assert!(!Selection::View.method(method));
+    }
+
+    #[test]
     fn class_variables_erase_unless_a_bounded_method_variable_shadows_them() -> Result<()> {
         let mut parser = Parser::new();
         parser.set_language(&tree_sitter_java::LANGUAGE.into())?;
         let source = "interface Storage<T> { long insert(T resource, long amount); <T extends Number> T map(T resource); }";
         let tree = parser.parse(source, None).unwrap();
-        let entries = declarations(&tree, source, "Storage", &["insert".into(), "map".into()])?;
+        let entries = declarations(
+            Selection::View,
+            &tree,
+            source,
+            "Storage",
+            &["insert".into(), "map".into()],
+        )?;
         assert_eq!(entries.len(), 2);
         assert_eq!(entries[0].parameters, ["java.lang.Object", "long"]);
         assert_eq!(entries[1].parameters, ["T"]);
@@ -792,6 +899,7 @@ mod tests {
             public String title() { return this.motd == null ? "" : this.motd; }
         }"#;
         let fields = declarations(
+            Selection::View,
             &parser.parse(source, None).unwrap(),
             source,
             "Game",
@@ -807,8 +915,14 @@ mod tests {
         p.set_language(&tree_sitter_java::LANGUAGE.into()).unwrap();
         let source = "class Mod { @Nullable String value; int get(int i){return get();} int get(){return 1;} }";
         let tree = p.parse(source, None).unwrap();
-        let decls =
-            declarations(&tree, source, "test/Mod", &["get".into(), "value".into()]).unwrap();
+        let decls = declarations(
+            Selection::View,
+            &tree,
+            source,
+            "test/Mod",
+            &["get".into(), "value".into()],
+        )
+        .unwrap();
         assert_eq!(decls.len(), 3);
         assert!(decls[0].nullable);
         assert_eq!(decls[1].parameters, ["int"]);

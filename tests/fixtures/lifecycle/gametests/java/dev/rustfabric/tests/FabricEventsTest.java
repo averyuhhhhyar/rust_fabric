@@ -199,6 +199,7 @@ public final class FabricEventsTest implements FabricClientGameTest {
             context.runOnClient(ItemClientChecks::afterReload);
             MenuClientChecks.run(context, world);
             context.runOnClient(BlockAssetChecks::afterReload);
+            world.getServer().runOnServer(GameRuleTest::request);
             inventory = ItemClientChecks.pickUp(context, world);
             world.getServer().runOnServer(game -> AttachmentTest.verify(
                 game.getPlayerList().getPlayers().getFirst(), 1, false, true));
@@ -211,6 +212,7 @@ public final class FabricEventsTest implements FabricClientGameTest {
             world.getServer().runOnServer(game -> AttachmentTest.verify(
                 game.getPlayerList().getPlayers().getFirst(), 2, false, true));
             context.runOnClient(client -> AttachmentTest.verify(client.player, null, null, null));
+            world.getServer().runOnServer(GameRuleTest::saved);
             MobRendererChecks.reconnected(context, world, actor);
             context.runOnClient(BlockAssetChecks::afterReload);
         }

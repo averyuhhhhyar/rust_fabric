@@ -249,6 +249,22 @@ macro_rules! if_content_mobs {
 pub const CONTENT_SPAWN_EGG: bool = cfg!(rf_content_spawn_egg);
 
 #[doc(hidden)]
+pub const CONTENT_FLUID_FILL: bool = cfg!(rf_content_fluid_fill);
+#[doc(hidden)]
+pub const CONTENT_FLUID_DRAIN: bool = cfg!(rf_content_fluid_drain);
+
+#[doc(hidden)]
+pub const CONTENT_INVENTORY_READ: bool = cfg!(rf_content_inventory_read);
+#[doc(hidden)]
+pub const CONTENT_INVENTORY_INSERT: bool = cfg!(rf_content_inventory_insert);
+#[doc(hidden)]
+pub const CONTENT_INVENTORY_EXTRACT: bool = cfg!(rf_content_inventory_extract);
+#[doc(hidden)]
+pub const CONTENT_INVENTORY_MOVE: bool = cfg!(rf_content_inventory_move);
+#[doc(hidden)]
+pub const CONTENT_FLUID_MOVE: bool = cfg!(rf_content_fluid_move);
+
+#[doc(hidden)]
 pub const CONTENT_FLUID_READ: bool = cfg!(rf_content_fluid_read);
 #[doc(hidden)]
 pub const CONTENT_FLUID_TANK: bool = cfg!(rf_content_fluid_tank);
@@ -313,6 +329,39 @@ macro_rules! if_content_attachments {
 #[doc(hidden)]
 #[macro_export]
 macro_rules! if_content_attachments {
+    ($($body:tt)*) => {};
+}
+
+#[doc(hidden)]
+pub const CONTENT_RULES: bool = cfg!(rf_content_rules);
+#[doc(hidden)]
+pub const CONTENT_RULE_READ: bool = cfg!(rf_content_rule_read);
+#[doc(hidden)]
+pub const CONTENT_RULE_WRITE: bool = cfg!(rf_content_rule_write);
+#[doc(hidden)]
+pub const CONTENT_RULE_CHANGE: bool = cfg!(rf_content_rule_change);
+#[cfg(rf_content_rules)]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! if_content_rules {
+    ($($body:tt)*) => { $($body)* };
+}
+#[cfg(not(rf_content_rules))]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! if_content_rules {
+    ($($body:tt)*) => {};
+}
+#[cfg(rf_content_rule_change)]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! if_content_rule_change {
+    ($($body:tt)*) => { $($body)* };
+}
+#[cfg(not(rf_content_rule_change))]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! if_content_rule_change {
     ($($body:tt)*) => {};
 }
 

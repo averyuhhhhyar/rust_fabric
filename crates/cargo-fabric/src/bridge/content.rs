@@ -50,6 +50,18 @@ pub(super) fn compile(m: &Mod, plan: &Plan, tmp: &Path, javac: &mut Command) -> 
             javac,
         )?;
     }
+    if plan.includes("content.rules") {
+        hooks::source(
+            tmp,
+            &format!("{}.ContentRules", m.namespace),
+            &super::selected(
+                include_str!("../../../../java/bridge/content/ContentRules.java.in"),
+                |key| plan.includes(key),
+            )
+            .replace("@ID@", &m.id),
+            javac,
+        )?;
+    }
     if plan.includes("content.menus") {
         ensure!(
             m.flags & 2 != 0,
@@ -192,6 +204,8 @@ pub(super) fn inspect(archive: &mut ZipArchive<File>, prefix: &str, plan: &Plan)
     let containers = plan.includes("content.item_fluids");
     inspect_writer(archive, prefix, "ContentItemFluids", containers)?;
     inspect_writer(archive, prefix, "ContentAttachments", attachments)?;
+    let rules = plan.includes("content.rules");
+    inspect_writer(archive, prefix, "ContentRules", rules)?;
     let menus = plan.includes("content.menus");
     inspect_writer(archive, prefix, "ContentMenus", menus)?;
     inspect_writer(archive, prefix, "ContentMenuScreens", menus)?;
@@ -203,6 +217,8 @@ pub(super) fn inspect(archive: &mut ZipArchive<File>, prefix: &str, plan: &Plan)
         ("ContentFluidTank", plan.includes("content.fluid_tank")),
         ("ContentAttachments$Definition", attachments),
         ("ContentAttachments$Entry", attachments),
+        ("ContentRules$Definition", rules),
+        ("ContentRules$Entry", rules),
         ("ContentMenus$Definition", menus),
         ("ContentMenus$Tray", menus),
         (
@@ -342,6 +358,13 @@ mod tests {
                 false,
             ),
             (Mode::Selected, vec!["content.item_fluids"], false),
+            (Mode::Selected, vec!["content.fluids.fill.v1"], false),
+            (Mode::Selected, vec!["content.fluids.drain.v1"], false),
+            (Mode::Selected, vec!["content.inventory_read"], false),
+            (Mode::Selected, vec!["content.inventory.insert.v1"], false),
+            (Mode::Selected, vec!["content.inventory.extract.v1"], false),
+            (Mode::Selected, vec!["content.inventory.move.v1"], false),
+            (Mode::Selected, vec!["content.fluids.move.v1"], false),
             (Mode::Selected, vec!["content.fluid_read"], false),
             (Mode::Selected, vec!["content.fluid_tank"], false),
             (Mode::Selected, vec!["content.fluids.insert.v1"], false),
@@ -353,6 +376,10 @@ mod tests {
             (Mode::Selected, vec!["content.attachments"], false),
             (Mode::Selected, vec!["content.attachment_read"], false),
             (Mode::Selected, vec!["content.attachments.set.v1"], false),
+            (Mode::Selected, vec!["content.rules"], false),
+            (Mode::Selected, vec!["content.rule_read"], false),
+            (Mode::Selected, vec!["content.rules.set.v1"], false),
+            (Mode::Selected, vec!["content.rule_change"], false),
             (Mode::Selected, vec!["content.menus"], false),
             (Mode::Selected, vec!["content.menus.open.v1"], false),
             (Mode::Selected, vec!["content.menu_payload"], false),
@@ -427,22 +454,24 @@ mod tests {
                 native.contains("entityLookup("),
                 plan.includes("content.entity_lookup")
             );
-            assert_eq!(
-                native.contains("fluidSnapshot("),
-                plan.includes("content.fluid_read")
-            );
-            assert_eq!(
-                native.contains("storage.insert("),
-                plan.includes("content.fluids.insert.v1")
-            );
-            assert_eq!(
-                native.contains("storage.extract("),
-                plan.includes("content.fluids.extract.v1")
-            );
-            assert_eq!(
-                native.contains("FluidStorage.SIDED"),
-                plan.includes("content.fluid_access")
-            );
+            for (call, feature) in [
+                ("storageHand(", "content.storage_hand"),
+                ("FluidStorage.ITEM", "content.storage_hand"),
+                ("storageUpdate(", "content.storage_update"),
+                ("storageSnapshot(", "content.storage_read"),
+                ("storageTransfer(", "content.storage_write"),
+                ("storage.insert(", "content.storage_insert"),
+                ("storage.extract(", "content.storage_extract"),
+                ("StorageUtil.move(", "content.storage_move"),
+                ("ItemStorage.SIDED", "content.inventory_access"),
+                ("FluidStorage.SIDED", "content.fluid_access"),
+            ] {
+                assert_eq!(
+                    native.contains(call),
+                    plan.includes(feature),
+                    "{call} retained for {feature}"
+                );
+            }
             let attachment_source = pkg.join("ContentAttachments.java");
             assert_eq!(attachment_source.exists(), attachments);
             if attachments {
@@ -460,6 +489,25 @@ mod tests {
                     assert_eq!(java.contains(method), plan.includes(key));
                     assert_eq!(native.contains(exposed), plan.includes(key));
                 }
+            }
+            let rules = plan.includes("content.rules");
+            let source = pkg.join("ContentRules.java");
+            assert_eq!(source.exists(), rules);
+            if rules {
+                let java = std::fs::read_to_string(source)?;
+                assert!(!java.contains("net.minecraft.client.") && !java.contains("@ID@"));
+                let native = super::super::bridge(&m, &[], &plan)?;
+                for (key, method, exposed) in [
+                    ("content.rule_read", "getGameRules().get(", "ruleRead("),
+                    ("content.rules.set.v1", "getGameRules().set(", "ruleWrite("),
+                ] {
+                    assert_eq!(java.contains(method), plan.includes(key));
+                    assert_eq!(native.contains(exposed), plan.includes(key));
+                }
+                assert_eq!(
+                    java.contains("ruleChanged("),
+                    plan.includes("content.rule_change")
+                );
             }
             let definitions = pkg.join("ContentMenus.java");
             assert_eq!(definitions.exists(), menus);
@@ -559,6 +607,7 @@ mod tests {
                     + usize::from(tank)
                     + usize::from(plan.includes("content.providers"))
                     + usize::from(attachments)
+                    + usize::from(rules)
                     + 2 * usize::from(menus)
                     + usize::from(blocks)
                     + usize::from(plan.includes("content.block_entity"))

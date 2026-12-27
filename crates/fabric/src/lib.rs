@@ -280,7 +280,8 @@ pub mod __private {
     };
     pub use crate::content::{
         attachments as content_attachments, blocks as content_blocks, initialize,
-        items as content_items, menus as content_menus,
+        items as content_items, menus as content_menus, rule_descriptors as content_rules,
+        rules::changed as rule_changed,
     };
     pub use crate::events::dispatch;
     pub use crate::events::eligibility::{counts, groups};
@@ -298,7 +299,7 @@ pub mod __private {
         if_client_options, if_client_sections, if_client_startup, if_content_attachments,
         if_content_block_tick, if_content_block_use, if_content_blocks, if_content_item_use,
         if_content_items, if_content_menus, if_content_mob_goals, if_content_mob_predicate,
-        if_content_mobs, if_vulkan,
+        if_content_mobs, if_content_rule_change, if_content_rules, if_vulkan,
     };
     pub use fabric_runtime::jni;
     pub use fabric_runtime::{

@@ -347,9 +347,10 @@ impl Tools {
         let commands = plan.includes("server.commands");
         let permissions = plan.includes("server.permissions");
         let game = plan.includes("content.items")
-            || plan.includes("content.fluids")
+            || plan.includes("content.transfer_api")
             || plan.includes("content.lookups")
             || plan.includes("content.attachments")
+            || plan.includes("content.rules")
             || plan.includes("content.menus")
             || plan.includes("content.blocks")
             || plan.includes("content.mobs")
@@ -368,13 +369,15 @@ impl Tools {
                     || game
                         && (!url.contains("/fabric-api/")
                             || url.contains("/fabric-api-base/")
-                            || plan.includes("content.fluids")
+                            || plan.includes("content.transfer_api")
                                 && (url.contains("/fabric-api-lookup-api-v1/")
                                     || url.contains("/fabric-transfer-api-v1/"))
                             || plan.includes("content.lookups")
                                 && url.contains("/fabric-api-lookup-api-v1/")
                             || plan.includes("content.attachments")
                                 && url.contains("/fabric-data-attachment-api-v1/")
+                            || plan.includes("content.rules")
+                                && url.contains("/fabric-game-rule-api-v1/")
                             || plan.includes("content.menus")
                                 && url.contains("/fabric-menu-api-v1/")
                             || plan.includes("content.mob_spawn")

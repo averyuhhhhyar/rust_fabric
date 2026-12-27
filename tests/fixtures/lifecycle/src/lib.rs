@@ -5,7 +5,9 @@ mod content;
 mod data;
 mod expanded;
 mod interaction;
+mod permissions;
 mod rendering;
+mod rules;
 mod sections;
 use fabric::prelude::*;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -32,6 +34,8 @@ impl ModInitializer for Lifecycle {
         attachments::register();
         data::pack();
         content::register().expect("lifecycle items");
+        permissions::register();
+        rules::register();
         expanded::common();
         ServerLifecycleEvents::SERVER_STARTING
             .register_async(ready)

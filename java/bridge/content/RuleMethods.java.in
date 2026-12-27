@@ -1,0 +1,10 @@
+    // @if content.rule_read
+    private static int ruleRead(Object target, int slot) {
+        return ContentRules.read(target, slot);
+    }
+    // @end
+    // @if content.rules.set.v1
+    private static void ruleWrite(Object target, int slot, int value) {
+        ContentRules.write(target, slot, value);
+    }
+    // @end

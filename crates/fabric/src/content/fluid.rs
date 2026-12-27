@@ -8,17 +8,17 @@
 //! let block = BlockEntity::new(0).fluid_tank(tank);
 //! ```
 
+pub use super::storage::Transfer;
 use super::{
-    ItemKey, RegistrationError,
-    lookup::{LookupLevel, side_index},
+    ItemKey,
+    lookup::LookupLevel,
+    storage::{Action, Address, Kind},
 };
+use super::{RegistrationError, lookup::side_index};
 use crate::{Result, minecraft::Direction, server::blocks::BlockPos};
-use jni::{
-    JValue,
-    errors::Error,
-    jni_sig, jni_str,
-    objects::{Auto, JByteArray},
-};
+
+use crate::minecraft::{InteractionHand, Player};
+use jni::{JValue, errors::Error, jni_sig, jni_str, objects::Auto};
 
 mod item;
 pub use item::ItemFluid;
@@ -86,18 +86,6 @@ pub struct FluidView {
     pub capacity: u64,
 }
 
-/// Each movement runs inside exactly one Fabric transaction.
-#[derive(Debug, Clone, Copy)]
-#[repr(i32)]
-pub enum Transfer {
-    /// Report the amount that could be moved, then abort all changes.
-    Simulate = 0,
-    /// Commit the actual amount moved, even when less than requested.
-    UpTo = 1,
-    /// Abort any partial movement and return zero unless the request was met.
-    Exact = 2,
-}
-
 /// An address, not a live handle. None denotes full access ignoring face restrictions.
 #[derive(Debug, Clone, Copy)]
 pub struct FluidPort {
@@ -116,30 +104,13 @@ impl FluidPort {
         if !fabric_bindings::CONTENT_FLUID_READ {
             return fabric_bindings::omitted("__rustfabric_use_v2[content.fluid_read]__");
         }
-        let p = self.position;
-        let side = side_index(self.side)?;
-        level.access_level(|java, world| {
-            let data = java
-                .env
-                .call_static_method(
-                    java.bridge,
-                    jni_str!("fluidSnapshot"),
-                    jni_sig!("(Ljava/lang/Object;IIII)[B"),
-                    &[
-                        JValue::Object(world),
-                        JValue::Int(p.x),
-                        JValue::Int(p.y),
-                        JValue::Int(p.z),
-                        JValue::Int(side),
-                    ],
-                )?
-                .l()?;
-            if data.is_null() {
-                return Ok(None);
-            }
-            let data = Auto::new(java.env.cast_local::<JByteArray>(data)?);
-            decode(&java.env.convert_byte_array(&*data)?).map(Some)
-        })
+        self.address()
+            .snapshot(level, |fluid, has_components, amount, capacity| FluidView {
+                fluid,
+                has_components,
+                amount,
+                capacity,
+            })
     }
 
     /// Insert up to `amount` droplets. None means absent storage. Zero means
@@ -154,7 +125,8 @@ impl FluidPort {
         if !fabric_bindings::CONTENT_FLUID_INSERT {
             return fabric_bindings::omitted("__rustfabric_use_v2[content.fluids.insert.v1]__");
         }
-        self.transfer(level, fluid, amount, policy, true)
+        self.address()
+            .update(level, fluid.as_str(), amount, policy, Action::Insert)
     }
 
     /// Extract only the named plain fluid, returning the amount transferred.
@@ -169,94 +141,117 @@ impl FluidPort {
         if !fabric_bindings::CONTENT_FLUID_EXTRACT {
             return fabric_bindings::omitted("__rustfabric_use_v2[content.fluids.extract.v1]__");
         }
-        self.transfer(level, fluid, amount, policy, false)
+        self.address()
+            .update(level, fluid.as_str(), amount, policy, Action::Extract)
     }
 
-    fn transfer(
+    /// Move a plain fluid between independent loaded storages inside one
+    /// transaction. Both ends roll back on simulation or an incomplete exact
+    /// request. Use distinct blocks without shared backing storage.
+    pub fn move_to(
         self,
         level: &impl LookupLevel,
+        to: Self,
         fluid: FluidKey<'_>,
         amount: u64,
         policy: Transfer,
-        insert: bool,
     ) -> Result<Option<u64>> {
+        if !fabric_bindings::CONTENT_FLUID_MOVE {
+            return fabric_bindings::omitted("__rustfabric_use_v2[content.fluids.move.v1]__");
+        }
+        self.address().update(
+            level,
+            fluid.as_str(),
+            amount,
+            policy,
+            Action::Move(to.address()),
+        )
+    }
+
+    /// Fill an item in the specified hand from this block using Fabric's
+    /// item storage provider. The game selects the live container and the
+    /// same transaction covers both ends. A simulated transfer changes neither.
+    /// Use this on the server, outside any other open transaction.
+    pub fn fill_hand(
+        self,
+        player: &Player<'_, '_>,
+        hand: InteractionHand,
+        fluid: FluidKey<'_>,
+        amount: u64,
+        policy: Transfer,
+    ) -> Result<Option<u64>> {
+        if !fabric_bindings::CONTENT_FLUID_FILL {
+            return fabric_bindings::omitted("__rustfabric_use_v2[content.fluids.fill.v1]__");
+        }
+        self.container(player, hand, fluid, amount, policy, true)
+    }
+
+    /// Drain a held item into this block. The player inventory and storage are
+    /// consulted again on every call. A missing block or item provider returns
+    /// None. A supported but refused exchange returns Some(0).
+    pub fn drain_hand(
+        self,
+        player: &Player<'_, '_>,
+        hand: InteractionHand,
+        fluid: FluidKey<'_>,
+        amount: u64,
+        policy: Transfer,
+    ) -> Result<Option<u64>> {
+        if !fabric_bindings::CONTENT_FLUID_DRAIN {
+            return fabric_bindings::omitted("__rustfabric_use_v2[content.fluids.drain.v1]__");
+        }
+        self.container(player, hand, fluid, amount, policy, false)
+    }
+
+    fn container(
+        self,
+        player: &Player<'_, '_>,
+        hand: InteractionHand,
+        fluid: FluidKey<'_>,
+        amount: u64,
+        policy: Transfer,
+        fill: bool,
+    ) -> Result<Option<u64>> {
+        if matches!(hand, InteractionHand::Unknown(_)) {
+            return Err(Error::WrongObjectType);
+        }
         let p = self.position;
         let face = side_index(self.side)?;
         let amount = i64::try_from(amount).map_err(|_| Error::WrongObjectType)?;
-        level.access_level(|java, world| {
+        player.with_java(|java, actor| {
             let key = Auto::new(java.env.new_string(fluid.as_str())?);
             let n = java
                 .env
                 .call_static_method(
                     java.bridge,
-                    jni_str!("fluidTransfer"),
-                    jni_sig!("(Ljava/lang/Object;IIIILjava/lang/String;JIZ)J"),
+                    jni_str!("storageHand"),
+                    jni_sig!("(Ljava/lang/Object;IIIIILjava/lang/String;JIZ)J"),
                     &[
-                        JValue::Object(world),
+                        JValue::Object(actor.as_ref()),
                         JValue::Int(p.x),
                         JValue::Int(p.y),
                         JValue::Int(p.z),
                         JValue::Int(face),
+                        JValue::Int(hand.ordinal()),
                         JValue::Object(&key),
                         JValue::Long(amount),
                         JValue::Int(policy as i32),
-                        JValue::Bool(insert),
+                        JValue::Bool(fill),
                     ],
                 )?
                 .j()?;
-            match n {
-                -1 => Ok(None),
-                0.. if n <= amount => Ok(Some(n as u64)),
-                _ => Err(Error::WrongObjectType),
-            }
+            super::storage::moved(n, amount)
         })
     }
-}
 
-fn decode(mut input: &[u8]) -> Result<Vec<FluidView>> {
-    fn take<'a>(bytes: &mut &'a [u8], n: usize) -> Result<&'a [u8]> {
-        let (value, rest) = bytes.split_at_checked(n).ok_or(Error::WrongObjectType)?;
-        *bytes = rest;
-        Ok(value)
+    fn address(self) -> Address {
+        Address {
+            position: self.position,
+            side: self.side,
+            kind: Kind::Fluid,
+        }
     }
-    fn quantity(bytes: &mut &[u8]) -> Result<u64> {
-        let n = i64::from_be_bytes(take(bytes, 8)?.try_into().unwrap());
-        u64::try_from(n).map_err(|_| Error::WrongObjectType)
-    }
-    if input.len() > 1 << 20 {
-        return Err(Error::WrongObjectType);
-    }
-    let mut result = Vec::new();
-    while !input.is_empty() {
-        let length = u16::from_be_bytes(take(&mut input, 2)?.try_into().unwrap()) as usize;
-        let key = take(&mut input, length)?;
-        let has_components = match take(&mut input, 1)?[0] {
-            0 => false,
-            1 => true,
-            _ => return Err(Error::WrongObjectType),
-        };
-        let amount = quantity(&mut input)?;
-        let capacity = quantity(&mut input)?;
-        let fluid = if key.is_empty() {
-            if has_components || amount != 0 {
-                return Err(Error::WrongObjectType);
-            }
-            None
-        } else {
-            let key = str::from_utf8(key).map_err(|_| Error::WrongObjectType)?;
-            FluidKey::parse(key).map_err(|_| Error::WrongObjectType)?;
-            Some(key.to_owned())
-        };
-        result.push(FluidView {
-            fluid,
-            has_components,
-            amount,
-            capacity,
-        });
-    }
-    Ok(result)
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -274,41 +269,5 @@ mod tests {
             18
         );
         assert!(all.sides(&[Direction::Unknown(2)]).is_none());
-    }
-    #[test]
-    fn views_are_independent_and_truncation_is_rejected() {
-        let mut data = b"\0\x0fminecraft:water\x01".to_vec();
-        data.extend(33_u64.to_be_bytes());
-        data.extend(BUCKET.to_be_bytes());
-        for end in 1..data.len() {
-            assert!(decode(&data[..end]).is_err())
-        }
-        let pos = data.len();
-        data.extend([0; 11]);
-        data.extend(55_u64.to_be_bytes());
-        let views = decode(&data).unwrap();
-        assert_eq!(
-            views[0],
-            FluidView {
-                fluid: Some("minecraft:water".into()),
-                has_components: true,
-                amount: 33,
-                capacity: BUCKET
-            }
-        );
-        assert_eq!(
-            views[1],
-            FluidView {
-                fluid: None,
-                has_components: false,
-                amount: 0,
-                capacity: 55
-            }
-        );
-        data[pos + 10] = 1;
-        assert!(decode(&data).is_err());
-        data[pos + 10] = 0;
-        data[pos + 11] = 0x80;
-        assert!(decode(&data).is_err());
     }
 }

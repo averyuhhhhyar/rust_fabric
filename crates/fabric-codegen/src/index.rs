@@ -266,6 +266,41 @@ pub fn lookup(query: &str) -> Result<Vec<ApiEntry>> {
             "fluid.FluidStorage.GENERAL_COMBINED_PROVIDER",
         ),
         (
+            "content.fluids.fill.v1",
+            "fluid::FluidPort::fill_hand(&Player, InteractionHand, FluidKey, u64, Transfer) -> Result<Option<u64>> [write]",
+            "storage.StorageUtil.move",
+        ),
+        (
+            "content.fluids.drain.v1",
+            "fluid::FluidPort::drain_hand(&Player, InteractionHand, FluidKey, u64, Transfer) -> Result<Option<u64>> [write]",
+            "storage.StorageUtil.move",
+        ),
+        (
+            "content.inventory_read",
+            "inventory::InventoryPort::snapshot(&impl LookupLevel) -> Result<Option<Vec<ItemView>>>",
+            "item.ItemStorage.SIDED",
+        ),
+        (
+            "content.inventory.insert.v1",
+            "inventory::InventoryPort::insert(&impl LookupLevel, ItemKey, u64, Transfer) -> Result<Option<u64>> [write]",
+            "storage.Storage.insert",
+        ),
+        (
+            "content.inventory.extract.v1",
+            "inventory::InventoryPort::extract(&impl LookupLevel, ItemKey, u64, Transfer) -> Result<Option<u64>> [write]",
+            "storage.Storage.extract",
+        ),
+        (
+            "content.inventory.move.v1",
+            "inventory::InventoryPort::move_to(&impl LookupLevel, InventoryPort, ItemKey, u64, Transfer) -> Result<Option<u64>> [write]",
+            "storage.StorageUtil.move",
+        ),
+        (
+            "content.fluids.move.v1",
+            "fluid::FluidPort::move_to(&impl LookupLevel, FluidPort, FluidKey, u64, Transfer) -> Result<Option<u64>> [write]",
+            "storage.StorageUtil.move",
+        ),
+        (
             "content.fluid_tank",
             "BlockEntity::fluid_tank(FluidTank) -> BlockEntity",
             "fluid.base.SingleFluidStorage",
@@ -346,6 +381,36 @@ pub fn lookup(query: &str) -> Result<Vec<ApiEntry>> {
             rust: format!("fabric::content::{rust}"),
             java: format!("net.fabricmc.fabric.api.attachment.v1.{java}"),
             module: "fabric-data-attachment-api-v1".into(),
+            behavior: None,
+        });
+    }
+    for (key, rust, java) in [
+        (
+            "content.rules",
+            "GameRule::boolean / GameRule::integer + GameRuleBuilder::register",
+            "net.fabricmc.fabric.api.gamerule.v1.GameRuleBuilder.buildAndRegister",
+        ),
+        (
+            "content.rule_change",
+            "GameRuleBuilder::on_change(fn(T))",
+            "net.fabricmc.fabric.api.gamerule.v1.GameRuleEvents.changeCallback",
+        ),
+        (
+            "content.rule_read",
+            "GameRule::<T>::get(&impl RuleTarget) -> Result<T>",
+            "net.minecraft.world.level.gamerules.GameRules.get",
+        ),
+        (
+            "content.rules.set.v1",
+            "GameRule::<T>::set(&impl RuleTarget, T) -> Result<RuleUpdate> [write]",
+            "net.minecraft.world.level.gamerules.GameRules.set",
+        ),
+    ] {
+        add(ApiEntry {
+            key: key.into(),
+            rust: format!("fabric::content::{rust}"),
+            java: java.into(),
+            module: "fabric-game-rule-api-v1".into(),
             behavior: None,
         });
     }

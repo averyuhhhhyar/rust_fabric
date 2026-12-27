@@ -1,5 +1,24 @@
 {
   "private_writes": {
+    "content.storage.move.v1": {
+      "module": "fabric-transfer-api-v1",
+      "java": "net.fabricmc.fabric.api.transfer.v1.storage.StorageUtil",
+      "member": "move",
+      "is_static": true,
+      "descriptor": "(Lnet/fabricmc/fabric/api/transfer/v1/storage/Storage;Lnet/fabricmc/fabric/api/transfer/v1/storage/Storage;Ljava/util/function/Predicate;JLnet/fabricmc/fabric/api/transfer/v1/transaction/TransactionContext;)J"
+    },
+    "content.inventory.insert.v1": {
+      "module": "fabric-transfer-api-v1",
+      "java": "net.fabricmc.fabric.api.transfer.v1.storage.Storage",
+      "member": "insert",
+      "descriptor": "(Ljava/lang/Object;JLnet/fabricmc/fabric/api/transfer/v1/transaction/TransactionContext;)J"
+    },
+    "content.inventory.extract.v1": {
+      "module": "fabric-transfer-api-v1",
+      "java": "net.fabricmc.fabric.api.transfer.v1.storage.Storage",
+      "member": "extract",
+      "descriptor": "(Ljava/lang/Object;JLnet/fabricmc/fabric/api/transfer/v1/transaction/TransactionContext;)J"
+    },
     "content.fluids.insert.v1": {
       "module": "fabric-transfer-api-v1",
       "java": "net.fabricmc.fabric.api.transfer.v1.storage.Storage",
@@ -17,6 +36,11 @@
       "java": "net.fabricmc.fabric.api.attachment.v1.AttachmentTarget",
       "member": "setAttached",
       "descriptor": "(Lnet/fabricmc/fabric/api/attachment/v1/AttachmentType;Ljava/lang/Object;)Ljava/lang/Object;"
+    },
+    "content.rules.set.v1": {
+      "java": "net.minecraft.world.level.gamerules.GameRules",
+      "member": "set",
+      "descriptor": "(Lnet/minecraft/world/level/gamerules/GameRule;Ljava/lang/Object;Lnet/minecraft/server/MinecraftServer;)V"
     },
     "content.menus.open.v1": {
       "java": "net.minecraft.server.level.ServerPlayer",

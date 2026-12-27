@@ -83,6 +83,10 @@
       "08cd5f9ba45c45f64dfd6b17472fb407a391a18fb2529ddffa7df7af79baa24d"
     ],
     [
+      "https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-game-rule-api-v1/5.0.5+d014d2f6ed/fabric-game-rule-api-v1-5.0.5+d014d2f6ed.jar",
+      "721ff175d509e2f672bd69ea64176cec1b80e55acac0b1cb35e87b9294841bf6"
+    ],
+    [
       "https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-menu-api-v1/2.0.51+d014d2f6ed/fabric-menu-api-v1-2.0.51+d014d2f6ed.jar",
       "011a4895f7ca180bde8caa7fc7c6dddaa4db998b2f575be9caa1f24b4d39be29"
     ],

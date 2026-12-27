@@ -1,0 +1,127 @@
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.function.IntFunction;
+import java.util.function.ToIntFunction;
+import net.fabricmc.fabric.api.gamerule.v1.GameRuleBuilder;
+// @if content.rule_change
+import net.fabricmc.fabric.api.gamerule.v1.GameRuleEvents;
+// @end
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
+// @if content.rule_access
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+// @end
+import net.minecraft.world.level.gamerules.GameRule;
+import net.minecraft.world.level.gamerules.GameRuleCategory;
+
+/** Retain registered keys, never the active server or a snapshot of its settings. */
+public final class ContentRules {
+    private static List<Entry<?>> entries = List.of();
+    private static final List<GameRuleCategory> CATEGORIES = List.of(
+        GameRuleCategory.MISC, GameRuleCategory.PLAYER, GameRuleCategory.MOBS, GameRuleCategory.SPAWNING,
+        GameRuleCategory.DROPS, GameRuleCategory.UPDATES, GameRuleCategory.CHAT
+    );
+
+    private ContentRules() {}
+
+    private record Entry<T>(GameRule<T> rule, ToIntFunction<T> encode, IntFunction<T> decode) {
+        // @if content.rule_read
+        int read(MinecraftServer server) {
+            return encode.applyAsInt(server.getGameRules().get(rule));
+        }
+        // @end
+        // @if content.rules.set.v1
+        void write(MinecraftServer server, int value) {
+            server.getGameRules().set(rule, decode.apply(value), server);
+        }
+        // @end
+        // @if content.rule_change
+        void listen(int slot) {
+            GameRuleEvents.changeCallback(rule).register((value, server) -> {
+                if (ContentApi.ruleChanged(slot, encode.applyAsInt(value)) != 1) {
+                    throw new IllegalStateException("Failed @ID@ game rule callback for slot " + slot);
+                }
+            });
+        }
+        // @end
+    }
+
+    private record Definition(Identifier id, int flags, int initial, int min, int max) {
+        Entry<?> register() {
+            var category = CATEGORIES.get((flags >> 1) & 7);
+            if ((flags & 1) != 0) {
+                var key = GameRuleBuilder.forBoolean(initial == 1).category(category).buildAndRegister(id);
+                return new Entry<>(key, value -> value ? 1 : 0, raw -> {
+                    if (raw != 0 && raw != 1) throw invalid();
+                    return raw == 1;
+                });
+            }
+            var key = GameRuleBuilder.forInteger(initial).range(min, max).category(category).buildAndRegister(id);
+            return new Entry<>(key, Integer::intValue, raw -> {
+                if (raw < min || raw > max) throw invalid();
+                return raw;
+            });
+        }
+    }
+
+    // @if content.rule_access
+    private static MinecraftServer owner(Object object) {
+        var server = object instanceof ServerLevel level ? level.getServer() : (MinecraftServer) object;
+        if (!server.isSameThread()) throw new IllegalStateException("Access @ID@ game rules on the server thread");
+        return server;
+    }
+    // @end
+    // @if content.rule_read
+    static int read(Object object, int slot) {
+        return entries.get(slot).read(owner(object));
+    }
+    // @end
+    // @if content.rules.set.v1
+    static void write(Object object, int slot, int value) {
+        entries.get(slot).write(owner(object), value);
+    }
+    // @end
+
+    private static IllegalStateException invalid() {
+        return new IllegalStateException("Invalid @ID@ game rule definitions");
+    }
+
+    static void install() {
+        var bytes = new byte[65536];
+        int length = ContentApi.rules(bytes);
+        if (length < 4 || length > bytes.length) throw invalid();
+        var input = ByteBuffer.wrap(bytes, 0, length);
+        if (input.getInt() != 0x52465231) throw invalid();
+        var seen = new HashSet<Identifier>();
+        var definitions = new ArrayList<Definition>();
+        while (input.hasRemaining()) {
+            if (input.remaining() < 2) throw invalid();
+            int n = Short.toUnsignedInt(input.getShort());
+            if (n == 0 || n + 13 > input.remaining()) throw invalid();
+            var id = Identifier.parse(new String(bytes, input.position(), n, StandardCharsets.US_ASCII));
+            input.position(input.position() + n);
+            int flags = Byte.toUnsignedInt(input.get());
+            int value = input.getInt();
+            int min = input.getInt();
+            int max = input.getInt();
+            if (!id.getNamespace().equals("@ID@") || id.getPath().isEmpty() || !seen.add(id)
+                    || BuiltInRegistries.GAME_RULE.containsKey(id) || flags >= 32
+                    || ((flags >> 1) & 7) >= CATEGORIES.size() || min >= max || value < min || value > max
+                    || ((flags & 1) != 0 && (min != 0 || max != 1))) throw invalid();
+            definitions.add(new Definition(id, flags, value, min, max));
+        }
+        var pending = new ArrayList<Entry<?>>();
+        for (var definition : definitions) {
+            var entry = definition.register();
+            // @if content.rule_change
+            if ((definition.flags & 16) != 0) entry.listen(pending.size());
+            // @end
+            pending.add(entry);
+        }
+        entries = List.copyOf(pending);
+    }
+}

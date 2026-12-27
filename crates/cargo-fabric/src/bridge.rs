@@ -469,7 +469,7 @@ fn bridge(m: &Mod, libs: &[Library], plan: &Plan) -> Result<String> {
             "if (kind == 1) ContentProviders.install();\n            ",
         );
     }
-    let fluids = if plan.includes("content.fluid_access") {
+    let storage = if plan.includes("content.storage_access") {
         selected(
             include_str!("../../../java/bridge/content/FluidMethods.java.in"),
             |key| plan.includes(key),
@@ -488,6 +488,15 @@ fn bridge(m: &Mod, libs: &[Library], plan: &Plan) -> Result<String> {
         );
         selected(
             include_str!("../../../java/bridge/content/AttachmentMethods.java.in"),
+            |key| plan.includes(key),
+        )
+    } else {
+        String::new()
+    };
+    let rules = if plan.includes("content.rules") {
+        install.insert_str(0, "if (kind == 1) ContentRules.install();\n            ");
+        selected(
+            include_str!("../../../java/bridge/content/RuleMethods.java.in"),
             |key| plan.includes(key),
         )
     } else {
@@ -528,7 +537,7 @@ fn bridge(m: &Mod, libs: &[Library], plan: &Plan) -> Result<String> {
         .replace(
             "@HELPERS@",
             &format!(
-                "{}{fluids}{lookups}{attachments}{menus}{held}{decorators}",
+                "{}{storage}{lookups}{attachments}{rules}{menus}{held}{decorators}",
                 game_data(plan)
             ),
         )
@@ -1025,14 +1034,19 @@ fn check_native_resources(
         ("itemKeys", plan.includes("table.items"), "()[B"),
         ("blockKeys", plan.includes("table.blocks"), "()[B"),
         (
-            "fluidSnapshot",
-            plan.includes("content.fluid_read"),
-            "(Ljava/lang/Object;IIII)[B",
+            "storageHand",
+            plan.includes("content.storage_hand"),
+            "(Ljava/lang/Object;IIIIILjava/lang/String;JIZ)J",
         ),
         (
-            "fluidTransfer",
-            plan.includes("content.fluid_write"),
-            "(Ljava/lang/Object;IIIILjava/lang/String;JIZ)J",
+            "storageSnapshot",
+            plan.includes("content.storage_read"),
+            "(Ljava/lang/Object;IIIIZ)[B",
+        ),
+        (
+            "storageTransfer",
+            plan.includes("content.storage_write"),
+            "(Ljava/lang/Object;IIIIZLjava/lang/String;JIIIIII)J",
         ),
         (
             "blockLookup",
@@ -1053,6 +1067,16 @@ fn check_native_resources(
             "attachmentWrite",
             plan.includes("content.attachments.set.v1"),
             "(Ljava/lang/Object;IJ)J",
+        ),
+        (
+            "ruleRead",
+            plan.includes("content.rule_read"),
+            "(Ljava/lang/Object;I)I",
+        ),
+        (
+            "ruleWrite",
+            plan.includes("content.rules.set.v1"),
+            "(Ljava/lang/Object;II)V",
         ),
         (
             "openMenu",
