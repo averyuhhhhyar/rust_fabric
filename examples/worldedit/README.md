@@ -22,7 +22,7 @@ Try `//pos1`, move a few blocks, then run `//pos2`, `//size`, `//set stone`, `//
 ## How the port works
 
 - [The command catalog](src/command/catalog.rs) lists the current Brigadier literals, aliases, permission nodes, usage declarations and Rust handlers. As in WorldEdit, a literal with a leading slash becomes a double-slash command in game.
-- [LocalSession](src/local_session.rs) owns per-player, per-dimension state on the server thread. Nested commands cannot mutably borrow an active session. A server shutdown clears all sessions.
+- [LocalSession](src/local_session.rs) keeps tool bindings and the last script name with the actor across worlds. Each dimension has its own clipboard and edit history. Nested commands cannot mutably borrow an active session. A server shutdown clears all sessions.
 - [EditSession](src/edit_session.rs) batches ordered writes through the framework. [History](src/history.rs) stores block states and sparse block-entity NBT. When the transfer buffer fills, the completed prefix is recorded before resuming. Minecraft can still interrupt an edit after a partial write.
 - [ClipboardCommands](src/command/clipboard.rs) takes an owned snapshot before cut, move and other overlapping operations. A [clipboard](src/extent/clipboard.rs) keeps transformations separate from source blocks until paste. Block orientation is resolved once per unique state.
 - [SchematicCommands](src/command/schematic.rs) saves Sponge v3 schematics and reads v1–v3 block data and v2–v3 biome palettes. Try `//copy`, `//schem save house`, `/clearclipboard`, `//schem load house.schem` and `//paste -o`. Use `-f` to replace a file. The working directory is the game process's `config/worldedit/schematics`. The reader checks NBT size and nesting, the palette, every cell index and every block-entity coordinate before replacing a clipboard.
@@ -42,6 +42,14 @@ Only the entries in the command catalog are wired. This version covers cuboid, r
 Schematic I/O runs synchronously. MCEdit conversion, Mojang data upgrades, online sharing and mobile entity data are unfinished. Retain the originals when converting a schematic. The format names follow the reference command vocabulary. Local files use a confined directory, regular file checks and a staged write with no overwrite by default. The default config path assumes the process starts in its game directory. Schematic imports are limited to 128 MiB of decompressed NBT, 64 levels of nesting, 65,536 block states and 32 MiB of block-entity tags.
 
 The [snapshot reader](src/world/snapshot/experimental/fs/mod.rs) reads directories and ZIP archives within a configured root. It accepts one nested world ZIP up to 256 MiB and up to 64 MiB of decompressed NBT per chunk. The outer archive stays on disk. Reading several chunks from a compressed region file may inflate the same prefix repeatedly.
+
+## Tool and command limits
+
+- `//drawsel` draws cuboid selections up to 48 blocks per side using temporary structure block packets. Only the player who selected the region receives these packets. A dimension change or a distant or unloaded anchor can suppress the outline.
+- `/brush heightmap` reads trusted files under `config/worldedit/assets`. The JDK image readers support PNG, JPEG, BMP, GIF, WBMP and TIFF. Each file is limited to 1 MiB, with at most 1,024 pixels per side and 262,144 pixels in total. The brush radius cannot exceed 32 even if the configured maximum is larger. Up to four heightmaps can be bound per actor and 32 across the process.
+- `/schem list` displays the default `SPONGE_V3_SCHEMATIC` label for `.schem` files. Two upstream launches used different format labels for the same file. The tooltip identifies the chosen default. Inspect the file itself to check its version.
+- `/worldedit report` writes `config/worldedit/report.txt` and replaces a previous local report. It excludes JVM arguments, player identifiers and configured paths. The `-p` option does not upload reports.
+- `/cs` and `/.s` check permissions and look up CraftScript names. This build does not execute scripts. `/delchunks` does not queue or delete chunks. `//watchdog` reports that the platform has no hook and leaves tick scheduling unchanged.
 
 ## Generation and update controls
 
