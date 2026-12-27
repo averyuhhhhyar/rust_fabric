@@ -79,6 +79,56 @@ class Verify(unittest.TestCase):
                 self.assertIn(group, self.doctor.call_args.args[0])
                 self.assertFalse((self.root / suite / "summary.json").exists())
 
+    def command_inputs(self):
+        import release
+
+        library = self.root / "local.bin"
+        library.write_bytes(b"test")
+        library.with_suffix(".txt").write_text(
+            f"rf5 revision lock interop-fixture 1 {release.host()} api {run.sha256(library)}")
+        return library
+
+    def test_command_catalog(self):
+        source = ('pub(super) const COMMANDS: &[Spec] = &[\n'
+                  '    command!(["z", "y"], "", "", target),\n'
+                  '    group!(\n        ["a"], "", "", group\n    ),\n];')
+        self.assertEqual(run.command_roots(source), ["a", "y", "z"])
+        for bad in (source.replace("group!", "dynamic!"), source[:-2], source + source):
+            with self.assertRaises(ValueError):
+                run.command_roots(bad)
+
+    def test_command_image_and_publication(self):
+        library = self.command_inputs()
+        source = run.ROOT / "examples/worldedit/src/command/catalog.rs"
+        count = len(run.command_roots(source.read_text(encoding="utf-8")))
+        result = self.verify("commands", f"RF_CHECK Commands {count}", "--library", str(library))
+        self.assertIn("-Xcheck:jni", result["verify"])
+        for path in [source, library, library.with_suffix(".txt"), self.root / "commands/literals.txt"]:
+            self.assertEqual(result["inputs"][str(path)], run.sha256(path))
+
+    def test_command_image_mismatch(self):
+        library = self.command_inputs()
+        library.write_bytes(b"changed")
+        with self.assertRaises(ValueError):
+            self.verify("commands", "", "--library", str(library))
+        self.doctor.assert_not_called()
+        self.child.assert_not_called()
+
+    def test_command_duplicate(self):
+        source = self.root / "catalog.txt"
+        source.write_text("/one\n/one\n")
+        with self.assertRaises(ValueError):
+            self.verify("commands", "", "--library", str(self.command_inputs()), "--catalog", str(source))
+        self.child.assert_not_called()
+
+    def test_command_jni_warning(self):
+        source = self.root / "catalog.txt"
+        source.write_text("/one\n")
+        with self.assertRaises(ValueError):
+            self.verify("commands", "WARNING in native method\nRF_CHECK Commands 1",
+                        "--library", str(self.command_inputs()), "--catalog", str(source))
+        self.assertFalse((self.root / "commands/verified.json").exists())
+
     def test_invalid_mode_before_resolution(self):
         with self.assertRaises(SystemExit):
             self.verify("buffers", "", "--profile", "gc")

@@ -24,6 +24,19 @@ The literal path decodes both strings, acquires the registry read lock, copies a
 
 The `points` comparison covers valid input shared by the parsers. Brigadier's integer nodes have a different error surface, so the timings cannot by themselves justify replacing a raw WorldEdit handler. The synthetic command actor simulates same-thread and privilege checks. Real player contexts, platform-specific permission nodes, registry resolution, feedback text, suggestions from world state and command execution belong in server-level comparisons.
 
+## Check the full catalog without timing
+
+Build the host interop fixture with either `bench` or `vertices` enabled as above. Keep the native image and its matching `.txt` receipt together. With Brigadier already cached, on Linux x86-64 run
+
+```sh
+python3 benchmarks/java/run.py verify commands --offline \
+  --library target/command-interop/linux-x86_64.bin --out target/check-commands
+```
+
+The verifier reads top-level literal arrays from WorldEdit's command table, expands aliases and saves `literals.txt` in the key order used by the server registry. Each root is exercised by name and slot, directly and through a redirect, with both permitted and denied actors. Additional cases check flag parsing, UTF-16 completion offsets, signed coordinates and late registration. A completion callback dispatches another command and throws. The original exception must reach Java, and the next command must succeed. Invalid native calls and recovery run on the original thread and a second JVM-created thread. Neither thread needs a game world.
+
+For another catalog, pass `--catalog path/to/literals.txt` in the same format. Preserve the fixture's required roots, including `!` for the late-registration case. The runner checks the image receipt, JVM verification, checked JNI diagnostics, input digests and root count before writing `verified.json`. The command result model uses UTF-16 lengths, so equal-length literals can collide. Keep the live game comparisons for actual handler identity, command permissions, world changes and thread ownership.
+
 ## Paired results on the 193-root catalog
 
 Six balanced JVMs on Linux x86-64 used managed Java 25, a portable release library, 350 ms of warmup and 450 ms of measurement per variant. The same JVM ran each pair. There was no profiler or checked JNI during timing. The catalog SHA-256 was `bfb6ad3020167aa49ce9440018c6de113b861e0f6d49d10a98aaf883e3e1cde2`. Source, catalog and native digests matched before and after the run. The disk was busy 1.48% across the timed samples with a 10.85% peak over four consecutive samples, under the 5% mean and 15% window limits. Cgroup full I/O pressure was 0.061%. All recorded disk deltas were valid.

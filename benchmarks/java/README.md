@@ -31,6 +31,7 @@ Choose a fresh directory for each run. Each command uses the managed JDK and a s
 - `buffers` checks 96 JDK and Netty combinations across eight sizes, including zero. It checks confined and shared segment accessibility, closed scopes and composite release after interrupted setup. It skips the unsupported Agrona configuration.
 - `queues` checks 24 serial operations and 17 supported producer and consumer combinations. Each concurrent case verifies one burst, including publication, cancelled completions and the final drain.
 - `adapters` checks deterministic generation, class verification, loading and dispatch for javac, ASM and the JDK Class-File API at 0, 1, 255 and 1,024 cases.
+- [Checked commands](commands.md#check-the-full-catalog-without-timing) use a host interop fixture and the current WorldEdit root catalog to check dispatch, reentry and JNI exception recovery.
 - [Scoped transfers](scope.md) check volume reads, point reads and edits for 1, 17, 4,096 and 65,536 rows. See also the [block-entity window checks](collections.md#incoming-block-entity-rows).
 
 ## Plot results

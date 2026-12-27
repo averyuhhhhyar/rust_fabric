@@ -14,13 +14,16 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.concurrent.FutureTask;
 import java.util.function.Predicate;
 
 /** Measure the outer command adapter independently of world mutation. */
 @SuppressWarnings("restricted")
 public final class Commands {
     private static native void install(String lines);
-    private static native int dispatch(Commands source, int route, String name, String args);
+    // JNI publishes completions through the receiver's publish(String) method.
+    // The verifier also passes a receiver that re-enters dispatch and throws.
+    private static native int dispatch(Object source, int route, String name, String args);
     private static native int typed(int x, int y, int z);
     private static native int append(int previous, int value);
 
@@ -220,9 +223,89 @@ public final class Commands {
         return catalog;
     }
 
+    private static final class FailedCompletion {
+        private final RuntimeException failure = new IllegalStateException("completion aborted");
+
+        private void publish(String text) {
+            if (!text.contains("oak_log") || !recovered())
+                throw new AssertionError("Nested dispatch failed");
+            throw failure;
+        }
+    }
+
+    private static boolean recovered() {
+        return dispatch(new Commands(), EXECUTE, "/set", "") == "/set".length() * 31 + EXECUTE;
+    }
+
+    private static void rejected(Runnable invalid) {
+        try {
+            invalid.run();
+            throw new AssertionError("Invalid native call succeeded");
+        } catch (RuntimeException expected) {
+            // A failed call must leave the thread ready for the next one.
+            if (!recovered()) throw new AssertionError("recovery");
+        }
+    }
+
+    private static void failures(int roots) {
+        rejected(() -> install("/second"));
+        rejected(() -> dispatch(new Commands(), 0, "/set", ""));
+        rejected(() -> dispatch(new Commands(), EXECUTE, "", "missing"));
+        rejected(() -> dispatch(new Commands(), route(Engine.SLOT, roots + 1, false) | EXECUTE, "", ""));
+        var probe = new FailedCompletion();
+        try {
+            dispatch(probe, SUGGEST, "/set", "oak");
+            throw new AssertionError("Lost completion failure");
+        } catch (RuntimeException thrown) {
+            if (thrown != probe.failure) throw new AssertionError("Replaced completion failure", thrown);
+        }
+        if (dispatch(new Commands(), EXECUTE, "!", "") != 0
+                || dispatch(new Commands(), EXECUTE, "/added", "") != "/added".length() * 31 + EXECUTE)
+            throw new AssertionError("Duplicate registration displaced the first handler");
+    }
+
+    private static void verify(List<String> catalog, CommandDispatcher<Actor> names,
+            CommandDispatcher<Actor> slots) throws Exception {
+        failures(catalog.size());
+        // This thread is attached by the JVM. It exercises only the JNI fixture,
+        // without bringing a dispatcher or game object off its owning thread.
+        var again = new FutureTask<Void>(() -> {
+            failures(catalog.size());
+            return null;
+        });
+        Thread.ofPlatform().name("command-verifier").start(again);
+        again.get();
+
+        int checked = 0;
+        for (String name : catalog) {
+            String tail = name.equals("/pos1") ? "1 -2 3" : "a 🪓 b";
+            for (boolean redirect : new boolean[] {false, true}) {
+                String input = (redirect ? "as " : "") + name + " " + tail;
+                int expected = switch (name) {
+                    case "!" -> 0; // Already inserted by the initial reentrant registration.
+                    case "/pos1" -> (1 * 31 - 2) * 31 + 3;
+                    default -> name.length() * 31 + tail.length() + (redirect ? REDIRECT : EXECUTE);
+                };
+                for (var tree : List.of(names, slots)) {
+                    if (tree.execute(input, PLAYER) != expected) throw new AssertionError(input);
+                    try {
+                        tree.execute(input, new Actor(PLAYER.owner(), false));
+                        throw new AssertionError("Denied route ran " + input);
+                    } catch (CommandSyntaxException denied) {
+                        if (denied.getCursor() != (redirect ? 3 : 0)) throw denied;
+                    }
+                }
+            }
+            checked++;
+        }
+        System.out.println("RF_CHECK Commands " + checked);
+    }
+
     public static void main(String[] args) throws Throwable {
         System.load(Path.of(System.getProperty("bench.library")).toAbsolutePath().toString());
-        List<String> catalog = args.length == 0 ? synthetic() : Files.readAllLines(Path.of(args[0]));
+        String verify = System.getProperty("bench.verifyCatalog");
+        List<String> catalog = verify != null ? Files.readAllLines(Path.of(verify))
+            : args.length == 0 ? synthetic() : Files.readAllLines(Path.of(args[0]));
         if (catalog.isEmpty() || new HashSet<>(catalog).size() != catalog.size()
                 || catalog.contains("/added") || catalog.contains("as")) throw new AssertionError("catalog");
         install(String.join("\n", catalog));
@@ -238,6 +321,10 @@ public final class Commands {
             int answer = names.execute(point, PLAYER);
             if (slots.execute(point, PLAYER) != answer || parts.execute(point, PLAYER) != answer
                     || typed.execute(point, PLAYER) != answer) throw new AssertionError(point);
+        }
+        if (verify != null) {
+            verify(catalog, names, slots);
+            return;
         }
         Meter.compare("commands/boundary", 128,
             boundary("jni-name", Engine.NAME, catalog), boundary("jni-slot", Engine.SLOT, catalog));

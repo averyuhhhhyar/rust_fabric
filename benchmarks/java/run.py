@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import platform
+import re
 import subprocess
 import sys
 import time
@@ -145,10 +146,35 @@ def cpu_name():
 
 
 CHECKS = {
+    "commands": ("Commands", "commands", None),
     "buffers": ("Buffers", "memory", 96),
     "queues": ("Queues", "queues", 41),
     "adapters": ("AdapterGeneration", "bytecode", 12),
 }
+
+
+def command_roots(source):
+    """Read only literal arrays from the pinned, rustfmt-formatted WorldEdit root table."""
+    marker = "pub(super) const COMMANDS: &[Spec] = &["
+    _, found, tail = source.partition(marker)
+    table, end, _ = tail.partition("\n];")
+    if not found or not end or marker in tail:
+        raise ValueError("Expected one complete WorldEdit command table")
+    roots = []
+    # Require one top-level command! or group! for each entry. Child specs
+    # occur outside this table. Fail on an unfamiliar form instead of skipping it.
+    for entry in re.split(r"(?m)^    (?=\S)", table):
+        if not entry.strip() or entry.strip() == "),":
+            continue
+        match = re.match(r"(?:command|group)!\(\s*(\[[^\]]+\]),", entry)
+        if not match or entry.count("!(") != 1:
+            raise ValueError("Unexpected WorldEdit command declaration")
+        names = json.loads(match[1])
+        if not names or not all(isinstance(name, str) and name for name in names):
+            raise ValueError("Missing WorldEdit literal")
+        roots.extend(names)
+    # The framework publishes its BTreeMap in key order.
+    return sorted(roots)
 
 
 def verify():
@@ -157,25 +183,54 @@ def verify():
     parser.add_argument("suite", choices=CHECKS)
     parser.add_argument("--offline", action="store_true")
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--library", type=Path, help="Host interop-fixture image for commands")
+    parser.add_argument("--catalog", type=Path, help="One command literal per line instead of the WorldEdit table")
     args = parser.parse_args(sys.argv[2:])
+    if args.suite == "commands":
+        if args.library is None:
+            parser.error("commands requires --library")
+    elif args.library or args.catalog:
+        parser.error("--library and --catalog are only supported for commands")
     name, group, count = CHECKS[args.suite]
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=False)
     classes = out / "classes"
     classes.mkdir()
+    flags, extra = [], []
+    if args.suite == "commands":
+        import kernels
+
+        library = args.library.resolve(strict=True)
+        kernels.native(library)
+        source = args.catalog or ROOT / "examples/worldedit/src/command/catalog.rs"
+        source = source.resolve(strict=True)
+        raw = source.read_bytes()
+        text = raw.decode("utf-8")
+        roots = text.splitlines() if args.catalog else command_roots(text)
+        if (not roots or len(roots) != len(set(roots)) or {"as", "/added"}.intersection(roots)
+                or any(not root or not root.isprintable() or " " in root for root in roots)):
+            raise ValueError("Invalid or duplicate command literal")
+        catalog = out / "literals.txt"
+        catalog.write_text("\n".join(roots) + "\n", encoding="utf-8")
+        count = len(roots)
+        extra = [library, library.with_suffix(".txt"), source, catalog]
+        flags = ["--enable-native-access=ALL-UNNAMED", "-Xcheck:jni",
+                 f"-Dbench.library={library}", f"-Dbench.verifyCatalog={catalog}"]
     jdk = managed_bin(args.offline)
     jars = locked_paths(group, args.offline)
     if any(os.pathsep in str(p) for p in [classes, *jars]):
         raise ValueError("Classpath entry contains a platform separator")
     cp = os.pathsep.join(map(str, [classes, *jars]))
     sources = [SOURCE / "Meter.java", SOURCE / (name + ".java")]
-    files = [*sources, LOCK, *jars]
+    files = [*sources, LOCK, *jars, *extra]
     inputs = {str(p): input_digest(p) for p in files}
+    if args.suite == "commands" and inputs[str(source)] != hashlib.sha256(raw).hexdigest():
+        raise ValueError("Command catalog changed during extraction")
     limits = ["-XX:ActiveProcessorCount=2", "-Xmx128m", f"-Djava.io.tmpdir={out}"]
     build = [str(jdk / "javac"), *("-J" + flag for flag in limits), "-proc:none",
              "-Xlint:all", "-Werror", "-cp", cp, "-d", str(classes), *map(str, sources)]
     # Any accidental call to Meter must fail before starting a timer.
-    command = [str(jdk / "java"), *limits, "-Xverify:all", "-ea", "-Dbench.warmup=0",
+    command = [str(jdk / "java"), *limits, *flags, "-Xverify:all", "-ea", "-Dbench.warmup=0",
                "-Dbench.seconds=0", "-Dio.netty.leakDetection.level=paranoid",
                "-cp", cp, "rustfabric.bench." + name, "verify"]
 
@@ -191,6 +246,8 @@ def verify():
     execute(command, "verify.log")
     lines = (out / "verify.log").read_text().splitlines()
     markers = [line for line in lines if line.startswith(("RF_CHECK ", "RF_BENCH "))]
+    if args.suite == "commands" and lines != markers:
+        raise ValueError(f"Unexpected checked JNI output in {out}")
     if markers != [f"RF_CHECK {name} {count}"] or any("LEAK:" in line for line in lines):
         raise ValueError(f"Incomplete or unexpected verification output in {out}")
     if bytecode != input_digest(classes) or inputs != {str(p): input_digest(p) for p in files}:
