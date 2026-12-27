@@ -13,6 +13,7 @@ import com.sk89q.worldedit.world.snapshot.experimental.SnapshotDatabase;
 import com.sk89q.worldedit.world.snapshot.experimental.SnapshotInfo;
 import com.sk89q.worldedit.world.storage.MissingChunkException;
 import dev.rustfabric.worldedit.NativeNbt;
+import dev.rustfabric.worldedit.SnapshotFiles;
 import dev.rustfabric.worldedit.SnapshotStorage;
 import java.io.ByteArrayInputStream;
 import java.io.DataInputStream;
@@ -23,10 +24,7 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
-import java.nio.file.LinkOption;
-import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
-import java.nio.file.attribute.BasicFileAttributes;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
@@ -53,22 +51,7 @@ public class FileSystemSnapshotDatabase implements SnapshotDatabase {
         if (root.getFileSystem() != FileSystems.getDefault() || archives != ZipArchiveNioSupport.getInstance()) {
             throw new IllegalArgumentException("Only local directories and ZIP snapshots are supported");
         }
-        Path path = root.toAbsolutePath().normalize();
-        if (!Path.of(path.toString()).equals(path)) {
-            throw new IllegalArgumentException("Snapshot root must be representable as text");
-        }
-        Path current = path.getRoot();
-        for (Path part : path) {
-            current = current.resolve(part);
-            try {
-                if (Files.readAttributes(current, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS).isSymbolicLink()) {
-                    throw new IllegalArgumentException("Snapshot root cannot contain symbolic links");
-                }
-            } catch (NoSuchFileException missing) {
-                break;
-            }
-        }
-        return path;
+        return SnapshotFiles.local(root);
     }
 
     public FileSystemSnapshotDatabase(Path root, ArchiveNioSupport archives) {
@@ -123,7 +106,7 @@ public class FileSystemSnapshotDatabase implements SnapshotDatabase {
         return infos.build();
     }
 
-    private static byte[] encode(String path) {
+    static byte[] encode(String path) {
         if (path.length() > 65536 || !StandardCharsets.UTF_8.newEncoder().canEncode(path)) {
             throw new IllegalArgumentException("Invalid snapshot path");
         }
@@ -163,6 +146,17 @@ public class FileSystemSnapshotDatabase implements SnapshotDatabase {
         return SnapshotInfo.create(createUri(id), time);
     }
 
+    static LinCompoundTag chunk(byte[] directory, byte[] key, BlockVector3 position)
+            throws DataException, IOException {
+        ByteBuffer result = receive(64 << 10, 64 << 20,
+            out -> SnapshotStorage.chunk(directory, key, position.x(), position.z(), out));
+        if (!result.hasRemaining()) throw new MissingChunkException();
+        var bytes = new ByteArrayInputStream(result.array(), 0, result.remaining());
+        try (var input = new DataInputStream(bytes)) {
+            return NativeNbt.readRoot(input).value();
+        }
+    }
+
     private static final class StoredSnapshot implements Snapshot {
         private final byte[] directory;
         private final byte[] key;
@@ -181,13 +175,7 @@ public class FileSystemSnapshotDatabase implements SnapshotDatabase {
         @Override
         public LinCompoundTag getChunkTag(BlockVector3 position) throws DataException, IOException {
             if (closed) throw new IOException("Snapshot closed");
-            ByteBuffer result = receive(64 << 10, 64 << 20,
-                out -> SnapshotStorage.chunk(directory, key, position.x(), position.z(), out));
-            if (!result.hasRemaining()) throw new MissingChunkException();
-            var bytes = new ByteArrayInputStream(result.array(), 0, result.remaining());
-            try (var input = new DataInputStream(bytes)) {
-                return NativeNbt.readRoot(input).value();
-            }
+            return chunk(directory, key, position);
         }
 
         @Override
