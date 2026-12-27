@@ -128,9 +128,10 @@ public final class NoiseTerrain {
             var context = new WorldGenContext(level, generator, templates, source.getLightEngine(),
                 task -> { throw new UnsupportedOperationException("Unexpected main-thread callback"); },
                 pos -> { throw new UnsupportedOperationException("Unexpected save request"); });
+            var window = grid.window(center);
             grid.visit(center, ChunkStatus.BIOMES, chunk -> batch.submit(() ->
                 ChunkStatusTasks.upscaleBiomes(context, ChunkPyramid.GENERATION_PYRAMID.getStepTo(ChunkStatus.BIOMES),
-                    grid.holders, chunk)));
+                    window, chunk)));
             batch.await();
             grid.visit(center, ChunkStatus.BIOMES, chunk -> chunk.setPersistedStatus(ChunkStatus.BIOMES));
 
@@ -148,7 +149,7 @@ public final class NoiseTerrain {
             target.setNoiseBiomeChunk(null);
             if (!SharedConstants.DEBUG_DISABLE_FEATURES) {
                 batch.checkpoint();
-                var region = new FeatureRegion(level, grid, target, deadline);
+                var region = new FeatureRegion(level, grid, window, target, deadline);
                 generator.applyBiomeDecoration(region, target, manager);
             }
             target.setPersistedStatus(ChunkStatus.FEATURES);

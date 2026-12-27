@@ -45,7 +45,7 @@ fn request(
     let depth = (hi.z >> 4) - min_z + 1;
     // Never enumerate a large extent. With no list the generator accepts
     // only a single target and reports its own error for unsupported worlds.
-    if width > 4 || depth > 4 || (width == 1 && depth == 1) {
+    if width > 8 || depth > 8 || width * depth > 16 || (width == 1 && depth == 1) {
         return Ok(message);
     }
     let mut chunks = super::super::chunks::chunks(selection)?;
@@ -59,7 +59,7 @@ fn request(
         if !(0..width).contains(&x) || !(0..depth).contains(&z) {
             return Err(invalid());
         }
-        let bit = 1u16 << (4 * z + x);
+        let bit = 1u16 << (width * z + x);
         if covered & bit != 0 {
             return Err(invalid());
         }
@@ -73,7 +73,7 @@ fn request(
         && selection.points().any(|p| {
             let x = (p.x >> 4) - min_x;
             let z = (p.z >> 4) - min_z;
-            covered & (1u16 << (4 * z + x)) == 0
+            covered & (1u16 << (width * z + x)) == 0
         })
     {
         return Err(Error::message(
@@ -110,7 +110,7 @@ fn failure(code: u8) -> Error {
         1 => "Cannot regenerate an inactive world.",
         2 => "Unsupported terrain generator or flat-world layers.",
         3 => {
-            "Terrain generation requires in-world bounds spanning at most 4 by 4 chunks and 512 levels of world height."
+            "Terrain generation requires in-world bounds spanning at most 16 chunks with up to 8 per axis and 512 levels of world height."
         }
         4 => "Another regeneration is still finishing.",
         5 => "Regeneration timed out or the server is stopping.",
@@ -289,6 +289,55 @@ mod tests {
         let over = box_at(-32, -32, 32, 31);
         assert_eq!(request(&over, |_| panic!()).unwrap().len(), 6);
     }
+
+    #[test]
+    fn non_square_targets_preserve_coordinate_pairs_across_zero() {
+        for width in 1..=9 {
+            for depth in 1..=9 {
+                let selection = box_at(-48, -32, 16 * width - 49, 16 * depth - 33);
+                let count = width * depth;
+                let accepted = width <= 8 && depth <= 8 && count <= 16 && count > 1;
+                let rows = request(&selection, |items| {
+                    assert!(accepted);
+                    items.reverse();
+                    Ok(())
+                })
+                .unwrap();
+                if !accepted {
+                    assert_eq!(rows.len(), 6);
+                    continue;
+                }
+                let expected = (0..width)
+                    .rev()
+                    .flat_map(|x| (0..depth).rev().flat_map(move |z| [x - 3, z - 2]));
+                assert!(rows[6..].iter().copied().eq(expected));
+            }
+        }
+        // A selection crossing both sides of the old grid may still fit.
+        let narrow = box_at(15, 31, 112, 31);
+        assert_eq!(request(&narrow, |_| Ok(())).unwrap().len(), 22);
+        let full = box_at(15, 31, 112, 32);
+        assert_eq!(request(&full, |_| Ok(())).unwrap().len(), 38);
+        assert!(
+            request(&full, |items| {
+                items[15] = items[0];
+                Ok(())
+            })
+            .is_err()
+        );
+        assert!(
+            request(&full, |items| {
+                items[15].y += 1;
+                Ok(())
+            })
+            .is_err()
+        );
+        let ninth = box_at(15, 31, 128, 31);
+        assert_eq!(request(&ninth, |_| panic!()).unwrap().len(), 6);
+        let over = box_at(15, 31, 80, 48);
+        assert_eq!(request(&over, |_| panic!()).unwrap().len(), 6);
+    }
+
     #[test]
     fn invalid_target_sets_never_reach_generation() {
         let selection = box_at(31, 31, 32, 32);

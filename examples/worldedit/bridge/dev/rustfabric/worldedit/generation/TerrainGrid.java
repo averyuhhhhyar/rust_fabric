@@ -25,27 +25,62 @@ import net.minecraft.world.level.chunk.status.ChunkStep;
 final class TerrainGrid {
     static final ChunkStep FEATURES = ChunkPyramid.GENERATION_PYRAMID.getStepTo(ChunkStatus.FEATURES);
     private int remaining = 1 << 20;
-    final StaticCache2D<GenerationChunkHolder> holders;
+    // Only allocate the dependency rectangle. Vanilla's per-request square
+    // views share these exact holders, including all existing decorations.
+    private final Layout layout;
+    private final Slot[] slots;
+
+    record Layout(int x0, int z0, int width, int depth, int border) {
+        static Layout forBox(int[] box, int border) {
+            int x = box[0] >> 4, z = box[2] >> 4;
+            int width = ((box[0] + box[3] - 1) >> 4) - x + 1;
+            int depth = ((box[2] + box[5] - 1) >> 4) - z + 1;
+            // width * depth <= 16 and width + depth <= 10. Even with
+            // padding this fits the old (2 * border + 5)^2 storage bound.
+            if (border < 0 || border > 10 || !TerrainSnapshot.allowed(width, depth)) {
+                throw new IllegalArgumentException("Detached generation bounds");
+            }
+            return new Layout(x - border, z - border, width + 2 * border, depth + 2 * border, border);
+        }
+
+        int index(int x, int z) {
+            int dx = x - x0;
+            int dz = z - z0;
+            // Check both axes. A Z overflow must not alias the next column.
+            if (dx < 0 || dz < 0 || dx >= width || dz >= depth) {
+                throw new IllegalArgumentException("Outside detached generation bounds");
+            }
+            return dx * depth + dz;
+        }
+
+        <T> StaticCache2D<T> window(int x, int z, T[] cells) {
+            return StaticCache2D.create(x, z, border, (cx, cz) -> cells[index(cx, cz)]);
+        }
+    }
 
     TerrainGrid(int[] box, LevelHeightAccessor height, PalettedContainerFactory factory) {
-        // Keep one dependency grid for the operation. A neighbor that
-        // already received decorations must never be regenerated.
-        int x = box[0] >> 4, z = box[2] >> 4;
-        int spanX = ((box[0] + box[3] - 1) >> 4) - x;
-        int spanZ = ((box[2] + box[5] - 1) >> 4) - z;
-        int padding = (Math.max(spanX, spanZ) + 1) / 2;
-        int border = FEATURES.getAccumulatedRadiusOf(ChunkStatus.EMPTY);
-        if (border > 10 || FEATURES.getAccumulatedRadiusOf(ChunkStatus.TERRAIN) > 1
+        if (FEATURES.getAccumulatedRadiusOf(ChunkStatus.TERRAIN) > 1
                 || FEATURES.getAccumulatedRadiusOf(ChunkStatus.NOISE_BIOMES) > 2) {
             throw new UnsupportedOperationException("Unexpected generation radii");
         }
-        holders = StaticCache2D.create(x + spanX / 2, z + spanZ / 2, border + padding,
-            (cx, cz) -> new Slot(new ProtoChunk(new ChunkPos(cx, cz), UpgradeData.EMPTY, height, factory, null)));
+        layout = Layout.forBox(box, FEATURES.getAccumulatedRadiusOf(ChunkStatus.EMPTY));
+        slots = new Slot[layout.width() * layout.depth()];
+        for (int x = layout.x0(); x < layout.x0() + layout.width(); x++) {
+            for (int z = layout.z0(); z < layout.z0() + layout.depth(); z++) {
+                var chunk = new ProtoChunk(new ChunkPos(x, z), UpgradeData.EMPTY, height, factory, null);
+                slots[layout.index(x, z)] = new Slot(chunk);
+            }
+        }
+    }
+
+    StaticCache2D<GenerationChunkHolder> window(ChunkPos center) {
+        return layout.window(center.x(), center.z(), slots);
     }
 
     ProtoChunk chunk(int x, int z) {
-        return ((Slot) holders.get(x, z)).chunk;
+        return slots[layout.index(x, z)].chunk;
     }
+
 
     // Decoration runs only on the invoking server thread. The write
     // budget and deadline apply to all features across all target chunks.

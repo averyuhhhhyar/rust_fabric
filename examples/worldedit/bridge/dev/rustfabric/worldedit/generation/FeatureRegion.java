@@ -6,8 +6,10 @@ package dev.rustfabric.worldedit.generation;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.GenerationChunkHolder;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.WorldGenRegion;
+import net.minecraft.util.StaticCache2D;
 import net.minecraft.world.DifficultyInstance;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.BlockGetter;
@@ -33,8 +35,9 @@ final class FeatureRegion extends WorldGenRegion {
     private final TerrainGrid grid;
     private LevelLightEngine light;
 
-    FeatureRegion(ServerLevel source, TerrainGrid grid, ProtoChunk center, long deadline) {
-        super(source, grid.holders, TerrainGrid.FEATURES, center);
+    FeatureRegion(ServerLevel source, TerrainGrid grid, StaticCache2D<GenerationChunkHolder> window,
+                  ProtoChunk center, long deadline) {
+        super(source, window, TerrainGrid.FEATURES, center);
         this.grid = grid;
         this.deadline = deadline;
         this.gameTime = source.getGameTime();

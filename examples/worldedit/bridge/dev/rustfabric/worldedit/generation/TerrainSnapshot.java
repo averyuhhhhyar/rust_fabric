@@ -18,17 +18,23 @@ final class TerrainSnapshot {
     // Matches Rust MAX_TERRAIN_CELLS. State + biome rows occupy at most 3 MiB.
     private static final int MAX_CELLS = 32 * 512 * 32;
 
+    static boolean allowed(int width, int depth) {
+        return width >= 1 && width <= 8 && depth >= 1 && depth <= 8 && width * depth <= 16;
+    }
+
     static boolean valid(int[] box, int minY, int height) {
         if (box.length < 6 || box.length > 38 || (box.length & 1) != 0 || height < 1 || height > 512) return false;
         int x = box[0], y = box[1], z = box[2], width = box[3], rows = box[4], depth = box[5];
-        if (width < 1 || width > 64 || depth < 1 || depth > 64 || rows < 1 || rows > height
+        if (width < 1 || width > 128 || depth < 1 || depth > 128 || rows < 1 || rows > height
                 || width * rows * depth > MAX_CELLS || y < minY || y + (long) rows > minY + (long) height
-                || x < -30_000_000 || x + (long) width > 30_000_000 || (x & 15) + width > 64
-                || z < -30_000_000 || z + (long) depth > 30_000_000 || (z & 15) + depth > 64) {
+                || x < -30_000_000 || x + (long) width > 30_000_000
+                || z < -30_000_000 || z + (long) depth > 30_000_000) {
             return false;
         }
         int lastX = (x + width - 1) >> 4, lastZ = (z + depth - 1) >> 4;
         int firstX = x >> 4, firstZ = z >> 4;
+        int columns = lastX - firstX + 1;
+        if (!allowed(columns, lastZ - firstZ + 1)) return false;
         if (box.length == 6) return firstX == lastX && firstZ == lastZ;
         // A list is the ordered set of requested chunks. Irregular
         // selections can skip any chunk not containing a selected point.
@@ -36,7 +42,7 @@ final class TerrainSnapshot {
         for (int i = 6; i < box.length; i += 2) {
             int cx = box[i], cz = box[i + 1];
             if (cx < firstX || cx > lastX || cz < firstZ || cz > lastZ) return false;
-            int bit = 1 << ((cx - firstX) + (cz - firstZ) * 4);
+            int bit = 1 << ((cx - firstX) + (cz - firstZ) * columns);
             if ((seen & bit) != 0) return false;
             seen |= bit;
         }
