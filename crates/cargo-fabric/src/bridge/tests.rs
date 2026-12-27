@@ -420,6 +420,48 @@ fn changed_raw_entries(old: &Path, new: &Path) -> Result<Vec<String>> {
     Ok(changed)
 }
 
+// Rename just one constant-pool method name and rebuild the ZIP. The
+// native binary, manifest and other classes remain from this exact build.
+pub(crate) fn check_hook_archive(project: &Project, jar: &Path, m: &Mod) -> Result<()> {
+    let prefix = inspect(project, jar)?.replace('.', "/");
+    let work = tempfile::tempdir_in(&project.target)?;
+    let bad = work.path().join("bad-hook.jar");
+    let mut archive = ZipArchive::new(fs::File::open(jar)?)?;
+    let mut reject = |owner: &str, name: &str, signature: &str| -> Result<()> {
+        let path = format!("{owner}.class");
+        let mut bytes = Vec::new();
+        archive.by_name(&path)?.read_to_end(&mut bytes)?;
+        let mut key = u16::try_from(name.len())?.to_be_bytes().to_vec();
+        key.extend_from_slice(name.as_bytes());
+        let at = bytes
+            .windows(key.len())
+            .position(|s| s == key)
+            .with_context(|| format!("missing {owner}.{name}"))?;
+        bytes[at + key.len() - 1] = b'X';
+        change_entry(jar, &bad, &path, Some(&bytes))?;
+        let error = inspect(project, &bad).unwrap_err();
+        let expected = format!("{owner}.{name}{signature}");
+        ensure!(
+            error.to_string().contains(&expected),
+            "expected {expected}, got {error}"
+        );
+        Ok(())
+    };
+    for (function, signature) in [("sum", "(II)I"), ("product", "(II)J")] {
+        let (id, hook) = m
+            .hooks
+            .iter()
+            .find(|(_, hook)| hook.function == function)
+            .with_context(|| format!("missing hook {function}"))?;
+        let wrapper = format!("org/rustfabric/generated/H{id}");
+        reject(&wrapper, "call", signature)?;
+        if !hook.panama() {
+            reject(&wrapper, "invoke", "(Ljava/lang/Class;II)I")?;
+        }
+    }
+    reject(&format!("{prefix}/NativeBridge"), "ensureLoaded", "()V")
+}
+
 /// Verify the scoped event ABI, then remove its class or invalidate a method
 /// without corrupting the ZIP. These must fail before any native code runs.
 pub(crate) fn check_session_archive(project: &Project, jar: &Path) -> Result<()> {

@@ -6,7 +6,7 @@ use crate::{
     tools::Tools,
 };
 use anyhow::{Context, Result, bail, ensure};
-use cafebabe::{MethodAccessFlags, ParseOptions};
+use cafebabe::{ClassAccessFlags, ClassFile, MethodAccessFlags, ParseOptions};
 use fabric_codegen::usage::Plan;
 use serde_json::{Value, json};
 use std::{
@@ -723,6 +723,21 @@ pub fn resources(
     Ok(())
 }
 
+// Only generated cross-package calls use this contract. Mixin targets,
+// reflection targets and author-supplied classes may be instance-based.
+fn public_static(class: &ClassFile<'_>, name: &str, descriptor: &str) -> bool {
+    class.access_flags.contains(ClassAccessFlags::PUBLIC)
+        && !class.access_flags.contains(ClassAccessFlags::INTERFACE)
+        && class.methods.iter().any(|method| {
+            *method.name == *name
+                && method
+                    .access_flags
+                    .contains(MethodAccessFlags::PUBLIC | MethodAccessFlags::STATIC)
+                && !method.access_flags.contains(MethodAccessFlags::NATIVE)
+                && method.descriptor.to_string() == descriptor
+        })
+}
+
 /// Check selected adapters against the native declarations even for a JAR
 /// that was supplied to `test --jar` after the original build.
 pub fn inspect(
@@ -761,6 +776,12 @@ pub fn inspect(
             == m.hooks.values().any(|hook| hook.segment_name().is_some()),
         "unexpected or missing Panama segment validation"
     );
+    if m.hooks.values().any(|hook| hook.action != "reflect") {
+        ensure!(
+            public_static(&parsed, "ensureLoaded", "()V"),
+            "missing public static {prefix}/NativeBridge.ensureLoaded()V"
+        );
+    }
     let mut exports = BTreeMap::<String, Vec<(&str, String)>>::new();
     for (id, hook) in &m.hooks {
         if hook.action == "reflect" {
@@ -788,29 +809,30 @@ pub fn inspect(
             &bytes,
             ParseOptions::default().parse_bytecode(false),
         )?;
-        let invoke = if hook.panama() {
-            hook.signature.clone()
-        } else {
-            hook.signature.replacen('(', "(Ljava/lang/Class;", 1)
-        };
-        let name = if hook.panama() { "call" } else { "invoke" };
         ensure!(
-            *class.this_class == wrapper
-                && class.methods.iter().any(|m| *m.name == *name
-                    && m.access_flags.contains(MethodAccessFlags::STATIC)
-                    && m.access_flags.contains(MethodAccessFlags::NATIVE) != hook.panama()
-                    && m.descriptor.to_string() == invoke),
-            "generated Java hook ABI mismatch for {id}"
+            *class.this_class == wrapper,
+            "unexpected Java hook class {wrapper}"
         );
-        if let Some(descriptor) = hook.segment_descriptor() {
+        ensure!(
+            public_static(&class, "call", &hook.signature),
+            "missing public static {wrapper}.call{}",
+            hook.signature
+        );
+        if !hook.panama() {
+            let invoke = hook.signature.replacen('(', "(Ljava/lang/Class;", 1);
             ensure!(
-                class.methods.iter().any(|method| *method.name == *"call"
+                class.methods.iter().any(|method| *method.name == *"invoke"
                     && method
                         .access_flags
-                        .contains(MethodAccessFlags::PUBLIC | MethodAccessFlags::STATIC)
-                    && !method.access_flags.contains(MethodAccessFlags::NATIVE)
-                    && method.descriptor.to_string() == descriptor),
-                "generated segment ABI mismatch for {id}"
+                        .contains(MethodAccessFlags::STATIC | MethodAccessFlags::NATIVE)
+                    && method.descriptor.to_string() == invoke),
+                "missing static native {wrapper}.invoke{invoke}"
+            );
+        }
+        if let Some(descriptor) = hook.segment_descriptor() {
+            ensure!(
+                public_static(&class, "call", &descriptor),
+                "missing public static {wrapper}.call{descriptor}"
             );
         }
         if hook.action == "export" {
@@ -842,13 +864,8 @@ pub fn inspect(
         );
         for (name, descriptor) in methods {
             ensure!(
-                class.methods.iter().any(|method| *method.name == *name
-                    && method
-                        .access_flags
-                        .contains(MethodAccessFlags::PUBLIC | MethodAccessFlags::STATIC)
-                    && !method.access_flags.contains(MethodAccessFlags::NATIVE)
-                    && method.descriptor.to_string() == descriptor),
-                "missing Java export {adapter}.{name}{descriptor}"
+                public_static(&class, name, &descriptor),
+                "missing public static Java export {adapter}.{name}{descriptor}"
             );
         }
     }

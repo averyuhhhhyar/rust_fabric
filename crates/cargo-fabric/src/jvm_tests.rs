@@ -110,7 +110,8 @@ fn checked_hooks() -> Result<()> {
     let tools = Tools::new(false)?;
     let project = Project::find(Some("hooks-fixture"), None)?;
     let lib = project.build(&tools, &tools::platform(), true, false)?;
-    let jar = bridge::package(&tools, &project, &[lib], "-checked")?;
+    let jar = bridge::package(&tools, &project, std::slice::from_ref(&lib), "-checked")?;
+    bridge::check_hook_archive(&project, &jar, &lib.metadata)?;
     let source = std::fs::read_to_string(jar.with_extension("java"))?;
     ensure!(
         !source.contains("NotLinked"),
