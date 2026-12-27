@@ -70,6 +70,7 @@ impl EditSession<'_, '_, '_> {
                         }
                     }
                 }
+                self.meter.operation(self.source, 2, 2)?;
                 edits.push(p.into(), target)?;
             }
             changed += edits.len();
@@ -156,6 +157,7 @@ impl EditSession<'_, '_, '_> {
                 for (at, key, known) in batch.drain(..) {
                     if known.is_some() {
                         self.state.trace.record_biome(at, false);
+                        self.meter.operation(self.source, 2, 2)?;
                         edits.push(at.into(), key)?;
                         continue;
                     }
@@ -168,11 +170,13 @@ impl EditSession<'_, '_, '_> {
                     if !accepted {
                         continue;
                     }
+                    self.meter.operation(self.source, 2, 2)?;
                     edits.push(at.into(), key)?;
                 }
                 points.clear();
             } else {
                 for (at, key, _) in batch.drain(..) {
+                    self.meter.operation(self.source, 2, 2)?;
                     edits.push(at.into(), key)?;
                 }
             }
@@ -316,6 +320,7 @@ impl EditSession<'_, '_, '_> {
                 let mut edits = BiomeEdits::with_capacity(batch.len());
                 for &index in batch {
                     let i = index as usize;
+                    self.meter.operation(self.source, 2, 2)?;
                     edits.push(
                         bounds.point_at(i).into(),
                         &data.palette[data.cells[i] as usize],

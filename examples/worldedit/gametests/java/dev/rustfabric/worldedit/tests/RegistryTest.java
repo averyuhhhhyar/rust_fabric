@@ -201,6 +201,7 @@ public final class RegistryTest {
         String oldState = "minecraft:oak_log[axis=x]";
         var upgraded = fixer.fixUp(DataFixer.FixTypes.BLOCK_STATE, oldState, Constants.DATA_VERSION_MC_1_13_2);
         test.assertTrue(oldState.equals(upgraded), "Legacy block state fields: " + upgraded);
+        CommandBlockLive.check(test);
         System.out.println("RF_REGISTRY live state ids, typed properties, tags and state conversion OK");
         test.succeed();
     }

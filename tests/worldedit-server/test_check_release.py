@@ -20,10 +20,11 @@ class Release(unittest.TestCase):
         self.package = {
             "version": "test",
             "license": "GPL-3.0-or-later",
-            "metadata": {"fabric": {}},
+            "metadata": {"fabric": {"mixins": list(release.MIXINS)}},
         }
         self.metadata = {
             "id": "worldedit",
+            "mixins": list(release.MIXINS),
             "version": "test",
             "license": self.package["license"],
         }
@@ -32,7 +33,7 @@ class Release(unittest.TestCase):
         example = self.jar.parent / "example"
         (example / "resources").mkdir(parents=True)
         (example / "Cargo.toml").touch()
-        for name in ("LICENSE.txt", "NOTICE.txt"):
+        for name in ("LICENSE.txt", "NOTICE.txt", *release.MIXINS):
             (example / "resources" / name).write_bytes(
                 (release.EXAMPLE / "resources" / name).read_bytes()
             )
@@ -40,10 +41,15 @@ class Release(unittest.TestCase):
         adapter = bridge / "com/sk89q/worldedit/Example.java"
         adapter.parent.mkdir(parents=True)
         adapter.touch()
+        for config in release.MIXINS.values():
+            root = bridge.joinpath(*config["package"].split("."))
+            root.mkdir(parents=True)
+            for owner in config.get("server", []) + config.get("mixins", []):
+                (root / f"{owner}.java").touch()
         self.enterContext(patch.object(release, "EXAMPLE", example))
         self.owners = [
             ".".join(source.relative_to(bridge).with_suffix("").parts)
-            for source in (bridge / "com/sk89q").rglob("*.java")
+            for source in bridge.rglob("*.java")
         ] + ["dev.rustfabric.examples.worldedit.NativeBridge"]
         self.files = {
             "META-INF/MANIFEST.MF": b"Manifest-Version: 1.0\r\n\r\n",
@@ -51,7 +57,7 @@ class Release(unittest.TestCase):
             release.NATIVE: b"fixture",
             release.CHECKSUM: hashlib.sha256(b"fixture").digest(),
         }
-        for path in ("LICENSE.txt", "NOTICE.txt"):
+        for path in ("LICENSE.txt", "NOTICE.txt", *release.MIXINS):
             self.files[path] = (release.EXAMPLE / "resources" / path).read_bytes()
         for owner in self.owners:
             self.files[owner.replace(".", "/") + ".class"] = b"fixture"
@@ -75,6 +81,32 @@ class Release(unittest.TestCase):
             release.tomllib, "loads", return_value={"package": self.package}
         ):
             self.assertEqual(release.check(self.jar), digest)
+
+    def test_mixin_inventory(self):
+        self.check()
+        with (
+            patch.dict(self.package["metadata"]["fabric"], {"mixins": []}),
+            self.assertRaisesRegex(ValueError, "mixin selection"),
+        ):
+            self.check()
+        for name in release.MIXINS:
+            with (
+                self.subTest(name=name),
+                patch.dict(self.files, {name: b"{}"}),
+                self.assertRaisesRegex(ValueError, "Resource mismatch"),
+            ):
+                self.check()
+            path = release.EXAMPLE / "resources" / name
+            path.write_bytes(b"{}")
+            with (
+                patch.dict(self.files, {name: b"{}"}),
+                self.assertRaisesRegex(ValueError, "mixin configuration"),
+            ):
+                self.check()
+            path.write_bytes(self.files[name])
+        self.owners.remove("dev.rustfabric.worldedit.mixin.TickTime")
+        with self.assertRaisesRegex(ValueError, "Missing mixin class"):
+            self.check()
 
     def test_generated_wrappers_match_hooks(self):
         key = "0123456789abcdef01234567"
@@ -108,7 +140,11 @@ class Release(unittest.TestCase):
                 self.assertRaisesRegex(ValueError, "Resource mismatch"),
             ):
                 self.check()
-        for field in ({"license": "other"}, {"jars": ["extra.jar"]}):
+        for field in (
+            {"license": "other"},
+            {"jars": ["extra.jar"]},
+            {"mixins": ["unknown.json"]},
+        ):
             self.files["fabric.mod.json"] = json.dumps(self.metadata | field).encode()
             with self.assertRaisesRegex(ValueError, "metadata"):
                 self.check()

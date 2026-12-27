@@ -27,6 +27,7 @@ pub(super) struct Policy {
     blocks: Cell<Option<i32>>,
     timeout: Cell<Option<i32>>,
     tracing: Cell<bool>,
+    watchdog_disabled: Cell<bool>,
     // Before explicit publication preserve the dimension-local fallback
     // used by a non-locatable command source.
     placement: Cell<Option<Placement>>,
@@ -41,6 +42,7 @@ impl Policy {
         state.change_limit = self.blocks.get();
         state.timeout = self.timeout.get();
         state.trace.set_active(self.tracing.get());
+        state.watchdog_disabled = self.watchdog_disabled.get();
         if let Some(anchor) = self.placement.get() {
             state.set_placement(anchor);
         }
@@ -139,6 +141,7 @@ fn reorder(identity: &[u8], action: i32) -> i32 {
                 entry.policy.blocks.set(None);
                 entry.policy.timeout.set(None);
                 entry.policy.tracing.set(false);
+                entry.policy.watchdog_disabled.set(false);
                 entry.policy.placement.set(Some(Placement::default()));
             }
             match entry.policy.mode.get() {
@@ -377,6 +380,45 @@ fn tracing(identity: &[u8], action: i32) -> i32 {
     }
 }
 
+// LocalSession defaults to active. Keep this transient policy with the
+// actor, independent of the current dimension and trace action.
+pub(crate) fn set_watchdog(
+    key: &str,
+    state: &mut super::LocalSession,
+    active: bool,
+) -> crate::Result<()> {
+    SESSIONS
+        .with_borrow(|all| {
+            all.get(key)
+                .map(|entry| entry.policy.watchdog_disabled.set(!active))
+        })
+        .ok_or_else(|| crate::Error::message("The edit session has closed."))?;
+    state.watchdog_disabled = !active;
+    Ok(())
+}
+
+#[fabric::java_export(class = "dev.rustfabric.worldedit.SessionPolicy", abi = "panama")]
+fn watchdog(identity: &[u8], action: i32) -> i32 {
+    let Ok(key) = str::from_utf8(identity) else {
+        return -1;
+    };
+    if key.is_empty() {
+        return -1;
+    }
+    match action {
+        -1 => SESSIONS.with_borrow(|all| {
+            i32::from(
+                !all.get(key)
+                    .is_some_and(|entry| entry.policy.watchdog_disabled.get()),
+            )
+        }),
+        0 | 1 => write(key, action, |policy| {
+            policy.watchdog_disabled.set(action == 0)
+        }),
+        _ => -1,
+    }
+}
+
 fn write(key: &str, result: i32, apply: impl FnOnce(&Policy)) -> i32 {
     SESSIONS.with_borrow_mut(|all| {
         let entry = all.entry(key.to_owned()).or_default();
@@ -392,6 +434,35 @@ fn write(key: &str, result: i32, apply: impl FnOnce(&Policy)) -> i32 {
 mod tests {
     use super::*;
     use crate::local_session::{clear, existing, for_actor};
+
+    #[test]
+    fn watchdog_is_active_by_default_and_tracks_only_this_actor() {
+        clear();
+        assert_eq!(watchdog(b"a", -1), 1);
+        assert_eq!(watchdog(b"", 0), -1);
+        assert_eq!(watchdog(b"a", 2), -1);
+        assert_eq!(watchdog(&[0xff], 1), -1);
+        assert!(existing("a").is_none());
+        assert_eq!(watchdog(b"a", 0), 0);
+        let owner = existing("a").unwrap();
+        {
+            let mut actor = owner.borrow_mut();
+            let state = actor.in_world("one".into()).0;
+            assert!(state.watchdog_disabled);
+            assert_eq!(watchdog(b"a", 1), -2);
+            assert_eq!(watchdog(b"a", -1), 0);
+            set_watchdog("a", state, true).unwrap();
+            assert!(!actor.in_world("two".into()).0.watchdog_disabled);
+            assert_eq!(watchdog(b"a", -1), 1);
+        }
+        assert_eq!(watchdog(b"a", 0), 0);
+        assert_eq!(watchdog(b"b", -1), 1);
+        super::super::disconnect("a");
+        assert_eq!(watchdog(b"a", -1), 0);
+        assert_eq!(reorder(b"a", -1), 2);
+        assert_eq!(watchdog(b"a", -1), 1);
+        clear();
+    }
 
     #[test]
     fn tracing_follows_the_actor_but_never_toggles_a_busy_operation() {

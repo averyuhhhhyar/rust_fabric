@@ -272,13 +272,24 @@ fn parse(value: &str) -> Result<bool> {
     }
 }
 
-/// GeneralCommands.watchdog checks for a platform provider after argument
-/// conversion. Rust Fabric has no such provider and leaves the server's
-/// watchdog and tick scheduling untouched.
-pub(super) fn watchdog(_call: &mut Call, args: &mut Arguments) -> Result<()> {
-    args.next().map(parse).transpose()?;
+/// Resolve the platform provider after Piston has parsed the argument.
+pub(super) fn watchdog(call: &mut Call, args: &mut Arguments) -> Result<()> {
+    let mode = args
+        .next()
+        .map(parse)
+        .transpose()?
+        .unwrap_or(call.state.watchdog_disabled);
     args.finish()?;
-    Err(Error::message("This platform has no watchdog hook."))
+    if !crate::edit_session::watchdog::available(call.source)? {
+        return Err(Error::message("This platform has no watchdog hook."));
+    }
+    let name = if mode { "active" } else { "inactive" };
+    if mode != call.state.watchdog_disabled {
+        return Err(Error::message(format!("Watchdog hook already {name}.")));
+    }
+    let id = call.source.player_id()?.unwrap_or_default();
+    crate::local_session::set_watchdog(&id, call.state, mode)?;
+    call.info(format!("Watchdog hook now {name}."))
 }
 
 pub(super) fn toggle(call: &mut Call, args: &mut Arguments) -> Result<()> {

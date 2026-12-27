@@ -174,7 +174,7 @@ public class LocalSession {
         if (session.getSurvivalExtent() != null) {
             session.getSurvivalExtent().setStripNbt(!actor.hasPermission("worldedit.setnbt"));
         }
-        session.setTickingWatchdog(tickingWatchdog);
+        session.setTickingWatchdog(isTickingWatchdog());
     }
 
     private LiveEdits liveEdits() {

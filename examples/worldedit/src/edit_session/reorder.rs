@@ -240,6 +240,7 @@ impl Queue {
     pub(crate) fn write_plain(
         self,
         source: &mut Context,
+        meter: &mut super::watchdog::Meter,
         history: Option<&mut crate::history::ChangeSet>,
         mut observe: impl FnMut(BlockPos, i32),
     ) -> Result<()> {
@@ -263,14 +264,18 @@ impl Queue {
             }
         }
         let mut completed = 0;
-        let result = plan.submit(|edits, tags| {
-            crate::history::write_batches(source, edits, tags, |start, old| {
-                completed += old.states.len();
-                for ((at, _), raw) in edits.iter().skip(start).zip(old.states) {
-                    observe(at, raw);
-                }
-            })
-        });
+        let result = plan.submit_with(
+            source,
+            |source| meter.operation(source, 0, 1),
+            |source, edits, tags| {
+                crate::history::write_batches(source, edits, tags, |start, old| {
+                    completed += old.states.len();
+                    for ((at, _), raw) in edits.iter().skip(start).zip(old.states) {
+                        observe(at, raw);
+                    }
+                })
+            },
+        );
         if let Some(history) = history {
             if result.is_ok() {
                 self.remember_plain(history, &initial, self.rows != plan.0.len());
@@ -336,6 +341,7 @@ impl Queue {
     pub(crate) fn write(
         self,
         source: &mut Context,
+        meter: &mut super::watchdog::Meter,
         history: Option<&mut crate::history::ChangeSet>,
     ) -> Result<()> {
         if self.windows.is_empty() {
@@ -369,6 +375,9 @@ impl Queue {
                 let Some(old) = StateId::from_raw(prior) else {
                     continue;
                 };
+                // MultiStageReorder checks the existing state at the
+                // inner extent, even when a later write replaces it.
+                meter.operation(source, 0, 1)?;
                 let old = classify(source, &mut cache, old)?;
                 let next = classify(source, &mut cache, state)?;
                 stages.put(at, old.priority, next, state, input.tags.get(row), air);
@@ -386,11 +395,15 @@ impl Queue {
         }
         let plan = Plan(ordered(source, combined)?);
         let mut completed = 0;
-        let result = plan.submit(|batch, entities| {
-            crate::history::write_batches(source, batch, entities, |_, old| {
-                completed += old.states.len();
-            })
-        });
+        let result = plan.submit_with(
+            source,
+            |source| meter.operation(source, 0, 1),
+            |source, batch, entities| {
+                crate::history::write_batches(source, batch, entities, |_, old| {
+                    completed += old.states.len();
+                })
+            },
+        );
         if let Some(history) = history {
             if result.is_ok() {
                 // Count the logical edits, including repeated locations.
@@ -419,24 +432,35 @@ impl<'a> Plan<'a> {
         self.0.iter().copied()
     }
 
+    #[cfg(test)]
     fn submit(&self, mut write: impl FnMut(&Edits, &BlockEntities) -> Result<()>) -> Result<()> {
+        self.submit_with(&mut (), |_| Ok(()), |_, edits, tags| write(edits, tags))
+    }
+
+    fn submit_with<T>(
+        &self,
+        owner: &mut T,
+        mut place: impl FnMut(&mut T) -> Result<()>,
+        mut write: impl FnMut(&mut T, &Edits, &BlockEntities) -> Result<()>,
+    ) -> Result<()> {
         let mut batch = Edits::with_capacity(self.0.len().min(BATCH));
         let mut entities = BlockEntities::default();
         for (at, state, tag) in self.rows() {
             if batch.len() == BATCH
                 || tag.is_some_and(|t| entities.encoded_len() + 8 + t.len() > MAX_ENTITY_BYTES)
             {
-                write(&batch, &entities)?;
+                write(owner, &batch, &entities)?;
                 batch.clear();
                 entities.clear();
             }
             if let Some(tag) = tag {
                 entities.insert(batch.len(), Arc::clone(tag))?;
             }
+            place(owner)?;
             batch.push(at, state);
         }
         if !batch.is_empty() {
-            write(&batch, &entities)?;
+            write(owner, &batch, &entities)?;
         }
         Ok(())
     }

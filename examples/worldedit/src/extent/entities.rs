@@ -304,6 +304,14 @@ pub(crate) struct Changes {
 }
 
 impl Changes {
+    pub(crate) fn created_roots(&self, undo: bool) -> usize {
+        if self.spawn != undo {
+            self.rows.len()
+        } else {
+            0
+        }
+    }
+
     pub(crate) fn cut(rows: &[Snapshot]) -> Self {
         Self {
             recorded: false,

@@ -11,6 +11,7 @@ import com.sk89q.worldedit.extension.platform.Actor;
 import com.sk89q.worldedit.extension.platform.Capability;
 import com.sk89q.worldedit.extension.platform.MultiUserPlatform;
 import com.sk89q.worldedit.extension.platform.Preference;
+import com.sk89q.worldedit.extension.platform.Watchdog;
 import com.sk89q.worldedit.internal.block.BlockStateIdAccess;
 import com.sk89q.worldedit.util.SideEffect;
 import com.sk89q.worldedit.util.io.ResourceLoader;
@@ -41,6 +42,7 @@ public abstract class CoreMcPlatform extends AbstractPlatform implements MultiUs
     private final CoreMcTransmogrifier states;
     private final String version;
     private volatile MinecraftServer attached;
+    private CoreMcWatchdog watchdog;
     private volatile CoreMcPermissionsProvider permissions;
     private volatile boolean hooks;
     private boolean cui;
@@ -64,6 +66,9 @@ public abstract class CoreMcPlatform extends AbstractPlatform implements MultiUs
         if (!server.isSameThread()) throw new IllegalStateException("Server thread required");
         if (attached != null) throw new IllegalStateException("Server already attached");
         this.cui = cui;
+        if (server instanceof net.minecraft.server.dedicated.DedicatedServer) {
+            watchdog = new CoreMcWatchdog(server);
+        }
         attached = server;
     }
 
@@ -74,8 +79,15 @@ public abstract class CoreMcPlatform extends AbstractPlatform implements MultiUs
     protected final void detach(MinecraftServer server) {
         if (!owns(server)) return;
         attached = null;
+        if (watchdog != null) watchdog.detach();
+        watchdog = null;
         cui = false;
         registries.invalidateTags();
+    }
+
+    @Override public Watchdog getWatchdog() {
+        MinecraftServer server = attached;
+        return server != null && server.isSameThread() ? watchdog : null;
     }
 
     private MinecraftServer server() {

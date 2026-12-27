@@ -4,11 +4,14 @@
 package com.sk89q.worldedit.coremc;
 
 import com.sk89q.worldedit.blocks.BaseItemStack;
+import com.sk89q.worldedit.coremc.internal.CoreMcBlockCommandSender;
 import com.sk89q.worldedit.coremc.internal.CoreMcCommandSender;
 import com.sk89q.worldedit.coremc.internal.CoreMcInventory;
 import com.sk89q.worldedit.coremc.internal.CoreMcPlatform;
 import com.sk89q.worldedit.coremc.internal.CoreMcPlayer;
 import com.sk89q.worldedit.coremc.internal.CoreMcWorld;
+import com.sk89q.worldedit.coremc.mixin.AccessorCommandSourceStack;
+import com.sk89q.worldedit.coremc.mixin.CommandBlockSourceAccess;
 import com.sk89q.worldedit.entity.Player;
 import com.sk89q.worldedit.extension.platform.Actor;
 import com.sk89q.worldedit.internal.block.BlockStateIdAccess;
@@ -125,7 +128,23 @@ public abstract class CoreMcAdapter {
     }
 
     public Actor adaptCommandSource(CommandSourceStack source) {
+        if (!source.getServer().isSameThread()) throw new IllegalStateException("Server thread required");
         if (source.isPlayer()) return fromNativePlayer(source.getPlayer());
+        var platform = getPlatform();
+        if (platform.getConfiguration().commandBlockSupport
+                && source instanceof AccessorCommandSourceStack stack) {
+            var sender = stack.getSource();
+            if (sender instanceof CommandBlockSourceAccess scoped) {
+                if (scoped.rf$worldedit$closed() || scoped.rf$worldedit$level() != source.getLevel()) {
+                    throw new IllegalStateException("Command block source is closed or belongs to a different level");
+                }
+                return new CoreMcBlockCommandSender(platform, scoped.rf$worldedit$block(),
+                    source.getLevel(), source.getPosition());
+            }
+            if (sender instanceof net.minecraft.world.level.BaseCommandBlock block) {
+                return new CoreMcBlockCommandSender(platform, block, source.getLevel(), source.getPosition());
+            }
+        }
         return new CoreMcCommandSender(source);
     }
 }

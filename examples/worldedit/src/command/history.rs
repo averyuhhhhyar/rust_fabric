@@ -45,6 +45,7 @@ fn replay(
                 session.reorder,
                 session.effects,
                 cached.map_or("", Lookup::cached_name),
+                session.watchdog_disabled,
             ) {
                 Ok(true) => done += 1,
                 Ok(false) => break,

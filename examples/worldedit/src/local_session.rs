@@ -5,7 +5,7 @@ pub(crate) mod expiry;
 mod order;
 pub(crate) use order::{
     EffectOrigin, SessionLimit, clipboard as exchange, mask, set_command_effects,
-    set_command_order, set_command_placement, set_command_tracing, snapshot, zone,
+    set_command_order, set_command_placement, set_command_tracing, set_watchdog, snapshot, zone,
 };
 mod placement;
 mod preference;
@@ -35,6 +35,7 @@ pub struct LocalSession {
     pub(crate) mask: Option<Mask>,
     pub(crate) change_limit: Option<i32>,
     pub(crate) timeout: Option<i32>,
+    pub(crate) watchdog_disabled: bool,
     pub(crate) trace: crate::command::trace::Trace,
     pub(crate) reorder: Reorder,
     pub(crate) effects: crate::util::side_effect_set::SideEffectSet,

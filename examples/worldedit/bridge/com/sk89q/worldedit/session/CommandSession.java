@@ -138,6 +138,18 @@ final class CommandSession extends LocalSession implements ToolInput.Owner, Live
         }
     }
 
+    @Override public boolean isTickingWatchdog() {
+        if (bindingId == 0 || liveServer() == null) return super.isTickingWatchdog();
+        return SessionPolicy.watchdog(identity, -1) == 1;
+    }
+
+    @Override public void setTickingWatchdog(boolean enabled) {
+        if (bindingId != 0 && liveServer() != null && SessionPolicy.watchdog(identity, enabled ? 1 : 0) < 0) {
+            throw new IllegalStateException("Cannot change watchdog mode during an operation");
+        }
+        super.setTickingWatchdog(enabled);
+    }
+
     @Override public boolean isTracingActions() {
         if (bindingId == 0 || liveServer() == null) return super.isTracingActions();
         return SessionPolicy.tracing(identity, -1) == 1;

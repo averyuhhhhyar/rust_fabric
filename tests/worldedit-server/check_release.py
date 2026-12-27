@@ -21,6 +21,23 @@ NATIVE = f"natives/{PLATFORM}/libworldedit.so"
 CHECKSUM = f"META-INF/rust-fabric/worldedit/{PLATFORM}.sha256"
 
 
+MIXINS = {
+    "worldedit-watchdog.mixins.json": {
+        "required": True,
+        "package": "dev.rustfabric.worldedit.mixin",
+        "compatibilityLevel": "JAVA_25",
+        "server": ["TickTime"],
+        "injectors": {"defaultRequire": 1},
+    },
+    "worldedit-command-sources.mixins.json": {
+        "required": True,
+        "package": "com.sk89q.worldedit.coremc.mixin",
+        "compatibilityLevel": "JAVA_25",
+        "mixins": ["AccessorCommandSourceStack", "CommandBlockSourceAccess"],
+    },
+}
+
+
 def members(archive):
     names = set()
     for entry in archive.infolist():
@@ -100,6 +117,18 @@ def verify(archive, generated, package, hooks):
         for name in ("LICENSE.txt", "NOTICE.txt")
     }
     root = EXAMPLE / "resources"
+    if package["metadata"]["fabric"].get("mixins") != list(MIXINS):
+        raise ValueError("Unexpected WorldEdit mixin selection")
+    for name, config in MIXINS.items():
+        local = root / name
+        if local.is_symlink() or not local.is_file():
+            raise ValueError(f"Missing local mixin configuration {name}")
+        resources[name] = local.read_bytes()
+        if json.loads(resources[name]) != config:
+            raise ValueError(f"Unexpected mixin configuration {name}")
+        for owner in config.get("mixins", []) + config.get("server", []):
+            if f"{config['package']}.{owner}" not in generated:
+                raise ValueError(f"Missing mixin class {owner}")
     for path in root.rglob("*"):
         name = path.relative_to(root).as_posix()
         if path.is_symlink():
@@ -162,6 +191,7 @@ def verify(archive, generated, package, hooks):
         or meta["version"] != package["version"]
         or meta["license"] != "GPL-3.0-or-later"
         or meta["license"] != package["license"]
+        or meta.get("mixins") != list(MIXINS)
         or meta.get("jars")
     ):
         raise ValueError("Unexpected WorldEdit metadata")

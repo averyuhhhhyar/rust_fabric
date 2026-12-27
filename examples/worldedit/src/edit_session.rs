@@ -9,6 +9,7 @@ pub(crate) mod mining;
 pub(crate) mod post_edit;
 mod region;
 pub(crate) mod reorder;
+pub(crate) mod watchdog;
 use crate::{
     Error, Result,
     function::{BlockCatalog, Mask, Pattern},
@@ -59,6 +60,7 @@ pub(crate) struct EditSession<'a, 'env, 'local> {
     state: &'a mut LocalSession,
     pos: Position,
     limit: Option<BlockLimit>,
+    meter: watchdog::Meter,
     pending: Edits,
     deferred: reorder::Queue,
     entities: BlockEntities,
@@ -97,6 +99,7 @@ impl<'a, 'env, 'local> EditSession<'a, 'env, 'local> {
         let change = ChangeSet::begin(source)?;
         let mut session = Self {
             limit: BlockLimit::new(limit),
+            meter: watchdog::Meter::new(state.watchdog_disabled),
             source,
             state,
             pos,
@@ -123,6 +126,8 @@ impl<'a, 'env, 'local> EditSession<'a, 'env, 'local> {
         mut changes: crate::extent::entities::Changes,
     ) -> Result<usize> {
         self.flush()?;
+        self.meter
+            .direct(self.source, changes.created_roots(false))?;
         let result = changes.commit(self.source);
         if changes.is_recorded() {
             self.history.occupants.push(changes);
@@ -149,6 +154,7 @@ impl<'a, 'env, 'local> EditSession<'a, 'env, 'local> {
         if mode == reorder::Reorder::None {
             return std::mem::take(&mut self.deferred).write_plain(
                 self.source,
+                &mut self.meter,
                 Some(&mut self.history),
                 |at, raw| self.state.trace.world_result(at.into(), raw),
             );
@@ -190,7 +196,11 @@ impl<'a, 'env, 'local> EditSession<'a, 'env, 'local> {
     pub fn flush(&mut self) -> Result<()> {
         if self.state.reorder == reorder::Reorder::Multi {
             self.deferred.push(&mut self.pending, &mut self.entities)?;
-            return std::mem::take(&mut self.deferred).write(self.source, Some(&mut self.history));
+            return std::mem::take(&mut self.deferred).write(
+                self.source,
+                &mut self.meter,
+                Some(&mut self.history),
+            );
         }
         if self.state.reorder == reorder::Reorder::None {
             self.end_window()?;
@@ -360,6 +370,13 @@ impl<'a, 'env, 'local> EditSession<'a, 'env, 'local> {
     }
 
     fn enqueue(&mut self, p: Point, state: StateId, tag: Option<&Arc<[u8]>>) -> Result<()> {
+        // ChangeSetExtent reads the old state before setting the new
+        // state. A buffered write reaches the world in the final plan.
+        self.meter.operation(
+            self.source,
+            2,
+            1 + u8::from(self.state.reorder == reorder::Reorder::Fast),
+        )?;
         if let Some(tag) = tag {
             if self.entities.encoded_len() + 8 + tag.len() > MAX_ENTITY_BYTES {
                 self.end_window()?;

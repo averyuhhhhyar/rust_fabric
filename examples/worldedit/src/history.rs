@@ -153,12 +153,19 @@ impl ChangeSet {
         mode: Reorder,
         effects: SideEffectSet,
         cached: &str,
+        watchdog_disabled: bool,
     ) -> Result<()> {
         if let Some(ticket) = &self.live {
             return ticket.replay(source, redo, cached, self.instance, &mut self.occupants);
         }
         let mut post = PostEdit::default();
-        let result = self.replay_changes(source, redo, mode, &mut post);
+        let result = self.replay_changes(
+            source,
+            redo,
+            mode,
+            &mut post,
+            &mut crate::edit_session::watchdog::Meter::new(watchdog_disabled),
+        );
         result.and(post.commit(source, effects))
     }
 
@@ -168,6 +175,7 @@ impl ChangeSet {
         redo: bool,
         mode: Reorder,
         post: &mut PostEdit,
+        meter: &mut crate::edit_session::watchdog::Meter,
     ) -> Result<()> {
         let tags = if redo { &self.after } else { &self.before };
         if mode == Reorder::Multi {
@@ -177,17 +185,24 @@ impl ChangeSet {
         }
         if !redo {
             for changes in self.occupants.iter_mut().rev() {
+                meter.direct(source, changes.created_roots(!redo))?;
                 changes.replay(source, redo)?;
             }
             for changes in self.biomes.iter().rev() {
+                meter.direct(source, changes.len())?;
                 changes.undo(source)?;
             }
         }
         let mut queued = reorder::Queue::default();
         let mut write = |edits: &mut Edits, entities: &mut BlockEntities| {
+            // Replay bypasses change tracking and does not read the
+            // old block through ChangeSetExtent a second time.
+            for _ in 0..edits.len() {
+                meter.operation(source, 1, u8::from(mode == Reorder::Fast))?;
+            }
             if mode != Reorder::Fast {
                 if mode == Reorder::None && queued.would_overflow(edits, entities) {
-                    std::mem::take(&mut queued).write_plain(source, None, |_, _| {})?;
+                    std::mem::take(&mut queued).write_plain(source, meter, None, |_, _| {})?;
                 }
                 queued.push(edits, entities)
             } else {
@@ -226,15 +241,17 @@ impl ChangeSet {
         }
         write(&mut edits, &mut entities)?;
         if mode == Reorder::None {
-            queued.write_plain(source, None, |_, _| {})?;
+            queued.write_plain(source, meter, None, |_, _| {})?;
         } else {
-            queued.write(source, None)?;
+            queued.write(source, meter, None)?;
         }
         if redo {
             for changes in &self.biomes {
+                meter.direct(source, changes.len())?;
                 changes.redo(source)?;
             }
             for changes in &mut self.occupants {
+                meter.direct(source, changes.created_roots(!redo))?;
                 changes.replay(source, redo)?;
             }
         }
@@ -305,6 +322,7 @@ impl History {
         mode: Reorder,
         effects: SideEffectSet,
         cached: &str,
+        watchdog_disabled: bool,
     ) -> Result<bool> {
         self.step_with(redo, |change| {
             let dimension = Arc::clone(&change.dimension);
@@ -313,9 +331,9 @@ impl History {
             source
                 .with_level(&dimension, |world| {
                     let instance = world.with_level_java(identify)?;
-                    Ok(change
-                        .require_world(instance)
-                        .and_then(|()| change.replay(world, redo, mode, effects, cached)))
+                    Ok(change.require_world(instance).and_then(|()| {
+                        change.replay(world, redo, mode, effects, cached, watchdog_disabled)
+                    }))
                 })?
                 .ok_or_else(unavailable)?
         })
