@@ -4,11 +4,13 @@ package dev.rustfabric.worldedit.tests;
 
 import com.mojang.authlib.GameProfile;
 import com.sk89q.worldedit.IncompleteRegionException;
+import com.sk89q.worldedit.LocalSession;
 import com.sk89q.worldedit.NotABlockException;
 import com.sk89q.worldedit.WorldEdit;
 import com.sk89q.worldedit.blocks.BaseItem;
 import com.sk89q.worldedit.coremc.internal.CoreMcPlayer;
 import com.sk89q.worldedit.coremc.internal.ThreadSafeCache;
+import com.sk89q.worldedit.entity.Player;
 import com.sk89q.worldedit.extension.platform.Capability;
 import com.sk89q.worldedit.extent.inventory.BlockBag;
 import com.sk89q.worldedit.extent.inventory.OutOfBlocksException;
@@ -147,9 +149,40 @@ public final class PlayerTest {
         sessions.remove(actor);
         run.accept("//pos1 12,160,-3");
         test.assertTrue(view.getRegionSelector(world) == local && local.isDefined(), "Removed session followed commands");
-        var replacement = sessions.get(actor);
+        var platforms = WorldEdit.getInstance().getPlatformManager();
+        Player proxy = platforms.createProxyActor((Player) actor);
+        Player nested = platforms.createProxyActor(proxy);
+        var replacement = sessions.get(nested);
+        test.assertTrue(replacement == sessions.get(actor) && replacement == sessions.get(proxy),
+            "Nested proxy lost the original player session");
         test.assertTrue(replacement != view && replacement.getRegionSelector(world).getPrimaryPosition()
             .equals(BlockVector3.at(12, 160, -3)), "Replacement did not read current selection");
+        sessions.remove(nested);
+        var failure = new IllegalStateException("location");
+        class Reentrant extends CoreMcPlayer {
+            boolean fail = true;
+            LocalSession installed;
+
+            Reentrant(ServerPlayer live) { super(FabricWorldEdit.getPlatform(), live); }
+
+            @Override public Location getLocation() {
+                if (fail) throw failure;
+                installed = sessions.get(actor);
+                return super.getLocation();
+            }
+        }
+        var delegate = new Reentrant(player);
+        Player wrapped = platforms.createProxyActor((Player) delegate);
+        try {
+            sessions.get(wrapped);
+            throw new AssertionError("Missing location exception");
+        } catch (IllegalStateException expected) {
+            test.assertTrue(expected == failure && !sessions.contains(actor), "Failed session published");
+        }
+        delegate.fail = false;
+        var winner = sessions.get(wrapped);
+        test.assertTrue(winner == delegate.installed && winner == sessions.get(actor),
+            "Reentrant player session was replaced");
         run.accept("//sel");
         MovementLive.run(test, actor);
     }

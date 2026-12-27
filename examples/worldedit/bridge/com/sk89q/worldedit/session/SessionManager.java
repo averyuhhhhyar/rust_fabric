@@ -6,8 +6,11 @@ package com.sk89q.worldedit.session;
 import com.sk89q.worldedit.LocalSession;
 import com.sk89q.worldedit.WorldEdit;
 import com.sk89q.worldedit.coremc.internal.CoreMcPlayer;
+import com.sk89q.worldedit.coremc.internal.CoreMcWorld;
+import com.sk89q.worldedit.entity.Player;
 import com.sk89q.worldedit.extension.platform.Locatable;
 import com.sk89q.worldedit.math.BlockVector3;
+import com.sk89q.worldedit.session.request.Request;
 import dev.rustfabric.worldedit.PlacementValues;
 import java.util.HashMap;
 import java.util.Map;
@@ -26,7 +29,17 @@ public class SessionManager {
 
         Stored(SessionKey key, SessionOwner owner) {
             this.key = key;
-            session = owner instanceof CoreMcPlayer player ? new CommandSession(player) : new LocalSession();
+            if (owner instanceof CoreMcPlayer player) {
+                var live = player.getPlayer();
+                session = new CommandSession(live.level().getServer(), live.getUUID());
+            } else if (key instanceof CoreMcPlayer.SessionKeyImpl && owner instanceof Player proxy
+                    && proxy.getLocation().getExtent() instanceof CoreMcWorld world) {
+                // A proxy's editing world can belong to another platform. Its location
+                // and detached session key still come from the original player.
+                session = new CommandSession(world.getWorld().getServer(), key.getUniqueId());
+            } else {
+                session = new LocalSession();
+            }
         }
 
         void detach() {
@@ -106,7 +119,15 @@ public class SessionManager {
                 stored = new Stored(key, owner);
                 stored.session.setBlockChangeLimit(config.defaultChangeLimit);
                 stored.session.setTimeout(config.calculationTimeout);
-                sessions.put(id, stored);
+                // A location callback can re-enter with the base actor first.
+                var existing = sessions.putIfAbsent(id, stored);
+                if (existing != null) {
+                    stored.detach();
+                    stored = existing;
+                } else {
+                    var created = stored.session;
+                    Request.applyIfPresent(request -> request.setSession(created));
+                }
             }
             session = stored.session;
         }

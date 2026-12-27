@@ -5,7 +5,6 @@ package com.sk89q.worldedit.session;
 
 import com.sk89q.worldedit.IncompleteRegionException;
 import com.sk89q.worldedit.LocalSession;
-import com.sk89q.worldedit.coremc.internal.CoreMcPlayer;
 import com.sk89q.worldedit.extension.platform.Actor;
 import com.sk89q.worldedit.fabric.FabricAdapter;
 import com.sk89q.worldedit.math.BlockVector3;
@@ -35,10 +34,9 @@ final class CommandSession extends LocalSession {
     private byte[] assigned;
     private boolean refreshing;
 
-    CommandSession(CoreMcPlayer actor) {
-        var player = actor.getPlayer();
-        server = new WeakReference<>(player.level().getServer());
-        id = player.getUUID();
+    CommandSession(MinecraftServer server, UUID id) {
+        this.server = new WeakReference<>(server);
+        this.id = id;
         identity = id.toString().getBytes(StandardCharsets.UTF_8);
     }
 

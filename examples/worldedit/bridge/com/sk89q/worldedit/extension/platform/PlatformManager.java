@@ -5,6 +5,7 @@ package com.sk89q.worldedit.extension.platform;
 
 import com.sk89q.worldedit.LocalConfiguration;
 import com.sk89q.worldedit.WorldEdit;
+import com.sk89q.worldedit.entity.Player;
 import com.sk89q.worldedit.event.platform.ConfigurationLoadEvent;
 import com.sk89q.worldedit.event.platform.PlatformInitializeEvent;
 import com.sk89q.worldedit.event.platform.PlatformsRegisteredEvent;
@@ -84,6 +85,16 @@ public class PlatformManager {
         Objects.requireNonNull(base);
         World match = queryCapability(Capability.WORLD_EDITING).matchWorld(base);
         return match == null ? base : match;
+    }
+
+    @SuppressWarnings("unchecked")
+    public <T extends Actor> T createProxyActor(T base) {
+        if (!(Objects.requireNonNull(base) instanceof Player player)) return base;
+        // These may be different providers, even when their players have the same UUID.
+        var permissions = queryCapability(Capability.PERMISSIONS).matchPlayer(player);
+        var cui = queryCapability(Capability.WORLDEDIT_CUI).matchPlayer(player);
+        return (T) new PlayerProxy(player, permissions == null ? player : permissions,
+            cui == null ? player : cui, getWorldForEditing(player.getWorld()));
     }
 
     public boolean isInitialized() { return initialized.get(); }
