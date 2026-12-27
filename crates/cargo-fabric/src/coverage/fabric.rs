@@ -47,7 +47,9 @@ struct Surface {
     methods: BTreeMap<String, Receiver>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     generated_methods: BTreeMap<String, i32>,
-    // The event report stays small and keeps its original JSON schema.
+    /// Specialized Rust operations do not have numbered event IDs.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    adapter_methods: BTreeMap<String, &'static str>,
     #[serde(skip)]
     declarations: Option<members::Declarations>,
 }
@@ -224,7 +226,8 @@ fn match_catalog(modules: &mut Modules, events: &[fabric_codegen::Event]) -> Res
                     "missing {receiver:?} event factory {owner}.{key}"
                 );
                 ensure!(
-                    class.generated_methods.insert(key, event.id).is_none(),
+                    !class.adapter_methods.contains_key(&key)
+                        && class.generated_methods.insert(key, event.id).is_none(),
                     "duplicate event registration for {owner}.{name}"
                 );
                 continue;
@@ -247,6 +250,35 @@ fn match_catalog(modules: &mut Modules, events: &[fabric_codegen::Event]) -> Res
     Ok(())
 }
 
+/// Restrict specialized routes to their exact Fabric overload. In particular,
+/// matching the return type alone would credit unrelated event factories.
+fn match_adapters(modules: &mut Modules, adapters: &[fabric_codegen::EventAdapter]) -> Result<()> {
+    for adapter in adapters {
+        let owner = adapter.owner;
+        let class = modules
+            .get_mut(adapter.module)
+            .and_then(|classes| classes.get_mut(owner))
+            .with_context(|| format!("missing adapter owner {owner} in {}", adapter.module))?;
+        let signature = adapter.signature();
+        let receiver = if adapter.is_static {
+            Receiver::Static
+        } else {
+            Receiver::Instance
+        };
+        ensure!(
+            class.methods.get(&signature) == Some(&receiver),
+            "missing {receiver:?} event adapter {owner}.{signature}"
+        );
+        ensure!(
+            !class.generated_methods.contains_key(&signature)
+                && !class.adapter_methods.contains_key(&signature),
+            "duplicate route for {owner}.{signature}"
+        );
+        class.adapter_methods.insert(signature, adapter.key);
+    }
+    Ok(())
+}
+
 #[derive(Default, Serialize)]
 struct Counts {
     top_level: usize,
@@ -255,6 +287,7 @@ struct Counts {
     generated: usize,
     event_methods: usize,
     generated_methods: usize,
+    adapter_methods: usize,
 }
 
 impl Counts {
@@ -270,6 +303,7 @@ impl Counts {
             counts.generated += class.fields.values().flatten().count();
             counts.event_methods += class.methods.len();
             counts.generated_methods += class.generated_methods.len();
+            counts.adapter_methods += class.adapter_methods.len();
         }
         counts
     }
@@ -296,7 +330,14 @@ fn write_table(
     for (module, classes) in modules {
         row(module, Counts::from_classes(classes.values()))?;
     }
+    let adapters = summary.adapter_methods;
     row("Total", summary)?;
+    if adapters != 0 {
+        writeln!(
+            out,
+            "{adapters} additional methods have specialized Rust adapters. See adapter_methods in --json."
+        )?;
+    }
     writeln!(
         out,
         "Fields are static. Methods return events for a receiver or arguments. Use --json for individual gaps."
@@ -307,6 +348,7 @@ fn write_table(
 pub(crate) fn report(tools: &Tools, json: bool) -> Result<()> {
     let (version, mut modules) = read_bundle(File::open(tools.fabric_bundle()?)?, Scope::Events)?;
     match_catalog(&mut modules, &fabric_codegen::events())?;
+    match_adapters(&mut modules, fabric_codegen::EVENT_ADAPTERS)?;
     let summary = Counts::from_classes(modules.values().flat_map(|m| m.values()));
     let mut out = io::BufWriter::new(io::stdout().lock());
     if json {
@@ -441,6 +483,46 @@ mod tests {
     }
 
     #[test]
+    fn adapter_routes_match_receiver_overload_and_unique_declaration() -> Result<()> {
+        let instance = fabric_codegen::EVENT_ADAPTERS
+            .iter()
+            .find(|a| !a.is_static)
+            .unwrap();
+        let routes = std::slice::from_ref(instance);
+        let key = instance.signature();
+        let mut modules = Modules::new();
+        assert!(match_adapters(&mut modules, routes).is_err());
+        let mut class = Surface::default();
+        class.methods.insert(key.clone(), Receiver::Static);
+        class
+            .methods
+            .insert(format!("{}(){EVENT}", instance.method), Receiver::Instance);
+        modules
+            .entry(instance.module.to_owned())
+            .or_default()
+            .insert(instance.owner.to_owned(), class);
+        assert!(match_adapters(&mut modules, routes).is_err());
+        fn owner(m: &mut Modules) -> &mut Surface {
+            m.values_mut().next().unwrap().values_mut().next().unwrap()
+        }
+        owner(&mut modules)
+            .methods
+            .insert(key.clone(), Receiver::Instance);
+        owner(&mut modules)
+            .generated_methods
+            .insert(key.clone(), 123);
+        assert!(match_adapters(&mut modules, routes).is_err());
+        owner(&mut modules).generated_methods.clear();
+        match_adapters(&mut modules, routes)?;
+        assert!(match_adapters(&mut modules, routes).is_err());
+        assert_eq!(
+            owner(&mut modules).adapter_methods,
+            BTreeMap::from([(key, instance.key)])
+        );
+        Ok(())
+    }
+
+    #[test]
     fn catalog_entries_identify_one_exact_field_once() {
         let event = fabric_codegen::events().remove(0);
         let mut class = Surface::default();
@@ -469,12 +551,18 @@ mod tests {
         assert_eq!(modules.len(), 45);
         let events = fabric_codegen::events();
         match_catalog(&mut modules, &events)?;
+        match_adapters(&mut modules, fabric_codegen::EVENT_ADAPTERS)?;
         let counts = Counts::from_classes(modules.values().flat_map(|m| m.values()));
         assert_eq!((counts.top_level, counts.nested), (391, 322));
         assert_eq!((counts.fields, counts.event_methods), (200, 47));
         assert_eq!(counts.generated, 200);
         // 28 screen hooks, seven model modifiers and one item-keyed provider.
         assert_eq!(counts.generated_methods, 28 + 7 + 1);
+        assert_eq!(counts.adapter_methods, 11);
+        assert_eq!(
+            counts.generated_methods + counts.adapter_methods,
+            counts.event_methods
+        );
         Ok(())
     }
 }

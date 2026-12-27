@@ -1,6 +1,6 @@
 //! A versioned inventory of public JVM declarations. Count a direct binding
 //! only when its owner, name and complete erased descriptor agree.
-use super::{EVENT, Scope, match_catalog, read_bundle, registration_method};
+use super::{EVENT, Scope, match_adapters, match_catalog, read_bundle, registration_method};
 use crate::tools::Tools;
 use anyhow::{Context, Result, ensure};
 use cafebabe::{
@@ -60,6 +60,8 @@ struct Member {
     synthetic: bool,
     bridge: bool,
     bindings: BTreeSet<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    adapter: Option<&'static str>,
 }
 
 fn signature(attributes: &[AttributeInfo<'_>]) -> Option<String> {
@@ -103,6 +105,7 @@ impl Declarations {
                 synthetic: field.access_flags.contains(Field::SYNTHETIC),
                 bridge: false,
                 bindings: BTreeSet::new(),
+                adapter: None,
             });
         let methods = info
             .methods
@@ -122,6 +125,7 @@ impl Declarations {
                 synthetic: method.access_flags.contains(Method::SYNTHETIC),
                 bridge: method.access_flags.contains(Method::BRIDGE),
                 bindings: BTreeSet::new(),
+                adapter: None,
             });
         let mut members: Vec<_> = fields.chain(methods).collect();
         members.sort_unstable_by(|a, b| {
@@ -185,16 +189,23 @@ fn inventory(tools: &Tools) -> Result<(String, Inventory)> {
     let (version, mut modules) = read_bundle(File::open(tools.fabric_bundle()?)?, Scope::Public)?;
     let events = fabric_codegen::events();
     match_catalog(&mut modules, &events)?;
+    match_adapters(&mut modules, fabric_codegen::EVENT_ADAPTERS)?;
     let mut inventory = Inventory::new();
     for (module, classes) in modules {
         let out = inventory.entry(module).or_default();
         for (owner, surface) in classes {
-            out.insert(
-                owner,
-                surface
-                    .declarations
-                    .context("missing public declarations")?,
-            );
+            let mut declarations = surface
+                .declarations
+                .context("missing public declarations")?;
+            if !surface.adapter_methods.is_empty() {
+                for member in &mut declarations.members {
+                    if member.kind == MemberKind::Method {
+                        let key = format!("{}{}", member.name, member.descriptor);
+                        member.adapter = surface.adapter_methods.get(&key).copied();
+                    }
+                }
+            }
+            out.insert(owner, declarations);
         }
     }
     let mut owners = BTreeMap::new();
@@ -316,7 +327,7 @@ pub(crate) fn report(tools: &Tools, json: bool) -> Result<()> {
         )?;
         writeln!(
             out,
-            "Specialized adapters and runtime behavior require separate tests. Use --json for signatures and keys."
+            "Use --json for exact signatures, binding keys and separate event adapter keys. Runtime behavior requires separate tests."
         )?;
     }
     Ok(out.flush()?)
@@ -338,6 +349,7 @@ mod tests {
             synthetic: false,
             bridge: false,
             bindings: BTreeSet::new(),
+            adapter: None,
         }
     }
 
@@ -471,6 +483,15 @@ mod tests {
                 .map(|event| event.owners().count())
                 .sum::<usize>()
         );
+        let adapted: Vec<_> = members().filter(|m| m.adapter.is_some()).collect();
+        assert_eq!(adapted.len(), 11);
+        assert!(
+            adapted
+                .iter()
+                .all(|m| m.bindings.is_empty() && m.kind == MemberKind::Method)
+        );
+        assert_eq!(adapted.iter().filter(|m| m.name == "create").count(), 3);
+        assert_eq!(adapted.iter().filter(|m| !m.is_static).count(), 1);
         let tags = &modules["fabric-convention-tags-v2"];
         let counts = Totals::from_types(tags.values());
         assert_eq!(counts.bound, 662);

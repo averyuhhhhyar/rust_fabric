@@ -5,7 +5,9 @@ mod events;
 pub mod filters;
 mod index;
 mod lists;
-pub use index::{ApiEntry, ProjectedMember, lookup, projected_members};
+pub use index::{
+    ApiEntry, EVENT_ADAPTERS, EventAdapter, ProjectedMember, lookup, projected_members,
+};
 mod parse;
 /// Erased signature of Fabric's screen-scoped event accessors.
 pub const SCREEN_FACTORY_DESCRIPTOR: &str =

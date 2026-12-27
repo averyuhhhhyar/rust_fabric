@@ -7,6 +7,9 @@ use anyhow::{Context, Result};
 use heck::{ToSnakeCase, ToUpperCamelCase};
 use serde::Serialize;
 
+mod factories;
+pub use factories::{EVENT_ADAPTERS, EventAdapter};
+
 #[derive(Serialize)]
 pub struct ApiEntry {
     pub key: String,
@@ -231,6 +234,9 @@ pub fn lookup(query: &str) -> Result<Vec<ApiEntry>> {
                 behavior: Some(event.behavior),
             });
         }
+    }
+    for adapter in EVENT_ADAPTERS {
+        add(adapter.entry());
     }
     for (kind, value, member) in tag_members(&catalog.conventions) {
         let ty = tags::rust_type(kind);
@@ -543,11 +549,6 @@ pub fn lookup(query: &str) -> Result<Vec<ApiEntry>> {
             "content.rules",
             "GameRule::boolean / GameRule::integer + GameRuleBuilder::register",
             "net.fabricmc.fabric.api.gamerule.v1.GameRuleBuilder.buildAndRegister",
-        ),
-        (
-            "content.rule_change",
-            "GameRuleBuilder::on_change(fn(T))",
-            "net.fabricmc.fabric.api.gamerule.v1.GameRuleEvents.changeCallback",
         ),
         (
             "content.rule_read",
