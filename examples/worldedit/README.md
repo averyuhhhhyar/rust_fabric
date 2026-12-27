@@ -126,7 +126,7 @@ The observer requires an unused output directory. Omit `--check` to regenerate t
 
 ## Registry fields and historical item numbers
 
-The Java adapters expose the field names and deprecated aliases of `BlockTypes`, `ItemTypes` and `EntityTypes`. Each class resolves its fields against the active registry on first use. The generator pins lookup keys. Numeric IDs come from the server.
+The Java adapters expose the field names and deprecated aliases for block, item, entity and biome types, plus block and item categories. Each class resolves its fields against the active registry on first use. The generator pins lookup keys. Numeric IDs and tag membership come from the server. A missing category returns a lazy handle without registering a synthetic key.
 
 The WorldEdit compatibility tables map historical item numbers such as `271:0` to resource keys and block numbers such as `17:4` to block states. Resolve those names in the running server registry. Registry assignments can vary between servers.
 

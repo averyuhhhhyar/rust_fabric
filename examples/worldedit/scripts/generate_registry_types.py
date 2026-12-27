@@ -14,23 +14,29 @@ PINS = {
     "Entity": (168, "4d4ef9eec1d0527e113b78e6fb04f3a79b0294e115693a7f8eb7523a5848be49"),
     "Biome": (107, "f4897165ce2537b099d79fe639572cac1611308a4f23dbdcc199444400e808bd"),
 }
+CATEGORY_PINS = {
+    "Block": (337, "0d59c6503e2675f6484da66ef7b9c88e3f5d821caae43068a2929ec19c783ea6"),
+    "Item": (253, "9b15149f46d0bfb3c3659664689d8dd54d1beeb56e8a4b7ccd060798b9e42fcc"),
+}
 BRIDGE = Path(__file__).resolve().parents[1] / "bridge"
 
 
-def generate(kind: str, source: bytes) -> bytes:
-    count, digest = PINS[kind]
+def generate(kind: str, source: bytes, *, category: bool = False) -> bytes:
+    count, digest = (CATEGORY_PINS if category else PINS)[kind]
+    value = kind + ("Category" if category else "Type")
+    owner = kind + ("Categories" if category else "Types")
     if hashlib.sha256(source).hexdigest() != digest:
-        raise ValueError(f"Expected {kind}Types.java from EngineHub/WorldEdit {SOURCE_COMMIT}")
+        raise ValueError(f"Expected {owner}.java from EngineHub/WorldEdit {SOURCE_COMMIT}")
 
-    value = kind + "Type"
+    annotation = "" if category else "@Nullable "
     fields = re.findall(
-        rf'^    (@Deprecated )?@Nullable public static final {value} '
-        r'([A-Z0-9_]+) = get\("(minecraft:[a-z0-9_]+)"\);$',
+        rf'^    (@Deprecated )?{annotation}public static final {value} '
+        r'([A-Z0-9_]+) = get\("(minecraft:[a-z0-9_/.-]+)"\);$',
         source.decode("utf-8"),
         re.MULTILINE,
     )
     if len(fields) != count or len({name for _, name, _ in fields}) != count:
-        raise ValueError(f"Unexpected {value}s field list")
+        raise ValueError(f"Unexpected {owner} field list")
 
     # Preserve declaration order, deprecated aliases and exact lookup keys.
     lines = [
@@ -40,12 +46,21 @@ def generate(kind: str, source: bytes) -> bytes:
         "",
         f"package com.sk89q.worldedit.world.{kind.lower()};",
         "",
-        f"public final class {value}s {{",
-        f"    private {value}s() {{}}",
-        "",
-        f"    public static {value} get(String id) {{ return {value}.REGISTRY.get(id); }}",
+        f"public final class {owner} {{",
+        f"    private {owner}() {{}}",
         "",
     ]
+    if category:
+        # A missing tag still produces a lazy handle, without registering a synthetic key.
+        lines.extend([
+            f"    public static {value} get(String id) {{",
+            f"        var entry = {value}.REGISTRY.get(id);",
+            f"        return entry == null ? new {value}(id) : entry;",
+            "    }",
+        ])
+    else:
+        lines.append(f"    public static {value} get(String id) {{ return {value}.REGISTRY.get(id); }}")
+    lines.append("")
     for deprecated, name, key in fields:
         lines.append(f'    {deprecated}public static final {value} {name} = get("{key}");')
     return "\n".join([*lines, "}", ""]).encode("utf-8")
@@ -57,10 +72,11 @@ def main() -> None:
     parser.add_argument("--check", action="store_true", help="Compare without writing")
     args = parser.parse_args()
     outputs = {}
-    for kind in PINS:
-        path = Path("com/sk89q/worldedit/world") / kind.lower() / f"{kind}Types.java"
-        source = args.source / "worldedit-core/src/main/java" / path
-        outputs[path] = generate(kind, source.read_bytes())
+    for suffix, pins in (("Types", PINS), ("Categories", CATEGORY_PINS)):
+        for kind in pins:
+            path = Path("com/sk89q/worldedit/world") / kind.lower() / f"{kind}{suffix}.java"
+            source = args.source / "worldedit-core/src/main/java" / path
+            outputs[path] = generate(kind, source.read_bytes(), category=pins is CATEGORY_PINS)
     for path, data in outputs.items():
         target = BRIDGE / path
         if target.is_file() and target.read_bytes() == data:

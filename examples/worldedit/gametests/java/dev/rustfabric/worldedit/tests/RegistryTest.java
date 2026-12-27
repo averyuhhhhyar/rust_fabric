@@ -3,6 +3,13 @@
 package dev.rustfabric.worldedit.tests;
 
 import com.sk89q.worldedit.WorldEdit;
+import com.sk89q.worldedit.blocks.MobSpawnerBlock;
+import com.sk89q.worldedit.blocks.SignBlock;
+import com.sk89q.worldedit.blocks.SkullBlock;
+import com.sk89q.worldedit.extension.factory.parser.DefaultBlockParser;
+import com.sk89q.worldedit.extension.input.InputParseException;
+import com.sk89q.worldedit.extension.input.NoMatchException;
+import com.sk89q.worldedit.extension.input.ParserContext;
 import com.sk89q.worldedit.extension.platform.Capability;
 import com.sk89q.worldedit.fabric.FabricAdapter;
 import com.sk89q.worldedit.fabric.internal.FabricWorldEdit;
@@ -11,9 +18,11 @@ import com.sk89q.worldedit.internal.block.BlockStateIdAccess;
 import com.sk89q.worldedit.registry.state.DirectionalProperty;
 import com.sk89q.worldedit.registry.state.EnumProperty;
 import com.sk89q.worldedit.world.DataFixer;
+import com.sk89q.worldedit.world.block.BlockCategories;
 import com.sk89q.worldedit.world.block.BlockCategory;
 import com.sk89q.worldedit.world.block.BlockType;
 import com.sk89q.worldedit.world.block.BlockTypes;
+import com.sk89q.worldedit.world.item.ItemCategories;
 import com.sk89q.worldedit.world.item.ItemCategory;
 import com.sk89q.worldedit.world.item.ItemType;
 import com.sk89q.worldedit.world.item.ItemTypes;
@@ -30,6 +39,40 @@ import net.minecraft.world.level.block.Blocks;
 
 /** Use the server's actual state domains and tag contents, including data-pack additions. */
 public final class RegistryTest {
+    @GameTest
+    @SuppressWarnings("deprecation")
+    public void legacyPayloads(GameTestHelper test) throws InputParseException {
+        var parser = new DefaultBlockParser(WorldEdit.getInstance());
+        var context = new ParserContext();
+        context.setRestricted(false);
+        var sign = (SignBlock) parser.parseFromInput("oak_sign|one||three|four|ignored", context);
+        test.assertTrue(BlockCategories.SIGNS.contains(sign) && sign.getText().length == 4, "Sign category");
+        test.assertTrue(sign.getText()[1].equals("{\"text\":\"\"}"), "Empty sign line");
+        var front = (com.sk89q.jnbt.CompoundTag) sign.getNbtData().getValue().get("front_text");
+        var messages = front.getListTag("messages");
+        test.assertTrue(messages.getString(2).equals("{\"text\":\"three\"}"), "Sign messages");
+        test.assertTrue(messages.getValue().size() == 4, "Extra sign line retained");
+        var skull = (SkullBlock) parser.parseFromInput("player_head;First Last", context);
+        test.assertTrue(skull.getOwner().equals("First_Last") && skull.getNbtData().containsKey("SkullOwner"),
+            "Skull owner");
+        test.assertTrue(parser.parseFromInput("spawner", context) instanceof MobSpawnerBlock defaults
+            && defaults.getMobType().equals("minecraft:pig"), "Default spawner");
+        test.assertTrue(parser.parseFromInput("spawner|ZOMBIE", context) instanceof MobSpawnerBlock explicit
+            && explicit.getMobType().equals("minecraft:zombie"), "Named spawner");
+        try {
+            parser.parseFromInput("spawner|rustfabric:missing", context);
+            test.fail("Unknown entity accepted");
+        } catch (NoMatchException expected) {
+            // Invalid IDs must not select the default spawner.
+        }
+        test.assertTrue(!(parser.parseFromInput("player_head{foo:1}", context) instanceof SkullBlock),
+            "Explicit NBT replaced");
+        context.setTryLegacy(false);
+        test.assertTrue(!(parser.parseFromInput("spawner|pig", context) instanceof MobSpawnerBlock),
+            "Legacy payload applied when disabled");
+        test.succeed();
+    }
+
     @GameTest
     public void fabricRegistries(GameTestHelper test) {
         var manager = WorldEdit.getInstance().getPlatformManager();
@@ -75,6 +118,9 @@ public final class RegistryTest {
             .forEach(entry -> items.add(adapter.fromNativeItem(entry.value())));
         test.assertTrue(BlockCategory.REGISTRY.get("logs").getAll().equals(logs), "Server block tag");
         test.assertTrue(ItemCategory.REGISTRY.get("minecraft:logs").getAll().equals(items), "Server item tag");
+
+        test.assertTrue(BlockCategories.LOGS == BlockCategory.REGISTRY.get("logs"), "Block category identity");
+        test.assertTrue(ItemCategories.LOGS == ItemCategory.REGISTRY.get("logs"), "Item category identity");
 
         var fixer = platform.getDataFixer();
         String oldState = "minecraft:oak_log[axis=x]";
