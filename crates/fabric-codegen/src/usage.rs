@@ -202,6 +202,7 @@ pub(super) fn schema_fingerprint(catalog: &str, statics: &str) -> String {
     digest.update(b":tick-snapshot-v1:slots-v2:position-velocity-health:3-inline:4-overflow");
     digest.update(b":level-context-v1:dimension-type-name");
     digest.update(b":command-level-v1:server-level-local");
+    digest.update(b":command-suggestions-v2:exact-high-bits-10:utf16-offset-plus-one");
     digest.update(b":block-updates-v1:skip-neighbors1:skip-place2:validate4:skip-paths8:light16");
     digest.update(b":destroy-blocks-v1:native-xyz-i32:drops-bool:budget-i32:ids-done-status-size-i32:0-complete-1-budget-2-refused:take-entities");
     digest.update(b":entity-points-v1:native-xyz-i32:ids-size-i32:take-entities");

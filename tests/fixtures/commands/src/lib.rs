@@ -70,6 +70,16 @@ impl ModInitializer for CommandFixture {
                 .aliases(&["/rf_paths"])
                 .public()
                 .complete(|_, literal, raw| {
+                    if matches!(raw, "😀 keep #air" | "😀 omit #air") {
+                        assert_eq!(literal, "/rf_paths");
+                        let words = vec!["#air".to_owned(), "#air_only".to_owned()];
+                        let choices = fabric::server::brigadier::Suggestions::word(raw, words);
+                        return Ok(if raw == "😀 keep #air" {
+                            choices.including_unchanged()
+                        } else {
+                            choices
+                        });
+                    }
                     fabric::event::UseEntityCallback::EVENT
                         .register_local(|_, _, _, _, _| Ok(InteractionResult::Success));
                     assert_eq!(literal, "/rf_paths");

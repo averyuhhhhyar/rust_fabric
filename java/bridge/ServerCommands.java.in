@@ -125,10 +125,25 @@ final class ServerCommands {
                     var context = new ServerCommands(stack);
                     int offset = NativeBridge.commandDispatch(context, SUGGEST, name, builder.getRemaining());
                     String input = builder.getInput();
+                    // Range offsets are one-based UTF-16 indices. Only the 10 tag
+                    // opts into exact spellings. Keep zero for legacy word completion.
+                    boolean exact = (offset >>> 30) == 2;
+                    if (exact) offset &= Integer.MAX_VALUE;
+                    if (offset < 0 || (exact && offset == 0)
+                            || offset - 1 > input.length() - builder.getStart()) return Suggestions.empty();
                     int start = offset == 0
                         ? Math.max(builder.getStart(), Math.max(input.lastIndexOf(' '), input.lastIndexOf(',')) + 1)
-                        : Math.addExact(builder.getStart(), offset - 1);
-                    if (start < builder.getStart() || start > input.length()) return Suggestions.empty();
+                        : builder.getStart() + (offset - 1);
+                    if (start > 0 && start < input.length()
+                            && Character.isSurrogatePair(input.charAt(start - 1), input.charAt(start))) {
+                        return Suggestions.empty();
+                    }
+                    if (exact) {
+                        var range = com.mojang.brigadier.context.StringRange.between(start, input.length());
+                        var choices = context.output.lines()
+                            .map(word -> new com.mojang.brigadier.suggestion.Suggestion(range, word)).toList();
+                        return java.util.concurrent.CompletableFuture.completedFuture(Suggestions.create(input, choices));
+                    }
                     var selected = builder.createOffset(start);
                     context.output.lines().forEach(selected::suggest);
                     return selected.buildFuture();

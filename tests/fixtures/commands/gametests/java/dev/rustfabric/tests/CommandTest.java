@@ -335,6 +335,20 @@ public final class CommandTest {
             if (AttackEntityCallback.EVENT.invoker().interact(player, level, hand, player, null)
                     != InteractionResult.FAIL) throw new AssertionError("first listener after error", expectedFailure);
         }
+        for (String mode : new String[] {"omit", "keep"}) {
+            String line = "//rf_paths 😀 " + mode + " #air";
+            var request = new StringReader(line);
+            request.skip();
+            var matches = server.getCommands().suggestionBox()
+                .parse(request, new ServerPlayerSuggestionContext(player)).computeSuggestions().join().getList();
+            var expectedNames = mode.equals("keep") ? java.util.List.of("#air", "#air_only")
+                : java.util.List.of("#air_only");
+            if (!matches.stream().map(m -> m.getText()).toList().equals(expectedNames)
+                    || matches.stream().anyMatch(m -> m.getRange().getStart() != line.indexOf('#')
+                        || m.getRange().getEnd() != line.length())) {
+                throw new AssertionError("Exact spelling " + mode + " " + matches);
+            }
+        }
         var input = "//rf_paths 😀 β \"two wo";
         var reader = new StringReader(input);
         reader.skip();

@@ -30,11 +30,25 @@ mod tests;
 pub struct Suggestions {
     start: usize,
     choices: Vec<String>,
+    include_unchanged: bool,
 }
 
 impl Suggestions {
     pub fn replace(start: usize, choices: Vec<String>) -> Self {
-        Self { start, choices }
+        Self {
+            start,
+            choices,
+            include_unchanged: false,
+        }
+    }
+
+    /// Keep a choice even when its spelling already matches the selected
+    /// text. Useful when another parser still offers that complete token.
+    /// By default Brigadier omits a replacement that changes nothing.
+    #[must_use]
+    pub fn including_unchanged(mut self) -> Self {
+        self.include_unchanged = true;
+        self
     }
 
     /// Start at the current word, including its opening quote or bracket.
@@ -56,6 +70,16 @@ impl Suggestions {
         // Zero selects legacy word/comma completion. Positive values encode
         // the replacement offset plus one in the existing JNI return value.
         let encoded = i32::try_from(prefix.encode_utf16().count() + 1).map_err(|_| invalid())?;
-        Ok((encoded, self.choices))
+        // Tag 0b10 carries a nonzero offset with the same units as above.
+        // Reserve 0b11 for invalid values, including the -1 failure sentinel.
+        let offset = if self.include_unchanged {
+            if encoded >= 1 << 30 {
+                return Err(invalid());
+            }
+            encoded | i32::MIN
+        } else {
+            encoded
+        };
+        Ok((offset, self.choices))
     }
 }

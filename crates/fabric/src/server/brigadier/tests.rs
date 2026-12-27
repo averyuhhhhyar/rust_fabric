@@ -171,6 +171,37 @@ fn replacements_count_utf16_and_reject_invalid_utf8_boundaries() {
 }
 
 #[test]
+fn unchanged_completions_preserve_spelling_and_utf16_offsets() {
+    let raw = "😀 β #air";
+    let words = vec!["#air".to_owned(), "#air_only".to_owned()];
+    let choices = Suggestions::word(raw, words.clone());
+    assert_eq!(choices.clone().into_java(raw).unwrap(), (6, words.clone()));
+    assert_eq!(
+        choices.including_unchanged().into_java(raw).unwrap(),
+        (i32::MIN | 6, words)
+    );
+    for start in [1, 2, 3, 6, usize::MAX] {
+        assert!(
+            Suggestions::replace(start, vec![])
+                .including_unchanged()
+                .into_java(raw)
+                .is_err()
+        );
+    }
+    for start in [0, raw.len()] {
+        let (tag, _) = Suggestions::replace(start, vec![])
+            .including_unchanged()
+            .into_java(raw)
+            .unwrap();
+        assert_eq!(tag >> 30, -2);
+        assert_eq!(
+            (tag & i32::MAX) as usize,
+            raw[..start].encode_utf16().count() + 1
+        );
+    }
+}
+
+#[test]
 fn custom_lexers_share_the_group_rules_without_reparsing_decoded_words() {
     let classify = |name| match name {
         'a' | 'λ' => Some(FlagKind::Switch),
