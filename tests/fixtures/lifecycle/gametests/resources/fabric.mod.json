@@ -2,6 +2,7 @@
   "schemaVersion": 1,
   "id": "rustfabric-events-test",
   "version": "1.0.0",
+  "mixins": [{"config": "render-test.mixins.json", "environment": "client"}],
   "entrypoints": {
     "fabric-gametest": ["dev.rustfabric.tests.ContentTest", "dev.rustfabric.tests.MobTest", "dev.rustfabric.tests.PickItemTest", "dev.rustfabric.tests.MobBehaviorTest", "dev.rustfabric.tests.MenuTest", "dev.rustfabric.tests.GameRuleTest", "dev.rustfabric.tests.RecipeTest", "dev.rustfabric.tests.AttachmentTest", "dev.rustfabric.tests.PermissionTest"],
     "fabric-client-gametest": ["dev.rustfabric.tests.FabricEventsTest"]

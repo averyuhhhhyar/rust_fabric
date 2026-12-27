@@ -9,8 +9,13 @@ import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
 import net.minecraft.client.renderer.entity.state.AvatarRenderState;
 import net.minecraft.world.inventory.tooltip.TooltipComponent;
 
-final class RenderChecks {
+public final class RenderChecks {
     private static int observed;
+    private static int calls;
+
+    public static void onNativeExtraction() {
+        calls++;
+    }
 
     @SuppressWarnings("deprecation")
     static void before(ClientGameTestContext context) {
@@ -35,8 +40,10 @@ final class RenderChecks {
                 throw new AssertionError("First client tooltip result lost");
             }
             int start = RenderProbe.extractions();
+            int baseline = calls;
             LevelExtractionEvents.END_EXTRACTION.register(frame -> {
-                if (RenderProbe.extractions() != start + 2 * ++observed) {
+                observed++;
+                if (calls != baseline + observed || RenderProbe.extractions() != start + 2 * observed) {
                     throw new AssertionError("Duplicated or missed extraction callback");
                 }
             });
@@ -46,6 +53,7 @@ final class RenderChecks {
 
     static void after(ClientGameTestContext context, int preparations) {
         context.runOnClient(client -> {
+            System.out.println("Observed " + observed + " alias events, each with one native call and two callbacks");
             if (RenderProbe.preparations() <= preparations) {
                 throw new AssertionError("No model preparation during resource reload");
             }
