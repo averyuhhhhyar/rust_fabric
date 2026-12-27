@@ -108,9 +108,20 @@ fn decode(mut bytes: &[u8], selection: &Selection) -> Result<Vec<Snapshot>> {
         {
             return Err(malformed());
         }
-        let tag = bytes.split_off(..size).ok_or_else(malformed)?;
         let [x, y, z] = position.map(|n| n.floor() as i32);
-        if selection.contains(Point::new(x, y, z)) {
+        let selected = selection.contains(Point::new(x, y, z));
+        // A length of -1 marks a live vehicle with no serialized body.
+        // The Java broad phase also visits positions outside a curved region.
+        if size == u32::MAX as usize {
+            if selected {
+                return Err(Error::message(
+                    "Cannot copy mounted groups. Dismount passengers or omit -e.",
+                ));
+            }
+            continue;
+        }
+        let tag = bytes.split_off(..size).ok_or_else(malformed)?;
+        if selected {
             result.push(Snapshot {
                 key,
                 position,
@@ -476,6 +487,31 @@ mod tests {
         replacement.extend([2; 20]);
         assert_eq!(changes.accept(&replacement, &[0], true, false).unwrap(), 1);
         assert_eq!(changes.rows[0].key, Some([2; 20]));
+    }
+
+    #[test]
+    fn mounted_groups_only_block_exactly_selected_vehicles() {
+        let region = Selection::from(CuboidRegion::new(Point::new(0, 1, 0), Point::new(0, 1, 0)));
+        let marker = |x| {
+            let mut bytes = vec![1; 20];
+            sample(x).write(&mut bytes);
+            bytes.truncate(52);
+            bytes.extend(u32::MAX.to_be_bytes());
+            bytes
+        };
+        let mut bytes = marker(1.5);
+        bytes.extend([1; 20]);
+        sample(0.5).write(&mut bytes);
+        assert_eq!(decode(&bytes, &region).unwrap().len(), 1);
+        bytes.extend(marker(0.5));
+        assert!(decode(&bytes, &region).is_err());
+    }
+
+    #[test]
+    fn refused_removal_keeps_the_live_identity_for_retry() {
+        let mut changes = Changes::cut(&[sample(0.5)]);
+        assert!(changes.accept(&[], &[0], false, false).is_err());
+        assert_eq!(changes.rows[0].key, Some([1; 20]));
     }
 
     #[test]

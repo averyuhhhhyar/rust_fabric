@@ -76,18 +76,26 @@ public final class ClipboardEntities {
         var bytes = new LimitedData();
         var tag = new DataOutputStream(bytes);
         for (var entity : candidates) {
-            if (!eligible(entity) || entity.level() != world) continue;
-            var output = TagValueOutput.createWithContext(ProblemReporter.DISCARDING, world.registryAccess());
-            if (!entity.save(output)) continue;
-            var saved = output.buildResult();
-            var type = world.registryAccess().lookupOrThrow(Registries.ENTITY_TYPE).getKey(entity.getType());
-            if (type == null) continue;
-            saved.putString("id", type.toString());
+            if (!eligible(entity) || entity.level() != world || entity.isPassenger()) continue;
             bytes.reset();
-            try {
-                NbtIo.write(saved, tag);
-            } catch (IllegalArgumentException tooLarge) {
-                return null;
+            // A mounted group has more identities than the one tracked by a
+            // history row. Do not serialize it or touch passengers, even players.
+            boolean mounted = entity.isVehicle();
+            if (!mounted) {
+                var output = TagValueOutput.createWithContext(ProblemReporter.DISCARDING, world.registryAccess());
+                if (!entity.save(output)) continue;
+                var saved = output.buildResult();
+                mounted = entity.isVehicle() || entity.isPassenger() || saved.contains("Passengers");
+                if (!mounted) {
+                    var type = world.registryAccess().lookupOrThrow(Registries.ENTITY_TYPE).getKey(entity.getType());
+                    if (type == null) continue;
+                    saved.putString("id", type.toString());
+                    try {
+                        NbtIo.write(saved, tag);
+                    } catch (IllegalArgumentException tooLarge) {
+                        return null;
+                    }
+                }
             }
             if (bytes.size() > BUDGET - data.size() - 56) return null;
             identity(out, entity);
@@ -96,29 +104,19 @@ public final class ClipboardEntities {
             out.writeDouble(entity.getZ());
             out.writeFloat(entity.getYRot());
             out.writeFloat(entity.getXRot());
-            out.writeInt(bytes.size());
+            // Only Rust knows whether this position is inside the exact selection.
+            out.writeInt(mounted ? -1 : bytes.size());
             bytes.writeTo(out);
         }
         return data.toByteArray();
     }
 
     // Copy the same transient fields as WorldEdit's removal list. A copy
-    // and every replay have fresh identities, including passengers.
+    // and every replay have fresh identities.
     private static final String[] TRANSIENT = {
         "UUIDLeast", "UUIDMost", "UUID", "WorldUUIDLeast", "WorldUUIDMost",
         "PersistentIDMSB", "PersistentIDLSB"
     };
-
-    private static void prepare(CompoundTag tag, int depth) throws IOException {
-        if (depth > 64 || tag.getStringOr("id", "").equals("minecraft:player"))
-            throw new IOException("Invalid clipboard entity");
-        for (var key : TRANSIENT) tag.remove(key);
-        var passengers = tag.getList("Passengers");
-        if (passengers.isPresent()) {
-            var list = passengers.get();
-            for (int i = 0; i < list.size(); i++) prepare(list.getCompoundOrEmpty(i), depth + 1);
-        }
-    }
 
     private static Entity add(ServerLevel world, DataInputStream in, NbtAccounter quota) throws IOException {
         double x = in.readDouble(), y = in.readDouble(), z = in.readDouble();
@@ -132,7 +130,8 @@ public final class ClipboardEntities {
         var tag = NbtIo.read(in, quota);
         if (start - in.available() != size) throw new IOException("Unexpected entity data");
         if (!world.isInWorldBounds(BlockPos.containing(x, y, z))) return null;
-        prepare(tag, 0);
+        if (tag.contains("Passengers")) throw new IOException("Unexpected clipboard passengers");
+        for (var key : TRANSIENT) tag.remove(key);
         var registry = world.registryAccess().lookupOrThrow(Registries.ENTITY_TYPE);
         var type = registry.getOptional(Identifier.parse(tag.getStringOr("id", ""))).orElse(null);
         if (type == null || type == EntityTypes.PLAYER) return null;
@@ -140,19 +139,19 @@ public final class ClipboardEntities {
             loaded.absSnapTo(x, y, z, yaw, pitch);
             return loaded;
         });
-        if (created == null || !eligible(created) || !world.tryAddFreshEntityWithPassengers(created))
+        if (created == null || !eligible(created) || created.isVehicle() || created.isPassenger()
+                || !world.tryAddFreshEntityWithPassengers(created))
             return null;
         return world.getEntity(created.getId()) == created ? created : null;
     }
 
-    private static Entity remove(ServerLevel world, DataInputStream in) throws IOException {
+    private static Entity removalTarget(ServerLevel world, DataInputStream in) throws IOException {
         int id = in.readInt();
         UUID expected = new UUID(in.readLong(), in.readLong());
         var target = world.getEntity(id);
         if (target == null || !eligible(target) || target.level() != world || !target.getUUID().equals(expected))
             return null;
-        target.remove(Entity.RemovalReason.KILLED);
-        return target.isRemoved() ? target : null;
+        return target;
     }
 
     /**
@@ -168,7 +167,14 @@ public final class ClipboardEntities {
         var out = new DataOutputStream(result);
         try {
             for (int i = 0; in.available() > 0 && i < MAX_COUNT; i++) {
-                var changed = spawn ? add(world, in, quota) : remove(world, in);
+                var changed = spawn ? add(world, in, quota) : removalTarget(world, in);
+                if (!spawn && changed != null) {
+                    // A new rider can appear between paste and undo. A short
+                    // reply retains the handle for retry after dismount.
+                    if (changed.isVehicle() || changed.isPassenger()) break;
+                    changed.remove(Entity.RemovalReason.KILLED);
+                    if (!changed.isRemoved()) break;
+                }
                 out.writeBoolean(changed != null);
                 if (changed != null) identity(out, changed);
             }

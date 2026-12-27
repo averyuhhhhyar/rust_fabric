@@ -2,6 +2,8 @@
 package dev.rustfabric.worldedit.tests;
 
 import com.mojang.brigadier.StringReader;
+import java.util.ArrayList;
+import java.util.UUID;
 import java.util.function.Consumer;
 import net.minecraft.commands.ParseContext;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
@@ -9,6 +11,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.permissions.PermissionSet;
 import net.minecraft.world.Container;
+import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Block;
@@ -101,6 +104,7 @@ public final class EditingTest {
         checkChest(test, center);
         run.accept("//schem delete " + schematic + ".schem");
         run.accept("/clearclipboard");
+        mountedClipboard(test, run, center.above(8));
         deformation(test, run, center);
         treePlacement(test, run, center.above(20));
         sideEffects(test, run, center.above(20));
@@ -111,6 +115,54 @@ public final class EditingTest {
         run.accept("//world");
         System.out.println("worldedit:command-history-ok");
         test.succeed();
+    }
+
+    private static ArrayList<ArmorStand> stands(GameTestHelper test, String tag) {
+        var result = new ArrayList<ArmorStand>();
+        for (var entity : test.getLevel().getAllEntities()) {
+            if (entity instanceof ArmorStand stand && !stand.isRemoved() && stand.entityTags().contains(tag)) {
+                result.add(stand);
+            }
+        }
+        return result;
+    }
+
+    private static void mountedClipboard(GameTestHelper test, Consumer<String> run, BlockPos base) {
+        var level = test.getLevel();
+        var before = level.getBlockState(base);
+        String tag = "rf_mount_" + UUID.randomUUID();
+        try {
+            level.setBlockAndUpdate(base, Blocks.GLASS.defaultBlockState());
+            run.accept("//pos1 " + base.getX() + "," + base.getY() + "," + base.getZ());
+            run.accept("//pos2 " + base.getX() + "," + (base.getY() + 1) + "," + base.getZ());
+            run.accept("//copy");
+            level.setBlockAndUpdate(base, Blocks.STONE.defaultBlockState());
+            run.accept("/summon minecraft:armor_stand " + (base.getX() + 0.5) + " " + (base.getY() + 1)
+                + " " + (base.getZ() + 0.5) + " {Tags:['" + tag + "'],NoGravity:1b,Passengers:["
+                + "{id:'minecraft:armor_stand',Tags:['" + tag + "'],NoGravity:1b}]}");
+            var pair = stands(test, tag);
+            if (pair.size() != 2) throw new AssertionError("Expected two test stands");
+            var rider = pair.stream().filter(ArmorStand::isPassenger).findFirst().orElseThrow();
+            var vehicle = rider.getVehicle();
+            if (!pair.contains(vehicle)) throw new AssertionError("Missing vehicle");
+            for (var command : java.util.List.of("//copy -e", "//cut -e", "//move -e 1 east")) {
+                run.accept(command);
+                check(test, base, Blocks.STONE);
+                if (rider.getVehicle() != vehicle || rider.isRemoved() || vehicle.isRemoved()
+                        || stands(test, tag).size() != 2) {
+                    throw new AssertionError("Mounted entities changed after " + command);
+                }
+            }
+            // Rejected operations must preserve the earlier block-only copy.
+            run.accept("//paste -o");
+            check(test, base, Blocks.GLASS);
+            run.accept("//undo");
+            check(test, base, Blocks.STONE);
+        } finally {
+            for (var stand : stands(test, tag)) stand.discard();
+            level.setBlockAndUpdate(base, before);
+            run.accept("/clearclipboard");
+        }
     }
 
     private static void buriedTreasure(GameTestHelper test, Consumer<String> run, BlockPos origin)
