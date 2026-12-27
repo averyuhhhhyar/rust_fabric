@@ -30,7 +30,7 @@ pub(crate) enum Direction {
     SouthSouthWest,
 }
 
-fn normalize([x, y, z]: [f64; 3]) -> [f64; 3] {
+pub(crate) fn normalize([x, y, z]: [f64; 3]) -> [f64; 3] {
     let length = (x * x + y * y + z * z).sqrt();
     [x / length, y / length, z / length]
 }

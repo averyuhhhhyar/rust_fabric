@@ -5,7 +5,7 @@
 use super::BlockVector3 as Point;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct Transform([[f64; 3]; 3]);
+pub(crate) struct Transform(pub(crate) [[f64; 3]; 3]);
 
 impl Default for Transform {
     fn default() -> Self {
@@ -13,7 +13,7 @@ impl Default for Transform {
     }
 }
 
-fn sin_cos(degrees: f64) -> (f64, f64) {
+pub(crate) fn sin_cos(degrees: f64) -> (f64, f64) {
     // Returning exact zeros at quarter turns matters when a block coordinate
     // is floored after rotation. A tiny error would shift a whole plane.
     match degrees.rem_euclid(360.) {
@@ -43,7 +43,7 @@ impl Transform {
         ])
     }
 
-    fn combine(self, other: Self) -> Self {
+    pub(crate) fn combine(self, other: Self) -> Self {
         Self(std::array::from_fn(|row| {
             std::array::from_fn(|col| {
                 self.0[row][0] * other.0[0][col]
