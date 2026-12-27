@@ -4,6 +4,20 @@ use fabric::prelude::*;
 #[fabric::init(id = "usage")]
 pub struct Usage;
 
+#[cfg(feature = "play")]
+impl ModInitializer for Usage {
+    fn on_initialize() {
+        use fabric::server::play::PlayChannel;
+        static ECHO: PlayChannel = PlayChannel::new("usage:echo", 256, 256);
+        ECHO.register(|ctx, peer, bytes| {
+            assert_eq!(ECHO.connection(ctx)?, Some(peer));
+            ECHO.send(ctx, peer, bytes)?;
+            Ok(())
+        })
+        .unwrap();
+    }
+}
+
 impl ClientModInitializer for Usage {
     fn on_initialize_client() {
         #[cfg(feature = "lifecycle")]

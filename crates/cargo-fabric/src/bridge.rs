@@ -407,13 +407,25 @@ fn bridge(m: &Mod, libs: &[Library], plan: &Plan) -> Result<String> {
     } else {
         (install.to_owned(), "")
     };
+    let (install, play) = if plan.includes("server.play") {
+        (
+            format!("{install}\n            if (kind == 1) playDispatch(null, -1, 0L, null);"),
+            r#"    static native void playDispatch(Object source, int slot, long token, byte[] bytes);
+    private static void registerPlay(int slot, String name, int incoming, int outgoing) {
+        ServerCommands.registerPlay(slot, name, incoming, outgoing);
+    }
+"#,
+        )
+    } else {
+        (install, "")
+    };
     let player_context = selected(
         include_str!("../../../java/bridge/ServerPlayerContext.java.in"),
         |key| plan.includes(key),
     );
     Ok(source
         .replace("@INSTALL@", &install)
-        .replace("@COMMANDS@", &format!("{commands}\n{player_context}"))
+        .replace("@COMMANDS@", &format!("{play}{commands}\n{player_context}"))
         .replace("@EVENTS@", &adapters(plan))
         .replace("@HELPERS@", &format!("{}{held}", game_data(plan)))
         .replace("@REFLECTION@", &hooks::reflection(m, plan)?))
@@ -434,7 +446,12 @@ fn prepare_java(
     fs::write(&native, bridge(m, libs, plan)?)?;
     let mut javac = tools.java("javac")?;
     let sources = hooks::java_sources(package, tmp, &mut javac)?;
-    let provided = tools.java_provided(&package.metadata["fabric"], sources, &nested)?;
+    let provided = tools.java_provided(
+        &package.metadata["fabric"],
+        sources,
+        plan.includes("server.play"),
+        &nested,
+    )?;
     let mut cp = if hooks::mixins(m) || sources {
         tools.classpath()?
     } else {
@@ -773,6 +790,16 @@ fn check_native_resources(
         ("dispatchCounts", !plan.filters.is_empty(), "()J"),
         ("dispatchGroups", !plan.filters.is_empty(), "(I)[I"),
         (
+            "playDispatch",
+            plan.includes("server.play"),
+            "(Ljava/lang/Object;IJ[B)V",
+        ),
+        (
+            "registerPlay",
+            plan.includes("server.play"),
+            "(ILjava/lang/String;II)V",
+        ),
+        (
             "commandDispatch",
             plan.includes("server.commands"),
             "(Ljava/lang/Object;ILjava/lang/String;Ljava/lang/String;)I",
@@ -799,7 +826,11 @@ fn check_native_resources(
                     && method.access_flags.contains(Method::NATIVE)
                         == matches!(
                             name,
-                            "dispatch" | "dispatchCounts" | "dispatchGroups" | "commandDispatch"
+                            "dispatch"
+                                | "dispatchCounts"
+                                | "dispatchGroups"
+                                | "commandDispatch"
+                                | "playDispatch"
                         )
                     && method.descriptor.to_string() == descriptor,
                 "wrong Java signature for {name}"
@@ -901,6 +932,15 @@ fn inspect(project: &Project, jar: &Path) -> Result<String> {
             == plan.includes("server.transfers"),
         "unexpected or missing server transfer helper"
     );
+    for name in ["PlayData", "PlayRoute"] {
+        ensure!(
+            archive
+                .index_for_name(&format!("{prefix}/ServerCommands${name}.class"))
+                .is_some()
+                == plan.includes("server.play"),
+            "unexpected or missing PLAY helper {name}"
+        );
+    }
     client::inspect(&mut archive, &m, &prefix, &plan)?;
     sections::inspect(&mut archive, &prefix, &plan)?;
     filter_validation::inspect(&mut archive, &prefix, &plan)?;

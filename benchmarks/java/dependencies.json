@@ -192,14 +192,12 @@
     {
       "coordinate": "io.netty:netty-common:4.2.19.Final",
       "license": "Apache-2.0",
-      "repository": "minecraft",
-      "sha256": "22fa74761f6e35c8c88972f35cf65664566b922dd73d3424528e97c34278fa79"
+      "repository": "managed"
     },
     {
       "coordinate": "io.netty:netty-buffer:4.2.19.Final",
       "license": "Apache-2.0",
-      "repository": "minecraft",
-      "sha256": "863f09b46cfe7d83872c9499086b9681cd9878c30a319d9f1f3a681bbfb0b12f",
+      "repository": "managed",
       "requires": [
         "io.netty:netty-common:4.2.19.Final"
       ]

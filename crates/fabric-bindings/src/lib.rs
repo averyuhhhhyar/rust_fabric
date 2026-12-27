@@ -89,6 +89,22 @@ pub const fn retains_reflection(id: &str) -> bool {
 #[doc(hidden)]
 pub const COMMANDS: bool = cfg!(rf_commands) || FULL;
 #[doc(hidden)]
+pub const SERVER_PLAY: bool = cfg!(rf_server_play);
+
+#[cfg(any(rf_server_play, rf_probe))]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! if_server_play {
+    ($($body:tt)*) => { $($body)* };
+}
+#[cfg(not(any(rf_server_play, rf_probe)))]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! if_server_play {
+    ($($body:tt)*) => {};
+}
+
+#[doc(hidden)]
 pub const SERVER_CHAT: bool = cfg!(rf_server_chat) || FULL;
 #[doc(hidden)]
 pub const SERVER_PERMISSIONS: bool = cfg!(rf_server_permissions) || FULL;

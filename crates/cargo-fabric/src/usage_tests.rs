@@ -108,6 +108,42 @@ fn checked_debug_event_selection() -> Result<()> {
 }
 
 #[test]
+#[ignore = "checks isolated PLAY registration and generated Java with the managed JDK"]
+fn checked_usage_play_channel() -> Result<()> {
+    let tools = Tools::new(false)?;
+    let mut project = Project::find(Some("usage-fixture"), None)?;
+    for play in [false, true] {
+        project.features = if play { vec!["play".into()] } else { vec![] };
+        let lib = project.build(&tools, &tools::platform(), false, true)?;
+        let plan = lib.metadata.selection()?.plan()?;
+        assert!(plan.events.is_empty());
+        assert_eq!(plan.includes("server.play"), play);
+        assert_eq!(plan.includes("server.context"), play);
+        assert!(!plan.includes("server.commands"));
+        let jar = bridge::package(&tools, &project, &[lib], "-play")?;
+        let source = fs::read_to_string(jar.with_extension("java"))?;
+        assert_eq!(source.contains("playDispatch("), play);
+        let archive = ZipArchive::new(fs::File::open(jar)?)?;
+        for name in [
+            "ServerCommands",
+            "ServerCommands$PlayData",
+            "ServerCommands$PlayRoute",
+        ] {
+            assert_eq!(
+                archive
+                    .index_for_name(&format!("dev/rustfabric/usage/{name}.class"))
+                    .is_some(),
+                play
+            );
+        }
+        for entry in archive.file_names() {
+            assert!(!entry?.starts_with("io/netty/"));
+        }
+    }
+    Ok(())
+}
+
+#[test]
 #[ignore = "builds fixture variants and runs them under a managed JVM"]
 fn checked_usage() -> Result<()> {
     let tools = Tools::new(false)?;

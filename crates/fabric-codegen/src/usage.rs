@@ -200,6 +200,7 @@ pub(super) fn schema_fingerprint(catalog: &str) -> String {
     ));
     digest.update(b":tick-session-v3:optional-i64:client-slot32:play-generation31:join");
     digest.update(b":interaction-held-v2:actor-identity:command-level:slot-u16");
+    digest.update(b":server-play-v1:bounded-bytes:session-i64");
     digest.update(b":network-delivery-v2:shared-local:off-owner-sign-bit");
     for key in STACK_FIELDS {
         digest.update(key);
@@ -230,7 +231,7 @@ pub fn client_registration(key: &str) -> bool {
 /// A full build skips the discovery pass. Keep optional registrations
 /// off until an actual linked call requests them in the first library.
 pub fn linked_registration(key: &str) -> bool {
-    key == "server.held_filters" || client_registration(key)
+    matches!(key, "server.held_filters" | "server.play") || client_registration(key)
 }
 
 impl Selection {
@@ -421,6 +422,7 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
         vec!["client.sections".into(), "section.light".into()],
     );
     graph.insert("server.context".into(), vec![]);
+    graph.insert("server.play".into(), vec!["server.context".into()]);
     graph.insert("server.held_filters".into(), vec!["server.context".into()]);
     graph.insert("server.commands".into(), vec!["server.permissions".into()]);
     for method in [
@@ -595,6 +597,7 @@ pub fn prepare(dir: &Path, selection: &Selection) -> Result<PathBuf> {
         ("client_sections", plan.includes("client.sections")),
         ("client_light", plan.includes("client.light")),
         ("commands", plan.includes("server.commands")),
+        ("server_play", plan.includes("server.play")),
         ("server_chat", plan.includes("server.chat")),
         ("server_player_name", plan.includes("server.player_name")),
         ("server_levels", plan.includes("server.levels")),
@@ -731,6 +734,21 @@ mod tests {
             assert!(!local.events[0].network_delivery());
             assert!(!crate::adapter(&local.events[0], local.layout).contains("isSameThread"));
         }
+        Ok(())
+    }
+
+    #[test]
+    fn play_channels_require_a_linked_registration_even_in_full_mode() -> Result<()> {
+        let plain = select(&["server.commands", "event.ServerPlayConnectionEvents.JOIN"])?;
+        assert!(!plain.includes("server.play"));
+        let full = Selection::new(Mode::Full, Default::default()).plan()?;
+        assert!(!full.includes("server.play"));
+        let linked = Selection::new(Mode::Full, ["server.play".to_owned()].into()).plan()?;
+        assert!(linked.includes("server.play"));
+        let plan = select(&["server.play"])?;
+        assert!(plan.includes("server.context"));
+        assert!(!plan.includes("server.commands") && !plan.includes("server.permissions"));
+        assert!(plan.events.is_empty() && plan.filters.is_empty());
         Ok(())
     }
 

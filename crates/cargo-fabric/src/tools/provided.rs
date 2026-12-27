@@ -55,9 +55,13 @@ impl Tools {
         &self,
         settings: &Value,
         sources: bool,
+        play: bool,
         nested: &[PathBuf],
     ) -> Result<Provided> {
-        let downloads = self.manifest.select_provided(settings, sources)?;
+        let mut downloads = self.manifest.select_provided(settings, sources)?;
+        if play {
+            downloads.extend(&self.manifest.play);
+        }
         if downloads.is_empty() {
             return Ok(Provided::default());
         }

@@ -41,6 +41,10 @@ fn context_source(plan: &Plan) -> String {
         include_str!("../../../../java/bridge/ServerCommands.java.in"),
         |key| plan.includes(key),
     )
+    .replace(
+        "@PLAY@",
+        include_str!("../../../../java/bridge/ServerPlay.java.in"),
+    )
 }
 
 fn biome_methods(plan: &Plan) -> String {
@@ -110,6 +114,13 @@ pub(super) fn check(class: Option<&[u8]>, prefix: &str, plan: &Plan) -> Result<(
     let entities = plan.includes("server.block_entities");
     for (name, descriptor, enabled) in [
         ("install", "()V", plan.includes("server.commands")),
+        (
+            "registerPlay",
+            "(ILjava/lang/String;II)V",
+            plan.includes("server.play"),
+        ),
+        ("playConnection", "()J", plan.includes("server.play")),
+        ("sendPlay", "(IJ[BZ)Z", plan.includes("server.play")),
         (
             "permitted",
             "(Ljava/lang/String;)Z",
@@ -234,7 +245,8 @@ pub(super) fn check(class: Option<&[u8]>, prefix: &str, plan: &Plan) -> Result<(
         if let Some(method) = method {
             ensure!(
                 method.descriptor.to_string() == descriptor
-                    && method.access_flags.contains(Method::STATIC) == (name == "install")
+                    && method.access_flags.contains(Method::STATIC)
+                        == matches!(name, "install" | "registerPlay")
                     && !method.access_flags.contains(Method::NATIVE),
                 "wrong server command signature for {name}"
             );
@@ -247,6 +259,24 @@ pub(super) fn check(class: Option<&[u8]>, prefix: &str, plan: &Plan) -> Result<(
 mod tests {
     use super::*;
     use fabric_codegen::usage::{Mode, Selection};
+
+    #[test]
+    fn play_codec_and_receiver_are_selected_together() -> Result<()> {
+        for key in ["server.play", "server.commands", "server.player_context"] {
+            let plan = Selection::new(Mode::Selected, [key.to_owned()].into()).plan()?;
+            let code = context_source(&plan);
+            for marker in [
+                "ServerPlayNetworking",
+                "NativeBridge.playDispatch",
+                "playConnection()",
+                "sendPlay(",
+            ] {
+                assert_eq!(code.contains(marker), key == "server.play");
+            }
+            assert!(!code.contains("@PLAY@"));
+        }
+        Ok(())
+    }
 
     fn selected_blocks(key: &str) -> Result<String> {
         let plan = Selection::new(Mode::Selected, [key.to_owned()].into()).plan()?;
