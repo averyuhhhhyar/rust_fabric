@@ -208,17 +208,11 @@ fn item_decisions() {
         Ok(())
     });
     EnchantmentEvents::ALLOW_ENCHANTING.register(|enchantment, target, context| {
-        Ok(
-            if target.count()? == 2
-                && context == EnchantingContext::Primary
-                && enchantment.is_bound()?
-                && enchantment.registered_name()? == SHARPNESS
-            {
-                TriState::True
-            } else {
-                TriState::Default
-            },
-        )
+        let allow = target.count()? == 2
+            && context == EnchantingContext::Primary
+            && enchantment.is_bound()?
+            && enchantment.registered_name()? == SHARPNESS;
+        Ok(TriState::from(allow.then_some(true)))
     });
     EnchantmentEvents::ALLOW_ENCHANTING.register(|enchantment, target, context| {
         if target.count()? != 2
@@ -346,7 +340,15 @@ pub fn common() {
         Ok(())
     });
     ServerPlayConnectionEvents::JOIN.register_local(|listener, _sender, server| {
+        use fabric::event::TriState;
         crate::protocol::check_peer(listener)?;
+        listener.with_java(|java, _| {
+            assert_eq!(
+                TriState::from_system_property(java, "java.specification.version")?,
+                TriState::False
+            );
+            Ok(())
+        })?;
         assert!(!listener.player()?.name()?.string()?.is_empty());
         assert_eq!(server.server_version()?, "26.4.1");
         mark(SERVER_JOIN);

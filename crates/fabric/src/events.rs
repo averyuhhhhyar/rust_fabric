@@ -1,6 +1,7 @@
 //! Take a cheap snapshot before dispatch. Only registration while a snapshot
 //! is live copies the listener list. Registry locks are released before running user code.
 mod chain;
+mod decisions;
 pub(crate) mod eligibility;
 pub mod filter;
 pub(crate) mod models;
