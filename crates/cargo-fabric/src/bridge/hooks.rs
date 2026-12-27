@@ -18,6 +18,7 @@ use std::{
 };
 use zip::ZipArchive;
 
+mod lookup;
 mod panama;
 
 pub fn mixins(m: &Mod) -> bool {
@@ -767,6 +768,14 @@ pub fn inspect(
             "unexpected or missing Vulkan class {file}"
         );
     }
+    if m.vulkan {
+        let owner = format!("{prefix}/VulkanBridge$Renderer");
+        let mut bytes = Vec::new();
+        archive
+            .by_name(&format!("{owner}.class"))?
+            .read_to_end(&mut bytes)?;
+        lookup::renderer(&bytes, &owner, &m.vulkan_symbol())?;
+    }
     let parsed =
         cafebabe::parse_class_with_options(bridge, ParseOptions::default().parse_bytecode(false))?;
     ensure!(
@@ -807,7 +816,7 @@ pub fn inspect(
             .read_to_end(&mut bytes)?;
         let class = cafebabe::parse_class_with_options(
             &bytes,
-            ParseOptions::default().parse_bytecode(false),
+            ParseOptions::default().parse_bytecode(hook.panama()),
         )?;
         ensure!(
             *class.this_class == wrapper,
@@ -818,7 +827,9 @@ pub fn inspect(
             "missing public static {wrapper}.call{}",
             hook.signature
         );
-        if !hook.panama() {
+        if hook.panama() {
+            lookup::wrapper(&class, &wrapper, id)?;
+        } else {
             let invoke = hook.signature.replacen('(', "(Ljava/lang/Class;", 1);
             ensure!(
                 class.methods.iter().any(|method| *method.name == *"invoke"

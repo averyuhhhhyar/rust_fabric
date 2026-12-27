@@ -492,7 +492,7 @@ fn changed_raw_entries(old: &Path, new: &Path) -> Result<Vec<String>> {
     Ok(changed)
 }
 
-// Rename just one constant-pool method name and rebuild the ZIP. The
+// Rename one method or Panama symbol and rebuild the ZIP. The
 // native binary, manifest and other classes remain from this exact build.
 pub(crate) fn check_hook_archive(project: &Project, jar: &Path, m: &Mod) -> Result<()> {
     let prefix = inspect(project, jar)?.replace('.', "/");
@@ -527,7 +527,9 @@ pub(crate) fn check_hook_archive(project: &Project, jar: &Path, m: &Mod) -> Resu
             .with_context(|| format!("missing hook {function}"))?;
         let wrapper = format!("org/rustfabric/generated/H{id}");
         reject(&wrapper, "call", signature)?;
-        if !hook.panama() {
+        if hook.panama() {
+            reject(&wrapper, &format!("rustfabric_panama_{id}"), "")?;
+        } else {
             reject(&wrapper, "invoke", "(Ljava/lang/Class;II)I")?;
         }
     }
