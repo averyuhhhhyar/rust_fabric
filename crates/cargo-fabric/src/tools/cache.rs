@@ -155,6 +155,9 @@ impl Tools {
                 if super::jdk::verify(self)? {
                     println!("Verified selected managed JDK compiler and runtime inputs");
                 }
+                if super::gradle::verify(self)? {
+                    println!("Verified selected managed Gradle launch inputs");
+                }
                 if crate::loom::inputs::verify(&self.root)? {
                     println!("Verified shared Fabric and Minecraft binding inputs");
                 }

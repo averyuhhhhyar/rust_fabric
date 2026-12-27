@@ -51,6 +51,18 @@ cargo test --locked -p cargo-fabric checked_tool_install -- --ignored --nocaptur
 cargo test --locked -p cargo-fabric checked_java_reuse -- --ignored --nocapture
 ```
 
+## Managed Gradle verification
+
+The CLI checks the [selected launch inputs](../versions/26.4.1-gradle.json) when resolving managed Gradle. It hashes the two scripts, instrumentation agent, CLI, daemon and launcher JARs directly. Existing valid installs work offline without the ZIP. Repairs require the pinned distribution. This does not attest to every installed Gradle plugin or transitive build dependency.
+
+Run `cargo fabric --offline cache verify` to check the installation and cached downloads without repairing them. When updating Gradle, update the version and distribution pin first. Use Python 3.11 or newer to derive and review launch pins from the verified ZIP.
+
+```sh
+python3 scripts/verify-gradle-inputs.py "$GRADLE_ZIP" --print
+python3 scripts/verify-gradle-inputs.py "$GRADLE_ZIP"
+cargo test --locked -p cargo-fabric checked_tool_install -- --ignored --nocapture
+```
+
 ## Relocated Java API checks
 
 Run `cargo test --locked -p cargo-fabric checked_relocation -- --ignored --nocapture` to

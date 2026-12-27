@@ -1,6 +1,7 @@
 //! Private, content-pinned tool cache. No process-global JAVA_HOME or PATH edits.
 mod cache;
 mod dependencies;
+mod gradle;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 mod jdk;
 mod provided;
@@ -148,7 +149,12 @@ impl Tools {
         Ok(dest)
     }
 
-    fn install(&self, name: &str, download: &Download, required: &[&str]) -> Result<PathBuf> {
+    fn install_checked(
+        &self,
+        name: &str,
+        download: &Download,
+        validate: impl Fn(&Path) -> Result<bool>,
+    ) -> Result<PathBuf> {
         let slot = format!("{name}-{}", &download.1[..16]);
         let extract = |unpack: &Path| {
             let archive = File::open(self.download(download)?)?;
@@ -159,17 +165,17 @@ impl Tools {
             }
             staging::single_root(unpack)
         };
+        staging::publish_checked(&self.root, &slot, validate, extract)
+    }
+
+    fn install(&self, name: &str, download: &Download, required: &[&str]) -> Result<PathBuf> {
         #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
         if name == "jdk" {
             let inputs = jdk::Inputs::pinned(&download.1)?;
-            return staging::publish_checked(
-                &self.root,
-                &slot,
-                |dir| inputs.matches(dir, Some(&self.root)),
-                extract,
-            );
+            return self
+                .install_checked(name, download, |dir| inputs.matches(dir, Some(&self.root)));
         }
-        staging::publish(&self.root, &slot, required, extract)
+        self.install_checked(name, download, |dir| staging::ready(dir, required))
     }
 
     #[cfg(test)]
@@ -235,11 +241,8 @@ impl Tools {
     }
 
     pub fn gradle_home(&self) -> Result<PathBuf> {
-        let cli = format!("lib/gradle-gradle-cli-main-{}.jar", versions()["gradle"]);
-        let version = versions()["gradle"];
-        let agent = format!("lib/agents/gradle-instrumentation-agent-{version}.jar");
-        let launcher = format!("lib/gradle-launcher-{version}.jar");
-        self.install("gradle", &self.manifest.gradle, &[&cli, &agent, &launcher])
+        let inputs = gradle::Inputs::pinned(self)?;
+        self.install_checked("gradle", &self.manifest.gradle, |dir| inputs.matches(dir))
     }
 
     /// Launch the pinned distribution with its own CLI and instrumentation agent.

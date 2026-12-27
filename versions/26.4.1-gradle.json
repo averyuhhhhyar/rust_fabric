@@ -1,0 +1,12 @@
+{
+  "archive": "b2e9488498a2495d12f499d55c9a16fc48b1961ef051d384e13276e333de9f9b",
+  "inputs": {
+    "bin/gradle": "617e6271833c79c05e0fde5e49a7859ad9c03cc0046b70c88df9dd175971c88a",
+    "bin/gradle.bat": "585621b638f43ef5a1f011180c976691250dbda0483138afcf4b25503867b2e1",
+    "lib/agents/gradle-instrumentation-agent-9.9.4.jar": "02c5cd25cc5deb2b68142e9af087a594c8ae255a90e2c156c6770c6a79a64236",
+    "lib/gradle-cli-9.9.4.jar": "7105e9c754936e876cb512e938f84884b03c72a96cf398092e5a08305004195f",
+    "lib/gradle-daemon-main-9.9.4.jar": "592ab1679dc735e64ac49949350b81b8a36ad419c5fd60c33c64bd8e46ecf157",
+    "lib/gradle-gradle-cli-main-9.9.4.jar": "c5f23723f19aed863b5827cea45c641b7a9dcd8f23f150e44e1d1957073c4476",
+    "lib/gradle-launcher-9.9.4.jar": "23f338022ca5d9fcbd342cbc477fd352c667460e97022f9f52a55f025edc033a"
+  }
+}
