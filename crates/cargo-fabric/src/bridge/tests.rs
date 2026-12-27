@@ -499,6 +499,19 @@ pub(crate) fn check_hook_archive(project: &Project, jar: &Path, m: &Mod) -> Resu
     let work = tempfile::tempdir_in(&project.target)?;
     let bad = work.path().join("bad-hook.jar");
     let mut archive = ZipArchive::new(fs::File::open(jar)?)?;
+    let mut renderer = Vec::new();
+    archive
+        .by_name("probe/RendererProbe.class")?
+        .read_to_end(&mut renderer)?;
+    let check = |symbol| hooks::lookup::renderer(&renderer, "probe/RendererProbe", symbol);
+    check("current")?;
+    // Both old symbols still appear in the constant pool, outside the calls.
+    let error = check("old").unwrap_err();
+    ensure!(
+        error.to_string().contains("DEVICE for old_device"),
+        "{error}"
+    );
+
     let mut reject = |owner: &str, name: &str, signature: &str| -> Result<()> {
         let path = format!("{owner}.class");
         let mut bytes = Vec::new();

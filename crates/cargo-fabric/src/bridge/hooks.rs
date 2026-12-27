@@ -18,7 +18,7 @@ use std::{
 };
 use zip::ZipArchive;
 
-mod lookup;
+pub(super) mod lookup;
 mod panama;
 
 pub fn mixins(m: &Mod) -> bool {

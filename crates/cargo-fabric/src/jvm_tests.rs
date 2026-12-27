@@ -108,7 +108,9 @@ fn measure_jvm() -> Result<()> {
 #[ignore = "builds a real hook library and races exports under checked JNI"]
 fn checked_hooks() -> Result<()> {
     let tools = Tools::new(false)?;
-    let project = Project::find(Some("hooks-fixture"), None)?;
+    let mut project = Project::find(Some("hooks-fixture"), None)?;
+    // Include the lookup probe only in this test JAR, in the same javac run.
+    project.package.metadata["fabric"]["java-sources"] = "probe".into();
     let lib = project.build(&tools, &tools::platform(), true, false)?;
     let jar = bridge::package(&tools, &project, std::slice::from_ref(&lib), "-checked")?;
     bridge::check_hook_archive(&project, &jar, &lib.metadata)?;

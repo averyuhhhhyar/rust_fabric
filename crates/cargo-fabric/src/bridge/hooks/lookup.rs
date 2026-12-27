@@ -69,7 +69,7 @@ pub(super) fn wrapper(class: &ClassFile<'_>, owner: &str, id: &str) -> Result<()
     Ok(())
 }
 
-pub(super) fn renderer(bytes: &[u8], owner: &str, symbol: &str) -> Result<()> {
+pub(in crate::bridge) fn renderer(bytes: &[u8], owner: &str, symbol: &str) -> Result<()> {
     let class = cafebabe::parse_class(bytes)?;
     ensure!(
         *class.this_class == *owner && matches!(lookup(&class, VULKAN)?, Aload(0)),
