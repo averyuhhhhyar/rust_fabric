@@ -1,5 +1,9 @@
 {
   "item.rustfabric_lifecycle.plain": "Plain Sample",
   "item.rustfabric_lifecycle.gem": "Test Gem",
-  "item.rustfabric_lifecycle.tool": "Test Tool"
+  "item.rustfabric_lifecycle.tool": "Test Tool",
+  "item.rustfabric_lifecycle.glider_spawn_egg": "Glider Spawn Egg",
+  "attribute.rustfabric_lifecycle.alertness": "Alertness",
+  "entity.rustfabric_lifecycle.sentinel": "Sentinel",
+  "entity.rustfabric_lifecycle.glider": "Glider"
 }

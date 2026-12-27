@@ -159,6 +159,47 @@ pub const SERVER_SNAPSHOT_POINTS_INTO: bool = cfg!(rf_server_snapshot_points_int
 pub const SERVER_APPLY_INTO: bool = cfg!(rf_server_apply_into) || FULL;
 
 #[doc(hidden)]
+pub const CONTENT_MOB_RENDER: bool = cfg!(rf_content_mob_render);
+#[doc(hidden)]
+pub const CONTENT_MOB_SPAWN: bool = cfg!(rf_content_mob_spawn);
+
+#[doc(hidden)]
+pub const CONTENT_MOBS: bool = cfg!(rf_content_mobs);
+#[doc(hidden)]
+pub const CONTENT_MOB_ATTRIBUTES: bool = cfg!(rf_content_mob_attributes);
+#[doc(hidden)]
+pub const CONTENT_MOB_GOALS: bool = cfg!(rf_content_mob_goals);
+
+#[cfg(rf_content_mob_goals)]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! if_content_mob_goals {
+    ($($body:tt)*) => { $($body)* };
+}
+#[cfg(not(rf_content_mob_goals))]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! if_content_mob_goals {
+    ($($body:tt)*) => {};
+}
+
+#[cfg(rf_content_mobs)]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! if_content_mobs {
+    ($($body:tt)*) => { $($body)* };
+}
+#[cfg(not(rf_content_mobs))]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! if_content_mobs {
+    ($($body:tt)*) => {};
+}
+
+#[doc(hidden)]
+pub const CONTENT_SPAWN_EGG: bool = cfg!(rf_content_spawn_egg);
+
+#[doc(hidden)]
 pub const CONTENT_ITEMS: bool = cfg!(rf_content_items);
 
 #[cfg(rf_content_items)]
@@ -422,6 +463,9 @@ pub enum Policy {
     AllTrue,
     FirstNonPass,
     FirstNonNull,
+    FirstEventResult,
+    FirstSleepingProblem,
+    ChainDirection,
 }
 
 /// Reachable calls leave their names in the discovery library. The compiler

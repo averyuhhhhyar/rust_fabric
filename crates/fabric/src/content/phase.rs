@@ -57,9 +57,13 @@ impl Batch {
         self.check(key)?;
         item.validate()?;
         let tab = item.tab.map(|tab| tab.0.as_bytes());
-        if let Some(name) = tab
-            && name.len() > LIMIT.saturating_sub(self.bytes.len() + key.0.len() + 10)
-        {
+        let egg = item.egg.map(|mob| mob.as_str().as_bytes());
+        let extras = [tab, egg]
+            .into_iter()
+            .flatten()
+            .map(|name| name.len() + 2)
+            .sum::<usize>();
+        if extras > LIMIT.saturating_sub(self.bytes.len() + key.0.len() + 8) {
             return Err(RegistrationError::DescriptorFull);
         }
         self.names.insert(key.0.into());
@@ -72,12 +76,15 @@ impl Batch {
         let flags =
             item.rarity.map_or(0, |value| value as u8) | (u8::from(item.fire_resistant) << 3);
         self.bytes.push(
-            flags | (u8::from(item.use_item.is_some()) << 4) | (u8::from(tab.is_some()) << 5),
+            flags
+                | (u8::from(item.use_item.is_some()) << 4)
+                | (u8::from(tab.is_some()) << 5)
+                | (u8::from(egg.is_some()) << 6),
         );
         if let Some(handler) = item.use_item {
             self.handlers.push(handler);
         }
-        if let Some(name) = tab {
+        for name in [tab, egg].into_iter().flatten() {
             self.bytes
                 .extend_from_slice(&(name.len() as u16).to_be_bytes());
             self.bytes.extend_from_slice(name);

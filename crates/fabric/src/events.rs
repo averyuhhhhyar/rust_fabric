@@ -183,6 +183,26 @@ pub enum InteractionResult {
     TryWithEmptyHand,
 }
 
+/// Fabric's three-way permission result. Only `Pass` asks the next listener.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[repr(u8)]
+pub enum EventResult {
+    Pass,
+    Allow,
+    Deny,
+}
+
+/// Built-in Minecraft reasons for rejecting a sleep attempt.
+/// Return `None` to keep checking. Custom messages are not supported.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[repr(u8)]
+pub enum BedSleepingProblem {
+    TooFarAway = 1,
+    Obstructed,
+    OtherProblem,
+    NotSafe,
+}
+
 trait Reply {
     fn code(self) -> u8;
 }
@@ -202,11 +222,55 @@ impl Reply for Option<InteractionResult> {
     }
 }
 
+impl Reply for EventResult {
+    fn code(self) -> u8 {
+        self as u8
+    }
+}
+impl Reply for Option<BedSleepingProblem> {
+    fn code(self) -> u8 {
+        self.map_or(0, |value| value as u8)
+    }
+}
+impl Reply for Option<fabric_bindings::Direction> {
+    fn code(self) -> u8 {
+        match self {
+            None => 0,
+            Some(fabric_bindings::Direction::Unknown(_)) => u8::MAX,
+            Some(direction) => (direction.ordinal() + 1) as u8,
+        }
+    }
+}
+
+// Decisions normally fit in the low byte of the registration revision.
+// A picked stack also needs an object reference. Publish it into this
+// invocation's typed Java array while the originating frame is still live.
+trait Complete {
+    fn complete(self, args: &Arguments<'_, '_>) -> Result<u8>;
+}
+impl<T: Reply> Complete for T {
+    fn complete(self, _: &Arguments<'_, '_>) -> Result<u8> {
+        Ok(self.code())
+    }
+}
+impl Complete for Option<fabric_bindings::ItemStack<'_, '_>> {
+    fn complete(self, args: &Arguments<'_, '_>) -> Result<u8> {
+        let Some(stack) = self else { return Ok(0) };
+        let Stored::ItemResult(array) = &args.slots[5] else {
+            return Err(Error::WrongObjectType);
+        };
+        stack.with_java(|java, raw| array.set_element(java.env, 0, raw))?;
+        Ok(1)
+    }
+}
+
 fn neutral(policy: Policy) -> u8 {
     match policy {
         Policy::StopOnFalse | Policy::AllTrue => 1,
         Policy::FirstNonPass => InteractionResult::Pass.code(),
-        Policy::StopOnTrue | Policy::FirstNonNull => 0,
+        Policy::FirstEventResult => EventResult::Pass.code(),
+        Policy::StopOnTrue | Policy::FirstNonNull | Policy::FirstSleepingProblem => 0,
+        Policy::ChainDirection => unreachable!("a chain starts with its input value"),
         Policy::Notify => unreachable!("notifications have no result"),
     }
 }
@@ -236,6 +300,27 @@ fn decide<T: Clone>(
     Ok(result)
 }
 
+// CHAIN passes even a null result to the next callback. Keep the changing
+// scalar inside this invocation, independent of nested events or new listeners.
+fn chain_direction<T: Clone>(
+    callbacks: &List<T>,
+    mut args: Arguments<'_, '_>,
+    mut apply: impl FnMut(&T, &Arguments<'_, '_>) -> Result<u8>,
+) -> Result<u8> {
+    if !(-1..=5).contains(&args.scalars[0]) {
+        return Err(Error::WrongObjectType);
+    }
+    callbacks.call(|listener| {
+        let code = apply(listener, &args)?;
+        if code > 6 {
+            return Err(Error::WrongObjectType);
+        }
+        args.scalars[0] = i64::from(code) - 1;
+        Ok(())
+    })?;
+    Ok((args.scalars[0] + 1) as u8)
+}
+
 fn run(
     event: i32,
     args: Arguments<'_, '_>,
@@ -249,6 +334,11 @@ fn run(
     let callbacks = listeners(&ORDINARY, event);
     let active = |slot| fabric_bindings::FILTERS.is_empty() || mask.contains(slot);
     if policy != Policy::Notify {
+        if policy == Policy::ChainDirection {
+            return chain_direction(&callbacks, args, |f, current| {
+                invoke(&f.callback, current, guard.nested)
+            });
+        }
         return decide(&callbacks, policy, |f| {
             if active(f.slot) {
                 invoke(&f.callback, &args, guard.nested)
@@ -434,7 +524,7 @@ macro_rules! event_api {
                 self,
                 mut listener: impl for<$frame, $local> FnMut($($ty),*) -> Result<$reply> + Send + 'static,
             ) {
-                self.0.register(move |$args| listener($($value),*).map(Reply::code));
+                self.0.register(move |$args| listener($($value),*)?.complete($args));
             }
 
             /// Decision listeners always run on the invoking Java thread.
@@ -650,6 +740,8 @@ mod tests {
     #[test]
     fn fabric_decisions_preserve_order_and_termination() -> Result<()> {
         for (policy, values, expected, count) in [
+            (Policy::FirstEventResult, [0, 2, 1], 2, 2),
+            (Policy::FirstSleepingProblem, [0, 3, 2], 3, 2),
             (Policy::AllTrue, [1, 0, 1], 0, 3),
             (Policy::StopOnFalse, [1, 0, 1], 0, 2),
             (Policy::StopOnTrue, [0, 1, 0], 1, 2),
@@ -664,6 +756,40 @@ mod tests {
             })?;
             assert_eq!((result, calls), (expected, count), "{policy:?}");
         }
+        Ok(())
+    }
+
+    #[test]
+    fn directions_chain_null_and_nested_replacements_without_aliasing() -> Result<()> {
+        use fabric_bindings::Direction::{East, Unknown, West};
+        let mut args = empty_args();
+        args.scalars[0] = -1;
+        assert_eq!(
+            chain_direction::<()>(&List::Empty, args, |_, _| unreachable!())?,
+            0
+        );
+        let mut seen = Vec::new();
+        let callbacks = List::Many(Arc::new(vec![None, Some(East), Some(West)]));
+        let result = chain_direction(&callbacks, empty_args(), |reply, args| {
+            seen.push(args.scalars[0]);
+            let nested =
+                chain_direction(&List::One(()), empty_args(), |_, _| Ok(Some(West).code()))?;
+            assert_eq!(nested, Some(West).code());
+            Ok(reply.code())
+        })?;
+        assert_eq!(seen, [0, -1, i64::from(East.ordinal())]);
+        assert_eq!(result, Some(West).code());
+        for invalid in [-2, 6, i64::MAX] {
+            let mut args = empty_args();
+            args.scalars[0] = invalid;
+            assert!(chain_direction(&List::One(()), args, |_, _| unreachable!()).is_err());
+        }
+        assert!(
+            chain_direction(&List::One(()), empty_args(), |_, _| Ok(
+                Some(Unknown(0)).code()
+            ))
+            .is_err()
+        );
         Ok(())
     }
 }

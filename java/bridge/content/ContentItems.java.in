@@ -1,6 +1,10 @@
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
+// @if content.spawn_egg
+import net.minecraft.core.dispenser.DispenseBehaviorIds;
+import net.minecraft.world.item.SpawnEggItem;
+// @end
 // @if content.item_use
 import java.util.BitSet;
 import net.minecraft.world.InteractionHand;
@@ -77,6 +81,10 @@ final class ContentItems {
         allowed |= 32;
         var tabs = new LinkedHashMap<ResourceKey<Item>, ResourceKey<CreativeModeTab>>();
         // @end
+        // @if content.spawn_egg
+        allowed |= 64;
+        var eggs = new java.util.HashSet<ResourceKey<Item>>();
+        // @end
         while (data.hasRemaining()) {
             var id = identifier(data);
             if (!id.getNamespace().equals("@ID@") || data.remaining() < 6) throw invalid();
@@ -106,6 +114,13 @@ final class ContentItems {
             // @if content.creative
             if ((flags & 32) != 0) tabs.put(key, ResourceKey.create(Registries.CREATIVE_MODE_TAB, identifier(data)));
             // @end
+            // @if content.spawn_egg
+            if ((flags & 64) != 0) {
+                if ((flags & 16) != 0) throw invalid();
+                properties.spawns(ContentMobs.type(identifier(data))).dispensed(DispenseBehaviorIds.SPAWN_EGG);
+                eggs.add(key);
+            }
+            // @end
             entries.put(key, properties);
         }
         // @if content.item_use
@@ -120,6 +135,9 @@ final class ContentItems {
             Item item =
                 // @if content.item_use
                 active.get(index++) ? new Active(properties, slot++) :
+                // @end
+                // @if content.spawn_egg
+                eggs.contains(entry.getKey()) ? new SpawnEggItem(properties) :
                 // @end
                 new Item(properties);
             Registry.register(BuiltInRegistries.ITEM, entry.getKey(), item);

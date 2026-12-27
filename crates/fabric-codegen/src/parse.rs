@@ -319,6 +319,31 @@ impl Inspection<'_> {
             "Lnet/minecraft/world/InteractionResult;" if init.contains("FIRST_NON_NULL") => {
                 Behavior::FirstNonNull
             }
+            "Lnet/minecraft/world/item/ItemStack;" if init.contains("FIRST_NON_NULL") => {
+                Behavior::FirstItemStack
+            }
+            "Lnet/fabricmc/fabric/api/util/EventResult;"
+                if init.contains("invokerUntil") && init.contains("EventResult.PASS") =>
+            {
+                Behavior::FirstEventResult
+            }
+            "Lnet/minecraft/world/entity/player/Player$BedSleepingProblem;"
+                if init.contains("FIRST_NON_NULL") =>
+            {
+                Behavior::FirstSleepingProblem
+            }
+            // The chain stores its current nullable value in scalar slot zero.
+            // A different parameter order or shape must not reuse that layout.
+            "Lnet/minecraft/core/Direction;"
+                if init.contains("Behavior.CHAIN")
+                    && signature.len() == 3
+                    && signature[0].0 == "Lnet/minecraft/world/entity/LivingEntity;"
+                    && signature[1].0 == "Lnet/minecraft/core/BlockPos;"
+                    && signature[2].0 == "Lnet/minecraft/core/Direction;"
+                    && signature[2].1 =>
+            {
+                Behavior::ChainDirection
+            }
             _ => bail!("unsupported Fabric callback policy for {path}: {descriptor}"),
         };
         Ok(Callback {

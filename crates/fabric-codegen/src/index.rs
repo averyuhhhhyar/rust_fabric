@@ -121,6 +121,10 @@ pub fn lookup(query: &str) -> Result<Vec<ApiEntry>> {
             Behavior::Notify => "()",
             Behavior::FirstNonPass => "InteractionResult",
             Behavior::FirstNonNull => "Option<InteractionResult>",
+            Behavior::FirstEventResult => "EventResult",
+            Behavior::FirstItemStack => "Option<ItemStack>",
+            Behavior::FirstSleepingProblem => "Option<BedSleepingProblem>",
+            Behavior::ChainDirection => "Option<Direction>",
             _ => "bool",
         };
         add(ApiEntry {
@@ -201,6 +205,22 @@ pub fn lookup(query: &str) -> Result<Vec<ApiEntry>> {
         }
     }
     for (key, rust) in [
+        (
+            "content.mobs",
+            "fabric::content::mob::MobKey::register(MobType) -> Result<MobKey, RegistrationError>",
+        ),
+        (
+            "content.spawn_egg",
+            "fabric::content::Item::spawn_egg(MobKey<'static>) -> Item",
+        ),
+        (
+            "content.mob_spawn",
+            "fabric::content::mob::MobType::natural_spawn(GroundSpawn) -> MobType",
+        ),
+        (
+            "content.mob_render",
+            "fabric::content::mob::MobType::renderer(Renderer) -> MobType",
+        ),
         (
             "content.items",
             "fabric::content::ItemKey::register(impl FnOnce() -> Item) -> Result<ItemKey, RegistrationError>",

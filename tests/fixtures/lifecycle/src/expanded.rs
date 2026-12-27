@@ -69,7 +69,81 @@ pub fn check_client() {
     );
 }
 
+fn sleep_decisions() {
+    use fabric::event::EventResult::{Allow, Deny, Pass};
+    use fabric::minecraft::{BedSleepingProblem, Direction};
+
+    EntitySleepEvents::ALLOW_BED.register(|_, pos, _, vanilla| {
+        Ok(if !vanilla && pos.y()? == 64 {
+            Deny
+        } else {
+            Pass
+        })
+    });
+    EntitySleepEvents::ALLOW_BED.register(|_, pos, _, vanilla| {
+        if pos.y()? != 64 {
+            return Ok(Pass);
+        }
+        assert!(vanilla);
+        Ok(Allow)
+    });
+    EntitySleepEvents::ALLOW_NEARBY_MONSTERS.register(|_, pos, vanilla| {
+        Ok(if vanilla && pos.y()? == 64 {
+            Allow
+        } else {
+            Pass
+        })
+    });
+    EntitySleepEvents::ALLOW_SLEEPING
+        .register(|_, pos| Ok((pos.y()? == 64).then_some(BedSleepingProblem::NotSafe)));
+    EntitySleepEvents::ALLOW_SLEEPING.register(|_, pos| {
+        assert_ne!(pos.y()?, 64);
+        Ok(None)
+    });
+    EntitySleepEvents::MODIFY_SLEEPING_DIRECTION.register(|_, pos, direction| {
+        if pos.y()? != 64 {
+            return Ok(direction);
+        }
+        Ok(direction.is_none().then_some(Direction::East))
+    });
+    EntitySleepEvents::MODIFY_SLEEPING_DIRECTION.register(|_, pos, direction| {
+        if pos.y()? != 64 {
+            return Ok(direction);
+        }
+        assert!(matches!(direction, None | Some(Direction::East)));
+        Ok(direction.is_none().then_some(Direction::West))
+    });
+}
+
+fn pick_items() {
+    use fabric::event::PlayerPickItemEvents;
+    PlayerPickItemEvents::BLOCK.register(|player, _, _, include| {
+        if include {
+            player.main_hand_item().map(Some)
+        } else {
+            Ok(None)
+        }
+    });
+    PlayerPickItemEvents::BLOCK.register(|player, pos, _, include| {
+        assert!(!include, "a non-null picked stack must stop the search");
+        if pos.y()? == 64 {
+            player.offhand_item().map(Some)
+        } else {
+            Ok(None)
+        }
+    });
+    PlayerPickItemEvents::ENTITY.register(|player, entity, include| {
+        if include && entity.is_alive()? {
+            player.main_hand_item().map(Some)
+        } else {
+            Ok(None)
+        }
+    });
+}
+
 pub fn common() {
+    pick_items();
+    sleep_decisions();
     // Both stopping policies must suppress later listeners inside Rust.
     EntityElytraEvents::ALLOW.register(|entity| {
         if entity.is_alive()? {

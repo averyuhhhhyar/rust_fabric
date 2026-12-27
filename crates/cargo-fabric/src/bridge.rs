@@ -410,6 +410,10 @@ fn bridge(m: &Mod, libs: &[Library], plan: &Plan) -> Result<String> {
     if plan.includes("content.items") {
         install.insert_str(0, "if (kind == 1) ContentItems.install();\n            ");
     }
+    if plan.includes("content.mobs") {
+        // Spawn eggs need an installed entity type when their properties are built.
+        install.insert_str(0, "if (kind == 1) ContentMobs.install();\n            ");
+    }
     if plan.includes("server.commands") {
         install.push_str("\n            if (commandDispatch(null, 0, \"\", \"\") != 0) ServerCommands.install();");
     }
@@ -502,6 +506,11 @@ fn prepare_java(
             continue;
         }
         let class = format!("{}{suffix}", m.class);
+        let renderer_setup = if kind == 2 && plan.includes("content.mob_render") {
+            " ContentRenderers.install();"
+        } else {
+            ""
+        };
         let client_setup = if kind == 2 && m.client.needs_hooks() {
             " ClientHooks.install();"
         } else {
@@ -511,7 +520,7 @@ fn prepare_java(
         fs::write(
             &path,
             format!(
-                "package {};\npublic final class {class} implements {interface} {{\n    @Override public void {method}() {{ NativeBridge.initialize({kind});{client_setup} }}\n}}\n",
+                "package {};\npublic final class {class} implements {interface} {{\n    @Override public void {method}() {{ NativeBridge.initialize({kind});{renderer_setup}{client_setup} }}\n}}\n",
                 m.namespace
             ),
         )?;

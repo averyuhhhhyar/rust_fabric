@@ -1,4 +1,4 @@
-//! Register items from the common mod initializer.
+//! Register items and [mobs](mob) from the common mod initializer.
 //!
 //! ```no_run
 //! use fabric::content::{Item, ItemKey, Rarity};
@@ -22,6 +22,7 @@
 //! stable names. Resolve an [item ID](crate::minecraft::ItemId) from the
 //! server's registry later, after every mod has registered.
 
+pub mod mob;
 mod phase;
 #[cfg(test)]
 mod tests;
@@ -121,6 +122,7 @@ pub struct Item {
     fire_resistant: bool,
     use_item: Option<Use>,
     tab: Option<CreativeTab>,
+    egg: Option<mob::MobKey<'static>>,
 }
 
 impl Default for Item {
@@ -138,6 +140,7 @@ impl Item {
             fire_resistant: false,
             use_item: None,
             tab: None,
+            egg: None,
         }
     }
 
@@ -184,7 +187,27 @@ impl Item {
         self
     }
 
+    /// Create a vanilla spawn egg, including dispenser support. The mob
+    /// must have been registered earlier in this initializer. An egg has its
+    /// own use behavior and cannot also override it with [Item::on_use].
+    pub fn spawn_egg(mut self, mob: mob::MobKey<'static>) -> Self {
+        if !fabric_bindings::CONTENT_SPAWN_EGG {
+            let _: crate::Result<()> =
+                fabric_bindings::omitted("__rustfabric_use_v2[content.spawn_egg]__");
+        }
+        self.egg = Some(mob);
+        self
+    }
+
     fn validate(self) -> Result<(), RegistrationError> {
+        if let Some(key) = self.egg {
+            if self.use_item.is_some() {
+                return Err(RegistrationError::IncompatibleSpawnEgg);
+            }
+            if !mob::declared(key) {
+                return Err(RegistrationError::UnregisteredMob);
+            }
+        }
         if let Some(count) = self.stack
             && !(1..=99).contains(&count)
         {
@@ -212,6 +235,8 @@ pub enum RegistrationError {
     InvalidDurability,
     StackableDamageable,
     DescriptorFull,
+    IncompatibleSpawnEgg,
+    UnregisteredMob,
 }
 
 impl fmt::Display for RegistrationError {
@@ -225,6 +250,8 @@ impl fmt::Display for RegistrationError {
             InvalidStackSize => "expected an item stack size from 1 to 99",
             InvalidDurability => "expected positive item durability",
             StackableDamageable => "a damageable item must have a stack size of one",
+            IncompatibleSpawnEgg => "a spawn egg cannot override item use",
+            UnregisteredMob => "register this mob before its spawn egg",
             DescriptorFull => "item definitions exceed the 64 KiB limit",
         })
     }
@@ -234,11 +261,23 @@ impl std::error::Error for RegistrationError {}
 
 #[doc(hidden)]
 pub fn initialize(entries: &fabric_runtime::Entries, kind: i32, id: &'static str) -> i32 {
-    if kind != 1 || !fabric_bindings::CONTENT_ITEMS {
+    if kind != 1 || !(fabric_bindings::CONTENT_ITEMS || fabric_bindings::CONTENT_MOBS) {
         return fabric_runtime::initialize(entries, kind);
     }
     fabric_runtime::contain_unwind(|| {
-        phase::initialize(id, || fabric_runtime::initialize(entries, kind))
+        let run = || fabric_runtime::initialize(entries, kind);
+        let items = || {
+            if fabric_bindings::CONTENT_ITEMS {
+                phase::initialize(id, run)
+            } else {
+                run()
+            }
+        };
+        if fabric_bindings::CONTENT_MOBS {
+            mob::initialize(id, items)
+        } else {
+            items()
+        }
     })
     .unwrap_or(-2)
 }

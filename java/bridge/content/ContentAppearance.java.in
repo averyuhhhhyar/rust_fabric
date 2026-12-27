@@ -1,0 +1,36 @@
+import java.nio.ByteBuffer;
+import java.util.ArrayList;
+import java.util.List;
+import net.minecraft.resources.Identifier;
+
+// Common declarations cannot resolve client model or rendering classes.
+record ContentAppearance(Identifier texture, int mask, Identifier alternate, float shadow,
+                         int width, int height, List<Cube> cubes) {
+    record Cube(int x, int y, int z, int w, int h, int d, int u, int v) {}
+
+    static ContentAppearance read(ByteBuffer data) {
+        if (data.remaining() < 4) throw ContentMobs.invalid();
+        int mask = data.getInt();
+        var texture = ContentMobs.key(data);
+        var alternate = mask == 0 ? texture : ContentMobs.key(data);
+        if (data.remaining() < 9) throw ContentMobs.invalid();
+        float shadow = data.getFloat();
+        int width = Short.toUnsignedInt(data.getShort());
+        int height = Short.toUnsignedInt(data.getShort());
+        int count = Byte.toUnsignedInt(data.get());
+        if (!Float.isFinite(shadow) || shadow < 0 || count == 0 || data.remaining() < 13 * count) {
+            throw ContentMobs.invalid();
+        }
+        var cubes = new ArrayList<Cube>(count);
+        for (int i = 0; i < count; ++i) {
+            int x = data.getShort(), y = data.getShort(), z = data.getShort();
+            int w = Byte.toUnsignedInt(data.get()), h = Byte.toUnsignedInt(data.get()), d = Byte.toUnsignedInt(data.get());
+            int u = Short.toUnsignedInt(data.getShort()), v = Short.toUnsignedInt(data.getShort());
+            if (w == 0 || h == 0 || d == 0 || u + 2 * (w + d) > width || v + h + d > height) {
+                throw ContentMobs.invalid();
+            }
+            cubes.add(new Cube(x, y, z, w, h, d, u, v));
+        }
+        return new ContentAppearance(texture, mask, alternate, shadow, width, height, List.copyOf(cubes));
+    }
+}

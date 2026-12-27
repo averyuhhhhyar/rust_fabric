@@ -20,7 +20,9 @@ import net.fabricmc.fabric.api.event.player.ItemEvents;
 import net.fabricmc.fabric.api.event.player.UseBlockCallback;
 import net.fabricmc.fabric.api.event.player.UseEntityCallback;
 import net.fabricmc.fabric.api.event.player.UseItemCallback;
+import net.fabricmc.fabric.api.util.EventResult;
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.network.chat.ChatType;
@@ -55,6 +57,7 @@ public final class FabricEventsTest implements FabricClientGameTest {
                 var player = client.player;
                 var level = client.level;
                 if (player == null || level == null) throw new AssertionError("No player or level");
+                MobRendererChecks.run(client);
                 ClientHotbarScrollEvents.AFTER.invoker().afterScroll(player.getInventory(), 3, 5, -0.5, 1.25);
 
                 var received = ClientReceiveMessageEvents.ALLOW_CHAT.invoker();
@@ -80,6 +83,25 @@ public final class FabricEventsTest implements FabricClientGameTest {
                 if (sleep.setBedOccupationState(player, bed, air, false)
                         || !sleep.setBedOccupationState(player, bed, air, true)) {
                     throw new AssertionError("Incorrect bed callback decision");
+                }
+                var allowBed = EntitySleepEvents.ALLOW_BED.invoker();
+                var monsters = EntitySleepEvents.ALLOW_NEARBY_MONSTERS.invoker();
+                if (allowBed.allowBed(player, bed, air, true) != EventResult.ALLOW
+                        || allowBed.allowBed(player, bed, air, false) != EventResult.DENY
+                        || monsters.allowNearbyMonsters(player, bed, true) != EventResult.ALLOW
+                        || monsters.allowNearbyMonsters(player, bed, false) != EventResult.PASS) {
+                    throw new AssertionError("Wrong three-way permission decision");
+                }
+                var attempts = EntitySleepEvents.ALLOW_SLEEPING.invoker();
+                if (attempts.allowSleep(player, bed) != Player.BedSleepingProblem.NOT_SAFE
+                        || attempts.allowSleep(player, bed.above()) != null) {
+                    throw new AssertionError("Wrong first sleeping problem");
+                }
+                var facing = EntitySleepEvents.MODIFY_SLEEPING_DIRECTION.invoker();
+                if (facing.modifySleepDirection(player, bed, Direction.NORTH) != Direction.WEST
+                        || facing.modifySleepDirection(player, bed, null) != null
+                        || facing.modifySleepDirection(player, bed.above(), Direction.SOUTH) != Direction.SOUTH) {
+                    throw new AssertionError("Wrong chained sleeping direction");
                 }
                 // Exercise five object arguments, including a null block entity.
                 // Invoke the events directly so the test leaves the world unchanged.

@@ -1,0 +1,97 @@
+import java.nio.ByteBuffer;
+import java.util.EnumSet;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.ai.goal.Goal;
+import net.minecraft.world.entity.ai.goal.GoalSelector;
+import net.minecraft.world.entity.ai.goal.target.NearestAttackableTargetGoal;
+
+/** Bind a Rust goal to exactly one server-side actor. */
+final class ContentGoals extends Goal {
+    private final ContentMobs.Actor mob;
+    private final int slot;
+    private final int opcode;
+    private boolean following;
+
+    private ContentGoals(ContentMobs.Actor mob, int slot, int index, int controls) {
+        this.mob = mob;
+        this.slot = slot;
+        this.opcode = index << 8;
+        var flags = EnumSet.noneOf(Goal.Flag.class);
+        if ((controls & 1) != 0) flags.add(Flag.MOVE);
+        if ((controls & 2) != 0) flags.add(Flag.LOOK);
+        if ((controls & 4) != 0) flags.add(Flag.JUMP);
+        if ((controls & 8) != 0) flags.add(Flag.TARGET);
+        setFlags(flags);
+    }
+
+    record Rule(int priority, int flags, Identifier target) {
+        static Rule[] read(ByteBuffer data) {
+            Rule[] rules = new Rule[Byte.toUnsignedInt(data.get())];
+            for (int i = 0; i < rules.length; i++) {
+                int priority = Byte.toUnsignedInt(data.get());
+                int flags = Byte.toUnsignedInt(data.get());
+                if (flags > 17) throw ContentMobs.invalid();
+                rules[i] = new Rule(priority, flags, flags >= 16 ? ContentMobs.key(data) : null);
+            }
+            return rules;
+        }
+
+        static void install(Rule[] rules, ContentMobs.Actor actor, int slot, GoalSelector goals, GoalSelector targets) {
+            for (int i = 0; i < rules.length; i++) {
+                Rule rule = rules[i];
+                if (rule.target == null) {
+                    goals.addGoal(rule.priority, new ContentGoals(actor, slot, i, rule.flags));
+                } else {
+                    var type = BuiltInRegistries.ENTITY_TYPE.getOptional(rule.target).orElseThrow(
+                        () -> new IllegalStateException("Unknown target entity type " + rule.target));
+                    targets.addGoal(rule.priority, new NearestAttackableTargetGoal<>(
+                        actor, LivingEntity.class, 0, (rule.flags & 1) != 0, false,
+                        (candidate, level) -> candidate.getType() == type));
+                }
+            }
+        }
+    }
+
+    private long invoke(int stage) {
+        LivingEntity target = mob.getTarget();
+        long result = ContentMobApi.goal(slot, opcode | stage, mob.getId(), mob.tickCount,
+            mob.getHealth(), mob.getRustData(), target == null ? -1L : Integer.toUnsignedLong(target.getId()));
+        if (result < 0) throw new IllegalStateException("Invalid mob goal callback");
+        return result;
+    }
+
+    private void apply(int stage) {
+        long action = invoke(stage);
+        if ((action & (1L << 32)) != 0) mob.setRustData((int) action);
+        int effects = (int) (action >>> 33);
+        if (effects == 0) return;
+        LivingEntity target = mob.getTarget();
+        if (target != null && (effects & 1) != 0) {
+            mob.getNavigation().moveTo(target, 1.0);
+            following = true;
+        }
+        if (target != null && (effects & 2) != 0) mob.getLookControl().setLookAt(target);
+        if ((effects & 4) != 0) mob.getJumpControl().jump();
+        if ((effects & 8) != 0) mob.setTarget(null);
+    }
+
+    @Override public boolean canUse() { return invoke(0) == 1; }
+    @Override public boolean canContinueToUse() { return invoke(1) == 1; }
+    @Override public void start() { apply(2); }
+    @Override public void tick() { apply(3); }
+    @Override public boolean requiresUpdateEveryTick() { return true; }
+
+    @Override
+    public void stop() {
+        try {
+            apply(4);
+        } finally {
+            if (following) {
+                mob.getNavigation().stop();
+                following = false;
+            }
+        }
+    }
+}

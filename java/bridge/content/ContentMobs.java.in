@@ -1,0 +1,226 @@
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import net.fabricmc.fabric.api.object.builder.v1.entity.FabricDefaultAttributeRegistry;
+import net.minecraft.core.Registry;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.network.syncher.EntityDataAccessor;
+import net.minecraft.network.syncher.EntityDataSerializers;
+import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.MobCategory;
+import net.minecraft.world.entity.PathfinderMob;
+// @if content.mob_attributes
+import net.minecraft.world.entity.ai.attributes.Attribute;
+// @end
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.storage.ValueInput;
+import net.minecraft.world.level.storage.ValueOutput;
+
+/** Registry and serialization bridge for @ID@. No client class dependencies. */
+public final class ContentMobs {
+    private ContentMobs() {}
+
+    private static volatile Map<Identifier, EntityType<Actor>> types = Map.of();
+
+    /** Resolve a type declared by this mod, after its common initializer. */
+    public static EntityType<Actor> type(Identifier id) {
+        EntityType<Actor> type = types.get(id);
+        if (type == null) throw new IllegalArgumentException("Unknown @ID@ mob " + id);
+        return type;
+    }
+
+    static void install() {
+        byte[] bytes = new byte[65536];
+        int length = ContentMobApi.definitions(bytes);
+        if (length < 4 || length > bytes.length) throw invalid();
+        register(ByteBuffer.wrap(bytes, 0, length));
+    }
+
+    // @if content.mob_render
+    private static volatile Map<Identifier, ContentAppearance> appearances = Map.of();
+
+    static Map<Identifier, ContentAppearance> appearances() {
+        return appearances;
+    }
+    // @end
+
+    static IllegalStateException invalid() {
+        return new IllegalStateException("Invalid @ID@ mob definitions");
+    }
+
+    static Identifier key(ByteBuffer data) {
+        if (data.remaining() < 2) throw invalid();
+        int length = Short.toUnsignedInt(data.getShort());
+        if (length == 0 || data.remaining() < length) throw invalid();
+        byte[] name = new byte[length];
+        data.get(name);
+        String text = new String(name, StandardCharsets.US_ASCII);
+        var id = Identifier.parse(text);
+        if (id.getPath().isEmpty() || text.indexOf(':') <= 0) throw invalid();
+        return id;
+    }
+
+    static void register(ByteBuffer data) {
+        // RFM1 followed by a validated sequence in native factory slot order.
+        if (data.remaining() < 4 || data.getInt() != 0x52464d31) throw invalid();
+        var pending = new LinkedHashMap<ResourceKey<EntityType<?>>, EntityType.Builder<Actor>>();
+        int allowed = 1;
+        // @if content.mob_attributes
+        allowed |= 2;
+        var attributes = new LinkedHashMap<Identifier, ContentAttributes>();
+        var definitions = new LinkedHashMap<Identifier, Attribute>();
+        // @end
+        // @if content.mob_goals
+        allowed |= 4;
+        // @end
+        // @if content.mob_spawn
+        allowed |= 32;
+        var rules = new LinkedHashMap<Identifier, ContentSpawn>();
+        // @end
+        // @if content.mob_render
+        allowed |= 64;
+        var models = new LinkedHashMap<Identifier, ContentAppearance>();
+        // @end
+        while (data.hasRemaining()) {
+            Identifier id = key(data);
+            if (!id.getNamespace().equals("@ID@") || data.remaining() < 18) throw invalid();
+            var key = ResourceKey.create(Registries.ENTITY_TYPE, id);
+            if (pending.containsKey(key) || BuiltInRegistries.ENTITY_TYPE.containsKey(key)) {
+                throw new IllegalStateException("Duplicate entity type " + id);
+            }
+            MobCategory category = switch (data.get()) {
+                case 0 -> MobCategory.MONSTER;
+                case 1 -> MobCategory.CREATURE;
+                case 2 -> MobCategory.AMBIENT;
+                case 3 -> MobCategory.AXOLOTLS;
+                case 4 -> MobCategory.UNDERGROUND_WATER_CREATURE;
+                case 5 -> MobCategory.WATER_CREATURE;
+                case 6 -> MobCategory.WATER_AMBIENT;
+                case 7 -> MobCategory.MISC;
+                default -> throw invalid();
+            };
+            int flags = Byte.toUnsignedInt(data.get());
+            float width = data.getFloat(), height = data.getFloat();
+            int range = data.getInt(), interval = data.getInt();
+            if ((flags & ~allowed) != 0 || !Float.isFinite(width) || width <= 0 || !Float.isFinite(height) || height <= 0
+                || range <= 0 || range > Integer.MAX_VALUE / 16 || interval <= 0) throw invalid();
+            int slot = pending.size();
+            // @if content.mob_spawn
+            if ((flags & 32) != 0) rules.put(id, ContentSpawn.read(data, category));
+            // @end
+            // @if content.mob_render
+            if ((flags & 64) != 0) models.put(id, ContentAppearance.read(data));
+            // @end
+            // @if content.mob_attributes
+            ContentAttributes stats = (flags & 2) != 0 ? ContentAttributes.read(data, definitions) : null;
+            if (stats != null) attributes.put(id, stats);
+            // @end
+            // @if content.mob_goals
+            ContentGoals.Rule[] goals = (flags & 4) != 0 ? ContentGoals.Rule.read(data) : null;
+            // @end
+            EntityType.EntityFactory<Actor> factory = (type, level) -> {
+                var actor = new Actor(type, level, slot, (flags & 1) != 0);
+                // @if content.mob_attributes
+                if (stats != null) stats.apply(actor);
+                // @end
+                // @if content.mob_goals
+                if (goals != null && !level.isClientSide()) actor.installGoals(slot, goals);
+                // @end
+                return actor;
+            };
+            var builder =
+                // @if content.mob_spawn
+                rules.containsKey(id) ? ContentSpawn.builder(factory, category) :
+                // @end
+                EntityType.Builder.of(factory, category);
+            pending.put(key, builder.sized(width, height).clientTrackingRange(range).updateInterval(interval));
+        }
+
+        // Building a type creates an intrusive holder, so build only after the
+        // whole descriptor has passed validation and immediately register it.
+        // @if content.mob_attributes
+        ContentAttributes.register(definitions, attributes.values());
+        // @end
+        var installed = new LinkedHashMap<Identifier, EntityType<Actor>>();
+        pending.forEach((key, builder) -> {
+            EntityType<Actor> type = builder.build(key);
+            Registry.register(BuiltInRegistries.ENTITY_TYPE, key, type);
+            var defaults = Mob.createMobAttributes();
+            // @if content.mob_attributes
+            ContentAttributes stats = attributes.get(key.identifier());
+            if (stats != null) stats.configure(defaults);
+            // @end
+            FabricDefaultAttributeRegistry.register(type, defaults);
+            installed.put(key.identifier(), type);
+        });
+        // @if content.mob_spawn
+        rules.forEach((id, rule) -> rule.install(installed.get(id)));
+        // @end
+        // @if content.mob_render
+        appearances = Map.copyOf(models);
+        // @end
+        types = Map.copyOf(installed);
+    }
+
+    public static final class Actor extends PathfinderMob {
+        private static final EntityDataAccessor<Integer> DATA =
+            SynchedEntityData.defineId(Actor.class, EntityDataSerializers.INT);
+        private static final String SAVED_DATA = "RustFabricData";
+
+        private Actor(EntityType<Actor> type, Level level, int slot, boolean persistent) {
+            super(type, level);
+            if (!level.isClientSide()) {
+                long result = ContentMobApi.create(slot, getId());
+                if (result >>> 32 != 1) throw new IllegalStateException("Missing @ID@ mob factory " + slot);
+                setRustData((int)result);
+                if (persistent) setPersistenceRequired();
+            }
+        }
+
+        @Override
+        protected void defineSynchedData(SynchedEntityData.Builder data) {
+            super.defineSynchedData(data);
+            // The server may omit default-valued entries from the spawn packet.
+            data.define(DATA, 0);
+        }
+
+        // @if content.mob_goals
+        private void installGoals(int slot, ContentGoals.Rule[] rules) {
+            ContentGoals.Rule.install(rules, this, slot, goalSelector, targetSelector);
+        }
+        // @end
+
+        public int getRustData() {
+            return getEntityData().get(DATA);
+        }
+
+        public void setRustData(int value) {
+            getEntityData().set(DATA, value);
+        }
+
+        @Override
+        protected void addAdditionalSaveData(ValueOutput output) {
+            super.addAdditionalSaveData(output);
+            output.putInt(SAVED_DATA, getRustData());
+        }
+
+        @Override
+        protected void readAdditionalSaveData(ValueInput input) {
+            // /summon constructs the mob before loading a sparse tag. Preserve
+            // the factory default when this tag omits the vanilla flag, while
+            // honoring an explicit false in an existing world's save data.
+            boolean persistent = isPersistenceRequired();
+            super.readAdditionalSaveData(input);
+            if (persistent && !isPersistenceRequired() && input.getBooleanOr(TAG_PERSISTENCE_REQUIRED, true)) {
+                setPersistenceRequired();
+            }
+            setRustData(input.getIntOr(SAVED_DATA, getRustData()));
+        }
+    }
+}

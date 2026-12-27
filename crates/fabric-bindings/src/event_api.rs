@@ -1239,6 +1239,55 @@ pub mod server {
         fabric_bindings::ChannelList < 'frame, 'local >] => object_arg!(args, 3usize,
         ChannelList)
     );
+    event_api!(
+        EntitySleepEventsAllowBed, [EventResult], shared, [Send, Sync],
+        ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::LivingEntity < 'frame, 'local >] => object_arg!(args, 0usize,
+        LivingEntity), arg1 : [& fabric_bindings::BlockPos < 'frame, 'local >] =>
+        object_arg!(args, 1usize, BlockPos), arg2 : [& fabric_bindings::BlockState <
+        'frame, 'local >] => object_arg!(args, 2usize, BlockState), arg3 : [bool] => args
+        .scalars[0usize] != 0
+    );
+    event_api!(
+        EntitySleepEventsAllowNearbyMonsters, [EventResult], shared, [Send, Sync],
+        ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::Player < 'frame, 'local >] => object_arg!(args, 0usize, Player),
+        arg1 : [& fabric_bindings::BlockPos < 'frame, 'local >] => object_arg!(args,
+        1usize, BlockPos), arg2 : [bool] => args.scalars[0usize] != 0
+    );
+    event_api!(
+        EntitySleepEventsAllowSleeping, [Option < BedSleepingProblem >], shared, [Send,
+        Sync], ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::Player < 'frame, 'local >] => object_arg!(args, 0usize, Player),
+        arg1 : [& fabric_bindings::BlockPos < 'frame, 'local >] => object_arg!(args,
+        1usize, BlockPos)
+    );
+    event_api!(
+        EntitySleepEventsModifySleepingDirection, [Option < fabric_bindings::Direction
+        >], shared, [Send, Sync], ServerLifecycleEvents::SERVER_STOPPED, args, ['frame,
+        'local], arg0 : [& fabric_bindings::LivingEntity < 'frame, 'local >] =>
+        object_arg!(args, 0usize, LivingEntity), arg1 : [& fabric_bindings::BlockPos <
+        'frame, 'local >] => object_arg!(args, 1usize, BlockPos), arg2 : [Option <
+        fabric_bindings::Direction >] => (args.scalars[0usize] >= 0).then(||
+        fabric_bindings::Direction::from_ordinal(args.scalars[0usize] as i32))
+    );
+    event_api!(
+        PlayerPickItemEventsBlock, [Option < fabric_bindings::ItemStack < 'frame, 'local
+        >>], shared, [Send, Sync], ServerLifecycleEvents::SERVER_STOPPED, args, ['frame,
+        'local], arg0 : [& fabric_bindings::ServerPlayer < 'frame, 'local >] =>
+        object_arg!(args, 0usize, ServerPlayer), arg1 : [& fabric_bindings::BlockPos <
+        'frame, 'local >] => object_arg!(args, 1usize, BlockPos), arg2 : [&
+        fabric_bindings::BlockState < 'frame, 'local >] => object_arg!(args, 2usize,
+        BlockState), arg3 : [bool] => args.scalars[0usize] != 0
+    );
+    event_api!(
+        PlayerPickItemEventsEntity, [Option < fabric_bindings::ItemStack < 'frame, 'local
+        >>], shared, [Send, Sync], ServerLifecycleEvents::SERVER_STOPPED, args, ['frame,
+        'local], arg0 : [& fabric_bindings::ServerPlayer < 'frame, 'local >] =>
+        object_arg!(args, 0usize, ServerPlayer), arg1 : [& fabric_bindings::Entity <
+        'frame, 'local >] => object_arg!(args, 1usize, Entity), arg2 : [bool] => args
+        .scalars[0usize] != 0
+    );
     pub struct AttackBlockCallback;
     impl AttackBlockCallback {
         ///net.fabricmc.fabric.api.event.player.AttackBlockCallback.EVENT from fabric-events-interaction-v0. Callback arguments are `player`, `level`, `hand`, `pos`, `direction`. Policy is `FirstNonPass`.
@@ -1352,6 +1401,31 @@ pub mod server {
                 "__rustfabric_use_v2[event.EntitySleepEvents.SET_BED_OCCUPATION_STATE]__",
             ),
         );
+        ///net.fabricmc.fabric.api.entity.event.v1.EntitySleepEvents.ALLOW_BED from fabric-entity-events-v1. Callback arguments are `entity`, `sleepingPos`, `state`, `vanillaResult`. Policy is `FirstEventResult`.
+        pub const ALLOW_BED: EntitySleepEventsAllowBed = EntitySleepEventsAllowBed(
+            Key::new(139i32, "__rustfabric_use_v2[event.EntitySleepEvents.ALLOW_BED]__"),
+        );
+        ///net.fabricmc.fabric.api.entity.event.v1.EntitySleepEvents.ALLOW_NEARBY_MONSTERS from fabric-entity-events-v1. Callback arguments are `player`, `sleepingPos`, `vanillaResult`. Policy is `FirstEventResult`.
+        pub const ALLOW_NEARBY_MONSTERS: EntitySleepEventsAllowNearbyMonsters = EntitySleepEventsAllowNearbyMonsters(
+            Key::new(
+                140i32,
+                "__rustfabric_use_v2[event.EntitySleepEvents.ALLOW_NEARBY_MONSTERS]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.entity.event.v1.EntitySleepEvents.ALLOW_SLEEPING from fabric-entity-events-v1. Callback arguments are `player`, `sleepingPos`. Policy is `FirstSleepingProblem`.
+        pub const ALLOW_SLEEPING: EntitySleepEventsAllowSleeping = EntitySleepEventsAllowSleeping(
+            Key::new(
+                141i32,
+                "__rustfabric_use_v2[event.EntitySleepEvents.ALLOW_SLEEPING]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.entity.event.v1.EntitySleepEvents.MODIFY_SLEEPING_DIRECTION from fabric-entity-events-v1. Callback arguments are `entity`, `sleepingPos`, `sleepingDirection`. Policy is `ChainDirection`.
+        pub const MODIFY_SLEEPING_DIRECTION: EntitySleepEventsModifySleepingDirection = EntitySleepEventsModifySleepingDirection(
+            Key::new(
+                142i32,
+                "__rustfabric_use_v2[event.EntitySleepEvents.MODIFY_SLEEPING_DIRECTION]__",
+            ),
+        );
     }
     pub struct EntityTrackingEvents;
     impl EntityTrackingEvents {
@@ -1397,6 +1471,17 @@ pub mod server {
                 27i32,
                 "__rustfabric_use_v2[event.PlayerBlockBreakEvents.CANCELED]__",
             ),
+        );
+    }
+    pub struct PlayerPickItemEvents;
+    impl PlayerPickItemEvents {
+        ///net.fabricmc.fabric.api.event.player.PlayerPickItemEvents.BLOCK from fabric-events-interaction-v0. Callback arguments are `player`, `pos`, `state`, `requestIncludeData`. Policy is `FirstItemStack`.
+        pub const BLOCK: PlayerPickItemEventsBlock = PlayerPickItemEventsBlock(
+            Key::new(143i32, "__rustfabric_use_v2[event.PlayerPickItemEvents.BLOCK]__"),
+        );
+        ///net.fabricmc.fabric.api.event.player.PlayerPickItemEvents.ENTITY from fabric-events-interaction-v0. Callback arguments are `player`, `entity`, `requestIncludeData`. Policy is `FirstItemStack`.
+        pub const ENTITY: PlayerPickItemEventsEntity = PlayerPickItemEventsEntity(
+            Key::new(144i32, "__rustfabric_use_v2[event.PlayerPickItemEvents.ENTITY]__"),
         );
     }
     pub struct ServerBlockEntityEvents;

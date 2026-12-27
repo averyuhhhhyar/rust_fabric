@@ -120,6 +120,7 @@ fn expand(args: Tokens, item: ItemStruct) -> syn::Result<Tokens> {
     let namespace = format!("{group}.{}", id.replace('_', "_1").replace('-', "_0"));
     let client_api = format!("{namespace}.ClientApi");
     let content_api = format!("{namespace}.ContentApi");
+    let mob_api = format!("{namespace}.ContentMobApi");
     let prefix = namespace.replace('_', "_1").replace('.', "_");
     let class = ty.to_string();
     if !class
@@ -190,6 +191,22 @@ fn expand(args: Tokens, item: ItemStruct) -> syn::Result<Tokens> {
             rf::export_dispatch!(rf, #dispatch, #command, #play);
             // Compile these adapters only when the linked mod uses the
             // corresponding API. The regular export macro owns both ABIs.
+            rf::if_content_mob_goals! {
+                #[::fabric::java_export(class = #mob_api, abi = "panama", name = "goal")]
+                fn __rf_mob_goal(slot: i32, opcode: i32, id: i32, tick: i32, health: f32, data: i32, target: i64) -> i64 {
+                    rf::mob_goal(slot, opcode, id, tick, health, data, target)
+                }
+            }
+            rf::if_content_mobs! {
+                #[::fabric::java_export(class = #mob_api, abi = "panama", name = "definitions")]
+                fn __rf_mobs(out: &mut [u8]) -> i32 {
+                    rf::content_mobs(out)
+                }
+                #[::fabric::java_export(class = #mob_api, abi = "panama", name = "create")]
+                fn __rf_create_mob(slot: i32, id: i32) -> i64 {
+                    rf::create_mob(slot, id)
+                }
+            }
             rf::if_content_items! {
                 #[::fabric::java_export(class = #content_api, abi = "panama", name = "items")]
                 fn __rf_items(out: &mut [u8]) -> i32 {

@@ -1,0 +1,70 @@
+import net.minecraft.client.core.registries.BuiltInClientRegistries;
+import net.minecraft.client.model.EntityModel;
+import net.minecraft.client.model.geom.ModelPart;
+import net.minecraft.client.model.geom.PartPose;
+import net.minecraft.client.model.geom.builders.CubeListBuilder;
+import net.minecraft.client.model.geom.builders.LayerDefinition;
+import net.minecraft.client.model.geom.builders.MeshDefinition;
+import net.minecraft.client.renderer.entity.EntityRendererProvider;
+import net.minecraft.client.renderer.entity.MobRenderer;
+import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
+import net.minecraft.core.Registry;
+import net.minecraft.resources.Identifier;
+
+/** Rebuild model geometry on resource reload, with no native calls while drawing. */
+final class ContentRenderers extends MobRenderer<ContentMobs.Actor, ContentRenderers.State, ContentRenderers.Geometry> {
+    private final ContentAppearance appearance;
+
+    static void install() {
+        var registry = BuiltInClientRegistries.ENTITY_RENDERER;
+        var models = ContentMobs.appearances();
+        for (var id : models.keySet()) {
+            if (registry.containsKey(id)) throw new IllegalStateException("Duplicate entity renderer " + id);
+        }
+        models.forEach((id, appearance) -> {
+            EntityRendererProvider<ContentMobs.Actor> provider = context -> new ContentRenderers(context, appearance);
+            Registry.register(registry, id, provider);
+        });
+    }
+
+    static final class State extends LivingEntityRenderState {
+        private boolean alternate;
+    }
+
+    static final class Geometry extends EntityModel<State> {
+        Geometry(ModelPart root) {
+            super(root);
+        }
+
+        static Geometry bake(ContentAppearance appearance) {
+            var mesh = new MeshDefinition();
+            var boxes = CubeListBuilder.create();
+            for (var c : appearance.cubes()) {
+                boxes.texOffs(c.u(), c.v()).addBox(c.x(), c.y(), c.z(), c.w(), c.h(), c.d());
+            }
+            mesh.getRoot().addOrReplaceChild("body", boxes, PartPose.ZERO);
+            return new Geometry(LayerDefinition.create(mesh, appearance.width(), appearance.height()).bakeRoot());
+        }
+    }
+
+    private ContentRenderers(EntityRendererProvider.Context context, ContentAppearance appearance) {
+        super(context, Geometry.bake(appearance), appearance.shadow());
+        this.appearance = appearance;
+    }
+
+    @Override
+    public State createRenderState() {
+        return new State();
+    }
+
+    @Override
+    public void extractRenderState(ContentMobs.Actor actor, State state, float partialTick) {
+        super.extractRenderState(actor, state, partialTick);
+        state.alternate = (actor.getRustData() & appearance.mask()) != 0;
+    }
+
+    @Override
+    public Identifier getTextureLocation(State state) {
+        return state.alternate ? appearance.alternate() : appearance.texture();
+    }
+}

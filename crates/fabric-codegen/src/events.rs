@@ -53,9 +53,21 @@ pub fn roots(events: &[Event], filters: &crate::filters::Groups) -> Result<Token
                 slots[#index]=#value;
             });
         }
+        if e.behavior == Behavior::FirstItemStack {
+            // The extra object follows the last input in the compact wire.
+            // Reserve the last Rust slot independently of callback arity.
+            decode.push(quote! {
+                let raw = inputs.next().unwrap();
+                let output = frame.env_mut()?.cast_local::<jni::objects::JObjectArray>(raw)?;
+                slots[5] = Stored::ItemResult(Auto::new(output));
+            });
+        }
         let id = e.id;
         let client = e.client;
-        let policy = format_ident!("{}", format!("{:?}", e.behavior));
+        let policy = match e.behavior {
+            Behavior::FirstItemStack => format_ident!("FirstNonNull"),
+            other => format_ident!("{other:?}"),
+        };
         let read = (!available.is_empty()).then(|| {
             let fields = filters.get(&id).map(Snapshot::union).unwrap_or_default();
             let values = snapshot::decode(fields, available);
@@ -210,6 +222,10 @@ pub fn api(events: &[Event]) -> Result<String> {
                     Behavior::Notify => quote!(notification),
                     Behavior::FirstNonPass => quote!([InteractionResult]),
                     Behavior::FirstNonNull => quote!([Option<InteractionResult>]),
+                    Behavior::FirstEventResult => quote!([EventResult]),
+                    Behavior::FirstItemStack => quote!([Option<fabric_bindings::ItemStack<'frame,'local>>]),
+                    Behavior::FirstSleepingProblem => quote!([Option<BedSleepingProblem>]),
+                    Behavior::ChainDirection => quote!([Option<fabric_bindings::Direction>]),
                     _ => quote!([bool]),
                 };
                 let (kind, bounds) = if shared {
@@ -430,6 +446,25 @@ enum Route {
     Join { token_only: bool },
 }
 
+// Map the low result byte back to named constants. Avoid values() and
+// its array clone, and reject malformed results rather than replacing them.
+fn decision(call: &str, class: &str, names: &[&str], nullable: bool) -> String {
+    let mut out = format!("switch ({call}) {{ ");
+    if nullable {
+        out.push_str("case 0 -> null; ");
+    }
+    for (index, name) in names.iter().enumerate() {
+        write!(
+            out,
+            "case {} -> {class}.{name}; ",
+            index + usize::from(nullable)
+        )
+        .unwrap();
+    }
+    out.push_str(r#"default -> throw new LinkageError("Invalid event decision"); }"#);
+    out
+}
+
 fn render_adapter(event: &Event, layout: Layout, route: Route) -> String {
     let mut sources = vec![];
     let mut scalars = vec![];
@@ -462,6 +497,9 @@ fn render_adapter(event: &Event, layout: Layout, route: Route) -> String {
     }
     if matches!(route, Route::Join { token_only: true }) {
         sources.clear();
+    }
+    if event.behavior == Behavior::FirstItemStack {
+        sources.push("picked".to_owned());
     }
     sources.resize(layout.objects, "null".to_owned());
     scalars.resize(layout.scalars, "0L".to_owned());
@@ -501,6 +539,34 @@ fn render_adapter(event: &Event, layout: Layout, route: Route) -> String {
     let body = match event.behavior {
         Behavior::Notify => fire,
         Behavior::FirstNonPass | Behavior::FirstNonNull => format!("Interactions.result({fire})"),
+        Behavior::FirstItemStack => format!(
+            r#"{{
+                    var picked = new net.minecraft.world.item.ItemStack[1];
+                    return switch ({fire}) {{
+                        case 0 -> null;
+                        case 1 -> java.util.Objects.requireNonNull(picked[0]);
+                        default -> throw new LinkageError("Invalid pick result");
+                    }};
+                }}"#
+        ),
+        Behavior::FirstEventResult => decision(
+            &fire,
+            "net.fabricmc.fabric.api.util.EventResult",
+            &["PASS", "ALLOW", "DENY"],
+            false,
+        ),
+        Behavior::FirstSleepingProblem => decision(
+            &fire,
+            "net.minecraft.world.entity.player.Player.BedSleepingProblem",
+            &["TOO_FAR_AWAY", "OBSTRUCTED", "OTHER_PROBLEM", "NOT_SAFE"],
+            true,
+        ),
+        Behavior::ChainDirection => decision(
+            &fire,
+            "net.minecraft.core.Direction",
+            &["DOWN", "UP", "NORTH", "SOUTH", "WEST", "EAST"],
+            true,
+        ),
         _ => format!("{fire} != 0"),
     };
     if let Route::Cleanup(flag, cleanup) = route {
@@ -758,6 +824,72 @@ mod tests {
                 [false, true, true, false, false]
             );
         }
+        Ok(())
+    }
+
+    #[test]
+    fn sleep_adapters_only_retain_their_own_decisions() -> Result<()> {
+        for (name, result, class) in [
+            ("ALLOW_BED", "EventResult", "EventResult.ALLOW"),
+            ("ALLOW_NEARBY_MONSTERS", "EventResult", "EventResult.DENY"),
+            (
+                "ALLOW_SLEEPING",
+                "BedSleepingProblem",
+                "BedSleepingProblem.NOT_SAFE",
+            ),
+            ("MODIFY_SLEEPING_DIRECTION", "Direction", "Direction.EAST"),
+        ] {
+            let plan = selected(&format!("EntitySleepEvents.{name}"))?;
+            let source = adapter(&plan.events[0], plan.layout);
+            assert_eq!(source.matches("fire(").count(), 1);
+            assert!(source.contains(class));
+            assert!(!source.contains("values()"));
+            for value in [
+                "InteractionResult",
+                "BedSleepingProblem",
+                "EventResult",
+                "Direction",
+            ] {
+                assert_eq!(plan.has_type(value), value == result);
+            }
+            if result == "Direction" {
+                assert_eq!(plan.layout.scalars, 1);
+                assert!(source.contains("a2 == null ? -1L : a2.ordinal()"));
+                assert_eq!(
+                    crate::catalog().values["Direction"],
+                    ["DOWN", "UP", "NORTH", "SOUTH", "WEST", "EAST"]
+                );
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn pick_result_storage_is_local_to_the_selected_callback() -> Result<()> {
+        for (name, count) in [("BLOCK", 4), ("ENTITY", 3)] {
+            let plan = selected(&format!("PlayerPickItemEvents.{name}"))?;
+            assert_eq!(
+                plan.layout,
+                Layout {
+                    objects: count,
+                    scalars: 1
+                }
+            );
+            assert!(plan.has_type("ItemStack"));
+            assert!(!plan.has_type("InteractionResult"));
+            assert!(!plan.includes("table.items"));
+            let source = adapter(&plan.events[0], plan.layout);
+            assert_eq!(source.matches("fire(").count(), 1);
+            assert_eq!(
+                source
+                    .matches("new net.minecraft.world.item.ItemStack[1]")
+                    .count(),
+                1
+            );
+            assert!(source.contains(", picked,"));
+        }
+        let ordinary = selected("ServerPlayerEvents.JOIN")?;
+        assert!(!adapter(&ordinary.events[0], ordinary.layout).contains("picked"));
         Ok(())
     }
 }

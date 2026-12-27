@@ -79,7 +79,7 @@ pub fn retain_all() {
 }
 
 pub mod minecraft {
-    pub use crate::events::InteractionResult;
+    pub use crate::events::{BedSleepingProblem, InteractionResult};
     pub use fabric_bindings::{
         Block, BlockEntity, BlockId, BlockPos, BlockState, ChatTypeBound, ChunkPos,
         CloseableResourceManager, CommandSourceStack, Component, ConversionParams, DamageSource,
@@ -200,7 +200,7 @@ pub mod event {
     pub use crate::events::ReadyTick;
     pub use crate::events::server::*;
     pub use crate::events::{
-        Action, Captured, Guarded, HeldItems, Snapshot, SnapshotTick, Tick, filter,
+        Action, Captured, EventResult, Guarded, HeldItems, Snapshot, SnapshotTick, Tick, filter,
     };
 }
 pub mod networking {
@@ -223,6 +223,9 @@ macro_rules! export_vulkan {
 pub mod __private {
     pub use crate::client::{sections as client_sections, ui as client_ui};
     fabric_bindings::if_content_item_use! { pub use crate::content::use_item; }
+    pub use crate::content::mob::{
+        create as create_mob, definitions as content_mobs, dispatch as mob_goal,
+    };
     pub use crate::content::{initialize, items as content_items};
     pub use crate::events::dispatch;
     pub use crate::events::eligibility::{counts, groups};
@@ -233,7 +236,7 @@ pub mod __private {
     pub use fabric_bindings::{SELECTION, export_dispatch, omitted, retains_reflection};
     pub use fabric_bindings::{
         if_client_options, if_client_sections, if_client_startup, if_content_item_use,
-        if_content_items, if_vulkan,
+        if_content_items, if_content_mob_goals, if_content_mobs, if_vulkan,
     };
     pub use fabric_runtime::jni;
     pub use fabric_runtime::{

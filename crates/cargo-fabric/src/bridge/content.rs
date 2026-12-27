@@ -1,13 +1,65 @@
-//! Emit the registry writer only when native code actually registers items.
+//! Emit only content adapters selected by linked registrations.
 use super::{Mod, Plan, hooks};
 use anyhow::{Result, ensure};
 use cafebabe::{MethodAccessFlags as Method, ParseOptions};
 use std::{fs::File, io::Read, path::Path, process::Command};
 use zip::ZipArchive;
 
+const MOBS: &str = include_str!("../../../../java/bridge/content/ContentMobs.java.in");
 const ITEMS: &str = include_str!("../../../../java/bridge/content/ContentItems.java.in");
 
 pub(super) fn compile(m: &Mod, plan: &Plan, tmp: &Path, javac: &mut Command) -> Result<()> {
+    if plan.includes("content.mob_render") {
+        ensure!(
+            m.flags & 2 != 0,
+            "mob renderers require a ClientModInitializer"
+        );
+        hooks::source(
+            tmp,
+            &format!("{}.ContentAppearance", m.namespace),
+            include_str!("../../../../java/bridge/content/ContentAppearance.java.in"),
+            javac,
+        )?;
+        hooks::source(
+            tmp,
+            &format!("{}.ContentRenderers", m.namespace),
+            include_str!("../../../../java/bridge/content/ContentRenderers.java.in"),
+            javac,
+        )?;
+    }
+    if plan.includes("content.mob_attributes") {
+        hooks::source(
+            tmp,
+            &format!("{}.ContentAttributes", m.namespace),
+            &include_str!("../../../../java/bridge/content/ContentAttributes.java.in")
+                .replace("@ID@", &m.id),
+            javac,
+        )?;
+    }
+    if plan.includes("content.mob_goals") {
+        hooks::source(
+            tmp,
+            &format!("{}.ContentGoals", m.namespace),
+            include_str!("../../../../java/bridge/content/ContentGoals.java.in"),
+            javac,
+        )?;
+    }
+    if plan.includes("content.mob_spawn") {
+        hooks::source(
+            tmp,
+            &format!("{}.ContentSpawn", m.namespace),
+            include_str!("../../../../java/bridge/content/ContentSpawn.java.in"),
+            javac,
+        )?;
+    }
+    if plan.includes("content.mobs") {
+        hooks::source(
+            tmp,
+            &format!("{}.ContentMobs", m.namespace),
+            &super::selected(MOBS, |key| plan.includes(key)).replace("@ID@", &m.id),
+            javac,
+        )?;
+    }
     if plan.includes("content.items") {
         hooks::source(
             tmp,
@@ -20,19 +72,66 @@ pub(super) fn compile(m: &Mod, plan: &Plan, tmp: &Path, javac: &mut Command) -> 
 }
 
 pub(super) fn inspect(archive: &mut ZipArchive<File>, prefix: &str, plan: &Plan) -> Result<()> {
-    let class = format!("{prefix}/ContentItems");
-    let path = format!("{class}.class");
-    let selected = plan.includes("content.items");
-    ensure!(
-        archive.index_for_name(&path).is_some() == selected,
-        "missing or unexpected item registration helper {path}"
-    );
+    let mobs = plan.includes("content.mobs");
+    let render = plan.includes("content.mob_render");
+    inspect_writer(archive, prefix, "ContentRenderers", render)?;
+    for (name, selected) in [
+        ("ContentAttributes", plan.includes("content.mob_attributes")),
+        (
+            "ContentAttributes$Entry",
+            plan.includes("content.mob_attributes"),
+        ),
+        ("ContentGoals", plan.includes("content.mob_goals")),
+        ("ContentGoals$Rule", plan.includes("content.mob_goals")),
+        ("ContentSpawn", plan.includes("content.mob_spawn")),
+        ("ContentAppearance", render),
+        ("ContentAppearance$Cube", render),
+        ("ContentRenderers$State", render),
+        ("ContentRenderers$Geometry", render),
+    ] {
+        ensure!(
+            archive
+                .index_for_name(&format!("{prefix}/{name}.class"))
+                .is_some()
+                == selected,
+            "missing or unexpected mob adapter {name}"
+        );
+    }
+    inspect_writer(archive, prefix, "ContentMobs", mobs)?;
     ensure!(
         archive
-            .index_for_name(&format!("{class}$Active.class"))
+            .index_for_name(&format!("{prefix}/ContentMobs$Actor.class"))
+            .is_some()
+            == mobs,
+        "missing or unexpected mob implementation"
+    );
+    inspect_writer(
+        archive,
+        prefix,
+        "ContentItems",
+        plan.includes("content.items"),
+    )?;
+    ensure!(
+        archive
+            .index_for_name(&format!("{prefix}/ContentItems$Active.class"))
             .is_some()
             == plan.includes("content.item_use"),
         "missing or unexpected active item implementation"
+    );
+    Ok(())
+}
+
+fn inspect_writer(
+    archive: &mut ZipArchive<File>,
+    prefix: &str,
+    name: &str,
+    selected: bool,
+) -> Result<()> {
+    let class = format!("{prefix}/{name}");
+    let path = format!("{class}.class");
+    ensure!(
+        archive.index_for_name(&path).is_some() == selected,
+        "missing or unexpected content registration helper {path}"
     );
     if selected {
         let mut bytes = Vec::new();
@@ -49,7 +148,7 @@ pub(super) fn inspect(archive: &mut ZipArchive<File>, prefix: &str, plan: &Plan)
                         && m.access_flags.contains(Method::STATIC)
                         && !m.access_flags.intersects(Method::PRIVATE | Method::NATIVE)
                 }),
-            "incorrect ContentItems.install signature"
+            "incorrect {name}.install signature"
         );
     }
     Ok(())
@@ -61,12 +160,23 @@ mod tests {
     use fabric_codegen::usage::{Mode, Selection};
 
     #[test]
-    fn only_linked_item_registration_emits_a_writer() -> Result<()> {
-        let m: Mod = serde_json::from_value(serde_json::json!({
+    fn only_linked_content_registration_emits_a_writer() -> Result<()> {
+        let mut m: Mod = serde_json::from_value(serde_json::json!({
             "package": "sample", "id": "sample", "class": "Sample",
             "namespace": "dev.example", "symbol": "sample_initialize"
         }))?;
         for (mode, calls, selected) in [
+            (Mode::Selected, vec!["content.mob_spawn"], false),
+            (Mode::Selected, vec!["content.mob_render"], false),
+            (Mode::Selected, vec!["content.mobs"], false),
+            (Mode::Selected, vec!["content.mob_attributes"], false),
+            (Mode::Selected, vec!["content.mob_goals"], false),
+            (
+                Mode::Selected,
+                vec!["content.mob_attributes", "content.mob_goals"],
+                false,
+            ),
+            (Mode::Selected, vec!["content.spawn_egg"], true),
             (Mode::Selected, vec!["content.items"], true),
             (Mode::Selected, vec!["content.item_use"], true),
             (Mode::Selected, vec!["content.creative"], true),
@@ -79,13 +189,48 @@ mod tests {
                 Selection::new(mode, calls.into_iter().map(str::to_owned).collect()).plan()?;
             let tmp = tempfile::tempdir()?;
             let mut javac = Command::new("javac");
+            let render = plan.includes("content.mob_render");
+            let spawn = plan.includes("content.mob_spawn");
+            if render {
+                m.flags = 1;
+                assert!(compile(&m, &plan, tmp.path(), &mut javac).is_err());
+            }
+            m.flags = 3;
             compile(&m, &plan, tmp.path(), &mut javac)?;
+            let pkg = tmp.path().join("dev/example");
+            assert_eq!(pkg.join("ContentRenderers.java").exists(), render);
+            assert_eq!(pkg.join("ContentAppearance.java").exists(), render);
+            assert_eq!(pkg.join("ContentSpawn.java").exists(), spawn);
+            let attributes = plan.includes("content.mob_attributes");
+            let goals = plan.includes("content.mob_goals");
+            assert_eq!(pkg.join("ContentAttributes.java").exists(), attributes);
+            assert_eq!(pkg.join("ContentGoals.java").exists(), goals);
             let file = tmp.path().join("dev/example/ContentItems.java");
             assert_eq!(file.exists(), selected);
-            assert_eq!(javac.get_args().count(), usize::from(selected));
+            let mobs = plan.includes("content.mobs");
+            let actors = tmp.path().join("dev/example/ContentMobs.java");
+            assert_eq!(actors.exists(), mobs);
+            assert_eq!(
+                javac.get_args().count(),
+                usize::from(selected)
+                    + usize::from(mobs)
+                    + usize::from(attributes)
+                    + usize::from(goals)
+                    + usize::from(spawn)
+                    + 2 * usize::from(render)
+            );
+            if mobs {
+                let source = std::fs::read_to_string(actors)?;
+                assert!(source.contains("ContentMobApi.create(slot, getId())"));
+                assert!(!source.contains("@ID@") && !source.contains("net.minecraft.client."));
+            }
             if selected {
                 let source = std::fs::read_to_string(file)?;
                 assert!(source.contains("ContentApi.items("));
+                assert_eq!(
+                    source.contains("SpawnEggItem"),
+                    plan.includes("content.spawn_egg")
+                );
                 assert!(source.contains("equals(\"sample\")"));
                 assert!(!source.contains("@ID@"));
                 assert_eq!(

@@ -1293,6 +1293,24 @@
         "CHAT",
         "CHAT_CANCELED"
       ]
+    },
+    {
+      "module": "fabric-entity-events-v1",
+      "owner": "net.fabricmc.fabric.api.entity.event.v1.EntitySleepEvents",
+      "names": [
+        "ALLOW_BED",
+        "ALLOW_NEARBY_MONSTERS",
+        "ALLOW_SLEEPING",
+        "MODIFY_SLEEPING_DIRECTION"
+      ]
+    },
+    {
+      "module": "fabric-events-interaction-v0",
+      "owner": "net.fabricmc.fabric.api.event.player.PlayerPickItemEvents",
+      "names": [
+        "BLOCK",
+        "ENTITY"
+      ]
     }
   ]
 }

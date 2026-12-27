@@ -152,7 +152,8 @@ impl Layout {
     pub(super) fn arguments(event: &Event) -> Self {
         let scalars = event.args.iter().filter(|a| a.scalar()).count();
         Self {
-            objects: event.args.len() - scalars,
+            objects: event.args.len() - scalars
+                + usize::from(event.behavior == super::Behavior::FirstItemStack),
             scalars,
         }
     }
@@ -212,7 +213,14 @@ pub(super) fn schema_fingerprint(catalog: &str, statics: &str) -> String {
     digest.update(b":tick-session-v3:optional-i64:client-slot32:play-generation31:join");
     digest.update(b":interaction-held-v2:actor-identity:command-level:slot-u16");
     digest.update(b":server-play-v2:bounded-bytes:session-i64:optional-owner");
-    digest.update(b":content-items-v1:RFI1:be-u16-ascii:u8-count:i32-uses:u8-rarity-fire8-use16-tab32:tab-u16-ascii");
+    digest.update(b":content-items-v1:RFI1:be-u16-ascii:u8-count:i32-uses:u8-rarity-fire8-use16-tab32:tab-u16-ascii:egg64-u16-ascii");
+    digest.update(b":mob-attributes2:n8:key16:f64:flags8:range64x2:mod8:key16:f64:op8");
+    digest.update(b":mob-goals4:n8:priority8:flags8:target16:dispatch-iiiifij-j");
+    digest.update(b":mob-spawn32:weight16:min8:max8:selector8:key16");
+    digest.update(
+        b":mob-render64:mask32:texture16:variant16:shadow32:atlas16x2:count8:xyz16:whd8:uv16",
+    );
+    digest.update(b":content-mobs-v1:RFM1:be-u16-ascii:category8:persistent8:width32:height32:range32:interval32:factory-ii-j");
     digest.update(b":network-delivery-v2:shared-local:off-owner-sign-bit");
     digest.update(b":server-events-v1:command-i32-revision32:play-revision32");
     for key in STACK_FIELDS {
@@ -250,6 +258,12 @@ pub fn linked_registration(key: &str) -> bool {
         "content.items"
             | "content.item_use"
             | "content.creative"
+            | "content.mobs"
+            | "content.mob_attributes"
+            | "content.mob_goals"
+            | "content.mob_spawn"
+            | "content.mob_render"
+            | "content.spawn_egg"
             | "server.held_filters"
             | "server.play"
     ) || client_registration(key)
@@ -408,7 +422,9 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
             );
         }
     }
-    graph.insert("type.InteractionResult".to_owned(), vec![]);
+    for result in ["InteractionResult", "EventResult", "BedSleepingProblem"] {
+        graph.insert(format!("type.{result}"), vec![]);
+    }
     for e in &report.events {
         let key = e.key();
         ensure!(
@@ -418,11 +434,15 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
                     e.args
                         .iter()
                         .filter_map(type_of)
-                        .chain(
-                            e.behavior
-                                .interaction()
-                                .then(|| "type.InteractionResult".into())
-                        )
+                        .chain(match e.behavior {
+                            super::Behavior::FirstNonPass | super::Behavior::FirstNonNull =>
+                                Some("type.InteractionResult".into()),
+                            super::Behavior::FirstEventResult => Some("type.EventResult".into()),
+                            super::Behavior::FirstItemStack => Some("type.ItemStack".into()),
+                            super::Behavior::FirstSleepingProblem =>
+                                Some("type.BedSleepingProblem".into()),
+                            _ => None,
+                        })
                         .collect()
                 )
                 .is_none(),
@@ -443,6 +463,15 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
         graph.insert(format!("client.{helper}"), vec![]);
     }
     graph.insert("content.items".into(), vec![]);
+    graph.insert("content.mobs".into(), vec![]);
+    graph.insert("content.mob_attributes".into(), vec!["content.mobs".into()]);
+    graph.insert("content.mob_goals".into(), vec!["content.mobs".into()]);
+    graph.insert("content.mob_spawn".into(), vec!["content.mobs".into()]);
+    graph.insert("content.mob_render".into(), vec!["content.mobs".into()]);
+    graph.insert(
+        "content.spawn_egg".into(),
+        vec!["content.items".into(), "content.mobs".into()],
+    );
     graph.insert("content.creative".into(), vec!["content.items".into()]);
     graph.insert(
         "content.item_use".into(),
@@ -650,6 +679,15 @@ pub fn prepare(dir: &Path, selection: &Selection) -> Result<PathBuf> {
         ("content_item_use", plan.includes("content.item_use")),
         ("content_creative", plan.includes("content.creative")),
         ("content_items", plan.includes("content.items")),
+        ("content_mobs", plan.includes("content.mobs")),
+        (
+            "content_mob_attributes",
+            plan.includes("content.mob_attributes"),
+        ),
+        ("content_mob_goals", plan.includes("content.mob_goals")),
+        ("content_mob_spawn", plan.includes("content.mob_spawn")),
+        ("content_mob_render", plan.includes("content.mob_render")),
+        ("content_spawn_egg", plan.includes("content.spawn_egg")),
         ("client_options", plan.includes("client.options")),
         ("client_startup", plan.includes("client.startup")),
         ("client_sections", plan.includes("client.sections")),
@@ -873,6 +911,44 @@ mod tests {
             assert!(!local.events[0].network_delivery());
             assert!(!crate::adapter(&local.events[0], local.layout).contains("isSameThread"));
         }
+        Ok(())
+    }
+
+    #[test]
+    fn spawning_and_rendering_only_depend_on_the_mob_registration() -> Result<()> {
+        for (root, unrelated) in [
+            ("content.mob_spawn", "content.mob_render"),
+            ("content.mob_goals", "content.mob_attributes"),
+            ("content.mob_attributes", "content.mob_goals"),
+            ("content.mob_render", "content.mob_spawn"),
+        ] {
+            let selected = select(&[root])?;
+            assert!(selected.includes("content.mobs"));
+            assert!(!selected.includes(unrelated) && !selected.includes("content.items"));
+            assert!(selected.events.is_empty());
+            assert!(!select(&["content.mobs"])?.includes(root));
+            assert!(
+                !Selection::new(Mode::Full, Default::default())
+                    .plan()?
+                    .includes(root)
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn mobs_are_opt_in_and_spawn_eggs_link_both_registries() -> Result<()> {
+        let mobs = select(&["content.mobs"])?;
+        assert!(mobs.includes("content.mobs"));
+        assert!(!mobs.includes("content.items") && !mobs.includes("content.spawn_egg"));
+        assert!(!select(&["content.items"])?.includes("content.mobs"));
+        let egg = select(&["content.spawn_egg"])?;
+        assert!(egg.includes("content.mobs") && egg.includes("content.items"));
+        assert!(!egg.includes("content.item_use") && !egg.includes("table.items"));
+        let plain = Selection::new(Mode::Full, Default::default()).plan()?;
+        assert!(!plain.includes("content.mobs") && !plain.includes("content.spawn_egg"));
+        let linked = Selection::new(Mode::Full, ["content.spawn_egg".to_owned()].into()).plan()?;
+        assert!(linked.includes("content.mobs") && linked.includes("content.items"));
         Ok(())
     }
 

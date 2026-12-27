@@ -347,6 +347,7 @@ impl Tools {
         let commands = plan.includes("server.commands");
         let permissions = plan.includes("server.permissions");
         let game = plan.includes("content.items")
+            || plan.includes("content.mobs")
             || plan.includes("server.context")
             || plan.includes("section.read")
             || plan.includes("client.nearby_blocks")
@@ -361,6 +362,10 @@ impl Tools {
                     || game
                         && (!url.contains("/fabric-api/")
                             || url.contains("/fabric-api-base/")
+                            || plan.includes("content.mob_spawn")
+                                && url.contains("/fabric-biome-api-v1/")
+                            || plan.includes("content.mobs")
+                                && url.contains("/fabric-object-builder-api-v1/")
                             || plan.includes("content.creative")
                                 && url.contains("/fabric-creative-tab-api-v1/")
                             || commands && url.contains("/fabric-command-api-v2/")

@@ -15,14 +15,22 @@ fn main() {
         for event in events.iter().filter(|event| event.client == client) {
             let family = event.family();
             let name = &event.name;
-            let args = vec!["_"; event.args.len()].join(", ");
+            let mut names = vec!["_"; event.args.len()];
             let reply = match event.behavior {
                 Behavior::Notify => "()",
                 Behavior::StopOnFalse | Behavior::AllTrue => "true",
                 Behavior::StopOnTrue => "false",
                 Behavior::FirstNonPass => "fabric::minecraft::InteractionResult::Pass",
-                Behavior::FirstNonNull => "None",
+                Behavior::FirstNonNull
+                | Behavior::FirstSleepingProblem
+                | Behavior::FirstItemStack => "None",
+                Behavior::FirstEventResult => "fabric::event::EventResult::Pass",
+                Behavior::ChainDirection => {
+                    names[2] = "direction";
+                    "direction"
+                }
             };
+            let args = names.join(", ");
             writeln!(
                 source,
                 r#"observe!({path}::{family}::{name}, |{args}| {reply}, "{family}.{name}");"#

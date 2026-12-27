@@ -71,6 +71,14 @@
   },
   "classpath": [
     [
+      "https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-biome-api-v1/20.2.12+d014d2f6ed/fabric-biome-api-v1-20.2.12+d014d2f6ed.jar",
+      "5285619942febbc8bc10b9fac0fa5b509de5c57cbf29c32e7366cc8e6b2793c4"
+    ],
+    [
+      "https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-object-builder-api-v1/25.0.21+d014d2f6ed/fabric-object-builder-api-v1-25.0.21+d014d2f6ed.jar",
+      "e691add155c1d40418552caf34d31b5e38768ed4aa8807a72c8cc0559e1befb7"
+    ],
+    [
       "https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-creative-tab-api-v1/5.0.33+d014d2f6ed/fabric-creative-tab-api-v1-5.0.33+d014d2f6ed.jar",
       "3d581372ea11f3f6cf2679d846b9ba68c3215649be2fb0f69d1885c717445b9f"
     ],

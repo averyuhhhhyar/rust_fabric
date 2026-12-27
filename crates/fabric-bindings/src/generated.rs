@@ -22,7 +22,7 @@ macro_rules! export_dispatch {
     };
 }
 const _: () = assert!(
-    SIGNATURES_API == 6465161939244742232u64,
+    SIGNATURES_API == 4239104306275289671u64,
     "Cargo Fabric and the mod use different binding catalogs"
 );
 pub mod raw {
@@ -916,7 +916,7 @@ pub const ENABLED: &[i32] = &[
     108i32, 109i32, 110i32, 111i32, 112i32, 113i32, 114i32, 115i32, 116i32, 117i32,
     118i32, 119i32, 120i32, 121i32, 122i32, 123i32, 124i32, 125i32, 126i32, 127i32,
     128i32, 129i32, 130i32, 131i32, 132i32, 133i32, 134i32, 135i32, 136i32, 137i32,
-    138i32,
+    138i32, 139i32, 140i32, 141i32, 142i32, 143i32, 144i32,
 ];
 pub const FILTERS: &[(i32, &str)] = &[];
 pub const PUBLICATION_WORDS: usize = 512usize;
@@ -19479,6 +19479,238 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                     }
                 };
                 (true, Policy::Notify)
+            }
+            139i32 => {
+                let value = inputs.next().unwrap();
+                slots[0usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "EntitySleepEvents.ALLOW_BED argument 0",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::LivingEntity>(value)?;
+                        Stored::LivingEntity(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[1usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "EntitySleepEvents.ALLOW_BED argument 1",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame.env_mut()?.cast_local::<raw::BlockPos>(value)?;
+                        Stored::BlockPos(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[2usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "EntitySleepEvents.ALLOW_BED argument 2",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame.env_mut()?.cast_local::<raw::BlockState>(value)?;
+                        Stored::BlockState(View::new(frame, raw))
+                    }
+                };
+                (false, Policy::FirstEventResult)
+            }
+            140i32 => {
+                let value = inputs.next().unwrap();
+                slots[0usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "EntitySleepEvents.ALLOW_NEARBY_MONSTERS argument 0",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame.env_mut()?.cast_local::<raw::Player>(value)?;
+                        Stored::Player(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[1usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "EntitySleepEvents.ALLOW_NEARBY_MONSTERS argument 1",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame.env_mut()?.cast_local::<raw::BlockPos>(value)?;
+                        Stored::BlockPos(View::new(frame, raw))
+                    }
+                };
+                (false, Policy::FirstEventResult)
+            }
+            141i32 => {
+                let value = inputs.next().unwrap();
+                slots[0usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "EntitySleepEvents.ALLOW_SLEEPING argument 0",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame.env_mut()?.cast_local::<raw::Player>(value)?;
+                        Stored::Player(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[1usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "EntitySleepEvents.ALLOW_SLEEPING argument 1",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame.env_mut()?.cast_local::<raw::BlockPos>(value)?;
+                        Stored::BlockPos(View::new(frame, raw))
+                    }
+                };
+                (false, Policy::FirstSleepingProblem)
+            }
+            142i32 => {
+                let value = inputs.next().unwrap();
+                slots[0usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "EntitySleepEvents.MODIFY_SLEEPING_DIRECTION argument 0",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::LivingEntity>(value)?;
+                        Stored::LivingEntity(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[1usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "EntitySleepEvents.MODIFY_SLEEPING_DIRECTION argument 1",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame.env_mut()?.cast_local::<raw::BlockPos>(value)?;
+                        Stored::BlockPos(View::new(frame, raw))
+                    }
+                };
+                (false, Policy::ChainDirection)
+            }
+            143i32 => {
+                let value = inputs.next().unwrap();
+                slots[0usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "PlayerPickItemEvents.BLOCK argument 0",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::ServerPlayer>(value)?;
+                        Stored::ServerPlayer(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[1usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "PlayerPickItemEvents.BLOCK argument 1",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame.env_mut()?.cast_local::<raw::BlockPos>(value)?;
+                        Stored::BlockPos(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[2usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "PlayerPickItemEvents.BLOCK argument 2",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame.env_mut()?.cast_local::<raw::BlockState>(value)?;
+                        Stored::BlockState(View::new(frame, raw))
+                    }
+                };
+                let raw = inputs.next().unwrap();
+                let output = frame
+                    .env_mut()?
+                    .cast_local::<jni::objects::JObjectArray>(raw)?;
+                slots[5] = Stored::ItemResult(Auto::new(output));
+                (false, Policy::FirstNonNull)
+            }
+            144i32 => {
+                let value = inputs.next().unwrap();
+                slots[0usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "PlayerPickItemEvents.ENTITY argument 0",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::ServerPlayer>(value)?;
+                        Stored::ServerPlayer(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[1usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "PlayerPickItemEvents.ENTITY argument 1",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame.env_mut()?.cast_local::<raw::Entity>(value)?;
+                        Stored::Entity(View::new(frame, raw))
+                    }
+                };
+                let raw = inputs.next().unwrap();
+                let output = frame
+                    .env_mut()?
+                    .cast_local::<jni::objects::JObjectArray>(raw)?;
+                slots[5] = Stored::ItemResult(Auto::new(output));
+                (false, Policy::FirstNonNull)
             }
             _ => return Err(jni::errors::Error::WrongObjectType),
         };

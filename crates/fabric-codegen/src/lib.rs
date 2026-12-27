@@ -105,6 +105,10 @@ pub enum Behavior {
     AllTrue,
     FirstNonPass,
     FirstNonNull,
+    FirstEventResult,
+    FirstSleepingProblem,
+    FirstItemStack,
+    ChainDirection,
 }
 impl Behavior {
     pub fn interaction(self) -> bool {
@@ -236,7 +240,9 @@ fn event_family(
             .collect::<Result<Vec<_>>>()?;
         ensure!(
             args.iter().filter(|a| a.scalar()).count() <= 4
-                && args.iter().filter(|a| !a.scalar()).count() <= 6,
+                && args.iter().filter(|a| !a.scalar()).count()
+                    + usize::from(behavior == Behavior::FirstItemStack)
+                    <= 6,
             "too many arguments to {name}"
         );
         let id = i32::try_from(events.len())?;

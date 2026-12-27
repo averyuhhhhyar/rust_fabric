@@ -1,4 +1,7 @@
 //! No Java source in the mod. The GameTest observes the installed items.
+use fabric::content::mob::{
+    Biomes, Cuboid, GroundSpawn, MobCategory, MobData, MobKey, MobType, Renderer,
+};
 use fabric::{
     content::{CreativeTab, Item, ItemKey, Rarity, RegistrationError},
     minecraft::{
@@ -6,6 +9,53 @@ use fabric::{
     },
 };
 
+use fabric::content::mob::{Attribute, Controls, Goal, GoalAction, GoalEvent, Modifier, Operation};
+
+const BONUS: &[Modifier] = &[Modifier::new(
+    "rustfabric_lifecycle:guard",
+    6.0,
+    Operation::AddValue,
+)];
+const STATS: &[Attribute] = &[
+    Attribute::existing("minecraft:max_health", 32.0).modifiers(BONUS),
+    Attribute::ranged("rustfabric_lifecycle:alertness", 7.0, 0.0, 10.0, true),
+];
+
+// Two goals compete for LOOK. The second would start prematurely were the
+// first goal's flag ignored. Record invalid transitions as a sticky error.
+const GOALS: &[Goal] = &[
+    Goal::nearest(0, "rustfabric_lifecycle:glider", true),
+    Goal::custom(
+        1,
+        Controls::LOOK,
+        |_, mob| mob.target_id.is_some() && (0..2).contains(&mob.data),
+        |stage, mob| {
+            let next = match (stage, mob.data) {
+                (GoalEvent::Start, 0) => 1,
+                (GoalEvent::Tick, 1 | 2) => 2,
+                (GoalEvent::Stop, 2) => 3,
+                _ => -1,
+            };
+            GoalAction::NONE.set_data(next).face_target()
+        },
+    ),
+    Goal::custom(
+        2,
+        Controls::LOOK,
+        |_, mob| mob.target_id.is_some() && (0..5).contains(&mob.data),
+        |stage, mob| {
+            let next = match (stage, mob.data) {
+                (GoalEvent::Start, 3) => 4,
+                (GoalEvent::Tick, 4 | 5) => 5,
+                (GoalEvent::Stop, 5) => 6,
+                _ => -1,
+            };
+            GoalAction::NONE.set_data(next)
+        },
+    ),
+];
+
+const GLIDER_BODY: &[Cuboid] = &[Cuboid::new([-4, 0, -4], [8, 14, 8], [0, 0])];
 const GEM: &str = "rustfabric_lifecycle:gem";
 
 fn use_gem(
@@ -25,6 +75,44 @@ fn use_gem(
 
 pub(super) fn register() -> Result<(), RegistrationError> {
     assert!(cached_items().is_none());
+    MobKey::parse("rustfabric_lifecycle:sentinel")
+        .unwrap()
+        .register(
+            MobType::new(MobCategory::Creature, |_| MobData::new(0))
+                .dimensions(0.5, 0.875)
+                .persistent()
+                .attributes(STATS)
+                .goals(GOALS)
+                .renderer(Renderer::new(
+                    "minecraft:textures/entity/slime/magmacube.png",
+                    [64, 32],
+                    GLIDER_BODY,
+                )),
+        )
+        .expect("register sentinel");
+    let glider = MobKey::parse("rustfabric_lifecycle:glider").unwrap();
+    glider
+        .register(
+            MobType::new(MobCategory::Creature, |spawn| {
+                MobData::new(!spawn.entity_id())
+            })
+            .dimensions(0.5, 0.875)
+            .tracking(8, 4)
+            .persistent()
+            .natural_spawn(GroundSpawn::new(Biomes::Key("minecraft:plains"), 7, 1, 3))
+            .renderer(
+                Renderer::new(
+                    "minecraft:textures/entity/slime/slime.png",
+                    [64, 32],
+                    GLIDER_BODY,
+                )
+                .shadow(0.25)
+                .variant(1, "minecraft:textures/entity/slime/magmacube.png"),
+            ),
+        )
+        .expect("register glider");
+    ItemKey::parse("rustfabric_lifecycle:glider_spawn_egg")?
+        .register(|| Item::new().spawn_egg(glider))?;
     ItemKey::parse("rustfabric_lifecycle:plain")?.register(Item::new)?;
     let gem = ItemKey::parse(GEM)?.register(|| {
         Item::new()

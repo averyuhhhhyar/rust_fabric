@@ -1,0 +1,48 @@
+import java.nio.ByteBuffer;
+import java.util.List;
+import java.util.function.Predicate;
+import net.fabricmc.fabric.api.biome.v1.BiomeModifications;
+import net.fabricmc.fabric.api.biome.v1.BiomeSelectionContext;
+import net.fabricmc.fabric.api.biome.v1.BiomeSelectors;
+import net.fabricmc.fabric.api.object.builder.v1.entity.FabricEntityType;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.tags.TagKey;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.MobCategory;
+import net.minecraft.world.entity.SpawnPlacementTypes;
+import net.minecraft.world.entity.monster.Monster;
+import net.minecraft.world.level.levelgen.Heightmap;
+
+record ContentSpawn(Predicate<BiomeSelectionContext> selector, int weight, int min, int max) {
+    static ContentSpawn read(ByteBuffer data, MobCategory category) {
+        if (data.remaining() < 5 || (category != MobCategory.CREATURE && category != MobCategory.MONSTER)) {
+            throw ContentMobs.invalid();
+        }
+        int weight = Short.toUnsignedInt(data.getShort());
+        int min = Byte.toUnsignedInt(data.get());
+        int max = Byte.toUnsignedInt(data.get());
+        if (weight == 0 || min == 0 || max < min) throw ContentMobs.invalid();
+        var selector = switch (data.get()) {
+            case 0 -> BiomeSelectors.foundInOverworld();
+            case 1 -> BiomeSelectors.foundInTheNether();
+            case 2 -> BiomeSelectors.foundInTheEnd();
+            case 3 -> BiomeSelectors.includeByKey(List.of(ResourceKey.create(Registries.BIOME, ContentMobs.key(data))));
+            case 4 -> BiomeSelectors.tag(TagKey.create(Registries.BIOME, ContentMobs.key(data)));
+            default -> throw ContentMobs.invalid();
+        };
+        return new ContentSpawn(selector, weight, min, max);
+    }
+
+    static EntityType.Builder<ContentMobs.Actor> builder(
+            EntityType.EntityFactory<ContentMobs.Actor> factory, MobCategory category) {
+        return FabricEntityType.Builder.createMob(factory, category,
+            mob -> mob.spawnPlacement(SpawnPlacementTypes.ON_GROUND, Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+                category == MobCategory.MONSTER ? Monster::checkMonsterSpawnRules : Mob::checkMobSpawnRules));
+    }
+
+    void install(EntityType<ContentMobs.Actor> type) {
+        BiomeModifications.addSpawn(selector, type.getCategory(), type, weight, min, max);
+    }
+}

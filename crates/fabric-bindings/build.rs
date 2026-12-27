@@ -20,6 +20,12 @@ fn main() {
         "screens items blocks inventory stack".to_owned()
     };
     for key in [
+        "content_mobs",
+        "content_mob_attributes",
+        "content_mob_goals",
+        "content_mob_spawn",
+        "content_mob_render",
+        "content_spawn_egg",
         "content_items",
         "content_item_use",
         "content_creative",
