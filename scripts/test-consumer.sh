@@ -1,18 +1,58 @@
 #!/usr/bin/env bash
 # Linux standalone test. Run in a fresh, user-supplied temporary directory.
 set -euo pipefail
+if (( $# < 1 || $# > 3 )) || [[ $# -ge 2 && $2 != --linux-only ]] ||
+    [[ $# == 3 && $3 != --offline ]]; then
+    echo "Usage: $0 EMPTY_DIRECTORY [--linux-only [--offline]]" >&2
+    exit 2
+fi
+release_args=()
+release_jar=target/fabric/cold-mod-0.1.0.jar
+if (( $# >= 2 )); then
+    if [[ $(uname -sm) != 'Linux x86_64' ]]; then
+        echo '--linux-only requires a Linux x86-64 host' >&2
+        exit 2
+    fi
+    release_args=(--target linux-x86_64)
+    release_jar=target/fabric/cold-mod-0.1.0-linux-x86_64.jar
+fi
+
 cd "$(dirname "$0")/.."
-root="$PWD"
-base=$(realpath "${1:?pass an empty temporary directory}")
+root=$(pwd -P)
+base=$(realpath -- "${1:?pass an empty temporary directory}")
+# A nested fixture inherits the workspace's cargo fabric alias and runs the
+# source checkout instead of the newly installed subcommand.
+if [[ $base == "$root" || $base == "$root"/* ]]; then
+    echo 'Choose a temporary directory outside the framework checkout' >&2
+    exit 2
+fi
 [[ -d $base && ! -e "$base/bin" && ! -e "$base/cache" && ! -e "$base/cold-mod" ]]
-mkdir "$base/bin"
-cargo install --locked --debug --path crates/cargo-fabric --root "$base"
-for tool in cc gcc as ar ld ld.bfd git grep sed tee touch; do
+network=()
+if (( $# == 3 )); then
+    if [[ ${RUST_FABRIC_HOME-} != /* || ! -d $RUST_FABRIC_HOME/downloads ]]; then
+        echo '--offline requires an absolute RUST_FABRIC_HOME with cached downloads' >&2
+        exit 2
+    fi
+    cache=$(realpath -- "$RUST_FABRIC_HOME")
+    if [[ $cache == "$base" || $cache == "$base"/* || $base == "$cache"/* ]]; then
+        echo 'Keep the shared cache and the disposable fixture separate' >&2
+        exit 2
+    fi
+    # Cargo and Cargo Fabric resolve dependencies independently.
+    export CARGO_NET_OFFLINE=true
+    network=(--offline)
+else
+    export RUST_FABRIC_HOME="$base/cache"
+fi
+mkdir "$base/bin" "$base/install-target"
+unset CARGO_BUILD_TARGET CARGO_BUILD_TARGET_DIR CARGO_BUILD_BUILD_DIR CARGO_TARGET_DIR
+cargo install --locked --debug --path crates/cargo-fabric --root "$base" --target-dir "$base/install-target"
+for tool in cc gcc as ar ld ld.bfd git grep sed tee touch mkdir ln; do
     ln -s "$(command -v "$tool")" "$base/bin/$tool"
 done
-unset JAVA_HOME JDK_HOME GRADLE_HOME RUST_FABRIC_JDK CARGO_TARGET_DIR
+unset JAVA_HOME JDK_HOME GRADLE_HOME RUST_FABRIC_JDK
 unset JAVA_TOOL_OPTIONS _JAVA_OPTIONS JDK_JAVA_OPTIONS JDK_JAVAC_OPTIONS
-export RUST_FABRIC_HOME="$base/cache"
+export CARGO_TARGET_DIR="$base/cold-mod/target"
 cd "$base"
 (
     export PATH="$base/bin:${CARGO_HOME:-$HOME/.cargo}/bin"
@@ -25,7 +65,7 @@ cd "$base"
     test -s .agents/skills/cargo-fabric/agents/openai.yaml
     cargo fabric init
     cargo fabric skill
-    cargo fabric build --debug
+    cargo fabric "${network[@]}" build --debug
 
     # An ordinary Rust edit changes only the library and its digest. A stale
     # library would hit the whole-JAR fast path and fail the first check.
@@ -47,9 +87,9 @@ cd "$base"
     grep -Fxq 'Reusing verified mod JAR' "$base/unchanged.log"
 
     cargo fabric --offline test --jar target/fabric/cold-mod-0.1.0-dev.jar
-    cargo fabric build
-    cargo fabric --offline test --jar target/fabric/cold-mod-0.1.0.jar
-    cargo fabric doctor --print gradle-home
+    cargo fabric "${network[@]}" build "${release_args[@]}"
+    cargo fabric --offline test --jar "$release_jar"
+    cargo fabric "${network[@]}" doctor --print gradle-home
 )
 cd cold-mod
 cmp .agents/skills/cargo-fabric/SKILL.md "$root/crates/cargo-fabric/templates/SKILL.md.in"
@@ -69,5 +109,39 @@ fn translated_only_in_a_test() {
 }
 RS
 export PATH="$base/bin:${CARGO_HOME:-$HOME/.cargo}/bin"
-cargo fabric test --jar target/fabric/cold-mod-0.1.0-dev.jar
-cargo fabric --offline test --jar target/fabric/cold-mod-0.1.0.jar
+cargo fabric "${network[@]}" test --jar target/fabric/cold-mod-0.1.0-dev.jar
+cargo fabric --offline test --jar "$release_jar"
+
+# TODO: test native directory aliases and extraction paths on Windows and
+# macOS separately. This Linux check uses symlinks and the loaded .so.
+if [[ ${2-} == --linux-only ]]; then
+    mkdir messages
+    ln -s ../messages src/linked
+    printf '\nmod linked;\n' >>src/lib.rs
+    sed -i 's/env!("CARGO_PKG_NAME")/linked::MESSAGE/' src/lib.rs
+    grep -Fq 'linked::MESSAGE' src/lib.rs
+    locked=$(git hash-object Cargo.lock)
+    for label in amber ivory; do
+        marker="rf-linked-$label"
+        log="$base/linked-$label.log"
+        # Only the linked source changes between these builds. Its byte
+        # length and historical timestamp stay identical.
+        printf 'pub const MESSAGE: &str = "%s";\n' "$marker" >messages/mod.rs
+        touch -t 200001010000 messages/mod.rs
+        cargo fabric --offline build --debug 2>&1 | tee "$log"
+        grep -Fxq 'Reusing verified Java adapters' "$log"
+        grep -Eq '^Reused [1-9][0-9]* verified JAR entries, encoded 2$' "$log"
+
+        # Check the library extracted and loaded from this JAR. An older
+        # cached native from an earlier phase must not satisfy this test.
+        if grep -aFq "$marker" target/fabric/natives/*/*/*.so; then
+            echo "Unexpected preexisting marker $marker" >&2
+            exit 1
+        fi
+        cargo fabric --offline test --jar target/fabric/cold-mod-0.1.0-dev.jar
+        grep -aFq "$marker" target/fabric/natives/*/*/*.so
+        [[ $(git hash-object Cargo.lock) == "$locked" ]]
+    done
+    cargo fabric --offline build --debug 2>&1 | tee "$base/linked-unchanged.log"
+    grep -Fxq 'Reusing verified mod JAR' "$base/linked-unchanged.log"
+fi
