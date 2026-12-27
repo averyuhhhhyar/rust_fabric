@@ -34,3 +34,8 @@ Source SHA-256 9c890c76ecf7b5a4e5f8ecf2826dea12299bba48c9b15e9cf8c41097856a0e0e.
 The command documentation in src/command/help/entries.rs is derived from
 WorldEdit's descriptions, argument notes and defaults at the same commit
 under the same copyright and GPL terms. Regenerate it with scripts/generate_help.py.
+
+Changes on 2026-12-27 extend the Rust port with item brushes, entity
+clipboard transfers, multi-stage edits and cross-world history. The Java
+adapters and Rust translations in this example retain the WorldEdit
+copyright and GPL terms above.

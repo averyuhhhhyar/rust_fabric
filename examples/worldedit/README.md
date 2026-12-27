@@ -6,16 +6,16 @@ The version command identifies this port as `Fabric-Rust` and displays the upstr
 
 ## Build and test
 
-Run from the repository root.
+On Linux x86-64, run these commands from the repository root.
 
 ```sh
 cargo test -p worldedit
 cargo fabric build -p worldedit --debug
 cargo fabric test -p worldedit --server
-cargo fabric build -p worldedit
+cargo fabric build -p worldedit --target linux-x86_64
 ```
 
-The debug JAR targets the current host. The default release build packages the four supported native targets. Use one generated JAR from `target/fabric` with Fabric Loader and the matching Fabric API. The mod ID is `worldedit`. Run it separately from upstream WorldEdit, on an isolated test world backed up before editing.
+The debug JAR targets the current host. The final command builds a Linux x86-64 release. Omit `--target` to package all four supported native targets. Use one generated JAR from `target/fabric` with Fabric Loader and the matching Fabric API. The mod ID is `worldedit`. Run it separately from upstream WorldEdit, on an isolated test world backed up before editing.
 
 Try `//pos1`, move a few blocks, then run `//pos2`, `//size`, `//set stone`, `//replace stone oak_log[axis=x]` and `//undo 2`. Use `//copy`, `//rotate 90`, move and `//paste` to copy the selection. The server GameTest checks non-operator denial, redo, sphere geometry, flood fill and chest contents before and after undo, copy, cut, rotation and paste.
 
@@ -29,6 +29,8 @@ Try `//pos1`, move a few blocks, then run `//pos2`, `//size`, `//set stone`, `//
 - [GenerationCommands](src/command/generation.rs) and [UtilityCommands](src/command/utility.rs) preserve the reference's write counting and traversal order. For example, `//sphere gold_block 3` reports 312 placements but occupies 179 distinct blocks. `//fill` visits its origin even when the starting block is solid.
 - [The Fabric permission adapter](bridge/com/sk89q/worldedit/fabric/internal/FabricPermissionsProvider.java) exposes the Java signature used by the upstream permissions test. The [Rust implementation](src/platform/permissions.rs) normalizes node names and escapes UTF-8 bytes. No upstream runtime JAR is required.
 
+Compare the packaged mod with the [server scenarios](../../tests/worldedit-server/README.md) and the [upstream test replay](../../tests/worldedit-server/upstream/README.md). The replay table counts upstream cases. Check the results for the specific JAR to see which passed.
+
 ## Calculations
 
 Run `//calc (2+3)^2` or use `//calculate`, `//eval`, `//evaluate` or `//solve`. The server parses a [WorldEdit expression](src/internal/expression/mod.rs) into a Rust program. Player calculations run on the bounded CPU pool. A server can hold 32 pending calculations including replies awaiting delivery. Only ready replies activate the server tick handler. It verifies the original connection, UUID, level and permission on the game thread. Console calculations run synchronously because there is no player to look up later.
@@ -39,11 +41,13 @@ The evaluator covers numeric operators, variables, conditionals, bounded loops, 
 
 Only the entries in the command catalog are wired. This version covers cuboid, round, polygonal and convex selections, masks and patterns, region changes, line drawing, shape generation, flood fills, undo, redo, block clipboards and local Sponge schematics. Use `//setbiome desert`, `//replacebiome $desert badlands` and `/biomeinfo` to edit and inspect biomes. Minecraft shares each biome sample across a 4×4×4 block cell, so a change can affect neighbors outside the selection. Advanced selectors, tools, mobile entities, some block-specific rotations and the complete JVM API still need work. Each selection read is bounded to 16,777,216 cells and 32 MiB of encoded block-entity data per batch. History is held in memory per actor. It keeps up to fifteen edits, evicting older entries above an estimated 96 MiB while retaining the latest edit even if larger. Do not use it on a production world.
 
-Use `//copy -e` and `//paste -e` to include eligible in-game entities. A paste creates new identities. Undo can remove pasted entities, and redo can create replacements. Players and individual dragon parts are excluded. The transfer is limited to 1,024 entities and 4 MiB. Entity records read from Sponge v3 files can be saved again, but importing them never creates live entities.
+Use `//copy -e` and `//paste -e` to include eligible in-game entities. A paste creates new identities. Undo can remove pasted entities, and redo can create replacements. Players and individual dragon parts are excluded. The transfer is limited to 1,024 entities and 4 MiB.
 
-When a Sponge V3 schematic contains mobile entities, `//paste -e` and `/brush clipboard -e` refuse the request before editing the world or replacing a brush. Omit `-e` for block placement. `//paste -en` still selects the destination without editing it. Entity records stay available for V3 re-export. Entity copies made directly in-game retain their usual paste behavior.
+The clipboard tracks one identity per entity. If the selection includes a vehicle carrying passengers, copying with `-e` stops before editing blocks or replacing the clipboard. Dismount the passengers or omit `-e`. If a pasted entity acquires a rider, dismount the rider before retrying undo.
 
-Schematic I/O runs synchronously. MCEdit conversion, Mojang data upgrades, online sharing and mobile entity data are unfinished. Retain the originals when converting a schematic. The format names follow the reference command vocabulary. Local files use a confined directory, regular file checks and a staged write with no overwrite by default. The default config path assumes the process starts in its game directory. Schematic imports are limited to 128 MiB of decompressed NBT, 64 levels of nesting, 65,536 block states and 32 MiB of block-entity tags.
+When a Sponge v3 schematic contains mobile entities, `//paste -e` and `/brush clipboard -e` refuse the request before editing the world or replacing a brush. Omit `-e` for block placement. `//paste -en` still selects the destination without editing it. Imported records can be saved again in Sponge v3. Loading the file never spawns entities.
+
+Schematic I/O runs synchronously. MCEdit conversion, Mojang data upgrades and online sharing are unfinished. Retain the originals when converting a schematic. The format names follow the reference command vocabulary. Local files use a confined directory, regular file checks and a staged write with no overwrite by default. The default config path assumes the process starts in its game directory. Schematic imports are limited to 128 MiB of decompressed NBT, 64 levels of nesting, 65,536 block states and 32 MiB of block-entity tags.
 
 The [snapshot reader](src/world/snapshot/experimental/fs/mod.rs) reads directories and ZIP archives within a configured root. It accepts one nested world ZIP up to 256 MiB and up to 64 MiB of decompressed NBT per chunk. The outer archive stays on disk. Reading several chunks from a compressed region file may inflate the same prefix repeatedly.
 
