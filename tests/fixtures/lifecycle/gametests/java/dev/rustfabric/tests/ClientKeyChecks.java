@@ -26,8 +26,15 @@ final class ClientKeyChecks {
                 throw new AssertionError("Key registration or context");
             }
             var bound = KeyMappingHelper.getBoundKeyOf(action);
-            if (bound.getValue() != InputConstants.KEY_F19 || !action.same(key("menu"))) {
-                throw new AssertionError("Default physical mapping");
+            var menu = key("menu");
+            if (bound.getValue() != InputConstants.KEY_F19
+                    || !bound.equals(KeyMappingHelper.getBoundKeyOf(menu))
+                    || !bound.equals(KeyMappingHelper.getBoundKeyOf(key("other")))) {
+                throw new AssertionError("Default physical mapping: " + bound.getName());
+            }
+            // Fabric includes the active contexts in KeyMapping.same.
+            if (action.same(menu) || !action.same(key("other"))) {
+                throw new AssertionError("Disjoint and overlapping key contexts");
             }
         });
         try {

@@ -11,6 +11,7 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.Connection;
 import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
@@ -20,6 +21,7 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.level.NaturalSpawner;
+import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.Biomes;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.storage.TagValueOutput;
@@ -63,10 +65,52 @@ public final class NaturalSpawnTest {
         var anchor = test.absolutePos(BlockPos.ZERO);
         // Remain in the loaded test chunk, above terrain and other fixtures.
         // The selected X is even as required by the Rust placement predicate.
-        var site = new BlockPos((anchor.getX() & ~15) + 8, 223, (anchor.getZ() & ~15) + 8);
+        var site = new BlockPos((anchor.getX() & ~15) + 8, 231, (anchor.getZ() & ~15) + 8);
+        var original = level.getBiome(site).unwrapKey().orElseThrow();
+        // GameTestServer can start in a void biome. The sampled column is
+        // centered within one chunk section. Change it only if all 64 raw
+        // biome cells agree, and restore those cells even on assertion failure.
+        var low = site.offset(-8, -7, -8);
+        var high = low.offset(15, 15, 15);
+        String box = "fillbiome " + low.getX() + " " + low.getY() + " " + low.getZ()
+            + " " + high.getX() + " " + high.getY() + " " + high.getZ() + " ";
+        var server = level.getServer();
+        var source = server.createCommandSourceStack(level);
+        System.out.println("[natural-spawn] input biome " + original.identifier());
+        uniform(test, low, original);
+        try {
+            if (!original.equals(Biomes.PLAINS)) {
+                server.getCommands().performPrefixedCommand(source, box + "minecraft:plains");
+            }
+            uniform(test, low, Biomes.PLAINS);
+            test.assertTrue(level.getBiome(site).is(Biomes.PLAINS), "Prepared plains column");
+            exercise(test, type, site);
+        } finally {
+            if (!original.equals(Biomes.PLAINS)) {
+                server.getCommands().performPrefixedCommand(source, box + original.identifier());
+            }
+            uniform(test, low, original);
+        }
+        test.succeed();
+    }
+
+    private static void uniform(GameTestHelper test, BlockPos low, ResourceKey<Biome> expected) {
+        var chunk = test.getLevel().getChunkAt(low);
+        var biomes = chunk.getSection(chunk.getSectionIndex(low.getY())).getBiomes();
+        for (int x = 0; x < 4; x++) {
+            for (int y = 0; y < 4; y++) {
+                for (int z = 0; z < 4; z++) {
+                    var actual = biomes.get(x, y, z);
+                    test.assertTrue(actual.is(expected), "Expected uniform biome " + expected.identifier());
+                }
+            }
+        }
+    }
+
+    private static void exercise(GameTestHelper test, EntityType<?> type, BlockPos site) {
+        var level = test.getLevel();
         var ground = site.below();
         var before = level.getBlockState(ground);
-        test.assertTrue(level.getBiome(site).is(Biomes.PLAINS), "Natural spawn needs a plains test world");
         test.assertTrue(before.isAir() && level.isEmptyBlock(site) && level.isEmptyBlock(site.above()),
             "Disposable spawn column must be empty");
         var trial = draw(level, type, site);
@@ -103,6 +147,5 @@ public final class NaturalSpawnTest {
                 channel.finishAndReleaseAll();
             }
         }
-        test.succeed();
     }
 }

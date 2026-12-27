@@ -21,7 +21,7 @@ import net.minecraft.world.level.storage.TagValueOutput;
 final class MobReload {
     // GameTestServer skips normal tick pacing. Bound both simulated and real
     // time so a busy entity store has time to load without stalling the suite.
-    static final int MAX_TICKS = 20_000;
+    static final int MAX_TICKS = 1_000_000;
     private final long started = System.nanoTime();
     private final GameTestHelper test;
     private final ServerLevel level;
@@ -42,8 +42,12 @@ final class MobReload {
         test.assertTrue(!active() && level.getWorldBorder().isWithinBounds(chunk.getMiddleBlockPosition(128)),
             "Expected an unused test chunk inside the border");
         acquire();
-        // onEachTick eagerly schedules MAX_TICKS callbacks. Poll less often.
-        for (int tick = 10; tick < MAX_TICKS; tick += 20) test.runAtTickTime(tick, this::tick);
+        // A fast GameTestServer can simulate 20,000 ticks in under two seconds.
+        // Poll promptly during normal loads, then back off to keep the callback
+        // map bounded. The 20-second wall clock guard still covers every phase.
+        for (int tick = 10; tick < MAX_TICKS; tick += Math.clamp(tick / 16, 20, 1024)) {
+            test.runAtTickTime(tick, this::tick);
+        }
         test.runBeforeTestEnd(this::timeout);
     }
 

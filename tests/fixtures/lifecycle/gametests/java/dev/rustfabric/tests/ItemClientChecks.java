@@ -156,6 +156,34 @@ final class ItemClientChecks {
             });
             context.waitFor(client -> synchronizedWith(client.player), 200);
             context.runOnClient(ItemClientChecks::afterReload);
+            world.getServer().runOnServer(game -> {
+                var player = game.getPlayerList().getPlayers().getFirst();
+                var tool = player.getMainHandItem();
+                var source = player.getInventory().getItem(1);
+                if (!source.is(item("gem")) || source.getCount() != 5 || !player.getOffhandItem().isEmpty()) {
+                    throw new AssertionError("Missing saved source stack or occupied offhand");
+                }
+                // The tool action writes only on the logical server in the offhand.
+                player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+                player.setItemInHand(InteractionHand.OFF_HAND, tool);
+                if (tool.getItem().use(player.level(), player, InteractionHand.OFF_HAND)
+                        != InteractionResult.CONSUME || player.getInventory().getItem(1) != source
+                        || source.getCount() != 4 || !player.getMainHandItem().is(item("gem"))
+                        || player.getMainHandItem().getCount() != 1) {
+                    throw new AssertionError("Missing Rust inventory mutation after reopening");
+                }
+                var moved = player.getMainHandItem();
+                player.setItemInHand(InteractionHand.MAIN_HAND, tool);
+                player.setItemInHand(InteractionHand.OFF_HAND, moved);
+                if (!split(player)) throw new AssertionError("Item loss after reopening");
+            });
+            context.waitFor(client -> split(client.player), 200);
+        }
+
+        private boolean split(Player player) {
+            return synchronizedWith(player) && player.getInventory().getItem(1).is(item("gem"))
+                && player.getInventory().getItem(1).getCount() == 4
+                && player.getOffhandItem().is(item("gem")) && player.getOffhandItem().getCount() == 1;
         }
     }
 
