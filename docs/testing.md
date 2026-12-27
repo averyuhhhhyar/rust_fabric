@@ -135,6 +135,16 @@ By default each GameTest profile lives under `target/fabric/loom/<package>/tests
 
 Each profile contains `test.log`. The dedicated test also writes `results.xml`. The client needs a display. On a headless Linux runner with Xvfb and Mesa, run the command under `xvfb-run -a` with `LIBGL_ALWAYS_SOFTWARE=1` and `ALSOFT_DRIVERS=null`.
 
+### Running an existing server profile offline
+
+The Fabric Installer can download missing files after Gradle has finished resolving dependencies. With `--offline`, a stock server uses its existing profile only if the launch manifest, entry points, library order, library SHA-256 digests and server JAR digest match the pinned versions. Classpath paths are relative to the launcher URL. Existing links to valid files work. A missing, stale or damaged installation stops before the game JVM starts, without repairing the profile. Prepare the same profile online first or use the verified Linux test cache below for new disposable worlds.
+
+Only offline stock server launches pay this additional validation cost. They read the server JAR and seven loader libraries once per launch (about 65 MiB for this version). The shared test cache already checks those inputs and verifies unpacked members separately. Clients and ordinary online runs skip this preflight. Game and mod networking remain independent of dependency resolution.
+
+A rejected offline launch leaves any prior profile log intact. A failed offline stock GameTest writes its new standard output to `offline-server-failure.log` in the mod’s generated Loom directory. Gradle diagnostics on standard error remain visible.
+
+Run `cargo test --locked -p cargo-fabric checked_offline_server -- --ignored --nocapture` with warm managed Gradle inputs to check both valid and incomplete profiles without starting Minecraft.
+
 ### Reusing dedicated server inputs on Linux
 
 For repeated tests in disposable worlds, create a private directory you own outside every test profile. Use mode 0700 and a real directory as the final path component. Use a fresh test root per run.

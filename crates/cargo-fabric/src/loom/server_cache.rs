@@ -29,7 +29,7 @@ pub(super) fn configured(
     Ok(Some(path))
 }
 
-pub(super) fn prepare(root: &Path, cmd: &mut Command, cache: &Path) -> Result<()> {
+pub(super) fn write_inputs(root: &Path) -> Result<()> {
     put(
         &root.join("versions/26.4.1-server.json"),
         include_bytes!("../../../../versions/26.4.1-server.json"),
@@ -37,7 +37,11 @@ pub(super) fn prepare(root: &Path, cmd: &mut Command, cache: &Path) -> Result<()
     put(
         &root.join("java/shared-server.gradle"),
         include_bytes!("../../../../java/shared-server.gradle"),
-    )?;
+    )
+}
+
+pub(super) fn prepare(root: &Path, cmd: &mut Command, cache: &Path) -> Result<()> {
+    write_inputs(root)?;
     cmd.arg(format!("-PrustFabricSharedServer={}", cache.display()));
     Ok(())
 }

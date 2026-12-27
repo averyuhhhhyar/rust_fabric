@@ -1,5 +1,7 @@
 //! Managed Gradle is used only for generating bindings and launching games.
 pub(crate) mod inputs;
+#[cfg(test)]
+mod offline_tests;
 mod server_cache;
 
 use crate::{
@@ -117,6 +119,19 @@ fn game_directory(
     Ok(path.join(package).join(instance))
 }
 
+fn prepare_game_directory(game: &Path, offline_stock_server: bool) -> Result<()> {
+    if offline_stock_server {
+        ensure!(
+            game.join(".fabric/server").is_dir(),
+            "Incomplete offline Fabric server profile at {}. Prepare it once without --offline or use the shared server test cache.",
+            game.display()
+        );
+    } else {
+        fs::create_dir_all(game)?;
+    }
+    Ok(())
+}
+
 pub fn launch(
     tools: &Tools,
     project: &Project,
@@ -148,7 +163,11 @@ pub fn launch(
         test,
         std::env::var_os("RUST_FABRIC_TEST_ROOT").map(PathBuf::from),
     )?;
-    fs::create_dir_all(&game_dir)?;
+    let offline_stock_server = tools.offline && side == "server" && server_cache.is_none();
+    prepare_game_directory(&game_dir, offline_stock_server)?;
+    if offline_stock_server {
+        server_cache::write_inputs(&root)?;
+    }
     if let Some(backend) = renderer {
         ensure!(
             test && side == "client" && matches!(backend, "opengl" | "vulkan"),
@@ -212,18 +231,32 @@ pub fn launch(
     cmd.arg("-PgameTest")
         .arg(format!("-PtestSources={}", sources.display()));
     let logfile = game_dir.join("test.log");
-    let mut log = File::create(&logfile)?;
+    // Keep prior evidence intact when the server installation fails
+    // preflight. The complete transcript is already collected for assertions.
+    let mut log = (!offline_stock_server)
+        .then(|| File::create(&logfile))
+        .transpose()?;
     let (status, output) = run_piped(&mut cmd, |reader| {
         let mut output = String::new();
         for line in reader.lines() {
             let line = line?;
-            writeln!(log, "{line}")?;
+            if let Some(log) = &mut log {
+                writeln!(log, "{line}")?;
+            }
             writeln!(io::stdout(), "{line}")?;
             output.push_str(&line);
             output.push('\n');
         }
         Ok(output)
     })?;
+    let logfile = if offline_stock_server && !status.success() {
+        root.join("offline-server-failure.log")
+    } else {
+        logfile
+    };
+    if offline_stock_server {
+        put(&logfile, output.as_bytes())?;
+    }
     ensure!(
         status.success(),
         "Fabric {side} test failed, see {}",

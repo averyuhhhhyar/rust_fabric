@@ -8,6 +8,7 @@ import java.security.DigestInputStream
 import java.security.MessageDigest
 import java.time.LocalDateTime
 import java.util.jar.JarEntry
+import java.util.jar.JarFile
 import java.util.jar.JarOutputStream
 import java.util.jar.Manifest
 import java.util.zip.ZipFile
@@ -18,6 +19,8 @@ import static java.nio.file.StandardOpenOption.CREATE
 import static java.nio.file.StandardOpenOption.WRITE
 
 class ServerFiles {
+    static final String MAIN = 'net.fabricmc.loader.impl.launch.server.FabricServerLauncher'
+
     static void verify(Path path, String expected) {
         if (!Files.isRegularFile(path, NOFOLLOW_LINKS)) {
             throw new GradleException("Expected a regular server input at $path")
@@ -29,6 +32,37 @@ class ServerFiles {
         if (HexFormat.of().formatHex(digest.digest()) != expected) {
             throw new GradleException("Invalid SHA-256 for server input $path")
         }
+    }
+
+    // Resolve classpath entries against the launcher's lexical URL, as the
+    // installer does. A symlink target may have a different parent directory.
+    static void checkOffline(Path profile, Map pins) {
+        def folder = profile.resolve('.fabric/server')
+        def launcher = folder.resolve("fabric-loader-server-${pins.loader}-minecraft-${pins.minecraft}.jar")
+        if (!Files.isRegularFile(launcher)) throw new IOException("Missing launcher $launcher")
+        new JarFile(launcher.toFile()).withCloseable { jar ->
+            def attrs = jar.manifest?.mainAttributes
+            def entries = attrs?.getValue('Class-Path')?.tokenize()
+            def properties = jar.getJarEntry('fabric-server-launch.properties')
+            if (jar.size() != 2 || attrs?.getValue('Main-Class') != MAIN || !properties ||
+                    entries?.size() != pins.libraries.size()) {
+                throw new IOException("Unexpected server launcher $launcher")
+            }
+            def config = new Properties()
+            jar.getInputStream(properties).withCloseable { config.load(it) }
+            if (config.getProperty('launch.mainClass') != pins.entry) {
+                throw new IOException("Incorrect server entry point in $launcher")
+            }
+            def base = launcher.toUri()
+            entries.eachWithIndex { name, i ->
+                def uri = base.resolve(name)
+                if (uri.scheme != 'file' || uri.authority != null) {
+                    throw new IOException("Non-local server classpath entry in $launcher")
+                }
+                verify(Path.of(uri).toRealPath(), pins.libraries[i][1])
+            }
+        }
+        verify(folder.resolve("${pins.minecraft}-server.jar").toRealPath(), pins.server)
     }
 
     static void requirePrivate(Path directory) {
@@ -108,7 +142,7 @@ class ServerFiles {
     static void bootstrap(Path game, Map pins, List<Path> jars) {
         def manifest = new Manifest()
         manifest.mainAttributes.putValue('Manifest-Version', '1.0')
-        manifest.mainAttributes.putValue('Main-Class', 'net.fabricmc.loader.impl.launch.server.FabricServerLauncher')
+        manifest.mainAttributes.putValue('Main-Class', MAIN)
         manifest.mainAttributes.putValue('Class-Path', jars.collect { it.toUri().toASCIIString() }.join(' '))
         def bytes = new ByteArrayOutputStream()
         new JarOutputStream(bytes).withCloseable { jar ->
@@ -134,6 +168,21 @@ if (pins.minecraft != versions.minecraft || pins.loader != versions.loader ||
         !(pins.server ==~ /[0-9a-f]{64}/)) {
     throw new GradleException('Server pins do not match the selected game and loader')
 }
+if (!providers.gradleProperty('rustFabricSharedServer').isPresent()) {
+    def profile = file(providers.gradleProperty('gameDir').get()).toPath()
+    tasks.register('checkOfflineServer') {
+        doLast {
+            try {
+                ServerFiles.checkOffline(profile, pins)
+            } catch (IOException | IllegalArgumentException | GradleException failure) {
+                throw new GradleException('Incomplete offline Fabric server profile. ' +
+                    'Prepare this profile online or use the verified server test cache.', failure)
+            }
+        }
+    }
+    return
+}
+
 def home = new File(providers.gradleProperty('rustFabricSharedServer').get())
 if (!home.absolute || !home.directory || System.getProperty('os.name') != 'Linux') {
     throw new GradleException('Server test cache requires an absolute Linux cache directory')

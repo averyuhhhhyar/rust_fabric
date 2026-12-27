@@ -89,5 +89,13 @@ if (providers.gradleProperty('modJar').isPresent()) {
         }
         // Loom resolves the game provider during project evaluation.
         afterEvaluate { apply from: 'shared-server.gradle' }
+    } else if (gradle.startParameter.offline) {
+        // The Fabric Installer downloads missing files independently of
+        // Gradle. Require preflight even for an indirect server request.
+        tasks.named('fabricServer') { dependsOn 'checkOfflineServer' }
+        def serverTasks = ['fabricServer', ':fabricServer', 'checkOfflineServer', ':checkOfflineServer']
+        if (gradle.startParameter.taskNames.any { serverTasks.contains(it) }) {
+            apply from: 'shared-server.gradle'
+        }
     }
 }
