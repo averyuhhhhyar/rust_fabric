@@ -5,7 +5,9 @@ import hashlib
 import json
 import os
 import shutil
+import stat
 import subprocess
+import sys
 import tempfile
 import urllib.request
 import zipfile
@@ -57,10 +59,14 @@ def digest(path, algorithm="sha256"):
         return hashlib.file_digest(stream, algorithm).hexdigest()
 
 
-def harness_id():
+def harness_id(*, shared_server=False):
     paths = [HERE / "fixture.gradle", ROOT / "java/build.gradle"]
     for folder in ["java", "resources", "catalog"]:
         paths.extend(sorted(p for p in (HERE / folder).rglob("*") if p.is_file()))
+    if shared_server:
+        paths.extend(
+            [ROOT / "java/shared-server.gradle", ROOT / "versions/26.4.1-server.json"]
+        )
     hashes = [digest(path) for path in paths]
     return hashlib.sha256("".join(hashes).encode()).hexdigest()
 
@@ -118,6 +124,33 @@ def stage(args, folder):
     return jar, sha, metadata["version"]
 
 
+def shared_server_cache(directory, host):
+    # TODO: Verify private directory ACLs on Windows and cache permissions and
+    # installer behavior on macOS before exposing this Linux-only test path there.
+    if sys.platform != "linux" or host != "dedicated":
+        raise ValueError("--shared-server-cache requires --host dedicated on Linux")
+    if not directory.is_absolute() or directory.is_symlink() or not directory.is_dir():
+        raise ValueError(
+            "--shared-server-cache requires an absolute path ending in a real directory"
+        )
+    try:
+        str(directory).encode("utf-8")
+    except UnicodeEncodeError as error:
+        raise ValueError("Choose a UTF-8 server cache path") from error
+    cache = directory.resolve(strict=True)
+    info = cache.stat()
+    if info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) != 0o700:
+        raise ValueError("Choose a server cache you own with mode 0700")
+    return cache
+
+
+def server_cache_property(cache, game):
+    profile = game.resolve()
+    if cache.is_relative_to(profile) or profile.is_relative_to(cache):
+        raise ValueError("Keep the shared cache separate from the game directory")
+    return f"-PrustFabricSharedServer={cache}"
+
+
 def launch(args, folder, java, gradle):
     stage_jar, sha, version = stage(args, folder)
     game = folder / "game"
@@ -148,6 +181,12 @@ def launch(args, folder, java, gradle):
         f"-PtestHost={args.host}",
         f"-PtestSources={HERE}",
     ]
+    shared = args.shared_server_cache
+    if shared is not None:
+        try:
+            command.append(server_cache_property(shared, game))
+        except ValueError as error:
+            raise SystemExit(str(error)) from error
     if args.host in CLIENTS:
         (game / "options.txt").write_text(CLIENT_OPTIONS, encoding="ascii")
     if args.host in DEDICATED:
@@ -168,11 +207,13 @@ def launch(args, folder, java, gradle):
         "version": version,
         "jar": sha,
         "script": digest(script),
-        "harness": harness_id(),
+        "harness": harness_id(shared_server=shared is not None),
         "properties": digest(game / "server.properties"),
         "schematic": imported,
         "unicode_schematic": args.unicode_schematic,
     }
+    if shared is not None:
+        plan["shared_server_cache"] = True
     if packets:
         plan["selection_packets"] = True
     if args.host in CLIENTS:
@@ -524,6 +565,12 @@ def main():
         action="store_true",
         help="I accept https://aka.ms/MinecraftEULA for this local dedicated test",
     )
+    parser.add_argument(
+        "--shared-server-cache",
+        type=Path,
+        metavar="PATH",
+        help="Reuse verified server libraries in a private 0700 directory for Linux dedicated tests",
+    )
     parser.add_argument("--offline", action="store_true")
     parser.add_argument(
         "--keep-game",
@@ -560,6 +607,10 @@ def main():
             "Read https://aka.ms/MinecraftEULA and pass --eula-accepted only if you accept it"
         )
     try:
+        if args.shared_server_cache is not None:
+            args.shared_server_cache = shared_server_cache(
+                args.shared_server_cache, args.host
+            )
         script_inputs(args.commands, connected=args.host in CLIENTS, packets=packets)
     except (OSError, ValueError) as error:
         parser.error(str(error))

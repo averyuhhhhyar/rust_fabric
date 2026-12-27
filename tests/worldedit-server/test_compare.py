@@ -1,6 +1,7 @@
 """Exercise the failure paths without a game installation."""
 
 import json
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -8,7 +9,16 @@ from unittest.mock import patch
 
 from compare import compare, compatible, load
 from language import COMMANDS, actions
-from run import CACHE, REFERENCE, digest, script_inputs, temporary_parent
+from run import (
+    CACHE,
+    REFERENCE,
+    digest,
+    harness_id,
+    script_inputs,
+    server_cache_property,
+    shared_server_cache,
+    temporary_parent,
+)
 
 
 def observation():
@@ -45,6 +55,61 @@ class Comparison(unittest.TestCase):
                     self.assertRaises(ValueError),
                 ):
                     temporary_parent()
+
+    @unittest.skipUnless(sys.platform == "linux", "Linux server cache")
+    def test_server_cache_requires_private_directory_and_dedicated_host(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            cache = root / "shared cache"
+            cache.mkdir(mode=0o700)
+            self.assertEqual(shared_server_cache(cache, "dedicated"), cache)
+            for host in ("singleplayer", "multiplayer", "gametest"):
+                with self.subTest(host=host), self.assertRaises(ValueError):
+                    shared_server_cache(cache, host)
+            game = root / "game"
+            game.mkdir()
+            self.assertEqual(
+                server_cache_property(cache, game), f"-PrustFabricSharedServer={cache}"
+            )
+            link = root / "link"
+            link.symlink_to(cache, target_is_directory=True)
+            with self.assertRaises(ValueError):
+                shared_server_cache(link, "dedicated")
+            for invalid in [cache, root, link, cache / "game"]:
+                with self.subTest(game=invalid), self.assertRaises(ValueError):
+                    server_cache_property(cache, invalid)
+            regular = root / "file"
+            regular.touch()
+            for invalid in [regular, root / "missing", Path("relative")]:
+                with self.subTest(directory=invalid), self.assertRaises(ValueError):
+                    shared_server_cache(invalid, "dedicated")
+            with (
+                patch("run.os.geteuid", return_value=-1),
+                self.assertRaises(ValueError),
+            ):
+                shared_server_cache(cache, "dedicated")
+            cache.chmod(0o755)
+            with self.assertRaises(ValueError):
+                shared_server_cache(cache, "dedicated")
+
+    def test_server_cache_inputs_only_change_opted_in_harness(self):
+        with tempfile.TemporaryDirectory() as tmp, patch("run.ROOT", Path(tmp)):
+            build = Path(tmp) / "java" / "build.gradle"
+            build.parent.mkdir()
+            build.touch()
+            baseline = harness_id()
+            shared = build.with_name("shared-server.gradle")
+            manifest = Path(tmp) / "versions" / "26.4.1-server.json"
+            manifest.parent.mkdir()
+            shared.write_text("launcher")
+            manifest.write_text("pins")
+            first = harness_id(shared_server=True)
+            self.assertNotEqual(baseline, first)
+            for path in (manifest, shared):
+                before = harness_id(shared_server=True)
+                path.write_text("changed")
+                self.assertNotEqual(before, harness_id(shared_server=True))
+                self.assertEqual(harness_id(), baseline)
 
     def test_literal_click_commands_and_quoted_inputs(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -279,6 +344,7 @@ class Comparison(unittest.TestCase):
         for bad in [
             (dict(plan, script="other"), env, []),
             (dict(plan, selection_packets=True), env, []),
+            (dict(plan, shared_server_cache=True), env, []),
             (plan, dict(env, seed=2), []),
             (plan, dict(env, versions={"minecraft": "other"}), []),
         ]:
