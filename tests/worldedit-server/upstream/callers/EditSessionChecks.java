@@ -31,6 +31,7 @@ import com.sk89q.worldedit.extent.reorder.ChunkBatchingExtent;
 import com.sk89q.worldedit.extent.reorder.MultiStageReorder;
 import com.sk89q.worldedit.extent.validation.BlockChangeLimiter;
 import com.sk89q.worldedit.extent.world.SideEffectExtent;
+import com.sk89q.worldedit.function.LayerFunction;
 import com.sk89q.worldedit.function.biome.BiomeReplace;
 import com.sk89q.worldedit.function.block.BlockDistributionCounter;
 import com.sk89q.worldedit.function.mask.Mask;
@@ -38,6 +39,7 @@ import com.sk89q.worldedit.function.mask.MaskIntersection;
 import com.sk89q.worldedit.function.operation.Operations;
 import com.sk89q.worldedit.function.operation.RunContext;
 import com.sk89q.worldedit.function.pattern.Pattern;
+import com.sk89q.worldedit.function.visitor.LayerVisitor;
 import com.sk89q.worldedit.math.BlockVector2;
 import com.sk89q.worldedit.math.BlockVector3;
 import com.sk89q.worldedit.regions.AbstractRegion;
@@ -58,6 +60,7 @@ import com.sk89q.worldedit.util.Countable;
 import com.sk89q.worldedit.util.Location;
 import com.sk89q.worldedit.util.SideEffect;
 import com.sk89q.worldedit.util.SideEffectSet;
+import com.sk89q.worldedit.util.TreeGenerator;
 import com.sk89q.worldedit.util.eventbus.EventHandler;
 import com.sk89q.worldedit.util.eventbus.Subscribe;
 import com.sk89q.worldedit.util.io.ResourceLoader;
@@ -1389,6 +1392,127 @@ public final class EditSessionChecks {
         assert store.getFullBlock(A.add(0, 1, 0)) == air;
     }
 
+    private static BlockState foliage(String name, boolean air, boolean replaceable) {
+        return new BlockType("test:" + name) {
+            @Override public Map<String, ? extends Property<?>> getPropertyMap() { return Map.of(); }
+            @Override public BlockMaterial getMaterial() {
+                return new PassthroughBlockMaterial(super.getMaterial()) {
+                    @Override public boolean isSolid() { return !air && !replaceable; }
+                    @Override public boolean isAir() { return air; }
+                    @Override public boolean isReplacedDuringPlacement() { return replaceable; }
+                };
+            }
+        }.getDefaultState();
+    }
+
+    @SuppressWarnings("deprecation")
+    private static final class Grove extends NullWorld {
+        private final BlockState sky = foliage("sky", true, false);
+        private BlockState soil = foliage("soil", false, false);
+        private final ArrayList<String> calls = new ArrayList<>();
+        private int writes;
+        private int success = 1;
+
+        @Override public BlockState getBlock(BlockVector3 point) { return point.y() > 3 ? sky : soil; }
+        @Override public BaseBlock getFullBlock(BlockVector3 point) { return getBlock(point).toBaseBlock(); }
+        @Override public <B extends BlockStateHolder<B>> boolean setBlock(BlockVector3 point, B block, SideEffectSet effects) {
+            writes++;
+            soil = block.toImmutableState();
+            return true;
+        }
+        @Override public boolean generateTree(TreeType type, EditSession edit, BlockVector3 point) {
+            calls.add(type.id() + "@" + point.y());
+            return calls.size() == success;
+        }
+        @Override public boolean generateTree(TreeGenerator.TreeType type, EditSession edit, BlockVector3 point) {
+            calls.add(type.name() + "@" + point.y());
+            return true;
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private static void forest(WorldEdit api) throws Exception {
+        var primary = new java.util.TreeSet<String>();
+        for (var tree : TreeGenerator.TreeType.values()) {
+            for (var key : tree.lookupKeys) assert TreeGenerator.lookup(key.toUpperCase(java.util.Locale.ROOT)) == tree;
+            primary.add(tree.getName() + "=" + tree.lookupKeys.getFirst());
+        }
+        assert TreeGenerator.lookup("missing") == null;
+        try {
+            TreeGenerator.TreeType.getAliases().remove("oak");
+            throw new AssertionError("mutable aliases");
+        } catch (UnsupportedOperationException expected) {
+            assert TreeGenerator.TreeType.getPrimaryAliases().size() == primary.size();
+        }
+        System.out.println("RF_RESULT aliases " + primary + " " + new java.util.TreeSet<>(TreeGenerator.TreeType.getAliases()));
+
+        var grove = new Grove();
+        var origin = BlockVector3.at(-5, 3, 2);
+        var high = origin.add(0, 2, 0);
+        var region = new CuboidRegion(grove, origin, high);
+        var tree = new TreeType("test:tree");
+        try (var edit = api.newEditSession(grove)) {
+            grove.success = 3;
+            assert edit.makeForest(region, 1, tree) == 1;
+            assert grove.calls.equals(List.of("test:tree@4", "test:tree@4", "test:tree@4"));
+            System.out.println("RF_RESULT third-attempt " + grove.calls);
+            grove.success = 11;
+            grove.calls.clear();
+            assert edit.makeForest(origin, 0, 1, tree) == 0 && grove.calls.size() == 10;
+            System.out.println("RF_RESULT forest-retries " + grove.calls.size());
+            grove.calls.clear();
+            assert edit.makeForest(region, 1, TreeGenerator.TreeType.SHORT_JUNGLE) == 1;
+            assert edit.makeForest(origin, 0, 1, TreeGenerator.TreeType.CHORUS_PLANT) == 1;
+            assert grove.calls.equals(List.of("SMALL_JUNGLE@4", "CHORUS_PLANT@3"));
+            System.out.println("RF_RESULT old-tree " + grove.calls);
+            grove.calls.clear();
+            assert edit.makeForest(new CuboidRegion(grove, origin.withY(1), origin.withY(2)), 1, tree) == 0;
+            try {
+                edit.makeForest(region, Double.NaN, tree);
+                throw new AssertionError("invalid density");
+            } catch (IllegalArgumentException expected) {
+                assert grove.calls.isEmpty();
+                System.out.println("RF_RESULT forest-density " + expected.getMessage());
+            }
+        }
+
+        var visits = new ArrayList<String>();
+        var layer = new LayerFunction() {
+            @Override public boolean isGround(BlockVector3 point) {
+                visits.add("test" + point.y());
+                return point.y() <= 3;
+            }
+            @Override public boolean apply(BlockVector3 point, int depth) {
+                visits.add(point.y() + "/" + depth);
+                return depth < 1;
+            }
+        };
+        var visitor = new LayerVisitor(region, 0, 4, layer);
+        visitor.setMask(column -> false);
+        Operations.complete(visitor);
+        assert visits.isEmpty();
+        visitor.setMask(column -> true);
+        Operations.complete(visitor);
+        assert visits.equals(List.of("test5", "test4", "test3", "3/0", "2/1"));
+        System.out.println("RF_RESULT layer-order " + visits);
+    }
+
+    // A separate diagnostic intentionally has different outcomes. Keep it
+    // outside the equal-output comparison. See the compatibility note.
+    @SuppressWarnings("deprecation")
+    private static void replacementBoundary(WorldEdit api) throws Exception {
+        var grove = new Grove();
+        grove.soil = foliage("grass", false, true);
+        try (var edit = api.newEditSession(grove)) {
+            edit.setMask(point -> false);
+            var generator = new com.sk89q.worldedit.function.generator.ForestGenerator(
+                edit, TreeGenerator.TreeType.TREE);
+            boolean generated = generator.apply(BlockVector3.at(3, 3, 3));
+            System.out.println("RF_FOREST_MASK " + generated + " writes=" + grove.writes
+                + " callbacks=" + grove.calls.size() + " tracked=" + edit.size() + " " + grove.soil.getBlockType().id());
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         // Initialize this native dependency outside EventBus, which wraps and reports failures.
         assert SideEffectSet.defaults().doesApplyAny();
@@ -1413,7 +1537,7 @@ public final class EditSessionChecks {
                 default -> throw new AssertionError(method);
             });
         if (args.length == 0 || args[0].equals("terrain") || args[0].equals("reorder")
-                || args[0].equals("generation")) {
+                || args[0].equals("generation") || args[0].equals("forest") || args[0].equals("masked-forest")) {
             BlockType.REGISTRY.register("minecraft:air", new BlockType("minecraft:air"));
         }
         if (args.length == 0 || args[0].equals("reorder") || args[0].equals("generation")) {
@@ -1483,6 +1607,11 @@ public final class EditSessionChecks {
                 trace.clear();
                 generation(api);
             }
+            if (args.length == 0 || args[0].equals("forest")) {
+                trace.clear();
+                forest(api);
+            }
+            if (args.length == 1 && args[0].equals("masked-forest")) replacementBoundary(api);
         } finally {
             api.getEventBus().unregister(listener);
             api.getPlatformManager().unregister(platform);

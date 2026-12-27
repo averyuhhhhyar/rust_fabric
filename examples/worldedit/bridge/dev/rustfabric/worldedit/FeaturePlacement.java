@@ -156,7 +156,7 @@ public final class FeaturePlacement implements InvocationHandler {
                 return capture.encode(feature != null && feature.place(view, generator, capture.random, origin));
             }
             var tree = level.registryAccess().lookupOrThrow(Registries.PLACED_FEATURE).getValue(id);
-            if (tree == null || !tree(tree)) return capture.encode(false);
+            if (tree == null || (!kind.equals("placed") && !tree(tree))) return capture.encode(false);
             // TreeGenerator attempts up to ten placements on the same edit session.
             for (int i = 0; i < attempts; ++i) {
                 if (tree.place(view, generator, capture.random, origin)) {

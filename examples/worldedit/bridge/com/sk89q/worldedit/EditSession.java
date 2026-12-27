@@ -26,6 +26,8 @@ import com.sk89q.worldedit.extent.world.ChunkLoadingExtent;
 import com.sk89q.worldedit.extent.world.SideEffectExtent;
 import com.sk89q.worldedit.extent.world.SurvivalModeExtent;
 import com.sk89q.worldedit.extent.world.WatchdogTickingExtent;
+import com.sk89q.worldedit.function.GroundFunction;
+import com.sk89q.worldedit.function.RegionFunction;
 import com.sk89q.worldedit.function.RegionMaskingFilter;
 import com.sk89q.worldedit.function.biome.BiomeReplace;
 import com.sk89q.worldedit.function.block.BlockDistributionCounter;
@@ -35,6 +37,7 @@ import com.sk89q.worldedit.function.mask.BlockMask;
 import com.sk89q.worldedit.function.mask.ExistingBlockMask;
 import com.sk89q.worldedit.function.mask.Mask;
 import com.sk89q.worldedit.function.mask.Masks;
+import com.sk89q.worldedit.function.mask.NoiseFilter2D;
 import com.sk89q.worldedit.function.mask.RegionMask;
 import com.sk89q.worldedit.function.operation.ChangeSetExecutor;
 import com.sk89q.worldedit.function.operation.ForwardExtentCopy;
@@ -42,19 +45,23 @@ import com.sk89q.worldedit.function.operation.Operation;
 import com.sk89q.worldedit.function.operation.OperationQueue;
 import com.sk89q.worldedit.function.operation.Operations;
 import com.sk89q.worldedit.function.pattern.Pattern;
+import com.sk89q.worldedit.function.visitor.LayerVisitor;
 import com.sk89q.worldedit.function.visitor.RegionVisitor;
 import com.sk89q.worldedit.history.UndoContext;
 import com.sk89q.worldedit.history.changeset.BlockOptimizedHistory;
 import com.sk89q.worldedit.history.changeset.ChangeSet;
 import com.sk89q.worldedit.math.BlockVector3;
+import com.sk89q.worldedit.math.noise.RandomNoise;
 import com.sk89q.worldedit.math.transform.AffineTransform;
 import com.sk89q.worldedit.regions.CuboidRegion;
 import com.sk89q.worldedit.regions.FlatRegion;
 import com.sk89q.worldedit.regions.Region;
+import com.sk89q.worldedit.regions.Regions;
 import com.sk89q.worldedit.regions.RegionOperationException;
 import com.sk89q.worldedit.util.Location;
 import com.sk89q.worldedit.util.Countable;
 import com.sk89q.worldedit.util.SideEffectSet;
+import com.sk89q.worldedit.util.TreeGenerator;
 import com.sk89q.worldedit.util.eventbus.EventBus;
 import com.sk89q.worldedit.util.formatting.text.TranslatableComponent;
 import com.sk89q.worldedit.world.NullWorld;
@@ -65,6 +72,7 @@ import com.sk89q.worldedit.world.block.BlockState;
 import com.sk89q.worldedit.world.block.BlockStateHolder;
 import com.sk89q.worldedit.world.block.BlockType;
 import com.sk89q.worldedit.world.block.BlockTypes;
+import com.sk89q.worldedit.world.generation.TreeType;
 import dev.rustfabric.worldedit.EditGeometry;
 import dev.rustfabric.worldedit.EditPaths;
 import dev.rustfabric.worldedit.ShapePages;
@@ -347,6 +355,36 @@ public class EditSession implements Extent, AutoCloseable {
         var visitor = new RegionVisitor(Objects.requireNonNull(region), new BlockReplace(this, pattern));
         Operations.completeLegacy(visitor);
         return visitor.getAffected();
+    }
+
+    @Deprecated
+    public int makeForest(BlockVector3 center, int size, double density, TreeGenerator.TreeType type)
+            throws MaxChangedBlocksException {
+        return makeForest(CuboidRegion.fromCenter(center, size), density, type);
+    }
+
+    @Deprecated
+    public int makeForest(Region region, double density, TreeGenerator.TreeType type)
+            throws MaxChangedBlocksException {
+        return forest(region, density, new com.sk89q.worldedit.function.generator.ForestGenerator(this, type));
+    }
+
+    public int makeForest(BlockVector3 center, int size, double density, TreeType type)
+            throws MaxChangedBlocksException {
+        return makeForest(CuboidRegion.fromCenter(center, size), density, type);
+    }
+
+    public int makeForest(Region region, double density, TreeType type) throws MaxChangedBlocksException {
+        return forest(region, density, new com.sk89q.worldedit.function.generator.TreeGenerator(this, type));
+    }
+
+    private int forest(Region region, double density, RegionFunction generator) throws MaxChangedBlocksException {
+        var ground = new GroundFunction(new ExistingBlockMask(this), generator);
+        var visitor = new LayerVisitor(Regions.asFlatRegion(region), Regions.minimumBlockY(region),
+            Regions.maximumBlockY(region), ground);
+        visitor.setMask(new NoiseFilter2D(new RandomNoise(), density));
+        Operations.completeLegacy(visitor);
+        return ground.getAffected();
     }
 
     public List<Countable<BlockState>> getBlockDistribution(Region region, boolean separateStates) {

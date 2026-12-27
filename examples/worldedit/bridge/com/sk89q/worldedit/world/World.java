@@ -18,6 +18,7 @@ import com.sk89q.worldedit.registry.Keyed;
 import com.sk89q.worldedit.util.Direction;
 import com.sk89q.worldedit.util.SideEffect;
 import com.sk89q.worldedit.util.SideEffectSet;
+import com.sk89q.worldedit.util.TreeGenerator;
 import com.sk89q.worldedit.world.block.BlockState;
 import com.sk89q.worldedit.world.block.BlockStateHolder;
 import com.sk89q.worldedit.world.block.BlockType;
@@ -44,6 +45,12 @@ public interface World extends Extent, Keyed {
     void simulateBlockMine(BlockVector3 position);
 
     default boolean canPlaceAt(BlockVector3 position, BlockState state) { return true; }
+
+    @Deprecated
+    default boolean generateTree(TreeGenerator.TreeType type, EditSession session, BlockVector3 position)
+            throws MaxChangedBlocksException {
+        return false;
+    }
 
     boolean generateTree(TreeType type, EditSession session, BlockVector3 position) throws MaxChangedBlocksException;
     default boolean generateFeature(ConfiguredFeatureType type, EditSession session, BlockVector3 position) {

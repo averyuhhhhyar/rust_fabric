@@ -21,6 +21,7 @@ import com.sk89q.worldedit.util.Direction;
 import com.sk89q.worldedit.util.Location;
 import com.sk89q.worldedit.util.SideEffect;
 import com.sk89q.worldedit.util.SideEffectSet;
+import com.sk89q.worldedit.util.TreeGenerator;
 import com.sk89q.worldedit.util.concurrency.LazyReference;
 import com.sk89q.worldedit.world.AbstractWorld;
 import com.sk89q.worldedit.world.World;
@@ -47,6 +48,8 @@ import java.util.Set;
 import net.minecraft.core.Holder;
 import net.minecraft.core.SectionPos;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.data.worldgen.placement.EndPlacements;
+import net.minecraft.data.worldgen.placement.TreePlacements;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
@@ -190,6 +193,47 @@ public final class CoreMcWorld extends AbstractWorld {
         });
         // Defer only conversion of the detached tag, never a read from a live block entity.
         return getBlock(position).toBaseBlock(LazyReference.from(() -> NativeNbt.fromMinecraft(tag)));
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public boolean generateTree(TreeGenerator.TreeType type, EditSession session, BlockVector3 position)
+            throws MaxChangedBlocksException {
+        ServerLevel level = getWorld();
+        var selected = type;
+        if (selected == TreeGenerator.TreeType.RANDOM) {
+            int index = java.util.concurrent.ThreadLocalRandom.current().nextInt(selected.ordinal());
+            selected = TreeGenerator.TreeType.values()[index];
+        }
+        // The legacy API addresses a placed feature directly. Some supported
+        // plants (chorus and fungi) are intentionally absent from the tree registry.
+        var placement = switch (selected) {
+            case TREE, SWAMP -> TreePlacements.OAK_CHECKED;
+            case BIG_TREE -> TreePlacements.FANCY_OAK_CHECKED;
+            case REDWOOD -> TreePlacements.SPRUCE_CHECKED;
+            case TALL_REDWOOD -> TreePlacements.MEGA_SPRUCE_CHECKED;
+            case MEGA_REDWOOD -> TreePlacements.MEGA_PINE_CHECKED;
+            case BIRCH -> TreePlacements.BIRCH_CHECKED;
+            case TALL_BIRCH -> TreePlacements.SUPER_BIRCH_BEES_0002;
+            case JUNGLE -> TreePlacements.MEGA_JUNGLE_TREE_CHECKED;
+            case SMALL_JUNGLE, SHORT_JUNGLE -> TreePlacements.JUNGLE_TREE_CHECKED;
+            case JUNGLE_BUSH -> TreePlacements.JUNGLE_BUSH;
+            case ACACIA -> TreePlacements.ACACIA_CHECKED;
+            case DARK_OAK -> TreePlacements.DARK_OAK_CHECKED;
+            case WARPED_FUNGUS -> TreePlacements.WARPED_FUNGI;
+            case CRIMSON_FUNGUS -> TreePlacements.CRIMSON_FUNGI;
+            case CHORUS_PLANT -> EndPlacements.CHORUS_PLANT;
+            case MANGROVE -> TreePlacements.MANGROVE_CHECKED;
+            case TALL_MANGROVE -> TreePlacements.TALL_MANGROVE_CHECKED;
+            case CHERRY -> TreePlacements.CHERRY_CHECKED;
+            case PALE_OAK -> TreePlacements.PALE_OAK_CHECKED;
+            case PALE_OAK_CREAKING -> TreePlacements.PALE_OAK_CREAKING_CHECKED;
+            default -> null;
+        };
+        if (placement == null) return false;
+        if (type == TreeGenerator.TreeType.CHORUS_PLANT) position = position.add(0, 1, 0);
+        return FeaturePlacement.place(level, platform.getAdapter(), session, position,
+            "placed", placement.identifier().toString());
     }
 
     @Override
