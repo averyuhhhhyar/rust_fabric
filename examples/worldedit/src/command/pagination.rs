@@ -125,6 +125,20 @@ impl Page {
         }
     }
 
+    // SchematicCommands passes a null page command to console users,
+    // but does not increase the number of entries per page.
+    pub fn schematics(call: &mut Call, page: i32, rows: usize) -> Result<Option<Self>> {
+        Self::with_layout(
+            call,
+            page,
+            rows,
+            Layout {
+                links: call.is_player,
+                ..Layout::STANDARD
+            },
+        )
+    }
+
     pub fn distribution(call: &mut Call, page: i32, rows: usize) -> Result<Option<Self>> {
         Self::with_layout(call, page, rows, Layout::distribution(call.is_player))
     }
