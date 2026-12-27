@@ -2,12 +2,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! MultiStageReorder assigns dependent removals and placements to separate
 //! stages. Resolve the priorities only for the opt-in multi mode.
-use super::{BlockEntities, Context, Edits, Error, Result, StateId};
+use super::{BlockEntities, Context, Edits, Error, MAX_ENTITY_BYTES, Result, StateId};
+use crate::history::{BATCH, StageRow};
 use fabric::{
     java::Java,
     server::blocks::{BlockBatch, BlockPos},
 };
-use std::collections::{HashMap, hash_map::Entry};
+use std::{
+    collections::{HashMap, hash_map::Entry},
+    sync::Arc,
+};
 
 #[derive(Debug, Default, Copy, Clone, PartialEq, Eq)]
 pub(crate) enum Reorder {
@@ -155,15 +159,15 @@ fn classify(
 }
 
 #[derive(Default)]
-struct Stage {
+struct Stage<'a> {
     // The most recent value wins per position in each stage.
     slots: HashMap<BlockPos, usize>,
-    writes: Vec<(BlockPos, StateId, Option<usize>)>,
+    writes: Vec<StageRow<'a>>,
 }
 
-impl Stage {
-    fn put(&mut self, p: BlockPos, state: StateId, row: Option<usize>) {
-        let write = (p, state, row);
+impl<'a> Stage<'a> {
+    fn put(&mut self, p: BlockPos, state: StateId, tag: Option<&'a Arc<[u8]>>) {
+        let write = (p, state, tag);
         match self.slots.entry(p) {
             Entry::Occupied(e) => self.writes[*e.get()] = write,
             Entry::Vacant(e) => {
@@ -176,90 +180,193 @@ impl Stage {
 
 // CLEAR_FINAL, CLEAR_LAST, CLEAR_LATE, FIRST, LATE, LAST, FINAL.
 #[derive(Default)]
-struct Stages([Stage; 7]);
-impl Stages {
+struct Stages<'a>([Stage<'a>; 7]);
+impl<'a> Stages<'a> {
     fn put(
         &mut self,
         at: BlockPos,
         old: Priority,
         next: Kind,
         state: StateId,
-        row: usize,
+        tag: Option<&'a Arc<[u8]>>,
         air: StateId,
     ) {
         if old != Priority::First {
             let clear = &mut self.0[3 - old as usize];
             if next.air {
-                clear.put(at, state, Some(row));
+                clear.put(at, state, tag);
                 return;
             }
             clear.put(at, air, None);
         }
-        self.0[3 + next.priority as usize].put(at, state, Some(row));
+        self.0[3 + next.priority as usize].put(at, state, tag);
     }
 }
 
-/// MultiStageReorder compares every request against the unmodified extent.
-/// ChangeSetExtent observes those requests before clear and placement stages
-/// collapse repeats or trigger neighbor updates on a later position.
-pub(crate) fn write(
-    source: &mut Context,
-    edits: &Edits,
-    tags: &BlockEntities,
-    history: Option<&mut crate::history::ChangeSet>,
-) -> Result<()> {
-    if edits.is_empty() {
-        return Ok(());
+// Limit the live multi-stage plan, independently of the smaller JNI windows.
+// Fast and none still stream an arbitrary number of windows into an edit.
+const MAX_REQUESTS: usize = 2_097_152;
+const MAX_TAG_BYTES: usize = 64 * 1024 * 1024;
+
+pub(crate) fn check_size(rows: usize, encoded_tags: usize) -> Result<()> {
+    if rows > MAX_REQUESTS || encoded_tags > MAX_TAG_BYTES {
+        return Err(Error::message(
+            "Multi-stage buffer exceeded 2097152 requests or 64 MiB of tags. Use //reorder fast.",
+        ));
     }
-    let coords: Vec<_> = edits.iter().map(|(p, _)| [p.x, p.y, p.z]).collect();
-    let before = if history.is_some() {
-        source.snapshot_points_with_entities(&coords)?
-    } else {
-        let mut states = vec![-1; coords.len()];
-        source.snapshot_points_into(&coords, &mut states)?;
-        BlockBatch {
-            states,
-            ..BlockBatch::default()
+    Ok(())
+}
+
+struct Window {
+    edits: Edits,
+    tags: BlockEntities,
+}
+
+// A tag's source is independent of its position in the output sequence.
+// At most BATCH requests occupy a window, even when tag bytes fill it first.
+#[derive(Default)]
+pub(crate) struct Queue {
+    windows: Vec<Window>,
+    rows: usize,
+    tag_bytes: usize,
+}
+
+impl Queue {
+    pub(crate) fn push(&mut self, edits: &mut Edits, tags: &mut BlockEntities) -> Result<()> {
+        if edits.len() > BATCH || tags.iter().any(|(row, _)| row >= edits.len()) {
+            return Err(Error::message("Invalid multi-stage input window."));
         }
-    };
-    let air = source
-        .block_state("minecraft:air")?
-        .ok_or_else(|| Error::message("Missing air block."))?;
-    let mut cache = HashMap::new();
-    let mut stages = Stages::default();
-    for (row, ((at, state), &prior)) in edits.iter().zip(&before.states).enumerate() {
-        let Some(old) = StateId::from_raw(prior) else {
-            continue;
-        };
-        let old = classify(source, &mut cache, old)?;
-        let next = classify(source, &mut cache, state)?;
-        stages.put(at, old.priority, next, state, row, air);
+        if edits.is_empty() {
+            return Ok(());
+        }
+        let rows = self.rows + edits.len();
+        let bytes = self.tag_bytes + tags.encoded_len();
+        check_size(rows, bytes)?;
+        self.windows.push(Window {
+            edits: std::mem::take(edits),
+            tags: std::mem::take(tags),
+        });
+        self.rows = rows;
+        self.tag_bytes = bytes;
+        Ok(())
     }
-    let mut writes = Edits::with_capacity(edits.len());
-    let mut entities = BlockEntities::default();
-    for stage in stages.0 {
-        for (at, state, row) in stage.writes {
-            if let Some(tag) = row.and_then(|i| tags.get(i)) {
-                entities.insert(writes.len(), tag.clone())?;
+
+    /// MultiStageReorder compares requests against the unmodified extent.
+    /// No window may change a later window's supports before its snapshot.
+    pub(crate) fn write(
+        self,
+        source: &mut Context,
+        history: Option<&mut crate::history::ChangeSet>,
+    ) -> Result<()> {
+        if self.windows.is_empty() {
+            return Ok(());
+        }
+        let air = source
+            .block_state("minecraft:air")?
+            .ok_or_else(|| Error::message("Missing air block."))?;
+        let mut initial = Vec::new();
+        let mut cache = HashMap::new();
+        let mut stages = Stages::default();
+        let mut bytes = self.tag_bytes;
+        for input in &self.windows {
+            let points: Vec<_> = input.edits.iter().map(|(p, _)| [p.x, p.y, p.z]).collect();
+            let before = if history.is_some() {
+                source.snapshot_points_with_entities(&points)?
+            } else {
+                let mut states = vec![-1; points.len()];
+                source.snapshot_points_into(&points, &mut states)?;
+                BlockBatch {
+                    states,
+                    ..BlockBatch::default()
+                }
+            };
+            if before.states.len() != points.len() || before.next_row.is_some() {
+                return Err(Error::message("Incomplete multi-stage snapshot."));
             }
-            writes.push(at, state);
+            bytes += before.entities.encoded_len();
+            check_size(self.rows, bytes)?;
+            for (row, ((at, state), &prior)) in input.edits.iter().zip(&before.states).enumerate() {
+                let Some(old) = StateId::from_raw(prior) else {
+                    continue;
+                };
+                let old = classify(source, &mut cache, old)?;
+                let next = classify(source, &mut cache, state)?;
+                stages.put(at, old.priority, next, state, input.tags.get(row), air);
+            }
+            if history.is_some() {
+                initial.push(before);
+            }
         }
-    }
-    let mut completed = 0;
-    let result = crate::history::write_batches(source, &writes, &entities, |start, old| {
-        completed = start + old.states.len();
-    });
-    if let Some(history) = history {
-        // A budget failure may leave only temporary removals in the world.
-        // In that case remember only the completed physical prefix. Never
-        // replay an intended placement that did not reach the server.
-        if result.is_ok() {
-            remember(history, &before, edits, tags);
-        } else if completed > 0 {
-            history.record_partial_stages(&before, edits, &writes, &entities, completed);
+
+        // Release deduplication maps before the first physical transfer.
+        let plan = Plan(stages.0.map(|stage| stage.writes));
+        let mut completed = 0;
+        let result = plan.submit(|batch, entities| {
+            crate::history::write_batches(source, batch, entities, |_, old| {
+                completed += old.states.len();
+            })
+        });
+        if let Some(history) = history {
+            if result.is_ok() {
+                // Count the logical edits, including repeated locations.
+                for (input, before) in self.windows.iter().zip(initial) {
+                    remember(history, &before, &input.edits, &input.tags);
+                }
+            } else if completed > 0 {
+                // Only rows which actually reached the world may be undone.
+                let original = self
+                    .windows
+                    .iter()
+                    .zip(&initial)
+                    .flat_map(|(input, before)| {
+                        input
+                            .edits
+                            .iter()
+                            .enumerate()
+                            .filter_map(move |(i, (p, _))| {
+                                Some((
+                                    p,
+                                    StateId::from_raw(before.states[i])?,
+                                    before.entities.get(i),
+                                ))
+                            })
+                    });
+                history.record_partial_stages(original, plan.rows().take(completed));
+            }
         }
+        result
     }
-    result
+}
+
+// Borrow tags directly from the queued windows. Duplicate destinations
+// retain only the winning tag, without translating sparse row numbers.
+struct Plan<'a>([Vec<StageRow<'a>>; 7]);
+impl<'a> Plan<'a> {
+    fn rows(&self) -> impl Iterator<Item = StageRow<'a>> + '_ {
+        self.0.iter().flatten().copied()
+    }
+
+    fn submit(&self, mut write: impl FnMut(&Edits, &BlockEntities) -> Result<()>) -> Result<()> {
+        let mut batch = Edits::with_capacity(self.0.iter().map(Vec::len).sum::<usize>().min(BATCH));
+        let mut entities = BlockEntities::default();
+        for (at, state, tag) in self.rows() {
+            if batch.len() == BATCH
+                || tag.is_some_and(|t| entities.encoded_len() + 8 + t.len() > MAX_ENTITY_BYTES)
+            {
+                write(&batch, &entities)?;
+                batch.clear();
+                entities.clear();
+            }
+            if let Some(tag) = tag {
+                entities.insert(batch.len(), Arc::clone(tag))?;
+            }
+            batch.push(at, state);
+        }
+        if !batch.is_empty() {
+            write(&batch, &entities)?;
+        }
+        Ok(())
+    }
 }
 
 fn remember(
@@ -304,6 +411,115 @@ mod counts {
 mod tests {
     use super::*;
     #[test]
+    fn multi_stage_capacity_is_checked_before_transfers() {
+        assert!(check_size(MAX_REQUESTS, MAX_TAG_BYTES).is_ok());
+        assert!(check_size(MAX_REQUESTS + 1, 0).is_err());
+        assert!(check_size(1, MAX_TAG_BYTES + 1).is_err());
+        let mut queue = Queue {
+            rows: MAX_REQUESTS,
+            ..Default::default()
+        };
+        let mut edits = Edits::default();
+        edits.push(BlockPos::new(0, 0, 0), StateId::from_raw(1).unwrap());
+        assert!(
+            queue
+                .push(&mut edits, &mut BlockEntities::default())
+                .is_err()
+        );
+        assert_eq!(edits.len(), 1);
+        assert!(queue.windows.is_empty());
+    }
+
+    #[test]
+    fn invalid_stage_windows_leave_inputs_intact() {
+        let mut queue = Queue::default();
+        let mut edits = Edits::default();
+        let mut tags = BlockEntities::default();
+        let point = BlockPos::new(1, 2, 3);
+        let state = StateId::from_raw(5).unwrap();
+        edits.push(point, state);
+        tags.insert(1, Arc::from([10, 0, 0, 0])).unwrap();
+        assert!(queue.push(&mut edits, &mut tags).is_err());
+        assert_eq!((edits.len(), tags.len()), (1, 1));
+        for _ in 0..BATCH {
+            edits.push(point, state);
+        }
+        assert!(queue.push(&mut edits, &mut tags).is_err());
+        assert_eq!((edits.len(), tags.len()), (BATCH + 1, 1));
+        assert!(queue.windows.is_empty());
+    }
+
+    #[test]
+    fn physical_windows_preserve_sparse_source_tags_across_the_row_limit() {
+        let id = |n| StateId::from_raw(n).unwrap();
+        // 65,535 clears, then 65,536 placements. The first placement
+        // ends a transfer and the second starts another. Split the input
+        // early as if a previous batch had exhausted its tag budget.
+        let mut queue = Queue::default();
+        let mut edits = Edits::default();
+        let mut tags = BlockEntities::default();
+        let mut clears = Vec::new();
+        for i in 0..BATCH {
+            let p = BlockPos::new(i as i32, 0, 0);
+            if i != 0 {
+                clears.push((p, id(0), None));
+            }
+            if [0, 1, BATCH - 1].contains(&i) {
+                tags.insert(edits.len(), Arc::from([10, 0, 0, 1, 0, 1, 65, i as u8, 0]))
+                    .unwrap();
+            }
+            edits.push(p, id(1));
+            if i == 0 {
+                queue.push(&mut edits, &mut tags).unwrap();
+            }
+        }
+        queue.push(&mut edits, &mut tags).unwrap();
+        let placements = queue
+            .windows
+            .iter()
+            .flat_map(|input| {
+                input
+                    .edits
+                    .iter()
+                    .enumerate()
+                    .map(|(i, (p, s))| (p, s, input.tags.get(i)))
+            })
+            .collect();
+        let plan = Plan([clears, vec![], vec![], placements, vec![], vec![], vec![]]);
+        let mut count = 0;
+        plan.submit(|batch, entities| {
+            if count == 0 {
+                assert_eq!(batch.len(), BATCH);
+                assert_eq!(entities.len(), 1);
+                assert_eq!(entities.get(BATCH - 1).unwrap()[7], 0);
+            } else {
+                assert_eq!(batch.len(), BATCH - 1);
+                assert_eq!(entities.len(), 2);
+                assert_eq!(entities.get(0).unwrap()[7], 1);
+                assert_eq!(entities.get(BATCH - 2).unwrap()[7], 255);
+            }
+            assert!(
+                batch.iter().eq(plan
+                    .rows()
+                    .skip(count)
+                    .take(batch.len())
+                    .map(|(p, s, _)| (p, s)))
+            );
+            count += batch.len();
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(count, 2 * BATCH - 1);
+        let mut calls = 0;
+        let result = plan.submit(|_, _| {
+            calls += 1;
+            Err(Error::message("interrupted"))
+        });
+        assert!(result.is_err());
+        assert_eq!(calls, 1);
+    }
+
+    #[test]
     fn clear_dependent_before_support_and_replace_only_last_value() {
         let id = |n| StateId::from_raw(n).unwrap();
         let mut stages = Stages::default();
@@ -313,8 +529,9 @@ mod tests {
             priority: Priority::Last,
             air: false,
         };
-        stages.put(at, Priority::Final, dependent, id(2), 0, id(0));
-        stages.put(at, Priority::Final, dependent, id(3), 1, id(0));
+        let tag: Arc<[u8]> = Arc::from([10, 0, 0, 0]);
+        stages.put(at, Priority::Final, dependent, id(2), None, id(0));
+        stages.put(at, Priority::Final, dependent, id(3), Some(&tag), id(0));
         stages.put(
             wall,
             Priority::First,
@@ -323,7 +540,7 @@ mod tests {
                 air: false,
             },
             id(1),
-            2,
+            None,
             id(0),
         );
         let writes: Vec<_> = stages.0.into_iter().flat_map(|s| s.writes).collect();
@@ -331,8 +548,8 @@ mod tests {
             writes,
             [
                 (at, id(0), None),
-                (wall, id(1), Some(2)),
-                (at, id(3), Some(1))
+                (wall, id(1), None),
+                (at, id(3), Some(&tag))
             ]
         );
         assert_eq!(Reorder::parse("FAST").unwrap(), Reorder::Fast);

@@ -58,6 +58,7 @@ pub(crate) struct EditSession<'a, 'env, 'local> {
     pos: Position,
     limit: Option<BlockLimit>,
     pending: Edits,
+    deferred: reorder::Queue,
     entities: BlockEntities,
     history: ChangeSet,
 }
@@ -90,6 +91,7 @@ impl<'a, 'env, 'local> EditSession<'a, 'env, 'local> {
             state,
             pos,
             pending: Edits::default(),
+            deferred: reorder::Queue::default(),
             entities: BlockEntities::default(),
             history: change,
         };
@@ -112,20 +114,22 @@ impl<'a, 'env, 'local> EditSession<'a, 'env, 'local> {
         result
     }
 
-    /// Make this edit's pending writes visible to a game-side generator.
-    /// This preserves one undo entry across all the generated trees.
-    pub fn flush(&mut self) -> Result<()> {
-        if self.pending.is_empty() {
-            return Ok(());
-        }
+    // A transfer limit never ends a logical multi-stage pass. Explicit
+    // flushes still make edits visible before another game-side operation.
+    fn end_window(&mut self) -> Result<()> {
         if self.state.reorder == reorder::Reorder::Multi {
-            reorder::write(
-                self.source,
-                &self.pending,
-                &self.entities,
-                Some(&mut self.history),
-            )?;
+            self.deferred.push(&mut self.pending, &mut self.entities)
         } else {
+            self.flush()
+        }
+    }
+
+    pub fn flush(&mut self) -> Result<()> {
+        if self.state.reorder == reorder::Reorder::Multi {
+            self.deferred.push(&mut self.pending, &mut self.entities)?;
+            return std::mem::take(&mut self.deferred).write(self.source, Some(&mut self.history));
+        }
+        if !self.pending.is_empty() {
             crate::history::write_batches(
                 self.source,
                 &self.pending,
@@ -276,13 +280,13 @@ impl<'a, 'env, 'local> EditSession<'a, 'env, 'local> {
     fn enqueue(&mut self, p: Point, state: StateId, tag: Option<&Arc<[u8]>>) -> Result<()> {
         if let Some(tag) = tag {
             if self.entities.encoded_len() + 8 + tag.len() > MAX_ENTITY_BYTES {
-                self.flush()?;
+                self.end_window()?;
             }
             self.entities.insert(self.pending.len(), Arc::clone(tag))?;
         }
         self.pending.push(p.into(), state);
         if self.pending.len() == BATCH {
-            self.flush()?;
+            self.end_window()?;
         }
         Ok(())
     }

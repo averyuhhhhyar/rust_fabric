@@ -62,6 +62,10 @@ The [snapshot reader](src/world/snapshot/experimental/fs/mod.rs) reads directori
 - `/worldedit report` writes `config/worldedit/report.txt` and replaces a previous local report. It excludes JVM arguments, player identifiers and configured paths. The `-p` option does not upload reports.
 - `/cs` and `/.s` check permissions and look up CraftScript names. This build does not execute scripts. `/delchunks` does not queue or delete chunks. `//watchdog` reports that the platform has no hook and leaves tick scheduling unchanged.
 
+## Multi-stage edits
+
+`//reorder multi` queues removals and placements by priority. It snapshots all pending positions before changing supports, even if a transfer ends between a torch and the block holding it. This mode uses additional memory and limits each pending group to 2,097,152 requests and 64 MiB of encoded block-entity data, counting the original and replacement tags together. A generation step or entity operation can commit an earlier group. Undo and redo follow the current reorder setting. For larger groups or oversized history entries, use `//reorder fast` to stream writes.
+
 ## Generation and update controls
 
 `//regen` supports flat worlds where each column is identical. The generator must have no active structures, features, lakes, carvers or block entities. The limit is 256 layer definitions, 4,096 levels of height and 65,536 blocks in the selection bounds. Use `-b` to include biomes or `-c` to put the result on the clipboard. Seed overrides are unavailable. Unsupported generators return an error before replacing the clipboard or submitting an edit.

@@ -40,6 +40,8 @@ struct BlockChange {
     after: StateId,
 }
 
+pub(crate) type StageRow<'a> = (BlockPos, StateId, Option<&'a Arc<[u8]>>);
+
 type Tags = BTreeMap<usize, Arc<[u8]>>;
 
 #[derive(Default, Debug)]
@@ -78,24 +80,18 @@ impl ChangeSet {
     /// Record only completed writes from an interrupted multi-stage operation.
     /// Neighbor updates can already have replaced the state at a later row,
     /// so the first write per position needs the pre-stage snapshot.
-    pub(crate) fn record_partial_stages(
+    pub(crate) fn record_partial_stages<'a>(
         &mut self,
-        before: &BlockBatch,
-        edits: &Edits,
-        writes: &Edits,
-        tags: &BlockEntities,
-        completed: usize,
+        original: impl Iterator<Item = StageRow<'a>>,
+        completed: impl Iterator<Item = StageRow<'a>>,
     ) {
-        let mut seen = std::collections::HashMap::with_capacity(edits.len());
-        for (i, (at, _)) in edits.iter().enumerate() {
-            if let Some(state) = StateId::from_raw(before.states[i]) {
-                seen.insert(at, (state, before.entities.get(i)));
-            }
-        }
-        for (i, (at, after)) in writes.iter().take(completed).enumerate() {
-            if let Some((old, tag)) = seen.insert(at, (after, tags.get(i))) {
+        let mut seen: std::collections::HashMap<_, _> = original
+            .map(|(at, state, tag)| (at, (state, tag)))
+            .collect();
+        for (at, after, next) in completed {
+            if let Some((old, tag)) = seen.insert(at, (after, next)) {
                 self.affected += usize::from(old != after);
-                self.record(at, old, after, tag, tags.get(i));
+                self.record(at, old, after, tag, next);
             }
         }
     }
@@ -142,6 +138,12 @@ impl ChangeSet {
     }
 
     fn replay(&mut self, source: &mut Context, redo: bool, mode: Reorder) -> Result<()> {
+        let tags = if redo { &self.after } else { &self.before };
+        if mode == Reorder::Multi {
+            // Reject an oversized replay before changing entities or biomes.
+            let encoded = tags.values().map(|tag| 8 + tag.len()).sum();
+            reorder::check_size(self.blocks.len(), encoded)?;
+        }
         if !redo {
             for changes in self.occupants.iter_mut().rev() {
                 changes.replay(source, redo)?;
@@ -150,10 +152,10 @@ impl ChangeSet {
                 changes.undo(source)?;
             }
         }
-        let tags = if redo { &self.after } else { &self.before };
-        let mut write = |edits: &Edits, entities: &BlockEntities| {
+        let mut queued = reorder::Queue::default();
+        let mut write = |edits: &mut Edits, entities: &mut BlockEntities| {
             if mode == Reorder::Multi {
-                reorder::write(source, edits, entities, None)
+                queued.push(edits, entities)
             } else {
                 write_batches(source, edits, entities, |_, _| {})
             }
@@ -165,7 +167,7 @@ impl ChangeSet {
             if edits.len() == BATCH
                 || tag.is_some_and(|t| entities.encoded_len() + 8 + t.len() > MAX_ENTITY_BYTES)
             {
-                write(&edits, &entities)?;
+                write(&mut edits, &mut entities)?;
                 edits.clear();
                 entities.clear();
             }
@@ -184,7 +186,8 @@ impl ChangeSet {
                 .rev()
                 .try_for_each(&mut add)?;
         }
-        write(&edits, &entities)?;
+        write(&mut edits, &mut entities)?;
+        queued.write(source, None)?;
         if redo {
             for changes in &self.biomes {
                 changes.redo(source)?;
@@ -278,7 +281,7 @@ pub(crate) fn write_batches(
     source: &mut Context,
     edits: &Edits,
     entities: &BlockEntities,
-    mut previous: impl FnMut(usize, fabric::server::blocks::BlockBatch),
+    mut previous: impl FnMut(usize, BlockBatch),
 ) -> Result<()> {
     let mut start = 0;
     while start < edits.len() {
@@ -304,29 +307,26 @@ mod tests {
         let id = |n| StateId::from_raw(n).unwrap();
         let a = BlockPos::new(1, 2, 3);
         let b = BlockPos::new(4, 5, 6);
-        let mut edits = Edits::default();
-        edits.push(a, id(7));
-        edits.push(b, id(8));
-        let mut before = BlockBatch {
-            states: vec![4, 5],
-            ..BlockBatch::default()
-        };
         let tag: Arc<[u8]> = Arc::new([10, 0, 0, 0]);
-        before.entities.insert(1, Arc::clone(&tag)).unwrap();
-        let mut physical = Edits::default();
-        physical.push(b, id(0));
-        physical.push(a, id(7));
-        physical.push(b, id(8));
-        for n in 0..=2 {
+        let next: Arc<[u8]> = Arc::from([10, 0, 0, 1, 0, 1, 65, 1, 0]);
+        let before = [(a, id(4), None), (b, id(5), Some(&tag))];
+        let physical = [(b, id(0), None), (a, id(7), None), (b, id(8), Some(&next))];
+        for n in 0..=3 {
             let mut history = ChangeSet::default();
-            history.record_partial_stages(&before, &edits, &physical, &BlockEntities::default(), n);
+            history.record_partial_stages(before.into_iter(), physical.into_iter().take(n));
             assert_eq!(history.affected, n);
             assert_eq!(history.blocks.len(), n);
             if n > 0 {
                 let clear = &history.blocks[0];
                 assert_eq!((clear.at, clear.before, clear.after), (b, id(5), id(0)));
                 assert_eq!(history.before.get(&0), Some(&tag));
-                assert!(history.after.is_empty());
+                if n < 3 {
+                    assert!(history.after.is_empty());
+                } else {
+                    assert_eq!(history.after.get(&2), Some(&next));
+                    assert!(!history.before.contains_key(&2));
+                    assert_eq!(history.blocks[2].before, id(0));
+                }
             }
             if n > 1 {
                 let place = &history.blocks[1];
