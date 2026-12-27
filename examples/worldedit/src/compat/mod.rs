@@ -7,6 +7,8 @@ mod convolution;
 mod direction;
 mod eventbus;
 mod location;
+mod placement;
+mod platform;
 mod region_geometry;
 mod registry;
 mod side_effects;

@@ -1,0 +1,22 @@
+// SPDX-FileCopyrightText: sk89q, WorldEdit team and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package com.sk89q.worldedit;
+
+import com.sk89q.worldedit.extension.platform.PlatformManager;
+import com.sk89q.worldedit.util.eventbus.EventBus;
+
+/** One event bus and platform registry per WorldEdit class loader. */
+public final class WorldEdit {
+    private static final WorldEdit INSTANCE = new WorldEdit();
+
+    private final EventBus eventBus = new EventBus();
+    private final PlatformManager platformManager = new PlatformManager(this);
+
+    private WorldEdit() {}
+
+    public static WorldEdit getInstance() { return INSTANCE; }
+    public EventBus getEventBus() { return eventBus; }
+    public PlatformManager getPlatformManager() { return platformManager; }
+    public LocalConfiguration getConfiguration() { return platformManager.getConfiguration(); }
+}

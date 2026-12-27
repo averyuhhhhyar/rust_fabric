@@ -39,6 +39,10 @@ Run `//calc (2+3)^2` or use `//calculate`, `//eval`, `//evaluate` or `//solve`. 
 
 The evaluator covers numeric operators, variables, conditionals, bounded loops, common math functions and an environment interface for block queries. The calculator runs without a live world. Extended memory functions, noise, nearest-point helpers, exact formatting of some large numbers and some syntax diagnostics still need comparison with upstream.
 
+## Registry data
+
+The bundled platform loads WorldEdit's `blocks.json` and `items.json` through its configuration resource loader. A platform can supply its own copies. Each file and its decoded records must fit within 8 MiB. Missing or malformed input produces a warning and the platform falls back to translation keys and default materials. The [notice](resources/NOTICE.txt) records the exact upstream files and hashes.
+
 ## Current limits
 
 Only the entries in the command catalog are wired. This version covers cuboid, round, polygonal and convex selections, masks and patterns, region changes, line drawing, shape generation, flood fills, undo, redo, block clipboards and local Sponge schematics. Use `//setbiome desert`, `//replacebiome $desert badlands` and `/biomeinfo` to edit and inspect biomes. Minecraft shares each biome sample across a 4×4×4 block cell, so a change can affect neighbors outside the selection. Advanced selectors, tools, mobile entities, some block-specific rotations and the complete JVM API still need work. Each selection read is bounded to 16,777,216 cells and 32 MiB of encoded block-entity data per batch. History is held in memory per actor. It keeps up to fifteen edits, evicting older entries above an estimated 96 MiB while retaining the latest edit even if larger. Do not use it on a production world.
@@ -114,13 +118,16 @@ python3 -B examples/worldedit/scripts/generate_help.py "$out/catalog.json" --che
 
 The observer requires an unused output directory. Omit `--check` to regenerate the Rust table. The generator rejects catalogs from a different schema or with different descriptions.
 
-## Historical item numbers
+## Registry fields and historical item numbers
+
+The Java adapters expose the field names and deprecated aliases of `BlockTypes`, `ItemTypes` and `EntityTypes`. Each class resolves its fields against the active registry on first use. The generator pins lookup keys. Numeric IDs come from the server.
 
 The WorldEdit compatibility tables map historical item numbers such as `271:0` to resource keys and block numbers such as `17:4` to block states. Resolve those names in the running server registry. Registry assignments can vary between servers.
 
 The tables are part of this GPL example. Ordinary builds need no generator or source checkout. Maintainers can reproduce them with Python 3 and the pinned EngineHub source named above. Set `WORLDEDIT_SOURCE` to the checkout root and run these checks from the Rust workspace. Omit `--check` to write the generated files.
 
 ```sh
+python3 -B examples/worldedit/scripts/generate_registry_types.py "$WORLDEDIT_SOURCE" --check
 python3 -B examples/worldedit/scripts/generate_legacy_items.py "$WORLDEDIT_SOURCE" --check
 python3 -B examples/worldedit/scripts/test_generate_legacy_items.py
 ```
