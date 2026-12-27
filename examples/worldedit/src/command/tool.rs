@@ -412,7 +412,7 @@ pub(super) fn bind(call: &mut Call, args: &mut Arguments) -> Result<()> {
             // Piston leaves an unconvertible optional argument for the
             // next converter. A lone block name specifies the stack mask.
             let range = args.optional_integer(10);
-            let mask = call.mask(args.next().unwrap_or("!#existing"), "[mask]")?;
+            let mask = call.mask_at(args.next().unwrap_or("!#existing"), "[mask]")?;
             Some(Tool::Stack(range, mask))
         }
         "floodfill" | "flood" => {

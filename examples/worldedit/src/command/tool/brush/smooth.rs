@@ -45,13 +45,13 @@ impl Smoother {
             (
                 Some(depth),
                 args.option('m')
-                    .map(|s| call.mask(s, "[-m <mask>]"))
+                    .map(|s| call.mask_at(s, "[-m <mask>]"))
                     .transpose()?,
             )
         } else {
             (
                 None,
-                args.next().map(|s| call.mask(s, "[mask]")).transpose()?,
+                args.next().map(|s| call.mask_at(s, "[mask]")).transpose()?,
             )
         };
         Ok((
@@ -79,6 +79,7 @@ impl Smoother {
         size: f64,
         mask: Option<&mut Mask>,
     ) -> Result<()> {
+        call.prepare_tool(self.ground.as_mut())?;
         let kernel_radius = if self.snow_depth.is_some() { 10 } else { 5 };
         smooth::apply(
             call,

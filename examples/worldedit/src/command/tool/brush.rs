@@ -113,6 +113,7 @@ impl Brush {
         }
         let mut origin = target_block::brush_target(call, self.range, self.trace.as_mut())?
             .ok_or_else(|| Error::message("No block in sight!"))?;
+        call.prepare_tool(self.mask.as_mut())?;
         let radius = self.radius;
         let extent = (radius + 0.5).ceil().max(0.) as i32;
         let mut region = None;
@@ -679,7 +680,7 @@ pub(in crate::command) fn option(call: &mut Call, args: &mut Arguments) -> Resul
         "size" => Change::Size(integer(args.required("<size>")?, "<size>")?),
         _ => Change::Mask(
             args.next()
-                .map(|name| call.mask(name, "[mask]"))
+                .map(|name| call.mask_at(name, "[mask]"))
                 .transpose()?,
             call.literal == "tracemask",
         ),

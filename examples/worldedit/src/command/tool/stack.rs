@@ -28,6 +28,7 @@ pub(super) fn apply(
     let Some(direction) = offset(face) else {
         return Ok(false);
     };
+    call.prepare_tool(Some(mask))?;
     let batch = call
         .source
         .snapshot_points_with_entities(&[[origin.x, origin.y, origin.z]])?;
@@ -53,7 +54,7 @@ pub(super) fn apply(
                 break;
             };
             let (source, blocks) = edit.registry();
-            if !mask.test(blocks, source, before)? {
+            if !mask.at(blocks, source, point, before)? {
                 break;
             }
             // Cap the visited prefix, not the declared range. The first

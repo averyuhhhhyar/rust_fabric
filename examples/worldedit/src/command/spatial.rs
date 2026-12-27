@@ -262,17 +262,31 @@ impl Call<'_, '_, '_> {
         let Some(filter) = self.state.mask.as_ref().and_then(|m| m.filter.as_deref()) else {
             return Ok(());
         };
-        let selection = if filter.any(|f| matches!(f, Filter::Region(_, true))) {
+        let inputs = filter.request();
+        let (selection, timeout) = self.mask_inputs(inputs)?;
+        if let Some(mask) = &mut self.state.mask {
+            mask.refresh(self.source, &selection, timeout)?;
+        }
+        Ok(())
+    }
+
+    fn mask_inputs(&mut self, (region, timed): (bool, bool)) -> Result<(Option<Selection>, i32)> {
+        let selection = if region {
             self.state.selector.selection().ok()
         } else {
             None
         };
-        let timeout = if filter.any(|f| matches!(f, Filter::Formula(_))) {
-            calculate::timeout(self)?
-        } else {
-            0
-        };
-        if let Some(mask) = &mut self.state.mask {
+        let timeout = if timed { calculate::timeout(self)? } else { 0 };
+        Ok((selection, timeout))
+    }
+
+    /// Per-item tools can outlive a selection, timeout, or tag reload.
+    /// Refresh only the values requested by this particular mask.
+    pub(super) fn prepare_tool(&mut self, mask: Option<&mut Mask>) -> Result<()> {
+        if let Some(mask) = mask
+            && let Some(filter) = mask.filter.as_deref()
+        {
+            let (selection, timeout) = self.mask_inputs(filter.request())?;
             mask.refresh(self.source, &selection, timeout)?;
         }
         Ok(())
@@ -280,6 +294,12 @@ impl Call<'_, '_, '_> {
 }
 
 impl Filter {
+    fn request(&self) -> (bool, bool) {
+        (
+            self.any(|f| matches!(f, Self::Region(_, true))),
+            self.any(|f| matches!(f, Self::Formula(_))),
+        )
+    }
     fn any(&self, predicate: fn(&Self) -> bool) -> bool {
         let yes = |mask: &Mask| mask.filter.as_ref().is_some_and(|f| f.any(predicate));
         match self {

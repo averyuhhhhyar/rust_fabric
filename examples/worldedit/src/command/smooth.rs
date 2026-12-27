@@ -47,6 +47,8 @@ impl Terrain {
         };
         let states = edit_session::read(call.source, bounds)?;
         let air = call.block("minecraft:air")?;
+        // Position-dependent predicates are evaluated in descending
+        // column order below, once for each ground probe actually needed.
         let mut materials = HashMap::new();
         for state in states.iter().copied().chain([air]) {
             if let std::collections::hash_map::Entry::Vacant(entry) = materials.entry(state) {
@@ -98,15 +100,23 @@ impl Terrain {
         min + Point::new((index % width) as i32, 0, (index / width) as i32)
     }
 
-    fn height(&self, index: usize, snow: bool) -> f32 {
+    fn height(
+        &self,
+        index: usize,
+        mut ground: impl FnMut(Point, StateId) -> Result<bool>,
+    ) -> Result<Point> {
         let mut p = self.column(index);
         let base = p.y;
         for y in (base..=self.region.max().y).rev() {
             p.y = y;
-            if self.materials[&self.state(p)].ground {
+            if ground(p, self.state(p))? {
                 break;
             }
         }
+        Ok(p)
+    }
+
+    fn surface(&self, p: Point, snow: bool) -> f32 {
         if !snow {
             return p.y as f32;
         }
@@ -125,11 +135,16 @@ impl Terrain {
         iterations: i32,
         snow: bool,
         kernel_radius: usize,
+        mut ground: impl FnMut(Point, StateId) -> Result<bool>,
     ) -> Result<(Vec<f32>, Vec<f32>)> {
         let width = self.region.size().x as usize;
         let depth = self.region.size().z as usize;
         let size = width * depth;
-        let original: Vec<_> = (0..size).map(|i| self.height(i, snow)).collect();
+        let mut original = Vec::with_capacity(size);
+        for i in 0..size {
+            let p = self.height(i, &mut ground)?;
+            original.push(self.surface(p, snow));
+        }
         let mut filtered = original.clone();
         let kernel = Kernel::gaussian(kernel_radius, 1.).expect("constant Gaussian kernel");
         let smoother = HeightMapFilter::new(&kernel);
@@ -180,14 +195,14 @@ pub(super) fn run(call: &mut Call, args: &mut Arguments) -> Result<()> {
             .map_or(Ok(1), |s| integer(s, "[-l <snowBlockCount>]"))?;
         let mask = args
             .option('m')
-            .map(|value| call.mask(value, "[-m <mask>]"))
+            .map(|value| call.mask_at(value, "[-m <mask>]"))
             .transpose()?;
         (Some(blocks), mask)
     } else {
         (
             None,
             args.next()
-                .map(|value| call.mask(value, "[mask]"))
+                .map(|value| call.mask_at(value, "[mask]"))
                 .transpose()?,
         )
     };
@@ -212,8 +227,18 @@ pub(super) fn apply(
     kernel_radius: usize,
 ) -> Result<usize> {
     let snow = snow_depth.is_some();
-    let terrain = Terrain::read(call, region, ground, snow)?;
-    let (input, output) = terrain.filter(iterations, snow, kernel_radius)?;
+    let (static_mask, mut located) = match ground {
+        Some(mask) if mask.filter.is_some() => (None, Some(mask)),
+        _ => (ground, None),
+    };
+    let terrain = Terrain::read(call, region, static_mask, snow)?;
+    let (input, output) = terrain.filter(iterations, snow, kernel_radius, |point, state| {
+        if let Some(mask) = &mut located {
+            mask.at(&mut call.state.blocks, call.source, point, state)
+        } else {
+            Ok(terrain.materials[&state].ground)
+        }
+    })?;
     let mut snow_ids = [terrain.air; 9];
     if snow {
         snow_ids[0] = call.block("minecraft:snow_block")?;
@@ -278,6 +303,43 @@ fn snow_stage(was_layer: bool, is_layer: bool) -> u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn ground_predicates_stop_at_the_first_matching_height_and_propagate_errors() {
+        let base = Point::new(31, -3, 32);
+        let region = CuboidRegion::new(base, base + Point::EAST + Point::UP * 3);
+        let same = StateId::from_raw(3).unwrap();
+        let data = Terrain {
+            region,
+            bounds: region,
+            states: vec![same; 8],
+            materials: HashMap::new(),
+            air: same,
+        };
+        let mut visits = Vec::new();
+        for x in [0, 1] {
+            let p = data
+                .height(x as usize, |p, state| {
+                    assert_eq!(state, same);
+                    visits.push(p);
+                    Ok(p.x == 32 && p.y == -1)
+                })
+                .unwrap();
+            assert_eq!(p, if x == 0 { base } else { Point::new(32, -1, 32) });
+        }
+        assert_eq!(
+            visits.iter().map(|p| p.y).collect::<Vec<_>>(),
+            [0, -1, -2, -3, 0, -1]
+        );
+        let mut seen = 0;
+        assert!(
+            data.height(0, |_, _| {
+                seen += 1;
+                Err(Error::message("stopped"))
+            })
+            .is_err()
+        );
+        assert_eq!(seen, 1);
+    }
     #[test]
     fn snow_and_support_replay_in_survival_order() {
         let mut writes = [

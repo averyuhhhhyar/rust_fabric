@@ -110,6 +110,7 @@ pub(super) fn trace_to(
     mut mask: Option<&mut crate::function::Mask>,
     return_last: bool,
 ) -> Result<Option<Point>> {
+    call.prepare_tool(mask.as_deref_mut())?;
     let mut last = None;
     let mut points = sight_cells(call.pos, target, range).peekable();
     let mut wall = false;
@@ -134,7 +135,7 @@ pub(super) fn trace_to(
             }
             if let Some(stop) = mask.as_deref_mut() {
                 if let Some(id) = StateId::from_raw(raw)
-                    && stop.test(&mut call.state.blocks, call.source, id)?
+                    && stop.at(&mut call.state.blocks, call.source, point, id)?
                 {
                     return Ok(Some(point));
                 }
