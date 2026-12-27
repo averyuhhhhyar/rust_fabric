@@ -38,6 +38,7 @@ fn main() {
         "content_block_tick",
         "content_block_use",
         "content_block_item",
+        "content_data",
         "content_items",
         "content_item_use",
         "content_creative",

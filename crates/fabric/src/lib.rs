@@ -257,7 +257,9 @@ pub mod __private {
     pub use crate::server::commands::dispatch as dispatch_command;
     pub use crate::server::play::dispatch as dispatch_play;
     pub use fabric_bindings::if_client_keys;
-    pub use fabric_bindings::{SELECTION, export_dispatch, omitted, retains_reflection};
+    pub use fabric_bindings::{
+        SELECTION, export_dispatch, omitted, package_data, retains_reflection,
+    };
     pub use fabric_bindings::{
         if_client_options, if_client_sections, if_client_startup, if_content_block_tick,
         if_content_block_use, if_content_blocks, if_content_item_use, if_content_items,

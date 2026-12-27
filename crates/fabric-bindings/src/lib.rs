@@ -263,6 +263,26 @@ macro_rules! if_content_blocks {
 #[doc(hidden)]
 pub const CONTENT_BLOCK_ITEM: bool = cfg!(rf_content_block_item);
 
+// The discovery binary keeps just the feature edge. Only selected code emits
+// the payload, so dead declarations and data-only mods require no Java glue.
+#[cfg(not(rf_content_data))]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! package_data {
+    ($record:literal) => {{
+        let _ = $crate::omitted::<()>("__rustfabric_use_v2[content.data]__");
+    }};
+}
+
+#[cfg(rf_content_data)]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! package_data {
+    ($record:literal) => {{
+        ::core::hint::black_box($record);
+    }};
+}
+
 #[doc(hidden)]
 pub const CONTENT_ITEMS: bool = cfg!(rf_content_items);
 

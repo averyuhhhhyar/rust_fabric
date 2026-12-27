@@ -82,9 +82,9 @@ fn reference_and_handheld_model_choices() -> Result<()> {
         "amber",
         |key| key == "content.items",
     )?;
-    assert_eq!(assets.models.len(), 3);
+    assert_eq!(assets.generated.len(), 3);
     let model =
-        |path: &str| serde_json::from_slice::<serde_json::Value>(&assets.models[path]).unwrap();
+        |path: &str| serde_json::from_slice::<serde_json::Value>(&assets.generated[path]).unwrap();
     assert_eq!(
         model("assets/amber/items/gem.json")["model"]["model"],
         "minecraft:item/diamond"
@@ -233,7 +233,7 @@ fn block_model_reference_does_not_imply_an_item() -> Result<()> {
     let state = "assets/amber/blockstates/plain.json";
     assert_eq!(assets.paths(), [state]);
     assert_eq!(
-        serde_json::from_slice::<serde_json::Value>(&assets.models[state])?,
+        serde_json::from_slice::<serde_json::Value>(&assets.generated[state])?,
         json!({"variants":{"":{"model":"minecraft:block/stone"}}})
     );
     let mut authored = BTreeMap::from([(state.into(), Cow::Borrowed(b"{}".as_slice()))]);
@@ -276,4 +276,183 @@ fn reject_duplicate_block_item_assets() {
     ] {
         assert!(Assets::default().scan(&bad, "amber", |_| true).is_err());
     }
+}
+
+fn data_only(key: &str) -> bool {
+    key == "content.data"
+}
+
+#[test]
+fn selected_data_files_use_vanilla_recipe_and_tag_formats() -> Result<()> {
+    let tool = record(
+        "recipe",
+        "amber:craft/tool",
+        &[
+            ("result", "amber:tool"),
+            ("pattern", r#"["XX"," S"]"#),
+            ("key", r##"[["X","#amber:gems"],["S","minecraft:stick"]]"##),
+            ("unlock", "#amber:gems"),
+        ],
+    );
+    let values = [("values", r##"["amber:gem","#minecraft:planks"]"##)];
+    let tag = record("item_tag", "amber:gems", &values);
+    let bundle = [
+        tag.clone(),
+        record("block_tag", "amber:gems", &values),
+        tool.clone(),
+        record(
+            "recipe",
+            "amber:press",
+            &[
+                ("result", "amber:gem"),
+                ("count", "3"),
+                ("ingredients", r#"["amber:raw","amber:raw"]"#),
+            ],
+        ),
+        record(
+            "recipe",
+            "amber:smelt",
+            &[
+                ("result", "amber:gem"),
+                ("smelting", "amber:raw"),
+                ("experience", "0.5"),
+            ],
+        ),
+        record(
+            "recipe",
+            "amber:cut",
+            &[("result", "amber:gem"), ("stonecutting", "amber:stone")],
+        ),
+    ]
+    .concat();
+    let mut data = Assets::default();
+    data.scan(&bundle, "amber", data_only)?;
+    data.scan(&tool, "amber", data_only)?;
+    assert_eq!(data.paths().len(), 7);
+    let mut files = BTreeMap::new();
+    data.package(&mut files)?;
+    data.verify(|path| Ok(files[path].to_vec()))?;
+    let load = |p: &str| serde_json::from_slice::<serde_json::Value>(&files[p]).unwrap();
+    let shaped = load("data/amber/recipe/craft/tool.json");
+    assert_eq!(
+        shaped,
+        json!({"type":"minecraft:crafting_shaped","result":{"id":"amber:tool","count":1},"pattern":["XX"," S"],"key":{"X":"#amber:gems","S":"minecraft:stick"}})
+    );
+    let advancement = load("data/amber/advancement/recipes/misc/craft/tool.json");
+    assert_eq!(
+        advancement["rewards"]["recipes"],
+        json!(["amber:craft/tool"])
+    );
+    assert_eq!(
+        advancement["criteria"]["has_material"]["conditions"]["items"][0]["items"],
+        "#amber:gems"
+    );
+    assert_eq!(
+        load("data/amber/tags/item/gems.json"),
+        json!({"values":["amber:gem","#minecraft:planks"]})
+    );
+    assert_eq!(
+        load("data/amber/tags/block/gems.json"),
+        load("data/amber/tags/item/gems.json")
+    );
+    let press = load("data/amber/recipe/press.json");
+    assert_eq!(press["ingredients"], json!(["amber:raw", "amber:raw"]));
+    assert_eq!(press["result"]["count"], 3);
+    assert_eq!(
+        load("data/amber/recipe/smelt.json"),
+        json!({"type":"minecraft:smelting","ingredient":"amber:raw","experience":0.5,"cookingtime":200,"result":{"id":"amber:gem","count":1}})
+    );
+    assert_eq!(
+        load("data/amber/recipe/cut.json")["type"],
+        "minecraft:stonecutting"
+    );
+    assert!(
+        Assets::default()
+            .scan(&tag, "amber", |k| k == "content.items")
+            .is_err()
+    );
+    assert!(data.package(&mut files).is_err());
+    files.insert("data/amber/recipe/press.json".into(), Cow::Borrowed(b"{}"));
+    assert!(data.verify(|path| Ok(files[path].to_vec())).is_err());
+    Ok(())
+}
+
+#[test]
+fn reject_invalid_data_before_packaging() {
+    let invalid = |record: Vec<u8>| {
+        assert!(Assets::default().scan(&record, "amber", data_only).is_err());
+    };
+    let shaped = |pattern, key| {
+        record(
+            "recipe",
+            "amber:tool",
+            &[("result", "amber:gem"), ("pattern", pattern), ("key", key)],
+        )
+    };
+    let x = r#"[["X","amber:gem"]]"#;
+    for pattern in [
+        r#"[]"#,
+        r#"["XXXX"]"#,
+        r#"["X","X","X","X"]"#,
+        r#"["XX","X"]"#,
+        r#"[" X"]"#,
+        r#"["   "]"#,
+        r#"["Y"]"#,
+        r#"["é"]"#,
+    ] {
+        invalid(shaped(pattern, x));
+    }
+    for key in [
+        r#"[]"#,
+        r#"[["X","amber:gem"],["Y","amber:raw"]]"#,
+        r#"[["X","amber:gem"],["X","amber:gem"]]"#,
+        r#"[[" ","amber:gem"]]"#,
+    ] {
+        invalid(shaped(r#"["X"]"#, key));
+    }
+    for list in [
+        r#"[]"#,
+        r#"["amber:gem","amber:gem"]"#,
+        r##"["#amber:tag"]"##,
+        r#"["raw"]"#,
+        r#"["amber:../raw"]"#,
+    ] {
+        invalid(record("item_tag", "amber:tag", &[("values", list)]));
+    }
+    let overlong = serde_json::to_string(&vec!["amber:gem"; 10]).unwrap();
+    invalid(record(
+        "recipe",
+        "amber:r",
+        &[("result", "amber:q"), ("ingredients", &overlong)],
+    ));
+    for extra in [
+        ("count", "0"),
+        ("count", "100"),
+        ("unlock", "#unqualified"),
+        ("result", "amber:duplicate"),
+        ("unknown", "value"),
+        ("stonecutting", "amber:q"),
+        ("experience", "inf"),
+        ("experience", "NaN"),
+        ("experience", "-1"),
+        ("cooking_time", "0"),
+    ] {
+        invalid(record(
+            "recipe",
+            "amber:r",
+            &[("result", "amber:gem"), ("smelting", "amber:raw"), extra],
+        ));
+    }
+    for result in ["#amber:gems", "bad", "minecraft:air"] {
+        invalid(record(
+            "recipe",
+            "amber:r",
+            &[("result", result), ("smelting", "amber:raw")],
+        ));
+    }
+    let cut = [("result", "amber:gem"), ("stonecutting", "amber:raw")];
+    for id in ["other:r", "amber:../raw", "amber:raw.json"] {
+        invalid(record("recipe", id, &cut));
+    }
+    invalid([record("recipe", "amber:tool", &cut), shaped(r#"["X"]"#, x)].concat());
 }

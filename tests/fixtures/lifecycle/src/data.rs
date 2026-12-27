@@ -1,0 +1,45 @@
+//! These declarations need only the vanilla recipe manager and data pack loader.
+use fabric::content::{block_tag, item_tag, recipe};
+
+pub fn pack() {
+    item_tag!(
+        "rustfabric_lifecycle:gems",
+        values = ["rustfabric_lifecycle:gem", "rustfabric_lifecycle:plain"],
+    );
+    block_tag!(
+        "rustfabric_lifecycle:bricks",
+        values = ["rustfabric_lifecycle:beacon_brick"],
+    );
+    recipe!(
+        "rustfabric_lifecycle:make_tool",
+        result = "rustfabric_lifecycle:tool",
+        pattern = ["GG", " S"],
+        key = {'G' => "#rustfabric_lifecycle:gems", 'S' => "minecraft:stick"},
+        unlock = "rustfabric_lifecycle:gem",
+    );
+    recipe!(
+        "rustfabric_lifecycle:press_brick",
+        result = "rustfabric_lifecycle:beacon_brick",
+        count = 2,
+        ingredients = ["rustfabric_lifecycle:gem", "minecraft:quartz"],
+    );
+    recipe!(
+        "rustfabric_lifecycle:smelt_gem",
+        result = "rustfabric_lifecycle:gem",
+        smelting = "rustfabric_lifecycle:plain",
+        experience = 0.5,
+        cooking_time = 200,
+    );
+    recipe!(
+        "rustfabric_lifecycle:cut_brick",
+        result = "rustfabric_lifecycle:plain",
+        stonecutting = "rustfabric_lifecycle:beacon_brick",
+    );
+    if false {
+        recipe!(
+            "rustfabric_lifecycle:unreachable",
+            result = "rustfabric_lifecycle:plain",
+            ingredients = ["minecraft:gravel"],
+        );
+    }
+}

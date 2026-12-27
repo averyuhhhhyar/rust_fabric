@@ -41,6 +41,31 @@
 //! retained in linked code, even behind runtime conditions. A declaration
 //! alone does not select registration support. Translation keys merge with
 //! authored language files. Conflicting keys and model files are errors.
+//!
+//! Call [recipe!], [item_tag!] and [block_tag!] in linked code to package
+//! vanilla data files. No item registration or event subscription is needed.
+//! Use the mod namespace for each recipe or tag ID. Ingredients may
+//! reference other namespaces or use `#namespace:tag`. Tags add to existing
+//! game data. A file at the same path in `resources/data/` is a conflict.
+//!
+//! ```no_run
+//! use fabric::content::{item_tag, recipe};
+//!
+//! item_tag!("amber:gems", values = ["amber:gem", "minecraft:emerald"]);
+//! recipe!("amber:torch", result = "minecraft:torch", count = 4,
+//!     pattern = ["G", "S"], key = {'G' => "#amber:gems", 'S' => "minecraft:stick"},
+//!     unlock = "#amber:gems");
+//! recipe!("amber:press", result = "amber:gem",
+//!     ingredients = ["minecraft:quartz", "minecraft:honeycomb"]);
+//! recipe!("amber:smelt", result = "amber:gem",
+//!     smelting = "amber:raw", experience = 0.5, cooking_time = 200);
+//! recipe!("amber:cut", result = "amber:gem", stonecutting = "amber:block");
+//! ```
+//!
+//! `pattern` uses up to three equal-width rows of up to three ASCII
+//! characters. Spaces represent empty slots. The optional `unlock` ingredient
+//! adds a recipe book advancement. Minecraft resolves ingredients on reload,
+//! so the referenced items and tags must be available in the installed packs.
 
 mod menu;
 pub use menu::{MenuKey, MenuPayload, MenuSlot, MenuViewer, SimpleMenu};
@@ -55,7 +80,7 @@ fabric_bindings::if_content_block_use! {
     #[doc(hidden)]
     pub use block::use_block;
 }
-pub use fabric_macros::{block, item, mob};
+pub use fabric_macros::{block, block_tag, item, item_tag, mob, recipe};
 
 mod block;
 pub mod mob;

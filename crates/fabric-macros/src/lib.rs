@@ -1,6 +1,7 @@
 //! The macro emits a concrete trait query. The compiler resolves the impls,
 //! even when they live outside the module that declares the mod.
 mod assets;
+mod data;
 mod hooks;
 use heck::ToKebabCase;
 use proc_macro::TokenStream;
@@ -35,6 +36,36 @@ pub fn block(input: TokenStream) -> TokenStream {
 #[proc_macro]
 pub fn mob(input: TokenStream) -> TokenStream {
     assets::mob
+        .parse(input)
+        .unwrap_or_else(Error::into_compile_error)
+        .into()
+}
+
+/// Package a vanilla recipe declared in linked Rust code. Supply a qualified ID,
+/// a result and exactly one recipe form. Shaped recipes take line literals and
+/// a symbol-to-ingredient map. Tags start with `#`. A literal `unlock` ingredient
+/// adds a recipe-book advancement. No registration callback runs at game time.
+#[proc_macro]
+pub fn recipe(input: TokenStream) -> TokenStream {
+    data::recipe
+        .parse(input)
+        .unwrap_or_else(Error::into_compile_error)
+        .into()
+}
+
+/// Package an additive item tag. List item IDs or other tags prefixed with `#`.
+#[proc_macro]
+pub fn item_tag(input: TokenStream) -> TokenStream {
+    data::item_tag
+        .parse(input)
+        .unwrap_or_else(Error::into_compile_error)
+        .into()
+}
+
+/// Package an additive block tag. List block IDs or other tags prefixed with `#`.
+#[proc_macro]
+pub fn block_tag(input: TokenStream) -> TokenStream {
+    data::block_tag
         .parse(input)
         .unwrap_or_else(Error::into_compile_error)
         .into()

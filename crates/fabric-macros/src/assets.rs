@@ -58,6 +58,15 @@ fn record(input: ParseStream<'_>, kind: &str) -> syn::Result<(LitStr, String)> {
             "expected a model, texture or translation",
         ));
     }
+    let encoded = encode(&id, kind, fields)?;
+    Ok((id, encoded))
+}
+
+pub(super) fn encode(
+    id: &LitStr,
+    kind: &str,
+    fields: BTreeMap<String, String>,
+) -> syn::Result<String> {
     let fields = fields.into_iter().collect::<Vec<_>>();
     let record = serde_json::to_vec(&(kind, id.value(), fields)).expect("asset strings");
     // Base64 keeps values opaque to the existing usage-marker scanner.
@@ -68,7 +77,7 @@ fn record(input: ParseStream<'_>, kind: &str) -> syn::Result<(LitStr, String)> {
             "content asset record exceeds 64 KiB",
         ));
     }
-    Ok((id, format!("__rustfabric_asset_v1[{data}]__")))
+    Ok(format!("__rustfabric_asset_v1[{data}]__"))
 }
 
 #[cfg(test)]

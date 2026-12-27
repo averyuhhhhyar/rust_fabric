@@ -1,5 +1,6 @@
 //! Decode selected asset literals without executing the target library.
 //! No payload participates in discovery, JNI generation or javac inputs.
+mod data;
 use anyhow::{Context, Result, ensure};
 use data_encoding::BASE64_NOPAD;
 use serde::de::{Deserializer, Error, MapAccess, Visitor};
@@ -13,7 +14,7 @@ type Messages = BTreeMap<String, String>;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Assets {
-    models: BTreeMap<String, Vec<u8>>,
+    generated: BTreeMap<String, Vec<u8>>,
     languages: BTreeMap<String, Messages>,
     declarations: BTreeMap<(String, String), Vec<(String, String)>>,
 }
@@ -48,6 +49,7 @@ impl Assets {
                     "item" => selected("content.items"),
                     "entity" => selected("content.mobs"),
                     "block" => selected("content.blocks"),
+                    "recipe" | "item_tag" | "block_tag" => selected("content.data"),
                     _ => false,
                 },
                 "unexpected {} asset without selected adapter",
@@ -70,6 +72,12 @@ impl Assets {
         }
         let translation = format!("{kind}.{owner}.{}", path.replace('/', "."));
         ensure!(fields.len() <= 256, "too many asset fields for {id}");
+        if matches!(kind.as_str(), "recipe" | "item_tag" | "block_tag") {
+            self.data(&kind, &id, &fields)
+                .with_context(|| format!("invalid {kind} {id}"))?;
+            self.declarations.insert(key, fields);
+            return Ok(());
+        }
         let mut model = None;
         let mut item = None;
         for (name, value) in &fields {
@@ -104,7 +112,7 @@ impl Assets {
                         };
                         json!({"parent":parent,"textures":{"layer0":value}})
                     };
-                    self.add_model(format!("assets/{owner}/models/{kind}/{path}.json"), data)?;
+                    self.add_json(format!("assets/{owner}/models/{kind}/{path}.json"), data)?;
                     format!("{owner}:{kind}/{path}")
                 });
             } else {
@@ -139,13 +147,13 @@ impl Assets {
         }
         if let Some(model) = model {
             if kind == "block" {
-                self.add_model(
+                self.add_json(
                     format!("assets/{owner}/blockstates/{path}.json"),
                     json!({"variants":{"":{"model":model}}}),
                 )?;
             }
             if kind == "item" || item == Some(true) {
-                self.add_model(
+                self.add_json(
                     format!("assets/{owner}/items/{path}.json"),
                     json!({"model":{"type":"minecraft:model","model":model}}),
                 )?;
@@ -155,17 +163,17 @@ impl Assets {
         Ok(())
     }
 
-    fn add_model(&mut self, path: String, data: serde_json::Value) -> Result<()> {
+    fn add_json(&mut self, path: String, data: serde_json::Value) -> Result<()> {
         ensure!(
-            !self.models.contains_key(&path),
+            !self.generated.contains_key(&path),
             "duplicate generated asset {path}"
         );
-        self.models.insert(path, serde_json::to_vec(&data)?);
+        self.generated.insert(path, serde_json::to_vec(&data)?);
         Ok(())
     }
 
     pub fn package(&self, files: &mut BTreeMap<String, Cow<'_, [u8]>>) -> Result<()> {
-        for (path, data) in &self.models {
+        for (path, data) in &self.generated {
             ensure!(
                 !files.contains_key(path),
                 "generated asset conflicts with resources/{path}"
@@ -196,7 +204,7 @@ impl Assets {
     }
 
     pub fn paths(&self) -> Vec<&str> {
-        self.models
+        self.generated
             .keys()
             .chain(self.languages.keys())
             .map(String::as_str)
@@ -204,8 +212,8 @@ impl Assets {
     }
 
     pub fn verify(&self, mut read: impl FnMut(&str) -> Result<Vec<u8>>) -> Result<()> {
-        for (path, data) in &self.models {
-            ensure!(read(path)? == *data, "incorrect generated model in {path}");
+        for (path, data) in &self.generated {
+            ensure!(read(path)? == *data, "incorrect generated file in {path}");
         }
         for (path, expected) in &self.languages {
             let actual = messages(&read(path)?)?;

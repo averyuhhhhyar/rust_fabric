@@ -384,9 +384,14 @@ impl Library {
             );
         }
         let resources = !plan.probing()
-            && ["content.items", "content.mobs", "content.blocks"]
-                .iter()
-                .any(|key| plan.includes(key));
+            && [
+                "content.items",
+                "content.mobs",
+                "content.blocks",
+                "content.data",
+            ]
+            .iter()
+            .any(|key| plan.includes(key));
         let guards = linked_keys(&obj, |section| {
             if resources {
                 metadata

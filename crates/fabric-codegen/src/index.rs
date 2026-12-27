@@ -339,6 +339,18 @@ pub fn lookup(query: &str) -> Result<Vec<ApiEntry>> {
             "fabric::content::BlockKey::register_item(impl FnOnce() -> Item) -> Result<ItemKey, RegistrationError>",
         ),
         (
+            "content.data",
+            "fabric::content::recipe!(id, result=..., pattern=..., key=... | ingredients=... | smelting=... | stonecutting=...)",
+        ),
+        (
+            "content.data",
+            "fabric::content::item_tag!(id, values=[...])",
+        ),
+        (
+            "content.data",
+            "fabric::content::block_tag!(id, values=[...])",
+        ),
+        (
             "content.items",
             "fabric::content::ItemKey::register(impl FnOnce() -> Item) -> Result<ItemKey, RegistrationError>",
         ),
@@ -451,6 +463,9 @@ mod tests {
             lookup("BlockKey::register(Block)")?[0].key,
             "content.blocks"
         );
+        for name in ["recipe!", "item_tag!", "block_tag!"] {
+            assert_eq!(lookup(name)?[0].key, "content.data");
+        }
         assert_eq!(lookup("ItemKey::register")?[0].key, "content.items");
         assert_eq!(lookup("Item::on_use")?[0].key, "content.item_use");
         assert_eq!(lookup("Item::creative_tab")?[0].key, "content.creative");

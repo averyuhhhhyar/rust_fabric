@@ -291,6 +291,7 @@ pub fn linked_registration(key: &str) -> bool {
     matches!(
         key,
         "content.items"
+            | "content.data"
             | "content.item_use"
             | "content.creative"
             | "content.menus"
@@ -576,6 +577,7 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
         "content.block_item".into(),
         vec!["content.blocks".into(), "content.items".into()],
     );
+    graph.insert("content.data".into(), vec![]);
     graph.insert("content.items".into(), vec![]);
     graph.insert("content.mobs".into(), vec![]);
     graph.insert("content.mob_attributes".into(), vec!["content.mobs".into()]);
@@ -825,6 +827,7 @@ pub fn prepare(dir: &Path, selection: &Selection) -> Result<PathBuf> {
         ("content_block_tick", plan.includes("content.block_tick")),
         ("content_block_use", plan.includes("content.block_use")),
         ("content_block_item", plan.includes("content.block_item")),
+        ("content_data", plan.includes("content.data")),
         ("content_items", plan.includes("content.items")),
         ("content_mobs", plan.includes("content.mobs")),
         (
@@ -1226,6 +1229,24 @@ mod tests {
         assert!(!plain.includes("content.mobs") && !plain.includes("content.spawn_egg"));
         let linked = Selection::new(Mode::Full, ["content.spawn_egg".to_owned()].into()).plan()?;
         assert!(linked.includes("content.mobs") && linked.includes("content.items"));
+        Ok(())
+    }
+
+    #[test]
+    fn data_files_do_not_select_registry_adapters() -> Result<()> {
+        let data = select(&["content.data"])?;
+        assert!(data.includes("content.data") && data.events.is_empty());
+        for key in [
+            "content.items",
+            "content.blocks",
+            "content.mobs",
+            "table.items",
+            "table.blocks",
+        ] {
+            assert!(!data.includes(key) && !select(&[key])?.includes("content.data"));
+        }
+        let full = Selection::new(Mode::Full, Default::default()).plan()?;
+        assert!(!full.includes("content.data"));
         Ok(())
     }
 
