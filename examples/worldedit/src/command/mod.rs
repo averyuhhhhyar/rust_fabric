@@ -149,10 +149,15 @@ fn execute_in(
         match crate::internal::command::parse(input, false) {
             Ok(args) => args,
             Err(err) => {
-                source.reply_styled(&[
-                    feedback::span("Argument parsing failed: ", feedback::RED),
-                    feedback::span(&err.to_string(), feedback::RED),
-                ])?;
+                const PREFIX: &str = "Argument parsing failed: ";
+                if let Some(units) = err.surrogate_message(PREFIX) {
+                    source.reply_utf16(&units, feedback::RED)?;
+                } else {
+                    source.reply_styled(&[
+                        feedback::span(PREFIX, feedback::RED),
+                        feedback::span(&err.to_string(), feedback::RED),
+                    ])?;
+                }
                 return Ok(0);
             }
         }

@@ -40,7 +40,7 @@ final class Transcript implements AutoCloseable {
     private record Match(int from, int to, String text) {}
     private record Row(String record, String group, int step, String actor, String input, String outcome,
                        List<Feedback.Message> messages, List<Match> suggestions, Region.State volume,
-                       List<Double> position, Map<Integer, JsonElement> items) {}
+                       List<Double> position, Map<Integer, JsonElement> items, List<Feedback.Update> updates) {}
 
     Transcript(ServerLevel level, String host) {
         this.level = level;
@@ -105,7 +105,7 @@ final class Transcript implements AutoCloseable {
                 } finally {
                     capture.end();
                 }
-                record("click", "synchronous", capture.messages(), List.of());
+                record("click", "synchronous", capture.messages(), List.of(), capture.updates());
                 return false;
             } else if (suggest) {
                 pending = suggest(current.player, input);
@@ -154,21 +154,22 @@ final class Transcript implements AutoCloseable {
 
     private void finish(String outcome) {
         feedback.end();
-        record("command", outcome, feedback.messages(), List.of());
+        record("command", outcome, feedback.messages(), List.of(), feedback.updates());
         feedback = null;
     }
 
-    private void record(String kind, String outcome, List<Feedback.Message> messages, List<Match> suggestions) {
+    private void record(String kind, String outcome, List<Feedback.Message> messages, List<Match> suggestions,
+                        List<Feedback.Update> updates) {
         if (outcome.equals("timeout")) timeouts++;
         if (current == null) {
             report.append(new Row(kind, group, ++steps, actor, input, outcome, messages, suggestions,
-                region.capture(), List.of(), Map.of()));
+                region.capture(), List.of(), Map.of(), updates));
             return;
         }
         ServerPlayer player = current.player;
         var items = Observations.items(player);
         report.append(new Row(kind, group, ++steps, actor, input, outcome, messages, suggestions, region.capture(),
-            List.of(player.getX(), player.getY(), player.getZ()), items));
+            List.of(player.getX(), player.getY(), player.getZ()), items, updates));
         current.drain();
     }
 
@@ -185,11 +186,11 @@ final class Transcript implements AutoCloseable {
         if (!pending.isDone() && System.nanoTime() < deadline) return false;
         if (!pending.isDone()) {
             pending.cancel(false);
-            record("suggest", "timeout", List.of(), List.of());
+            record("suggest", "timeout", List.of(), List.of(), null);
         } else {
             var suggestions = pending.join().getList().stream()
                 .map(s -> new Match(s.getRange().getStart(), s.getRange().getEnd(), s.getText())).toList();
-            record("suggest", "completed", List.of(), suggestions);
+            record("suggest", "completed", List.of(), suggestions, null);
         }
         pending = null;
         return true;

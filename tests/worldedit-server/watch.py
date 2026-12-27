@@ -1,4 +1,4 @@
-"""Run cancellation controls in disposable JVMs using the workspace's JDK."""
+"""Run cancellation and packet observer controls in disposable JVMs using the workspace's JDK."""
 
 import argparse
 import subprocess
@@ -20,10 +20,23 @@ def check(java):
                 "-d",
                 classes,
                 HERE / "java/dev/rustfabric/worldedit/GameWatch.java",
+                HERE / "java/dev/rustfabric/worldedit/UpdateCapture.java",
                 HERE / "guards/WatchChecks.java",
+                HERE / "guards/UpdateChecks.java",
             ],
             check=True,
         )
+        subprocess.run(
+            [
+                java / "bin/java",
+                "-cp",
+                classes,
+                "dev.rustfabric.worldedit.UpdateChecks",
+            ],
+            check=True,
+            timeout=15,
+        )
+        print("Passed packet observer thread guard")
         for mode in ("early", "foreign", "normal", "cancel", "blocked"):
             game = root / mode
             game.mkdir()

@@ -172,6 +172,8 @@ def launch(args, folder, java, gradle):
         "schematic": imported,
         "unicode_schematic": args.unicode_schematic,
     }
+    if os.environ.get("RUST_FABRIC_WE_SELECTION_PACKETS") == "1":
+        plan["selection_packets"] = True
     if args.host in CLIENTS:
         plan["client_options"] = digest(game / "options.txt")
     out = args.out
@@ -522,6 +524,11 @@ def main():
         args.commands = HERE / (
             "connected.txt" if args.host in CLIENTS else "commands.txt"
         )
+    packets = os.environ.get("RUST_FABRIC_WE_SELECTION_PACKETS") == "1"
+    if packets and args.host != "dedicated":
+        parser.error("RUST_FABRIC_WE_SELECTION_PACKETS=1 requires --host dedicated")
+    if not packets and digest(args.commands) == digest(HERE / "drawsel.txt"):
+        parser.error("drawsel.txt requires RUST_FABRIC_WE_SELECTION_PACKETS=1")
     if args.host != "dedicated" and digest(args.commands) in {
         digest(HERE / name) for name in ("edge-cases.txt", "placement.txt")
     }:
