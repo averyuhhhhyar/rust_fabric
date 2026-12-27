@@ -56,6 +56,21 @@ fn filename(name: &str) -> Result<String> {
     Ok(filename)
 }
 
+// ScriptingCommands checks permission before remembering a name, but
+// remembers even a missing file. Repeating never changes the saved name.
+fn authorize(last: &mut Option<String>, requested: Option<&str>, allowed: bool) -> Result<String> {
+    if !allowed {
+        return Err(Error::message(
+            "You don't have permission to use that script.",
+        ));
+    }
+    if let Some(name) = requested {
+        *last = Some(name.to_owned());
+    }
+    last.clone()
+        .ok_or_else(|| Error::message("Use /cs with a script name first."))
+}
+
 pub(super) fn lookup(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let requested = if call.literal == "cs" {
         Some(args.required("<filename>")?)
@@ -63,20 +78,12 @@ pub(super) fn lookup(call: &mut Call, args: &mut Arguments) -> Result<()> {
         None
     };
     tool::player(call)?;
-    let previous = call.state.last_script.as_deref();
-    let name = requested.or(previous);
-    if !call.source.has_permission(&node(name.unwrap_or("null")))? {
-        return Err(Error::message(
-            "You don't have permission to use that script.",
-        ));
-    }
-    let name = name
-        .ok_or_else(|| Error::message("Use /cs with a script name first."))?
-        .to_owned();
-    // ScriptingCommands updates the remembered filename before resolution.
-    // Repeating even a failed lookup rechecks the specific permission.
+    let previous = &mut call.state.preference.last_script;
+    let check = requested.or(previous.as_deref()).unwrap_or("null");
+    let allowed = call.source.has_permission(&node(check))?;
+    let name = authorize(previous, requested, allowed)?;
     if requested.is_some() {
-        call.state.last_script = Some(name.clone());
+        call.saved_change = Some(super::SavedChange::Script(name.clone()));
     }
     if name == "#" {
         return Err(Error::message("No file selected."));
@@ -107,6 +114,20 @@ pub(super) fn lookup(call: &mut Call, args: &mut Arguments) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn remembering_requires_permission_and_precedes_file_resolution() {
+        let mut name = None;
+        assert!(authorize(&mut name, None, true).is_err());
+        assert!(authorize(&mut name, Some("denied"), false).is_err());
+        assert!(name.is_none());
+        let invalid = authorize(&mut name, Some("../invalid"), true).unwrap();
+        assert!(filename(&invalid).is_err());
+        assert_eq!(name.as_deref(), Some("../invalid"));
+        assert!(authorize(&mut name, Some("another"), false).is_err());
+        assert!(authorize(&mut name, None, false).is_err());
+        assert_eq!(authorize(&mut name, None, true).unwrap(), "../invalid");
+    }
+
     #[test]
     fn filename_rules_keep_metadata_under_the_script_directory() {
         assert_eq!(filename("sets/build").unwrap(), "sets/build.js");

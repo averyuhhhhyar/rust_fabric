@@ -56,6 +56,19 @@ public final class FabricWorldEdit {
         session(level, identity);
     }
 
+    public interface Profile {
+        void rememberDraw(boolean enabled);
+        void rememberScript(String name);
+    }
+
+    public static void drawChanged(ServerLevel level, String identity, boolean enabled) {
+        if (session(level, identity) instanceof Profile profile) profile.rememberDraw(enabled);
+    }
+
+    public static void scriptChanged(ServerLevel level, String identity, String name) {
+        if (session(level, identity) instanceof Profile profile) profile.rememberScript(name);
+    }
+
     public static void wandChanged(ServerLevel level, String identity, String item, int action) {
         if (session(level, identity) instanceof ToolInput.Owner owner) owner.rememberWand(item, action);
     }

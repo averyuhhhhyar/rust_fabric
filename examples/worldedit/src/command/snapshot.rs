@@ -21,7 +21,7 @@ use fabric::server::chat::Click;
 use time::Timestamp;
 
 pub(super) fn validate_before(call: &mut Call, raw: &str) -> Result<()> {
-    time::parse(call.source, &call.state.timezone, raw, "[-o <beforeTime>]")?;
+    time::parse(call.source, raw, "[-o <beforeTime>]")?;
     Ok(())
 }
 
@@ -187,7 +187,7 @@ pub(super) fn select(call: &mut Call, args: &mut Arguments) -> Result<()> {
 pub(super) fn by_date(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let raw = args.required("<date>")?;
     args.finish()?;
-    let (limit, display) = time::parse(call.source, &call.state.timezone, raw, "<date>")?;
+    let (limit, display) = time::parse(call.source, raw, "<date>")?;
     let repo = Repository::open(call)?;
     let mut entries = repo.all(call)?.into_iter();
     // Strict comparison. The after case traverses the list oldest first.
@@ -275,7 +275,8 @@ pub(super) fn timezone(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let (display, now) = result
         .split_once('\n')
         .ok_or_else(|| Error::message("Invalid timezone"))?;
-    call.state.timezone = name.to_owned();
+    let identity = call.source.player_id()?.unwrap_or_default();
+    crate::local_session::zone::publish(&identity, name)?;
     call.info(format!("Timezone set for this session to: {display}"))?;
     call.info(format!("The current time in that timezone is: {now}"))
 }

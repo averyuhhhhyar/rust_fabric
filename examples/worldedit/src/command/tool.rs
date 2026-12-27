@@ -381,7 +381,8 @@ pub(super) fn wand(call: &mut Call, args: &mut Arguments) -> Result<()> {
         return Err(block_item_error(&name));
     }
     let item = item.to_owned();
-    call.wand_change = Some(wands.update(call.source, |wands| wands.command_bind(item, wand))?);
+    let change = wands.update(call.source, |wands| wands.command_bind(item, wand))?;
+    call.saved_change = Some(super::SavedChange::Wand(change));
     call.info(wand.help())
 }
 
@@ -490,7 +491,7 @@ pub(super) fn bind(call: &mut Call, args: &mut Arguments) -> Result<()> {
         let (removed, change) = call
             .wands
             .update(call.source, |wands| wands.command_unbind(item))?;
-        call.wand_change = change;
+        call.saved_change = change.map(super::SavedChange::Wand);
         return call.info(if removed {
             "Tool unbound from your current item."
         } else {
@@ -521,7 +522,7 @@ pub(super) fn bind(call: &mut Call, args: &mut Arguments) -> Result<()> {
             } else {
                 Wand::Selection
             };
-            call.wand_change = Some(tools.command_bind(item, wand));
+            call.saved_change = Some(super::SavedChange::Wand(tools.command_bind(item, wand)));
             if wand == Wand::Navigation {
                 "Navigation wand"
             } else {
@@ -624,7 +625,7 @@ fn click(
                 has_world: true,
                 literal: "superpickaxe",
                 child_command: true,
-                wand_change: None,
+                saved_change: None,
             };
             let handled = match mode.act(&mut call, at) {
                 Ok(value) => value,
@@ -697,7 +698,7 @@ fn click(
                     has_world: true,
                     literal: "tool",
                     child_command: true,
-                    wand_change: None,
+                    saved_change: None,
                 };
                 match tool.act(&mut call, point, right, hit) {
                     Ok(handled) => handled,
@@ -722,7 +723,7 @@ fn click(
                     has_world: true,
                     literal: "brush",
                     child_command: true,
-                    wand_change: None,
+                    saved_change: None,
                 };
                 match brush.act(&mut call) {
                     Ok(result) => result,
@@ -764,7 +765,7 @@ fn click(
                     has_world: true,
                     literal: "navwand",
                     child_command: false,
-                    wand_change: None,
+                    saved_change: None,
                 };
                 let result = if right {
                     super::navigation::thru(&mut call, distance.saturating_sub(10).max(1))

@@ -18,6 +18,8 @@ const TYPES: [(SelectionMode, &str); 7] = [
 
 #[derive(Default)]
 pub(crate) struct Preference {
+    pub(crate) last_script: Option<String>,
+    pub(crate) draw_selection: bool,
     kind: Option<usize>,
     revision: u32,
 }
@@ -47,6 +49,13 @@ impl Preference {
 }
 
 impl Actor {
+    fn preference_mut(&mut self) -> &mut Preference {
+        match self.current.as_ref().and_then(|id| self.worlds.get_mut(id)) {
+            Some(state) => &mut state.preference,
+            None => &mut self.pending_default,
+        }
+    }
+
     fn preference(&self) -> &Preference {
         self.current
             .as_ref()
@@ -110,18 +119,99 @@ fn preference(identity: &[u8], action: i32) -> i64 {
         }
         return actor.preference().stamp();
     }
-    let preference = match actor.current_mut() {
-        Some(state) => &mut state.preference,
-        None => &mut actor.pending_default,
-    };
+    let preference = actor.preference_mut();
     preference.write(action as usize - 1);
     preference.stamp()
+}
+
+const VERIFY: i32 = 1 << 9;
+
+// CommandSession publishes only settings, never file contents. Restoring
+// a saved JVM session must not undo the command that just materialized it.
+#[fabric::java_export(class = "dev.rustfabric.worldedit.SessionPolicy", abi = "panama")]
+fn profile(identity: &[u8], action: i32, value: &[u8]) -> bool {
+    let (Ok(key), Ok(text)) = (str::from_utf8(identity), str::from_utf8(value)) else {
+        return false;
+    };
+    let verify = action & VERIFY != 0;
+    let code = action & !(RESTORE | VERIFY);
+    if key.is_empty() || !(1..=4).contains(&code) || (code != 3 && !value.is_empty()) {
+        return false;
+    }
+    if verify {
+        // Materializing a JVM session can call a permission provider which
+        // replaces this actor's state. Never publish the older command then.
+        return action & RESTORE == 0
+            && existing(key).is_some_and(|owner| {
+                owner.try_borrow().is_ok_and(|actor| {
+                    let current = actor.preference();
+                    match code {
+                        1 | 2 => current.draw_selection == (code == 1),
+                        3 => current.last_script.as_deref() == Some(text),
+                        _ => current.last_script.is_none(),
+                    }
+                })
+            });
+    }
+    let owner = for_actor(key.to_owned());
+    let Ok(mut actor) = owner.try_borrow_mut() else {
+        return false;
+    };
+    if action & RESTORE != 0 && actor.current.is_some() {
+        return true;
+    }
+    let settings = actor.preference_mut();
+    match code {
+        1 | 2 => settings.draw_selection = code == 1,
+        3 => settings.last_script = Some(text.to_owned()),
+        _ => settings.last_script = None,
+    }
+    true
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::{local_session, math::BlockVector3};
+
+    #[test]
+    fn profile_restores_once_and_late_attachment_preserves_command_writes() {
+        local_session::clear();
+        assert!(!profile(b"actor", VERIFY + 2, b""));
+        assert!(!profile(b"actor", 2, b"data"));
+        assert!(!profile(b"actor", 3, &[0xff]));
+        assert!(!profile(b"actor", RESTORE + 5, b""));
+        assert!(existing("actor").is_none());
+        assert!(profile(b"actor", RESTORE + 1, b""));
+        assert!(profile(b"actor", RESTORE + 3, "a/雪".as_bytes()));
+        let owner = existing("actor").unwrap();
+        {
+            let mut actor = owner.borrow_mut();
+            let (first, _) = actor.in_world("world".into());
+            assert!(first.preference.draw_selection);
+            assert_eq!(first.preference.last_script.as_deref(), Some("a/雪"));
+            first.preference.last_script = Some("new".into());
+            first.preference.draw_selection = false;
+            assert!(!profile(b"actor", 3, b"nested"));
+        }
+        assert!(profile(b"actor", RESTORE + 1, b""));
+        assert!(profile(b"actor", RESTORE + 3, b"old"));
+        assert!(!profile(b"actor", VERIFY + 1, b""));
+        assert!(!profile(b"actor", VERIFY + 3, b"old"));
+        assert!(profile(b"actor", VERIFY + 2, b""));
+        assert!(profile(b"actor", VERIFY + 3, b"new"));
+        {
+            let mut actor = owner.borrow_mut();
+            let (next, _) = actor.in_world("other".into());
+            assert!(!next.preference.draw_selection);
+            assert_eq!(next.preference.last_script.as_deref(), Some("new"));
+        }
+        assert!(profile(b"actor", 3, b""));
+        assert_eq!(owner.borrow().preference().last_script.as_deref(), Some(""));
+        assert!(profile(b"actor", 4, b""));
+        assert!(owner.borrow().preference().last_script.is_none());
+        local_session::clear();
+    }
 
     #[test]
     fn restore_before_first_command_never_resets_an_existing_selection() {

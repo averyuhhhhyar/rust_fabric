@@ -15,6 +15,10 @@ import com.sk89q.worldedit.util.SideEffect;
 import com.sk89q.worldedit.util.SideEffectSet;
 import com.sk89q.worldedit.world.block.BlockTypes;
 import com.sk89q.worldedit.world.item.ItemTypes;
+import dev.rustfabric.worldedit.SessionZone;
+import dev.rustfabric.worldedit.SnapshotTime;
+import java.time.Instant;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Optional;
 import java.util.Set;
@@ -57,6 +61,13 @@ final class BrushHistoryLive {
                     throw new AssertionError("Reentrant change altered an active queue");
                 } catch (IllegalStateException guarded) {
                     // The current write policy must remain stable throughout this replay.
+                }
+                var zone = session.getTimeZone();
+                try {
+                    session.setTimezone(ZoneId.of("UTC"));
+                    throw new AssertionError("Changed the time zone in a live replay");
+                } catch (IllegalStateException guarded) {
+                    test.assertTrue(session.getTimeZone() == zone, "Reentrant time zone leaked");
                 }
                 var placement = session.getPlacement();
                 try {
@@ -139,6 +150,11 @@ final class BrushHistoryLive {
         var origin = player.position();
         float yaw = player.getYRot();
         float pitch = player.getXRot();
+        var customZone = ZoneId.of("America/New_York");
+        server.getCommands().performPrefixedCommand(player.createCommandSourceStack(), "/we tz Asia/Kathmandu");
+        server.getCommands().performPrefixedCommand(player.createCommandSourceStack(), "/worldedit tz Invalid/Zone");
+        test.assertTrue(session.getTimeZone().equals(ZoneId.of("Asia/Kathmandu")), "Command time zone lost");
+        session.setTimezone(customZone);
         int version = session.getCUIVersion();
         boolean cui = session.hasCUISupport();
         try {
@@ -169,6 +185,12 @@ final class BrushHistoryLive {
             player.teleportTo(other, 0.5, 90, 0.5, Set.of(), yaw, pitch, true);
             test.assertTrue(player.level() == other && WorldEdit.getInstance().getSessionManager().get(actor) == session,
                     "Lost the actor session across dimensions");
+            String zone = SessionZone.read(player.getUUID().toString());
+            test.assertTrue(session.getTimeZone() == customZone && zone.equals(customZone.getId()),
+                    "Dimension changed the snapshot time zone");
+            long expected = Instant.parse("2024-03-10T07:30:00Z").getEpochSecond();
+            test.assertTrue(SnapshotTime.boundary(zone, "date 2024 3 10 9000").startsWith(expected + "\n"),
+                    "Spring gap lost JVM time zone rules");
             server.getCommands().performPrefixedCommand(player.createCommandSourceStack(), "//perf neighbors on");
             test.assertTrue(session.getBlockChangeLimit() == 23 && session.getTimeout() == 112,
                     "Switched dimensions without retaining limits");
@@ -188,6 +210,7 @@ final class BrushHistoryLive {
             test.assertTrue(retained && player.level() == home, "Failed to restore the player or CUI state");
         }
         server.getCommands().performPrefixedCommand(player.createCommandSourceStack(), "//perf lighting on");
+        test.assertTrue(session.getTimeZone() == customZone, "Stale time zone after return");
         test.assertTrue(!session.isPlaceAtPos1(), "Returning restored stale placement");
         test.assertTrue(session.getBlockChangeLimit() == 7 && session.getTimeout() == 73,
                 "Returning to the original dimension restored pre-clamp settings");
@@ -291,6 +314,8 @@ final class BrushHistoryLive {
             session.setFastMode(true);
             session.setPlaceAtPos1(true);
             sessions.remove(actor);
+            test.assertTrue(sessions.get(actor).getTimeZone().equals(ZoneId.systemDefault())
+                    && SessionZone.read(player.getUUID().toString()).isEmpty(), "Stale snapshot time zone");
             test.assertTrue(!sessions.get(actor).isPlaceAtPos1(), "Stale placement");
             test.assertTrue(sessions.get(actor).getSideEffectSet() == SideEffectSet.defaults(), "Stale side effects");
             test.assertTrue(sessions.get(actor).getReorderMode() == EditSession.ReorderMode.FAST,
@@ -303,6 +328,7 @@ final class BrushHistoryLive {
             player.setItemInHand(InteractionHand.MAIN_HAND, hand);
             level.setBlockAndUpdate(at, previous);
         }
+        System.out.println("RF_TIMEZONE command, API, daylight saving, dimensions and retirement OK");
         System.out.println("RF_LIMITS command, API, permission cap, dimensions and reset OK");
         System.out.println("RF_EFFECTS fast, perf, brush and CUI across dimensions OK");
         System.out.println("RF_REORDER command and brush share mode, nested write rejected, retirement OK");

@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! A nested JVM edit may inspect the current mode while Rust owns the undo
 //! cursor. It must never change the buffering policy midway through an edit.
+pub(crate) mod zone;
+
 use super::{Actor, Placement, PlacementType, SESSIONS};
 use crate::{edit_session::reorder::Reorder, util::side_effect_set::SideEffectSet};
 use std::{
@@ -12,6 +14,7 @@ use std::{
 #[derive(Default)]
 pub(super) struct Policy {
     mode: Cell<Reorder>,
+    zone: RefCell<String>,
     effects: Cell<SideEffectSet>,
     pending_effects: Cell<Option<EffectOrigin>>,
     blocks: Cell<Option<i32>>,
@@ -99,6 +102,7 @@ fn reorder(identity: &[u8], action: i32) -> i32 {
             let Some(entry) = all.get(key) else { return 2 };
             if action == -1 {
                 entry.policy.mode.set(Reorder::Fast);
+                entry.policy.zone.borrow_mut().clear();
                 entry.policy.effects.set(SideEffectSet::defaults());
                 entry.policy.pending_effects.set(None);
                 entry.policy.blocks.set(None);

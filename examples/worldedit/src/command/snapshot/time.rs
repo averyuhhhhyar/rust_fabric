@@ -37,12 +37,7 @@ fn malformed() -> Error {
     Error::message("Invalid timestamp from JVM.")
 }
 
-pub(super) fn parse(
-    source: &mut Context,
-    timezone: &str,
-    raw: &str,
-    label: &str,
-) -> Result<(Timestamp, String)> {
+pub(super) fn parse(source: &mut Context, raw: &str, label: &str) -> Result<(Timestamp, String)> {
     let Some(query) = super::query::parse(raw) else {
         return Err(Error::bad_value(
             label,
@@ -50,7 +45,9 @@ pub(super) fn parse(
             "any date",
         ));
     };
-    let result = source.with_java(|java| boundary(java, timezone, &query))?;
+    let identity = source.player_id()?.unwrap_or_default();
+    let timezone = crate::local_session::zone::current(&identity);
+    let result = source.with_java(|java| boundary(java, &timezone, &query))?;
     if result.is_empty() {
         return Err(Error::bad_value(
             label,

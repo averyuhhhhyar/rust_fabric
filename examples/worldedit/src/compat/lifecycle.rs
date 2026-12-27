@@ -96,6 +96,32 @@ pub(crate) fn wand_changed(
 ) -> fabric::Result<()> {
 }
 
+#[fabric::java_method(
+    class = "com.sk89q.worldedit.fabric.internal.FabricWorldEdit",
+    name = "scriptChanged",
+    descriptor = "(Lnet/minecraft/server/level/ServerLevel;Ljava/lang/String;Ljava/lang/String;)V"
+)]
+pub(crate) fn script_changed(
+    java: &mut Java,
+    level: &JObject<'_>,
+    id: &str,
+    name: &str,
+) -> fabric::Result<()> {
+}
+
+#[fabric::java_method(
+    class = "com.sk89q.worldedit.fabric.internal.FabricWorldEdit",
+    name = "drawChanged",
+    descriptor = "(Lnet/minecraft/server/level/ServerLevel;Ljava/lang/String;Z)V"
+)]
+pub(crate) fn draw_changed(
+    java: &mut Java,
+    level: &JObject<'_>,
+    id: &str,
+    enabled: bool,
+) -> fabric::Result<()> {
+}
+
 struct Maintenance;
 
 impl fabric::event::filter::ServerTickPredicate for Maintenance {

@@ -45,7 +45,7 @@ pub(super) fn toggle(call: &mut Call, args: &mut Arguments) -> Result<()> {
             "This functionality is disabled (see WorldEdit configuration).",
         ));
     }
-    let active = call.state.draw_selection;
+    let active = call.state.preference.draw_selection;
     if requested == Some(active) {
         return Err(Error::message(if active {
             "Server CUI already enabled."
@@ -58,7 +58,8 @@ pub(super) fn toggle(call: &mut Call, args: &mut Arguments) -> Result<()> {
     } else {
         selection(call.state).and_then(Preview::bounds)
     };
-    call.state.draw_selection = !active;
+    call.state.preference.draw_selection = !active;
+    call.saved_change = Some(super::SavedChange::Draw(!active));
     send(call.source, bounds)?;
     if active {
         return call.info("Server CUI disabled.");
@@ -88,7 +89,7 @@ pub(super) struct Preview {
 }
 
 pub(super) fn preview(state: &LocalSession) -> Option<Preview> {
-    if !state.draw_selection {
+    if !state.preference.draw_selection {
         return None;
     }
     selection(state)
@@ -128,7 +129,7 @@ pub(super) fn changed(
     state: &LocalSession,
     prior: Option<Preview>,
 ) -> fabric::Result<()> {
-    if state.draw_selection {
+    if state.preference.draw_selection {
         let next = preview(state);
         if next != prior {
             let visible = settings::load(source)?.server_cui;
@@ -165,7 +166,7 @@ mod tests {
         let p = Point::new(-25, -60, -31);
         state.selector.set(true, p).unwrap();
         assert!(preview(&state).and_then(Preview::bounds).is_none());
-        state.draw_selection = true;
+        state.preference.draw_selection = true;
         assert_eq!(
             preview(&state).and_then(Preview::bounds),
             Some(CuboidRegion::new(Point::ZERO, Point::ZERO))

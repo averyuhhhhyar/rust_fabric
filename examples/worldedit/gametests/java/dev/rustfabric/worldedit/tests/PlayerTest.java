@@ -178,6 +178,24 @@ public final class PlayerTest {
         var world = actor.getWorld();
         var source = player.createCommandSourceStack();
         Consumer<String> run = text -> source.getServer().getCommands().performPrefixedCommand(source, text);
+        view.setUseServerCUI(true);
+        run.accept("//drawsel");
+        test.assertTrue(!view.shouldUseServerCUI(), "API display preference did not reach command");
+        run.accept("//drawsel");
+        test.assertTrue(view.shouldUseServerCUI(), "Command display preference did not reach API");
+        run.accept("//drawsel off");
+        test.assertTrue(!view.shouldUseServerCUI(), "Explicit display disable");
+        // Metadata only. This fixture never invokes a script command.
+        view.setLastScript("synthetic/雪");
+        try {
+            view.setLastScript("\ud800");
+            throw new AssertionError("Lost malformed script name");
+        } catch (IllegalArgumentException expected) {
+            test.assertTrue("synthetic/雪".equals(view.getLastScript()), "Failed write changed the saved name");
+        }
+        view.setLastScript(null);
+        test.assertTrue(view.getLastScript() == null, "Explicit name reset");
+        System.out.println("RF_PROFILE display command and metadata OK");
         CommandEventsLive.observe(test, player, run, "//pos1 32,160,32", true);
         var selector = view.getRegionSelector(world);
         test.assertTrue(!view.isSelectionDefined(world) && selector.getPrimaryPosition().equals(BlockVector3.at(32, 160, 32)),

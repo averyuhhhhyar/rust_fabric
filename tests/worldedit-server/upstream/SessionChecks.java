@@ -31,14 +31,20 @@ public final class SessionChecks {
         private final UUID id;
         private final Thread owner = Thread.currentThread();
         private Runnable beforeCheck = () -> {};
+        private Runnable beforeName = () -> {};
+        private Runnable beforeSave = () -> {};
         private boolean active = true;
         private boolean persistent;
 
         Key(int number) { id = new UUID(0, number); }
         public UUID getUniqueId() { return id; }
-        public String getName() { return "user-" + id.getLeastSignificantBits(); }
+        public String getName() {
+            beforeName.run();
+            return "user-" + id.getLeastSignificantBits();
+        }
         public boolean isPersistent() {
             if (Thread.currentThread() != owner) throw new AssertionError("background persistence check");
+            beforeSave.run();
             return persistent;
         }
         public boolean isActive() {
@@ -182,6 +188,66 @@ public final class SessionChecks {
         System.out.println("RF_SESSION detached saves, owner reload, foreign data and invalid files OK");
     }
 
+    private static void reentrant(SessionManager sessions, Path home) throws IOException {
+        var failures = new ArrayList<String>();
+        var queries = new ArrayList<String>();
+        boolean[] bypass = {true};
+        var key = new Key(5);
+        var owner = actor(key, queries, bypass);
+        var replacement = actor(new Key(5), queries, bypass);
+        var first = sessions.get(owner);
+        key.beforeName = () -> {
+            sessions.remove(owner);
+            assert sessions.get(replacement) != first;
+        };
+        if (sessions.findByName("user-5") == first) failures.add("stale name lookup");
+        assert sessions.findByName("user-5") == sessions.getIfPresent(replacement);
+        sessions.clear();
+
+        var transientOwner = actor(new Key(6), queries, bypass);
+        key.persistent = true;
+        var previous = sessions.get(owner);
+        previous.setUseServerCUI(true);
+        key.beforeSave = () -> {
+            sessions.remove(owner);
+            assert sessions.get(replacement) != previous;
+            sessions.get(transientOwner);
+        };
+        sessions.unload();
+        if (sessions.contains(owner) || sessions.contains(transientOwner)) failures.add("survived unload");
+        sessions.clear();
+        var directory = home.resolve("sessions");
+        assert !Files.exists(directory.resolve(key.id + ".json"));
+
+        // Trigger unload from the second callback, independent of map order.
+        // The first dirty snapshot must be durable before unload returns.
+        var left = new Key(7);
+        var right = new Key(8);
+        left.persistent = right.persistent = true;
+        var leftFile = directory.resolve(left.id + ".json");
+        var rightFile = directory.resolve(right.id + ".json");
+        var leftSession = sessions.get(actor(left, queries, bypass));
+        var rightSession = sessions.get(actor(right, queries, bypass));
+        leftSession.setUseServerCUI(true);
+        rightSession.setUseServerCUI(true);
+        int[] calls = {0};
+        left.beforeSave = right.beforeSave = () -> {
+            if (++calls[0] == 2) {
+                sessions.unload();
+                if (!Files.exists(leftFile) || !Files.exists(rightFile)) failures.add("post-unload write");
+            }
+        };
+        sessions.maintain();
+        assert calls[0] >= 2;
+        sessions.clear();
+        for (var file : List.of(leftFile, rightFile)) {
+            assert JsonParser.parseString(Files.readString(file)).getAsJsonObject().get("useServerCUI").getAsBoolean();
+            Files.delete(file);
+        }
+        Files.delete(directory);
+        assert failures.isEmpty() : failures;
+    }
+
     public static void main(String[] args) throws IOException {
         var home = Files.createTempDirectory(Path.of(".").toAbsolutePath().normalize(), "session-check-");
         var config = new LocalConfiguration() {
@@ -203,6 +269,7 @@ public final class SessionChecks {
         try {
             edit.getEventBus().post(new PlatformsRegisteredEvent());
             exercise(edit.getSessionManager(), config);
+            reentrant(edit.getSessionManager(), home);
             persistence(edit.getSessionManager(), home);
         } finally {
             edit.getSessionManager().unload();

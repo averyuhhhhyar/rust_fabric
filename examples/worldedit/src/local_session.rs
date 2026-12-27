@@ -3,7 +3,7 @@
 //! WorldEdit LocalSession and history, owned by the server thread.
 mod order;
 pub(crate) use order::{
-    EffectOrigin, SessionLimit, set_command_effects, set_command_order, set_command_placement,
+    EffectOrigin, SessionLimit, set_command_effects, set_command_order, set_command_placement, zone,
 };
 mod placement;
 mod preference;
@@ -24,8 +24,6 @@ use std::{cell::RefCell, collections::HashMap, rc::Rc};
 pub struct LocalSession {
     pub(crate) selector: Selector,
     pub(crate) preference: preference::Preference,
-    pub(crate) last_script: Option<String>,
-    pub(crate) draw_selection: bool,
     pub(crate) cui: crate::command::cui::Link,
     pub(crate) last_interaction: Option<(i64, bool)>,
     pub(crate) clipboard: Option<ClipboardHolder>,
@@ -34,7 +32,6 @@ pub struct LocalSession {
     pub(crate) distribution: Option<std::sync::Arc<[crate::command::distribution::Count]>>,
     pub(crate) mask: Option<Mask>,
     pub(crate) snapshot: Option<String>,
-    pub(crate) timezone: String,
     pub(crate) change_limit: Option<i32>,
     pub(crate) timeout: Option<i32>,
     pub(crate) trace: crate::command::trace::Trace,
@@ -110,8 +107,6 @@ impl Actor {
         let mut preference = std::mem::take(&mut self.pending_default);
         let mut history = History::default();
         let mut clipboard = None;
-        let mut last_script = None;
-        let mut drawing = false;
         let mut cui = crate::command::cui::Link::default();
         if let Some(last) = self.current.replace(dimension.clone())
             && let Some(previous) = self.worlds.get_mut(&last)
@@ -119,8 +114,6 @@ impl Actor {
             preference = std::mem::take(&mut previous.preference);
             history = std::mem::take(&mut previous.history);
             clipboard = previous.clipboard.take();
-            last_script = previous.last_script.take();
-            drawing = std::mem::take(&mut previous.draw_selection);
             cui = std::mem::take(&mut previous.cui);
             let old = std::mem::take(&mut previous.selector);
             selector = old.unassigned();
@@ -137,8 +130,6 @@ impl Actor {
         state.preference = preference;
         state.history = history;
         state.clipboard = clipboard;
-        state.last_script = last_script;
-        state.draw_selection = drawing;
         state.cui = cui;
         (state, &mut self.wands)
     }
@@ -235,8 +226,8 @@ mod tests {
             .update(false, crate::math::BlockVector3::ZERO);
         state.last_interaction = Some((9, false));
         let (state, _) = actor.in_world("two".into());
-        state.last_script = Some("saved".into());
-        state.draw_selection = true;
+        state.preference.last_script = Some("saved".into());
+        state.preference.draw_selection = true;
         actor.disconnect();
         actor.finish_input(epoch, "two", None, (9, true));
         assert!(
@@ -245,9 +236,9 @@ mod tests {
                 .values()
                 .all(|state| state.last_interaction.is_none())
         );
-        assert!(actor.current_mut().unwrap().draw_selection);
+        assert!(actor.current_mut().unwrap().preference.draw_selection);
         let (state, _) = actor.in_world("one".into());
-        assert_eq!(state.last_script.as_deref(), Some("saved"));
+        assert_eq!(state.preference.last_script.as_deref(), Some("saved"));
         assert_eq!(
             state.selector.primary,
             Some(crate::math::BlockVector3::ZERO)

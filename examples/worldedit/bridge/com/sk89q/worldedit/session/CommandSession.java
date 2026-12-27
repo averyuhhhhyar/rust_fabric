@@ -14,6 +14,7 @@ import com.sk89q.worldedit.command.tool.SinglePickaxe;
 import com.sk89q.worldedit.command.tool.Tool;
 import com.sk89q.worldedit.extension.platform.Actor;
 import com.sk89q.worldedit.fabric.FabricAdapter;
+import com.sk89q.worldedit.fabric.internal.FabricWorldEdit;
 import com.sk89q.worldedit.math.BlockVector3;
 import com.sk89q.worldedit.regions.Region;
 import com.sk89q.worldedit.regions.RegionSelector;
@@ -25,10 +26,12 @@ import com.sk89q.worldedit.world.item.ItemType;
 import dev.rustfabric.worldedit.LiveEdits;
 import dev.rustfabric.worldedit.PlayerSelection;
 import dev.rustfabric.worldedit.SessionPolicy;
+import dev.rustfabric.worldedit.SessionZone;
 import dev.rustfabric.worldedit.ToolBindings;
 import dev.rustfabric.worldedit.ToolInput;
 import java.lang.ref.WeakReference;
 import java.nio.charset.StandardCharsets;
+import java.time.ZoneId;
 import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.UUID;
@@ -40,7 +43,8 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 
 /** A live player's JVM selection view. Command state stays on the owner thread. */
-final class CommandSession extends LocalSession implements ToolInput.Owner, LiveEdits.Owner {
+final class CommandSession extends LocalSession implements ToolInput.Owner, LiveEdits.Owner,
+        FabricWorldEdit.Profile {
     private static final AtomicLong NEXT = new AtomicLong();
     private final String uid;
     private volatile long bindingId;
@@ -69,6 +73,11 @@ final class CommandSession extends LocalSession implements ToolInput.Owner, Live
     void attach() {
         bindingId = NEXT.incrementAndGet();
         history = new LiveEdits(this, uid, bindingId);
+        if (super.shouldUseServerCUI()) writeProfile(RESTORE | DRAW_ON, EMPTY);
+        String script = super.getLastScript();
+        if (script != null && StandardCharsets.UTF_8.newEncoder().canEncode(script)) {
+            writeProfile(RESTORE | SCRIPT, script.getBytes(StandardCharsets.UTF_8));
+        }
         RegionSelectorType saved = super.getDefaultRegionSelector();
         if (saved != null) {
             int code = saved.ordinal() + 1;
@@ -86,6 +95,48 @@ final class CommandSession extends LocalSession implements ToolInput.Owner, Live
         if (player == null || player.hasDisconnected()) return;
         if (select) ToolBindings.bind(player, selection, 1, bindingId);
         if (navigate) ToolBindings.bind(player, navigation, 2, bindingId);
+    }
+
+    // SessionPolicy.profile uses bit 8 during initial restoration and bit 9
+    // to confirm a completed command still owns the value after callbacks.
+    private static final int RESTORE = 0x100, VERIFY = 0x200;
+    private static final int DRAW_ON = 1, DRAW_OFF = 2, SCRIPT = 3, CLEAR_SCRIPT = 4;
+    private static final byte[] EMPTY = new byte[0];
+
+    private void writeProfile(int action, byte[] value) {
+        if (!SessionPolicy.profile(identity, action, value)) {
+            throw new IllegalStateException("Cannot change session settings during a mutation");
+        }
+    }
+
+    @Override public void setUseServerCUI(boolean enabled) {
+        if (bindingId != 0 && liveServer() != null) writeProfile(enabled ? DRAW_ON : DRAW_OFF, EMPTY);
+        super.setUseServerCUI(enabled);
+    }
+
+    @Override public void setLastScript(String name) {
+        if (bindingId != 0 && liveServer() != null) {
+            if (name != null && !StandardCharsets.UTF_8.newEncoder().canEncode(name)) {
+                throw new IllegalArgumentException("Invalid script name encoding");
+            }
+            if (name == null) writeProfile(CLEAR_SCRIPT, EMPTY);
+            else writeProfile(SCRIPT, name.getBytes(StandardCharsets.UTF_8));
+        }
+        super.setLastScript(name);
+    }
+
+    @Override public void rememberDraw(boolean enabled) {
+        int action = VERIFY | (enabled ? DRAW_ON : DRAW_OFF);
+        if (bindingId != 0 && liveServer() != null && SessionPolicy.profile(identity, action, EMPTY)) {
+            super.setUseServerCUI(enabled);
+        }
+    }
+
+    @Override public void rememberScript(String name) {
+        if (bindingId != 0 && liveServer() != null
+                && SessionPolicy.profile(identity, VERIFY | SCRIPT, name.getBytes(StandardCharsets.UTF_8))) {
+            super.setLastScript(name);
+        }
     }
 
     @Override public LiveEdits edits() {
@@ -257,6 +308,24 @@ final class CommandSession extends LocalSession implements ToolInput.Owner, Live
 
     @Override public void setTimeout(int value) {
         super.setTimeout(limit(true, true, value));
+    }
+
+    @Override public ZoneId getTimeZone() {
+        ZoneId current = super.getTimeZone();
+        if (bindingId == 0 || liveServer() == null) return current;
+        String name = SessionZone.read(uid);
+        if (!name.isEmpty() && !name.equals(current.getId())) {
+            ZoneId resolved = ZoneId.of(name);
+            if (!resolved.equals(current)) super.setTimezone(resolved);
+        }
+        return super.getTimeZone();
+    }
+
+    @Override public void setTimezone(ZoneId zone) {
+        if (bindingId != 0 && liveServer() != null && !SessionZone.store(uid, zone.getId())) {
+            throw new IllegalStateException("Cannot change the time zone during an edit");
+        }
+        super.setTimezone(zone);
     }
 
     @Deprecated

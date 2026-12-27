@@ -279,7 +279,7 @@ fn execute_in(
         has_world: player.is_some() || overridden,
         literal: spec.literals[0],
         child_command: command.contains(' '),
-        wand_change: None,
+        saved_change: None,
     };
     let mut usage = spec.usage;
     let result = match run {
@@ -299,7 +299,7 @@ fn execute_in(
             })
         }
     };
-    let wand_change = call.wand_change;
+    let saved_change = call.saved_change;
     // EditSession closes before the outer error handler. Successful
     // commands have already emitted their affected count here.
     // expand and contract notify CUI only after all direction groups
@@ -317,23 +317,36 @@ fn execute_in(
     }
     // A player with no saved settings need not materialize a JVM session
     // until the first persisted change. Do not hold a borrow over callbacks.
-    if (wand_change.is_some() || state.preference.revision() != preference)
+    if (saved_change.is_some() || state.preference.revision() != preference)
         && let Some(id) = player
     {
         drop(actor);
-        source.with_level_java(|java, level| match wand_change {
-            Some(change) => crate::compat::lifecycle::wand_changed(
+        source.with_level_java(|java, level| match saved_change {
+            Some(SavedChange::Wand(change)) => crate::compat::lifecycle::wand_changed(
                 java,
                 level,
                 &id,
                 &change.item,
                 change.action,
             ),
+            Some(SavedChange::Script(name)) => {
+                crate::compat::lifecycle::script_changed(java, level, &id, &name)
+            }
+            Some(SavedChange::Draw(enabled)) => {
+                crate::compat::lifecycle::draw_changed(java, level, &id, enabled)
+            }
             None => crate::compat::lifecycle::preference_changed(java, level, &id),
         })?;
     }
     // WorldEdit's CoreMcCommandWrapper does not propagate command-specific counts.
     Ok(0)
+}
+
+/// At most one durable change is published by a command.
+enum SavedChange {
+    Wand(tool::WandChange),
+    Script(String),
+    Draw(bool),
 }
 
 /// One synchronous call with exclusive access to its actor's LocalSession.
@@ -346,7 +359,7 @@ struct Call<'a, 'env, 'local> {
     has_world: bool,
     literal: &'static str,
     child_command: bool,
-    wand_change: Option<tool::WandChange>,
+    saved_change: Option<SavedChange>,
 }
 
 impl Call<'_, '_, '_> {

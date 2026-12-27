@@ -23,6 +23,7 @@ import dev.rustfabric.worldedit.IdleScope;
 import dev.rustfabric.worldedit.PlacementValues;
 import dev.rustfabric.worldedit.SessionPreferences;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -153,16 +154,7 @@ public class SessionManager {
         if (sessions.isEmpty()) return;
         sweeping = true;
         try {
-            var writes = new HashMap<UUID, Runnable>();
-            // isActive may remove an owner and create a new session for the same UUID.
-            new HashMap<>(sessions).forEach((id, stored) -> {
-                if (sessions.get(id) != stored) return;
-                boolean active = stored.key.isActive();
-                if (active) stored.lastActive = now;
-                else if (now - stored.lastActive <= EXPIRATION_GRACE) return;
-                capture(writes, id, stored);
-                if (!active && sessions.remove(id, stored)) stored.detach();
-            });
+            var writes = collect(now, false);
             if (!writes.isEmpty()) {
                 pending = Set.copyOf(writes.keySet());
                 // At most one outstanding batch. The closure owns no session map.
@@ -175,9 +167,37 @@ public class SessionManager {
         }
     }
 
-    private void capture(Map<UUID, Runnable> writes, UUID id, Stored stored) {
-        if (stored.profile == null || sessions.get(id) != stored) return;
-        if (!stored.key.isPersistent() || sessions.get(id) != stored) return;
+    private record Candidate(UUID id, Stored stored, boolean save, boolean expire) {}
+
+    private Map<UUID, Runnable> collect(long now, boolean all) {
+        // A key may replace an owner or even unload the manager. Finish all
+        // callbacks before resetting a dirty bit or reserving an async write.
+        var candidates = new ArrayList<Candidate>();
+        new HashMap<>(sessions).forEach((id, stored) -> {
+            if (sessions.get(id) != stored) return;
+            boolean expire = false;
+            if (!all) {
+                boolean active = stored.key.isActive();
+                if (sessions.get(id) != stored) return;
+                if (active) stored.lastActive = now;
+                else if (now - stored.lastActive <= EXPIRATION_GRACE) return;
+                else expire = true;
+            }
+            boolean save = stored.profile != null && stored.key.isPersistent();
+            if (save || expire) candidates.add(new Candidate(id, stored, save, expire));
+        });
+        var writes = new HashMap<UUID, Runnable>();
+        for (var candidate : candidates) {
+            var stored = candidate.stored();
+            var id = candidate.id();
+            if (sessions.get(id) != stored) continue;
+            if (candidate.save()) capture(writes, id, stored);
+            if (candidate.expire() && sessions.remove(id, stored)) stored.detach();
+        }
+        return writes;
+    }
+
+    private static void capture(Map<UUID, Runnable> writes, UUID id, Stored stored) {
         try {
             var update = stored.profile.capture(stored.session);
             if (update != null) writes.put(id, update);
@@ -200,8 +220,12 @@ public class SessionManager {
     public synchronized LocalSession findByName(String name) {
         Objects.requireNonNull(name);
         checkExpiry();
-        for (var stored : sessions.values()) {
-            if (name.equals(stored.key.getName())) return stored.session;
+        for (var entry : new HashMap<>(sessions).entrySet()) {
+            var stored = entry.getValue();
+            if (sessions.get(entry.getKey()) != stored) continue;
+            if (name.equals(stored.key.getName()) && sessions.get(entry.getKey()) == stored) {
+                return stored.session;
+            }
         }
         return null;
     }
@@ -224,7 +248,6 @@ public class SessionManager {
             } finally {
                 stored.checking = false;
             }
-            var writes = new HashMap<UUID, Runnable>();
             // isActive may remove or replace the same owner.
             stored = sessions.get(id);
         }
@@ -283,11 +306,11 @@ public class SessionManager {
         try {
             writer.join();
             pending = Set.of();
-            var writes = new HashMap<UUID, Runnable>();
-            for (var entry : new HashMap<>(sessions).entrySet()) {
-                capture(writes, entry.getKey(), entry.getValue());
-                if (sessions.remove(entry.getKey(), entry.getValue())) entry.getValue().detach();
-            }
+            var writes = collect(0, true);
+            // Also retire owners installed by a persistence callback while
+            // the snapshot was being inspected. They must not survive unload.
+            for (var stored : sessions.values()) stored.detach();
+            sessions.clear();
             // A server can immediately reopen this directory after unload.
             writes.values().forEach(Runnable::run);
         } finally {
