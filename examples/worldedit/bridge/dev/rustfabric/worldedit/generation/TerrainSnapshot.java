@@ -3,13 +3,10 @@
 
 package dev.rustfabric.worldedit.generation;
 
-import java.io.ByteArrayOutputStream;
-import java.io.DataOutputStream;
 import java.io.IOException;
 import java.util.LinkedHashMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.RegistryAccess;
-import net.minecraft.nbt.NbtIo;
 import net.minecraft.util.ProblemReporter;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
@@ -20,8 +17,6 @@ final class TerrainSnapshot {
     private TerrainSnapshot() {}
     // Matches Rust MAX_TERRAIN_CELLS. State + biome rows occupy at most 3 MiB.
     private static final int MAX_CELLS = 32 * 512 * 32;
-    private static final int MAX_TAG = 1 << 20;
-    private static final int TAG_BUDGET = 4 << 20;
 
     static boolean valid(int[] box, int minY, int height) {
         if (box.length < 6 || box.length > 38 || (box.length & 1) != 0 || height < 1 || height > 512) return false;
@@ -48,28 +43,13 @@ final class TerrainSnapshot {
         return true;
     }
 
-    private static final class TagBuffer extends ByteArrayOutputStream {
-        @Override public void write(int b) {
-            if (count == MAX_TAG) throw new IllegalArgumentException("Oversized generated tag");
-            super.write(b);
-        }
-        @Override public void write(byte[] bytes, int start, int length) {
-            if (length > MAX_TAG - count) throw new IllegalArgumentException("Oversized generated tag");
-            super.write(bytes, start, length);
-        }
-    }
-
     static byte[] encode(TerrainGrid grid, RegistryAccess registry, int[] box, boolean biomes)
             throws IOException {
         int count = box[3] * box[4] * box[5];
-        var payload = new ByteArrayOutputStream(6 + count * (biomes ? 6 : 4));
-        var out = new DataOutputStream(payload);
+        var payload = new GenerationPayload(6 + count * (biomes ? 6 : 4));
+        var out = payload.rows();
         var palette = new LinkedHashMap<String, Integer>();
         out.writeInt(count);
-        var tags = new ByteArrayOutputStream();
-        var sparse = new DataOutputStream(tags);
-        var buffer = new TagBuffer();
-        var tagOut = new DataOutputStream(buffer);
         var at = new BlockPos.MutableBlockPos();
 
         for (int index = 0; index < count; index++) {
@@ -101,17 +81,11 @@ final class TerrainSnapshot {
             if (entity == null) continue;
             var data = TagValueOutput.createWithContext(ProblemReporter.DISCARDING, registry);
             entity.saveWithId(data);
-            buffer.reset();
-            NbtIo.write(data.buildResult(), tagOut);
-            if (tags.size() > TAG_BUDGET - buffer.size() - 8) throw new IOException("Terrain tags too large");
-            sparse.writeInt(index);
-            sparse.writeInt(buffer.size());
-            buffer.writeTo(sparse);
+            payload.entity(index, data.buildResult());
         }
 
         out.writeShort(palette.size());
         for (var key : palette.keySet()) out.writeUTF(key);
-        tags.writeTo(out);
-        return payload.toByteArray();
+        return payload.finish();
     }
 }

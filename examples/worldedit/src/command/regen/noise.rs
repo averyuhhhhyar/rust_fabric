@@ -4,8 +4,8 @@
 //! Decode a complete detached FEATURES snapshot before opening the edit.
 //! The game supplies block states, optional biome palette indices, and
 //! sparse block-entity NBT from the same generation pass.
+use super::super::generation_data::Reader;
 use super::{Biome, BiomeVolume, Context, Error, JObject, Java, Point, Result, Selection, StateId};
-use crate::extent::schematic::nbt;
 use fabric::java::JByteArray;
 use std::{collections::BTreeMap, sync::Arc};
 
@@ -119,27 +119,11 @@ fn failure(code: u8) -> Error {
     })
 }
 
-struct Reader<'a>(&'a [u8]);
-impl<'a> Reader<'a> {
-    fn take(&mut self, n: usize) -> Result<&'a [u8]> {
-        self.0.split_off(..n).ok_or_else(invalid)
-    }
-    fn int(&mut self) -> Result<i32> {
-        Ok(i32::from_be_bytes(
-            self.take(4)?.try_into().map_err(|_| invalid())?,
-        ))
-    }
-    fn slot(&mut self) -> Result<u16> {
-        Ok(u16::from_be_bytes(
-            self.take(2)?.try_into().map_err(|_| invalid())?,
-        ))
-    }
-}
 fn decode(payload: &[u8], count: usize, biomes: bool) -> Result<Terrain> {
     if let [code] = payload {
         return Err(failure(*code));
     }
-    let mut input = Reader(payload);
+    let mut input = Reader::new(payload, invalid);
     if !(1..=super::CELLS).contains(&count) || input.int()? != count as i32 {
         return Err(invalid());
     }
@@ -174,25 +158,10 @@ fn decode(payload: &[u8], count: usize, biomes: bool) -> Result<Terrain> {
         palette.push(Biome::from_key(key).ok_or_else(invalid)?);
     }
     let biomes = biomes.then_some(BiomeVolume { palette, cells });
-    if input.0.len() > 4 << 20 {
-        return Err(invalid());
-    }
     let mut entities = BTreeMap::new();
-    while !input.0.is_empty() {
-        let row = input.int()? as usize;
-        let len = input.int()? as usize;
-        if row >= count
-            || len > 1 << 20
-            || entities
-                .last_key_value()
-                .is_some_and(|(&last, _)| last >= row)
-        {
-            return Err(invalid());
-        }
-        let bytes = input.take(len)?;
-        nbt::validate(bytes).map_err(|_| invalid())?;
-        entities.insert(row, Arc::from(bytes));
-    }
+    input.tags(count, |row, tag| {
+        entities.insert(row, tag);
+    })?;
     Ok(Terrain {
         states,
         biomes,

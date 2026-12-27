@@ -2,24 +2,24 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package dev.rustfabric.worldedit;
 
-import java.io.ByteArrayOutputStream;
-import java.io.DataOutputStream;
+import com.sk89q.worldedit.math.BlockVector3;
+import dev.rustfabric.worldedit.generation.GenerationPayload;
 import java.io.IOException;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
+import java.nio.ByteBuffer;
 import java.util.HashMap;
-import java.util.HexFormat;
-import java.util.LinkedHashMap;
 import java.util.Optional;
 import java.util.function.Predicate;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.core.registries.Registries;
-import net.minecraft.nbt.NbtIo;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.ProblemReporter;
 import net.minecraft.util.RandomSource;
 import net.minecraft.util.datafix.DataFixers;
 import net.minecraft.world.level.ChunkPos;
@@ -38,6 +38,7 @@ import net.minecraft.world.level.levelgen.feature.TreeFeature;
 import net.minecraft.world.level.levelgen.placement.PlacedFeature;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.minecraft.world.level.levelgen.structure.StructureCheck;
+import net.minecraft.world.level.storage.TagValueOutput;
 
 /**
  * Collect Minecraft's tree and feature writes without bypassing Rust masks and
@@ -47,8 +48,9 @@ import net.minecraft.world.level.levelgen.structure.StructureCheck;
 public final class FeaturePlacement implements InvocationHandler {
     private final ServerLevel level;
     private final RandomSource random = RandomSource.create();
-    private final LinkedHashMap<BlockPos, BlockState> writes = new LinkedHashMap<>();
-    private final HashMap<BlockPos, BlockEntity> entities = new HashMap<>();
+    private final Attempts attempts = new Attempts();
+    private final HashMap<BlockPos, BlockState> writes = new HashMap<>();
+    private final HashMap<BlockVector3, BlockEntity> entities = new HashMap<>();
 
     private FeaturePlacement(ServerLevel level) {
         this.level = level;
@@ -80,7 +82,7 @@ public final class FeaturePlacement implements InvocationHandler {
         return keys.toString();
     }
 
-    public static String generate(ServerLevel level, String kind, String key, int x, int y, int z) throws IOException {
+    public static byte[] generate(ServerLevel level, String kind, String key, int x, int y, int z) throws IOException {
         var capture = new FeaturePlacement(level);
         var view = (WorldGenLevel) Proxy.newProxyInstance(WorldGenLevel.class.getClassLoader(),
             new Class<?>[] {WorldGenLevel.class}, capture);
@@ -94,7 +96,7 @@ public final class FeaturePlacement implements InvocationHandler {
                 return capture.encode(feature != null && feature.place(view, generator, capture.random, origin));
             }
             var tree = level.registryAccess().lookupOrThrow(Registries.PLACED_FEATURE).getValue(id);
-            if (tree == null || !tree(tree)) return "0\n";
+            if (tree == null || !tree(tree)) return capture.encode(false);
             // TreeGenerator attempts up to ten placements on the same edit session.
             for (int i = 0; i < 10; ++i) {
                 if (tree.place(view, generator, capture.random, origin)) {
@@ -104,7 +106,7 @@ public final class FeaturePlacement implements InvocationHandler {
             return capture.encode(false);
         } catch (UnsupportedOperationException unsupported) {
             // Some decorators require live access. Discard the isolated plan.
-            return "unsupported\n";
+            return new byte[] {2};
         }
     }
 
@@ -154,40 +156,87 @@ public final class FeaturePlacement implements InvocationHandler {
         return state == null ? level.getBlockState(pos) : state;
     }
 
-    private boolean write(BlockPos pos, BlockState state) {
-        if (!level.isInWorldBounds(pos) || read(pos) == state) return false;
-        if (writes.size() >= 65536) throw new UnsupportedOperationException("oversized placement");
-        pos = pos.immutable();
-        writes.put(pos, state);
-        entities.remove(pos);
-        if (state.hasBlockEntity() && state.getBlock() instanceof EntityBlock block) {
-            var entity = block.newBlockEntity(pos, state);
-            if (entity != null) entities.put(pos, entity);
+    // The limit and mask wrap setBlock itself. Repeated positions, identical
+    // states and the separate block-entity writes at close are all attempts.
+    // Keep only the latest proposed state for reads, but never coalesce rows.
+    static final class Attempts {
+        private final GenerationPayload payload = new GenerationPayload(5 + 16 * 64);
+        private int count;
+
+        int append(int x, int y, int z, int state) {
+            if (count >= 65_536) throw new UnsupportedOperationException("Oversized placement");
+            try {
+                var out = payload.rows();
+                if (count == 0) {
+                    out.writeBoolean(false);
+                    out.writeInt(0);
+                }
+                out.writeInt(x);
+                out.writeInt(y);
+                out.writeInt(z);
+                out.writeInt(state);
+                return count++;
+            } catch (IOException impossible) {
+                throw new AssertionError("In-memory placement buffer failed", impossible);
+            }
         }
-        return true;
+
+        void entity(int row, CompoundTag tag) throws IOException {
+            payload.entity(row, tag);
+        }
+
+        byte[] finish(boolean success) throws IOException {
+            if (count == 0) return new byte[] {(byte) (success ? 1 : 0), 0, 0, 0, 0};
+            var data = payload.finish();
+            // Patch the header only after all writes, including tags, succeeded.
+            ByteBuffer.wrap(data).put((byte) (success ? 1 : 0)).putInt(count);
+            return data;
+        }
     }
 
-    private String encode(boolean success) throws IOException {
-        var result = new StringBuilder(success ? "1\n" : "0\n");
-        for (var entry : writes.entrySet()) {
-            var pos = entry.getKey();
-            result.append(pos.getX()).append(' ').append(pos.getY()).append(' ')
-                .append(pos.getZ()).append(' ').append(Block.getId(entry.getValue()));
-            var entity = entities.get(pos);
-            if (entity != null) {
-                var tag = entity.saveWithFullMetadata(level.registryAccess());
-                tag.remove("x");
-                tag.remove("y");
-                tag.remove("z");
-                var bytes = new ByteArrayOutputStream();
-                NbtIo.write(tag, new DataOutputStream(bytes));
-                result.append(' ').append(HexFormat.of().formatHex(bytes.toByteArray()));
-            }
-            if (result.length() > 8 * 1024 * 1024) return "unsupported\n";
-            result.append('\n');
-        }
-        return result.toString();
+    private static BlockVector3 at(BlockPos pos) {
+        return BlockVector3.at(pos.getX(), pos.getY(), pos.getZ());
     }
+
+    private int record(int x, int y, int z, BlockState state) {
+        int id = Block.getId(state);
+        if (Block.stateById(id) != state) {
+            throw new UnsupportedOperationException("Unregistered placement state");
+        }
+        return attempts.append(x, y, z, id);
+    }
+
+    private boolean write(BlockPos pos, BlockState state) {
+        if (!level.isInWorldBounds(pos)) return false;
+        boolean changed = read(pos) != state;
+        record(pos.getX(), pos.getY(), pos.getZ(), state);
+        pos = pos.immutable();
+        writes.put(pos, state);
+        if (state.hasBlockEntity() && state.getBlock() instanceof EntityBlock block) {
+            var entity = block.newBlockEntity(pos, state);
+            if (entity != null) {
+                entities.put(at(pos), entity);
+                return changed;
+            }
+        }
+        if (!entities.isEmpty()) entities.remove(at(pos));
+        return changed;
+    }
+
+    private byte[] encode(boolean success) throws IOException {
+        // Mirror CoreMcServerLevelDelegateProxy.close. BlockVector3 keys give
+        // the source map's order when a limit cuts through the final writes.
+        for (var entry : entities.entrySet()) {
+            var point = entry.getKey();
+            var entity = entry.getValue();
+            int row = record(point.x(), point.y(), point.z(), entity.getBlockState());
+            var tag = TagValueOutput.createWithContext(ProblemReporter.DISCARDING, level.registryAccess());
+            entity.saveWithId(tag);
+            attempts.entity(row, tag.buildResult());
+        }
+        return attempts.finish(success);
+    }
+
 
     @Override
     @SuppressWarnings("unchecked")
@@ -202,14 +251,16 @@ public final class FeaturePlacement implements InvocationHandler {
             case "setBlock", "setBlockAndUpdate" -> write((BlockPos) args[0], (BlockState) args[1]);
             case "removeBlock", "destroyBlock" -> write((BlockPos) args[0], Blocks.AIR.defaultBlockState());
             case "getBlockEntity" -> {
-                var entity = entities.get((BlockPos) args[0]);
+                var entity = entities.get(at((BlockPos) args[0]));
                 if (args.length == 1) yield entity;
                 yield Optional.ofNullable(entity).filter(e -> e.getType() == args[1]);
             }
             case "getRandom" -> random;
             case "scheduleTick", "blockUpdated", "setCurrentlyGenerating" -> null;
             case "ensureCanWrite" -> level.isInWorldBounds((BlockPos) args[0]);
-            case "getMaxY", "getMinY", "getHeight", "getHeightmapPos", "getSeed", "getBiome",
+            // Explicit features run against this world on the server thread.
+            // Forward the scalar snow and mushroom checks, never the light engine.
+            case "getBrightness", "getRawBrightness", "getMaxY", "getMinY", "getHeight", "getHeightmapPos", "getSeed", "getBiome",
                  "registryAccess", "isOutsideBuildHeight", "getSeaLevel", "dimensionType" -> {
                 try {
                     yield method.invoke(level, args);

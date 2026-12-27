@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! GenerationCommands feature placement. Java supplies a bounded, owned
 //! plan. Only the normal edit session can apply it or create an undo entry.
-use super::{Arguments, Call, Point, Result};
+use super::{Arguments, Call, Point, Result, generation_data::Reader};
 use crate::{Error, edit_session::EditSession};
 use fabric::server::blocks::StateId;
 use fabric::{
-    java::{JObject, Java},
+    java::{JByteArray, JObject, Java},
     server::commands::Context,
 };
 use std::sync::Arc;
@@ -21,17 +21,17 @@ fn registry(java: &mut Java, level: &JObject<'_>, kind: &str) -> fabric::Result<
 #[fabric::java_method(
     class = "dev.rustfabric.worldedit.FeaturePlacement",
     name = "generate",
-    descriptor = "(Lnet/minecraft/server/level/ServerLevel;Ljava/lang/String;Ljava/lang/String;III)Ljava/lang/String;"
+    descriptor = "(Lnet/minecraft/server/level/ServerLevel;Ljava/lang/String;Ljava/lang/String;III)[B"
 )]
-fn generate(
-    java: &mut Java,
-    level: &JObject<'_>,
+fn generate<'a>(
+    java: &mut Java<'_, 'a>,
+    level: &JObject<'a>,
     kind: &str,
     key: &str,
     x: i32,
     y: i32,
     z: i32,
-) -> fabric::Result<String> {
+) -> fabric::Result<JObject<'a>> {
 }
 
 #[derive(Clone, Copy)]
@@ -78,33 +78,32 @@ fn invalid() -> Error {
     Error::message("Invalid feature placement data.")
 }
 
-fn decode(row: &str) -> Result<Change> {
-    let mut fields = row.split(' ');
-    let mut number = || {
-        fields
-            .next()
-            .and_then(|s| s.parse::<i32>().ok())
-            .ok_or_else(invalid)
-    };
-    let at = Point::new(number()?, number()?, number()?);
-    let block = StateId::from_raw(number()?).ok_or_else(invalid)?;
-    let tag = if let Some(hex) = fields.next() {
-        if fields.next().is_some()
-            || !hex.is_ascii()
-            || hex.is_empty()
-            || !hex.len().is_multiple_of(2)
-        {
-            return Err(invalid());
-        }
-        let bytes = (0..hex.len())
-            .step_by(2)
-            .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).map_err(|_| invalid()))
-            .collect::<Result<Vec<_>>>()?;
-        Some(Arc::from(bytes))
-    } else {
-        None
-    };
-    Ok(Change { at, block, tag })
+fn decode(data: &[u8]) -> Result<(bool, Vec<Change>)> {
+    // The outcome describes placement, independently of any writes already
+    // produced by a failed tree attempt. Only the unsupported code discards it.
+    if data == [2] {
+        return Err(Error::message(
+            "This generator requires unsupported world access.",
+        ));
+    }
+    let (&outcome, body) = data.split_first().ok_or_else(invalid)?;
+    let mut input = Reader::new(body, invalid);
+    let count = input.int()? as usize;
+    if outcome > 1 || count > 65_536 || body.len() < 4 + 16 * count {
+        return Err(invalid());
+    }
+    let mut changes = Vec::with_capacity(count);
+    for _ in 0..count {
+        let at = Point::new(input.int()?, input.int()?, input.int()?);
+        let block = StateId::from_raw(input.int()?).ok_or_else(invalid)?;
+        changes.push(Change {
+            at,
+            block,
+            tag: None,
+        });
+    }
+    input.tags(count, |row, tag| changes[row].tag = Some(tag))?;
+    Ok((outcome == 1, changes))
 }
 
 pub(super) fn place(kind: Kind, edit: &mut EditSession, point: Point, key: &str) -> Result<bool> {
@@ -122,20 +121,11 @@ pub(super) fn place_masked(
     // writes from a failed attempt and only the states that passed masks.
     edit.flush()?;
     let data = edit.registry().0.with_level_java(|java, level| {
-        generate(java, level, kind.key(), key, point.x, point.y, point.z)
+        let result = generate(java, level, kind.key(), key, point.x, point.y, point.z)?;
+        let array = java.env.cast_local::<JByteArray>(result)?;
+        java.env.convert_byte_array(&array)
     })?;
-    let mut lines = data.lines();
-    let success = match lines.next() {
-        Some("1") => true,
-        Some("0") => false,
-        Some("unsupported") => {
-            return Err(Error::message(
-                "This generator requires unsupported world access.",
-            ));
-        }
-        _ => return Err(invalid()),
-    };
-    let writes = lines.map(decode).collect::<Result<Vec<_>>>()?;
+    let (success, writes) = decode(&data)?;
     for change in writes {
         edit.queue_masked(
             change.at,
@@ -185,14 +175,50 @@ pub(super) fn run(call: &mut Call, args: &mut Arguments) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
     #[test]
     fn decode_owns_coordinates_and_entity_payloads() {
-        let change = decode("-21 -1 7 5 0a000000").unwrap();
-        assert_eq!(change.at, Point::new(-21, -1, 7));
-        assert_eq!(change.block.raw(), 5);
-        assert_eq!(change.tag.as_deref(), Some(&[10, 0, 0, 0][..]));
-        for row in ["-1", "0 0 0 -1", "0 0 0 1 f", "0 0 0 1 é", "0 0 0 1 00 00"] {
-            assert!(decode(row).is_err());
+        let mut frame = vec![0];
+        for value in [2_i32, -21, -1, 7, 5, 17, 64, -8, 4, 1, 4] {
+            frame.extend(value.to_be_bytes());
         }
+        frame.extend([10, 0, 0, 0]);
+        let (success, rows) = decode(&frame).unwrap();
+        assert!(!success, "a failed attempt can still have edits");
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].at, Point::new(-21, -1, 7));
+        assert_eq!(rows[0].block.raw(), 5);
+        assert!(rows[0].tag.is_none());
+        assert_eq!(rows[1].at, Point::new(17, 64, -8));
+        assert_eq!(rows[1].tag.as_deref(), Some(&[10, 0, 0, 0][..]));
+        frame[0] = 1;
+        let header = 5 + 2 * 16;
+        assert!(decode(&frame[..header]).unwrap().0);
+        for end in 0..frame.len() {
+            if end != header {
+                assert!(decode(&frame[..end]).is_err(), "{end}");
+            }
+        }
+        for offset in [0, 1, 17, 33, 37, 41, 45] {
+            let mut corrupt = frame.clone();
+            corrupt[offset] = 255;
+            assert!(decode(&corrupt).is_err(), "{offset}");
+        }
+        assert!(decode(&[2]).is_err());
+        assert!(decode(&[2, 0, 0, 0, 0]).is_err());
+        assert!(!decode(&[0, 0, 0, 0, 0]).unwrap().0);
+    }
+
+    #[test]
+    fn accept_full_write_window_and_bound_counts_before_allocating() {
+        let mut frame = vec![1];
+        frame.extend(65_536_i32.to_be_bytes());
+        frame.resize(5 + 16 * 65_536, 0);
+        let (success, rows) = decode(&frame).unwrap();
+        assert!(success);
+        assert_eq!(rows.len(), 65_536);
+        frame.extend([0; 16]);
+        frame[4] = 1;
+        assert!(decode(&frame).is_err());
     }
 }
