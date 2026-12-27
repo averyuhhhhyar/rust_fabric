@@ -135,6 +135,7 @@ public final class LiveEdits {
         final boolean redo;
         final Function<World, EditSession> factory;
         EditSession edit;
+        Archive archive;
         RuntimeException failure;
 
         Attempt(LiveEdits live, BlockBag bag, Actor actor, boolean redo, Function<World, EditSession> factory) {
@@ -146,59 +147,112 @@ public final class LiveEdits {
         }
     }
 
-    public static boolean materialize(Object raw, String dimension, long instance, int slot, int[] rows,
-                                      int blocks, byte[] previous, byte[] current, String palette) {
-        if (rows.length % 5 != 0 || rows.length > 65_536 * 5 || blocks < 0 || blocks > rows.length / 5) {
-            return false;
+
+    // Only this synchronous attempt owns the staged archive. The byte streams
+    // and palette are bounded per edit, not per invocation.
+    private static final class Archive {
+        final ServerPlayer player;
+        final ServerLevel level;
+        final int slot;
+        final int blocks;
+        final int total;
+        final TransferTags previous;
+        final TransferTags current;
+        final BiomeType[] biomes;
+        EditSession draft;
+        int next;
+
+        Archive(Attempt request, ServerPlayer player, ServerLevel level, int slot, int blocks, int total,
+                byte[] previous, byte[] current, String palette) throws IOException {
+            this.player = player;
+            this.level = level;
+            this.slot = slot;
+            this.blocks = blocks;
+            this.total = total;
+            this.previous = new TransferTags(previous);
+            this.current = new TransferTags(current);
+            if (palette.length() > 1 << 20) throw new IOException("Oversized biome palette");
+            var names = palette.isEmpty() ? new String[0] : palette.split("\n", -1);
+            if (names.length > 2 * (total - blocks)) throw new IOException("Invalid biome palette");
+            biomes = new BiomeType[names.length];
+            if (names.length != 0) {
+                var registry = level.registryAccess().lookupOrThrow(Registries.BIOME);
+                for (int i = 0; i < names.length; i++) {
+                    var id = Identifier.tryParse(names[i]);
+                    if (id == null || registry.getValue(id) == null) throw new IOException("Unknown biome");
+                    biomes[i] = BiomeType.REGISTRY.get(names[i]);
+                    if (biomes[i] == null) throw new IOException("Unknown biome type");
+                }
+            }
+            draft = request.factory.apply(FabricAdapter.get().fromNativeWorld(level));
         }
+
+        boolean append(int[] rows) throws IOException {
+            var changes = draft.getChangeSet();
+            for (int i = 0; i < rows.length; i += 5) {
+                var point = BlockVector3.at(rows[i], rows[i + 1], rows[i + 2]);
+                int old = rows[i + 3];
+                int value = rows[i + 4];
+                if (next < blocks) {
+                    var before = BlockStateIdAccess.getBlockStateById(old);
+                    var after = BlockStateIdAccess.getBlockStateById(value);
+                    if (before == null || after == null) return false;
+                    changes.add(new BlockChange(point, previous.block(next, before), current.block(next, after)));
+                } else {
+                    if (old < 0 || old >= biomes.length || value < 0 || value >= biomes.length) return false;
+                    changes.add(new BiomeChange3D(point, biomes[old], biomes[value]));
+                }
+                next++;
+            }
+            return true;
+        }
+
+        void close() {
+            var edit = draft;
+            draft = null;
+            if (edit != null) edit.close();
+        }
+    }
+
+    public static boolean materialize(Object raw, String dimension, long instance, int slot, int[] rows,
+                                      int blocks, int offset, int total, byte[] previous, byte[] current,
+                                      String palette) {
+        if (total < 1 || total > 4 * 65_536 || blocks < 0 || blocks > total || slot < 0
+                || offset < 0 || offset >= total || rows.length != 5 * Math.min(total - offset, 65_536)
+                || Thread.currentThread().isInterrupted()) return false;
         var request = (Attempt) raw;
         var live = request.live;
-        var server = live.session.historyPlayer().level().getServer();
-        var level = server.getLevel(ResourceKey.create(Registries.DIMENSION, Identifier.parse(dimension)));
+        if (live.session.edits() != live) return false;
+        var player = live.session.historyPlayer();
+        var server = player.level().getServer();
+        var key = ResourceKey.create(Registries.DIMENSION, Identifier.parse(dimension));
+        var level = server.getLevel(key);
         if (level == null || HistoryWorld.identify(level) != instance) return false;
-        var names = palette.isEmpty() ? new String[0] : palette.split("\n");
-        var biomes = new BiomeType[names.length];
-        if (names.length != 0) {
-            var registry = level.registryAccess().lookupOrThrow(Registries.BIOME);
-            for (int i = 0; i < names.length; i++) {
-                var id = Identifier.tryParse(names[i]);
-                if (id == null || registry.getValue(id) == null) return false;
-                biomes[i] = BiomeType.REGISTRY.get(names[i]);
-                if (biomes[i] == null) return false;
+        try {
+            if (offset == 0) {
+                if (request.archive != null) return false;
+                request.archive = new Archive(request, player, level, slot, blocks, total, previous, current, palette);
+            } else if (previous != null || current != null || !palette.isEmpty()) {
+                return false;
             }
-        }
-        // The archived edit records changes only. Publish it after the
-        // complete page has resolved against this exact world instance.
-        var edit = request.factory.apply(FabricAdapter.get().fromNativeWorld(level));
-        try (edit) {
-            var changes = edit.getChangeSet();
-            var oldTags = new TransferTags(previous);
-            var newTags = new TransferTags(current);
-            for (int i = 0; i < blocks * 5; i += 5) {
-                var before = BlockStateIdAccess.getBlockStateById(rows[i + 3]);
-                var after = BlockStateIdAccess.getBlockStateById(rows[i + 4]);
-                if (before == null || after == null) return false;
-                var point = BlockVector3.at(rows[i], rows[i + 1], rows[i + 2]);
-                changes.add(new BlockChange(point, oldTags.block(i / 5, before), newTags.block(i / 5, after)));
-            }
-            oldTags.finish();
-            newTags.finish();
-            for (int i = blocks * 5; i < rows.length; i += 5) {
-                int oldIndex = rows[i + 3];
-                int newIndex = rows[i + 4];
-                if (oldIndex < 0 || oldIndex >= biomes.length || newIndex < 0 || newIndex >= biomes.length) {
-                    return false;
-                }
-                var point = BlockVector3.at(rows[i], rows[i + 1], rows[i + 2]);
-                changes.add(new BiomeChange3D(point, biomes[oldIndex], biomes[newIndex]));
-            }
+            var archive = request.archive;
+            if (archive == null || archive.draft == null || archive.slot != slot || archive.level != level
+                    || archive.player != player || archive.blocks != blocks || archive.total != total
+                    || archive.next != offset || !archive.append(rows)) return false;
+            if (archive.next != total) return true;
+            archive.previous.finish();
+            archive.current.finish();
+            var edit = archive.draft;
+            archive.close();
+            if (Thread.currentThread().isInterrupted() || live.session.edits() != live
+                    || live.session.historyPlayer() != player || server.getLevel(key) != level) return false;
+            live.store(slot, edit);
+            return true;
         } catch (IOException malformed) {
             return false;
         }
-        if (live.session.edits() != live) return false;
-        live.store(slot, edit);
-        return true;
     }
+
 
     public static boolean invoke(Object raw, int slot, long instance) {
         var request = (Attempt) raw;
@@ -223,7 +277,12 @@ public final class LiveEdits {
         checkOwner();
         replay = callback;
         var request = new Attempt(this, bag, actor, redo, factory);
-        int status = HistoryBindings.step(request, identity, binding, redo);
+        int status;
+        try {
+            status = HistoryBindings.step(request, identity, binding, redo);
+        } finally {
+            if (request.archive != null) request.archive.close();
+        }
         if (request.failure != null) throw request.failure;
         if (status == -2) throw new UnsupportedOperationException("Use the history command for a native edit");
         if (status < 0) throw new IllegalStateException("The history entry is unavailable");

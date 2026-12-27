@@ -84,6 +84,54 @@ final class BrushHistoryLive {
     }
 
 
+    private static Object[] column(GameTestHelper test, int x, int y, int z) {
+        var chunk = test.getLevel().getChunk(x >> 4, z >> 4);
+        var cells = new Object[16 * 257 * 16];
+        int i = 0;
+        for (int dy = 0; dy < 257; dy++) {
+            for (int dz = 0; dz < 16; dz++) {
+                for (int dx = 0; dx < 16; dx++) {
+                    cells[i++] = chunk.getBiome(x + dx, y + dy, z + dz).value();
+                }
+            }
+        }
+        return cells;
+    }
+
+    private static void pagedHistory(GameTestHelper test, LocalSession session, Player actor,
+                                     Consumer<String> run, BlockPos at, String coordinates) {
+        // Use exactly one loaded chunk. The upper 256 entries need a second transfer.
+        int x = at.getX() & -16;
+        int z = at.getZ() & -16;
+        int y = test.getLevel().getMinY();
+        var before = column(test, x, y, z);
+        var high = FabricAdapter.get().adapt(new BlockPos(x + 15, y + 256, z + 15));
+        var world = actor.getWorld();
+        var target = world.getBiome(high).id().equals("minecraft:desert") ? "minecraft:plains" : "minecraft:desert";
+        session.clearHistory();
+        try {
+            run.accept("//pos1 " + x + "," + y + "," + z);
+            run.accept("//pos2 " + (x + 15) + "," + (y + 256) + "," + (z + 15));
+            run.accept("//setbiome " + target);
+            var after = column(test, x, y, z);
+            test.assertTrue(world.getBiome(high).id().equals(target)
+                    && java.util.Arrays.stream(after).allMatch(cell -> cell == after[0]), "Incomplete column edit");
+            var full = session.undo(null, actor);
+            test.assertTrue(full != null && full.size() == before.length
+                    && java.util.Arrays.equals(before, column(test, x, y, z)), "Missing page during biome undo");
+            test.assertTrue(session.redo(null, actor) == full && java.util.Arrays.equals(after, column(test, x, y, z)),
+                    "Paged redo changed content or identity");
+            run.accept("//undo");
+            test.assertTrue(java.util.Arrays.equals(before, column(test, x, y, z)), "Incomplete paged command undo");
+        } finally {
+            run.accept("//pos1 " + coordinates);
+            run.accept("//pos2 " + coordinates);
+            session.clearHistory();
+        }
+        System.out.println("RF_HISTORY_PAGES 65792 native rows, API identity and command undo OK");
+    }
+
+
     private static void raisedHistory(GameTestHelper test, LocalSession session, Player actor,
                                       Consumer<String> run, BlockPos at) throws Exception {
         int previous = LocalSession.MAX_HISTORY_SIZE;
@@ -434,6 +482,7 @@ final class BrushHistoryLive {
             test.assertTrue(level.getBlockState(at).is(Blocks.DIRT), "Direct clear left stale command edits");
             raisedHistory(test, session, actor, run, at);
             richHistory(test, session, actor, run, at);
+            pagedHistory(test, session, actor, run, at, coordinates);
             var detached = MaskLive.run(test, actor, session, run, at);
 
             session.remember(original);

@@ -130,6 +130,9 @@ impl ChangeSet {
     }
 
     fn bytes(&self) -> usize {
+        if let Some(ticket) = &self.live {
+            return ticket.charge;
+        }
         // Include allocation capacity plus a conservative per-entry allowance
         // for the two maps. Shared payloads are counted for each edit.
         self.occupants

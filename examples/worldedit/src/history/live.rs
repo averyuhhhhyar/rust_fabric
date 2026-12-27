@@ -16,6 +16,8 @@ pub(super) struct Ticket {
     identity: Arc<str>,
     owner: i64,
     slot: i32,
+    // Do not extend the native retention budget just because ownership moved.
+    pub(super) charge: usize,
 }
 
 #[fabric::java_method(
@@ -57,7 +59,7 @@ fn invoke(
 #[allow(clippy::too_many_arguments)]
 #[fabric::java_method(
     class = "dev.rustfabric.worldedit.LiveEdits",
-    descriptor = "(Ljava/lang/Object;Ljava/lang/String;JI[II[B[BLjava/lang/String;)Z"
+    descriptor = "(Ljava/lang/Object;Ljava/lang/String;JI[IIII[B[BLjava/lang/String;)Z"
 )]
 fn materialize(
     java: &mut Java,
@@ -67,21 +69,37 @@ fn materialize(
     slot: i32,
     rows: &JObject<'_>,
     blocks: i32,
+    offset: i32,
+    total: i32,
     before: &JObject<'_>,
     after: &JObject<'_>,
     palette: &str,
 ) -> fabric::Result<bool> {
 }
 
-// Build one bounded page before touching the JVM or advancing the cursor.
-// Native replay writes the blocks, then the biome edits. The public history
-// walks that same sequence backwards for undo. Source palette slots are
-// batch-local, so translate both sides by key in order of first occurrence.
+// Cap the whole transfer, including repeated writes. Prepare all rows before
+// opening an archived EditSession. A partial transfer never claims a slot.
+const MAX_ROWS: usize = 4 * super::BATCH;
+
 struct Page {
     rows: Vec<[i32; 5]>,
     before: Vec<u8>,
     after: Vec<u8>,
     palette: String,
+}
+
+impl Page {
+    // A single palette and a single pair of tag streams cover all windows.
+    // Both the tag keys and the block-to-biome boundary are global row indices.
+    fn send(&self, mut receive: impl FnMut(i32, &[i32]) -> Result<bool>) -> Result<()> {
+        for (index, rows) in self.rows.chunks(super::BATCH).enumerate() {
+            let offset = (index * super::BATCH) as i32;
+            if !receive(offset, rows.as_flattened())? {
+                return Err(unavailable());
+            }
+        }
+        Ok(())
+    }
 }
 
 fn page(change: &ChangeSet) -> Option<Page> {
@@ -90,7 +108,7 @@ fn page(change: &ChangeSet) -> Option<Page> {
         .biomes
         .iter()
         .try_fold(count, |n, b| n.checked_add(b.len()))?;
-    if !(1..=super::BATCH).contains(&n) || !change.occupants.is_empty() {
+    if !(1..=MAX_ROWS).contains(&n) || !change.occupants.is_empty() {
         return None;
     }
     let mut out = Page {
@@ -249,6 +267,7 @@ impl History {
             identity,
             owner,
             slot,
+            charge: 0,
         });
         (slot, kept)
     }
@@ -342,25 +361,32 @@ fn step<'a>(
                 failure = -2;
                 return Err(unavailable());
             };
-            let cells = data.rows.as_flattened();
             let before = tag_array(java, &data.before)?;
             let after = tag_array(java, &data.after)?;
-            let work = java.env.new_int_array(cells.len())?;
-            work.set_region(java.env, 0, cells)?;
-            if !materialize(
-                java,
-                &request,
-                &change.dimension,
-                change.instance,
-                free,
-                &work,
-                change.blocks.len() as i32,
-                &before,
-                &after,
-                &data.palette,
-            )? {
-                return Err(unavailable());
-            }
+            let empty = JObject::null();
+            data.send(|offset, cells| {
+                let work = java.env.new_int_array(cells.len())?;
+                work.set_region(java.env, 0, cells)?;
+                let (old, new, names) = if offset == 0 {
+                    (&before, &after, data.palette.as_str())
+                } else {
+                    (&empty, &empty, "")
+                };
+                Ok(materialize(
+                    java,
+                    &request,
+                    &change.dimension,
+                    change.instance,
+                    free,
+                    &work,
+                    change.blocks.len() as i32,
+                    offset,
+                    data.rows.len() as i32,
+                    old,
+                    new,
+                    names,
+                )?)
+            })?;
             // The mutable public edit now owns this occurrence. Subsequent
             // command/API calls must replay that exact object, even after
             // observers change its ChangeSet or recording policy.
@@ -368,6 +394,7 @@ fn step<'a>(
                 identity: identity.into(),
                 owner,
                 slot: free,
+                charge: change.bytes(),
             });
             change.blocks = Vec::new();
             change.biomes = Vec::new();
@@ -443,6 +470,96 @@ mod tests {
             .occupants
             .push(crate::extent::entities::Changes::interrupted_redo());
         assert!(page(&change).is_none());
+    }
+
+    fn repeated(count: usize) -> ChangeSet {
+        use fabric::server::blocks::{BlockPos, StateId};
+        let mut change = ChangeSet::default();
+        let air = StateId::from_raw(0).unwrap();
+        let stone = StateId::from_raw(1).unwrap();
+        for x in 0..count {
+            change.record(BlockPos::new(x as i32, 0, 0), air, stone, None, None);
+        }
+        change
+    }
+
+    #[test]
+    fn page_edges_keep_global_positions_and_tag_indices() {
+        let edge = super::super::BATCH;
+        for n in [edge - 1, edge, edge + 1, MAX_ROWS] {
+            let mut change = repeated(n);
+            let nbt: Arc<[u8]> = Arc::from([10, 0, 0, 0]);
+            change.after.insert(n - 1, nbt.clone());
+            change.before.insert(edge - 2, nbt);
+            let payload = page(&change).unwrap();
+            let mut seen = 0;
+            payload
+                .send(|offset, cells| {
+                    assert_eq!(offset as usize, seen);
+                    assert!(cells.len() <= edge * 5);
+                    let (rows, remainder) = cells.as_chunks::<5>();
+                    assert!(remainder.is_empty());
+                    for row in rows {
+                        assert_eq!(*row, [seen as i32, 0, 0, 0, 1]);
+                        seen += 1;
+                    }
+                    Ok(true)
+                })
+                .unwrap();
+            assert_eq!(seen, n);
+            assert_eq!(transfer::tags(&payload.after, n).unwrap(), change.after);
+            assert_eq!(transfer::tags(&payload.before, n).unwrap(), change.before);
+        }
+        assert!(page(&repeated(MAX_ROWS + 1)).is_none());
+    }
+
+    #[test]
+    fn partial_transfer_failure_and_cancellation_preserve_native_replay() {
+        let mut history = History::default();
+        let n = super::super::BATCH * 2 + 1;
+        history.remember(repeated(n));
+        let original = history.past.back().unwrap().bytes();
+        for stopped in [false, true] {
+            let mut calls = 0;
+            let result = history.step_with(false, |edit| {
+                page(edit).unwrap().send(|offset, _| {
+                    calls += 1;
+                    if offset == 0 {
+                        return Ok(true);
+                    }
+                    if stopped {
+                        Err(unavailable())
+                    } else {
+                        Ok(false)
+                    }
+                })
+            });
+            assert!(result.is_err());
+            assert_eq!(calls, 2);
+            let pending = history.past.back().unwrap();
+            assert!(pending.live.is_none() && history.future.is_empty());
+            assert_eq!(pending.blocks.len(), n);
+            assert_eq!(pending.bytes(), original);
+        }
+        history
+            .step_with(false, |edit| {
+                page(edit).unwrap().send(|_, _| Ok(true))?;
+                edit.live = Some(Ticket {
+                    identity: "fixture".into(),
+                    owner: 9,
+                    slot: 0,
+                    charge: edit.bytes(),
+                });
+                edit.blocks = Vec::new();
+                Ok(())
+            })
+            .unwrap();
+        assert!(history.past.is_empty());
+        assert_eq!(history.future[0].bytes(), original);
+        history.step_with(true, |_| Ok(())).unwrap();
+        history.remember_with_budget(repeated(1), original, 15);
+        assert_eq!(history.past.len(), 1);
+        assert_eq!(history.tickets().count(), 0);
     }
 
     #[test]
