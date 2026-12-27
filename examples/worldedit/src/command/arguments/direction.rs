@@ -147,21 +147,31 @@ pub fn offset(word: &str, player: Option<Position>) -> Result<Point> {
     if word.is_empty() {
         return Err(Error::usage("Not enough arguments."));
     }
+    let invalid = |reason| {
+        Error::invalid(
+            "[offset]",
+            reason,
+            crate::Expected::Alternatives(&[FACING, "any block vector in the form x,y,z"]),
+        )
+    };
+    if let Some(raw) = word.strip_prefix('^') {
+        let player = player
+            .ok_or_else(|| invalid("Only a locatable actor may use relative offsets".to_owned()))?;
+        let value = super::vector(raw).map_err(invalid)?;
+        // Vector3.round floors after adding 0.5, including negative ties.
+        return Ok(
+            crate::math::transform::Transform::relative(player.yaw, player.pitch).point(value, 0.5),
+        );
+    }
     // OffsetConverter tries the direction and vector converters in order.
     // A comma rules out a direction, but a failed vector still reports the
     // first converter's error.
     if word.contains(',')
-        && let Ok(point) = super::coordinates(word, "[offset]")
+        && let Ok(point) = super::vector(word)
     {
         return Ok(point);
     }
-    heading(word, player, true).map_err(|name| {
-        Error::invalid(
-            "[offset]",
-            format!("Unknown direction: {name}"),
-            crate::Expected::Alternatives(&[FACING, "any block vector in the form x,y,z"]),
-        )
-    })
+    heading(word, player, true).map_err(|name| invalid(format!("Unknown direction: {name}")))
 }
 
 #[cfg(test)]
@@ -237,5 +247,19 @@ mod tests {
                 "{word}"
             );
         }
+    }
+
+    #[test]
+    fn relative_offsets_rotate_forward_up_and_sideways_in_player_space() {
+        let parse = |yaw, pitch| offset("^1,2,3", Some(pose(yaw, pitch))).unwrap();
+        assert_eq!(parse(0., 0.), Point::new(3, 2, 1));
+        assert_eq!(parse(90., 0.), Point::new(-1, 2, 3));
+        assert_eq!(parse(0., 90.), Point::new(3, -1, 2));
+        assert!(
+            matches!(offset("^1,2", None), Err(Error::Invalid {reason,..}) if reason=="Only a locatable actor may use relative offsets")
+        );
+        assert!(
+            matches!(offset("^1,2", Some(pose(0.,0.))), Err(Error::Invalid {reason,..}) if reason=="Must have exactly 3 vector components")
+        );
     }
 }

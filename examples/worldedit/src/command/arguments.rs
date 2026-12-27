@@ -348,20 +348,24 @@ pub fn double(input: &str, arg: &'static str, expected: &str) -> Result<f64> {
 }
 
 pub fn coordinates(raw: &str, arg: &'static str) -> Result<Point> {
-    let bad = |reason: String| Error::bad_value(arg, reason, "any block vector in the form x,y,z");
+    vector(raw)
+        .map_err(|reason| Error::bad_value(arg, reason, "any block vector in the form x,y,z"))
+}
+
+fn vector(raw: &str) -> std::result::Result<Point, String> {
     // VectorConverter converts every component before validating arity.
     let mut parts = [0; 3];
     let mut count = 0;
     for component in raw.split(',') {
         let value =
-            crate::util::numbers::integer(component).ok_or_else(|| bad(number_error(component)))?;
+            crate::util::numbers::integer(component).ok_or_else(|| number_error(component))?;
         if let Some(slot) = parts.get_mut(count) {
             *slot = value;
         }
         count += 1;
     }
     if count != 3 {
-        return Err(bad("Must have exactly 3 vector components".to_owned()));
+        return Err("Must have exactly 3 vector components".to_owned());
     }
     let [x, y, z] = parts;
     Ok(Point::new(x, y, z))

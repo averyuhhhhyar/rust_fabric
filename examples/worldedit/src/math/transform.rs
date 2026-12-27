@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: sk89q, WorldEdit team and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! AffineTransform, specialized to clipboard rotations and reflections.
+//! AffineTransform for clipboard operations and player-relative offsets.
 //! Composition is post-multiplication, as in the Java implementation.
 use super::BlockVector3 as Point;
 
@@ -26,6 +26,23 @@ fn sin_cos(degrees: f64) -> (f64, f64) {
 }
 
 impl Transform {
+    /// OffsetConverter uses the uncorrected facing vector from Location and
+    /// an orthogonal up vector with exact quarter turns. The third column
+    /// is the negative cross product of those two vectors.
+    pub fn relative(yaw: f32, pitch: f32) -> Self {
+        let [x, y, z] = crate::util::location::Location::new((), [0.; 3])
+            .with_angles(yaw, pitch)
+            .direction();
+        let (sin, cos) = sin_cos(f64::from(yaw) + 90.);
+        let (b, horizontal) = sin_cos(90. - f64::from(pitch));
+        let (a, c) = (cos * horizontal, sin * horizontal);
+        Self([
+            [x, a, z * b - y * c],
+            [y, b, x * c - z * a],
+            [z, c, y * a - x * b],
+        ])
+    }
+
     fn combine(self, other: Self) -> Self {
         Self(std::array::from_fn(|row| {
             std::array::from_fn(|col| {
