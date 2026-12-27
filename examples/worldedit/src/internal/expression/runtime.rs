@@ -6,6 +6,26 @@ use super::{Environment, ErrorKind, Expr, ExpressionError, Instant, Locals, Resu
 
 mod value;
 
+pub(super) trait Queries {
+    fn lookup(
+        &mut self,
+        space: super::QuerySpace,
+        point: [f64; 3],
+        slots: &mut Locals,
+    ) -> Result<(i32, i32)>;
+}
+
+impl<E: Environment> Queries for &E {
+    fn lookup(
+        &mut self,
+        space: super::QuerySpace,
+        point: [f64; 3],
+        _: &mut Locals,
+    ) -> Result<(i32, i32)> {
+        Ok(self.query(space, point))
+    }
+}
+
 enum Flow {
     Value(Option<f64>),
     Return(f64),
@@ -16,7 +36,7 @@ enum Flow {
 struct Runtime<'a, E> {
     code: &'a [Expr],
     slots: &'a mut Locals,
-    environment: &'a E,
+    environment: E,
     deadline: Instant,
 }
 
@@ -24,7 +44,7 @@ pub(super) fn execute(
     code: &[Expr],
     statements: &[Statement],
     slots: &mut Locals,
-    environment: &impl Environment,
+    environment: impl Queries,
     deadline: Instant,
 ) -> Result<f64> {
     let mut runtime = Runtime {
@@ -46,7 +66,7 @@ pub(super) fn execute(
     }
 }
 
-impl<E: Environment> Runtime<'_, E> {
+impl<E: Queries> Runtime<'_, E> {
     fn run(&mut self, statements: &[Statement]) -> Result<Flow> {
         let mut last = None;
         for statement in statements {

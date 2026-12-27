@@ -3,6 +3,9 @@
   "id": "worldedit-rust-test",
   "version": "1.0.0",
   "entrypoints": {
-    "fabric-gametest": ["dev.rustfabric.worldedit.tests.EditingTest"]
+    "fabric-gametest": [
+      "dev.rustfabric.worldedit.tests.EditingTest",
+      "dev.rustfabric.worldedit.tests.ExpressionTest"
+    ]
   }
 }

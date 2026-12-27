@@ -259,3 +259,62 @@ fn malformed_expressions_report_the_first_offending_token() {
         assert!(error.message.contains(detail), "{source}: {error}");
     }
 }
+
+#[test]
+fn query_sees_current_slots_and_failure_stops_execution() {
+    struct Callback;
+    impl runtime::Queries for Callback {
+        fn lookup(
+            &mut self,
+            space: QuerySpace,
+            point: [f64; 3],
+            slots: &mut Locals,
+        ) -> Result<(i32, i32)> {
+            assert_eq!(space, QuerySpace::Relative);
+            assert_eq!(point, [1., 2., 3.]);
+            let x = slots.ids["x"];
+            assert_eq!(slots.read(x, -1)?, 7.);
+            slots.set(x, 11.);
+            Err(ExpressionError::evaluation(-1, "Query failed"))
+        }
+    }
+    let mut p = Expression::compile("x=7; queryRel(1,2,3,-1,-1); x=0", &[]).unwrap();
+    let result = runtime::execute(
+        &p.code,
+        &p.statements,
+        &mut p.slots,
+        Callback,
+        Instant::now() + Duration::from_secs(1),
+    );
+    assert_eq!(result, Err(ExpressionError::evaluation(-1, "Query failed")));
+    assert_eq!(p.slot_value("x"), Some(11.));
+}
+
+#[test]
+fn query_matches_the_final_value_of_variable_arguments() {
+    // The fifth argument can mutate the fourth. Only identifiers are live
+    // references, while unary plus and arithmetic produce constant values.
+    check("a=1;query(2,2,0,a,++a)", 1.);
+    check("a=1;query(2,2,0,(a),++a)", 1.);
+    check("a=1;query(1,2,0,+a,++a);a", 2.);
+    check("a=1;query(1,2,0,a+0,++a)", 1.);
+
+    struct ChangeDuringLookup;
+    impl runtime::Queries for ChangeDuringLookup {
+        fn lookup(&mut self, _: QuerySpace, _: [f64; 3], slots: &mut Locals) -> Result<(i32, i32)> {
+            slots.set(slots.ids["kind"], 3.);
+            slots.set(slots.ids["data"], -1.);
+            Ok((3, 4))
+        }
+    }
+    let mut p = Expression::compile("kind=1; data=2; query(0,0,0,kind,data)", &[]).unwrap();
+    let result = runtime::execute(
+        &p.code,
+        &p.statements,
+        &mut p.slots,
+        ChangeDuringLookup,
+        Instant::now() + Duration::from_secs(1),
+    );
+    assert_eq!(result, Ok(1.));
+    assert_eq!(p.slot_value("data"), Some(4.));
+}

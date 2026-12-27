@@ -4,6 +4,7 @@
 //! Java's narrowing casts and long shift distances.
 #[derive(Debug, Clone, Copy)]
 pub(super) enum Unary {
+    Positive,
     Negate,
     Complement,
     Not,
@@ -13,6 +14,7 @@ pub(super) enum Unary {
 impl Unary {
     pub fn apply(self, value: f64) -> f64 {
         match self {
+            Self::Positive => value,
             Self::Negate => -value,
             Self::Complement => !(value as i64) as f64,
             Self::Not => truth(value == 0.),

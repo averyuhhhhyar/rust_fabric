@@ -212,7 +212,7 @@ impl<'a> Parser<'a, '_> {
                     "-" => Unary::Negate,
                     "~" => Unary::Complement,
                     "!" => Unary::Not,
-                    _ => return Ok(id),
+                    _ => Unary::Positive,
                 };
                 return Ok(self.push(at, Op::Unary(op, id)));
             }

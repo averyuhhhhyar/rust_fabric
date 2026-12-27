@@ -1,11 +1,9 @@
 // SPDX-FileCopyrightText: sk89q, WorldEdit team and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
-use super::super::{
-    Binary, Environment, Expr, ExpressionError, Function, Id, Op, Result, operators::truth,
-};
-use super::Runtime;
+use super::super::{Binary, Expr, ExpressionError, Function, Id, Op, Result, operators::truth};
+use super::{Queries, Runtime};
 
-impl<E: Environment> Runtime<'_, E> {
+impl<E: Queries> Runtime<'_, E> {
     pub(super) fn value(&mut self, id: Id) -> Result<f64> {
         self.eval(id, 0)
     }
@@ -141,15 +139,26 @@ impl<E: Environment> Runtime<'_, E> {
                 ];
                 let kind = self.eval(args[3], depth)?;
                 let data = self.eval(args[4], depth)?;
-                let (actual_kind, actual_data) = self.environment.query(space, point);
+                let (actual_kind, actual_data) =
+                    self.environment.lookup(space, point, self.slots)?;
+                // Query parameters that name a slot refer to its current
+                // value, including changes made by a later argument or
+                // a reentrant environment lookup. Evaluate other inputs once.
+                let kind_slot = self.variable(args[3]);
+                let data_slot = self.variable(args[4]);
+                let current = |slot: Option<usize>, value| {
+                    slot.and_then(|i| self.slots.values[i]).unwrap_or(value)
+                };
+                let kind = current(kind_slot, kind);
+                let data = current(data_slot, data);
                 let actual_kind = f64::from(actual_kind);
                 let actual_data = f64::from(actual_data);
                 let matched =
                     (kind == -1. || kind == actual_kind) && (data == -1. || data == actual_data);
-                if let Some(slot) = self.variable(args[3]) {
+                if let Some(slot) = kind_slot {
                     self.slots.set(slot, actual_kind);
                 }
-                if let Some(slot) = self.variable(args[4]) {
+                if let Some(slot) = data_slot {
                     self.slots.set(slot, actual_data);
                 }
                 Ok(truth(matched))

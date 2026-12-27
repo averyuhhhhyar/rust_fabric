@@ -3,6 +3,7 @@
 //! A reusable WorldEdit expression program. Parsing binds names to local
 //! slots once, then evaluation reads only the compiled operation indices.
 mod functions;
+mod jvm;
 mod lexer;
 mod operators;
 mod parser;
