@@ -163,13 +163,21 @@ public final class CommandTest {
         var spans = messages.getFirst().getSiblings();
         var name = spans.getLast();
         var style = name.getStyle();
-        if (spans.size() != 5 || !spans.getFirst().getString().equals("🪓")
+        if (spans.size() != 6 || !spans.getFirst().getString().equals("🪓")
                 || !(name.getContents() instanceof TranslatableContents c)
                 || !c.getKey().equals("biome.minecraft.desert")
                 || !(style.getHoverEvent() instanceof HoverEvent.ShowText tip)
                 || !tip.value().getString().equals("minecraft:desert")
                 || style.getColor() == null || style.getColor().getValue() != 0xff55ff) {
             throw new AssertionError("translated feedback did not preserve keys, color and hover");
+        }
+        var key = spans.get(4).getStyle();
+        if (!(key.getHoverEvent() instanceof HoverEvent.ShowText translated)
+                || !(translated.value().getContents() instanceof TranslatableContents translation)
+                || !translation.getKey().equals("block.minecraft.stone")
+                || !(key.getClickEvent() instanceof net.minecraft.network.chat.ClickEvent.CopyToClipboard copy)
+                || !copy.value().equals("minecraft:stone")) {
+            throw new AssertionError("expected localized tooltip with independent copy action");
         }
         var empty = spans.get(1).getStyle().getHoverEvent();
         if (!(empty instanceof HoverEvent.ShowText blank) || !blank.value().getString().isEmpty()) {
@@ -201,6 +209,10 @@ public final class CommandTest {
         reply.setAccessible(true);
         for (int[] runs : new int[][] {
                 {1, 2, 2, -1, 1},
+                {1, 2, 2, -1, -1, 512},
+                {1, 2, 2, -1, -1, 384},
+                {1, -1, 2, -1, -1, 256},
+                {1, 2, 2, -1, 0, 256},
                 {1, 2, 2, -1, -1, 128},
                 {1, 2, 2, -1, Integer.MAX_VALUE, 128},
                 {1, 2, 2, -1, 1, 128},

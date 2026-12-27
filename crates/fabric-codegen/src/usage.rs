@@ -170,6 +170,7 @@ pub(super) fn schema_fingerprint(catalog: &str) -> String {
     // wire formats used by the hand-written Java and Rust bulk helpers.
     digest.update(b"rust-fabric:slots-v2:presence:commands-v3:scoped-spans-v1:server-feedback-v2");
     digest.update(b":styled-hover-v1:flag128:count4096:end-tint");
+    digest.update(b":translated-hover-v1:flag256:no-tint");
     digest.update(b":player-context-v1:sparse-snapshot-v1:flight-time-v1");
     digest.update(b":tick-filters-v1:mask64:captures");
     digest.update(b":vulkan-v4:client-ui-v1:sections-v1");

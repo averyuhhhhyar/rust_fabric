@@ -22,6 +22,7 @@ pub const MAX_HOVER_SPANS: usize = 4096;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Hover<'a> {
     Literal(Span<'a>),
+    Translatable(&'a str),
     Styled(&'a [Span<'a>]),
 }
 
@@ -63,9 +64,17 @@ impl<'a> RichSpan<'a> {
         self
     }
 
+    /// Attach a translation key without arguments. The client resolves it
+    /// in its own locale independently of the visible span. Each tooltip
+    /// setter replaces any previous tooltip.
+    pub const fn hover_translatable(mut self, key: &'a str) -> Self {
+        self.hover = Some(Hover::Translatable(key));
+        self
+    }
+
     /// Attach a tooltip with individually colored text spans.
-    /// An empty slice sends an empty tooltip. The last call to this or
-    /// [Self::hover] replaces any previous tooltip. [Context::reply_rich]
+    /// An empty slice sends an empty tooltip. Each tooltip setter
+    /// replaces any previous tooltip. [Context::reply_rich]
     /// rejects a tooltip longer than [MAX_HOVER_SPANS] spans.
     pub const fn hover_styled(mut self, spans: &'a [Span<'a>]) -> Self {
         self.hover = Some(Hover::Styled(spans));
@@ -109,6 +118,7 @@ fn encode(spans: &[RichSpan<'_>]) -> Result<(String, Vec<i32>)> {
     let mut text = String::new();
     const HEADER: usize = 6;
     const STYLED: i32 = 128;
+    const TRANSLATED_HOVER: i32 = 256;
     let capacity = spans
         .len()
         .checked_mul(HEADER)
@@ -135,6 +145,10 @@ fn encode(spans: &[RichSpan<'_>]) -> Result<(String, Vec<i32>)> {
         let mut flags = span.flags;
         let (hover, tint) = match span.hover {
             Some(Hover::Literal(h)) => (append(h.text)?, color(h.color)),
+            Some(Hover::Translatable(key)) => {
+                flags |= TRANSLATED_HOVER;
+                (append(key)?, -1)
+            }
             Some(Hover::Styled(children)) => {
                 if children.len() > MAX_HOVER_SPANS {
                     return Err(invalid());
@@ -201,6 +215,32 @@ impl Context<'_, '_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn translated_hover_preserves_body_kind_and_replacement_order() {
+        let (text, words) = encode(&[
+            RichSpan::new("🍂")
+                .hover_styled(&[])
+                .hover_translatable("key")
+                .click(Click::Copy("🧭")),
+            RichSpan::translatable("a").hover_translatable("b"),
+            RichSpan::new("c")
+                .hover_translatable("ignored")
+                .hover("d", None),
+            RichSpan::new("e")
+                .hover_translatable("ignored")
+                .hover_styled(&[]),
+        ])
+        .unwrap();
+        assert_eq!(text, "🍂key🧭abcde");
+        assert_eq!(
+            words,
+            [
+                2, 5, 7, -1, -1, 257, 8, 9, 9, -1, -1, 320, 10, 11, 11, -1, -1, 0, 12, 12, 12, -1,
+                0, 128
+            ]
+        );
+    }
 
     #[test]
     fn hover_children_keep_offsets_for_actions_and_following_spans() {

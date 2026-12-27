@@ -233,6 +233,9 @@ fn exercise_chat(source: &mut Context<'_, '_>) -> Result<()> {
             .strikethrough()
             .bold()
             .hover("end", Some(0x55ff55)),
+        RichSpan::new(" key")
+            .hover_translatable("block.minecraft.stone")
+            .click(Click::Copy("minecraft:stone")),
         RichSpan::translatable("biome.minecraft.desert")
             .color(0xff55ff)
             .hover("minecraft:desert", None),

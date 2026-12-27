@@ -13,7 +13,8 @@
             int flags = runs[i + 5];
             int actionStart = hoverEnd < 0 ? end : hoverEnd;
             if (end < start || hoverEnd < -1 || actionStart < end || next < actionStart
-                    || next > text.length() || (flags & ~255) != 0) {
+                    || next > text.length() || (flags & ~511) != 0
+                    || ((flags & 256) != 0 && (hoverEnd < 0 || (flags & 128) != 0 || tint != -1))) {
                 throw new IllegalArgumentException("Invalid feedback offsets or flags");
             }
             var style = net.minecraft.network.chat.Style.EMPTY;
@@ -44,7 +45,9 @@
                 if (from != hoverEnd) throw new IllegalArgumentException("Incomplete hover");
                 style = style.withHoverEvent(new net.minecraft.network.chat.HoverEvent.ShowText(hover));
             } else if (hoverEnd >= 0) {
-                var hover = Component.literal(text.substring(end, hoverEnd));
+                String tooltip = text.substring(end, hoverEnd);
+                var hover = (flags & 256) != 0
+                        ? Component.translatable(tooltip) : Component.literal(tooltip);
                 if (tint >= 0) hover.withColor(tint);
                 style = style.withHoverEvent(new net.minecraft.network.chat.HoverEvent.ShowText(hover));
             }
