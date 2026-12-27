@@ -37,6 +37,8 @@ fn compile_harness(tools: &Tools, project: &Project, jar: &Path, classes: &Path)
             .arg(sources.join("dev/rustfabric/usage/CacheChecks.java"))
             .arg(sources.join("net/minecraft/core/registries/BuiltInRegistries.java"))
             .arg(mocks.join("net/fabricmc/fabric/api/event/Event.java"))
+            // Full bridges register server decoration hooks against the same test event type.
+            .arg(project.root.join("tests/fixtures/samples/java/net/fabricmc/fabric/api/event/lifecycle/v1/ServerLifecycleEvents.java"))
             .arg(
                 mocks.join(
                     "net/fabricmc/fabric/api/client/event/lifecycle/v1/ClientTickEvents.java",

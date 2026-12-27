@@ -13,6 +13,8 @@ import static net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents
 import static net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.START_CLIENT_TICK;
 import static net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.DISCONNECT;
 import static net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.JOIN;
+import static net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents.SERVER_STARTED;
+import static net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents.SERVER_STOPPED;
 
 public final class Check {
     static final AtomicLong transitions = new AtomicLong();
@@ -786,6 +788,9 @@ public final class Check {
     public static void main(String[] args) throws InterruptedException, ReflectiveOperationException {
         full = args[0].equals("full");
         new SamplesClient().onInitializeClient();
+        if (SERVER_STARTED.registered() != full || SERVER_STOPPED.registered() != full) {
+            throw new AssertionError("Unexpected server decoration lifecycle registration");
+        }
         var client = new Minecraft();
         for (int iteration = 0; iteration < 128; iteration++) tick(client);
         totals(0, 0);
