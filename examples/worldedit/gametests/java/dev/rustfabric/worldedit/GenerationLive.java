@@ -73,6 +73,7 @@ public final class GenerationLive {
         test.assertTrue(level.getBlockState(pos).is(Blocks.STONE), "Failed partial placement prefix");
         undo(world, limited);
         System.out.println("RF_TREE_API mask, ordered prefix and feature undo OK");
+        RegenLive.run(test, world, point);
     }
 
     public static void treasure(GameTestHelper test, BlockPos pos, byte[] plan) throws Exception {

@@ -9,6 +9,7 @@ import com.sk89q.worldedit.WorldEditException;
 import com.sk89q.worldedit.blocks.BaseItemStack;
 import com.sk89q.worldedit.entity.BaseEntity;
 import com.sk89q.worldedit.entity.Entity;
+import com.sk89q.worldedit.extent.Extent;
 import com.sk89q.worldedit.math.BlockVector3;
 import com.sk89q.worldedit.math.Vector3;
 import com.sk89q.worldedit.regions.Region;
@@ -57,6 +58,8 @@ public class NullWorld extends AbstractWorld {
             throws WorldEditException {
         return Set.of();
     }
+
+    @Override public boolean regenerate(Region region, Extent extent, RegenOptions options) { return false; }
 
     @Override public boolean generateTree(TreeType type, EditSession session, BlockVector3 position)
             throws MaxChangedBlocksException {

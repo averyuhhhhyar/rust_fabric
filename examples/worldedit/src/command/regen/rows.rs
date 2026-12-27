@@ -1,0 +1,159 @@
+// SPDX-FileCopyrightText: sk89q, WorldEdit team and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+use super::{CELLS, CuboidRegion, Point, bounds};
+
+/// The chunk list and the cell iterator are two independent plugin callbacks.
+/// Verify their agreement before preparing any destination writes.
+pub(super) struct Coverage {
+    origin_x: i32,
+    origin_z: i32,
+    width: i32,
+    depth: i32,
+    targets: u16,
+}
+
+impl Coverage {
+    pub(super) fn new(region: CuboidRegion) -> Option<Self> {
+        let lo = region.min();
+        let hi = region.max();
+        let origin_x = lo.x >> 4;
+        let origin_z = lo.z >> 4;
+        let width = (hi.x >> 4) - origin_x + 1;
+        let depth = (hi.z >> 4) - origin_z + 1;
+        if width > 8 || depth > 8 || width * depth > 16 {
+            return None;
+        }
+        Some(Self {
+            origin_x,
+            origin_z,
+            width,
+            depth,
+            targets: 0,
+        })
+    }
+
+    fn bit(&self, x: i32, z: i32) -> Option<u16> {
+        let x = x.checked_sub(self.origin_x)?;
+        let z = z.checked_sub(self.origin_z)?;
+        if !(0..self.width).contains(&x) || !(0..self.depth).contains(&z) {
+            return None;
+        }
+        Some(1 << (z * self.width + x))
+    }
+
+    pub(super) fn add(&mut self, x: i32, z: i32) -> Option<()> {
+        let bit = self.bit(x, z)?;
+        if self.targets & bit != 0 {
+            return None;
+        }
+        self.targets |= bit;
+        Some(())
+    }
+
+    pub(super) fn single(&self) -> bool {
+        self.width == 1 && self.depth == 1
+    }
+
+    pub(super) fn complete(&self) -> bool {
+        self.targets.count_ones() as i32 == self.width * self.depth
+    }
+
+    pub(super) fn covers(&self, point: Point) -> bool {
+        self.bit(point.x >> 4, point.z >> 4)
+            .is_some_and(|bit| self.targets & bit != 0)
+    }
+}
+
+fn plan(request: &[i32], coordinates: &[i32]) -> Option<Vec<i32>> {
+    let &[x, y, z, width, height, depth, ref chunks @ ..] = request else {
+        return None;
+    };
+    if width <= 0
+        || !(1..=512).contains(&height)
+        || depth <= 0
+        || chunks.is_empty()
+        || chunks.len() > 32
+        || !chunks.len().is_multiple_of(2)
+        || !coordinates.len().is_multiple_of(3)
+        || coordinates.len() > 3 * CELLS
+    {
+        return None;
+    }
+    let min = Point::new(x, y, z);
+    let max = Point::new(
+        x.checked_add(width - 1)?,
+        y.checked_add(height - 1)?,
+        z.checked_add(depth - 1)?,
+    );
+    let region = CuboidRegion::new(min, max);
+    bounds(region).ok()?;
+    let mut coverage = Coverage::new(region)?;
+    for &[cx, cz] in chunks.as_chunks::<2>().0 {
+        coverage.add(cx, cz)?;
+    }
+    coordinates
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .map(|&[x, y, z]| {
+            let point = Point::new(x, y, z);
+            if !coverage.covers(point) {
+                return None;
+            }
+            i32::try_from(region.index(point)?).ok()
+        })
+        .collect()
+}
+
+/// Replace the prefix of the caller's scratch array with dense X/Z/Y offsets.
+/// Repeated positions survive, even for a plugin's non-cuboid traversal.
+#[fabric::java_export(class = "dev.rustfabric.worldedit.TerrainRows", abi = "panama")]
+fn indexes(request: &[i32], coordinates: &mut [i32]) -> i32 {
+    let Some(rows) = plan(request, coordinates) else {
+        return -1;
+    };
+    coordinates[..rows.len()].copy_from_slice(&rows);
+    rows.len() as i32
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn non_cuboid_order_and_repeated_visits_span_eight_signed_chunks() {
+        let request = [-16, 2, -1, 128, 2, 2, 6, 0, -1, -1];
+        let mut points = [111, 3, 0, -16, 2, -1, 111, 3, 0, -15, 2, -1];
+        assert_eq!(indexes(&request, &mut points), 4);
+        assert_eq!(points[..4], [511, 0, 511, 1]);
+    }
+
+    #[test]
+    fn malformed_layout_or_missing_chunk_never_publishes_a_prefix() {
+        let request = [-1, -1, 0, 3, 1, 1, -1, 0];
+        for input in [
+            &[-1, -1, 0, 0, -1, 0][..],
+            &[-1, 0, 0],
+            &[-1, -1],
+            &[i32::MIN, -1, 0],
+        ] {
+            let mut output = input.to_vec();
+            assert_eq!(indexes(&request, &mut output), -1);
+            assert_eq!(output, input);
+        }
+        for invalid in [
+            &request[..5],
+            &request[..6],
+            &request[..7],
+            &[-1, -1, 0, 3, 1, 1, -1, 0, -1, 0],
+            &[0, 0, 0, 1, 1, 1, i32::MAX, 0],
+            &[i32::MAX, 0, 0, 2, 1, 1, 0, 0],
+            &[0, 0, 0, 128, 512, 33, 0, 0],
+            &[0, 0, 0, 129, 1, 1, 0, 0],
+            &[0, 0, 0, 0, 1, 1, 0, 0],
+        ] {
+            assert_eq!(indexes(invalid, &mut []), -1);
+        }
+    }
+}

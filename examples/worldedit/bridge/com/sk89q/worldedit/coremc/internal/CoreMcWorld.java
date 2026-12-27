@@ -10,6 +10,7 @@ import com.sk89q.worldedit.blocks.BaseItem;
 import com.sk89q.worldedit.blocks.BaseItemStack;
 import com.sk89q.worldedit.entity.BaseEntity;
 import com.sk89q.worldedit.entity.Entity;
+import com.sk89q.worldedit.extent.Extent;
 import com.sk89q.worldedit.function.mask.AbstractExtentMask;
 import com.sk89q.worldedit.function.mask.Mask;
 import com.sk89q.worldedit.internal.Constants;
@@ -24,6 +25,7 @@ import com.sk89q.worldedit.util.SideEffectSet;
 import com.sk89q.worldedit.util.TreeGenerator;
 import com.sk89q.worldedit.util.concurrency.LazyReference;
 import com.sk89q.worldedit.world.AbstractWorld;
+import com.sk89q.worldedit.world.RegenOptions;
 import com.sk89q.worldedit.world.World;
 import com.sk89q.worldedit.world.biome.BiomeType;
 import com.sk89q.worldedit.world.block.BaseBlock;
@@ -38,6 +40,7 @@ import com.sk89q.worldedit.world.weather.WeatherType;
 import com.sk89q.worldedit.world.weather.WeatherTypes;
 import dev.rustfabric.worldedit.ClipboardEntities;
 import dev.rustfabric.worldedit.FeaturePlacement;
+import dev.rustfabric.worldedit.generation.TerrainReplay;
 import dev.rustfabric.worldedit.NativeNbt;
 import java.lang.ref.WeakReference;
 import java.nio.file.Path;
@@ -193,6 +196,19 @@ public final class CoreMcWorld extends AbstractWorld {
         });
         // Defer only conversion of the detached tag, never a read from a live block entity.
         return getBlock(position).toBaseBlock(LazyReference.from(() -> NativeNbt.fromMinecraft(tag)));
+    }
+
+    @Override
+    public boolean regenerate(Region region, Extent extent, RegenOptions options) {
+        if (options.getSeed().isPresent()) {
+            throw new UnsupportedOperationException("26.1+ worldgen does not support overriding the seed for regen");
+        }
+        try {
+            TerrainReplay.apply(getWorld(), platform.getAdapter(), region, extent, options.shouldRegenBiomes());
+            return true;
+        } catch (Exception cause) {
+            throw new IllegalStateException("Regen failed", cause);
+        }
     }
 
     @Override

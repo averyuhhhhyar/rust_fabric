@@ -4,6 +4,7 @@
 //! Decode a complete detached FEATURES snapshot before opening the edit.
 //! The game supplies block states, optional biome palette indices, and
 //! sparse block-entity NBT from the same generation pass.
+use super::rows::Coverage;
 use super::{Biome, BiomeVolume, Context, Error, JObject, Java, Point, Result, Selection, StateId};
 use crate::extent::transfer::Reader;
 use fabric::java::JByteArray;
@@ -37,15 +38,13 @@ fn request(
     order: impl FnOnce(&mut [Point]) -> Result<()>,
 ) -> Result<Vec<i32>> {
     let region = selection.bounds;
-    let (lo, size, hi) = (region.min(), region.size(), region.max());
+    let (lo, size) = (region.min(), region.size());
     let mut message = vec![lo.x, lo.y, lo.z, size.x, size.y, size.z];
-    let min_x = lo.x >> 4;
-    let min_z = lo.z >> 4;
-    let width = (hi.x >> 4) - min_x + 1;
-    let depth = (hi.z >> 4) - min_z + 1;
-    // Never enumerate a large extent. With no list the generator accepts
-    // only a single target and reports its own error for unsupported worlds.
-    if width > 8 || depth > 8 || width * depth > 16 || (width == 1 && depth == 1) {
+    // Large requests keep their original rejection at the generator.
+    let Some(mut coverage) = Coverage::new(region) else {
+        return Ok(message);
+    };
+    if coverage.single() {
         return Ok(message);
     }
     let mut chunks = super::super::chunks::chunks(selection)?;
@@ -53,29 +52,14 @@ fn request(
         return Err(invalid());
     }
     order(&mut chunks)?;
-    let mut covered = 0u16;
     for chunk in chunks {
-        let (x, z) = (chunk.y - min_x, chunk.z - min_z);
-        if !(0..width).contains(&x) || !(0..depth).contains(&z) {
-            return Err(invalid());
-        }
-        let bit = 1u16 << (width * z + x);
-        if covered & bit != 0 {
-            return Err(invalid());
-        }
-        covered |= bit;
+        coverage.add(chunk.y, chunk.z).ok_or_else(invalid)?;
         message.extend([chunk.y, chunk.z]);
     }
     // Some non-flat region implementations enumerate only a plane.
     // Never write placeholder cells to selected coordinates, or publish
     // a clipboard with a missing chunk as air.
-    if covered.count_ones() as i32 != width * depth
-        && selection.points().any(|p| {
-            let x = (p.x >> 4) - min_x;
-            let z = (p.z >> 4) - min_z;
-            covered & (1u16 << (width * z + x)) == 0
-        })
-    {
+    if !coverage.complete() && selection.points().any(|p| !coverage.covers(p)) {
         return Err(Error::message(
             "The region's chunk list does not cover the selection.",
         ));

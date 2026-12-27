@@ -3,6 +3,7 @@
 //! Generate a detached volume, then apply the selected cells through
 //! the same ordered edit and history paths as other region commands.
 mod noise;
+mod rows;
 
 use super::{Arguments, Call, Error, Point, Result, StateId, arguments::number_error};
 use crate::{

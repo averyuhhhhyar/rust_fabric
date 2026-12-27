@@ -50,6 +50,7 @@ OBSERVATIONS = {
     "AssetChecks": 16,
     "SchematicChecks": 12,
     "TranslationChecks": 12,
+    "RegenChecks": 6,
     "DateChecks": 10,
     "TraceChecks": 8,
     "BlockMapChecks": 10,
@@ -338,6 +339,12 @@ CHECKS = {
         "com.sk89q.worldedit.internal.schematic.SchematicsManager",
         "com.sk89q.worldedit.internal.schematic.backends.SchematicsBackend",
         "com.sk89q.worldedit.internal.schematic.backends.PollingSchematicsBackend",
+    ],
+    "RegenChecks": [
+        "com.sk89q.worldedit.world.World",
+        "com.sk89q.worldedit.world.NullWorld",
+        "com.sk89q.worldedit.world.RegenOptions",
+        "com.sk89q.worldedit.world.RegenOptions$Builder",
     ],
     "DateChecks": ["com.sk89q.worldedit.LocalSession"],
     "TraceChecks": [

@@ -11,9 +11,12 @@ import com.sk89q.worldedit.blocks.BaseItemStack;
 import com.sk89q.worldedit.extension.platform.Platform;
 import com.sk89q.worldedit.extent.Extent;
 import com.sk89q.worldedit.function.mask.Mask;
+import com.sk89q.worldedit.internal.util.DeprecationUtil;
+import com.sk89q.worldedit.internal.util.NonAbstractForCompatibility;
 import com.sk89q.worldedit.math.BlockVector2;
 import com.sk89q.worldedit.math.BlockVector3;
 import com.sk89q.worldedit.math.Vector3;
+import com.sk89q.worldedit.regions.Region;
 import com.sk89q.worldedit.registry.Keyed;
 import com.sk89q.worldedit.util.Direction;
 import com.sk89q.worldedit.util.SideEffect;
@@ -45,6 +48,22 @@ public interface World extends Extent, Keyed {
     void simulateBlockMine(BlockVector3 position);
 
     default boolean canPlaceAt(BlockVector3 position, BlockState state) { return true; }
+
+    default boolean regenerate(Region region, EditSession session) {
+        return regenerate(region, session, RegenOptions.builder().build());
+    }
+
+    default boolean regenerate(Region region, Extent extent) {
+        return regenerate(region, extent, RegenOptions.builder().build());
+    }
+
+    @NonAbstractForCompatibility(delegateName = "regenerate", delegateParams = {Region.class, EditSession.class})
+    default boolean regenerate(Region region, Extent extent, RegenOptions options) {
+        DeprecationUtil.checkDelegatingOverride(getClass());
+        if (extent instanceof EditSession session) return regenerate(region, session);
+        throw new UnsupportedOperationException("This World class (" + getClass().getName()
+            + ") does not implement the general Extent variant of this method");
+    }
 
     @Deprecated
     default boolean generateTree(TreeGenerator.TreeType type, EditSession session, BlockVector3 position)

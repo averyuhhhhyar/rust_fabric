@@ -6,9 +6,13 @@ package dev.rustfabric.worldedit.generation;
 import java.io.IOException;
 import java.util.LinkedHashMap;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Holder;
 import net.minecraft.core.RegistryAccess;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.util.ProblemReporter;
+import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.storage.TagValueOutput;
 
@@ -16,13 +20,13 @@ import net.minecraft.world.level.storage.TagValueOutput;
 final class TerrainSnapshot {
     private TerrainSnapshot() {}
     // Matches Rust MAX_TERRAIN_CELLS. State + biome rows occupy at most 3 MiB.
-    private static final int MAX_CELLS = 32 * 512 * 32;
+    static final int MAX_CELLS = 32 * 512 * 32;
 
     static boolean allowed(int width, int depth) {
         return width >= 1 && width <= 8 && depth >= 1 && depth <= 8 && width * depth <= 16;
     }
 
-    static boolean valid(int[] box, int minY, int height) {
+    static boolean validBounds(int[] box, int minY, int height) {
         if (box.length < 6 || box.length > 38 || (box.length & 1) != 0 || height < 1 || height > 512) return false;
         int x = box[0], y = box[1], z = box[2], width = box[3], rows = box[4], depth = box[5];
         if (width < 1 || width > 128 || depth < 1 || depth > 128 || rows < 1 || rows > height
@@ -31,10 +35,14 @@ final class TerrainSnapshot {
                 || z < -30_000_000 || z + (long) depth > 30_000_000) {
             return false;
         }
-        int lastX = (x + width - 1) >> 4, lastZ = (z + depth - 1) >> 4;
-        int firstX = x >> 4, firstZ = z >> 4;
+        return allowed(((x + width - 1) >> 4) - (x >> 4) + 1, ((z + depth - 1) >> 4) - (z >> 4) + 1);
+    }
+
+    static boolean valid(int[] box, int minY, int height) {
+        if (!validBounds(box, minY, height)) return false;
+        int firstX = box[0] >> 4, firstZ = box[2] >> 4;
+        int lastX = (box[0] + box[3] - 1) >> 4, lastZ = (box[2] + box[5] - 1) >> 4;
         int columns = lastX - firstX + 1;
-        if (!allowed(columns, lastZ - firstZ + 1)) return false;
         if (box.length == 6) return firstX == lastX && firstZ == lastZ;
         // A list is the ordered set of requested chunks. Irregular
         // selections can skip any chunk not containing a selected point.
@@ -56,6 +64,37 @@ final class TerrainSnapshot {
         var out = payload.rows();
         var palette = new LinkedHashMap<String, Integer>();
         out.writeInt(count);
+        visit(grid, registry, box, biomes, (index, state, biome, tag) -> {
+            if (state == null) {
+                out.writeInt(0);
+                if (biomes) out.writeShort(0);
+                return;
+            }
+            int id = Block.getId(state);
+            if (id < 0 || Block.stateById(id) != state) throw new IOException("Unknown terrain state");
+            out.writeInt(id);
+            if (biomes) {
+                var name = biome.getRegisteredNameIfPresent().orElseThrow();
+                int slot = palette.computeIfAbsent(name, ignored -> palette.size());
+                if (slot >= 256 || name.length() > 512) throw new IOException("Oversized terrain palette");
+                out.writeShort(slot);
+            }
+            if (tag != null) payload.entity(index, tag);
+        });
+        out.writeShort(palette.size());
+        for (var key : palette.keySet()) out.writeUTF(key);
+        return payload.finish();
+    }
+
+    @FunctionalInterface
+    interface Row {
+        void accept(int index, BlockState state, Holder<Biome> biome, CompoundTag tag) throws IOException;
+    }
+
+    /** One encounter order for both the Rust transfer and typed extent replay. */
+    static void visit(TerrainGrid grid, RegistryAccess registry, int[] box, boolean biomes, Row row)
+            throws IOException {
+        int count = box[3] * box[4] * box[5];
         var at = new BlockPos.MutableBlockPos();
 
         for (int index = 0; index < count; index++) {
@@ -65,33 +104,21 @@ final class TerrainSnapshot {
             if (!chunk.getPersistedStatus().isOrAfter(ChunkStatus.FEATURES)) {
                 // Outside the region. Rust verified complete coverage of
                 // active cells and clears these slots after decoding.
-                out.writeInt(0);
-                if (biomes) out.writeShort(0);
+                row.accept(index, null, null, null);
                 continue;
             }
             at.set(x, y, z);
             var state = chunk.getBlockState(at);
-            int id = Block.getId(state);
-            if (id < 0 || Block.stateById(id) != state) throw new IOException("Unknown terrain state");
-            out.writeInt(id);
-            if (biomes) {
-                var name = chunk.getBiome(x, y, z).getRegisteredNameIfPresent().orElseThrow();
-                int slot = palette.computeIfAbsent(name, ignored -> palette.size());
-                if (slot >= 256 || name.length() > 512) throw new IOException("Oversized terrain palette");
-                out.writeShort(slot);
+            var biome = biomes ? chunk.getBiome(x, y, z) : null;
+            // Preserve the protochunk's pending tags. Only copy entities that already exist.
+            var entity = state.hasBlockEntity() ? chunk.getBlockEntity(at) : null;
+            CompoundTag tag = null;
+            if (entity != null) {
+                var data = TagValueOutput.createWithContext(ProblemReporter.DISCARDING, registry);
+                entity.saveWithId(data);
+                tag = data.buildResult();
             }
-            if (!state.hasBlockEntity()) continue;
-            // Do not promote a pending protochunk tag to a live entity.
-            // CoreMcWorld only copies entities already materialized here.
-            var entity = chunk.getBlockEntity(at);
-            if (entity == null) continue;
-            var data = TagValueOutput.createWithContext(ProblemReporter.DISCARDING, registry);
-            entity.saveWithId(data);
-            payload.entity(index, data.buildResult());
+            row.accept(index, state, biome, tag);
         }
-
-        out.writeShort(palette.size());
-        for (var key : palette.keySet()) out.writeUTF(key);
-        return payload.finish();
     }
 }

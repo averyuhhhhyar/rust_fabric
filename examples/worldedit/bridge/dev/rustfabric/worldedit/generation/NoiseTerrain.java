@@ -8,6 +8,7 @@ import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.IntFunction;
 import net.minecraft.SharedConstants;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.datafix.DataFixers;
@@ -37,37 +38,48 @@ public final class NoiseTerrain {
     private static final long BUDGET = TimeUnit.SECONDS.toNanos(12);
     private static final System.Logger LOG = System.getLogger(NoiseTerrain.class.getName());
 
-    private static boolean active(ServerLevel level) {
+    static boolean active(ServerLevel level) {
         var server = level.getServer();
         return server.isSameThread() && server.isRunning() && !server.isStopped()
             && server.getLevel(level.dimension()) == level;
     }
 
     public static byte[] generate(ServerLevel level, int[] box, boolean biomes) {
-        if (!active(level)) return new byte[] {1};
+        return capture(level, box, code -> new byte[] {(byte) code},
+            grid -> TerrainSnapshot.encode(grid, level.registryAccess(), box, biomes));
+    }
+
+    @FunctionalInterface
+    interface Snapshot<T> {
+        T read(TerrainGrid grid) throws java.io.IOException;
+    }
+
+    /** Finish reading the detached grid before releasing its reservation. */
+    static <T> T capture(ServerLevel level, int[] box, IntFunction<T> failed, Snapshot<T> snapshot) {
+        if (!active(level)) return failed.apply(1);
         var generator = level.getChunkSource().getGenerator();
         if (!(generator instanceof NoiseBasedChunkGenerator)
                 && !(generator instanceof FlatLevelSource flat && FlatTerrain.supported(flat))) {
-            return new byte[] {2};
+            return failed.apply(2);
         }
-        if (!TerrainSnapshot.valid(box, level.getMinY(), level.getHeight())) return new byte[] {3};
+        if (!TerrainSnapshot.valid(box, level.getMinY(), level.getHeight())) return failed.apply(3);
         long deadline = System.nanoTime() + BUDGET;
         try (var batch = TerrainBatch.acquire(() -> active(level), BUDGET)) {
-            if (batch == null) return new byte[] {4};
+            if (batch == null) return failed.apply(4);
             var grid = build(level, generator, box, batch, deadline);
             batch.checkpoint();
-            byte[] result = TerrainSnapshot.encode(grid, level.registryAccess(), box, biomes);
+            T result = snapshot.read(grid);
             batch.checkpoint();
             return result;
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
-            return new byte[] {5};
+            return failed.apply(5);
         } catch (TimeoutException timeout) {
-            return new byte[] {5};
+            return failed.apply(5);
         } catch (Exception failure) {
             if (failure instanceof ExecutionException && failure.getCause() instanceof Error error) throw error;
             LOG.log(System.Logger.Level.WARNING, "Discarded detached generation", failure);
-            return new byte[] {6};
+            return failed.apply(6);
         }
     }
 
