@@ -365,7 +365,8 @@ fn place(call: &mut Call, requested: Placement) -> Result<()> {
     let resolved = requested
         .resolve(actor)
         .ok_or_else(|| Error::message("Cannot toggle placing in this context."))?;
-    call.state.set_placement(resolved);
+    let identity = call.source.player_id()?.unwrap_or_default();
+    crate::local_session::set_command_placement(&identity, call.state, resolved)?;
     call.info(resolved.info())
 }
 

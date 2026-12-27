@@ -3,6 +3,7 @@
 
 package com.sk89q.worldedit.session;
 
+import com.sk89q.worldedit.LocalConfiguration;
 import com.sk89q.worldedit.LocalSession;
 import com.sk89q.worldedit.WorldEdit;
 import com.sk89q.worldedit.command.tool.InvalidToolBindException;
@@ -11,6 +12,7 @@ import com.sk89q.worldedit.command.tool.SelectionWand;
 import com.sk89q.worldedit.coremc.internal.CoreMcPlayer;
 import com.sk89q.worldedit.coremc.internal.CoreMcWorld;
 import com.sk89q.worldedit.entity.Player;
+import com.sk89q.worldedit.event.platform.ConfigurationLoadEvent;
 import com.sk89q.worldedit.event.platform.SessionIdleEvent;
 import com.sk89q.worldedit.extension.platform.Locatable;
 import com.sk89q.worldedit.math.BlockVector3;
@@ -19,12 +21,18 @@ import com.sk89q.worldedit.util.eventbus.Subscribe;
 import com.sk89q.worldedit.world.item.ItemType;
 import dev.rustfabric.worldedit.IdleScope;
 import dev.rustfabric.worldedit.PlacementValues;
+import dev.rustfabric.worldedit.SessionPreferences;
+import java.nio.file.Path;
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 
-/** In-memory owner sessions. Only the session key is retained from the caller. */
+/** Session lifetimes are owned by the server thread. Only detached settings
+ * reach the asynchronous writer. */
 public class SessionManager {
     public static int EXPIRATION_GRACE = 10 * 60 * 1000;
     private static final int FLUSH_PERIOD = 30_000;
@@ -32,6 +40,7 @@ public class SessionManager {
     private static final class Stored {
         final SessionKey key;
         final LocalSession session;
+        SessionPreferences profile;
         boolean idle;
         boolean checking;
         long lastActive = System.currentTimeMillis();
@@ -51,6 +60,32 @@ public class SessionManager {
             }
         }
 
+        void initialize(LocalConfiguration config, SessionPreferences.Loaded saved) {
+            session.setConfiguration(config);
+            session.setBlockChangeLimit(config.defaultChangeLimit);
+            session.setTimeout(config.calculationTimeout);
+            String wand = null;
+            String navigation = null;
+            if (saved != null) {
+                profile = saved.profile();
+                var properties = saved.settings();
+                if (properties != null) {
+                    properties.setConfiguration(config);
+                    session.setLastScript(properties.getLastScript());
+                    session.setUseServerCUI(properties.shouldUseServerCUI());
+                    var selector = properties.getDefaultRegionSelector();
+                    if (selector != null) session.setDefaultRegionSelector(selector);
+                    session.postLoad();
+                    if (!properties.isWandItemDefault()) wand = properties.getWandItem();
+                    if (!properties.isNavWandItemDefault()) navigation = properties.getNavWandItem();
+                }
+            }
+            install(session, wand, config.wandItem, false);
+            install(session, navigation, config.navigationWand, true);
+            session.compareAndResetDirty();
+            if (profile != null) profile.initialized(session);
+        }
+
         void detach() {
             if (session instanceof CommandSession live) live.detach();
         }
@@ -62,6 +97,10 @@ public class SessionManager {
     private boolean sweeping;
 
     private boolean registered;
+    private boolean clearing;
+    private Path directory;
+    private CompletableFuture<Void> writer = CompletableFuture.completedFuture(null);
+    private Set<UUID> pending = Set.of();
 
     @SuppressWarnings("this-escape")
     public SessionManager(WorldEdit worldEdit) {
@@ -73,6 +112,25 @@ public class SessionManager {
         if (registered) return;
         worldEdit.getEventBus().register(this);
         registered = true;
+    }
+
+    @Subscribe
+    public synchronized void onConfigurationLoad(ConfigurationLoadEvent event) {
+        directory = directory(event.getConfiguration());
+    }
+
+    // The Fabric platform supplies an absolute, local working directory.
+    // A directory-less embedded platform must never write into the process cwd.
+    private static Path directory(LocalConfiguration config) {
+        Path root = config.getWorkingDirectoryPath();
+        return root != null && root.isAbsolute() ? root.resolve("sessions") : null;
+    }
+
+    private SessionPreferences.Loaded load(LocalConfiguration config, SessionKey key, UUID id) {
+        if (directory == null) directory = directory(config);
+        if (directory == null || !key.isPersistent()) return null;
+        if (pending.contains(id)) writer.join();
+        return SessionPreferences.open(directory, id);
     }
 
     @Subscribe
@@ -89,20 +147,44 @@ public class SessionManager {
 
     /** Call from an owner-thread maintenance hook. Lookups also check every 30 seconds. */
     public synchronized void maintain() {
-        if (sweeping) return;
+        if (clearing || sweeping || !writer.isDone()) return;
         long now = System.currentTimeMillis();
         nextSweep = now + FLUSH_PERIOD;
         if (sessions.isEmpty()) return;
         sweeping = true;
         try {
+            var writes = new HashMap<UUID, Runnable>();
             // isActive may remove an owner and create a new session for the same UUID.
             new HashMap<>(sessions).forEach((id, stored) -> {
                 if (sessions.get(id) != stored) return;
-                if (stored.key.isActive()) stored.lastActive = now;
-                else if (now - stored.lastActive > EXPIRATION_GRACE && sessions.remove(id, stored)) stored.detach();
+                boolean active = stored.key.isActive();
+                if (active) stored.lastActive = now;
+                else if (now - stored.lastActive <= EXPIRATION_GRACE) return;
+                capture(writes, id, stored);
+                if (!active && sessions.remove(id, stored)) stored.detach();
             });
+            if (!writes.isEmpty()) {
+                pending = Set.copyOf(writes.keySet());
+                // At most one outstanding batch. The closure owns no session map.
+                writer = CompletableFuture.runAsync(() -> writes.values().forEach(Runnable::run));
+            } else {
+                pending = Set.of();
+            }
         } finally {
             sweeping = false;
+        }
+    }
+
+    private void capture(Map<UUID, Runnable> writes, UUID id, Stored stored) {
+        if (stored.profile == null || sessions.get(id) != stored) return;
+        if (!stored.key.isPersistent() || sessions.get(id) != stored) return;
+        try {
+            var update = stored.profile.capture(stored.session);
+            if (update != null) writes.put(id, update);
+        } catch (IllegalStateException unavailable) {
+            // A nested command can hold its own selection during a forced sweep.
+            System.getLogger(SessionManager.class.getName()).log(System.Logger.Level.WARNING,
+                "Unable to read active session settings. Keeping the previous file.");
         }
     }
 
@@ -142,6 +224,7 @@ public class SessionManager {
             } finally {
                 stored.checking = false;
             }
+            var writes = new HashMap<UUID, Runnable>();
             // isActive may remove or replace the same owner.
             stored = sessions.get(id);
         }
@@ -164,12 +247,7 @@ public class SessionManager {
             var stored = sessions.get(id);
             if (stored == null) {
                 stored = new Stored(key, owner);
-                stored.session.setConfiguration(config);
-                stored.session.setBlockChangeLimit(config.defaultChangeLimit);
-                stored.session.setTimeout(config.calculationTimeout);
-                install(stored.session, config.wandItem, false);
-                install(stored.session, config.navigationWand, true);
-                stored.session.compareAndResetDirty();
+                stored.initialize(config, load(config, key, id));
                 // A location callback can re-enter with the base actor first.
                 var existing = sessions.putIfAbsent(id, stored);
                 if (existing != null) {
@@ -200,25 +278,41 @@ public class SessionManager {
         if (removed != null) removed.detach();
     }
     public synchronized void clear() {
-        sessions.values().forEach(Stored::detach);
-        sessions.clear();
+        if (clearing) return;
+        clearing = true;
+        try {
+            writer.join();
+            pending = Set.of();
+            var writes = new HashMap<UUID, Runnable>();
+            for (var entry : new HashMap<>(sessions).entrySet()) {
+                capture(writes, entry.getKey(), entry.getValue());
+                if (sessions.remove(entry.getKey(), entry.getValue())) entry.getValue().detach();
+            }
+            // A server can immediately reopen this directory after unload.
+            writes.values().forEach(Runnable::run);
+        } finally {
+            clearing = false;
+        }
     }
     public synchronized void unload() {
         clear();
+        directory = null;
         if (registered) {
             worldEdit.getEventBus().unregister(this);
             registered = false;
         }
     }
 
-    private static void install(LocalSession session, String id, boolean navigation) {
-        var item = ItemType.REGISTRY.get(id);
+    private static void install(LocalSession session, String saved, String fallback, boolean navigation) {
+        var item = saved == null || !saved.equals(saved.toLowerCase(Locale.ROOT))
+            ? null : ItemType.REGISTRY.get(saved);
+        if (item == null) item = ItemType.REGISTRY.get(fallback);
         if (item == null) return;
         try {
             session.setTool(item, navigation ? new NavigationWand() : new SelectionWand());
         } catch (InvalidToolBindException invalid) {
             System.getLogger(SessionManager.class.getName()).log(System.Logger.Level.WARNING,
-                "Cannot bind a wand to block item {0}", id);
+                "Cannot bind a wand to block item {0}", item.id());
         }
     }
 }

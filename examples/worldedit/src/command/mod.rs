@@ -261,6 +261,7 @@ fn execute_in(
         return Ok(0);
     };
     let (state, wands) = actor.in_world(dimension);
+    let preference = state.preference.revision();
     // SessionManager forces a non-locatable actor back to position 1
     // on every command, including /toggleplace.
     if player.is_none() {
@@ -278,6 +279,7 @@ fn execute_in(
         has_world: player.is_some() || overridden,
         literal: spec.literals[0],
         child_command: command.contains(' '),
+        wand_change: None,
     };
     let mut usage = spec.usage;
     let result = match run {
@@ -297,6 +299,7 @@ fn execute_in(
             })
         }
     };
+    let wand_change = call.wand_change;
     // EditSession closes before the outer error handler. Successful
     // commands have already emitted their affected count here.
     // expand and contract notify CUI only after all direction groups
@@ -312,6 +315,23 @@ fn execute_in(
     if let Err(error) = result {
         feedback::send_error(source, &command, usage, error)?;
     }
+    // A player with no saved settings need not materialize a JVM session
+    // until the first persisted change. Do not hold a borrow over callbacks.
+    if (wand_change.is_some() || state.preference.revision() != preference)
+        && let Some(id) = player
+    {
+        drop(actor);
+        source.with_level_java(|java, level| match wand_change {
+            Some(change) => crate::compat::lifecycle::wand_changed(
+                java,
+                level,
+                &id,
+                &change.item,
+                change.action,
+            ),
+            None => crate::compat::lifecycle::preference_changed(java, level, &id),
+        })?;
+    }
     // WorldEdit's CoreMcCommandWrapper does not propagate command-specific counts.
     Ok(0)
 }
@@ -326,6 +346,7 @@ struct Call<'a, 'env, 'local> {
     has_world: bool,
     literal: &'static str,
     child_command: bool,
+    wand_change: Option<tool::WandChange>,
 }
 
 impl Call<'_, '_, '_> {

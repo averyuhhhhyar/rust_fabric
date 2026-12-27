@@ -23,6 +23,10 @@ pub(crate) struct Preference {
 }
 
 impl Preference {
+    pub(crate) fn revision(&self) -> u32 {
+        self.revision
+    }
+
     pub(crate) fn set(&mut self, mode: SelectionMode) -> Option<&'static str> {
         let index = TYPES.iter().position(|entry| entry.0 == mode)?;
         self.write(index);
@@ -64,6 +68,10 @@ impl Actor {
     }
 }
 
+// CommandSession sends bit 8 on initial preference restoration only.
+// Never replace a selector already assigned by a command or another plugin.
+const RESTORE: i32 = 1 << 8;
+
 /// Zero is a read, -1 is an explicit post-load and positive values are
 /// one-based enum ordinals. Neither a read nor post-load creates a session.
 #[fabric::java_export(class = "dev.rustfabric.worldedit.PlayerSelection", abi = "panama")]
@@ -71,6 +79,8 @@ fn preference(identity: &[u8], action: i32) -> i64 {
     let Ok(key) = str::from_utf8(identity) else {
         return -1;
     };
+    let restore = (RESTORE + 1..=RESTORE + TYPES.len() as i32).contains(&action);
+    let action = if restore { action - RESTORE } else { action };
     if key.is_empty() || !(-1..=TYPES.len() as i32).contains(&action) {
         return -1;
     }
@@ -93,6 +103,13 @@ fn preference(identity: &[u8], action: i32) -> i64 {
     let Ok(mut actor) = owner.try_borrow_mut() else {
         return -2;
     };
+    if restore {
+        if actor.current.is_none() && actor.preference().kind.is_none() {
+            actor.pending_default.write(action as usize - 1);
+            actor.apply_default();
+        }
+        return actor.preference().stamp();
+    }
     let preference = match actor.current_mut() {
         Some(state) => &mut state.preference,
         None => &mut actor.pending_default,
@@ -105,6 +122,39 @@ fn preference(identity: &[u8], action: i32) -> i64 {
 mod tests {
     use super::*;
     use crate::{local_session, math::BlockVector3};
+
+    #[test]
+    fn restore_before_first_command_never_resets_an_existing_selection() {
+        local_session::clear();
+        for action in [RESTORE, RESTORE + 8, RESTORE + 255] {
+            assert_eq!(preference(b"absent", action), -1);
+        }
+        assert!(existing("absent").is_none());
+        let stamp = preference(b"a", RESTORE + 4);
+        assert_eq!(stamp & 255, 4);
+        assert_eq!(preference(b"a", RESTORE + 1), stamp);
+        let owner = existing("a").unwrap();
+        {
+            let mut actor = owner.borrow_mut();
+            let (session, _) = actor.in_world("world".into());
+            assert_eq!(session.selector.mode(), SelectionMode::Round(Kind::Sphere));
+            session
+                .selector
+                .update(false, crate::math::BlockVector3::ZERO);
+            assert_eq!(preference(b"a", RESTORE + 2), -2);
+        }
+        assert_eq!(preference(b"a", RESTORE + 2), stamp);
+        assert!(owner.borrow().assigned_selection().is_some());
+
+        let active = for_actor("b".into());
+        active.borrow_mut().in_world("world".into());
+        assert_eq!(preference(b"b", RESTORE + 3), 0);
+        assert_eq!(
+            active.borrow_mut().current_mut().unwrap().selector.mode(),
+            SelectionMode::Cuboid
+        );
+        local_session::clear();
+    }
 
     #[test]
     fn ordinal_contract_and_dirty_rewrites() {

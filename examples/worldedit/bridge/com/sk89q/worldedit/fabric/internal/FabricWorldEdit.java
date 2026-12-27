@@ -3,13 +3,21 @@
 
 package com.sk89q.worldedit.fabric.internal;
 
+import com.sk89q.worldedit.LocalSession;
 import com.sk89q.worldedit.WorldEdit;
 import com.sk89q.worldedit.coremc.internal.CoreMcPlatform;
 import com.sk89q.worldedit.coremc.internal.CoreMcPlayer;
 import com.sk89q.worldedit.event.platform.SessionIdleEvent;
 import dev.rustfabric.worldedit.IdleScope;
+import dev.rustfabric.worldedit.SessionFiles;
+import dev.rustfabric.worldedit.ToolInput;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.util.UUID;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 
 /** Entry points called by the ordered Rust Fabric lifecycle callbacks. */
@@ -28,6 +36,42 @@ public final class FabricWorldEdit {
     public static void tick(MinecraftServer server) { Holder.INSTANCE.tick(server); }
     public static void refresh(MinecraftServer server) { Holder.INSTANCE.refresh(server); }
     public static void stop(MinecraftServer server) { Holder.INSTANCE.stop(server); }
+
+    // No JVM session or tool initialization for a new player without a file.
+    public static void connected(ServerPlayer player) {
+        var platform = Holder.INSTANCE;
+        if (!platform.currentOrRemoved(player)
+                || player.level().getServer().getPlayerList().getPlayer(player.getUUID()) != player) return;
+        var root = platform.getConfiguration().getWorkingDirectoryPath();
+        try {
+            var file = SessionFiles.file(root.resolve("sessions"), player.getUUID());
+            if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) return;
+        } catch (IOException | IllegalArgumentException unavailable) {
+            return;
+        }
+        WorldEdit.getInstance().getSessionManager().get(platform.getAdapter().fromNativePlayer(player));
+    }
+
+    public static void preferenceChanged(ServerLevel level, String identity) {
+        session(level, identity);
+    }
+
+    public static void wandChanged(ServerLevel level, String identity, String item, int action) {
+        if (session(level, identity) instanceof ToolInput.Owner owner) owner.rememberWand(item, action);
+    }
+
+    private static LocalSession session(ServerLevel level, String identity) {
+        var server = level.getServer();
+        if (!server.isSameThread()) throw new IllegalStateException("Server thread required");
+        var player = server.getPlayerList().getPlayer(UUID.fromString(identity));
+        var platform = Holder.INSTANCE;
+        if (player == null || !platform.currentOrRemoved(player)) return null;
+        var owner = platform.getAdapter().fromNativePlayer(player);
+        var sessions = WorldEdit.getInstance().getSessionManager();
+        var current = sessions.getIfPresent(owner);
+        return current == null ? sessions.get(owner) : current;
+    }
+
     public static String disconnect(ServerPlayer player) {
         var key = new CoreMcPlayer.SessionKeyImpl(player);
         boolean current = IdleScope.post(WorldEdit.getInstance().getEventBus(), new SessionIdleEvent(key),

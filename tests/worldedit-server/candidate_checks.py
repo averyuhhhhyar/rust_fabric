@@ -27,6 +27,9 @@ EXPORTS = {
     "SessionChecks": ("PlatformSelection", "PlacementValues"),
 }
 MARKERS = {
+    "SessionChecks": [
+        "RF_SESSION detached saves, owner reload, foreign data and invalid files OK",
+    ],
     "NativeNbtChecks": [
         "RF_STATE mixed palette, escaped compound, nested lists and detached copies OK"
     ],

@@ -27,7 +27,7 @@ OBSERVATIONS = {
     "BundledChecks": 7,
     "LifecycleChecks": 4,
     "ProxyChecks": 9,
-    "ToolChecks": 7,
+    "ToolChecks": 8,
     "SelectorChecks": 5,
     "RoundChecks": 7,
     "ConvexChecks": 8,
@@ -524,6 +524,7 @@ ORIGINS_ONLY = {
         "com.sk89q.worldedit.WorldEdit",
         "com.sk89q.worldedit.extension.platform.PlatformManager",
         "com.sk89q.worldedit.session.SessionManager",
+        "com.sk89q.worldedit.event.platform.ConfigurationLoadEvent",
     ],
     "EventBusChecks": ["com.sk89q.worldedit.internal.command.CommandUtil"],
     "ArgumentChecks": [

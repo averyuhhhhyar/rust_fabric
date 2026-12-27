@@ -7,6 +7,7 @@ import com.sk89q.worldedit.EditSession;
 import com.sk89q.worldedit.IncompleteRegionException;
 import com.sk89q.worldedit.LocalSession;
 import com.sk89q.worldedit.command.tool.BlockTool;
+import com.sk89q.worldedit.command.tool.InvalidToolBindException;
 import com.sk89q.worldedit.command.tool.NavigationWand;
 import com.sk89q.worldedit.command.tool.SelectionWand;
 import com.sk89q.worldedit.command.tool.SinglePickaxe;
@@ -63,11 +64,28 @@ final class CommandSession extends LocalSession implements ToolInput.Owner, Live
         identity = uid.getBytes(StandardCharsets.UTF_8);
     }
 
-    // Initial defaults are already configured by the command path. Publish
-    // only changes made after this session wins the insertion race.
+    // Native defaults already exist. Publish only saved overrides after
+    // winning the insertion race and before the first player command.
     void attach() {
         bindingId = NEXT.incrementAndGet();
         history = new LiveEdits(this, uid, bindingId);
+        RegionSelectorType saved = super.getDefaultRegionSelector();
+        if (saved != null) {
+            int code = saved.ordinal() + 1;
+            // Bit 8 restores only a fresh actor. A later command result wins.
+            long stamp = PlayerSelection.preference(identity, 0x100 | code);
+            if (stamp > 0 && (stamp & 255) == code) observedPreference = stamp;
+        }
+        String selection = getWandItem();
+        String navigation = getNavWandItem();
+        boolean select = selection != null && !isWandItemDefault();
+        boolean navigate = navigation != null && !isNavWandItemDefault();
+        if ((!select && !navigate) || ToolBindings.lookup(uid, "", bindingId) >= 0) return;
+        var live = liveServer();
+        var player = live == null ? null : live.getPlayerList().getPlayer(id);
+        if (player == null || player.hasDisconnected()) return;
+        if (select) ToolBindings.bind(player, selection, 1, bindingId);
+        if (navigate) ToolBindings.bind(player, navigation, 2, bindingId);
     }
 
     @Override public LiveEdits edits() {
@@ -117,7 +135,29 @@ final class CommandSession extends LocalSession implements ToolInput.Owner, Live
         }
     }
 
+    // An assignment made by a command has already updated the held-item
+    // filter. Run the ordinary saved-field and tool-map logic exactly once.
+    private record Published(ItemType item, Tool tool) {}
+    private Published published;
+
+    @Override public void rememberWand(String key, int action) {
+        if (liveServer() == null || bindingId == 0 || action < 0 || action > 2) return;
+        var item = ItemType.REGISTRY.get(key);
+        if (item == null || ToolBindings.lookup(uid, key, bindingId) != action) return;
+        Tool next = action == 0 ? null : action == 1 ? new SelectionWand() : new NavigationWand();
+        Published previous = published;
+        published = new Published(item, next);
+        try {
+            super.setTool(item, next);
+        } catch (InvalidToolBindException invalid) {
+            throw new IllegalStateException("Cannot record a wand on a block item", invalid);
+        } finally {
+            published = previous;
+        }
+    }
+
     @Override public void publish(ItemType item, Tool tool) {
+        if (published != null && published.item() == item && published.tool() == tool) return;
         // Only the exact built-in classes use the native fast path. An
         // overridden action must run on the caller's original Java object.
         int action = tool == null ? 0 : tool.getClass() == SelectionWand.class ? 1
@@ -155,9 +195,9 @@ final class CommandSession extends LocalSession implements ToolInput.Owner, Live
             return bits;
         }
 
-        static SideEffectSet decode(int bits) {
-            if (bits == DEFAULT) return SideEffectSet.defaults();
-            if (bits == NONE) return SideEffectSet.none();
+        static SideEffectSet decode(int bits, boolean derived) {
+            if (!derived && bits == DEFAULT) return SideEffectSet.defaults();
+            if (!derived && bits == NONE) return SideEffectSet.none();
             var values = new EnumMap<SideEffect, SideEffect.State>(SideEffect.class);
             for (var key : KEYS) values.put(key, STATES[(bits >>> (2 * key.ordinal())) & 3]);
             return new SideEffectSet(values);
@@ -169,8 +209,11 @@ final class CommandSession extends LocalSession implements ToolInput.Owner, Live
             int bits = SessionPolicy.effects(identity, -1);
             if (bits < 0) throw new IllegalStateException("Invalid command side effects");
             if (bits != effectBits) {
-                super.setSideEffectSet(Effects.decode(bits));
-                effectBits = bits;
+                // The upper word announces a command replacement. Only a
+                // derived set needs a new object even if it equals a preset.
+                int state = bits & 0xffff;
+                super.setSideEffectSet(Effects.decode(state, (bits >>> 16) == 2));
+                effectBits = state;
             }
         }
         return super.getSideEffectSet();
@@ -354,8 +397,51 @@ final class CommandSession extends LocalSession implements ToolInput.Owner, Live
         return super.getSelection(world);
     }
 
+    private static final PlacementType[] ANCHORS = PlacementType.values();
+    private final int[] offset = new int[3];
+
+    @Override public Placement getPlacement() {
+        var current = super.getPlacement();
+        if (bindingId == 0 || liveServer() == null) return current;
+        int index = SessionPolicy.anchor(identity, offset);
+        if (index < 0 || index >= ANCHORS.length) throw new IllegalStateException("Invalid placement anchor");
+        var previous = current.offset();
+        if (current.placementType() == ANCHORS[index] && previous.x() == offset[0]
+                && previous.y() == offset[1] && previous.z() == offset[2]) return current;
+        var replacement = new Placement(ANCHORS[index], BlockVector3.at(offset[0], offset[1], offset[2]));
+        super.setPlacement(replacement);
+        return replacement;
+    }
+
+    @Override public void setPlacement(Placement value) {
+        if (value.placementType() != PlacementType.HERE && bindingId != 0 && liveServer() != null) {
+            var point = value.offset();
+            if (SessionPolicy.place(identity, value.placementType().ordinal(), point.x(), point.y(), point.z()) < 0) {
+                throw new IllegalStateException("Cannot change placement during an edit");
+            }
+        }
+        // Keep the public HERE rejection and the caller's object identity.
+        super.setPlacement(value);
+    }
+
+    @Deprecated
+    @Override public void setPlaceAtPos1(boolean enabled) {
+        setPlacement(new Placement(enabled ? PlacementType.POS1 : PlacementType.PLAYER, BlockVector3.ZERO));
+    }
+
+    @Deprecated
+    @Override public boolean isPlaceAtPos1() { return getPlacement().placementType() == PlacementType.POS1; }
+
+    @Deprecated
+    @Override public boolean togglePlacementPosition() {
+        boolean enabled = !isPlaceAtPos1();
+        setPlaceAtPos1(enabled);
+        return enabled;
+    }
+
     @Override public BlockVector3 getPlacementPosition(Actor actor) throws IncompleteRegionException {
-        refresh();
+        var anchor = getPlacement().placementType();
+        if (anchor == PlacementType.POS1 || anchor == PlacementType.MIN || anchor == PlacementType.MAX) refresh();
         return super.getPlacementPosition(actor);
     }
 }

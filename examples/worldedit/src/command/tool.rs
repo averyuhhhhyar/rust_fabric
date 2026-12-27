@@ -200,7 +200,34 @@ pub(crate) struct Wands {
     config: Option<Rc<Settings>>,
 }
 
+/// Only durable item changes leave a command. A brush or trace tool
+/// never becomes a persisted preference, even on a former wand item.
+pub(super) struct WandChange {
+    pub(super) item: String,
+    pub(super) action: i32,
+}
+
 impl Wands {
+    fn command_bind(&mut self, item: String, wand: Wand) -> WandChange {
+        let action = match wand {
+            Wand::Selection => binding::SELECT,
+            Wand::Navigation => binding::NAVIGATE,
+        };
+        self.bind(item.clone(), wand);
+        WandChange { item, action }
+    }
+
+    fn command_unbind(&mut self, item: String) -> (bool, Option<WandChange>) {
+        let preferred = self.selection.as_deref() == Some(item.as_str())
+            || self.navigation.as_deref() == Some(item.as_str());
+        let removed = self.unbind(&item);
+        let change = preferred.then_some(WandChange {
+            item,
+            action: binding::REMOVE,
+        });
+        (removed, change)
+    }
+
     fn items(&self) -> impl Iterator<Item = &str> {
         self.active
             .keys()
@@ -354,7 +381,7 @@ pub(super) fn wand(call: &mut Call, args: &mut Arguments) -> Result<()> {
         return Err(block_item_error(&name));
     }
     let item = item.to_owned();
-    wands.update(call.source, |wands| wands.bind(item, wand))?;
+    call.wand_change = Some(wands.update(call.source, |wands| wands.command_bind(item, wand))?);
     call.info(wand.help())
 }
 
@@ -460,9 +487,10 @@ pub(super) fn bind(call: &mut Call, args: &mut Arguments) -> Result<()> {
         .unwrap_or_else(|| "minecraft:air".into());
     call.wands.prepare(call.source)?;
     if call.literal == "none" {
-        let removed = call
+        let (removed, change) = call
             .wands
-            .update(call.source, |wands| wands.unbind(&item))?;
+            .update(call.source, |wands| wands.command_unbind(item))?;
+        call.wand_change = change;
         return call.info(if removed {
             "Tool unbound from your current item."
         } else {
@@ -493,7 +521,7 @@ pub(super) fn bind(call: &mut Call, args: &mut Arguments) -> Result<()> {
             } else {
                 Wand::Selection
             };
-            tools.bind(item, wand);
+            call.wand_change = Some(tools.command_bind(item, wand));
             if wand == Wand::Navigation {
                 "Navigation wand"
             } else {
@@ -596,6 +624,7 @@ fn click(
                 has_world: true,
                 literal: "superpickaxe",
                 child_command: true,
+                wand_change: None,
             };
             let handled = match mode.act(&mut call, at) {
                 Ok(value) => value,
@@ -668,6 +697,7 @@ fn click(
                     has_world: true,
                     literal: "tool",
                     child_command: true,
+                    wand_change: None,
                 };
                 match tool.act(&mut call, point, right, hit) {
                     Ok(handled) => handled,
@@ -692,6 +722,7 @@ fn click(
                     has_world: true,
                     literal: "brush",
                     child_command: true,
+                    wand_change: None,
                 };
                 match brush.act(&mut call) {
                     Ok(result) => result,
@@ -733,6 +764,7 @@ fn click(
                     has_world: true,
                     literal: "navwand",
                     child_command: false,
+                    wand_change: None,
                 };
                 let result = if right {
                     super::navigation::thru(&mut call, distance.saturating_sub(10).max(1))
@@ -774,6 +806,23 @@ fn duplicate(last: Option<(i64, bool)>, now: i64) -> Option<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_command_wand_changes_are_published() {
+        let mut wands = Wands::default();
+        let held = "minecraft:blaze_rod";
+        assert!(wands.command_unbind(held.into()).1.is_none());
+        let selection = wands.command_bind(held.into(), Wand::Selection);
+        assert_eq!((selection.action, selection.item.as_str()), (1, held));
+        let navigation = wands.command_bind("minecraft:stick".into(), Wand::Navigation);
+        assert_eq!(navigation.action, 2);
+        let (removed, action) = wands.command_unbind(held.into());
+        assert!(removed);
+        let change = action.unwrap();
+        assert_eq!((change.action, change.item.as_str()), (0, held));
+        assert_eq!(wands.binding(Wand::Navigation), Some("minecraft:stick"));
+        assert!(wands.command_unbind(held.into()).1.is_none());
+    }
 
     #[test]
     fn duplicate_item_events_keep_success_and_pass_distinct() {

@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! WorldEdit LocalSession and history, owned by the server thread.
 mod order;
-pub(crate) use order::{SessionLimit, set_command_effects, set_command_order};
+pub(crate) use order::{
+    EffectOrigin, SessionLimit, set_command_effects, set_command_order, set_command_placement,
+};
 mod placement;
 mod preference;
 mod selection;

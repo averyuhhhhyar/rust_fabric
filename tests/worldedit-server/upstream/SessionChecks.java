@@ -1,5 +1,6 @@
 package dev.rustfabric.worldedit.replay;
 
+import com.google.gson.JsonParser;
 import com.sk89q.worldedit.LocalConfiguration;
 import com.sk89q.worldedit.WorldEdit;
 import com.sk89q.worldedit.event.platform.PlatformsRegisteredEvent;
@@ -7,11 +8,15 @@ import com.sk89q.worldedit.extension.platform.Actor;
 import com.sk89q.worldedit.extension.platform.Capability;
 import com.sk89q.worldedit.extension.platform.Platform;
 import com.sk89q.worldedit.extension.platform.Preference;
+import com.sk89q.worldedit.regions.selector.RegionSelectorType;
 import com.sk89q.worldedit.session.PlacementType;
 import com.sk89q.worldedit.session.SessionKey;
 import com.sk89q.worldedit.session.SessionManager;
 import com.sk89q.worldedit.session.SessionOwner;
+import java.io.IOException;
 import java.lang.reflect.Proxy;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -27,11 +32,15 @@ public final class SessionChecks {
         private final Thread owner = Thread.currentThread();
         private Runnable beforeCheck = () -> {};
         private boolean active = true;
+        private boolean persistent;
 
         Key(int number) { id = new UUID(0, number); }
         public UUID getUniqueId() { return id; }
         public String getName() { return "user-" + id.getLeastSignificantBits(); }
-        public boolean isPersistent() { return false; }
+        public boolean isPersistent() {
+            if (Thread.currentThread() != owner) throw new AssertionError("background persistence check");
+            return persistent;
+        }
         public boolean isActive() {
             if (Thread.currentThread() != owner) throw new AssertionError("background callback");
             beforeCheck.run();
@@ -116,8 +125,67 @@ public final class SessionChecks {
         }
     }
 
-    public static void main(String[] args) {
+    private static void persistence(SessionManager sessions, Path home) throws IOException {
+        var directory = home.resolve("sessions");
+        var key = new Key(4);
+        var owner = actor(key, new ArrayList<>(), new boolean[]{true});
+        var file = directory.resolve(key.getUniqueId() + ".json");
+        sessions.get(owner).setLastScript("transient");
+        sessions.clear();
+        assert !Files.exists(file);
+
+        key.persistent = true;
+        var active = sessions.get(owner);
+        active.setDefaultRegionSelector(RegionSelectorType.SPHERE);
+        active.setLastScript("first");
+        active.setTimeout(222);
+        active.setCUISupport(true);
+        active.setCUIVersion(9);
+        sessions.maintain();
+        active.setLastScript("last");
+        sessions.unload();
+        var saved = JsonParser.parseString(Files.readString(file)).getAsJsonObject();
+        assert saved.keySet().equals(java.util.Set.of("defaultSelector", "lastScript")) : saved;
+        assert "last".equals(saved.get("lastScript").getAsString());
+        var restored = sessions.get(owner);
+        assert restored.getDefaultRegionSelector() == RegionSelectorType.SPHERE;
+        assert "last".equals(restored.getLastScript()) && !restored.isDirty();
+        assert !restored.hasCUISupport() && restored.getTimeout() != 222;
+        sessions.clear();
+
+        String legacy = """
+            {"defaultSelector":"UNKNOWN","wandItem":"missing:wand","wandItemDefault":false,
+             "navWandItemDefault":null,"extension":{"list":[null,true,9007199254740993]}}
+            """;
+        Files.writeString(file, legacy);
+        var old = sessions.get(owner);
+        assert old.getDefaultRegionSelector() == null;
+        old.setUseServerCUI(true);
+        sessions.clear();
+        var expected = JsonParser.parseString(legacy).getAsJsonObject();
+        expected.addProperty("useServerCUI", true);
+        assert JsonParser.parseString(Files.readString(file)).equals(expected);
+
+        // An external edit after the initial load takes precedence.
+        sessions.get(owner).setLastScript("stale");
+        Files.writeString(file, legacy);
+        sessions.clear();
+        assert legacy.equals(Files.readString(file));
+        for (String bad : List.of("null", "{", "{\"x\":1,\"x\":2}")) {
+            Files.writeString(file, bad);
+            sessions.get(owner).setLastScript("discard");
+            sessions.clear();
+            assert bad.equals(Files.readString(file));
+        }
+        Files.delete(file);
+        Files.delete(directory);
+        System.out.println("RF_SESSION detached saves, owner reload, foreign data and invalid files OK");
+    }
+
+    public static void main(String[] args) throws IOException {
+        var home = Files.createTempDirectory(Path.of(".").toAbsolutePath().normalize(), "session-check-");
         var config = new LocalConfiguration() {
+            @Override public Path getWorkingDirectoryPath() { return home; }
             @Override public void load() { throw new AssertionError("unexpected reload"); }
         };
         var platform = (Platform) Proxy.newProxyInstance(Platform.class.getClassLoader(),
@@ -135,9 +203,11 @@ public final class SessionChecks {
         try {
             edit.getEventBus().post(new PlatformsRegisteredEvent());
             exercise(edit.getSessionManager(), config);
+            persistence(edit.getSessionManager(), home);
         } finally {
             edit.getSessionManager().unload();
             manager.unregister(platform);
+            Files.delete(home);
         }
     }
 }

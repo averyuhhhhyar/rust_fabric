@@ -24,6 +24,7 @@ public final class ToolInput {
         long bindingId();
         Tool resolve(ItemType item, Tool current);
         void publish(ItemType item, Tool tool);
+        void rememberWand(String item, int action);
         void publishPickaxe(boolean enabled, BlockTool tool);
     }
 

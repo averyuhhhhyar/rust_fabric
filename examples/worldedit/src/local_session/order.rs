@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! A nested JVM edit may inspect the current mode while Rust owns the undo
 //! cursor. It must never change the buffering policy midway through an edit.
-use super::{Actor, SESSIONS};
+use super::{Actor, Placement, PlacementType, SESSIONS};
 use crate::{edit_session::reorder::Reorder, util::side_effect_set::SideEffectSet};
 use std::{
     cell::{Cell, RefCell},
@@ -13,8 +13,12 @@ use std::{
 pub(super) struct Policy {
     mode: Cell<Reorder>,
     effects: Cell<SideEffectSet>,
+    pending_effects: Cell<Option<EffectOrigin>>,
     blocks: Cell<Option<i32>>,
     timeout: Cell<Option<i32>>,
+    // Before explicit publication preserve the dimension-local fallback
+    // used by a non-locatable command source.
+    placement: Cell<Option<Placement>>,
 }
 
 impl Policy {
@@ -23,6 +27,9 @@ impl Policy {
         state.effects = self.effects.get();
         state.change_limit = self.blocks.get();
         state.timeout = self.timeout.get();
+        if let Some(anchor) = self.placement.get() {
+            state.set_placement(anchor);
+        }
     }
 }
 
@@ -93,8 +100,10 @@ fn reorder(identity: &[u8], action: i32) -> i32 {
             if action == -1 {
                 entry.policy.mode.set(Reorder::Fast);
                 entry.policy.effects.set(SideEffectSet::defaults());
+                entry.policy.pending_effects.set(None);
                 entry.policy.blocks.set(None);
                 entry.policy.timeout.set(None);
+                entry.policy.placement.set(Some(Placement::default()));
             }
             match entry.policy.mode.get() {
                 Reorder::Multi => 1,
@@ -112,13 +121,28 @@ fn reorder(identity: &[u8], action: i32) -> i32 {
     write(key, action, |policy| policy.mode.set(mode))
 }
 
+// CommandSession is the sole JVM owner of the immutable view. Deliver
+// replacement once even when two different objects carry the same bits.
+// The low 16 bits still hold only side-effect settings.
+#[derive(Clone, Copy)]
+pub(crate) enum EffectOrigin {
+    Preset = 1 << 16,
+    Derived = 2 << 16,
+}
+
 pub(crate) fn set_command_effects(
     key: &str,
     state: &mut super::LocalSession,
     effects: SideEffectSet,
+    origin: EffectOrigin,
 ) -> crate::Result<()> {
     SESSIONS
-        .with_borrow(|all| all.get(key).map(|entry| entry.policy.effects.set(effects)))
+        .with_borrow(|all| {
+            all.get(key).map(|entry| {
+                entry.policy.effects.set(effects);
+                entry.policy.pending_effects.set(Some(origin));
+            })
+        })
         .ok_or_else(|| crate::Error::message("The edit session has closed."))?;
     state.effects = effects;
     Ok(())
@@ -136,18 +160,24 @@ fn effects(identity: &[u8], bits: i32) -> i32 {
     }
     if bits == -1 {
         return SESSIONS.with_borrow(|all| {
-            i32::from(
-                all.get(key)
-                    .map(|entry| entry.policy.effects.get())
-                    .unwrap_or_default()
-                    .bits(),
-            )
+            let Some(entry) = all.get(key) else {
+                return i32::from(SideEffectSet::defaults().bits());
+            };
+            let origin = entry
+                .policy
+                .pending_effects
+                .take()
+                .map_or(0, |source| source as i32);
+            i32::from(entry.policy.effects.get().bits()) | origin
         });
     }
     let Some(set) = u16::try_from(bits).ok().and_then(SideEffectSet::from_bits) else {
         return -1;
     };
-    write(key, bits, |policy| policy.effects.set(set))
+    write(key, bits, |policy| {
+        policy.effects.set(set);
+        policy.pending_effects.set(None);
+    })
 }
 
 #[derive(Clone, Copy)]
@@ -218,6 +248,66 @@ fn limit(identity: &[u8], timeout: bool, update: bool, value: i32) -> i64 {
         return i64::MIN;
     }
     i64::from(value)
+}
+
+pub(crate) fn set_command_placement(
+    key: &str,
+    state: &mut super::LocalSession,
+    value: Placement,
+) -> crate::Result<()> {
+    SESSIONS
+        .with_borrow(|all| {
+            all.get(key)
+                .map(|entry| entry.policy.placement.set(Some(value)))
+        })
+        .ok_or_else(|| crate::Error::message("The edit session has closed."))?;
+    state.set_placement(value);
+    Ok(())
+}
+
+// PlacementType ordinals including the reserved HERE slot. HERE is resolved
+// to WORLD and a fixed offset by the command parser, never stored verbatim.
+const ANCHORS: [PlacementType; 6] = [
+    PlacementType::World,
+    PlacementType::Player,
+    PlacementType::Here,
+    PlacementType::Pos1,
+    PlacementType::Min,
+    PlacementType::Max,
+];
+
+#[fabric::java_export(class = "dev.rustfabric.worldedit.SessionPolicy", abi = "panama")]
+fn anchor(identity: &[u8], offset: &mut [i32]) -> i32 {
+    let Ok(key) = str::from_utf8(identity) else {
+        return -1;
+    };
+    if key.is_empty() || offset.len() != 3 {
+        return -1;
+    }
+    let value = SESSIONS.with_borrow(|all| {
+        all.get(key)
+            .and_then(|entry| entry.policy.placement.get())
+            .unwrap_or_default()
+    });
+    offset.copy_from_slice(&[value.offset.x, value.offset.y, value.offset.z]);
+    ANCHORS
+        .iter()
+        .position(|kind| *kind == value.kind)
+        .map_or(-1, |index| index as i32)
+}
+
+#[fabric::java_export(class = "dev.rustfabric.worldedit.SessionPolicy", abi = "panama")]
+fn place(identity: &[u8], index: i32, x: i32, y: i32, z: i32) -> i32 {
+    let (Ok(key), Some(&kind)) = (str::from_utf8(identity), ANCHORS.get(index as usize)) else {
+        return -1;
+    };
+    if key.is_empty() || kind == PlacementType::Here {
+        return -1;
+    }
+    let offset = crate::math::BlockVector3::new(x, y, z);
+    write(key, index, |policy| {
+        policy.placement.set(Some(Placement { kind, offset }))
+    })
 }
 
 fn write(key: &str, result: i32, apply: impl FnOnce(&Policy)) -> i32 {
@@ -292,7 +382,11 @@ mod tests {
         assert_eq!(session.effects, custom);
         assert_eq!(effects(b"a", 0), -2);
         assert_eq!(effects(b"a", -1), bits);
-        set_command_effects("a", session, SideEffectSet::none()).unwrap();
+        set_command_effects("a", session, SideEffectSet::none(), EffectOrigin::Derived).unwrap();
+        assert_eq!(effects(b"a", -1), 0x25000);
+        assert_eq!(effects(b"a", -1), 0x5000);
+        set_command_effects("a", session, SideEffectSet::none(), EffectOrigin::Preset).unwrap();
+        assert_eq!(effects(b"a", -1), 0x15000);
         assert_eq!(effects(b"a", -1), 0x5000);
         assert_eq!(effects(b"b", -1), defaults);
         let second = actor.in_world("two".into()).0;
@@ -301,6 +395,47 @@ mod tests {
         assert_eq!(second.effects, SideEffectSet::none());
         assert_eq!(effects(b"a", -1), defaults);
         assert_eq!(actor.current_mut().unwrap().effects, all);
+        clear();
+    }
+
+    #[test]
+    fn placement_crosses_dimensions_without_re_resolving_here_or_truncating_offsets() {
+        use crate::math::BlockVector3 as Point;
+        clear();
+        let mut out = [9; 3];
+        assert_eq!(anchor(b"a", &mut out[..2]), -1);
+        assert_eq!(out, [9; 3]);
+        assert_eq!(anchor(b"a", &mut out), 1);
+        assert_eq!(out, [0; 3]);
+        for index in [-1, 2, 6] {
+            assert_eq!(place(b"a", index, 0, 0, 0), -1);
+        }
+        assert!(existing("a").is_none());
+        for index in [0, 1, 3, 4, 5] {
+            assert_eq!(place(b"a", index, i32::MIN, 1, i32::MAX), index);
+            assert_eq!(anchor(b"a", &mut out), index);
+            assert_eq!(out, [i32::MIN, 1, i32::MAX]);
+        }
+        let actor = existing("a").unwrap();
+        let mut owner = actor.borrow_mut();
+        let state = owner.in_world("one".into()).0;
+        assert_eq!(state.placement().kind, PlacementType::Max);
+        let here = Placement {
+            kind: PlacementType::Here,
+            offset: Point::EAST,
+        }
+        .resolve(Some(Point::new(i32::MAX, 3, -1)))
+        .unwrap();
+        set_command_placement("a", state, here).unwrap();
+        assert_eq!(place(b"a", 1, 0, 0, 0), -2);
+        assert_eq!(anchor(b"a", &mut out), 0);
+        assert_eq!(out, [i32::MIN, 3, -1]);
+        assert_eq!(owner.in_world("two".into()).0.placement(), here);
+        assert_eq!(reorder(b"a", -1), 2);
+        assert_eq!(
+            owner.in_world("one".into()).0.placement(),
+            Placement::default()
+        );
         clear();
     }
 

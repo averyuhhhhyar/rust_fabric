@@ -15,6 +15,7 @@ import com.sk89q.worldedit.command.tool.SelectionWand;
 import com.sk89q.worldedit.command.tool.SinglePickaxe;
 import com.sk89q.worldedit.entity.Player;
 import com.sk89q.worldedit.event.platform.BlockInteractEvent;
+import com.sk89q.worldedit.event.platform.ConfigurationLoadEvent;
 import com.sk89q.worldedit.event.platform.Interaction;
 import com.sk89q.worldedit.event.platform.PlatformsRegisteredEvent;
 import com.sk89q.worldedit.event.platform.SessionIdleEvent;
@@ -24,6 +25,8 @@ import com.sk89q.worldedit.extension.platform.Platform;
 import com.sk89q.worldedit.extension.platform.Preference;
 import com.sk89q.worldedit.internal.cui.CUIEvent;
 import com.sk89q.worldedit.math.BlockVector3;
+import com.sk89q.worldedit.regions.selector.RegionSelectorType;
+import com.sk89q.worldedit.regions.selector.SphereRegionSelector;
 import com.sk89q.worldedit.session.SessionKey;
 import com.sk89q.worldedit.session.request.Request;
 import com.sk89q.worldedit.util.Direction;
@@ -53,10 +56,11 @@ public final class ToolChecks {
     private static final LocalConfiguration config = new LocalConfiguration() {
         @Override public void load() {}
     };
+    private static boolean persistent;
     private static final SessionKey key = new SessionKey() {
         public UUID getUniqueId() { return new UUID(23, 45); }
         public String getName() { return "session"; }
-        public boolean isPersistent() { return false; }
+        public boolean isPersistent() { return persistent; }
         public boolean isActive() { return true; }
     };
     private static ItemType held;
@@ -83,6 +87,39 @@ public final class ToolChecks {
         api.getEventBus().post(idle);
         assert !session.hasCUISupport() && session.getCUIVersion() == -1;
         System.out.println("RF_RESULT active-idle " + session.getCUIVersion() + " " + session.shouldUseServerCUI());
+    }
+
+    private static void restore(Player base) throws Exception {
+        Path home = Files.createTempDirectory("session-profile-");
+        Path directory = Files.createDirectory(home.resolve("sessions"));
+        Path file = directory.resolve(key.getUniqueId() + ".json");
+        var manager = api.getSessionManager();
+        manager.remove(base);
+        try {
+            Files.writeString(file, """
+                {"defaultSelector":"SPHERE","lastScript":"stored.js","useServerCUI":true,
+                "wandItem":"test:wand","wandItemDefault":false}
+                """);
+            persistent = true;
+            api.getEventBus().post(new ConfigurationLoadEvent(new LocalConfiguration() {
+                @Override public void load() {}
+                @Override public Path getWorkingDirectoryPath() { return home; }
+            }));
+            var session = manager.get(base);
+            assert session.getDefaultRegionSelector() == RegionSelectorType.SPHERE;
+            assert session.getRegionSelector(world) instanceof SphereRegionSelector;
+            assert "stored.js".equals(session.getLastScript()) && session.shouldUseServerCUI();
+            assert "test:wand".equals(session.getWandItem()) && !session.isDirty();
+            System.out.println("RF_RESULT restored " + session.getDefaultRegionSelector() + " "
+                + session.getLastScript() + " " + session.getWandItem());
+        } finally {
+            manager.remove(base);
+            persistent = false;
+            Files.deleteIfExists(file);
+            Files.delete(directory);
+            Files.deleteIfExists(home.resolve("schematics"));
+            Files.delete(home);
+        }
     }
 
     private static ItemType item(String id) {
@@ -328,6 +365,7 @@ public final class ToolChecks {
             tools(base, session, pick);
             selection(base, session, wand, nav);
             idle(base, session);
+            restore(base);
         } finally {
             api.getEventBus().unregister(listener);
             api.getPlatformManager().unregister(provider);

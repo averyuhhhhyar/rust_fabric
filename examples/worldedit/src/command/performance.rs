@@ -7,6 +7,7 @@ use super::{
 };
 use crate::{
     Error, Expected, Result,
+    local_session::EffectOrigin,
     util::side_effect_set::{SideEffect, SideEffectSet, State},
 };
 use fabric::server::{
@@ -187,9 +188,9 @@ pub(super) fn reorder(call: &mut Call, args: &mut Arguments) -> Result<()> {
     Ok(())
 }
 
-fn set_effects(call: &mut Call, set: SideEffectSet) -> Result<()> {
+fn set_effects(call: &mut Call, set: SideEffectSet, origin: EffectOrigin) -> Result<()> {
     let id = call.source.player_id()?.unwrap_or_default();
-    crate::local_session::set_command_effects(&id, call.state, set)
+    crate::local_session::set_command_effects(&id, call.state, set, origin)
 }
 
 pub(super) fn fast(call: &mut Call, args: &mut Arguments) -> Result<()> {
@@ -208,10 +209,10 @@ pub(super) fn fast(call: &mut Call, args: &mut Arguments) -> Result<()> {
         }));
     }
     if active {
-        set_effects(call, SideEffectSet::defaults())?;
+        set_effects(call, SideEffectSet::defaults(), EffectOrigin::Preset)?;
         call.info("Fast mode disabled.")
     } else {
-        set_effects(call, SideEffectSet::none())?;
+        set_effects(call, SideEffectSet::none(), EffectOrigin::Preset)?;
         call.info("Fast mode enabled. Lighting in the affected chunks may be wrong and/or you may need to rejoin to see changes.")
     }
 }
@@ -265,9 +266,11 @@ pub(super) fn perf(call: &mut Call, args: &mut Arguments) -> Result<()> {
     if let Some(effect) = selected {
         let current = set.state(effect);
         let same = requested == Some(current);
-        if let Some(next) = requested {
+        if let Some(next) = requested
+            && !same
+        {
             set = set.with(effect, next);
-            set_effects(call, set)?;
+            set_effects(call, set, EffectOrigin::Derived)?;
         }
         if !show || requested.is_none() {
             let color = if same { RED } else { PURPLE };
@@ -292,7 +295,7 @@ pub(super) fn perf(call: &mut Call, args: &mut Arguments) -> Result<()> {
         for effect in SUPPORTED {
             set = set.with(effect, next);
         }
-        set_effects(call, set)?;
+        set_effects(call, set, EffectOrigin::Derived)?;
         if !show {
             call.source.reply_styled(&[
                 span("All side effects set to ", PURPLE),

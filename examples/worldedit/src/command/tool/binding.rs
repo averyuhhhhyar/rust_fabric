@@ -10,9 +10,9 @@ use fabric::minecraft::{Direction, Player};
 use fabric::server::commands::with_java_player;
 use std::{cell::RefCell, rc::Rc};
 
-const REMOVE: i32 = 0;
-const SELECT: i32 = 1;
-const NAVIGATE: i32 = 2;
+pub(super) const REMOVE: i32 = 0;
+pub(super) const SELECT: i32 = 1;
+pub(super) const NAVIGATE: i32 = 2;
 const CUSTOM: i32 = 3;
 const PICK_OFF: i32 = 4;
 const PICK_SINGLE: i32 = 5;

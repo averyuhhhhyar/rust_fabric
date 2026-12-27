@@ -58,6 +58,13 @@ final class BrushHistoryLive {
                 } catch (IllegalStateException guarded) {
                     // The current write policy must remain stable throughout this replay.
                 }
+                var placement = session.getPlacement();
+                try {
+                    session.togglePlacementPosition();
+                    throw new AssertionError("Changed placement in a live replay");
+                } catch (IllegalStateException guarded) {
+                    test.assertTrue(session.getPlacement() == placement, "Reentrant placement leaked");
+                }
                 try {
                     session.setTimeout(Integer.MIN_VALUE);
                     throw new AssertionError("Changed the timeout in a live replay");
@@ -146,15 +153,27 @@ final class BrushHistoryLive {
             server.getCommands().performPrefixedCommand(player.createCommandSourceStack(), "//fast on");
             test.assertTrue(session.getSideEffectSet() == SideEffectSet.none()
                     && !session.hasFastMode(), "Hidden network and POI effects must remain active");
+            var onServer = server.getCommands();
+            onServer.performPrefixedCommand(player.createCommandSourceStack(), "//perf off");
+            var derived = session.getSideEffectSet();
+            test.assertTrue(derived != SideEffectSet.none() && derived == session.getSideEffectSet(),
+                    "A command-derived set must have stable, distinct identity");
+            onServer.performPrefixedCommand(player.createCommandSourceStack(), "//perf lighting off");
+            test.assertTrue(session.getSideEffectSet() == derived, "No-op replaced the immutable set");
+            onServer.performPrefixedCommand(player.createCommandSourceStack(), "//fast on");
+            test.assertTrue(session.getSideEffectSet() == SideEffectSet.none(), "Missed same-bit preset");
             var custom = SideEffectSet.none().with(SideEffect.LIGHTING, SideEffect.State.DELAYED);
             session.setSideEffectSet(custom);
             test.assertTrue(session.getSideEffectSet() == custom, "Lost immutable API side effects");
+            session.setPlaceAtPos1(true);
             player.teleportTo(other, 0.5, 90, 0.5, Set.of(), yaw, pitch, true);
             test.assertTrue(player.level() == other && WorldEdit.getInstance().getSessionManager().get(actor) == session,
                     "Lost the actor session across dimensions");
             server.getCommands().performPrefixedCommand(player.createCommandSourceStack(), "//perf neighbors on");
             test.assertTrue(session.getBlockChangeLimit() == 23 && session.getTimeout() == 112,
                     "Switched dimensions without retaining limits");
+            server.getCommands().performPrefixedCommand(player.createCommandSourceStack(), "/toggleplace");
+            test.assertTrue(!session.isPlaceAtPos1(), "Other dimension lost the original placement");
             restrict(test, actor, player, session);
             var away = session.getSideEffectSet();
             test.assertTrue(away.getState(SideEffect.LIGHTING) == SideEffect.State.DELAYED
@@ -169,6 +188,7 @@ final class BrushHistoryLive {
             test.assertTrue(retained && player.level() == home, "Failed to restore the player or CUI state");
         }
         server.getCommands().performPrefixedCommand(player.createCommandSourceStack(), "//perf lighting on");
+        test.assertTrue(!session.isPlaceAtPos1(), "Returning restored stale placement");
         test.assertTrue(session.getBlockChangeLimit() == 7 && session.getTimeout() == 73,
                 "Returning to the original dimension restored pre-clamp settings");
         test.assertTrue(session.getSideEffectSet().shouldApply(SideEffect.NEIGHBORS)
@@ -221,6 +241,7 @@ final class BrushHistoryLive {
             run.accept("//sel cuboid");
             run.accept("//pos1 " + coordinates);
             run.accept("//pos2 " + coordinates);
+            PlacementLive.run(test, actor, session, run, point);
             session.setBlockChangeLimit(0);
             run.accept("//set glass");
             test.assertTrue(level.getBlockState(at).is(Blocks.COBBLESTONE), "Command bypassed API limit");
@@ -268,7 +289,9 @@ final class BrushHistoryLive {
             session.remember(original);
             session.setReorderMode(EditSession.ReorderMode.NONE);
             session.setFastMode(true);
+            session.setPlaceAtPos1(true);
             sessions.remove(actor);
+            test.assertTrue(!sessions.get(actor).isPlaceAtPos1(), "Stale placement");
             test.assertTrue(sessions.get(actor).getSideEffectSet() == SideEffectSet.defaults(), "Stale side effects");
             test.assertTrue(sessions.get(actor).getReorderMode() == EditSession.ReorderMode.FAST,
                     "Replacement session retained an old mode");

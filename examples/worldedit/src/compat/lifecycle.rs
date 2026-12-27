@@ -63,6 +63,39 @@ pub(crate) fn reload(java: &mut Java) -> fabric::Result<()> {}
 )]
 fn disconnect(java: &mut Java, player: &JObject<'_>) -> fabric::Result<String> {}
 
+#[fabric::java_method(
+    class = "com.sk89q.worldedit.fabric.internal.FabricWorldEdit",
+    name = "connected",
+    descriptor = "(Lnet/minecraft/server/level/ServerPlayer;)V"
+)]
+fn connected(java: &mut Java, player: &JObject<'_>) -> fabric::Result<()> {}
+
+#[fabric::java_method(
+    class = "com.sk89q.worldedit.fabric.internal.FabricWorldEdit",
+    name = "preferenceChanged",
+    descriptor = "(Lnet/minecraft/server/level/ServerLevel;Ljava/lang/String;)V"
+)]
+pub(crate) fn preference_changed(
+    java: &mut Java,
+    level: &JObject<'_>,
+    id: &str,
+) -> fabric::Result<()> {
+}
+
+#[fabric::java_method(
+    class = "com.sk89q.worldedit.fabric.internal.FabricWorldEdit",
+    name = "wandChanged",
+    descriptor = "(Lnet/minecraft/server/level/ServerLevel;Ljava/lang/String;Ljava/lang/String;I)V"
+)]
+pub(crate) fn wand_changed(
+    java: &mut Java,
+    level: &JObject<'_>,
+    id: &str,
+    item: &str,
+    action: i32,
+) -> fabric::Result<()> {
+}
+
 struct Maintenance;
 
 impl fabric::event::filter::ServerTickPredicate for Maintenance {
@@ -88,6 +121,8 @@ pub(crate) fn install() {
     ServerTickEvents::END_SERVER_TICK
         .when_java::<Maintenance>()
         .register_local(|server| server.with_java(|java, server| tick(java, server.as_ref())));
+    ServerPlayerEvents::JOIN
+        .register_local(|player| player.with_java(|java, raw| connected(java, raw.as_ref())));
     ServerPlayerEvents::LEAVE.register_local(|player| {
         // The platform checks for a replacement both before and after posting
         // the idle event. No session borrow may cross those user callbacks.
