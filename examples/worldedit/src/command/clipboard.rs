@@ -3,7 +3,7 @@
 //! ClipboardCommands and the buffered overlapping copies used by RegionCommands.
 use super::{
     Arguments, Call,
-    arguments::{coordinates, direction, double, integer},
+    arguments::{FlagRules, coordinates, direction, double, integer},
 };
 use crate::{
     Error, Result,
@@ -27,16 +27,19 @@ fn status(call: &mut Call, blocks: usize, biomes: usize, occupants: usize) -> Re
     call.info(format!("{occupants} entities affected"))
 }
 
-pub(super) fn filter(call: &mut Call, args: &Arguments, paste: bool) -> Result<Filter> {
-    let name = if paste {
+fn mask_label(paste: bool) -> &'static str {
+    if paste {
         "[-m <sourceMask>]"
     } else {
         "[-m <mask>]"
-    };
+    }
+}
+
+pub(super) fn filter(call: &mut Call, args: &Arguments, paste: bool) -> Result<Filter> {
     Ok(Filter {
         mask: args
             .option('m')
-            .map(|spec| call.mask(spec, name))
+            .map(|spec| call.mask(spec, mask_label(paste)))
             .transpose()?,
         ignore_air: args.flag('a'),
         ignore_void: paste && !args.flag('v'),
@@ -54,19 +57,40 @@ fn overlaps(size: Point, offset: Point) -> bool {
         && offset.z.wrapping_abs() < size.z
 }
 
-pub(super) fn copy_cut(call: &mut Call, args: &mut Arguments) -> Result<()> {
-    // Copy has no positional parameters. A stray word before its mask
-    // makes Piston reject the command before converting the option.
-    if call.literal == "/copy" {
-        args.finish()?;
+pub(super) fn transfer(
+    call: &mut Call,
+    tokens: &mut dyn Iterator<Item = &str>,
+    rules: FlagRules,
+) -> Result<()> {
+    let cut = call.literal == "/cut";
+    let pasting = call.literal == "/paste";
+    let mut filter = Filter::default();
+    let mut leave = None;
+    let args = Arguments::parse_ordered(tokens, rules, usize::from(cut), |flag, value| {
+        if flag.is_some() {
+            filter.mask = Some(call.mask(value, mask_label(pasting))?);
+        } else {
+            leave = Some(call.parse_pattern(value, "[leavePattern]")?);
+        }
+        Ok(())
+    })?;
+    if pasting {
+        filter.ignore_air = args.flag('a');
+        filter.ignore_void = !args.flag('v');
+        return paste(call, &args, filter);
     }
-    let mut leave = if call.literal == "/cut" {
-        Some(replacement(call, args, "[leavePattern]")?)
-    } else {
-        None
-    };
-    let filter = filter(call, args, false)?;
-    args.finish()?;
+    if cut && leave.is_none() {
+        leave = Some(call.parse_pattern("air", "[leavePattern]")?);
+    }
+    copy_cut(call, &args, filter, leave)
+}
+
+fn copy_cut(
+    call: &mut Call,
+    args: &Arguments,
+    filter: Filter,
+    mut leave: Option<Pattern>,
+) -> Result<()> {
     let selection = call.selection()?;
     let origin = call.origin()?;
     let mut data = BlockArrayClipboard::capture(call.source, selection, origin)?;
@@ -104,9 +128,7 @@ pub(super) fn copy_cut(call: &mut Call, args: &mut Arguments) -> Result<()> {
     status(call, count, biomes, occupants)
 }
 
-pub(super) fn paste(call: &mut Call, args: &mut Arguments) -> Result<()> {
-    let filter = filter(call, args, true)?;
-    args.finish()?;
+fn paste(call: &mut Call, args: &Arguments, filter: Filter) -> Result<()> {
     let ClipboardHolder { data, transform } = holder(call)?;
     let to = if args.flag('o') {
         data.origin

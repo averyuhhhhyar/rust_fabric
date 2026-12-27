@@ -67,8 +67,20 @@ struct Spec {
     handler: Handler,
 }
 
+#[derive(Clone, Copy)]
+enum Runner {
+    Parsed(fn(&mut Call, &mut Arguments) -> Result<()>),
+    Ordered(
+        for<'a> fn(
+            &mut Call,
+            &mut dyn Iterator<Item = &'a str>,
+            arguments::FlagRules,
+        ) -> Result<()>,
+    ),
+}
+
 enum Handler {
-    Run(fn(&mut Call, &mut Arguments) -> Result<()>),
+    Run(Runner),
     Group(&'static [Spec]),
 }
 
@@ -264,18 +276,23 @@ fn execute_in(
         child_command: command.contains(' '),
     };
     let mut usage = spec.usage;
-    let parsed = match call.literal {
-        "/registry" => Arguments::parse_list(tokens, spec.flags, Some(registry::name)),
-        "searchitem" | "help" | "/help" => Arguments::parse_list(tokens, spec.flags, None),
-        "cs" => Arguments::parse_variable(tokens, spec.flags, 2),
-        ".s" => Arguments::parse_variable(tokens, spec.flags, 1),
-        _ => Arguments::parse(tokens, spec.flags),
+    let result = match run {
+        Runner::Ordered(run) => run(&mut call, &mut tokens, spec.flags),
+        Runner::Parsed(run) => {
+            let parsed = match call.literal {
+                "/registry" => Arguments::parse_list(tokens, spec.flags, Some(registry::name)),
+                "searchitem" | "help" | "/help" => Arguments::parse_list(tokens, spec.flags, None),
+                "cs" => Arguments::parse_variable(tokens, spec.flags, 2),
+                ".s" => Arguments::parse_variable(tokens, spec.flags, 1),
+                _ => Arguments::parse(tokens, spec.flags),
+            };
+            parsed.and_then(|mut args| {
+                let result = run(&mut call, &mut args);
+                usage = args.usage.unwrap_or(usage);
+                result
+            })
+        }
     };
-    let result = parsed.and_then(|mut args| {
-        let result = run(&mut call, &mut args);
-        usage = args.usage.unwrap_or(usage);
-        result
-    });
     // EditSession closes before the outer error handler. Successful
     // commands have already emitted their affected count here.
     if !matches!(spec.literals[0], "/drawsel" | "cui") && !cui::changed(source, state, revision)? {

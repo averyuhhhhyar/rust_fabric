@@ -3,12 +3,15 @@
 //! Brigadier strips the first slash. The strings below are Piston literals,
 //! which may themselves start with another slash.
 use super::{
-    Handler, Spec, clipboard, distribution, generation, history, liquid, navigation, nearby,
-    region, schematic, selection, tool, utility,
+    Handler, Runner, Spec, clipboard, distribution, generation, history, liquid, navigation,
+    nearby, region, schematic, selection, tool, utility,
 };
 
 macro_rules! command {
     ([$($literal:literal),+], $permission:literal $(| $alternative:literal)*, $usage:literal, $run:path) => {
+        command!([$($literal),+], $permission $(| $alternative)*, $usage, @Parsed($run))
+    };
+    ([$($literal:literal),+], $permission:literal $(| $alternative:literal)*, $usage:literal, @$mode:ident($run:path)) => {
         Spec {
             literals: &[$($literal),+],
             permissions: if $permission.is_empty() {&[]} else {
@@ -16,7 +19,7 @@ macro_rules! command {
             },
             usage: $usage,
             flags: super::arguments::FlagRules::from_usage($usage),
-            handler: Handler::Run($run),
+            handler: Handler::Run(Runner::$mode($run)),
         }
     }
 }
@@ -557,19 +560,19 @@ pub(super) const COMMANDS: &[Spec] = &[
         ["/copy"],
         "clipboard.copy",
         "[-be] [-m <mask>]",
-        clipboard::copy_cut
+        @Ordered(clipboard::transfer)
     ),
     command!(
         ["/cut"],
         "clipboard.cut",
-        "[-be] [-m <mask>] [leavePattern]",
-        clipboard::copy_cut
+        "[-be] [leavePattern] [-m <mask>]",
+        @Ordered(clipboard::transfer)
     ),
     command!(
         ["/paste"],
         "clipboard.paste",
         "[-abenosv] [-m <sourceMask>]",
-        clipboard::paste
+        @Ordered(clipboard::transfer)
     ),
     command!(
         ["/rotate"],

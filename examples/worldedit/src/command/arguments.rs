@@ -113,9 +113,19 @@ impl FlagRules {
 
 type Prefix = fn(&str) -> Result<&'static str>;
 
-enum Positionals {
-    Ordinary { variable: usize },
-    Paged { prefix: Option<Prefix> },
+type Converter<'a> = dyn FnMut(Option<char>, &str) -> Result<()> + 'a;
+
+enum Positionals<'a> {
+    Ordered {
+        remaining: usize,
+        convert: &'a mut Converter<'a>,
+    },
+    Ordinary {
+        variable: usize,
+    },
+    Paged {
+        prefix: Option<Prefix>,
+    },
 }
 
 impl<'a> Arguments<'a> {
@@ -153,10 +163,28 @@ impl<'a> Arguments<'a> {
         Self::read(input, rules, Positionals::Paged { prefix })
     }
 
+    /// Convert in input order. A later duplicate flag or extra positional
+    /// argument must not hide an earlier error from the value converter.
+    pub fn parse_ordered(
+        input: impl IntoIterator<Item = &'a str>,
+        rules: FlagRules,
+        remaining: usize,
+        mut convert: impl FnMut(Option<char>, &str) -> Result<()>,
+    ) -> Result<Self> {
+        Self::read(
+            input,
+            rules,
+            Positionals::Ordered {
+                remaining,
+                convert: &mut convert,
+            },
+        )
+    }
+
     fn read(
         input: impl IntoIterator<Item = &'a str>,
         rules: FlagRules,
-        mut positionals: Positionals,
+        mut positionals: Positionals<'_>,
     ) -> Result<Self> {
         let mut args = Self {
             page: 1,
@@ -185,6 +213,16 @@ impl<'a> Arguments<'a> {
             match group {
                 FlagWord::End => flags = false,
                 FlagWord::Positional => match &mut positionals {
+                    Positionals::Ordered { remaining, convert } => {
+                        if *remaining == 0 {
+                            return Err(Error::usage("Too many arguments."));
+                        }
+                        if word.is_empty() {
+                            return Err(Error::usage("Not enough arguments."));
+                        }
+                        *remaining -= 1;
+                        convert(None, word)?;
+                    }
                     Positionals::Ordinary { variable } => {
                         args.words.push_back(word);
                         if args.words.len() == *variable {
@@ -216,7 +254,12 @@ impl<'a> Arguments<'a> {
                         let value = input
                             .next()
                             .ok_or_else(|| Error::usage("Not enough arguments."))?;
-                        if name == 'p' && matches!(positionals, Positionals::Paged { .. }) {
+                        if let Positionals::Ordered { convert, .. } = &mut positionals {
+                            if value.is_empty() {
+                                return Err(Error::usage("Not enough arguments."));
+                            }
+                            convert(Some(name), value)?;
+                        } else if name == 'p' && matches!(positionals, Positionals::Paged { .. }) {
                             if value.is_empty() {
                                 return Err(Error::usage("Not enough arguments."));
                             }
@@ -364,6 +407,33 @@ pub fn direction(input: Option<&str>, pos: Position) -> Result<Point> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn ordered_arguments_convert_once_before_later_errors() {
+        let rules = FlagRules::from_usage("[-be] [leavePattern] [-m <mask>]");
+        let mut seen = Vec::new();
+        let args = Arguments::parse_ordered(["-em", "stone", "--", "-b"], rules, 1, |key, raw| {
+            seen.push((key, raw.to_owned()));
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(
+            seen,
+            [(Some('m'), "stone".to_owned()), (None, "-b".to_owned())]
+        );
+        assert!(args.flag('e') && args.flag('m') && !args.flag('b'));
+        let parse = |words, limit| {
+            Arguments::parse_ordered(words, rules, limit, |_, value| Err(Error::message(value)))
+        };
+        assert!(matches!(parse(["-m","bad","-ee"],0), Err(Error::User(text)) if text=="bad"));
+        assert!(matches!(parse(["bad","-m",""],1), Err(Error::User(text)) if text=="bad"));
+        assert!(
+            matches!(parse(["bad","-m",""],0), Err(Error::Usage(text)) if text=="Too many arguments.")
+        );
+        assert!(
+            matches!(parse(["-m","","bad"],1), Err(Error::Usage(text)) if text=="Not enough arguments.")
+        );
+    }
+
     #[test]
     fn ordinary_variable_inputs_leave_the_tail_unconverted() {
         let flags = FlagRules::from_usage("[-a] <name> [args...]");
