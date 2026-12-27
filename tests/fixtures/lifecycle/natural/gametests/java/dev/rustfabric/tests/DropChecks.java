@@ -11,6 +11,7 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
@@ -74,8 +75,14 @@ final class DropChecks {
             rules.set(GameRules.BLOCK_DROPS, true, level.getServer());
             player.setGameMode(GameType.SURVIVAL);
             player.snapTo(site.getX() + 0.5, site.getY(), site.getZ() + 2.5, 0, 0);
-            player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
-            level.setBlockAndUpdate(site, block.defaultBlockState());
+            var state = block.defaultBlockState();
+            test.assertTrue(state.requiresCorrectToolForDrops() && state.is(BlockTags.MINEABLE_WITH_PICKAXE)
+                && state.is(BlockTags.NEEDS_IRON_TOOL) && !state.is(BlockTags.MINEABLE_WITH_AXE)
+                && !state.is(BlockTags.NEEDS_DIAMOND_TOOL), "Installed mining tags and harvest check");
+            var iron = new ItemStack(Items.IRON_PICKAXE);
+            test.assertTrue(iron.isCorrectToolForDrops(state), "Iron pickaxe reaches the minimum tier");
+            player.setItemInHand(InteractionHand.MAIN_HAND, iron);
+            level.setBlockAndUpdate(site, state);
             player.gameMode.destroyBlock(site);
             test.assertTrue(level.getBlockState(site).is(block) && reached.get() == 0
                 && dropped(level, site).isEmpty(), "Foreign veto must stop listeners and suppress drops");
@@ -87,6 +94,13 @@ final class DropChecks {
                 && drops.getFirst().getItem().getCount() == 2, "Expected two gems");
             drops.getFirst().discard();
 
+            for (var wrong : List.of(ItemStack.EMPTY, new ItemStack(Items.DIAMOND_AXE),
+                new ItemStack(Items.STONE_PICKAXE), new ItemStack(Items.COPPER_PICKAXE))) {
+                player.setItemInHand(InteractionHand.MAIN_HAND, wrong);
+                level.setBlockAndUpdate(site, state);
+                test.assertTrue(!player.hasCorrectToolForDrops(state) && player.gameMode.destroyBlock(site)
+                    && level.isEmptyBlock(site) && dropped(level, site).isEmpty(), "Wrong tool or tier: " + wrong);
+            }
             var tool = new ItemStack(Items.DIAMOND_PICKAXE);
             tool.enchant(level.registryAccess().lookupOrThrow(Registries.ENCHANTMENT)
                 .getOrThrow(Enchantments.SILK_TOUCH), 1);

@@ -518,3 +518,55 @@ fn block_loot_is_selected_with_the_block() -> Result<()> {
     })?;
     Ok(())
 }
+
+#[test]
+fn mining_tags_are_scoped_sorted_and_additive() -> Result<()> {
+    let tool = "data/minecraft/tags/block/mineable/pickaxe.json";
+    let tier = "data/minecraft/tags/block/needs_iron_tool.json";
+    let tag = |id, s| record("block", id, &[("mineable", s)]);
+    let selected = |k: &str| k == "content.blocks";
+    let a = tag("amber:zinc", "pickaxe:iron");
+    let b = tag("amber:agate", "pickaxe");
+    let mut data = Assets::default();
+    for bytes in [&a, &b, &a] {
+        data.scan(bytes, "amber", selected)?;
+    }
+    assert_eq!(data.paths(), [tool, tier]);
+    let mut files = BTreeMap::new();
+    data.package(&mut files)?;
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&files[tool])?,
+        json!({"values":["amber:agate","amber:zinc"]})
+    );
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&files[tier])?,
+        json!({"values":["amber:zinc"]})
+    );
+    data.verify(|p| Ok(files[p].to_vec()))?;
+    files.insert(tier.to_owned(), Cow::Borrowed(b"{}".as_slice()));
+    assert!(data.verify(|p| Ok(files[p].to_vec())).is_err());
+    files.remove(tool);
+    assert!(data.package(&mut files).is_err());
+    for invalid in [
+        "",
+        "sword",
+        "../pickaxe",
+        "pickaxe:copper",
+        "axe:",
+        "hoe:../iron",
+        "pickaxe:iron:stone",
+    ] {
+        assert!(
+            Assets::default()
+                .scan(&tag("amber:raw", invalid), "amber", selected)
+                .is_err()
+        );
+    }
+    assert!(
+        Assets::default()
+            .scan(&tag("other:raw", "hoe"), "amber", selected)
+            .is_err()
+    );
+    assert!(Assets::default().scan(&a, "amber", |_| false).is_err());
+    Ok(())
+}

@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use syn::{Ident, LitStr, Token, parse::ParseStream};
 
 pub fn item(input: ParseStream<'_>) -> syn::Result<TokenStream> {
-    let (id, record) = record(input, "item")?;
+    let (id, record, _) = record(input, "item")?;
     Ok(quote!({
         ::fabric::__private::if_content_items! { ::core::hint::black_box(#record); }
         ::fabric::content::ItemKey::parse(#id)
@@ -15,22 +15,52 @@ pub fn item(input: ParseStream<'_>) -> syn::Result<TokenStream> {
 }
 
 pub fn block(input: ParseStream<'_>) -> syn::Result<TokenStream> {
-    let (id, record) = record(input, "block")?;
+    let (id, record, mining) = record(input, "block")?;
+    let gate = mining.then(|| quote!(.map(::fabric::content::MineableBlockKey::from_key)));
     Ok(quote!({
         ::fabric::__private::if_content_blocks! { ::core::hint::black_box(#record); }
-        ::fabric::content::BlockKey::parse(#id)
+        ::fabric::content::BlockKey::parse(#id) #gate
     }))
 }
 
 pub fn mob(input: ParseStream<'_>) -> syn::Result<TokenStream> {
-    let (id, record) = record(input, "entity")?;
+    let (id, record, _) = record(input, "entity")?;
     Ok(quote!({
         ::fabric::__private::if_content_mobs! { ::core::hint::black_box(#record); }
         ::fabric::content::mob::MobKey::parse(#id)
     }))
 }
 
-fn record(input: ParseStream<'_>, kind: &str) -> syn::Result<(LitStr, String)> {
+fn mining(input: ParseStream<'_>) -> syn::Result<String> {
+    let tool: Ident = input.parse()?;
+    let mut tag = match tool.to_string().as_str() {
+        "Axe" | "Hoe" | "Pickaxe" | "Shovel" => tool.to_string().to_ascii_lowercase(),
+        _ => {
+            return Err(syn::Error::new(
+                tool.span(),
+                "expected Axe, Hoe, Pickaxe or Shovel",
+            ));
+        }
+    };
+    if input.peek(syn::token::Paren) {
+        let tier;
+        syn::parenthesized!(tier in input);
+        let material: Ident = tier.parse()?;
+        if !tier.is_empty()
+            || !matches!(material.to_string().as_str(), "Stone" | "Iron" | "Diamond")
+        {
+            return Err(syn::Error::new(
+                material.span(),
+                "expected Stone, Iron or Diamond",
+            ));
+        }
+        tag.push(':');
+        tag.push_str(&material.to_string().to_ascii_lowercase());
+    }
+    Ok(tag)
+}
+
+fn record(input: ParseStream<'_>, kind: &str) -> syn::Result<(LitStr, String, bool)> {
     let id: LitStr = input.parse()?;
     let mut fields = BTreeMap::new();
     while !input.is_empty() {
@@ -40,7 +70,9 @@ fn record(input: ParseStream<'_>, kind: &str) -> syn::Result<(LitStr, String)> {
         }
         let field: Ident = input.parse()?;
         input.parse::<Token![=]>()?;
-        let value = if kind == "block" && (field == "item" || field == "silk_touch") {
+        let value = if kind == "block" && field == "mineable" {
+            mining(input)?
+        } else if kind == "block" && (field == "item" || field == "silk_touch") {
             input.parse::<syn::LitBool>()?.value.to_string()
         } else if kind == "block" && field == "drop_count" {
             input
@@ -72,8 +104,9 @@ fn record(input: ParseStream<'_>, kind: &str) -> syn::Result<(LitStr, String)> {
             "expected a model, texture or translation",
         ));
     }
+    let mining = fields.contains_key("mineable");
     let encoded = encode(&id, kind, fields)?;
-    Ok((id, encoded))
+    Ok((id, encoded, mining))
 }
 
 pub(super) fn encode(
@@ -131,6 +164,33 @@ mod tests {
         ] {
             assert!(block.parse_str(invalid).is_err(), "{invalid}");
         }
+    }
+
+    #[test]
+    fn only_vanilla_mining_categories_and_tiers() {
+        for entry in ["Pickaxe(Iron)", "Hoe", "Axe(Stone)", "Shovel(Diamond)"] {
+            let tokens = block
+                .parse_str(&format!(r#""m:b", mineable={entry}"#))
+                .unwrap();
+            assert!(tokens.to_string().contains("MineableBlockKey"));
+        }
+        for bad in [
+            "Pickaxe()",
+            "Sword",
+            "Pickaxe(Copper)",
+            "Axe(Iron,Stone)",
+            "Hoe(Gold)",
+            "Shovel(iron)",
+            r#""pickaxe""#,
+        ] {
+            assert!(
+                block
+                    .parse_str(&format!(r#""m:b", mineable={bad}"#))
+                    .is_err(),
+                "{bad}"
+            );
+        }
+        assert!(item.parse_str(r#""m:b", mineable=Hoe"#).is_err());
     }
 
     #[test]

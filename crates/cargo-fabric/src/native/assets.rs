@@ -5,7 +5,11 @@ use anyhow::{Context, Result, ensure};
 use data_encoding::BASE64_NOPAD;
 use serde::de::{Deserializer, Error, MapAccess, Visitor};
 use serde_json::json;
-use std::{borrow::Cow, collections::BTreeMap, fmt};
+use std::{
+    borrow::Cow,
+    collections::{BTreeMap, BTreeSet},
+    fmt,
+};
 
 pub(crate) const MAX_FILE: usize = 8 * 1024 * 1024;
 const PREFIX: &[u8] = b"__rustfabric_asset_v1[";
@@ -16,6 +20,7 @@ type Messages = BTreeMap<String, String>;
 pub(crate) struct Assets {
     generated: BTreeMap<String, Vec<u8>>,
     languages: BTreeMap<String, Messages>,
+    mining: BTreeMap<String, BTreeSet<String>>,
     declarations: BTreeMap<(String, String), Vec<(String, String)>>,
 }
 
@@ -81,8 +86,16 @@ impl Assets {
         let mut model = None;
         let mut item = None;
         let mut loot = BTreeMap::new();
+        let mut mining = None;
         for (name, value) in &fields {
-            if kind == "block" && matches!(name.as_str(), "drop" | "drop_count" | "silk_touch") {
+            if kind == "block" && name == "mineable" {
+                ensure!(
+                    mining.replace(value).is_none(),
+                    "duplicate mining option for {id}"
+                );
+            } else if kind == "block"
+                && matches!(name.as_str(), "drop" | "drop_count" | "silk_touch")
+            {
                 ensure!(
                     loot.insert(name.as_str(), value.as_str()).is_none(),
                     "duplicate {name} option for {id}"
@@ -141,6 +154,9 @@ impl Assets {
                 );
             }
         }
+        if let Some(rule) = mining {
+            self.mining_tags(&id, rule)?;
+        }
         if !loot.is_empty() {
             self.block_loot(&id, loot, paired)
                 .with_context(|| format!("invalid block loot for {id}"))?;
@@ -190,6 +206,13 @@ impl Assets {
             );
             files.insert(path.clone(), Cow::Owned(data.clone()));
         }
+        for (path, ids) in &self.mining {
+            ensure!(
+                !files.contains_key(path),
+                "generated mining tag conflicts with resources/{path}"
+            );
+            files.insert(path.clone(), Cow::Owned(data::tag_file(ids)?));
+        }
         for (path, generated) in &self.languages {
             let mut messages = match files.get(path) {
                 Some(bytes) => {
@@ -216,6 +239,7 @@ impl Assets {
     pub fn paths(&self) -> Vec<&str> {
         self.generated
             .keys()
+            .chain(self.mining.keys())
             .chain(self.languages.keys())
             .map(String::as_str)
             .collect()
@@ -224,6 +248,12 @@ impl Assets {
     pub fn verify(&self, mut read: impl FnMut(&str) -> Result<Vec<u8>>) -> Result<()> {
         for (path, data) in &self.generated {
             ensure!(read(path)? == *data, "incorrect generated file in {path}");
+        }
+        for (path, ids) in &self.mining {
+            ensure!(
+                read(path)? == data::tag_file(ids)?,
+                "incorrect mining tag in {path}"
+            );
         }
         for (path, expected) in &self.languages {
             let actual = messages(&read(path)?)?;

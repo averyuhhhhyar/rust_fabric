@@ -27,6 +27,8 @@ pub fn item(input: TokenStream) -> TokenStream {
 /// Use `drop = "self"` or a qualified item ID for a generated loot table.
 /// Optional `drop_count` sets a fixed amount. With `silk_touch = true` the
 /// vanilla Silk Touch predicate selects the block item instead.
+/// Add `mineable = Pickaxe(Iron)` to enforce the matching tool and a
+/// minimum tier for drops. Omit the tier for any tool of that kind.
 #[proc_macro]
 pub fn block(input: TokenStream) -> TokenStream {
     assets::block

@@ -7,7 +7,41 @@ use std::collections::{BTreeMap, BTreeSet};
 
 type Fields<'a> = BTreeMap<&'a str, &'a str>;
 
+pub(super) fn tag_file(ids: &BTreeSet<String>) -> Result<Vec<u8>> {
+    let bytes = serde_json::to_vec(&json!({"values":ids}))?;
+    ensure!(
+        bytes.len() <= super::MAX_FILE,
+        "generated mining tag exceeds 8 MiB"
+    );
+    Ok(bytes)
+}
+
 impl Assets {
+    // These are the only permitted foreign paths. Contributions add IDs
+    // owned by this mod. Never replace vanilla or another mod's members.
+    pub(super) fn mining_tags(&mut self, id: &str, rule: &str) -> Result<()> {
+        let (tool, tier) = rule
+            .split_once(':')
+            .map_or((rule, None), |(tool, tier)| (tool, Some(tier)));
+        ensure!(
+            matches!(tool, "pickaxe" | "axe" | "shovel" | "hoe"),
+            "unknown mining tool for {id}"
+        );
+        let mut contribute = |name: String| {
+            let path = format!("data/minecraft/tags/block/{name}.json");
+            self.mining.entry(path).or_default().insert(id.to_owned());
+        };
+        if let Some(tier) = tier {
+            ensure!(
+                matches!(tier, "stone" | "iron" | "diamond"),
+                "unknown mining tier for {id}"
+            );
+            contribute(format!("needs_{tier}_tool"));
+        }
+        contribute(format!("mineable/{tool}"));
+        Ok(())
+    }
+
     pub(super) fn block_loot(
         &mut self,
         id: &str,

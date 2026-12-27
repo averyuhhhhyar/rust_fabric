@@ -67,6 +67,28 @@ impl<'a> BlockKey<'a> {
     }
 }
 
+/// A [block!](crate::content::block!) declaration with a mining requirement.
+/// Registering the declaration enables the vanilla harvest check. The returned
+/// key supports the same block item registration as an ordinary [BlockKey].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct MineableBlockKey<'a>(BlockKey<'a>);
+
+impl<'a> MineableBlockKey<'a> {
+    #[doc(hidden)]
+    pub const fn from_key(key: BlockKey<'a>) -> Self {
+        Self(key)
+    }
+
+    pub const fn as_str(self) -> &'a str {
+        self.0.as_str()
+    }
+
+    /// Apply the required tool check before registration.
+    pub fn register(self, block: Block) -> Result<BlockKey<'a>, RegistrationError> {
+        self.0.register(block.requires_correct_tool())
+    }
+}
+
 /// Vanilla sound sets used by placement, footsteps, breaking and landing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
@@ -126,7 +148,7 @@ impl Block {
         self
     }
 
-    /// Tool tags and loot tables remain mod resources.
+    /// Enable the game harvest check for hand-authored tool tags.
     pub const fn requires_correct_tool(mut self) -> Self {
         self.requires_tool = true;
         self

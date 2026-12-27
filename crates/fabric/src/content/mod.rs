@@ -44,6 +44,13 @@
 //! block itself need [BlockKey::register_item]. Omit `drop` to supply a custom
 //! table in `resources/data/amber/loot_table/blocks/ore.json`.
 //!
+//! Use `mineable = Pickaxe(Iron)` on [block!] to add the block to the vanilla
+//! pickaxe and iron-tier tags. Register the resulting [MineableBlockKey] to
+//! require a correct tool for drops. Choose `Pickaxe`, `Axe`, `Hoe` or
+//! `Shovel`, optionally followed by `(Stone)`, `(Iron)` or `(Diamond)`.
+//! Generated tags add only your block IDs. If you provide these tag files
+//! yourself, use [Block::requires_correct_tool] directly instead.
+//!
 //! Use the macros at registration sites. Cargo Fabric packages declarations
 //! retained in linked code, even behind runtime conditions. A declaration
 //! alone does not select registration support. Translation keys merge with
@@ -85,7 +92,7 @@ fabric_bindings::if_content_block_tick! {
     #[doc(hidden)]
     pub use block_entity::tick_block;
 }
-pub use block::{Block, BlockKey, BlockSound, BlockUse};
+pub use block::{Block, BlockKey, BlockSound, BlockUse, MineableBlockKey};
 fabric_bindings::if_content_block_use! {
     #[doc(hidden)]
     pub use block::use_block;
