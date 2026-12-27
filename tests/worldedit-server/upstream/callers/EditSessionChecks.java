@@ -866,6 +866,45 @@ public final class EditSessionChecks {
         System.out.println("RF_RESULT sections " + cube.getChunks() + " " + cube.getChunkCubes());
     }
 
+    private static void paths(WorldEdit api) throws Exception {
+        var start = BlockVector3.at(-3, 1, 2);
+        var end = BlockVector3.at(3, 2, -1);
+        var points = new ArrayList<BlockVector3>();
+        var pattern = new Pattern() {
+            private final BaseBlock block = state("path").toBaseBlock();
+            @Override public BaseBlock applyBlock(BlockVector3 point) {
+                points.add(point);
+                return block;
+            }
+        };
+        try (var edit = api.newEditSession(new Storage())) {
+            assert edit.drawLine(pattern, List.of(start), 0, true) == 0;
+            int reversed = edit.drawLine(pattern, end, start, 0, true);
+            assert points.size() == 7 : points;
+            int same = edit.drawLine(pattern, start, start, 0, true);
+            System.out.println("RF_RESULT line " + List.of(reversed, same) + " " + points);
+            points.clear();
+            var nodes = List.of(start, BlockVector3.at(0, 0, 0), end, start);
+            int tube = edit.drawLine(pattern, nodes, 1.1, false);
+            assert !points.isEmpty();
+            System.out.println("RF_RESULT polyline " + tube + " " + points);
+            points.clear();
+            int curve = edit.drawSpline(pattern, nodes, 0.2, -0.4, 0.3, 4., 0., true);
+            assert !points.isEmpty();
+            System.out.println("RF_RESULT spline " + curve + " " + points);
+            points.clear();
+        }
+        try (var edit = api.newEditSessionBuilder().world(new Storage()).maxBlocks(3).build()) {
+            try {
+                edit.drawLine(pattern, start, end, 0, true);
+                throw new AssertionError("Missing path limit");
+            } catch (MaxChangedBlocksException expected) {
+                assert expected.getBlockLimit() == 3 && points.size() == 4 : points;
+                System.out.println("RF_RESULT path-limit " + edit.size() + " " + points);
+            }
+        }
+    }
+
     private static void shapes(WorldEdit api) throws Exception {
         var origin = BlockVector3.ZERO;
         var points = new ArrayList<BlockVector3>();
@@ -1413,6 +1452,10 @@ public final class EditSessionChecks {
                 resizing();
                 surfaces(api);
                 chunks();
+            }
+            if (args.length == 0 || args[0].equals("paths")) {
+                trace.clear();
+                paths(api);
             }
             if (args.length == 0 || args[0].equals("shapes")) {
                 trace.clear();

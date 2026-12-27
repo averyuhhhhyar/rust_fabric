@@ -66,6 +66,7 @@ import com.sk89q.worldedit.world.block.BlockStateHolder;
 import com.sk89q.worldedit.world.block.BlockType;
 import com.sk89q.worldedit.world.block.BlockTypes;
 import dev.rustfabric.worldedit.EditGeometry;
+import dev.rustfabric.worldedit.EditPaths;
 import dev.rustfabric.worldedit.ShapePages;
 import java.util.ArrayList;
 import java.util.List;
@@ -489,6 +490,45 @@ public class EditSession implements Extent, AutoCloseable {
     public int makeCone(BlockVector3 position, Pattern pattern, double x, double z, int height,
                         boolean filled, double thickness) throws MaxChangedBlocksException {
         return generate(Shape.CONE, position, pattern, x, thickness, z, height, filled);
+    }
+
+    public int drawLine(Pattern pattern, BlockVector3 from, BlockVector3 to, double radius, boolean filled)
+            throws MaxChangedBlocksException {
+        return drawLine(pattern, List.of(from, to), radius, filled);
+    }
+
+    public int drawLine(Pattern pattern, List<BlockVector3> points, double radius, boolean filled)
+            throws MaxChangedBlocksException {
+        return drawPath(pattern, points, null, radius, filled);
+    }
+
+    public int drawSpline(Pattern pattern, List<BlockVector3> points, double tension, double bias,
+                          double continuity, double quality, double radius, boolean filled)
+            throws MaxChangedBlocksException {
+        if (points.isEmpty()) throw new ArrayIndexOutOfBoundsException(0);
+        return drawPath(pattern, points, new double[] { tension, bias, continuity, quality }, radius, filled);
+    }
+
+    private int drawPath(Pattern pattern, List<BlockVector3> points, double[] settings,
+                         double radius, boolean filled) throws MaxChangedBlocksException {
+        int count = points.size();
+        if (count > 65_536) throw new IllegalArgumentException("Too many path vertices");
+        int[] input = new int[count * 3];
+        int i = 0;
+        for (var p : points) {
+            input[i++] = p.x();
+            input[i++] = p.y();
+            input[i++] = p.z();
+        }
+        if (i != input.length) throw new java.util.ConcurrentModificationException();
+        int[] path = (int[]) EditPaths.draw(input, settings, radius, filled);
+        if (path == null) throw new IllegalArgumentException("Invalid path settings or too many blocks");
+        int affected = 0;
+        // Patterns, masks and limits observe the running JDK's set order.
+        for (i = 0; i < path.length; i += 3) {
+            if (setBlock(BlockVector3.at(path[i], path[i + 1], path[i + 2]), pattern)) affected++;
+        }
+        return affected;
     }
 
     public int makePyramid(BlockVector3 position, Pattern pattern, int size, boolean filled)

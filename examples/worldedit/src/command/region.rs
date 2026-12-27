@@ -3,6 +3,7 @@
 //! Selection edits from RegionCommands, including boundary traversal and
 //! EditSession's flood-based hollowing algorithm.
 pub(super) mod order;
+mod paths;
 mod shell;
 mod spline;
 use super::{

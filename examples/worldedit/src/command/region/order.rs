@@ -86,6 +86,11 @@ pub(super) fn order(points: &mut [Point]) -> bool {
 fn sort(java: &mut Java, coordinates: &JObject<'_>) -> fabric::Result<()> {}
 
 pub(in crate::command) fn visit(source: &mut Context, points: &mut [Point]) -> Result<()> {
+    source.with_java(|java| visit_java(java, points))?;
+    Ok(())
+}
+
+pub(super) fn visit_java(java: &mut Java, points: &mut [Point]) -> fabric::Result<()> {
     if order(points) {
         return Ok(());
     }
@@ -93,13 +98,11 @@ pub(in crate::command) fn visit(source: &mut Context, points: &mut [Point]) -> R
     // the running JDK handle this rare case in one batch. Exact record hash
     // ties in such bins can depend on object identity, even in WorldEdit.
     let mut xyz: Vec<_> = points.iter().map(|p| [p.x, p.y, p.z]).collect();
-    source.with_java(|java| {
-        let cells = xyz.as_flattened_mut();
-        let work = java.env.new_int_array(cells.len())?;
-        work.set_region(java.env, 0, cells)?;
-        sort(java, &work)?;
-        work.get_region(java.env, 0, cells)
-    })?;
+    let cells = xyz.as_flattened_mut();
+    let work = java.env.new_int_array(cells.len())?;
+    work.set_region(java.env, 0, cells)?;
+    sort(java, &work)?;
+    work.get_region(java.env, 0, cells)?;
     for (at, [x, y, z]) in points.iter_mut().zip(xyz) {
         *at = Point::new(x, y, z);
     }

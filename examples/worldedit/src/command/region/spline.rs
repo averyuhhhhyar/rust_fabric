@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: sk89q, WorldEdit team and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! EditSession.drawSpline uses Kochanek–Bartels interpolation with zero
-//! tension, continuity and bias. The ends repeat the outermost control point.
+//! EditSession.drawSpline and //curve share Kochanek–Bartels interpolation.
+//! The ends repeat the outermost control point.
 use super::{Point, order::Path};
 use crate::{Error, Result};
 
@@ -14,12 +14,15 @@ struct Axis {
 }
 
 impl Axis {
-    fn new(points: [Point; 4], coord: fn(Point) -> i32) -> Self {
+    fn new(points: [Point; 4], coord: fn(Point) -> i32, factors: [f64; 4]) -> Self {
+        let [ta, tb, tc, td] = factors;
         let [p, q, r, s] = points.map(|point| f64::from(coord(point)) + 0.5);
         Self {
-            a: -0.5 * p + 1.5 * q - 1.5 * r + 0.5 * s,
-            b: p - 2.5 * q + 2. * r - 0.5 * s,
-            c: -0.5 * p + 0.5 * r,
+            // Match the pinned order of vector products and additions.
+            a: -ta * p + (ta - tb - tc + 2.) * q + (tb + tc - td - 2.) * r + td * s,
+            b: 2. * ta * p + (-2. * ta + 2. * tb + tc - 3.) * q + (-2. * tb - tc + td + 3.) * r
+                - td * s,
+            c: -ta * p + (ta - tb) * q + tb * r,
             d: q,
         }
     }
@@ -36,7 +39,7 @@ impl Axis {
 struct Segment([Axis; 3]);
 
 impl Segment {
-    fn new(points: &[Point], i: usize) -> Self {
+    fn new(points: &[Point], i: usize, factors: [f64; 4]) -> Self {
         let last = points.len() - 1;
         let window = [
             points[i.saturating_sub(1)],
@@ -45,9 +48,9 @@ impl Segment {
             points[(i + 2).min(last)],
         ];
         Self([
-            Axis::new(window, |p| p.x),
-            Axis::new(window, |p| p.y),
-            Axis::new(window, |p| p.z),
+            Axis::new(window, |p| p.x, factors),
+            Axis::new(window, |p| p.y, factors),
+            Axis::new(window, |p| p.z, factors),
         ])
     }
 
@@ -73,21 +76,40 @@ impl Segment {
 }
 
 pub(super) fn sample(vertices: &[Point]) -> Result<Vec<Point>> {
+    configured(vertices, [0., 0., 0., 10.], 10. * (16 * 1024 * 1024) as f64)
+}
+
+pub(super) fn configured(
+    vertices: &[Point],
+    settings: [f64; 4],
+    budget: f64,
+) -> Result<Vec<Point>> {
+    let [t, b, c, quality] = settings;
+    // Division by negative zero would make every subsequent sample negative infinity.
+    if !settings.into_iter().all(f64::is_finite) || quality.is_sign_negative() {
+        return Err(Error::message("Invalid spline settings."));
+    }
+    let factors = [
+        (1. - t) * (1. + b) * (1. + c) / 2.,
+        (1. - t) * (1. - b) * (1. - c) / 2.,
+        (1. - t) * (1. + b) * (1. - c) / 2.,
+        (1. - t) * (1. - b) * (1. + c) / 2.,
+    ];
     if vertices.is_empty() {
         return Ok(Vec::new());
     }
     let segments: Vec<_> = (0..vertices.len())
-        .map(|i| Segment::new(vertices, i))
+        .map(|i| Segment::new(vertices, i, factors))
         .collect();
     let scale = segments.len() - 1;
     let length = segments[..scale].iter().map(Segment::length).sum::<f64>();
     // Vertices can repeatedly cross the same narrow selection. Bound
     // sampling independently of the volume of its bounding cuboid.
-    if length > (16 * 1024 * 1024) as f64 {
+    if !length.is_finite() || length * quality > budget {
         return Err(Error::message("Too many blocks in the operation."));
     }
     let mut path = Path::default();
-    let step = 1. / length / 10.;
+    let step = 1. / length / quality;
     let mut t = 0.;
     while t <= 1. {
         let pos = t * scale as f64;
@@ -108,7 +130,7 @@ mod tests {
             let vertices = [(0, 0, 0), (3, 0, 0), (0, 0, 3), (1, 3, 1)]
                 .map(|(x, y, z)| base + Point::new(x, y, z));
             let length = (0..3)
-                .map(|i| Segment::new(&vertices, i).length())
+                .map(|i| Segment::new(&vertices, i, [0.5; 4]).length())
                 .sum::<f64>();
             assert_eq!(length.to_bits(), 0x4024_5251_4b70_152a);
             let expected = [
