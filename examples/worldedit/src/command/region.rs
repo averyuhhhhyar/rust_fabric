@@ -63,17 +63,12 @@ pub(super) fn walls_faces(call: &mut Call, args: &mut Arguments) -> Result<()> {
         if !selection.is_cuboid() {
             // The parser creates a single level of random choices. Cache
             // its draws and defer pure block/clipboard lookup to the write.
-            if let Pattern::Random {
-                choices,
-                total,
-                noise,
-            } = &mut pattern
-            {
+            if let Pattern::Random { choices, noise } = &mut pattern {
                 return shell::visit(
                     &selection,
                     walls,
-                    Some(|_| noise.sample(*total)),
-                    |point, pick| edit.set_pattern(point, Pattern::choose(choices, pick), None),
+                    Some(|_| noise.sample(1.)),
+                    |point, pick| edit.set_pattern(point, Pattern::choose(choices, pick)?, None),
                 );
             }
             return shell::visit(&selection, walls, None::<fn(Point) -> f64>, |point, _| {

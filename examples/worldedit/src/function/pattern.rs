@@ -3,6 +3,7 @@
 mod apply;
 mod choices;
 mod repeating;
+mod weighted;
 use super::{
     BlockCatalog,
     input::{Access, Argument, Parsed, Reader},
@@ -11,6 +12,7 @@ use super::{
 use crate::{extent::clipboard::ClipboardHolder, math::BlockVector3 as Point};
 use repeating::Repeating;
 use std::sync::Arc;
+pub(crate) use weighted::unweighted;
 
 use crate::{Error, Result};
 use fabric::server::{blocks::StateId, commands::Context};
@@ -54,7 +56,6 @@ pub(crate) enum Pattern {
     Tagged(StateId, Arc<[u8]>),
     Random {
         choices: Vec<(f64, Pattern)>,
-        total: f64,
         noise: Noise,
     },
 }
@@ -168,7 +169,11 @@ impl Pattern {
         }
         let mut remaining = choices::MAX_STATES;
         // RandomPatternParser declines a lone component, even "1%stone".
-        if parts(input).nth(1).is_none() {
+        let Some(terms) = input
+            .contains(',')
+            .then(|| parts(input))
+            .filter(|p| p.len() > 1)
+        else {
             return Self::single(
                 blocks,
                 source,
@@ -178,23 +183,11 @@ impl Pattern {
                 &mut remaining,
                 &mut reader,
             );
-        }
+        };
         let mut choices = Vec::new();
         let mut total = 0.;
-        for component in parts(input) {
-            let (weight, block) = match component.split_once('%') {
-                Some((percent, name)) => {
-                    let weight = percent
-                        .parse::<f64>()
-                        .ok()
-                        .filter(|n| n.is_finite() && *n > 0.)
-                        .ok_or_else(|| {
-                            Error::bad_value(arg, "Weight must be positive", "any pattern")
-                        })?;
-                    (weight, name)
-                }
-                None => (1., component),
-            };
+        for token in terms {
+            let (weight, block) = weighted::component(input, token, arg)?;
             let parsed = Self::single(
                 blocks,
                 source,
@@ -207,17 +200,11 @@ impl Pattern {
             total += weight;
             choices.push((total, parsed));
         }
+        weighted::normalize(&mut choices, total);
         Ok(Self::Random {
             choices,
-            total,
             noise: Noise::new(),
         })
-    }
-
-    pub(crate) fn choose(choices: &mut [(f64, Pattern)], pick: f64) -> &mut Pattern {
-        let i = choices.partition_point(|(cumulative, _)| *cumulative <= pick);
-        let index = i.min(choices.len() - 1);
-        &mut choices[index].1
     }
 
     pub fn reads_blocks(&self) -> bool {
@@ -265,11 +252,9 @@ impl Pattern {
                 let index = noise.sample(ids.len() as f64) as usize;
                 Sample::block(ids[index.min(ids.len() - 1)])
             }
-            Self::Random {
-                choices,
-                total,
-                noise,
-            } => Self::choose(choices, noise.sample(*total)).sample_with(at, resolve)?,
+            Self::Random { choices, noise } => {
+                Self::choose(choices, noise.sample(1.))?.sample_with(at, resolve)?
+            }
         })
     }
 }

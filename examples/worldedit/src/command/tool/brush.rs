@@ -837,12 +837,11 @@ mod tests {
             choices: (1..=32)
                 .map(|id| {
                     (
-                        f64::from(id),
+                        f64::from(id) / 32.,
                         Pattern::Block(StateId::from_raw(id).unwrap()),
                     )
                 })
                 .collect(),
-            total: 32.,
             noise: crate::function::Noise::seeded(37),
         };
         let (mut actual, mut reference) = (pattern(), pattern());

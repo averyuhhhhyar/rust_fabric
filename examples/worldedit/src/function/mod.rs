@@ -7,6 +7,7 @@ pub mod mask;
 mod pattern;
 
 pub(crate) use mask::Mask;
+pub(crate) use pattern::unweighted;
 pub(crate) use pattern::{Noise, Pattern, Sample};
 
 use crate::{Error, Result};
@@ -104,17 +105,8 @@ pub(crate) fn split_state(name: &str) -> (&str, &str) {
 
 /// Top-level commas separate components, while commas in properties and NBT
 /// stay inside a single block specification.
-fn parts(input: &str) -> impl Iterator<Item = &str> {
-    let mut depth = 0usize;
-    input.split(move |c| {
-        match c {
-            '[' | '{' | '(' => depth += 1,
-            ']' | '}' | ')' => depth = depth.saturating_sub(1),
-            ',' => return depth == 0,
-            _ => {}
-        }
-        false
-    })
+fn parts(input: &str) -> impl ExactSizeIterator<Item = &str> {
+    crate::util::string::split_outside_brackets(input, |c| c == ',').into_iter()
 }
 
 #[cfg(test)]
@@ -127,6 +119,14 @@ mod tests {
         assert_eq!(block_spec("\u{2003}stone\u{2003}"), "\u{2003}stone\u{2003}");
         assert_eq!(block_spec(" stone glass "), "stone glass");
         assert_eq!(block_spec(" \t "), "");
+    }
+
+    #[test]
+    fn delimiters_inside_strings_do_not_close_an_nbt_root() {
+        let token = r#"chest{CustomName:"},[a,b"}"#;
+        let list = format!("{token},stone");
+        assert_eq!(parts(&list).collect::<Vec<_>>(), [token, "stone"]);
+        assert_eq!(parts("stone,,").collect::<Vec<_>>(), ["stone", "", ""]);
     }
 
     #[test]

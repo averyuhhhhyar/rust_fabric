@@ -6,28 +6,12 @@ use crate::function::mask;
 use fabric::server::{blocks::BlockProperty, commands::Context, player::Hand};
 use std::collections::BTreeSet;
 
-// RandomPatternParser permits an optional decimal point after the digits.
 fn weighted_tail(input: &str) -> &str {
-    let (_, part) = mask::tail(input);
-    let Some((weight, token)) = part.split_once('%') else {
-        return input;
-    };
-    let (whole, fraction) = weight.split_once('.').unwrap_or((weight, ""));
-    if !whole.is_empty()
-        && whole
-            .bytes()
-            .chain(fraction.bytes())
-            .all(|b| b.is_ascii_digit())
-    {
-        token
-    } else {
-        input
-    }
+    crate::function::unweighted(mask::tail(input).1)
 }
 
 pub(super) fn pattern(source: &mut Context, input: &str) -> fabric::Result<Vec<String>> {
-    let (_, part) = mask::tail(input);
-    let token = weighted_tail(part);
+    let token = weighted_tail(input);
     let token = token.trim_start_matches('^');
     let applied = input[..input.len() - token.len()].ends_with('^');
     if applied && token.starts_with('[') {
@@ -371,7 +355,7 @@ mod tests {
     #[test]
     fn clipboard_prefixes_respect_pattern_comma_and_weight_boundaries() {
         for input in ["", "dirt,", "5%", "stone,10%"] {
-            let token = weighted_tail(mask::tail(input).1);
+            let token = weighted_tail(input);
             assert_eq!(
                 pattern_prefixes(token),
                 ["##", "##*", "#clipboard", "*", "^"]
@@ -387,10 +371,16 @@ mod tests {
 
     #[test]
     fn percentages_apply_only_to_the_last_pattern_outside_brackets() {
-        for input in ["50%stone,50%oa", "1.%oa", "stone[axis=x,type=a],1.5%oa"] {
+        for input in [
+            "50%stone,oa",
+            "50%stone,50%oa",
+            "stone,10%10%oa",
+            "1.%oa",
+            "stone[axis=x,type=a],1.5%oa",
+        ] {
             assert_eq!(weighted_tail(input), "oa");
         }
-        for input in ["!5%a", ".1%a", "2.1.3%a", "%a", "50%stone,oa", "-3%a"] {
+        for input in ["!5%a", ".1%a", "2.1.3%a", "%a", "-3%a"] {
             assert_eq!(weighted_tail(input), input);
         }
     }
