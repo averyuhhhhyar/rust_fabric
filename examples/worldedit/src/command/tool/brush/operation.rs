@@ -47,6 +47,21 @@ impl Geometry {
         Ok(bounds)
     }
 
+    pub(super) fn points(
+        self,
+        bounds: CuboidRegion,
+        center: Point,
+        radius: f64,
+    ) -> impl Iterator<Item = Point> {
+        use crate::regions::VisitOrder;
+        let order = match self {
+            Self::Cuboid => VisitOrder::Cuboid,
+            Self::Sphere => VisitOrder::Shaped,
+            Self::Cylinder => VisitOrder::Columns,
+        };
+        order.points(bounds, move |point| self.contains(point - center, radius))
+    }
+
     pub(super) fn contains(self, delta: Point, radius: f64) -> bool {
         let square = |n: i32| (f64::from(n) / (radius + 0.5)).powi(2);
         match self {
@@ -162,11 +177,8 @@ impl Region {
                 Ok(false)
             })
         } else {
-            for point in self.bounds.points() {
-                let offset = point - self.origin;
-                if self.geometry.contains(offset, self.radius) {
-                    place(offset)?;
-                }
+            for point in self.geometry.points(self.bounds, self.origin, self.radius) {
+                place(point - self.origin)?;
             }
             Ok(())
         }
@@ -195,10 +207,7 @@ pub(super) fn biome(
     let keys = call.source.biomes()?;
     let target = crate::command::biomes::resolve_argument(&keys, target.key(), "<biomeType>")?;
     call.edit(|session| {
-        let rows = bounds
-            .points()
-            .filter(|p| shape.contains(*p - center, radius))
-            .map(|p| (p, target));
+        let rows = shape.points(bounds, center, radius).map(|p| (p, target));
         session.paint_biomes(rows, mask)?;
         Ok(())
     })?;
@@ -226,17 +235,56 @@ mod tests {
             (Geometry::Sphere, 81),
         ] {
             let bounds = shape.bounds(center, 2.).unwrap();
-            assert_eq!(
-                bounds
-                    .points()
-                    .filter(|p| shape.contains(*p - center, 2.))
-                    .count(),
-                n
-            );
+            assert_eq!(shape.points(bounds, center, 2.).count(), n);
         }
         let sphere = Geometry::Sphere.bounds(center, 1.5).unwrap();
         assert_eq!(sphere.min(), center - Point::new(2, 2, 2));
         assert_eq!(sphere.max(), center + Point::new(1, 1, 1));
         assert!(Geometry::Sphere.bounds(center, 1000000.).is_err());
+    }
+
+    #[test]
+    fn limited_region_brush_uses_region_factory_order() {
+        let center = Point::new(-37, 91, 10);
+        let prefix = |geometry: Geometry, radius| {
+            let bounds = geometry.bounds(center, radius).unwrap();
+            geometry
+                .points(bounds, center, radius)
+                .take(4)
+                .map(|p| p - center)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            prefix(Geometry::Sphere, 1.),
+            [
+                Point::new(0, -1, -1),
+                Point::new(-1, 0, -1),
+                Point::new(0, 0, -1),
+                Point::new(1, 0, -1),
+            ]
+        );
+        assert_eq!(
+            prefix(Geometry::Sphere, 1.5),
+            [
+                Point::new(0, 0, -2),
+                Point::new(-1, -1, -1),
+                Point::new(0, -1, -1),
+                Point::new(1, -1, -1),
+            ]
+        );
+        assert_eq!(
+            prefix(Geometry::Cuboid, 1.),
+            [
+                Point::new(-1, -1, -1),
+                Point::new(0, -1, -1),
+                Point::new(1, -1, -1),
+                Point::new(-1, -1, 0),
+            ]
+        );
+        let bounds = CuboidRegion::new(center - Point::new(1, 1, 1), center + Point::new(1, 1, 1));
+        let mut points = Geometry::Cylinder.points(bounds, center, 1.);
+        assert_eq!(points.next(), Some(bounds.min()));
+        assert_eq!(points.next(), Some(bounds.min() + Point::UP));
+        assert_eq!(points.next(), Some(bounds.min() + Point::UP * 2));
     }
 }

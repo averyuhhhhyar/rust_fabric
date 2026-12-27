@@ -242,7 +242,9 @@ pub(super) fn generate(call: &mut Call, args: &mut Arguments) -> Result<()> {
         &["x", "y", "z", "type", "data"]
     };
     let mut formula = Formula::compile(call, &input, coordinates, names)?;
-    let points = bounds.points().filter(|&p| selection.contains(p));
+    // Pattern samples and expression variables can depend on all earlier
+    // evaluations, including shell neighbors outside the selection.
+    let points = selection.points();
     let hollow = args.flag('h');
     let (affected, suffix) = match target {
         Target::Biomes(target) => {

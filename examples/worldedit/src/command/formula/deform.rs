@@ -72,7 +72,7 @@ pub(in crate::command) fn deform(call: &mut Call, args: &mut Arguments) -> Resul
         coordinates(region, region.min())
     });
     let mut formula = Formula::compile(call, &input, target, &["x", "y", "z"])?;
-    let positions = || bounds.points().filter(|&p| selection.contains(p));
+    let positions = || selection.points();
     let plan = sample(
         call,
         &mut formula,
@@ -200,11 +200,11 @@ impl Deformation {
         })
     }
 
-    pub(in crate::command) fn apply(
+    pub(in crate::command) fn apply<I: Iterator<Item = Point>>(
         &mut self,
         call: &mut Call,
         bounds: crate::regions::CuboidRegion,
-        contains: impl Fn(Point) -> bool,
+        positions: impl Fn() -> I,
         mask: Option<&mut crate::function::Mask>,
     ) -> Result<()> {
         bounds.checked_len()?;
@@ -218,7 +218,6 @@ impl Deformation {
         self.formula.coordinates = transform;
         self.formula.timeout = super::calculate::timeout(call)?;
         self.formula.mappings = super::Mappings::default();
-        let positions = || bounds.points().filter(|&point| contains(point));
         let plan = sample(call, &mut self.formula, transform, positions(), None)?;
         plan.apply(call, positions(), mask)?;
         Ok(())

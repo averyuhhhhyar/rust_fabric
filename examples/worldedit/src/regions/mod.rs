@@ -13,6 +13,54 @@ use round::{Kind, Round};
 
 const MAX_REGION_CELLS: u64 = 16 * 1024 * 1024;
 
+/// WorldEdit's region iterators advance the fastest coordinate first.
+/// Cuboids use X/Z/Y, polygon and cylinder columns use Y/X/Z, and
+/// the remaining regions use X/Y/Z. A limited edit observes this order.
+#[derive(Clone, Copy)]
+pub(crate) enum VisitOrder {
+    Cuboid,
+    Columns,
+    Shaped,
+}
+
+impl VisitOrder {
+    /// Commands and operation brushes share visitation order even when a
+    /// brush radius is fractional. Columns have a constant horizontal mask.
+    pub(crate) fn points(
+        self,
+        bounds: CuboidRegion,
+        contains: impl Fn(Point) -> bool + Copy,
+    ) -> impl Iterator<Item = Point> {
+        let (min, max) = (bounds.min(), bounds.max());
+        let columns = matches!(self, Self::Columns);
+        let cuboid = matches!(self, Self::Cuboid);
+        let (planes, rows, cells) = if cuboid {
+            (min.y..=max.y, min.z..=max.z, min.x..=max.x)
+        } else if columns {
+            (min.z..=max.z, min.x..=max.x, min.y..=max.y)
+        } else {
+            (min.z..=max.z, min.y..=max.y, min.x..=max.x)
+        };
+        planes.flat_map(move |outer| {
+            let cells = cells.clone();
+            rows.clone()
+                .filter(move |&middle| !columns || contains(Point::new(middle, min.y, outer)))
+                .flat_map(move |middle| {
+                    cells.clone().filter_map(move |inner| {
+                        if cuboid {
+                            return Some(Point::new(inner, outer, middle));
+                        }
+                        if columns {
+                            return Some(Point::new(middle, inner, outer));
+                        }
+                        let point = Point::new(inner, middle, outer);
+                        contains(point).then_some(point)
+                    })
+                })
+        })
+    }
+}
+
 /// The dense storage layout remains cuboidal, even for curved selections.
 /// Check membership before consuming a pattern or emitting a mutation.
 #[derive(Clone, Debug)]
@@ -61,38 +109,15 @@ impl Selection {
             .ok_or_else(|| Error::message("Too many blocks in the operation."))
     }
 
-    /// WorldEdit's region iterators advance the fastest coordinate first.
-    /// Cuboids use X/Z/Y, polygon and cylinder columns use Y/X/Z, and
-    /// the remaining regions use X/Y/Z. A limited edit observes this order.
     pub fn points(&self) -> impl Iterator<Item = Point> + '_ {
-        let (min, max) = (self.bounds.min(), self.bounds.max());
-        let columns =
-            self.polygon.is_some() || self.round.is_some_and(|s| s.kind == Kind::Cylinder);
-        let cuboid = self.is_cuboid();
-        let (planes, rows, cells) = if cuboid {
-            (min.y..=max.y, min.z..=max.z, min.x..=max.x)
-        } else if columns {
-            (min.z..=max.z, min.x..=max.x, min.y..=max.y)
+        let order = if self.is_cuboid() {
+            VisitOrder::Cuboid
+        } else if self.polygon.is_some() || self.round.is_some_and(|s| s.kind == Kind::Cylinder) {
+            VisitOrder::Columns
         } else {
-            (min.z..=max.z, min.y..=max.y, min.x..=max.x)
+            VisitOrder::Shaped
         };
-        planes.flat_map(move |outer| {
-            let cells = cells.clone();
-            rows.clone()
-                .filter(move |&middle| !columns || self.contains(Point::new(middle, min.y, outer)))
-                .flat_map(move |middle| {
-                    cells.clone().filter_map(move |inner| {
-                        if cuboid {
-                            return Some(Point::new(inner, outer, middle));
-                        }
-                        if columns {
-                            return Some(Point::new(middle, inner, outer));
-                        }
-                        let point = Point::new(inner, middle, outer);
-                        self.contains(point).then_some(point)
-                    })
-                })
-        })
+        order.points(self.bounds, |point| self.contains(point))
     }
 
     /// Regions.asFlatRegion preserves polygons and cylinders. Regions

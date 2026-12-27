@@ -162,7 +162,7 @@ impl Brush {
                 deform.apply(
                     call,
                     bounds,
-                    |point| geometry.contains(point - origin, radius),
+                    || geometry.points(bounds, origin, radius),
                     self.mask.as_mut(),
                 )?;
                 return Ok(true);
