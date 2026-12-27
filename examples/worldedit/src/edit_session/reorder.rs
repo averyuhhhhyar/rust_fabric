@@ -280,6 +280,28 @@ struct Window {
     tags: BlockEntities,
 }
 
+impl Window {
+    fn requested(&self) -> impl Iterator<Item = StageRow<'_>> {
+        self.edits
+            .iter()
+            .enumerate()
+            .map(|(i, (at, state))| (at, state, self.tags.get(i)))
+    }
+
+    fn original<'a>(&'a self, before: &'a BlockBatch) -> impl Iterator<Item = StageRow<'a>> {
+        self.edits
+            .iter()
+            .enumerate()
+            .filter_map(move |(i, (p, _))| {
+                Some((
+                    p,
+                    StateId::from_raw(before.states[i])?,
+                    before.entities.get(i),
+                ))
+            })
+    }
+}
+
 // A tag's source is independent of its position in the output sequence.
 // At most BATCH requests occupy a window, even when tag bytes fill it first.
 #[derive(Default)]
@@ -295,33 +317,81 @@ impl Queue {
             || self.tag_bytes + tags.encoded_len() > MAX_TAG_BYTES
     }
 
-    // NONE bypasses the priority stages, but not BatchingExtent. Its
-    // physical prefix is the only part to remember on transfer failure.
+    // NONE still buffers edits. ChangeSetExtent sees requests before the
+    // buffer commits, including identical states that the world rejects.
     pub(crate) fn write_plain(
         self,
         source: &mut Context,
-        mut previous: impl FnMut(&Edits, &BlockEntities, usize, BlockBatch),
-    ) -> Result<usize> {
+        history: Option<&mut crate::history::ChangeSet>,
+        mut observe: impl FnMut(BlockPos, i32),
+    ) -> Result<()> {
         if self.rows == 0 {
-            return Ok(0);
+            return Ok(());
         }
-        let rows = self
-            .windows
-            .iter()
-            .flat_map(|w| {
-                w.edits
-                    .iter()
-                    .enumerate()
-                    .map(|(i, (at, s))| (at, s, w.tags.get(i)))
-            })
-            .collect();
+        let rows = self.windows.iter().flat_map(Window::requested).collect();
         let plan = Plan(ordered(source, rows)?);
-        plan.submit(|edits, tags| {
+        let mut initial = Vec::new();
+        if history.is_some() {
+            let mut bytes = self.tag_bytes;
+            for input in &self.windows {
+                let points: Vec<_> = input.edits.iter().map(|(p, _)| [p.x, p.y, p.z]).collect();
+                let before = source.snapshot_points_with_entities(&points)?;
+                if before.states.len() != points.len() || before.next_row.is_some() {
+                    return Err(Error::message("Incomplete batch snapshot."));
+                }
+                bytes += before.entities.encoded_len();
+                check_size(self.rows, bytes)?;
+                initial.push(before);
+            }
+        }
+        let mut completed = 0;
+        let result = plan.submit(|edits, tags| {
             crate::history::write_batches(source, edits, tags, |start, old| {
-                previous(edits, tags, start, old)
+                completed += old.states.len();
+                for ((at, _), raw) in edits.iter().skip(start).zip(old.states) {
+                    observe(at, raw);
+                }
             })
-        })?;
-        Ok(self.rows - plan.0.len())
+        });
+        if let Some(history) = history {
+            if result.is_ok() {
+                self.remember_plain(history, &initial, self.rows != plan.0.len());
+            } else if completed > 0 {
+                // A failed transfer may have committed only a physical prefix.
+                let original = self
+                    .windows
+                    .iter()
+                    .zip(&initial)
+                    .flat_map(|(input, before)| input.original(before));
+                history.record_partial_stages(original, plan.rows().take(completed));
+            }
+        }
+        result
+    }
+
+    fn remember_plain(
+        &self,
+        history: &mut crate::history::ChangeSet,
+        initial: &[BlockBatch],
+        repeats: bool,
+    ) {
+        let mut buffered = HashMap::new();
+        for (input, before) in self.windows.iter().zip(initial) {
+            for (i, (at, next, tag)) in input.requested().enumerate() {
+                history.affected += 1;
+                let Some(state) = StateId::from_raw(before.states[i]) else {
+                    continue;
+                };
+                let first = (state, before.entities.get(i));
+                // BatchingExtent's reads first consult the pending block map.
+                let (old, previous) = if repeats {
+                    buffered.insert(at, (next, tag)).unwrap_or(first)
+                } else {
+                    first
+                };
+                history.record(at, old, next, previous, tag);
+            }
+        }
     }
 
     pub(crate) fn push(&mut self, edits: &mut Edits, tags: &mut BlockEntities) -> Result<()> {
@@ -415,19 +485,7 @@ impl Queue {
                     .windows
                     .iter()
                     .zip(&initial)
-                    .flat_map(|(input, before)| {
-                        input
-                            .edits
-                            .iter()
-                            .enumerate()
-                            .filter_map(move |(i, (p, _))| {
-                                Some((
-                                    p,
-                                    StateId::from_raw(before.states[i])?,
-                                    before.entities.get(i),
-                                ))
-                            })
-                    });
+                    .flat_map(|(input, before)| input.original(before));
                 history.record_partial_stages(original, plan.rows().take(completed));
             }
         }

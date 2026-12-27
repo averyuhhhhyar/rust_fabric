@@ -25,12 +25,14 @@ import net.minecraft.world.level.storage.LevelData;
  */
 final class FeatureRegion extends WorldGenRegion {
     private final long deadline;
+    private final long gameTime;
     private final TerrainGrid grid;
 
     FeatureRegion(ServerLevel source, TerrainGrid grid, ProtoChunk center, long deadline) {
         super(source, grid.holders, TerrainGrid.FEATURES, center);
         this.grid = grid;
         this.deadline = deadline;
+        this.gameTime = source.getGameTime();
     }
 
     private static UnsupportedOperationException unavailable() {
@@ -40,6 +42,9 @@ final class FeatureRegion extends WorldGenRegion {
     @Deprecated
     @Override public ServerLevel getLevel() { throw unavailable(); }
     @Override public MinecraftServer getServer() { throw unavailable(); }
+    // LevelAccessor.createTick needs only the clock. WorldGenRegion routes
+    // scheduled block and fluid ticks to the detached protochunks.
+    @Override public long getGameTime() { return gameTime; }
     @Override public LevelData getLevelData() { throw unavailable(); }
     @Override public ChunkSource getChunkSource() { throw unavailable(); }
     @Override public WorldBorder getWorldBorder() { throw unavailable(); }

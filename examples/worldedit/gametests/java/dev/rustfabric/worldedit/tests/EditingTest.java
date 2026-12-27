@@ -145,7 +145,47 @@ public final class EditingTest {
                     for (var pos : BlockPos.betweenClosed(first, last)) check(test, pos, Blocks.STONE);
                 }
             }
+            // Redo must rebuild the batch in request order. Inserting its
+            // physical output order a second time changes a collision chain.
+            run.accept("//reorder none");
+            for (int x : new int[] {1, 3}) {
+                level.setBlockAndUpdate(first.offset(x, -1, 0), Blocks.STONE.defaultBlockState());
+            }
+            for (String action : new String[] {"//set snow[layers=3]", "//redo"}) {
+                run.accept(action);
+                for (var pos : BlockPos.betweenClosed(first, last)) {
+                    check(test, pos, pos.equals(last) ? Blocks.AIR : Blocks.SNOW);
+                }
+                run.accept("//undo");
+                for (var pos : BlockPos.betweenClosed(first, last)) check(test, pos, Blocks.STONE);
+            }
+            // The second set includes a request for an already identical
+            // layer. Undo restores that layer even if adjacent writes remove it.
+            var start = first.offset(1, 0, 1);
+            var end = first.offset(2, 0, 2);
+            for (var pos : BlockPos.betweenClosed(start.below(), end)) check(test, pos, Blocks.AIR);
+            try {
+                for (int z = 1; z <= 2; z++) {
+                    level.setBlockAndUpdate(first.offset(1, 0, z), Blocks.STONE.defaultBlockState());
+                }
+                run.accept("//pos1 " + start.getX() + ",160," + start.getZ());
+                run.accept("//pos2 " + end.getX() + ",160," + end.getZ());
+                for (String action : new String[] {"//set snow[layers=3]", "//set snow[layers=3]",
+                        "//undo", "//redo", "//undo"}) {
+                    run.accept(action);
+                    for (var pos : BlockPos.betweenClosed(start, end)) {
+                        check(test, pos, pos.equals(start) ? Blocks.SNOW : Blocks.AIR);
+                    }
+                }
+            } finally {
+                for (var pos : BlockPos.betweenClosed(start, end)) {
+                    level.setBlockAndUpdate(pos, Blocks.AIR.defaultBlockState());
+                }
+            }
         } finally {
+            for (int x : new int[] {1, 3}) {
+                level.setBlockAndUpdate(first.offset(x, -1, 0), Blocks.AIR.defaultBlockState());
+            }
             for (var pos : BlockPos.betweenClosed(first, last)) {
                 level.setBlockAndUpdate(pos, Blocks.AIR.defaultBlockState());
             }

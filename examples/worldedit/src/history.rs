@@ -183,7 +183,7 @@ impl ChangeSet {
         let mut write = |edits: &mut Edits, entities: &mut BlockEntities| {
             if mode != Reorder::Fast {
                 if mode == Reorder::None && queued.would_overflow(edits, entities) {
-                    std::mem::take(&mut queued).write_plain(source, |_, _, _, _| {})?;
+                    std::mem::take(&mut queued).write_plain(source, None, |_, _| {})?;
                 }
                 queued.push(edits, entities)
             } else {
@@ -222,7 +222,7 @@ impl ChangeSet {
         }
         write(&mut edits, &mut entities)?;
         if mode == Reorder::None {
-            queued.write_plain(source, |_, _, _, _| {})?;
+            queued.write_plain(source, None, |_, _| {})?;
         } else {
             queued.write(source, None)?;
         }

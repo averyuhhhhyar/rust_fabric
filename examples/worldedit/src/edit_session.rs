@@ -145,6 +145,13 @@ impl<'a, 'env, 'local> EditSession<'a, 'env, 'local> {
 
     fn commit_direct(&mut self) -> Result<()> {
         let mode = self.state.reorder;
+        if mode == reorder::Reorder::None {
+            return std::mem::take(&mut self.deferred).write_plain(
+                self.source,
+                Some(&mut self.history),
+                |at, raw| self.state.trace.world_result(at.into(), raw),
+            );
+        }
         let mut record = |edits: &Edits,
                           tags: &BlockEntities,
                           start: usize,
@@ -164,10 +171,7 @@ impl<'a, 'env, 'local> EditSession<'a, 'env, 'local> {
                 }
             }
         };
-        if mode == reorder::Reorder::None {
-            let duplicates = std::mem::take(&mut self.deferred).write_plain(self.source, record)?;
-            self.history.affected += duplicates;
-        } else if !self.pending.is_empty() {
+        if !self.pending.is_empty() {
             crate::history::write_batches(
                 self.source,
                 &self.pending,
