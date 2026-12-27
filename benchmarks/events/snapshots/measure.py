@@ -4,7 +4,6 @@ import json
 from pathlib import Path
 import subprocess
 import sys
-import tomllib
 from zipfile import ZipFile
 
 
@@ -46,10 +45,15 @@ def inspect(path, gated):
     if guard["key"] != key or guard.get("admission", False) != gated:
         raise ValueError(f"Unexpected admission policy in {path}")
     with ZipFile(path) as jar:
+        mod = json.loads(jar.read("fabric.mod.json"))
+        if mod.get("id") != "samples" or mod.get("entrypoints") != {
+                "client": ["dev.rustfabric.samples.SamplesClient"]}:
+            raise ValueError(f"Expected samples-fixture client in {path}")
         classes = [member for member in jar.infolist() if member.filename.endswith(".class")]
         native = [member for member in jar.infolist() if member.filename.startswith("natives/")]
     return {
         **receipt,
+        "mod": mod,
         "jar_bytes": path.stat().st_size,
         "class_bytes": sum(entry.file_size for entry in classes),
         "native_bytes": sum(entry.file_size for entry in native),
@@ -58,7 +62,7 @@ def inspect(path, gated):
 
 def pair(jars):
     baseline, candidate = [inspect(path, index == 1) for index, path in enumerate(jars)]
-    for field in ("build", "compilation"):
+    for field in ("mod", "build", "compilation"):
         if baseline[field] != candidate[field]:
             raise ValueError(f"Inconsistent release options in {field}")
     left, right = baseline["selection"], candidate["selection"]
@@ -101,9 +105,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--smoke", action="store_true", help="One correctness fork with JNI checks")
+    parser.add_argument("--baseline", required=True, type=Path, help="Release JAR with Rust-only admission")
+    parser.add_argument("--candidate", required=True, type=Path, help="Release JAR with early admission")
     args = parser.parse_args()
-    version = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]["package"]["version"]
-    jars = [ROOT / f"target/fabric/samples-fixture-{version}-{key}.jar" for key in ("pending", "gated")]
+    jars = [path.resolve(strict=True) for path in (args.baseline, args.candidate)]
     metadata = pair(jars)
     command = [sys.executable, str(JAVA / "run.py"), "--offline", "--out", str(args.out.resolve()),
                "--main", "rustfabric.bench.AdmissionBench"]
