@@ -1,0 +1,73 @@
+// SPDX-FileCopyrightText: sk89q, WorldEdit team and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package dev.rustfabric.worldedit.generation;
+
+import net.minecraft.core.BlockPos;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.WorldGenRegion;
+import net.minecraft.world.DifficultyInstance;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.border.WorldBorder;
+import net.minecraft.world.level.chunk.ChunkSource;
+import net.minecraft.world.level.lighting.LevelLightEngine;
+import net.minecraft.world.level.storage.LevelData;
+
+/**
+ * Owner-thread decoration over detached protochunks. The inherited region
+ * supplies the game's biome, heightmap, feature random, tick and read logic.
+ * Do not let a decorator acquire the source level or a mutable subsystem.
+ */
+final class FeatureRegion extends WorldGenRegion {
+    private final long deadline;
+    private int remaining = 1 << 20;
+
+    FeatureRegion(ServerLevel source, TerrainGrid grid, long deadline) {
+        super(source, grid.holders, TerrainGrid.FEATURES, grid.result());
+        this.deadline = deadline;
+    }
+
+    private static UnsupportedOperationException unavailable() {
+        return new UnsupportedOperationException("Feature requires live access");
+    }
+
+    @Deprecated
+    @Override public ServerLevel getLevel() { throw unavailable(); }
+    @Override public MinecraftServer getServer() { throw unavailable(); }
+    @Override public LevelData getLevelData() { throw unavailable(); }
+    @Override public ChunkSource getChunkSource() { throw unavailable(); }
+    @Override public WorldBorder getWorldBorder() { throw unavailable(); }
+    @Override public LevelLightEngine getLightEngine() { throw unavailable(); }
+    @Override public DifficultyInstance getCurrentDifficultyAt(BlockPos pos) { throw unavailable(); }
+    @Override public boolean addFreshEntity(Entity entity) { throw unavailable(); }
+    @Override public boolean isOldChunkAround(ChunkPos pos, int range) { return false; }
+
+    @Override
+    public boolean setBlock(BlockPos pos, BlockState next, int flags, int recursionLeft) {
+        // WorldGenRegion.setBlock forwards POI changes to its ServerLevel,
+        // so use only the protochunk write and pending tag here. POI and
+        // neighbor updates belong to the final real-world edit.
+        if (--remaining < 0 || (remaining % 1024 == 0 && deadline - System.nanoTime() <= 0)) {
+            throw new UnsupportedOperationException("Decoration budget exhausted");
+        }
+        if (!ensureCanWrite(pos)) return false;
+        var chunk = getChunk(pos);
+        var old = chunk.setBlockState(pos, next, flags);
+        if (next.hasBlockEntity()) {
+            var pending = new CompoundTag();
+            pending.putString("id", "DUMMY");
+            pending.putInt("x", pos.getX());
+            pending.putInt("y", pos.getY());
+            pending.putInt("z", pos.getZ());
+            chunk.setBlockEntityNbt(pending);
+        } else if (old != null && old.hasBlockEntity()) {
+            chunk.removeBlockEntity(pos);
+        }
+        // No queued post-processing occurs before FEATURES is captured.
+        return true;
+    }
+}

@@ -1,7 +1,9 @@
 // SPDX-FileCopyrightText: sk89q, WorldEdit team and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! RegionCommands.regenerate for generator profiles whose entire features
-//! output is a single invariant column. Reject all others before editing.
+//! Generate a detached volume, then apply the selected cells through
+//! the same ordered edit and history paths as other region commands.
+mod noise;
+
 use super::{Arguments, Call, Error, Point, Result, StateId, arguments::number_error};
 use crate::{
     extent::{biomes::BiomeVolume, clipboard::BlockArrayClipboard},
@@ -76,16 +78,24 @@ fn capture(
         }
         Ok(key)
     })?;
-    let biome = Biome::from_key(&key).ok_or_else(|| {
-        Error::message(
-            "Regeneration requires an undecorated flat world without structures or block entities.",
-        )
-    })?;
-    let mut states = expand(&rows, count)?;
-    let mut data = biomes.then(|| BiomeVolume {
-        palette: vec![biome],
-        cells: vec![0; count],
-    });
+    let noise::Terrain {
+        mut states,
+        biomes: mut data,
+        mut entities,
+    } = if key.is_empty() {
+        noise::capture(source, region, count, biomes)?
+    } else {
+        let biome =
+            Biome::from_key(&key).ok_or_else(|| Error::message("Invalid generated biome."))?;
+        noise::Terrain {
+            states: expand(&rows, count)?,
+            biomes: biomes.then(|| BiomeVolume {
+                palette: vec![biome],
+                cells: vec![0; count],
+            }),
+            entities: Default::default(),
+        }
+    };
     if !selection.is_cuboid() {
         let air = source
             .block_state("minecraft:air")?
@@ -96,6 +106,7 @@ fn capture(
             .filter(|(_, p)| !selection.contains(*p))
             .map(|(index, _)| {
                 states[index] = air;
+                entities.remove(&index);
                 index
             });
         if let Some(data) = &mut data {
@@ -109,7 +120,7 @@ fn capture(
         origin,
         states,
         biomes: data.map(Into::into),
-        entities: Default::default(),
+        entities,
         occupants: Vec::new(),
         stored: Vec::new(),
     })
@@ -153,7 +164,7 @@ pub(super) fn run(call: &mut Call, args: &mut Arguments) -> Result<()> {
                 if !data.selection.contains(point) {
                     continue;
                 }
-                match edit.set_full(point, data.states[index], None, None) {
+                match edit.set_full(point, data.states[index], None, data.entities.get(&index)) {
                     Ok(()) => {}
                     Err(error @ Error::ChangeLimit(_)) => {
                         end = index;
