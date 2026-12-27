@@ -47,6 +47,7 @@ OBSERVATIONS = {
     "PaginationChecks": 29,
     "ArgumentChecks": 23,
     "HelpChecks": 24,
+    "DateChecks": 10,
     "TraceChecks": 8,
     "BlockMapChecks": 10,
     "ConvolutionChecks": 65,
@@ -304,6 +305,7 @@ CHECKS = {
             "gson.GsonComponentSerializer",
         )
     ],
+    "DateChecks": ["com.sk89q.worldedit.LocalSession"],
     "TraceChecks": [
         "com.sk89q.worldedit.EditSessionBuilder",
         "com.sk89q.worldedit.extent.TracingExtent",
@@ -657,6 +659,7 @@ EXPORTS = {
     "ArgumentChecks": ("CommandArguments", "WorldEdit"),
     "HelpChecks": ("SideEffects", "SideEffectBox"),
     "StyleChecks": ("StyleFormat", "StyleSerializer"),
+    "DateChecks": ("DateQuery", "LocalSession"),
     "TraceChecks": ("BlockMapIndex", "BlockMap"),
     "BlockMapChecks": ("BlockMapIndex", "BlockMap"),
     "ConvolutionChecks": ("Convolution", "Kernel"),

@@ -39,9 +39,11 @@ import com.sk89q.worldedit.world.snapshot.Snapshot;
 import com.sk89q.worldedit.world.snapshot.experimental.SnapshotInfo;
 import dev.rustfabric.worldedit.LiveEdits;
 import dev.rustfabric.worldedit.SelectionOverlay;
+import dev.rustfabric.worldedit.SnapshotTime;
 import dev.rustfabric.worldedit.ToolInput;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.Calendar;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
@@ -98,6 +100,11 @@ public class LocalSession {
     public void setSnapshotExperimental(SnapshotInfo snapshot) { experimental = snapshot; }
     public ZoneId getTimeZone() { return timezone; }
     public void setTimezone(ZoneId timezone) { this.timezone = Objects.requireNonNull(timezone); }
+
+    /** Guess the start of the requested span in this session's time zone. */
+    public Calendar detectDate(String input) {
+        return SnapshotTime.detect(getTimeZone(), Objects.requireNonNull(input));
+    }
 
     public Mask getMask() { return mask; }
     public void setMask(Mask mask) { this.mask = mask; }

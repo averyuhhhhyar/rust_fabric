@@ -3,7 +3,6 @@ package dev.rustfabric.worldedit;
 
 import java.time.DateTimeException;
 import java.time.LocalDate;
-import java.time.LocalTime;
 import java.time.DayOfWeek;
 import java.time.format.TextStyle;
 import java.time.temporal.ChronoUnit;
@@ -11,7 +10,9 @@ import java.time.temporal.TemporalAdjusters;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.Calendar;
 import java.util.Locale;
+import java.util.TimeZone;
 
 /** Interpret civil backup timestamps using the server JVM's timezone database. */
 public final class SnapshotTime {
@@ -66,12 +67,32 @@ public final class SnapshotTime {
         return start.plusSeconds(ChronoUnit.SECONDS.between(start, end) / 2);
     }
 
+    /** Keep parsing local to the session, including nested calls in other zones. */
+    public static Calendar detect(ZoneId zone, String input) {
+        String query = DateQuery.parse(input.toLowerCase(Locale.getDefault()));
+        if (query.isEmpty()) return null;
+        ZonedDateTime result = resolveTime(ZonedDateTime.now(zone).withNano(0), query);
+        if (result == null) return null;
+        var calendar = Calendar.getInstance(TimeZone.getTimeZone(zone));
+        try {
+            calendar.setTimeInMillis(result.toInstant().toEpochMilli());
+            return calendar;
+        } catch (ArithmeticException overflow) {
+            return null;
+        }
+    }
+
     static String resolve(ZonedDateTime now, String query) {
+        ZonedDateTime boundary = resolveTime(now, query);
+        return boundary == null ? "" : boundary.toEpochSecond() + "\n" + DISPLAY.format(boundary);
+    }
+
+    private static ZonedDateTime resolveTime(ZonedDateTime now, String query) {
         String[] fields = query.split(" ");
         ZoneId zone = now.getZone();
         LocalDate today = now.toLocalDate();
         try {
-            ZonedDateTime boundary = switch (fields[0]) {
+            return switch (fields[0]) {
                 // JChronic guesses the midpoint of the remaining whole hours.
                 // At 23:xx the span starts and ends at the following midnight.
                 case "today" -> midpoint(today.atTime(now.getHour(), 0).plusHours(1).atZone(zone),
@@ -88,11 +109,23 @@ public final class SnapshotTime {
                     .atStartOfDay(zone).plusSeconds(Integer.parseInt(fields[2]));
                 case "DAYS" -> now.plusHours(Integer.parseInt(fields[1]) * 24L);
                 case "WEEKS" -> now.plusHours(Integer.parseInt(fields[1]) * 168L);
-                case "date" -> {
+                case "date", "civil" -> {
+                    boolean guessed = fields[0].equals("civil");
+                    if (fields.length != (guessed ? 4 : 5)) yield null;
                     int year = Integer.parseInt(fields[1]);
-                    LocalDate date = LocalDate.of(year == 0 ? today.getYear() : year,
-                        Integer.parseInt(fields[2]), Integer.parseInt(fields[3]));
-                    yield date.atTime(LocalTime.ofSecondOfDay(Integer.parseInt(fields[4]))).atZone(zone);
+                    int month = Integer.parseInt(fields[2]);
+                    int day = Integer.parseInt(fields[3]);
+                    int seconds = guessed ? 0 : Integer.parseInt(fields[4]);
+                    if (year != 0 && (year < 1901 || year > 9999)
+                        || month < 0 || month > 12 || day < 0 || day > 31
+                        || seconds < 0 || seconds > 362439) yield null;
+                    // WorldEdit accepts zero fields and short-month overflow in queries.
+                    // Keep local() strict for actual backup filenames.
+                    LocalDate date = LocalDate.of(year == 0 ? today.getYear() : year, 1, 1)
+                        .plusMonths(month - 1L).plusDays(day - 1L);
+                    ZonedDateTime start = date.atStartOfDay(zone);
+                    yield guessed ? midpoint(start, start.toLocalDate().plusDays(1).atStartOfDay(zone))
+                        : start.plusSeconds(seconds);
                 }
                 case "lastWeek" -> today.with(TemporalAdjusters.previousOrSame(DayOfWeek.SUNDAY))
                     .minusDays(4).atTime(12, 0).atZone(zone);
@@ -111,9 +144,9 @@ public final class SnapshotTime {
                 }
                 default -> now.plus(Integer.parseInt(fields[1]), ChronoUnit.valueOf(fields[0]));
             };
-            return boundary.toEpochSecond() + "\n" + DISPLAY.format(boundary);
-        } catch (DateTimeException | ArithmeticException invalid) {
-            return "";
+        } catch (DateTimeException | ArithmeticException | IllegalArgumentException
+                 | IndexOutOfBoundsException invalid) {
+            return null;
         }
     }
 }
