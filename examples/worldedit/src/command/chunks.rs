@@ -16,6 +16,21 @@ use crate::{
 };
 use std::collections::HashSet;
 
+/// WorldEdit queues a deletion manifest for the next server start.
+/// There is no such startup consumer in this port. Validate the command,
+/// but neither create a deletion request nor report it as queued.
+pub(super) fn deletion(call: &mut Call, args: &mut Arguments) -> Result<()> {
+    args.finish()?;
+    call.require_world()?;
+    if let Some(raw) = args.option('o') {
+        super::snapshot::validate_before(call, raw)?;
+    }
+    call.selection()?;
+    Err(crate::Error::message(
+        "This build does not support scheduled chunk deletion.",
+    ))
+}
+
 fn base36(value: i32) -> String {
     let mut digits = Vec::new();
     let mut n = value.unsigned_abs();

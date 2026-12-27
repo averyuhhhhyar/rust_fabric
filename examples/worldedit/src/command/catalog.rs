@@ -294,6 +294,12 @@ const WORLD_EDIT: &[Spec] = &[
 ];
 pub(super) const COMMANDS: &[Spec] = &[
     command!(
+        ["delchunks"],
+        "delchunks",
+        "[-o <beforeTime>]",
+        super::chunks::deletion
+    ),
+    command!(
         ["/watchdog"],
         "watchdog",
         "[hookMode]",
