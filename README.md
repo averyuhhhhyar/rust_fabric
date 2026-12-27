@@ -246,7 +246,7 @@ Use `--features a,b` and `--no-default-features` to control mod features. For re
 | `cargo fabric native --out native` | Export the host library with revision, lockfile and digest information. Use `--target` to select a platform explicitly |
 | `cargo fabric package --from-dir native` | Assemble artifacts from matching native runners |
 | `cargo fabric test` | Run Rust tests and load the host library in a clean JVM |
-| `cargo fabric test --client` | Run the client GameTest using the host debug build. Add `--production` to test a universal release |
+| `cargo fabric test --client` | Run the client GameTest with the host debug build. Pass `--jar <path>` for a [Linux release check](docs/testing.md#test-matrix). `--production` builds all four platforms |
 | `cargo fabric run client` or `run server` | Launch an isolated game using the development JAR |
 | `cargo fabric generate --check` | Validate the binding snapshot against source and bytecode |
 

@@ -33,10 +33,12 @@ jobs:
           cargo fabric --offline api --json > target/fabric/api-index.json
           cargo test --locked -p cargo-fabric checked_java_reuse -- --ignored --nocapture
           cargo test --locked -p cargo-fabric checked_nested -- --ignored --nocapture
-          cargo test --locked -p cargo-fabric checked_usage -- --ignored --nocapture
+          cargo test --locked -p cargo-fabric checked_usage -- --ignored --nocapture --test-threads=1
           cargo test --locked -p cargo-fabric checked_statics -- --ignored --nocapture
           cargo test --locked -p cargo-fabric checked_hooks -- --ignored --nocapture
           cargo test --locked -p cargo-fabric checked_adapters -- --ignored --nocapture
+          cargo test --locked -p cargo-fabric checked_sections -- --ignored --nocapture
+          cargo test --locked -p cargo-fabric checked_neighborhood_adapters -- --ignored --nocapture
           cargo fabric coverage --json > target/fabric/static-coverage.json
       - if: inputs.all_platforms
         run: cargo test --locked -p cargo-fabric checked_target_usage -- --ignored --nocapture
