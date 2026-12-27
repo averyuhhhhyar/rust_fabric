@@ -94,6 +94,7 @@ import dev.rustfabric.worldedit.EditGeometry;
 import dev.rustfabric.worldedit.EditPaths;
 import dev.rustfabric.worldedit.FloodTraversal;
 import dev.rustfabric.worldedit.HollowRegion;
+import dev.rustfabric.worldedit.MorphBlocks;
 import dev.rustfabric.worldedit.ShapePages;
 import dev.rustfabric.worldedit.WeatherColumns;
 import java.util.ArrayList;
@@ -255,6 +256,9 @@ public class EditSession implements Extent, AutoCloseable {
         return effects != null && !effects.getSideEffectSet().doesApplyAny();
     }
 
+    /** Retained for callers of WorldEdit 7.4, where this method no longer changes the queue. */
+    public void enableStandardMode() {}
+
     @Deprecated public ReorderMode getReorderMode() { return reorderMode; }
 
     @Deprecated public void setReorderMode(ReorderMode mode) {
@@ -381,6 +385,12 @@ public class EditSession implements Extent, AutoCloseable {
         var visitor = new RegionVisitor(Objects.requireNonNull(region), new BlockReplace(this, pattern));
         Operations.completeLegacy(visitor);
         return visitor.getAffected();
+    }
+
+    public int morph(BlockVector3 position, double brushSize, int minErodeFaces, int numErodeIterations,
+            int minDilateFaces, int numDilateIterations) throws MaxChangedBlocksException {
+        return MorphBlocks.apply(this, position, brushSize, minErodeFaces, numErodeIterations,
+                minDilateFaces, numDilateIterations);
     }
 
     public int makePumpkinPatches(BlockVector3 position, int apothem) throws MaxChangedBlocksException {

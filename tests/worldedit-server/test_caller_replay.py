@@ -179,6 +179,7 @@ class Replay(unittest.TestCase):
                         required.append("dev.rustfabric.worldedit.SoilLayers")
                         required.append("dev.rustfabric.worldedit.FloodTraversal")
                         required.append("dev.rustfabric.worldedit.WeatherColumns")
+                        required.append("dev.rustfabric.worldedit.MorphPlan")
                         required.append("dev.rustfabric.worldedit.GenerationRows")
                         required.append("dev.rustfabric.worldedit.GardenRows")
                         required.append("dev.rustfabric.worldedit.PatternSampling")

@@ -1010,6 +1010,90 @@ public final class EditSessionChecks {
         System.out.println("RF_RESULT weather-legacy " + empty.visits);
     }
 
+    private static void morph(WorldEdit api) throws Exception {
+        var zero = BlockVector3.ZERO;
+        var sky = foliage("morph-air", true, false);
+        var stone = foliage("morph-rock", false, false);
+        var liquid = new BlockType("test:morph-liquid") {
+            @Override public Map<String, ? extends Property<?>> getPropertyMap() { return Map.of(); }
+            @Override public BlockMaterial getMaterial() {
+                return new PassthroughBlockMaterial(super.getMaterial()) {
+                    @Override public boolean isLiquid() { return true; }
+                };
+            }
+        }.getDefaultState();
+        class Hill extends NullWorld {
+            final Map<BlockVector3, BlockState> cells = new HashMap<>();
+            @Override public int getMinY() { return -32; }
+            @Override public int getMaxY() { return 32; }
+            @Override public BlockState getBlock(BlockVector3 p) { return cells.getOrDefault(p, sky); }
+            @Override public BaseBlock getFullBlock(BlockVector3 p) { return getBlock(p).toBaseBlock(); }
+            @Override public <T extends BlockStateHolder<T>> boolean setBlock(BlockVector3 p, T b, SideEffectSet fx) {
+                cells.put(p, b.toImmutableState());
+                return true;
+            }
+        }
+        var hill = new Hill();
+        hill.cells.put(zero, stone);
+        hill.cells.put(BlockVector3.UNIT_MINUS_Z, liquid);
+        hill.cells.put(BlockVector3.UNIT_MINUS_X, liquid);
+        hill.cells.put(BlockVector3.UNIT_Y, stone);
+        hill.cells.put(BlockVector3.UNIT_MINUS_Y, stone);
+        try (var edit = api.newEditSession(hill)) {
+            int count = edit.morph(zero, 0, 4, 1, 0, 0);
+            int saved = edit.size();
+            edit.enableStandardMode();
+            assert saved == edit.size();
+            System.out.println("RF_RESULT morph-tie " + count + " " + saved);
+        }
+        // North and west are liquid, east and south air. Air reaches two first.
+        assert hill.getBlock(zero) == sky;
+
+        for (boolean erode : List.of(false, true)) {
+            var field = new Hill();
+            field.cells.put(zero, stone);
+            try (var edit = api.newEditSession(field)) {
+                int count = edit.morph(zero, 4.5, 1, erode ? 1 : 0, 1, 4);
+                System.out.println("RF_RESULT morph-grow " + erode + " " + count + " " + edit.size());
+            }
+            long solid = field.cells.values().stream().filter(b -> b == stone).count();
+            assert erode ? solid == 0 : solid == 129 : solid;
+        }
+        var prefix = new ArrayList<BlockVector3>();
+        try (var edit = api.newEditSessionBuilder().world(new Hill()).maxBlocks(2).build()) {
+            edit.setMask(p -> prefix.add(p));
+            try {
+                edit.morph(zero, 0, 1, 0, 1, 0);
+                throw new AssertionError("morph exceeded limit");
+            } catch (MaxChangedBlocksException expected) {
+                assert edit.size() == 2;
+                System.out.println("RF_RESULT morph-limit " + prefix);
+            }
+        }
+        var failure = new IllegalStateException("material");
+        var bad = new Hill();
+        var broken = new BlockType("test:morph-broken") {
+            @Override public Map<String, ? extends Property<?>> getPropertyMap() { return Map.of(); }
+            @Override public BlockMaterial getMaterial() { throw failure; }
+        }.getDefaultState();
+        bad.cells.put(zero, broken);
+        try (var edit = api.newEditSession(bad)) {
+            try {
+                edit.morph(zero, 0, 1, 1, 0, 0);
+                throw new AssertionError("material failure");
+            } catch (IllegalStateException expected) {
+                assert expected == failure && edit.size() == 0;
+                System.out.println("RF_RESULT morph-failure " + expected.getMessage());
+            }
+            try {
+                edit.morph(zero, -2, 0, 1, 0, 1);
+                throw new AssertionError("negative width");
+            } catch (NegativeArraySizeException expected) {
+                System.out.println("RF_RESULT morph-negative " + edit.size());
+            }
+        }
+    }
+
     private static void flow(WorldEdit api) throws Exception {
         var center = BlockVector3.at(7, -12, 8);
         var pending = center.add(8, 0, 0);
@@ -2125,6 +2209,10 @@ public final class EditSessionChecks {
             if (args.length == 0 || args[0].equals("weather")) {
                 trace.clear();
                 weather(api);
+            }
+            if (args.length == 0 || args[0].equals("morph")) {
+                trace.clear();
+                morph(api);
             }
             if (args.length == 0 || args[0].equals("flow")) {
                 trace.clear();

@@ -36,7 +36,7 @@ OBSERVATIONS = {
     "OverrideChecks": 5,
     "ChatChecks": 20,
     "BuilderChecks": 59,
-    "EditSessionChecks": 85,
+    "EditSessionChecks": 91,
     "LegacyBlockChecks": 17,
     "EntityFilterChecks": 7,
     "EntityCopyChecks": 7,
@@ -843,6 +843,7 @@ def check_native_owners(name, pair, stock, candidate):
         required.add("dev.rustfabric.worldedit.SoilLayers")
         required.add("dev.rustfabric.worldedit.FloodTraversal")
         required.add("dev.rustfabric.worldedit.WeatherColumns")
+        required.add("dev.rustfabric.worldedit.MorphPlan")
         required.add("dev.rustfabric.worldedit.GenerationRows")
         required.add("dev.rustfabric.worldedit.GardenRows")
         required.add("dev.rustfabric.worldedit.PatternSampling")

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! EditSession.morph uses simultaneous passes over a sphere inside a
 //! one-block border. Erosion and dilation each read the preceding pass.
+mod session;
 use super::{Arguments, Call, Mask, Point, Result};
 use crate::{edit_session, regions::CuboidRegion};
 use fabric::server::blocks::StateId;
@@ -122,9 +123,7 @@ impl Morph {
                             } else {
                                 // Tie breaking follows North, East, South,
                                 // West, Up, Down regardless of storage layout.
-                                let neighbors =
-                                    [i - width, i + 1, i + width, i - 1, i + layer, i - layer]
-                                        .map(|index| cells[index]);
+                                let neighbors = adjacent(cells, width, i);
                                 replacement(old, neighbors, minimum)
                             };
                             next[i] = result;
@@ -143,24 +142,37 @@ impl Morph {
     }
 }
 
-/// Select the first state to reach the winning frequency. Count all faces
-/// of the opposite material class toward the threshold, including mixtures.
+fn adjacent<T: Copy>(cells: &[T], width: usize, i: usize) -> [T; 6] {
+    let layer = width * width;
+    [i - width, i + 1, i + width, i - 1, i + layer, i - layer].map(|index| cells[index])
+}
+
 fn replacement(old: Cell, neighbors: [Cell; 6], minimum: i32) -> Cell {
+    let votes = std::array::from_fn(|i| {
+        let cell = neighbors[i];
+        if cell.open == old.open {
+            0
+        } else {
+            1 + neighbors[..i]
+                .iter()
+                .filter(|other| **other == cell)
+                .count() as i32
+        }
+    });
+    winner(old, neighbors, minimum, votes)
+}
+
+/// First to reach the highest frequency wins. Every eligible face
+/// contributes to the threshold even when the materials are mixed.
+fn winner<T: Copy>(old: T, neighbors: [T; 6], minimum: i32, votes: [i32; 6]) -> T {
     let mut count = 0;
     let mut best = old;
     let mut frequency = 0;
-    for (i, &cell) in neighbors.iter().enumerate() {
-        if cell.open == old.open {
-            continue;
-        }
-        count += 1;
-        let seen = 1 + neighbors[..i]
-            .iter()
-            .filter(|other| **other == cell)
-            .count();
-        if seen > frequency {
+    for (cell, vote) in neighbors.into_iter().zip(votes) {
+        count += i32::from(vote > 0);
+        if vote > frequency {
+            frequency = vote;
             best = cell;
-            frequency = seen;
         }
     }
     if count >= minimum { best } else { old }
