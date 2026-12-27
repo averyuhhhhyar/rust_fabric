@@ -249,11 +249,26 @@ pub fn expand(action: &str, args: TokenStream, mut item: ItemFn) -> syn::Result<
             }
         }
     };
-    let descriptor = format!(
-        "({}){}",
-        params.iter().map(|(_, ty, _)| ty.desc).collect::<String>(),
-        result.desc
-    );
+    let parameters = params.iter().map(|(_, ty, _)| ty.desc).collect::<String>();
+    let descriptor = format!("({parameters}){}", result.desc);
+    // An event must have one abstract method left after excluding public
+    // Object methods (JLS 9.8). A static export also cannot hide inherited
+    // instance methods, including protected clone() and finalize().
+    if matches!(action, "event" | "export") {
+        let method = opts["name"].as_str();
+        let collision = match (method, parameters.as_str()) {
+            ("notify" | "notifyAll" | "getClass" | "toString" | "hashCode", "")
+            | ("equals", "Ljava/lang/Object;")
+            | ("wait", "" | "J" | "JI") => true,
+            ("clone" | "finalize", "") => action == "export",
+            _ => false,
+        };
+        if collision {
+            return Err(fail(&format!(
+                "method {method}({parameters}) conflicts with java.lang.Object, choose another Java name"
+            )));
+        }
+    }
     if panama && (context.is_some() || fallible || descriptor.contains('L')) {
         return Err(fail(
             "Panama exports accept primitives and numeric slices and return a primitive or ()",
@@ -424,6 +439,87 @@ pub fn expand(action: &str, args: TokenStream, mut item: ItemFn) -> syn::Result<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn generated_methods_cannot_shadow_object_but_can_overload_it() {
+        let hook = |action, name: &str, item| {
+            expand(action, quote!(class = "test.Example", name = #name), item)
+        };
+        let empty: ItemFn = syn::parse_quote!(
+            fn callback() {}
+        );
+        for action in ["event", "export"] {
+            for name in [
+                "wait",
+                "notify",
+                "notifyAll",
+                "getClass",
+                "hashCode",
+                "toString",
+            ] {
+                let err = hook(action, name, empty.clone()).unwrap_err();
+                assert!(err.to_string().contains("java.lang.Object"));
+            }
+            for (name, item) in [
+                (
+                    "wait",
+                    syn::parse_quote!(
+                        fn callback(ms: i64) {}
+                    ),
+                ),
+                (
+                    "wait",
+                    syn::parse_quote!(
+                        fn callback(ms: i64, ns: i32) {}
+                    ),
+                ),
+                (
+                    "equals",
+                    syn::parse_quote!(
+                        fn callback(other: JObject) {}
+                    ),
+                ),
+            ] {
+                let err = hook(action, name, item).unwrap_err();
+                assert!(err.to_string().contains("java.lang.Object"));
+            }
+            for name in ["wait", "notify", "equals"] {
+                assert!(
+                    hook(
+                        action,
+                        name,
+                        syn::parse_quote!(
+                            fn callback(id: i32) {}
+                        )
+                    )
+                    .is_ok()
+                );
+            }
+        }
+        for method in ["clone", "finalize"] {
+            assert!(hook("export", method, empty.clone()).is_err());
+        }
+        assert!(
+            expand(
+                "event",
+                quote!(class = "test.Example"),
+                syn::parse_quote!(
+                    fn notify() {}
+                )
+            )
+            .is_err()
+        );
+        assert!(
+            hook(
+                "event",
+                "onFailure",
+                syn::parse_quote!(
+                    fn notify() {}
+                )
+            )
+            .is_ok()
+        );
+    }
 
     #[test]
     fn event_declarations_are_isolated_from_other_hook_options() {

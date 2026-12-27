@@ -61,7 +61,10 @@ Keep private Rust calculations as ordinary function calls.
 ## Choose the rule for combining results
 
 Use a synchronous free function. The Java method defaults to the Rust
-function name. The generated interface reserves `fire` and `createEvent`.
+function name. Use `name = "onFailure"` to rename a callback that would
+otherwise match a public `java.lang.Object` method such as `notify()`.
+An overload with different parameters such as `notify(int)` is legal.
+The generated interface reserves `fire` and `createEvent`.
 A non-void listener needs an explicit `behavior`.
 
 | `behavior` | Result | How listeners combine |
