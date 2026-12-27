@@ -51,7 +51,7 @@ impl Layout {
     }
 }
 
-fn border(len: usize) -> Option<&'static str> {
+pub(super) fn border(len: usize) -> Option<&'static str> {
     let side = WIDTH.saturating_sub(len) / 2;
     (side != 0).then(|| &BORDER[..side - 1])
 }

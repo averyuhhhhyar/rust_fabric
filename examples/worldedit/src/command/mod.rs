@@ -22,6 +22,7 @@ mod navigation;
 mod nearby;
 mod pagination;
 mod performance;
+mod platform;
 mod region;
 mod registry_order;
 mod schematic;

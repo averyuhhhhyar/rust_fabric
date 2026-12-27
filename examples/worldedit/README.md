@@ -2,6 +2,8 @@
 
 This is an independent, work-in-progress Fabric example for Minecraft 26.4.1. It translates [EngineHub WorldEdit 7.4.7-beta-01](https://github.com/EngineHub/WorldEdit/tree/1139169747ba8c7ff164a0e1d4dd6556788eef63) into Rust. The reference is the upstream Java source at commit `1139169747ba8c7ff164a0e1d4dd6556788eef63`. The example is licensed under [GPL-3.0-or-later](resources/LICENSE.txt). See [NOTICE.txt](resources/NOTICE.txt) for attribution and changes. Those terms apply to this example independently of the surrounding framework.
 
+The version command identifies this port as `Fabric-Rust` and displays the upstream compatibility target separately. The build number comes from Cargo. This intentional difference also applies to the platform identifier in hover text. Capability rows list the providers available in this build.
+
 ## Build and test
 
 Run from the repository root.

@@ -65,14 +65,18 @@ pub(super) fn complete(
     };
     while let Handler::Group(children) = spec.handler {
         let Some((child, rest)) = preceding.split_first() else {
+            if spec.literals[0] == "worldedit" && last.text == "ver" {
+                return Ok(empty());
+            }
             let mut names = Vec::new();
             for command in children {
                 if command.permitted(source)? {
-                    let literals = if matches!(spec.literals[0], "tool" | "superpickaxe") {
-                        &command.literals[..1]
-                    } else {
-                        command.literals
-                    };
+                    let literals =
+                        if matches!(spec.literals[0], "tool" | "superpickaxe" | "worldedit") {
+                            &command.literals[..1]
+                        } else {
+                            command.literals
+                        };
                     names.extend(starting_with(literals, last.text.as_ref()));
                 }
             }

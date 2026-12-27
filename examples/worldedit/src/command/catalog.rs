@@ -267,12 +267,10 @@ const SCHEMATIC: &[Spec] = &[
     ),
 ];
 
-const WORLD_EDIT: &[Spec] = &[command!(
-    ["tz"],
-    "",
-    "<timezone>",
-    super::snapshot::timezone
-)];
+const WORLD_EDIT: &[Spec] = &[
+    command!(["version", "ver"], "", "", super::platform::version),
+    command!(["tz"], "", "<timezone>", super::snapshot::timezone),
+];
 pub(super) const COMMANDS: &[Spec] = &[
     group!(
         ["brush", "br", "/brush", "/br"],
@@ -322,7 +320,7 @@ pub(super) const COMMANDS: &[Spec] = &[
         "[snapshot]",
         super::snapshot::restore
     ),
-    group!(["worldedit", "we"], "", "<tz>", WORLD_EDIT),
+    group!(["worldedit", "we"], "", "<version|tz>", WORLD_EDIT),
     group!(
         ["snapshot", "snap"],
         "snapshots.list" | "snapshots.restore",
