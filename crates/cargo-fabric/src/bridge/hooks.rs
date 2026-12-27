@@ -18,6 +18,7 @@ use std::{
 };
 use zip::ZipArchive;
 
+mod event;
 pub(super) mod lookup;
 mod panama;
 
@@ -152,6 +153,7 @@ fn vulkan_classes(m: &Mod) -> impl Iterator<Item = (&'static str, &'static str, 
 /// The target of a mixin or reflection lookup can have a different descriptor.
 pub(super) fn entrypoint(m: &Mod, id: &str, hook: &Hook) -> Value {
     let (owner, method) = match hook.action.as_str() {
+        "event" => (hook.get("class", "").to_owned(), "fire".to_owned()),
         "export" => (
             hook.get("class", "").to_owned(),
             hook.get("name", "").to_owned(),
@@ -221,7 +223,14 @@ public final class H{id} {{
             )
         };
         source(tmp, &wrapper, &implementation, cmd)?;
-        if hook.action == "export" {
+        if hook.is_event() {
+            source(
+                tmp,
+                hook.get("class", ""),
+                &event::render(hook, &sig, &wrapper)?,
+                cmd,
+            )?;
+        } else if hook.action == "export" {
             let class = hook.get("class", "");
             for (name, descriptor) in hook.exports() {
                 let params = Signature::parse(&descriptor)?.parameters();
@@ -793,6 +802,7 @@ pub fn inspect(
         );
     }
     let mut exports = BTreeMap::<String, Vec<(&str, String)>>::new();
+    let mut interfaces = BTreeMap::new();
     for (id, hook) in &m.hooks {
         if hook.action == "reflect" {
             let retained = plan.full() || plan.includes(&format!("reflect.{id}"));
@@ -847,8 +857,11 @@ pub fn inspect(
                 "missing public static {wrapper}.call{descriptor}"
             );
         }
-        if hook.action == "export" {
+        if hook.is_event() || hook.action == "export" {
             let adapter = hook.get("class", "").replace('.', "/");
+            if hook.is_event() {
+                interfaces.insert(adapter.clone(), hook);
+            }
             exports.entry(adapter).or_default().extend(hook.exports());
             continue;
         }
@@ -874,6 +887,10 @@ pub fn inspect(
             *class.this_class == adapter,
             "unexpected export class {adapter}"
         );
+        if let Some(hook) = interfaces.get(&adapter) {
+            event::verify(hook, &class)?;
+            continue;
+        }
         for (name, descriptor) in methods {
             ensure!(
                 public_static(&class, name, &descriptor),

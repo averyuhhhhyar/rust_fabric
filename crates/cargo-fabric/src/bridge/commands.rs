@@ -611,7 +611,7 @@ mod tests {
             );
             assert!(!plan.includes("server.blocks"));
             assert!(!plan.includes("server.commands"));
-            let cp = tools.bridge_classpath(&plan)?;
+            let cp = tools.bridge_classpath(&plan, false)?;
             if let Some(existing) = &classpath {
                 assert_eq!(existing, &cp, "different classpath for {key}");
             } else {

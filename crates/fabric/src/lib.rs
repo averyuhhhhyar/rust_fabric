@@ -58,6 +58,20 @@ pub mod tasks;
 pub use fabric_adapters as adapters;
 pub use fabric_bindings::java;
 pub use fabric_bindings::statics;
+/// Declare a Java-visible Fabric event backed by a Rust listener.
+///
+/// ```no_run
+/// #[fabric::custom_event(
+///     class = "dev.example.AllowJump",
+///     name = "allow",
+///     behavior = "stop_on_false",
+///     phases = "example:before,fabric:default,example:after"
+/// )]
+/// fn allow_jump(height: i32) -> bool {
+///     height < 5
+/// }
+/// ```
+pub use fabric_macros::custom_event;
 pub use fabric_macros::{init, java_export, java_method, mixin};
 pub use fabric_runtime::jni::errors::{Error as FabricError, Result};
 pub use fabric_runtime::{

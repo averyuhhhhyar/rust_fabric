@@ -271,7 +271,7 @@ impl Assets {
     }
 }
 
-fn identifier(id: &str) -> Result<(&str, &str)> {
+pub(crate) fn identifier(id: &str) -> Result<(&str, &str)> {
     let (namespace, path) = id
         .split_once(':')
         .with_context(|| format!("missing namespace in {id}"))?;

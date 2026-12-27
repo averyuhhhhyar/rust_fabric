@@ -32,7 +32,10 @@ impl Hook {
     }
     fn check(&self) -> Result<()> {
         ensure!(
-            matches!(self.action.as_str(), "export" | "reflect" | "mixin"),
+            matches!(
+                self.action.as_str(),
+                "export" | "reflect" | "mixin" | "event"
+            ),
             "invalid hook type"
         );
         ensure!(
@@ -48,13 +51,30 @@ impl Hook {
         ensure!(
             self.get("abi", "jni") == "jni"
                 || (self.panama()
-                    && self.action == "export"
+                    && matches!(self.action.as_str(), "export" | "event")
                     && !self.signature.contains('L')
                     && !sig.result.contains('[')
                     && !self.signature.contains("[[")
                     && !self.signature.contains("[Z")),
             "Panama expects primitives and one-dimensional numeric arrays"
         );
+        if self.is_event() {
+            ensure!(
+                self.options.keys().all(|s| matches!(
+                    s.as_str(),
+                    "class"
+                        | "name"
+                        | "behavior"
+                        | "factory"
+                        | "exceptions"
+                        | "phases"
+                        | "phase"
+                        | "abi"
+                )) && !matches!(self.get("name", ""), "fire" | "createEvent")
+                    && !self.signature.contains('['),
+                "invalid custom event options, method name or array signature"
+            );
+        }
         if let Some(name) = self.segment_name() {
             ensure!(
                 self.panama() && identifier(name) && self.signature.contains('['),
@@ -78,6 +98,10 @@ impl Hook {
             }
         }
         Ok(())
+    }
+
+    pub fn is_event(&self) -> bool {
+        self.action == "event"
     }
 
     pub fn panama(&self) -> bool {
@@ -104,7 +128,12 @@ impl Hook {
     }
 
     pub fn exports(&self) -> impl Iterator<Item = (&str, String)> {
-        std::iter::once((self.get("name", ""), self.signature.clone()))
+        let name = if self.is_event() {
+            "fire"
+        } else {
+            self.get("name", "")
+        };
+        std::iter::once((name, self.signature.clone()))
             .chain(self.segment_name().zip(self.segment_descriptor()))
     }
 }
@@ -112,6 +141,7 @@ impl Hook {
 pub fn records(mut bytes: &[u8]) -> Result<BTreeMap<String, Hook>> {
     let mut result = BTreeMap::new();
     let mut methods = BTreeSet::new();
+    let mut classes = BTreeMap::new();
     loop {
         bytes = bytes.trim_ascii_start();
         let Some(i) = bytes.iter().position(|b| *b != 0) else {
@@ -136,8 +166,14 @@ pub fn records(mut bytes: &[u8]) -> Result<BTreeMap<String, Hook>> {
             requires_v2 == (version == b"RFH2"),
             "hook record version mismatch"
         );
-        if hook.action == "export" {
+        if hook.is_event() || hook.action == "export" {
             let class = hook.get("class", "");
+            if let Some(event) = classes.insert(class.to_owned(), hook.is_event()) {
+                ensure!(
+                    !event && !hook.is_event(),
+                    "custom event requires its own public interface {class}"
+                );
+            }
             for (name, descriptor) in hook.exports() {
                 let (args, _) = descriptor
                     .split_once(')')

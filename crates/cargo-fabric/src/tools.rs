@@ -343,10 +343,15 @@ impl Tools {
         })
     }
 
-    pub fn bridge_classpath(&self, plan: &fabric_codegen::usage::Plan) -> Result<Vec<PathBuf>> {
+    pub fn bridge_classpath(
+        &self,
+        plan: &fabric_codegen::usage::Plan,
+        custom_events: bool,
+    ) -> Result<Vec<PathBuf>> {
         let commands = plan.includes("server.commands");
         let permissions = plan.includes("server.permissions");
-        let game = plan.includes("content.items")
+        let game = custom_events
+            || plan.includes("content.items")
             || plan.includes("content.custom_fluids")
             || plan.includes("content.transfer_api")
             || plan.includes("content.lookups")

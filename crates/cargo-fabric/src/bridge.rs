@@ -607,7 +607,7 @@ fn prepare_java(
     let mut cp = if hooks::mixins(m) || sources {
         tools.classpath()?
     } else {
-        tools.bridge_classpath(plan)?
+        tools.bridge_classpath(plan, m.hooks.values().any(crate::hooks::Hook::is_event))?
     };
     if hooks::mixins(m) || sources {
         hooks::add_classpath(tools, &mut cp)?;

@@ -104,6 +104,21 @@ macro_rules! java_hook {
     };
 }
 java_hook!(
+    custom_event,
+    "event",
+    r#"Publish a Fabric event interface backed by a synchronous Rust listener.
+
+The generated Java interface exposes the static field `EVENT` and the
+static method `fire`. Java consumers subscribe through `EVENT.register`.
+Use `java_method` with the generated class and name `fire` to invoke it
+from a Rust callback holding a `Java` context. Calling the annotated
+function directly runs only the Rust listener.
+
+Use a void listener for notifications. Boolean listeners must declare
+their continuation policy. A list of phases must include `fabric:default`
+exactly once. Keep Java references within the synchronous call."#
+);
+java_hook!(
     java_export,
     "export",
     r#"Export a synchronous Rust function as a public static Java method.

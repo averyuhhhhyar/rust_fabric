@@ -105,7 +105,7 @@ impl Value {
     }
 }
 
-fn options(args: TokenStream) -> syn::Result<BTreeMap<String, String>> {
+fn options(action: &str, args: TokenStream) -> syn::Result<BTreeMap<String, String>> {
     let mut opts = BTreeMap::new();
     syn::meta::parser(|key| {
         let name = key
@@ -113,7 +113,21 @@ fn options(args: TokenStream) -> syn::Result<BTreeMap<String, String>> {
             .get_ident()
             .ok_or_else(|| key.error("expected a hook option"))?
             .to_string();
-        if !matches!(
+        if action == "event" {
+            if !matches!(
+                name.as_str(),
+                "class"
+                    | "name"
+                    | "behavior"
+                    | "exceptions"
+                    | "factory"
+                    | "phases"
+                    | "phase"
+                    | "abi"
+            ) {
+                return Err(key.error("unknown custom event option"));
+            }
+        } else if !matches!(
             name.as_str(),
             "class"
                 | "abi"
@@ -149,13 +163,13 @@ fn options(args: TokenStream) -> syn::Result<BTreeMap<String, String>> {
 }
 
 pub fn expand(action: &str, args: TokenStream, mut item: ItemFn) -> syn::Result<TokenStream> {
-    let mut opts = options(args)?;
+    let mut opts = options(action, args)?;
     let name = item.sig.ident.clone();
     let fail = |message: &str| Error::new(name.span(), message);
     let reflection = action == "reflect";
     let panama = match opts.get("abi").map(String::as_str) {
         None | Some("jni") => false,
-        Some("panama") if action == "export" => true,
+        Some("panama") if matches!(action, "export" | "event") => true,
         _ => return Err(fail("abi must be jni, or panama for a Java export")),
     };
     if item.sig.asyncness.is_some()
@@ -244,6 +258,21 @@ pub fn expand(action: &str, args: TokenStream, mut item: ItemFn) -> syn::Result<
         return Err(fail(
             "Panama exports accept primitives and numeric slices and return a primitive or ()",
         ));
+    }
+    if action == "event" {
+        if opts["name"] == "fire" || opts["name"] == "createEvent" {
+            return Err(fail(
+                "custom events reserve the method names fire and createEvent",
+            ));
+        }
+        if result.desc != "V" && !opts.contains_key("behavior") {
+            return Err(fail(
+                "a non-void custom event requires an explicit behavior",
+            ));
+        }
+        if panama && descriptor.contains('[') {
+            return Err(fail("a Panama event only accepts primitive arguments"));
+        }
     }
     let segments = opts.contains_key("segments");
     if segments && (!panama || !descriptor.contains('[')) {
@@ -396,6 +425,27 @@ pub fn expand(action: &str, args: TokenStream, mut item: ItemFn) -> syn::Result<
 mod tests {
     use super::*;
 
+    #[test]
+    fn event_declarations_are_isolated_from_other_hook_options() {
+        let item: ItemFn = syn::parse_quote!(
+            fn permit(height: i32) -> bool {
+                height < 5
+            }
+        );
+        let options = quote!(class = "test.Example", behavior = "stop_on_false");
+        assert!(expand("export", options.clone(), item.clone()).is_err());
+        assert!(
+            expand(
+                "event",
+                quote!(class = "test.Example", at = "HEAD"),
+                item.clone()
+            )
+            .is_err()
+        );
+        assert!(expand("event", quote!(class = "test.Example"), item.clone()).is_err());
+        assert!(expand("event", quote!(#options, name="fire"), item.clone()).is_err());
+        assert!(expand("event", options, item).is_ok());
+    }
     #[test]
     fn java_strings_share_descriptors_but_keep_their_ownership_model() {
         let owned = value(&syn::parse_quote!(String)).unwrap();
