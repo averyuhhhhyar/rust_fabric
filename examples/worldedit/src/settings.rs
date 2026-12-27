@@ -32,6 +32,7 @@ pub(crate) struct Settings {
     pub navigation_glass: bool,
     pub default_change_limit: i32,
     pub max_change_limit: i32,
+    pub history_size: i32,
     pub calculation_timeout: i32,
     pub max_calculation_timeout: i32,
     pub default_max_polygon_points: i32,
@@ -47,6 +48,16 @@ pub(crate) struct Settings {
 const NAVIGATION_DISTANCE: u32 = 50;
 const VERTICAL_HEIGHT: i32 = 256;
 const MAX_RADIUS: i32 = -1;
+const MIN_HISTORY: i32 = 15;
+
+/// Reload affects the next nonempty edit, not an existing undo/redo cursor.
+pub(crate) fn history_size() -> usize {
+    CURRENT.with_borrow(|entry| {
+        entry
+            .as_ref()
+            .map_or(MIN_HISTORY, |settings| settings.history_size) as usize
+    })
+}
 // PropertiesConfiguration defaults to LocalConfiguration's value when
 // worldedit.properties has no entry, including a fresh Fabric installation.
 const MAX_BRUSH_RADIUS: i32 = 6;
@@ -76,6 +87,7 @@ impl Default for Settings {
             navigation_glass: true,
             default_change_limit: -1,
             max_change_limit: -1,
+            history_size: MIN_HISTORY,
             calculation_timeout: CALCULATION_TIMEOUT,
             max_calculation_timeout: MAX_CALCULATION_TIMEOUT,
             default_max_polygon_points: -1,
@@ -131,7 +143,7 @@ fn load_from(root: &Path) -> Rc<Settings> {
 // with an invalid output buffer must leave both the cache and buffer alone.
 #[fabric::java_export(class = "dev.rustfabric.worldedit.PlatformSettings", abi = "panama")]
 fn reload(output: &mut [i32]) -> i32 {
-    if !matches!(output.len(), 12 | 14 | 16) {
+    if !matches!(output.len(), 12 | 14 | 16 | 18) {
         return -1;
     }
     let Some(root) = CONFIG_DIR.with_borrow(Clone::clone) else {
@@ -156,8 +168,12 @@ fn reload(output: &mut [i32]) -> i32 {
         *distance = i32::try_from(settings.navigation_distance).unwrap_or(i32::MAX);
         *drop_items = i32::from(settings.pickaxe_drop);
     }
-    if output.len() == 16 {
-        output[14..].copy_from_slice(&[settings.max_radius, settings.max_brush_radius]);
+    if output.len() >= 16 {
+        output[14..16].copy_from_slice(&[settings.max_radius, settings.max_brush_radius]);
+    }
+    if output.len() == 18 {
+        output[16] = settings.history_size;
+        output[17] = i32::from(settings.server_cui);
     }
     output.len() as i32
 }
@@ -271,6 +287,11 @@ impl Settings {
                 self.creative_enable = value.eq_ignore_ascii_case("true") || value == "1"
             }
             "cheat-mode" => self.cheat_mode = value.eq_ignore_ascii_case("true") || value == "1",
+            "history-size" => {
+                self.history_size = crate::util::numbers::integer(&value)
+                    .unwrap_or(MIN_HISTORY)
+                    .max(MIN_HISTORY)
+            }
             "default-max-polygon-points" => {
                 self.default_max_polygon_points =
                     crate::util::numbers::integer(&value).unwrap_or(-1)
@@ -402,7 +423,7 @@ mod tests {
         let file = folder.join("worldedit.properties");
         let data = concat!(
             "default-max-changed-blocks=1\nmax-changed-blocks=2\ndefault-vertical-height=3\n",
-            "default-max-polygon-points=4\nmax-polygon-points=5\n",
+            "history-size=33\ndefault-max-polygon-points=4\nmax-polygon-points=5\n",
             "default-max-polyhedron-points=6\nmax-polyhedron-points=7\n",
             "wand-item=stick\nnav-wand-item=mod:wand\nnav-wand-distance=24\nsuper-pickaxe-drop-items=false\n",
             "max-radius=13\nmax-brush-radius=5\n",
@@ -430,6 +451,11 @@ mod tests {
         assert_eq!(reload(&mut with_limits), 16);
         assert_eq!(with_limits[..14], expanded);
         assert_eq!(with_limits[14..], [13, 5]);
+        let mut history = [42; 18];
+        assert_eq!(reload(&mut history), 18);
+        assert_eq!(history[..16], with_limits);
+        assert_eq!(history[16..], [33, 1]);
+        assert_eq!(super::history_size(), 33);
         assert_eq!(text(2), "minecraft:stick");
         assert_eq!(text(3), "mod:wand");
         assert_eq!(text(4), "QA Maps/set1");
@@ -561,5 +587,23 @@ mod tests {
         assert_eq!(item_id("+２７１:-０"), "minecraft:wooden_axe");
         assert_eq!(item_id("mod:UNKNOWN"), "mod:unknown");
         assert!(Settings::read(io::repeat(0)).is_err());
+    }
+
+    #[test]
+    fn history_size_defaults_to_fifteen_and_accepts_larger_limits() {
+        for (raw, expected) in [
+            ("-1", 15),
+            ("0", 15),
+            ("14", 15),
+            ("16", 16),
+            ("+３５", 35),
+            ("bad", 15),
+            ("2147483647", i32::MAX),
+            ("2147483648", 15),
+        ] {
+            let mut config = super::Settings::default();
+            config.property(&format!("history-size={raw}"));
+            assert_eq!(config.history_size, expected);
+        }
     }
 }

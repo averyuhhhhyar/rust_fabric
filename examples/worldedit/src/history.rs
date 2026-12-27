@@ -245,13 +245,16 @@ pub(crate) struct History {
 }
 
 impl History {
-    const LIMIT: usize = 15;
     // Large regions can otherwise multiply into gigabytes of actor-local
     // history. Always preserve the latest operation for at least one undo.
     const RETAINED_BYTES: usize = 96 * 1024 * 1024;
 
     pub fn remember(&mut self, change: ChangeSet) {
-        self.remember_with_budget(change, Self::RETAINED_BYTES);
+        self.remember_with_budget(
+            change,
+            Self::RETAINED_BYTES,
+            crate::settings::history_size(),
+        );
     }
 
     // A redo interrupted during the final entity phase can still be retried
@@ -264,7 +267,7 @@ impl History {
         })
     }
 
-    fn remember_with_budget(&mut self, change: ChangeSet, budget: usize) {
+    fn remember_with_budget(&mut self, change: ChangeSet, budget: usize, limit: usize) {
         // ChangeSetExtent records an edit even if every request returns false.
         if change.affected == 0
             && change.blocks.is_empty()
@@ -281,7 +284,10 @@ impl History {
         self.future.clear();
         self.past.push_back(change);
         let mut bytes: usize = self.past.iter().map(ChangeSet::bytes).sum();
-        while self.past.len() > Self::LIMIT || (bytes > budget && self.past.len() > 1) {
+        // Never reserve based on the configured number. Bound even the
+        // entries with no native payload, such as public API tickets.
+        let limit = limit.min(Self::RETAINED_BYTES / size_of::<ChangeSet>());
+        while self.past.len() > limit || (bytes > budget && self.past.len() > 1) {
             if let Some(old) = self.past.pop_front() {
                 bytes -= old.bytes();
             }
@@ -494,13 +500,13 @@ mod tests {
         for n in 1..=4 {
             let mut data = edit(n);
             data.tag_bytes = 1024;
-            history.remember_with_budget(data, 2048);
+            history.remember_with_budget(data, 2048, 15);
         }
         assert_eq!(history.past.len(), 2);
         assert_eq!(history.past[0].affected, 3);
         let mut huge = edit(5);
         huge.tag_bytes = 8192;
-        history.remember_with_budget(huge, 2048);
+        history.remember_with_budget(huge, 2048, 15);
         assert_eq!(history.past.len(), 1);
         assert_eq!(history.past[0].affected, 5);
     }
@@ -518,5 +524,23 @@ mod tests {
         assert_eq!(history.future.len(), 1);
         history.remember(edit(1));
         assert!(history.future.is_empty());
+    }
+
+    #[test]
+    fn configured_retention_applies_only_when_recording_a_new_edit() {
+        let mut history = History::default();
+        for n in 1..=40 {
+            history.remember_with_budget(edit(n), usize::MAX, 33);
+        }
+        assert_eq!(history.past.len(), 33);
+        assert_eq!(history.past[0].affected, 8);
+        history.step_with(false, |_| Ok(())).unwrap();
+        history.remember_with_budget(edit(0), usize::MAX, 15);
+        assert_eq!(history.future.len(), 1);
+        assert_eq!(history.past.len(), 32);
+        history.remember_with_budget(edit(41), usize::MAX, 15);
+        assert!(history.future.is_empty());
+        assert_eq!(history.past.len(), 15);
+        assert_eq!(history.past[0].affected, 26);
     }
 }

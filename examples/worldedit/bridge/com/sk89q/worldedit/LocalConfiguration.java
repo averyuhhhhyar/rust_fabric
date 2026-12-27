@@ -35,6 +35,7 @@ public abstract class LocalConfiguration {
     public String navigationWand = "minecraft:compass";
     public int navigationWandMaxDistance = 50;
     public boolean superPickaxeDrop = true;
+    public boolean serverSideCUI = true;
     public int calculationTimeout = 100;
     public int maxCalculationTimeout = 300;
 

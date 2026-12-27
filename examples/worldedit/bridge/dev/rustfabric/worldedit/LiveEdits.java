@@ -40,7 +40,7 @@ public final class LiveEdits {
     private final Owner session;
     private final String identity;
     private final long binding;
-    private final EditSession[] edits = new EditSession[16];
+    private EditSession[] edits = new EditSession[16];
     private Replay replay;
 
     public LiveEdits(Owner session, String identity, long binding) {
@@ -49,10 +49,17 @@ public final class LiveEdits {
         this.binding = binding;
     }
 
-    private void retain(int mask) {
+    private void retain(byte[] mask) {
         for (int i = 0; i < edits.length; i++) {
-            if ((mask & (1 << i)) == 0) edits[i] = null;
+            int index = i >>> 3;
+            if (index >= mask.length || (mask[index] & (1 << (i & 7))) == 0) edits[i] = null;
         }
+    }
+
+    private void store(int slot, EditSession edit) {
+        // Grow for the actual occurrence, never for an unbounded setting.
+        if (slot == edits.length) edits = Arrays.copyOf(edits, edits.length * 2);
+        edits[slot] = edit;
     }
 
     private void checkOwner() {
@@ -78,13 +85,12 @@ public final class LiveEdits {
             throw new IllegalArgumentException("A command history entry requires a live server world");
         }
         var level = world.getWorld();
-        int row = HistoryBindings.remember(session.historyPlayer(), binding,
-                level.dimension().identifier().toString(), HistoryWorld.identify(level), LocalSession.MAX_HISTORY_SIZE);
-        if (row < 0) throw new IllegalStateException("Cannot publish edit to the live session");
-        // The low word identifies all retained occurrences, including duplicates
-        // of the same Java edit. The high word assigns the new occurrence.
-        retain(row);
-        edits[row >>> 16] = edit;
+        byte[] kept = new byte[edits.length >>> 3];
+        int slot = HistoryBindings.remember(session.historyPlayer(), binding,
+                level.dimension().identifier().toString(), HistoryWorld.identify(level), LocalSession.MAX_HISTORY_SIZE, kept);
+        if (slot < 0) throw new IllegalStateException("Cannot publish edit to the live session");
+        retain(kept);
+        store(slot, edit);
         replay = callback;
     }
 
@@ -98,7 +104,7 @@ public final class LiveEdits {
         return live != null && live.binding == binding ? live : null;
     }
 
-    public static void retain(ServerLevel level, String identity, long binding, int mask) {
+    public static void retain(ServerLevel level, String identity, long binding, byte[] mask) {
         var live = lookup(level, identity, binding);
         if (live != null) live.retain(mask);
     }
@@ -155,7 +161,7 @@ public final class LiveEdits {
             }
         }
         if (live.session.edits() != live) return false;
-        live.edits[slot] = edit;
+        live.store(slot, edit);
         return true;
     }
 

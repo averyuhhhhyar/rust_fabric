@@ -4,6 +4,7 @@
 package com.sk89q.worldedit.coremc.internal;
 
 import com.sk89q.worldedit.LocalConfiguration;
+import com.sk89q.worldedit.LocalSession;
 import com.sk89q.worldedit.world.block.BlockType;
 import dev.rustfabric.worldedit.PlatformSettings;
 import java.nio.file.Path;
@@ -40,7 +41,7 @@ public final class CoreMcConfiguration extends LocalConfiguration {
 
     @Override
     public void load() {
-        int[] values = new int[16];
+        int[] values = new int[18];
         if (PlatformSettings.reload(values) != values.length) {
             throw new IllegalStateException("No active WorldEdit configuration on this thread");
         }
@@ -69,5 +70,7 @@ public final class CoreMcConfiguration extends LocalConfiguration {
         superPickaxeDrop = values[13] != 0;
         maxRadius = values[14];
         maxBrushRadius = values[15];
+        LocalSession.MAX_HISTORY_SIZE = values[16];
+        serverSideCUI = values[17] != 0;
     }
 }

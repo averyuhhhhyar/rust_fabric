@@ -44,6 +44,42 @@ import net.minecraft.world.phys.Vec3;
 final class BrushHistoryLive {
     private BrushHistoryLive() {}
 
+    private static void raisedHistory(GameTestHelper test, LocalSession session, Player actor,
+                                      Consumer<String> run, BlockPos at) throws Exception {
+        int previous = LocalSession.MAX_HISTORY_SIZE;
+        try (var marker = session.createEditSession(actor)) {
+            LocalSession.MAX_HISTORY_SIZE = 17;
+            session.clearHistory();
+            run.accept("//set stone");
+            int[] visits = {0};
+            marker.getChangeSet().add(new Change() {
+                @Override public void undo(UndoContext context) { visits[0]--; }
+                @Override public void redo(UndoContext context) { visits[0]++; }
+            });
+            for (int i = 0; i < 16; ++i) session.remember(marker);
+            for (int i = 0; i < 16; ++i) {
+                test.assertTrue(session.undo(null, actor) == marker, "Lost a repeated live occurrence");
+            }
+            // All sixteen JVM slots are retained by redo. Materializing the
+            // older native edit requires a new slot beyond the first word.
+            var projected = session.undo(null, actor);
+            test.assertTrue(visits[0] == -16 && projected != null && projected != marker
+                    && test.getLevel().getBlockState(at).is(Blocks.DIRT), "Slot 16 unavailable");
+            test.assertTrue(session.redo(null, actor) == projected && session.redo(null, actor) == marker,
+                    "Redo aliased a high slot");
+            session.remember(marker);
+            test.assertTrue(session.redo(null, actor) == null, "Branch retained abandoned redo");
+            test.assertTrue(session.undo(null, actor) == marker && session.undo(null, actor) == marker
+                    && session.undo(null, actor) == projected && session.undo(null, actor) == null
+                    && test.getLevel().getBlockState(at).is(Blocks.DIRT), "Branch dropped slot 16");
+        } finally {
+            LocalSession.MAX_HISTORY_SIZE = previous;
+            session.clearHistory();
+        }
+        System.out.println("RF_HISTORY_SIZE 17 entries, high slot materialization, identity and branch OK");
+    }
+
+
     private static void retireDuringReplay(GameTestHelper test, Player actor, Consumer<String> run,
                                            String coordinates, BlockPos at) throws Exception {
         var sessions = WorldEdit.getInstance().getSessionManager();
@@ -356,6 +392,7 @@ final class BrushHistoryLive {
             session.clearHistory();
             run.accept("//undo");
             test.assertTrue(level.getBlockState(at).is(Blocks.DIRT), "Direct clear left stale command edits");
+            raisedHistory(test, session, actor, run, at);
             var detached = MaskLive.run(test, actor, session, run, at);
 
             session.remember(original);

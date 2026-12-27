@@ -6,7 +6,7 @@
 use super::{ChangeSet, History, identify, unavailable};
 use crate::{Error, Result, local_session};
 use fabric::{
-    java::{JObject, Java},
+    java::{JByteArray, JObject, Java},
     server::commands::{Context, with_java_player},
 };
 use std::sync::Arc;
@@ -34,14 +34,14 @@ fn command(
 
 #[fabric::java_method(
     class = "dev.rustfabric.worldedit.LiveEdits",
-    descriptor = "(Lnet/minecraft/server/level/ServerLevel;Ljava/lang/String;JI)V"
+    descriptor = "(Lnet/minecraft/server/level/ServerLevel;Ljava/lang/String;J[B)V"
 )]
 fn retain(
     java: &mut Java,
     level: &JObject<'_>,
     identity: &str,
     owner: i64,
-    mask: i32,
+    mask: &JObject<'_>,
 ) -> fabric::Result<()> {
 }
 
@@ -114,9 +114,28 @@ impl History {
             .filter_map(|change| change.live.as_ref())
     }
 
-    fn mask(&self) -> i32 {
-        self.tickets()
-            .fold(0, |mask, ticket| mask | (1 << ticket.slot))
+    // A player may request much more history than the default fifteen.
+    // Keep one bit per allocated JVM occurrence, not per configured entry.
+    fn mask(&self) -> Vec<i8> {
+        let mut bytes = Vec::new();
+        for ticket in self.tickets() {
+            let slot = ticket.slot as usize;
+            let index = slot / 8;
+            if index >= bytes.len() {
+                bytes.resize(index + 1, 0);
+            }
+            bytes[index] |= 1 << (slot % 8);
+        }
+        bytes
+    }
+
+    fn free(mask: &[i8]) -> i32 {
+        for (i, byte) in mask.iter().enumerate() {
+            if *byte != -1 {
+                return (i * 8) as i32 + byte.trailing_ones() as i32;
+            }
+        }
+        (mask.len() * 8) as i32
     }
 
     /// Release unreachable JVM entries on a native branch, budget eviction
@@ -126,12 +145,17 @@ impl History {
             change(self);
             return Ok(());
         };
-        let prior = self.mask();
+        let prior = self.tickets().count();
         change(self);
-        let mask = self.mask();
-        if mask != prior {
+        // Native record and clear can only remove tickets.
+        if self.tickets().count() != prior {
+            let mask = self.mask();
             source.with_level_java(|java, level| {
-                retain(java, level, &ticket.identity, ticket.owner, mask)
+                let bits = java.env.new_byte_array(mask.len())?;
+                if !mask.is_empty() {
+                    bits.set_region(java.env, 0, &mask)?;
+                }
+                retain(java, level, &ticket.identity, ticket.owner, &bits)
             })?;
         }
         Ok(())
@@ -151,29 +175,30 @@ impl History {
         self.future.retain(keep);
     }
 
-    fn publish(&mut self, edit: ChangeSet, identity: Arc<str>, owner: i64, limit: usize) -> i32 {
+    fn publish(
+        &mut self,
+        edit: ChangeSet,
+        identity: Arc<str>,
+        owner: i64,
+        limit: usize,
+    ) -> (i32, Vec<i8>) {
         let stale = self.tickets().find(|t| t.owner != owner).map(|t| t.owner);
         if let Some(stale) = stale {
             self.remove_owner(stale);
         }
-        self.remember(edit);
-        while self.past.len() > limit {
-            self.past.pop_front();
-        }
-        // At most 14 earlier entries remain. Allocate only after pruning
-        // the abandoned redo branch so a repeated remember gets its own slot.
-        const { assert!(Self::LIMIT <= 16) };
+        self.remember_with_budget(edit, Self::RETAINED_BYTES, limit);
+        // Prune an abandoned redo branch before allocating the new occurrence.
         let kept = self.mask();
-        let slot = kept.trailing_ones() as i32;
+        let slot = Self::free(&kept);
         let Some(change) = self.past.back_mut() else {
-            return -1;
+            return (-1, kept);
         };
         change.live = Some(Ticket {
             identity,
             owner,
             slot,
         });
-        (slot << 16) | kept
+        (slot, kept)
     }
 }
 
@@ -185,10 +210,14 @@ fn remember<'a>(
     dimension: String,
     instance: i64,
     limit: i32,
+    retained: JObject<'a>,
 ) -> fabric::Result<i32> {
     if owner <= 0 || instance <= 0 || limit <= 0 {
         return Ok(-1);
     }
+    let output = java.env.cast_local::<JByteArray>(retained)?;
+    let capacity = output.len(java.env)?;
+    let mut kept = Vec::new();
     let slot = with_java_player(java, &player, |source| {
         let Some(identity) = source.player_id()? else {
             return Ok(-1);
@@ -213,10 +242,24 @@ fn remember<'a>(
             affected: 1,
             ..ChangeSet::default()
         };
-        Ok(state
+        // Check the scratch array before publishing. The new slot itself
+        // can be one past the Java array and grows that array on return.
+        if state
             .history
-            .publish(edit, identity.into(), owner, limit as usize))
+            .tickets()
+            .any(|t| t.owner == owner && t.slot as usize / 8 >= capacity)
+        {
+            return Ok(-1);
+        }
+        let (slot, bits) = state
+            .history
+            .publish(edit, identity.into(), owner, limit as usize);
+        kept = bits;
+        Ok(slot)
     })?;
+    if !kept.is_empty() {
+        output.set_region(java.env, 0, &kept)?;
+    }
     Ok(slot.unwrap_or(-1))
 }
 
@@ -240,7 +283,7 @@ fn step<'a>(
         return Ok(0);
     };
     let mut failure = -1;
-    let free = state.history.mask().trailing_ones() as i32;
+    let free = History::free(&state.history.mask());
     match state.history.step_with(redo, |change| {
         if change.live.is_none() {
             if !transferable(change) {
@@ -353,7 +396,7 @@ mod tests {
             let mut actor = owner.borrow_mut();
             let history = &mut actor.in_world("home".into()).0.history;
             history.remember(edit());
-            assert_eq!(history.publish(edit(), "a".into(), 10, 15), 0);
+            assert_eq!(history.publish(edit(), "a".into(), 10, 15), (0, vec![]));
             history.remember(edit());
             history.publish(edit(), "a".into(), 10, 15);
             history
@@ -372,7 +415,7 @@ mod tests {
                 })
                 .unwrap();
             history.step_with(false, |_| Ok(())).unwrap();
-            assert_eq!(history.mask(), 3);
+            assert_eq!(history.mask(), vec![3]);
         }
         let other = local_session::for_actor("b".into());
         let mut other = other.borrow_mut();
@@ -383,14 +426,17 @@ mod tests {
         {
             let mut actor = again.borrow_mut();
             let history = &mut actor.in_world("away".into()).0.history;
-            assert_eq!(history.mask(), 0);
+            assert!(history.mask().is_empty());
             assert_eq!((history.past.len(), history.future.len()), (1, 1));
-            assert_eq!(history.publish(edit(), "a".into(), 12, 15), 0);
+            assert_eq!(history.publish(edit(), "a".into(), 12, 15), (0, vec![]));
             assert!(clear("a".into(), 10, true));
         }
         let fresh = local_session::existing("a").unwrap();
-        assert_eq!(fresh.borrow_mut().current_mut().unwrap().history.mask(), 1);
-        assert_eq!(unaffected.mask(), 1);
+        assert_eq!(
+            fresh.borrow_mut().current_mut().unwrap().history.mask(),
+            vec![1]
+        );
+        assert_eq!(unaffected.mask(), vec![1]);
         local_session::clear();
     }
 
@@ -398,10 +444,10 @@ mod tests {
     fn mixed_cursor_branches_without_reusing_a_retained_occurrence() {
         let mut history = History::default();
         let publish = |h: &mut History| h.publish(edit(), "actor".into(), 10, 15);
-        assert_eq!(publish(&mut history), 0);
+        assert_eq!(publish(&mut history), (0, vec![]));
         history.remember(edit());
-        assert_eq!(publish(&mut history), (1 << 16) | 1);
-        assert_eq!(history.mask(), 3);
+        assert_eq!(publish(&mut history), (1, vec![1]));
+        assert_eq!(history.mask(), vec![3]);
         assert!(
             history
                 .step_with(false, |row| {
@@ -418,13 +464,13 @@ mod tests {
                 })
                 .unwrap()
         );
-        assert_eq!(history.mask(), 3);
-        assert_eq!(publish(&mut history), (1 << 16) | 1);
+        assert_eq!(history.mask(), vec![3]);
+        assert_eq!(publish(&mut history), (1, vec![1]));
         assert!(history.future.is_empty());
         assert_eq!(history.past.len(), 2);
         history.step_with(false, |_| Ok(())).unwrap();
         history.remember(edit());
-        assert_eq!(history.mask(), 1);
+        assert_eq!(history.mask(), vec![1]);
         history.remove_owner(10);
         assert_eq!(history.past.len(), 1);
         assert!(history.past[0].live.is_none());
@@ -434,14 +480,19 @@ mod tests {
     fn retirement_and_jvm_capacity_do_not_leak_across_owners() {
         let mut history = History::default();
         for i in 0..48 {
-            let bits = history.publish(edit(), "actor".into(), 10, 15);
-            let next = bits >> 16;
+            let (next, bits) = history.publish(edit(), "actor".into(), 10, 15);
             assert_eq!(i % 15, next);
-            assert_eq!(bits & (1 << next), 0);
-            assert_eq!(history.mask().count_ones(), (i as u32 + 1).min(15));
+            assert_eq!(
+                bits.get(next as usize / 8).copied().unwrap_or(0) & (1 << (next % 8)),
+                0
+            );
+            assert_eq!(
+                history.mask().iter().map(|b| b.count_ones()).sum::<u32>(),
+                (i as u32 + 1).min(15)
+            );
         }
         history.step_with(false, |_| Ok(())).unwrap();
-        assert_eq!(history.publish(edit(), "actor".into(), 11, 15), 0);
+        assert_eq!(history.publish(edit(), "actor".into(), 11, 15), (0, vec![]));
         history.remove_owner(10);
         assert_eq!(history.past.len(), 1);
         history.step_with(false, |_| Ok(())).unwrap();
@@ -450,6 +501,28 @@ mod tests {
         for _ in 0..10 {
             history.publish(edit(), "actor".into(), 12, 2);
         }
-        assert_eq!(history.mask(), 3);
+        assert_eq!(history.mask(), vec![3]);
+    }
+
+    #[test]
+    fn live_occurrences_cross_byte_and_word_boundaries_and_shrink_after_reload() {
+        let mut history = History::default();
+        for i in 0..140 {
+            let (slot, mask) = history.publish(edit(), "a".into(), 4, 65);
+            assert_eq!(slot, i % 65);
+            assert_eq!(History::free(&mask), slot);
+            assert_eq!(history.tickets().count(), ((i + 1) as usize).min(65));
+        }
+        for _ in 0..6 {
+            history.step_with(false, |_| Ok(())).unwrap();
+        }
+        let (slot, mask) = history.publish(edit(), "a".into(), 4, 15);
+        assert!(history.future.is_empty());
+        assert_eq!(history.past.len(), 15);
+        assert_eq!(slot, History::free(&mask));
+        assert_eq!(mask.len(), 9);
+        assert_eq!(History::free(&[-1, -1, -1, -1, -1, -1, -1, -1]), 64);
+        assert_eq!(history.publish(edit(), "b".into(), 5, 15), (0, vec![]));
+        assert_eq!(history.mask(), vec![1]);
     }
 }
