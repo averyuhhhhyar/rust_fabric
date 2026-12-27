@@ -1,6 +1,6 @@
 //! Greedy section-local quads. Transparent media keep their own entry/exit
 //! faces so the integrator can follow rays through several blocks of glass.
-use super::{AXES, Mesh, Pos, Region, Surface, material::cube_light, offset};
+use super::{AXES, Mesh, Pos, Region, Surface, material, offset};
 
 const SOLID: u32 = 1;
 const GLASS: u32 = 2;
@@ -49,7 +49,7 @@ fn medium(value: u32) -> u32 {
         SOLID => SOLID,
         GLASS => GLASS,
         FLUID..=0x29 => WATER,
-        _ if cube_light(value) => SOLID,
+        _ if material::cube_light(value) => SOLID,
         _ => 0,
     }
 }
@@ -58,11 +58,12 @@ impl Surface {
     pub(super) fn extract(region: &Region, at: Pos) -> Option<Self> {
         let cells = region.cells.get(&at)?;
         let sample = |pos: Pos| {
-            if pos.iter().all(|v| (0..16).contains(v)) {
+            let value = if pos.iter().all(|v| (0..16).contains(v)) {
                 cells[offset(pos)]
             } else {
                 region.sample(at, pos)
-            }
+            };
+            material::surface(value)
         };
         let height = |cell, raw: u32| {
             if medium(sample(step(cell, 3))) == WATER {
@@ -89,7 +90,7 @@ impl Surface {
                     cell[axis] = layer;
                     cell[u] = (i & 15) as i32;
                     cell[v] = (i >> 4) as i32;
-                    let raw = cells[offset(cell)];
+                    let raw = material::surface(cells[offset(cell)]);
                     let here = medium(raw);
                     if here == 0 {
                         if face == 0 && pane_parts(raw) != 0 {
@@ -145,7 +146,7 @@ impl Surface {
                                 surface.strip(cell, face, raw, depth, 9)
                             }
                         };
-                    } else if cube_light(raw) {
+                    } else if material::cube_light(raw) {
                         *entry = emitter(raw);
                     } else {
                         *entry = raw;

@@ -1,11 +1,36 @@
 //! Convert each encountered state to a terrain word once per level.
-//! High byte carries type and shape. Low 24 bits carry sRGB.
+//! The high byte carries type and shape. Waterlogged lamps share one
+//! cell between the water surface and a point source.
 use fabric::client::sections::BlockInfo;
 
-// Dropping LIGHT gives the packed lamp used by local_lighting. The shape bit
-// and four-bit intensity are separate from the normal stored on a mesh face.
-pub(super) const LIGHT: u32 = 1 << 30;
+const LIGHT: u32 = 1 << 30;
+const WATER: u32 = 1 << 29;
 pub(super) const CUBE: u32 = 1 << 28;
+const COLORS: [u32; 4] = [0xffad57, 0xb6f9ef, 0x48d9ff, 0xf0d3ff];
+
+fn water(height: u32) -> u32 {
+    WATER | height << 24 | 0x69c7de
+}
+
+// Normalize before comparing neighboring cells or merging water faces.
+pub(super) fn surface(value: u32) -> u32 {
+    if value & (LIGHT | WATER) == (LIGHT | WATER) {
+        water(value & 15)
+    } else {
+        value
+    }
+}
+
+// local_lighting expects the shape bit, four-bit intensity and full sRGB.
+pub(super) fn lamp(value: u32) -> Option<u32> {
+    if value & LIGHT == 0 {
+        None
+    } else if value & WATER != 0 {
+        Some((value & 0x0f00_0000) | COLORS[(value >> 4 & 3) as usize])
+    } else {
+        Some(value & !LIGHT)
+    }
+}
 
 pub(super) fn cube_light(value: u32) -> bool {
     value & (LIGHT | CUBE) == (LIGHT | CUBE)
@@ -26,19 +51,26 @@ pub(super) fn classify(block: BlockInfo<'_>) -> u32 {
     if key == "glass" || block.glass_color.is_some() {
         return 0x02000000 | glass;
     }
-    if block.water_height != 0 {
-        return (0x20 | u32::from(block.water_height)) << 24 | 0x69c7de;
-    }
+    let height = u32::from(block.water_height);
     if block.emission != 0 {
-        let light = match key {
-            "sea_lantern" => 0xb6f9ef,
-            "soul_torch" | "soul_wall_torch" | "soul_lantern" | "soul_fire" => 0x48d9ff,
-            "end_rod" => 0xf0d3ff,
-            _ => 0xffad57,
+        let color = match key {
+            "sea_lantern" => 1,
+            "soul_torch" | "soul_wall_torch" | "soul_lantern" | "soul_fire" => 2,
+            "end_rod" => 3,
+            _ => 0,
         };
+        let level = LIGHT | u32::from(block.emission) << 24;
+        if height != 0 {
+            // Water has a fixed tint. Use the low byte for a palette index
+            // and the fluid height in ninths, leaving intensity intact.
+            return level | WATER | (color as u32) << 4 | height;
+        }
         // Point emitters must not cast the shadow of an opaque unit cube.
         let shape = if block.solid_render { CUBE } else { 0 };
-        return LIGHT | shape | u32::from(block.emission) << 24 | light;
+        return level | shape | COLORS[color];
+    }
+    if height != 0 {
+        return water(height);
     }
     if !block.solid_render {
         return 0;

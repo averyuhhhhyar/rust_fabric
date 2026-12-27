@@ -31,18 +31,18 @@ fn priority(value: u32) -> (u32, bool) {
 fn collect(cells: &Cells) -> Vec<Source> {
     let mut brightest = [Source::default(); 64];
     for (index, &value) in cells.iter().enumerate() {
-        if value & material::LIGHT == 0 {
+        let Some(color) = material::lamp(value) else {
             continue;
-        }
+        };
         let x = index & 15;
         let y = index >> 8;
         let z = index >> 4 & 15;
         let slot = x / 4 + z / 4 * 4 + y / 4 * 16;
         let source = &mut brightest[slot];
-        if priority(value) > priority(source.color) {
+        if priority(color) > priority(source.color) {
             *source = Source {
                 center: [x, y, z].map(|v| v as f32 + 0.5),
-                color: value & !material::LIGHT,
+                color,
             };
         }
     }
@@ -132,10 +132,10 @@ mod tests {
     use fabric::client::sections::BlockInfo;
     use std::sync::Arc;
 
-    fn lamp(emission: u8, solid_render: bool) -> u32 {
+    fn block(key: &str, emission: u8, solid_render: bool, water_height: u8) -> u32 {
         material::classify(BlockInfo {
             state_id: 0,
-            key: "test:lamp",
+            key,
             air: false,
             solid_render,
             has_block_entity: false,
@@ -143,8 +143,12 @@ mod tests {
             glass_color: None,
             connections: 0,
             emission,
-            water_height: 0,
+            water_height,
         })
+    }
+
+    fn lamp(emission: u8, solid_render: bool) -> u32 {
+        block("test:lamp", emission, solid_render, 0)
     }
 
     #[test]
@@ -172,6 +176,33 @@ mod tests {
             assert_eq!(collect(&cells)[0].color, 0x0effad57);
             cells[cube] = lamp(14, true);
             assert_eq!(collect(&cells)[0].color, 0x1effad57);
+        }
+    }
+
+    #[test]
+    fn waterlogged_lamps_keep_the_water_mesh_and_their_own_light() {
+        use super::super::Surface;
+        let mut area = Region::new();
+        let mut sources = Sources::default();
+        let water = block("minecraft:water", 0, false, 8);
+        let mut cells = [0; 4096];
+        cells[0] = block("minecraft:glass", 0, false, 0);
+        cells[1] = water;
+        cells[2] = water;
+        area.update([0; 3], Some(Arc::new(cells)));
+        let plain = Surface::extract(&area, [0; 3]).unwrap();
+        for (key, level, expected) in [
+            ("minecraft:soul_lantern", 10, 0x0a48d9ff),
+            ("minecraft:sea_pickle", 6, 0x06ffad57),
+            ("minecraft:water", 0, 0),
+        ] {
+            cells[1] = block(key, level, false, 8);
+            area.update([0; 3], Some(Arc::new(cells)));
+            let grid = sources.rebuild(&area.changes());
+            assert_eq!(grid.entries[0][3], expected);
+            let surface = Surface::extract(&area, [0; 3]).unwrap();
+            assert_eq!(surface.mesh.vertices, plain.mesh.vertices);
+            assert_eq!(surface.faces, plain.faces);
         }
     }
 
