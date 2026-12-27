@@ -151,6 +151,7 @@ public final class PlayerTest {
         test.assertTrue(replacement != view && replacement.getRegionSelector(world).getPrimaryPosition()
             .equals(BlockVector3.at(12, 160, -3)), "Replacement did not read current selection");
         run.accept("//sel");
+        MovementLive.run(test, actor);
     }
 
     private static final Identifier CUI = Identifier.parse("worldedit:cui");
