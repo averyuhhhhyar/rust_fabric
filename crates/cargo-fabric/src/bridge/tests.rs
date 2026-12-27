@@ -239,10 +239,34 @@ fn check_distribution(platforms: &[&str], suffix: &str) -> Result<()> {
         None,
         "missing helper",
     )?;
+    let initializer = format!("{prefix}/{}Client.class", m.class);
+    rejected(&initializer, None, "initializer")?;
     rejected(
-        &format!("{prefix}/{}Client.class", m.class),
-        None,
-        "initializer",
+        &initializer,
+        Some(&class),
+        "expected public Fabric initializer",
+    )?;
+    let mut client = Vec::new();
+    ZipArchive::new(fs::File::open(&jar)?)?
+        .by_name(&initializer)?
+        .read_to_end(&mut client)?;
+    let wrong_interface = corrupt(&client, b"net/fabricmc/api/ClientModInitializer", b'X')?;
+    rejected(
+        &initializer,
+        Some(&wrong_interface),
+        "implementing net.fabricmc.api.ClientModInitializer",
+    )?;
+    let wrong_callback = corrupt(&client, b"onInitializeClient", b'X')?;
+    rejected(
+        &initializer,
+        Some(&wrong_callback),
+        ".onInitializeClient()V",
+    )?;
+    let missing_initialize = corrupt(&class, b"\0\x0ainitialize", b'X')?;
+    rejected(
+        &bridge,
+        Some(&missing_initialize),
+        "missing Java method initialize",
     )?;
     rejected("fabric.mod.json", Some(b"{}"), "fabric.mod.json")?;
     rejected(manifest::PATH, None, "missing JAR manifest")?;

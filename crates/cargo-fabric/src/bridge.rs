@@ -41,17 +41,22 @@ pub(crate) use tests::check_session_archive;
 
 const TEMPLATE: &str = include_str!("../../../java/bridge/NativeBridge.java.in");
 const INITIALIZERS: [(&str, &str, &str, &str); 4] = [
-    ("main", "Main", "ModInitializer", "onInitialize"),
+    (
+        "main",
+        "Main",
+        "net.fabricmc.api.ModInitializer",
+        "onInitialize",
+    ),
     (
         "client",
         "Client",
-        "ClientModInitializer",
+        "net.fabricmc.api.ClientModInitializer",
         "onInitializeClient",
     ),
     (
         "server",
         "Server",
-        "DedicatedServerModInitializer",
+        "net.fabricmc.api.DedicatedServerModInitializer",
         "onInitializeServer",
     ),
     (
@@ -491,11 +496,6 @@ fn prepare_java(
         if m.flags & kind == 0 {
             continue;
         }
-        let interface = if interface.contains('.') {
-            interface.to_string()
-        } else {
-            format!("net.fabricmc.api.{interface}")
-        };
         let class = format!("{}{suffix}", m.class);
         let client_setup = if kind == 2 && m.client.any() {
             " ClientHooks.install();"
@@ -780,6 +780,7 @@ fn check_native_resources(
     );
     let dispatch = dispatch_descriptor(plan);
     for (name, required, descriptor) in [
+        ("initialize", true, "(I)V"),
         ("dispatch", !plan.events.is_empty(), dispatch.as_str()),
         ("dispatchCounts", !plan.filters.is_empty(), "()J"),
         ("dispatchGroups", !plan.filters.is_empty(), "(I)[I"),
@@ -817,6 +818,7 @@ fn check_native_resources(
         if let Some(method) = present {
             ensure!(
                 method.access_flags.contains(Method::STATIC)
+                    && !(name == "initialize" && method.access_flags.contains(Method::PRIVATE))
                     && method.access_flags.contains(Method::NATIVE)
                         == matches!(
                             name,
@@ -845,6 +847,62 @@ fn check_manifest(archive: &mut ZipArchive<fs::File>, expected: &[u8]) -> Result
         actual == expected,
         "JAR manifest disagrees with Cargo metadata"
     );
+    Ok(())
+}
+
+// The verification JVM loads NativeBridge alone. Check the generated Fabric
+// entrypoints without loading game classes or running user initialization.
+fn check_initializers(archive: &mut ZipArchive<fs::File>, m: &Mod, prefix: &str) -> Result<()> {
+    use cafebabe::{ClassAccessFlags as Class, MethodAccessFlags as Method};
+
+    let mut bytes = Vec::new();
+    for (i, (_, suffix, interface, callback)) in INITIALIZERS.iter().enumerate() {
+        let name = format!("{prefix}/{}{suffix}", m.class);
+        let path = format!("{name}.class");
+        if m.flags & (1 << i) == 0 {
+            ensure!(
+                archive.index_for_name(&path).is_none(),
+                "unexpected Fabric initializer {name}"
+            );
+            continue;
+        }
+        bytes.clear();
+        archive
+            .by_name(&path)
+            .with_context(|| format!("missing Fabric initializer {name}"))?
+            .read_to_end(&mut bytes)?;
+        let class = cafebabe::parse_class_with_options(
+            &bytes,
+            ParseOptions::default().parse_bytecode(false),
+        )
+        .with_context(|| format!("invalid Fabric initializer {name}"))?;
+        let expected = interface.replace('.', "/");
+        ensure!(
+            *class.this_class == name
+                && class.access_flags.contains(Class::PUBLIC)
+                && !class
+                    .access_flags
+                    .intersects(Class::INTERFACE | Class::ABSTRACT)
+                && class
+                    .interfaces
+                    .iter()
+                    .any(|implemented| **implemented == expected),
+            "expected public Fabric initializer {name} implementing {interface}"
+        );
+        for method in ["<init>", *callback] {
+            ensure!(
+                class.methods.iter().any(|m| {
+                    *m.name == *method
+                        && m.access_flags.contains(Method::PUBLIC)
+                        && !m
+                            .access_flags
+                            .intersects(Method::STATIC | Method::NATIVE | Method::ABSTRACT)
+                        && m.descriptor.to_string() == "()V"
+                }),
+                "missing public Fabric initializer method {name}.{method}()V"
+            );
+        }
+    }
     Ok(())
 }
 
@@ -956,13 +1014,7 @@ fn inspect(project: &Project, jar: &Path) -> Result<String> {
             "unexpected or missing helper {name}"
         );
     }
-    for (i, (_, suffix, _, _)) in INITIALIZERS.iter().enumerate() {
-        let class = format!("{prefix}/{}{suffix}.class", m.class);
-        ensure!(
-            archive.by_name(&class).is_ok() == (m.flags & (1 << i) != 0),
-            "unexpected or missing Fabric initializer {class}"
-        );
-    }
+    check_initializers(&mut archive, &m, &prefix)?;
     Ok(m.namespace)
 }
 
