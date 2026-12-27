@@ -62,10 +62,12 @@ impl EditSession<'_, '_, '_> {
                     {
                         continue;
                     }
-                    if let Some(mask) = &mut self.state.mask
-                        && !mask.at(&mut self.state.blocks, self.source, p, state)?
-                    {
-                        continue;
+                    if let Some(mask) = &mut self.state.mask {
+                        let accepted = mask.at(&mut self.state.blocks, self.source, p, state)?;
+                        self.state.trace.record_biome(p, !accepted);
+                        if !accepted {
+                            continue;
+                        }
                     }
                 }
                 edits.push(p.into(), target)?;
@@ -116,15 +118,28 @@ impl EditSession<'_, '_, '_> {
         rows: impl Iterator<Item = (Point, &'a Biome, Option<bool>)>,
         mut brush: Option<&mut Mask>,
     ) -> Result<usize> {
-        let mut rows = rows
-            .filter(|(p, _, allowed)| *allowed != Some(false) && p.in_world(self.pos))
-            .peekable();
+        let pos = self.pos;
+        let mut rows = rows.filter(move |(p, _, _)| p.in_world(pos));
         let mut changed = 0;
         let mut points = Vec::new();
         let mut states = Vec::new();
         let mut batch = Vec::new();
-        while rows.peek().is_some() {
-            batch.extend(rows.by_ref().take(BATCH));
+        loop {
+            for (at, key, known) in rows.by_ref() {
+                // A cached rejection already touched this point in the
+                // block pass. Keep it out of reads and the biome batch.
+                if known == Some(false) {
+                    self.state.trace.record_biome(at, true);
+                    continue;
+                }
+                batch.push((at, key, known));
+                if batch.len() == BATCH {
+                    break;
+                }
+            }
+            if batch.is_empty() {
+                break;
+            }
             let mut edits = BiomeEdits::with_capacity(batch.len());
             if brush.is_some() || self.state.mask.is_some() {
                 points.extend(
@@ -140,6 +155,7 @@ impl EditSession<'_, '_, '_> {
                 let mut unchecked = states.iter();
                 for (at, key, known) in batch.drain(..) {
                     if known.is_some() {
+                        self.state.trace.record_biome(at, false);
                         edits.push(at.into(), key)?;
                         continue;
                     }
@@ -147,14 +163,9 @@ impl EditSession<'_, '_, '_> {
                     let Some(state) = StateId::from_raw(raw) else {
                         continue;
                     };
-                    if let Some(mask) = &mut self.state.mask
-                        && !mask.at(&mut self.state.blocks, self.source, at, state)?
-                    {
-                        continue;
-                    }
-                    if let Some(mask) = &mut brush
-                        && !mask.at(&mut self.state.blocks, self.source, at, state)?
-                    {
+                    let accepted = self.accepts(at, state, brush.as_deref_mut())?;
+                    self.state.trace.record_biome(at, !accepted);
+                    if !accepted {
                         continue;
                     }
                     edits.push(at.into(), key)?;

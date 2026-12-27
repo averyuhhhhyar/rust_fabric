@@ -264,7 +264,7 @@ impl<'a> Argument<'a> {
     }
 }
 
-fn legacy(input: &str) -> Option<&'static str> {
+pub(crate) fn legacy(input: &str) -> Option<&'static str> {
     let (number, data) = input.split_once(':').unwrap_or((input, "0"));
     if let Some(id) = integer(number) {
         return legacy_block(id, integer(data)?);

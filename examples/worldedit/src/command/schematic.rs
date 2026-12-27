@@ -98,17 +98,23 @@ pub(super) fn save(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let name = args.required("<filename>")?;
     let format = format_name(args.next())?;
     args.finish()?;
+    let force = args.flag('f') && call.source.has_permission("worldedit:schematic.delete")?;
+    let clip = clipboard::holder(call)?;
     let format = match format {
         "SPONGE_V2_SCHEMATIC" => Sponge::V2,
         "SPONGE_V3_SCHEMATIC" => Sponge::V3,
         _ => {
-            return Err(Error::message(format!(
-                "Writing {format} is not supported."
-            )));
+            // Read-only formats have no writer. Never create a placeholder
+            // file or truncate a previous save for this error.
+            use feedback::{RED, span};
+            call.source.reply_styled(&[
+                span("Failed to save schematic", RED),
+                span(": ", RED),
+                span("This format does not support saving", RED),
+            ])?;
+            return Ok(());
         }
     };
-    let force = args.flag('f') && call.source.has_permission("worldedit:schematic.delete")?;
-    let clip = clipboard::holder(call)?;
     let overwrite = Folder::open(call.source)?.save(
         name,
         force,

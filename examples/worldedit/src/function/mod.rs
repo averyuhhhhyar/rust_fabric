@@ -6,6 +6,7 @@ mod input;
 pub mod mask;
 mod pattern;
 
+pub(crate) use input::legacy as legacy_block_input;
 pub(crate) use mask::Mask;
 pub(crate) use pattern::unweighted;
 pub(crate) use pattern::{Noise, Pattern, Sample};

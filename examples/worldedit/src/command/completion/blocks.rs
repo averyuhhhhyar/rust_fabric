@@ -156,7 +156,8 @@ pub(super) fn suggest(source: &mut Context, input: &str) -> fabric::Result<Vec<S
         let registry = source.blocks()?;
         // An exact argument binds to its command part. Piston would then
         // suggest the next argument, never extensions of the current name.
-        if registry.id(&lower).is_some()
+        if crate::function::legacy_block_input(raw).is_some()
+            || registry.id(&lower).is_some()
             || !lower.contains(':') && registry.id(&format!("minecraft:{lower}")).is_some()
         {
             return Ok(Vec::new());
@@ -264,7 +265,13 @@ fn property_choices(
         }
         seen.push(name);
     }
-    let prefix = format!("{}[{previous}", block.to_lowercase());
+    // DefaultBlockParser appends the property name to the exact input
+    // for an empty suffix. SuggestionHelper normalizes nonempty suffixes.
+    let prefix = if !applied && props.is_empty() {
+        format!("{block}[")
+    } else {
+        format!("{}[{previous}", block.to_lowercase())
+    };
     let unused = |property: &&BlockProperty| !seen.contains(&property.name.as_str());
     let pair = last.split_once('=');
     if let Some((name, partial)) = pair
@@ -327,6 +334,15 @@ mod tests {
     fn dynamic_tag_prefixes_distinguish_every_state_and_exact_labels() {
         let schema = [property("axis", &["x", "y", "z"])];
         assert_eq!(properties("oak_log", "", &schema), ["oak_log[axis="]);
+        assert_eq!(properties("Pos1", "", &schema), ["Pos1[axis="]);
+        assert_eq!(
+            properties("Hand", "a", &schema),
+            ["hand[axis=x", "hand[axis=y", "hand[axis=z"]
+        );
+        assert_eq!(
+            crate::function::legacy_block_input("RED"),
+            Some("minecraft:red_wool")
+        );
         assert_eq!(
             property_choices("oak_log", "", &schema, true),
             ["oak_log[axis=x", "oak_log[axis=y", "oak_log[axis=z"]

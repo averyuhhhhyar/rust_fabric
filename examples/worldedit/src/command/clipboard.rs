@@ -158,6 +158,9 @@ fn copy_cut(
             Ok(())
         })?;
     }
+    if !destructive {
+        call.state.trace.copied();
+    }
     let count = data.copy_blocks(&palette, call.block("air")?, accepts);
     call.state.clipboard = Some(data.into());
     status(call, count, biomes, occupants)

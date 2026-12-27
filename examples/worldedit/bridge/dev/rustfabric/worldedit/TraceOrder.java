@@ -37,32 +37,41 @@ public final class TraceOrder {
         }
     }
 
-    /** Four words per attempt: low group, high group, inner key and rejected flag. */
-    public static int witness(int[] rows) {
-        if (rows.length % 4 != 0 || rows.length > 4 * 65536) {
+    /** Four words per attempt: low group, high group, inner key and action bits (-1 for a world no-op). */
+    public static long witness(int[] rows) {
+        if (rows.length % 4 != 0 || rows.length > 4 * 262144) {
             throw new IllegalArgumentException("Invalid trace rows");
         }
         var accepted = new Points();
         var attempted = new Points();
         for (int i = 0; i < rows.length; i += 4) {
-            if (rows[i + 3] == 0) {
+            if (rows[i + 3] <= 0) {
                 accepted.add(rows, i);
             }
             attempted.add(rows, i);
+            // Each sparse group allocates an inner table in up to three
+            // maps. Use Rust's first rejection if the budget is exhausted.
+            if (attempted.groups.size() > 4096) {
+                return -1;
+            }
         }
         // The first active extent is below the mask. The outer extent
         // then contributes all the touches that did not pass the mask.
         var union = new Points();
         accepted.appendTo(union, rows);
         attempted.appendTo(union, rows);
+        int masked = -1;
+        int unchanged = -1;
         for (var cells : union.groups.values()) {
             for (var it = cells.values().iterator(); it.hasNext();) {
                 int offset = it.nextInt();
-                if (rows[offset + 3] != 0) {
-                    return offset / 4;
+                if (rows[offset + 3] > 0 && masked < 0) {
+                    masked = offset / 4;
+                } else if (rows[offset + 3] < 0 && unchanged < 0) {
+                    unchanged = offset / 4;
                 }
             }
         }
-        return -1;
+        return Integer.toUnsignedLong(masked) | ((long) unchanged << 32);
     }
 }
