@@ -129,12 +129,30 @@ pub(crate) fn prepare(
     selection: &fabric_codegen::usage::Selection,
     build: &mut std::process::Command,
 ) -> Result<()> {
+    let source = static_source(tools, selection)?;
+    configure_statics(dir, source.as_deref(), build)
+}
+
+fn static_source(
+    tools: &Tools,
+    selection: &fabric_codegen::usage::Selection,
+) -> Result<Option<String>> {
     use fabric_codegen::usage::Mode;
-    build.env_remove("RUST_FABRIC_STATICS");
     if selection.mode != Mode::Full && !selection.calls.iter().any(|k| k.starts_with("static.")) {
-        return Ok(());
+        return Ok(None);
     }
-    let source = catalog(tools)?.generate(selection)?;
+    Ok(Some(catalog(tools)?.generate(selection)?))
+}
+
+fn configure_statics(
+    dir: &std::path::Path,
+    source: Option<&str>,
+    build: &mut std::process::Command,
+) -> Result<()> {
+    build.env_remove("RUST_FABRIC_STATICS");
+    let Some(source) = source else {
+        return Ok(());
+    };
     let path = dir.join(format!("statics-{}.rs", digest(source.as_bytes())));
     fabric_codegen::write_if_changed(&path, source.as_bytes())?;
     build.env("RUST_FABRIC_STATICS", path);
@@ -157,7 +175,7 @@ pub(crate) fn run_tests(tools: &Tools, project: &crate::native::Project) -> Resu
         Mode::Selected
     };
     let mut selection = Selection::new(mode, Default::default());
-    let command = |selection: &Selection| -> Result<Command> {
+    let command = |source: Option<&str>| -> Result<Command> {
         let mut test = Command::new("cargo");
         test.args(["test", "--manifest-path"])
             .arg(&project.package.manifest_path)
@@ -166,14 +184,18 @@ pub(crate) fn run_tests(tools: &Tools, project: &crate::native::Project) -> Resu
         if tools.offline {
             test.arg("--offline");
         }
-        prepare(tools, &dir, selection, &mut test)?;
+        configure_statics(&dir, source, &mut test)?;
         Ok(test)
     };
-    if mode == Mode::Full {
-        return crate::tools::run(&mut command(&selection)?);
-    }
     loop {
-        let result = command(&selection)?
+        // Discovery and execution must see the same generated code. Reuse
+        // the verified source until discovery adds keys, but check the file
+        // again on disk before each launch.
+        let source = static_source(tools, &selection)?;
+        if mode == Mode::Full {
+            return crate::tools::run(&mut command(source.as_deref())?);
+        }
+        let result = command(source.as_deref())?
             .args(["--no-run", "--message-format=json-render-diagnostics"])
             .output()?;
         io::stderr().write_all(&result.stderr)?;
@@ -193,11 +215,39 @@ pub(crate) fn run_tests(tools: &Tools, project: &crate::native::Project) -> Resu
             }
         }
         if pending.is_empty() {
-            break;
+            return crate::tools::run(&mut command(source.as_deref())?);
         }
         let before = selection.calls.len();
         selection.calls.extend(pending);
         anyhow::ensure!(selection.calls.len() > before, "unresolved test statics");
     }
-    crate::tools::run(&mut command(&selection)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::process::Command;
+
+    #[test]
+    fn cached_test_sources_repair_drift_and_clear_stale_overrides() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let source = "pub fn translated() {}";
+        let path = tmp
+            .path()
+            .join(format!("statics-{}.rs", digest(source.as_bytes())));
+        let mut test = Command::new("cargo");
+        configure_statics(tmp.path(), Some(source), &mut test)?;
+        fs::write(&path, "changed during discovery")?;
+        configure_statics(tmp.path(), Some(source), &mut test)?;
+        assert_eq!(fs::read_to_string(&path)?, source);
+        let setting = |test: &Command| {
+            test.get_envs()
+                .find(|(key, _)| *key == "RUST_FABRIC_STATICS")
+                .map(|(_, value)| value.map(std::path::PathBuf::from))
+        };
+        assert_eq!(setting(&test), Some(Some(path)));
+        configure_statics(tmp.path(), None, &mut test)?;
+        assert_eq!(setting(&test), Some(None));
+        Ok(())
+    }
 }
