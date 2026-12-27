@@ -1,5 +1,27 @@
 use super::*;
 
+#[test]
+fn data_index_selects_exact_packaged_server_bytes_only() -> Result<()> {
+    let mut assets = Assets::default();
+    assets.add_json("assets/amber/models/block/slate.json".into(), json!({}))?;
+    assert!(assets.data_index().is_err());
+    let tag = "data/minecraft/tags/block/mineable/pickaxe.json";
+    let recipe = "data/amber/recipe/wall.json";
+    assets
+        .mining
+        .insert(tag.into(), BTreeSet::from(["amber:slate".into()]));
+    assets.add_json(
+        recipe.into(),
+        json!({"type":"minecraft:crafting_shapeless"}),
+    )?;
+    let mut files = BTreeMap::new();
+    assets.package(&mut files)?;
+    let hash = |path: &str| crate::tools::digest(&files[path]);
+    let expected = format!("{} {recipe}\n{} {tag}\n", hash(recipe), hash(tag));
+    assert_eq!(assets.data_index()?, expected.as_bytes());
+    Ok(())
+}
+
 fn record(kind: &str, id: &str, fields: &[(&str, &str)]) -> Vec<u8> {
     let bytes = serde_json::to_vec(&(kind, id, fields)).unwrap();
     [PREFIX, BASE64_NOPAD.encode(&bytes).as_bytes(), b"]__"].concat()

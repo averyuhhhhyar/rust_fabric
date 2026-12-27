@@ -318,6 +318,7 @@ pub mod __private {
     pub use fabric_bindings::if_content_attachment_observe;
     pub use fabric_bindings::if_content_creative_tabs;
     pub use fabric_bindings::if_content_custom_fluids;
+    pub use fabric_bindings::if_content_dynamic_path;
     pub use fabric_bindings::if_content_item_fluids;
     pub use fabric_bindings::if_content_providers;
     pub use fabric_bindings::if_content_registry_tables;

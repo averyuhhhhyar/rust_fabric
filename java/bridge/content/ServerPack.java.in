@@ -1,0 +1,80 @@
+package @PACKAGE@;
+
+import com.google.common.hash.HashCode;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.concurrent.CompletableFuture;
+import net.fabricmc.fabric.api.datagen.v1.DataGeneratorEntrypoint;
+import net.fabricmc.fabric.api.datagen.v1.FabricDataGenerator;
+import net.fabricmc.fabric.api.datagen.v1.FabricPackOutput;
+import net.minecraft.data.CachedOutput;
+import net.minecraft.data.DataProvider;
+
+/** Run only under Fabric datagen. The Rust packager already produced the final JSON. */
+public final class ServerPack implements DataGeneratorEntrypoint {
+    @Override public void onInitializeDataGenerator(FabricDataGenerator generator) {
+        generator.createPack().addProvider(Provider::new);
+    }
+
+    private record Provider(FabricPackOutput output) implements DataProvider {
+        @Override public String getName() {
+            return "Rust Fabric data for " + output.getModId();
+        }
+
+        private byte[] read(String name) throws IOException {
+            // A namespace can be shared by multiple mods, especially for tags.
+            var path = output.getModContainer().findPath(name)
+                    .orElseThrow(() -> new IOException("Missing generated resource " + name));
+            try (var stream = Files.newInputStream(path)) {
+                var bytes = stream.readNBytes(@MAX@ + 1);
+                if (bytes.length > @MAX@) throw new IOException("Oversized generated resource " + name);
+                return bytes;
+            }
+        }
+
+        @Override public CompletableFuture<?> run(CachedOutput cache) {
+            try {
+                var digest = MessageDigest.getInstance("SHA-256");
+                var index = new String(read("@INDEX@"), StandardCharsets.US_ASCII);
+                Path root = output.getOutputFolder();
+                String previous = "";
+                var lines = index.lines().iterator();
+                while (lines.hasNext()) {
+                    String line = lines.next();
+                    if (line.length() <= 65 || line.charAt(64) != ' ') {
+                        throw new IOException("Invalid Rust Fabric data index");
+                    }
+                    String name = line.substring(65);
+                    if (name.compareTo(previous) <= 0 || !name.matches("data/[a-z0-9_.-]+/[a-z0-9_./-]+\\.json")) {
+                        throw new IOException("Invalid Rust Fabric data path " + name);
+                    }
+                    Path destination = root;
+                    for (String part : name.split("/")) {
+                        if (part.isEmpty() || part.equals(".") || part.equals("..")) {
+                            throw new IOException("Invalid Rust Fabric data path " + name);
+                        }
+                        destination = destination.resolve(part);
+                        if (Files.isSymbolicLink(destination)) {
+                            throw new IOException("Symbolic link in generated output " + destination);
+                        }
+                    }
+                    byte[] data = read(name);
+                    var hash = HashCode.fromBytes(digest.digest(data));
+                    if (!hash.toString().equals(line.substring(0, 64))) {
+                        throw new IOException("Mismatched generated resource " + name);
+                    }
+                    cache.writeIfNeeded(destination, data, hash);
+                    previous = name;
+                }
+                if (previous.isEmpty()) throw new IOException("Empty Rust Fabric data index");
+                return CompletableFuture.completedFuture(null);
+            } catch (IOException | NoSuchAlgorithmException failure) {
+                return CompletableFuture.failedFuture(failure);
+            }
+        }
+    }
+}

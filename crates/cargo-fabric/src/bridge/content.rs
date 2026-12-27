@@ -678,6 +678,7 @@ mod tests {
             (Mode::Selected, vec!["content.creative"], true),
             (Mode::Selected, vec!["content.weathering"], false),
             (Mode::Selected, vec!["content.fire_odds"], false),
+            (Mode::Selected, vec!["content.dynamic_path"], false),
             (Mode::Selected, vec!["content.land_path"], false),
             (Mode::Selected, vec!["content.oxidation"], false),
             (Mode::Selected, vec!["content.waxing"], false),
@@ -686,6 +687,7 @@ mod tests {
                 Mode::Selected,
                 vec![
                     "content.fire_odds",
+                    "content.dynamic_path",
                     "content.land_path",
                     "content.oxidation",
                     "content.waxing",
@@ -908,7 +910,11 @@ mod tests {
                     ),
                     ("content.game_event", "VibrationFrequencyRegistry.register"),
                     ("content.fire_odds", "FlammableBlockRegistry"),
-                    ("content.land_path", "LandPathTypeRegistry"),
+                    ("content.land_path", "LandPathTypeRegistry.register("),
+                    (
+                        "content.dynamic_path",
+                        "LandPathTypeRegistry.registerDynamic(",
+                    ),
                     ("content.oxidation", "registerNextStage"),
                     ("content.waxing", "registerWaxable"),
                     (

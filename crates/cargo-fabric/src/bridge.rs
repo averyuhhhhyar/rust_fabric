@@ -24,6 +24,7 @@ use zip::ZipArchive;
 mod client;
 mod commands;
 mod content;
+mod datagen;
 mod filter_validation;
 mod filters;
 mod hooks;
@@ -70,7 +71,7 @@ const INITIALIZERS: [(&str, &str, &str, &str); 4] = [
     ),
 ];
 
-fn metadata(m: &Mod, package: &Package) -> Result<Value> {
+fn metadata(m: &Mod, package: &Package, plan: &Plan) -> Result<Value> {
     ensure!(
         m.package == package.name.as_str(),
         "native library belongs to {}, expected {}",
@@ -152,6 +153,13 @@ fn metadata(m: &Mod, package: &Package) -> Result<Value> {
         if m.flags & (1 << index) != 0 {
             doc["entrypoints"][key] = json!([format!("{}.{}{}", m.namespace, m.class, suffix)]);
         }
+    }
+    if plan.includes("content.datagen") {
+        ensure!(
+            m.flags & 7 != 2,
+            "fabric-datagen requires a server-compatible mod"
+        );
+        doc["entrypoints"]["fabric-datagen"] = json!([format!("{}.ServerPack", m.namespace)]);
     }
     // Preserve optional JVM-facing entrypoints (including custom mod APIs)
     // alongside the initializer traits inferred by the Rust compiler.
@@ -628,11 +636,18 @@ fn prepare_java(
     fs::write(&native, body)?;
     let mut javac = tools.java("javac")?;
     let sources = hooks::java_sources(package, tmp, &mut javac)?;
+    let mut groups = Vec::new();
+    if needs_authlib(plan) {
+        groups.push("authlib");
+    }
+    if plan.includes("content.datagen") {
+        groups.extend(["fabric-datagen", "guava"]);
+    }
     let provided = tools.java_provided(
         &package.metadata["fabric"],
         sources,
         needs_netty(plan),
-        needs_authlib(plan),
+        &groups,
         &nested,
     )?;
     let mut cp = if hooks::mixins(m) || sources {
@@ -710,6 +725,7 @@ fn prepare_java(
         )?;
         javac.arg(path);
     }
+    datagen::compile(m, plan, tmp, &mut javac)?;
     client::compile(m, plan, tmp, &mut javac)?;
     commands::compile(m, plan, tmp, &mut javac)?;
     content::compile(m, plan, tmp, &mut javac)?;
@@ -825,7 +841,10 @@ pub fn package(
         libs.iter().all(|l| &l.metadata == m),
         "platforms disagree on metadata, initializer traits or binding usage. Align target-specific code or use --full-api on all targets"
     );
-    let info = metadata(m, &project.package)?;
+    let selection = m.selection()?;
+    let plan = selection.plan()?;
+    ensure!(!plan.probing(), "cannot package a discovery library");
+    let info = metadata(m, &project.package, &plan)?;
     let artifact = m
         .artifact
         .as_deref()
@@ -842,9 +861,6 @@ pub fn package(
     }
     fs::create_dir_all(&project.target)?;
     let tmp = tempdir_in(&project.target)?;
-    let selection = m.selection()?;
-    let plan = selection.plan()?;
-    ensure!(!plan.probing(), "cannot package a discovery library");
     let mut files = BTreeMap::new();
     let mut modules = nested::package(&project.package, &m.id, tmp.path(), &mut files)?;
     let settings = &project.package.metadata["fabric"];
@@ -921,6 +937,7 @@ pub fn package(
     }
     hooks::resources(&project.package, &info, &mut files)?;
     m.assets.package(&mut files)?;
+    datagen::package(m, &plan, &mut files)?;
     if let Some(icon) = info["icon"].as_str() {
         ensure!(files.contains_key(icon), "missing resources/{icon}");
     }
@@ -1283,15 +1300,36 @@ fn check_authored_entrypoints(
 
 // The verification JVM loads NativeBridge alone. Check the generated Fabric
 // entrypoints without loading game classes or running user initialization.
-fn check_initializers(archive: &mut ZipArchive<fs::File>, m: &Mod, prefix: &str) -> Result<()> {
+fn check_initializers(
+    archive: &mut ZipArchive<fs::File>,
+    m: &Mod,
+    prefix: &str,
+    plan: &Plan,
+) -> Result<()> {
     use cafebabe::{ClassAccessFlags as Class, MethodAccessFlags as Method};
 
     let mut bytes = Vec::new();
-    for (i, (_, suffix, interface, callback)) in INITIALIZERS.iter().enumerate() {
-        if m.flags & (1 << i) == 0 {
-            continue;
-        }
-        let name = format!("{prefix}/{}{suffix}", m.class);
+    let standard = INITIALIZERS
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| m.flags & (1 << i) != 0)
+        .map(|(_, &(_, suffix, interface, callback))| {
+            (
+                format!("{prefix}/{}{suffix}", m.class),
+                interface,
+                callback,
+                "()V",
+            )
+        });
+    let datagen = plan.includes("content.datagen").then(|| {
+        (
+            format!("{prefix}/ServerPack"),
+            "net.fabricmc.fabric.api.datagen.v1.DataGeneratorEntrypoint",
+            "onInitializeDataGenerator",
+            "(Lnet/fabricmc/fabric/api/datagen/v1/FabricDataGenerator;)V",
+        )
+    });
+    for (name, interface, callback, signature) in standard.chain(datagen) {
         let path = format!("{name}.class");
         bytes.clear();
         archive
@@ -1316,7 +1354,7 @@ fn check_initializers(archive: &mut ZipArchive<fs::File>, m: &Mod, prefix: &str)
                     .any(|implemented| **implemented == expected),
             "expected public Fabric initializer {name} implementing {interface}"
         );
-        for method in ["<init>", *callback] {
+        for (method, descriptor) in [("<init>", "()V"), (callback, signature)] {
             ensure!(
                 class.methods.iter().any(|m| {
                     *m.name == *method
@@ -1324,9 +1362,9 @@ fn check_initializers(archive: &mut ZipArchive<fs::File>, m: &Mod, prefix: &str)
                         && !m
                             .access_flags
                             .intersects(Method::STATIC | Method::NATIVE | Method::ABSTRACT)
-                        && m.descriptor.to_string() == "()V"
+                        && m.descriptor.to_string() == descriptor
                 }),
-                "missing public Fabric initializer method {name}.{method}()V"
+                "missing public Fabric initializer method {name}.{method}{descriptor}"
             );
         }
     }
@@ -1383,7 +1421,7 @@ fn inspect(project: &Project, jar: &Path) -> Result<String> {
     let plan = m.selection()?.plan()?;
     ensure!(!plan.probing(), "cannot load a discovery library");
     ensure!(
-        info == metadata(&m, &project.package)?,
+        info == metadata(&m, &project.package, &plan)?,
         "fabric.mod.json disagrees with the selected crate or native entrypoints"
     );
     ensure!(
@@ -1460,7 +1498,8 @@ fn inspect(project: &Project, jar: &Path) -> Result<String> {
         );
     }
     check_authored_entrypoints(&archive, &m, &prefix, &project.package.metadata["fabric"])?;
-    check_initializers(&mut archive, &m, &prefix)?;
+    datagen::inspect(&m, &plan, &mut archive, &prefix)?;
+    check_initializers(&mut archive, &m, &prefix, &plan)?;
     Ok(m.namespace)
 }
 

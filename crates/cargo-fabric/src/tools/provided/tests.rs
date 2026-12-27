@@ -14,7 +14,7 @@ fn absent_selection_has_no_dependencies_or_downloads() -> Result<()> {
     let tmp = tempdir()?;
     let tools = Tools::in_directory(tmp.path(), true)?;
     for sources in [false, true] {
-        let supplied = tools.java_provided(&json!({}), sources, false, false, &[])?;
+        let supplied = tools.java_provided(&json!({}), sources, false, &[], &[])?;
         assert!(supplied.paths.is_empty());
         assert!(supplied.classes.is_empty());
     }
@@ -27,18 +27,42 @@ fn profile_adapters_reuse_explicit_game_supplied_authlib() -> Result<()> {
     let tmp = tempdir()?;
     let tools = Tools::in_directory(tmp.path(), true)?;
     let mut implicit = tools.manifest.select_provided(&json!({}), false)?;
-    tools.manifest.add_authlib(&mut implicit)?;
+    tools.manifest.add_group("authlib", &mut implicit)?;
     let options = json!({"java-provided": ["authlib"]});
     let mut explicit = tools.manifest.select_provided(&options, true)?;
-    tools.manifest.add_authlib(&mut explicit)?;
+    tools.manifest.add_group("authlib", &mut explicit)?;
     assert_eq!(implicit.len(), 1);
     assert_eq!(explicit.len(), 1);
     assert_eq!(implicit[0].1, explicit[0].1);
     assert!(implicit[0].0.contains("/com/mojang/authlib/"));
     assert!(
         tools
-            .java_provided(&json!({}), false, false, true, &[])
+            .java_provided(&json!({}), false, false, &["authlib"], &[])
             .is_err()
+    );
+    Ok(())
+}
+
+#[test]
+fn datagen_provider_dependencies_are_opt_in_and_deduplicated() -> Result<()> {
+    let tmp = tempdir()?;
+    let tools = Tools::in_directory(tmp.path(), true)?;
+    let mut selected = tools
+        .manifest
+        .select_provided(&json!({"java-provided":["guava"]}), true)?;
+    let count = selected.len();
+    for name in ["fabric-datagen", "guava"] {
+        tools.manifest.add_group(name, &mut selected)?;
+    }
+    assert_eq!(selected.len(), count + 1);
+    let module = "/fabric-data-generation-api-v1/";
+    assert!(selected.last().unwrap().0.contains(module));
+    assert!(
+        !tools
+            .manifest
+            .classpath
+            .iter()
+            .any(|dep| dep.0.contains(module))
     );
     Ok(())
 }
@@ -54,7 +78,7 @@ fn play_only_uses_game_supplied_buffer_classes() -> Result<()> {
     }
     assert!(
         tools
-            .java_provided(&json!({}), false, true, false, &[])
+            .java_provided(&json!({}), false, true, &[], &[])
             .is_err()
     );
     Ok(())
@@ -76,14 +100,14 @@ fn selection_validation_precedes_network_and_cache_access() -> Result<()> {
         let options = json!({"java-provided": entries});
         assert!(
             tools
-                .java_provided(&options, true, false, false, &[])
+                .java_provided(&options, true, false, &[], &[])
                 .is_err()
         );
     }
     let options = json!({"java-provided": ["guava"]});
     assert!(
         tools
-            .java_provided(&options, false, false, false, &[])
+            .java_provided(&options, false, false, &[], &[])
             .is_err()
     );
     assert!(!tools.root.join("downloads").exists());
@@ -136,7 +160,7 @@ fn guava_future_annotations_are_a_separate_compile_only_group() -> Result<()> {
     assert!(annotation.0.ends_with("/j2objc-annotations-3.1.jar"));
     assert!(!tools.manifest.classpath.iter().any(|d| d.1 == annotation.1));
     let settings = json!({"java-provided": ["guava-annotations"]});
-    let missing = tools.java_provided(&settings, true, false, false, &[]);
+    let missing = tools.java_provided(&settings, true, false, &[], &[]);
     let error = missing.err().context("unexpected offline cache hit")?;
     assert!(error.to_string().contains(&annotation.0), "{error:#}");
     Ok(())
@@ -166,7 +190,7 @@ fn cache_integrity_and_shadowing_cover_direct_and_nested_classes() -> Result<()>
         )],
     );
     let options = json!({"java-provided":["sample"]});
-    let selected = tools.java_provided(&options, true, false, false, &[])?;
+    let selected = tools.java_provided(&options, true, false, &[], &[])?;
     assert_eq!(selected.paths.as_slice(), std::slice::from_ref(&path));
     assert_eq!(tools.classpath_pin(&path), Some(sha.as_str()));
     for name in [
@@ -180,13 +204,13 @@ fn cache_integrity_and_shadowing_cover_direct_and_nested_classes() -> Result<()>
     fs::write(&nested, &payload)?;
     assert!(
         tools
-            .java_provided(&options, true, false, false, &[nested])
+            .java_provided(&options, true, false, &[], &[nested])
             .is_err()
     );
     fs::write(&path, jar("sample/Altered")?)?;
     assert!(
         tools
-            .java_provided(&options, true, false, false, &[])
+            .java_provided(&options, true, false, &[], &[])
             .is_err()
     );
     Ok(())

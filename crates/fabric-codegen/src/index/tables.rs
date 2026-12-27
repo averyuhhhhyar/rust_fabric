@@ -19,6 +19,11 @@ pub(super) fn append(mut add: impl FnMut(ApiEntry)) {
             "FlammableBlockRegistry.add",
         ),
         (
+            "content.dynamic_path",
+            "BlockKey::dynamic_land_path(fn(tables::LandPathQuery) -> Option<tables::LandPath>) -> Result<BlockKey, RegistrationError>",
+            "LandPathTypeRegistry.registerDynamic",
+        ),
+        (
             "content.land_path",
             "BlockKey::land_path(Option<tables::LandPath>, Option<tables::LandPath>) -> Result<BlockKey, RegistrationError>",
             "LandPathTypeRegistry.register",
@@ -116,6 +121,11 @@ mod tests {
                 "BlockKey::flammable",
                 "content.fire_odds",
                 "FlammableBlockRegistry.add",
+            ),
+            (
+                "BlockKey::dynamic_land_path",
+                "content.dynamic_path",
+                "LandPathTypeRegistry.registerDynamic",
             ),
             (
                 "BlockKey::land_path",

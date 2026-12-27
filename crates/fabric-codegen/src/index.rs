@@ -691,6 +691,10 @@ pub fn lookup(query: &str) -> Result<Vec<ApiEntry>> {
             "fabric::content::BiomeSelector::valid_for_structure(EntryKey<tags::registry::Structure>) -> BiomeSelector",
         ),
         (
+            "content.datagen",
+            "fabric::content::DataGenerator::server_pack()",
+        ),
+        (
             "content.biome_spawns",
             "fabric::content::BiomeSpawns::register(id, impl Into<BiomeSelector>) -> Result<(), RegistrationError>",
         ),
@@ -969,6 +973,10 @@ mod tests {
         assert_eq!(
             lookup("BiomeSpawns::register")?[0].key,
             "content.biome_spawns"
+        );
+        assert_eq!(
+            lookup("DataGenerator::server_pack")?[0].key,
+            "content.datagen"
         );
         assert_eq!(lookup("BiomePatch::register")?[0].key, "content.climate");
         assert_eq!(lookup("surface_scatter!")?[0].key, "content.data");

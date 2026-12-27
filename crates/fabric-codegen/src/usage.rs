@@ -278,6 +278,7 @@ pub(super) fn schema_fingerprint(catalog: &str, statics: &str) -> String {
     digest.update(
         b":attachments-v2:RFA1:u16-key:flags-bool1-persistent2-copy4-watch8:slot32:present32+value32:observe-slot32-uuid128-before64-after64",
     );
+    digest.update(b":dynamic-path-v1:RFC2:op8:slot-xyz-min-height-light4-neighbor1-path32");
     digest.update(b":hero-gift-v1:RFC2:table16-op7-profession16");
     digest.update(b":game-event-v1:RFC2:6-radius8-frequency8:emit-id-xyz32-status32");
     digest.update(
@@ -372,6 +373,7 @@ pub fn linked_registration(key: &str) -> bool {
     matches!(
         key,
         "content.items"
+            | "content.datagen"
             | "content.data"
             | "content.item_use"
             | "content.creative"
@@ -381,6 +383,8 @@ pub fn linked_registration(key: &str) -> bool {
             | "content.game_event"
             | "content.game_event.emit.v1"
             | "content.fire_odds"
+            | "content.dynamic_path"
+            | "content.path_kinds"
             | "content.land_path"
             | "content.oxidation"
             | "content.waxing"
@@ -1007,6 +1011,7 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
         "content.block_item".into(),
         vec!["content.blocks".into(), "content.items".into()],
     );
+    graph.insert("content.datagen".into(), vec!["content.data".into()]);
     graph.insert("content.data".into(), vec![]);
     graph.insert("content.items".into(), vec![]);
     graph.insert("content.mobs".into(), vec![]);
@@ -1053,12 +1058,15 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
         "content.hero_gift",
         "content.game_event",
         "content.fire_odds",
-        "content.land_path",
+        "content.path_kinds",
         "content.oxidation",
         "content.waxing",
         "content.farmer_compost",
     ] {
         graph.insert(key.into(), vec!["content.registry_tables".into()]);
+    }
+    for key in ["content.land_path", "content.dynamic_path"] {
+        graph.insert(key.into(), vec!["content.path_kinds".into()]);
     }
     graph.insert("content.creative_tabs".into(), vec![]);
     for key in ["content.tab_create", "content.tab_edit"] {
@@ -1316,6 +1324,10 @@ pub fn prepare(dir: &Path, selection: &Selection) -> Result<PathBuf> {
             plan.includes("content.game_event.emit.v1"),
         ),
         ("content_fire_odds", plan.includes("content.fire_odds")),
+        (
+            "content_dynamic_path",
+            plan.includes("content.dynamic_path"),
+        ),
         ("content_land_path", plan.includes("content.land_path")),
         ("content_oxidation", plan.includes("content.oxidation")),
         ("content_waxing", plan.includes("content.waxing")),
@@ -1534,6 +1546,7 @@ pub fn prepare(dir: &Path, selection: &Selection) -> Result<PathBuf> {
         ("content_block_tick", plan.includes("content.block_tick")),
         ("content_block_use", plan.includes("content.block_use")),
         ("content_block_item", plan.includes("content.block_item")),
+        ("content_datagen", plan.includes("content.datagen")),
         ("content_data", plan.includes("content.data")),
         ("content_items", plan.includes("content.items")),
         ("content_mobs", plan.includes("content.mobs")),
@@ -2106,6 +2119,7 @@ mod tests {
             "content.fire_odds",
             "content.hero_gift",
             "content.game_event",
+            "content.dynamic_path",
             "content.land_path",
             "content.oxidation",
             "content.waxing",
@@ -2120,6 +2134,10 @@ mod tests {
         for key in features {
             let plan = select(&[key])?;
             assert!(plan.includes("content.registry_tables"));
+            assert_eq!(
+                plan.includes("content.path_kinds"),
+                matches!(key, "content.land_path" | "content.dynamic_path")
+            );
             for other in features {
                 assert_eq!(plan.includes(other), key == other);
             }
@@ -2456,6 +2474,26 @@ mod tests {
         }
         assert!(
             !Selection::new(Mode::Full, Default::default())
+                .plan()?
+                .includes(key)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn only_a_datagen_request_selects_the_provider() -> Result<()> {
+        let key = "content.datagen";
+        let plan = select(&[key])?;
+        assert!(plan.includes("content.data") && plan.includes(key) && plan.events.is_empty());
+        assert!(!plan.includes("content.items") && !plan.includes("content.biome_features"));
+        assert!(!select(&["content.data"])?.includes(key));
+        assert!(
+            !Selection::new(Mode::Full, Default::default())
+                .plan()?
+                .includes(key)
+        );
+        assert!(
+            Selection::new(Mode::Full, [key.to_owned()].into())
                 .plan()?
                 .includes(key)
         );

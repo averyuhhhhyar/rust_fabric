@@ -351,6 +351,7 @@ impl Tools {
         let commands = plan.includes("server.commands");
         let permissions = plan.includes("server.permissions");
         let game = custom_events
+            || plan.includes("content.datagen")
             || plan.includes("content.items")
             || plan.includes("content.custom_fluids")
             || plan.includes("content.transfer_api")

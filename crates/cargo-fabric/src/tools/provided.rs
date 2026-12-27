@@ -18,12 +18,12 @@ pub(crate) struct Provided {
 impl Manifest {
     // A project with custom Java sources may already have opted into
     // the same compile-only group. Load and inspect each artifact once.
-    fn add_authlib<'a>(&'a self, downloads: &mut Vec<&'a Download>) -> Result<()> {
+    fn add_group<'a>(&'a self, name: &str, downloads: &mut Vec<&'a Download>) -> Result<()> {
         let pins = self
             .provided
-            .get("authlib")
-            .context("missing Authlib group")?;
-        ensure!(!pins.is_empty(), "empty Authlib group");
+            .get(name)
+            .with_context(|| format!("missing {name} group"))?;
+        ensure!(!pins.is_empty(), "empty {name} group");
         for pin in pins {
             if !downloads.iter().any(|entry| entry.1 == pin.1) {
                 downloads.push(pin);
@@ -72,12 +72,12 @@ impl Tools {
         settings: &Value,
         sources: bool,
         netty: bool,
-        authlib: bool,
+        groups: &[&str],
         nested: &[PathBuf],
     ) -> Result<Provided> {
         let mut downloads = self.manifest.select_provided(settings, sources)?;
-        if authlib {
-            self.manifest.add_authlib(&mut downloads)?;
+        for name in groups {
+            self.manifest.add_group(name, &mut downloads)?;
         }
         if netty {
             downloads.extend(&self.manifest.play);

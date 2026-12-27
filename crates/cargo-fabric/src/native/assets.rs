@@ -246,6 +246,33 @@ impl Assets {
         Ok(())
     }
 
+    /// Pin only the server data produced from Rust declarations. In
+    /// particular, a mining tag may live under the minecraft namespace.
+    pub(crate) fn data_index(&self) -> Result<Vec<u8>> {
+        use crate::tools::digest;
+        use std::fmt::Write;
+
+        let mut selected = BTreeMap::new();
+        for (name, data) in &self.generated {
+            if name.starts_with("data/") {
+                selected.insert(name, digest(data));
+            }
+        }
+        for (name, ids) in &self.mining {
+            selected.insert(name, digest(&data::tag_file(ids)?));
+        }
+        ensure!(
+            !selected.is_empty(),
+            "server_pack requires at least one generated data file"
+        );
+        let mut index = String::new();
+        for (name, hash) in selected {
+            writeln!(index, "{hash} {name}")?;
+            ensure!(index.len() <= MAX_FILE, "oversized Rust Fabric data index");
+        }
+        Ok(index.into_bytes())
+    }
+
     pub fn paths(&self) -> Vec<&str> {
         self.generated
             .keys()

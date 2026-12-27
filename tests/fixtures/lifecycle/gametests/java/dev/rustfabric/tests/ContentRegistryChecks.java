@@ -96,6 +96,21 @@ final class ContentRegistryChecks {
                 && LandPathTypeRegistry.getPathType(state, level, pos, true) == PathType.FIRE_IN_NEIGHBOR
                 && LandPathTypeRegistry.getPathType(Blocks.STONE.defaultBlockState(), level, pos, false) == null,
                 "Land traversal and neighbor paths");
+            var lit = net.minecraft.world.level.block.state.properties.BlockStateProperties.LIT;
+            var dark = block("dial").defaultBlockState().setValue(lit, false);
+            level.setBlockAndUpdate(pos, dark);
+            check(LandPathTypeRegistry.getPathType(level.getBlockState(pos), level, pos, false) == null,
+                "Unlit dial delegates to the game");
+            level.setBlockAndUpdate(pos, dark.setValue(lit, true));
+            var hot = level.getBlockState(pos);
+            check(LandPathTypeRegistry.getPathType(hot, level, pos, false) == PathType.FIRE
+                    && LandPathTypeRegistry.getPathType(hot, level, pos, true) == PathType.FIRE_IN_NEIGHBOR,
+                "Dynamic callback reads the changed state and neighbor flag");
+            var chime = block("chime").defaultBlockState();
+            var bottom = new BlockPos(pos.getX(), level.getMinY(), pos.getZ());
+            check(LandPathTypeRegistry.getPathType(chime, level, bottom, false) == PathType.BLOCKED
+                    && LandPathTypeRegistry.getPathType(chime, level, bottom.above(), false) == null,
+                "Second callback has its own slot and receives the position and world bounds");
         } finally {
             level.setBlockAndUpdate(pos, old);
         }

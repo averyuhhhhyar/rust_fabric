@@ -144,6 +144,36 @@
 //! covers any generated recipe unlock. Keep referenced IDs available whenever
 //! the condition holds, including parents and rewards.
 
+/// Opt into Fabric's dedicated data-generation launcher.
+///
+/// The Rust packager forms a provider from reachable data declarations.
+/// Generation needs no game handles, a running client or a second native
+/// callback. The entrypoint is independent of the ordinary initializer.
+///
+/// ```
+/// use fabric::content::{DataGenerator, item_tag};
+///
+/// fn declare() {
+///     DataGenerator::server_pack();
+///     item_tag!("amber:materials", values = ["minecraft:amethyst_shard"]);
+/// }
+/// ```
+pub struct DataGenerator;
+impl DataGenerator {
+    /// Export all server data generated from this crate's declarations,
+    /// including mining tags. Call in reachable common initialization code.
+    /// Repeated requests select one provider. Packaging rejects an empty
+    /// selection. Authored files under `resources` are never copied.
+    ///
+    /// Use a dedicated output directory. Minecraft may delete stale files.
+    #[inline]
+    pub fn server_pack() {
+        if !fabric_bindings::CONTENT_DATAGEN {
+            let _ = fabric_bindings::omitted::<()>("__rustfabric_use_v2[content.datagen]__");
+        }
+    }
+}
+
 pub mod attachment;
 pub mod creative;
 pub mod tables;

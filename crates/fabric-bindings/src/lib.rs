@@ -581,6 +581,9 @@ macro_rules! if_content_blocks {
 #[doc(hidden)]
 pub const CONTENT_BLOCK_ITEM: bool = cfg!(rf_content_block_item);
 
+#[doc(hidden)]
+pub const CONTENT_DATAGEN: bool = cfg!(rf_content_datagen);
+
 // The discovery binary keeps just the feature edge. Only selected code emits
 // the payload, so dead declarations and data-only mods require no Java glue.
 #[cfg(not(rf_content_data))]
@@ -699,6 +702,8 @@ pub const CONTENT_GAME_EVENT_EMIT: bool = cfg!(rf_content_game_event_emit);
 #[doc(hidden)]
 pub const CONTENT_FIRE_ODDS: bool = cfg!(rf_content_fire_odds);
 #[doc(hidden)]
+pub const CONTENT_DYNAMIC_PATH: bool = cfg!(rf_content_dynamic_path);
+#[doc(hidden)]
 pub const CONTENT_LAND_PATH: bool = cfg!(rf_content_land_path);
 #[doc(hidden)]
 pub const CONTENT_OXIDATION: bool = cfg!(rf_content_oxidation);
@@ -706,6 +711,18 @@ pub const CONTENT_OXIDATION: bool = cfg!(rf_content_oxidation);
 pub const CONTENT_WAXING: bool = cfg!(rf_content_waxing);
 #[doc(hidden)]
 pub const CONTENT_FARMER_COMPOST: bool = cfg!(rf_content_farmer_compost);
+#[cfg(rf_content_dynamic_path)]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! if_content_dynamic_path {
+    ($($body:tt)*) => { $($body)* };
+}
+#[cfg(not(rf_content_dynamic_path))]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! if_content_dynamic_path {
+    ($($body:tt)*) => {};
+}
 #[cfg(rf_content_registry_tables)]
 #[doc(hidden)]
 #[macro_export]

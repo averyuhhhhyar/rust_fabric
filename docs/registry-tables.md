@@ -124,3 +124,30 @@ occlusion and sensor cooldown still apply. An unregistered key or an origin
 outside the world or its loaded chunks returns `false`. The bridge rejects
 client and off-thread calls. Emitting an existing vanilla or modded event
 requires only its parsed key.
+
+## Dynamic land paths
+
+Use `BlockKey::dynamic_land_path` when traversal depends on block state or
+location. For a powered hazard, register a classifier during common init.
+
+```rust
+use fabric::content::{BlockKey, RegistrationError, tables::LandPath};
+
+fn register_path() -> Result<(), RegistrationError> {
+    BlockKey::parse("amber:heater")?.dynamic_land_path(|q| {
+        match (q.light_emission, q.neighbor) {
+            (0, _) => None,
+            (_, false) => Some(LandPath::Fire),
+            (_, true) => Some(LandPath::FireInNeighbor),
+        }
+    })?;
+    Ok(())
+}
+```
+
+Each Fabric query enters Rust synchronously once with the position, level
+minimum Y and height, state emission (0–15) and neighbor flag. Return
+`None` to retain the game's classification. This function can run on a
+pathfinding thread. Use the values supplied, avoid blocking and keep world
+access on the game thread. A block may have one static or dynamic path
+declaration in this mod.

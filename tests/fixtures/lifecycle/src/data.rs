@@ -5,6 +5,7 @@ use fabric::content::{advancement, block_tag, item_tag, recipe};
 mod callbacks;
 
 pub fn pack() {
+    fabric::content::DataGenerator::server_pack();
     callbacks::register();
     let vein = fabric::content::ore!(
         "rustfabric_lifecycle:gold_vein",

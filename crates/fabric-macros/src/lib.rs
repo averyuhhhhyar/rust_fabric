@@ -442,6 +442,12 @@ fn expand(args: Tokens, item: ItemStruct) -> syn::Result<Tokens> {
                     rf::content_blocks(out)
                 }
             }
+            rf::if_content_dynamic_path! {
+                #[::fabric::java_export(class = #content_api, abi = "panama", name = "landPath")]
+                fn __rf_land_path(slot:i32, x:i32, y:i32, z:i32, min_y:i32, height:i32, flags:i32) -> i32 {
+                    ::fabric::content::tables::land_path(slot,x,y,z,min_y,height,flags)
+                }
+            }
             rf::if_content_registry_tables! {
                 #[::fabric::java_export(class = #content_api, abi = "panama", name = "registryTables")]
                 fn __rf_registry_tables(out:&mut [u8])->i32 {

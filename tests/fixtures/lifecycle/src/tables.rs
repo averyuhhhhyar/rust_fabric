@@ -5,6 +5,16 @@ use fabric::content::{
 
 pub fn register() -> Result<(), RegistrationError> {
     register_ring()?;
+    BlockKey::parse("rustfabric_lifecycle:dial")?.dynamic_land_path(|q| {
+        match (q.light_emission, q.neighbor) {
+            (13, false) => Some(LandPath::Fire),
+            (13, true) => Some(LandPath::FireInNeighbor),
+            _ => None,
+        }
+    })?;
+    BlockKey::parse("rustfabric_lifecycle:chime")?.dynamic_land_path(|q| {
+        (q.position.y == q.min_y && q.height > 0).then_some(LandPath::Blocked)
+    })?;
     let gift = fabric::content::LootTableKey::parse("rustfabric_lifecycle:gifts/farmer")?;
     fabric::content::VillagerProfessionKey::parse("minecraft:farmer")?.hero_gift(gift)?;
     let bright = block!(

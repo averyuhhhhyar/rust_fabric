@@ -58,6 +58,12 @@
         "96d3dd843dc2911de01cdabcd50064cb9e860353102a0a78c96fd833d396fc7d"
       ]
     ],
+    "fabric-datagen": [
+      [
+        "https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-data-generation-api-v1/28.0.18+a5185b5eed/fabric-data-generation-api-v1-28.0.18+a5185b5eed.jar",
+        "748cf999725079df545d0258fd45c437938d57624f650622cbb5bca28487dfaa"
+      ]
+    ],
     "guava-annotations": [
       [
         "https://repo.maven.apache.org/maven2/com/google/j2objc/j2objc-annotations/3.1/j2objc-annotations-3.1.jar",

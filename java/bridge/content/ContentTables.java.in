@@ -4,7 +4,7 @@ import java.util.ArrayList;
 // @if content.fire_odds
 import net.fabricmc.fabric.api.registry.FlammableBlockRegistry;
 // @end
-// @if content.land_path
+// @if content.path_kinds
 import net.fabricmc.fabric.api.registry.LandPathTypeRegistry;
 import net.minecraft.world.level.pathfinder.PathType;
 // @end
@@ -27,6 +27,9 @@ final class ContentTables {
         // Resolve the entire batch first. Neither a missing entry nor a bad
         // descriptor should silently modify air or apply a partial batch.
         var changes = new ArrayList<Runnable>();
+        // @if content.dynamic_path
+        int classifiers = 0;
+        // @end
         while (data.hasRemaining()) {
             var id = key(data);
             switch (u8(data)) {
@@ -38,11 +41,20 @@ final class ContentTables {
                     changes.add(() -> FlammableBlockRegistry.getDefaultInstance().add(block, ignite, burn));
                 }
                 // @end
+                // @if content.dynamic_path
+                case 8 -> {
+                    var block = BuiltInRegistries.BLOCK.getOptional(id).orElseThrow();
+                    int slot = classifiers++;
+                    changes.add(() -> LandPathTypeRegistry.registerDynamic(block, (state, level, pos, neighbor) ->
+                        path(ContentApi.landPath(slot, pos.getX(), pos.getY(), pos.getZ(),
+                            level.getMinY(), level.getHeight(), state.getLightEmission() | (neighbor ? 16 : 0)))));
+                }
+                // @end
                 // @if content.land_path
                 case 2 -> {
                     var block = BuiltInRegistries.BLOCK.getOptional(id).orElseThrow();
-                    var here = path(data);
-                    var nearby = path(data);
+                    var here = path(u8(data));
+                    var nearby = path(u8(data));
                     if (here == null && nearby == null) throw invalid();
                     changes.add(() -> LandPathTypeRegistry.register(block, here, nearby));
                 }
@@ -108,9 +120,9 @@ final class ContentTables {
         changes.forEach(Runnable::run);
     }
 
-    // @if content.land_path
-    private static PathType path(ByteBuffer data) {
-        return switch (u8(data)) {
+    // @if content.path_kinds
+    private static PathType path(int value) {
+        return switch (value) {
             case 0 -> null;
             case 1 -> PathType.BLOCKED;
             case 2 -> PathType.OPEN;

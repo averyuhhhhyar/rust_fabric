@@ -32,7 +32,7 @@ pub enum CopperAge {
     Oxidized = 3,
 }
 
-/// Static land path classifications. The wire uses explicit tags, independent
+/// Land path classifications. The wire uses explicit tags, independent
 /// of the game's enum ordinals. Use `None` to retain vanilla classification.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
@@ -66,9 +66,26 @@ pub enum LandPath {
     BigMobsCloseToDanger = 27,
 }
 
+/// Immutable inputs to a dynamic land path classification. This can be called
+/// during pathfinding on a different thread and holds no live game references.
+#[derive(Clone, Copy, Debug)]
+pub struct LandPathQuery {
+    /// Current block being classified.
+    pub position: crate::server::blocks::BlockPos,
+    pub min_y: i32,
+    pub height: i32,
+    /// Emitted light of the supplied block state, in 0..=15.
+    pub light_emission: u8,
+    /// True when classifying a block adjacent to the path.
+    pub neighbor: bool,
+}
+
+type Classifier = fn(LandPathQuery) -> Option<LandPath>;
+
 #[derive(Default)]
 struct Rules {
     owner: &'static str,
+    paths: Vec<Classifier>,
     gifts: BTreeSet<Box<str>>,
     links: [Links; 7],
 }
@@ -84,6 +101,13 @@ thread_local! {
     static RULES: RefCell<Option<Rules>> = const { RefCell::new(None) };
 }
 
+// Publish classifiers only after a successful initializer and a complete drain.
+// Registration order in the batch gives the Java and native tables the same slots.
+thread_local! {
+    static PENDING: RefCell<Vec<Classifier>> = const { RefCell::new(Vec::new()) };
+}
+static PATHS: std::sync::OnceLock<Box<[Classifier]>> = std::sync::OnceLock::new();
+
 pub(super) fn initialize(owner: &'static str, run: impl FnOnce() -> i32) -> i32 {
     Batch::initialize(&BATCH, owner, b"RFC2", || {
         RULES.set(Some(Rules {
@@ -91,18 +115,48 @@ pub(super) fn initialize(owner: &'static str, run: impl FnOnce() -> i32) -> i32 
             ..Rules::default()
         }));
         let status = run();
-        RULES.set(None);
+        let registered = RULES.take();
+        if fabric_bindings::CONTENT_DYNAMIC_PATH && status >= 0 {
+            PENDING.set(registered.unwrap().paths);
+        }
         status
     })
 }
 
 #[doc(hidden)]
 pub fn take(out: &mut [u8]) -> i32 {
-    BATCH.with(|b| b.take(out))
+    let n = BATCH.with(|b| b.take(out));
+    if fabric_bindings::CONTENT_DYNAMIC_PATH && n >= 0 {
+        let pending = PENDING.take();
+        if !pending.is_empty() && PATHS.set(pending.into_boxed_slice()).is_err() {
+            return -1;
+        }
+    }
+    n
+}
+
+fabric_bindings::if_content_dynamic_path! {
+    #[doc(hidden)]
+    pub fn land_path(slot:i32,x:i32,y:i32,z:i32,min_y:i32,height:i32,flags:i32)->i32 {
+        let Some(callback) = PATHS.get().and_then(|callbacks| callbacks.get(slot as usize)) else {
+            return -1;
+        };
+        if !(0..=31).contains(&flags) || height<=0 {
+            return -1;
+        }
+        callback(LandPathQuery {
+            position:crate::server::blocks::BlockPos::new(x,y,z),
+            min_y,
+            height,
+            light_emission:(flags & 15) as u8,
+            neighbor: flags & 16 != 0,
+        }).map_or(0,|path|path as i32)
+    }
 }
 
 const FIRE: u8 = 1;
 const PATH: u8 = 2;
+const DYNAMIC: u8 = 8;
 const NEXT: u8 = 3;
 const WAX: u8 = 4;
 const FARMER: u8 = 5;
@@ -121,7 +175,8 @@ fn record(
         if !owned(key) {
             return Err(ForeignNamespace);
         }
-        if r.links[op as usize].entries.contains_key(key) {
+        let index = if op == DYNAMIC { PATH } else { op } as usize;
+        if r.links[index].entries.contains_key(key) {
             return Err(Duplicate);
         }
         let dest = target.map(BlockKey::as_str).unwrap_or_default();
@@ -129,7 +184,7 @@ fn record(
             if !owned(dest) {
                 return Err(ForeignNamespace);
             }
-            if r.links[op as usize].incoming.contains(dest) {
+            if r.links[index].incoming.contains(dest) {
                 return Err(Duplicate);
             }
             // Oxidation chains are acyclic and may be declared in any order.
@@ -164,11 +219,11 @@ fn record(
             let mut buf = n.to_be_bytes().to_vec();
             buf.extend_from_slice(dest.as_bytes());
             BATCH.with(|b| b.append_action(key, op, &buf))?;
-            r.links[op as usize].incoming.insert(dest.into());
+            r.links[index].incoming.insert(dest.into());
         } else {
             BATCH.with(|b| b.append_action(key, op, tail))?;
         }
-        r.links[op as usize].entries.insert(key.into(), dest.into());
+        r.links[index].entries.insert(key.into(), dest.into());
         Ok(())
     })
 }
@@ -181,6 +236,39 @@ macro_rules! select {
             return std::hint::black_box(Err(RegistrationError::OutsideInitializer));
         }
     };
+}
+
+impl BlockKey<'_> {
+    /// Compute the classification for this block at query time. Return `None`
+    /// for the game's normal rules. Only one static or dynamic declaration is
+    /// allowed for a block in this mod. Keep this synchronous callback cheap.
+    ///
+    /// ```no_run
+    /// use fabric::content::{BlockKey, RegistrationError, tables::LandPath};
+    /// fn register() -> Result<(),RegistrationError> {
+    ///     BlockKey::parse("amber:heater")?.dynamic_land_path(|q| {
+    ///         match (q.light_emission, q.neighbor) {
+    ///             (0, _) => None,
+    ///             (_, true) => Some(LandPath::FireInNeighbor),
+    ///             (_, false) => Some(LandPath::Fire),
+    ///         }
+    ///     })?;
+    ///     Ok(())
+    /// }
+    /// ```
+    pub fn dynamic_land_path(
+        self,
+        classify: fn(LandPathQuery) -> Option<LandPath>,
+    ) -> Result<Self, RegistrationError> {
+        select!(CONTENT_DYNAMIC_PATH, "dynamic_path");
+        self.classifier(classify)
+    }
+
+    fn classifier(self, classify: Classifier) -> Result<Self, RegistrationError> {
+        record(self.as_str(), DYNAMIC, &[], None)?;
+        RULES.with_borrow_mut(|state| state.as_mut().unwrap().paths.push(classify));
+        Ok(self)
+    }
 }
 
 /// A data pack loot table. Resolution belongs to the active server's loot
@@ -395,6 +483,36 @@ impl ItemKey<'_> {
 mod tests {
     use super::*;
     use RegistrationError::*;
+
+    #[test]
+    fn dynamic_and_fixed_paths_share_one_slot_per_block() {
+        let a = BlockKey::parse("rf:a").unwrap();
+        let b = BlockKey::parse("rf:b").unwrap();
+        assert_eq!(
+            a.classifier(|_| None),
+            Err(RegistrationError::OutsideInitializer)
+        );
+        assert_eq!(
+            initialize("rf", || {
+                a.classifier(|_| None).unwrap();
+                assert_eq!(a.classifier(|_| None), Err(RegistrationError::Duplicate));
+                assert_eq!(
+                    record("rf:a", PATH, &[1, 0], None),
+                    Err(RegistrationError::Duplicate)
+                );
+                record("rf:b", PATH, &[1, 0], None).unwrap();
+                assert_eq!(b.classifier(|_| None), Err(RegistrationError::Duplicate));
+                assert_eq!(
+                    BlockKey::parse("other:c").unwrap().classifier(|_| None),
+                    Err(RegistrationError::ForeignNamespace)
+                );
+                -1
+            }),
+            -1
+        );
+        assert_eq!(take(&mut [0; 64]), -1);
+        assert!(PENDING.with_borrow(Vec::is_empty));
+    }
 
     #[test]
     fn gifts_are_unique_per_target_not_per_table() {
