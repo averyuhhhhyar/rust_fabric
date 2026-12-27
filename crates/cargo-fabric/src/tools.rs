@@ -20,9 +20,9 @@ use std::{
     collections::BTreeMap,
     env,
     fs::{self, File},
-    io::{self, Read},
+    io::{self, BufReader, Read},
     path::{Path, PathBuf},
-    process::Command,
+    process::{ChildStdout, Command, ExitStatus, Stdio},
     time::Duration,
 };
 use tempfile::NamedTempFile;
@@ -399,6 +399,30 @@ pub fn run(cmd: &mut Command) -> Result<()> {
     Ok(())
 }
 
+/// Keep the caller's artifact lock or game reservation until the producer
+/// exits. Even after a decoding or log-write failure, its pipe can fill.
+pub(crate) fn run_piped<T>(
+    cmd: &mut Command,
+    read: impl FnOnce(&mut BufReader<ChildStdout>) -> Result<T>,
+) -> Result<(ExitStatus, T)> {
+    let mut child = cmd.stdout(Stdio::piped()).spawn()?;
+    drop(child.stdin.take());
+    let output = child
+        .stdout
+        .take()
+        .context("missing child output")
+        .and_then(|stream| {
+            let mut stdout = BufReader::new(stream);
+            let result = read(&mut stdout);
+            let drain = io::copy(&mut stdout, &mut io::sink());
+            let value = result?;
+            drain?;
+            Ok(value)
+        });
+    let status = child.wait()?;
+    Ok((status, output?))
+}
+
 pub fn digest(bytes: &[u8]) -> String {
     HEXLOWER.encode(&Sha256::digest(bytes))
 }
@@ -442,4 +466,47 @@ fn linux_inputs(package: &Path, output: &Path) -> Result<()> {
         return Ok(());
     }
     bail!("invalid Linux link input package");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{BufRead, Write};
+
+    #[test]
+    fn failed_reader_drains_the_pipe_and_waits_for_the_child() -> Result<()> {
+        const CHILD: &str = "RUST_FABRIC_TEST_OUTPUT_CHILD";
+        if env::var_os(CHILD).is_some() {
+            let mut stdout = io::stdout().lock();
+            stdout.write_all(b"\xff\n")?;
+            // A producer that writes more than a pipeful after the bad line
+            // must be able to finish before its caller sees the error.
+            io::copy(&mut io::repeat(0).take(2 << 20), &mut stdout)?;
+            stdout.flush()?;
+            io::stderr().write_all(b"finished")?;
+            return Ok(());
+        }
+
+        let root = tempfile::tempdir()?;
+        let marker = root.path().join("completion");
+        let mut child = Command::new(env::current_exe()?);
+        child
+            .arg("--nocapture")
+            .arg("failed_reader_drains_the_pipe_and_waits_for_the_child")
+            .env(CHILD, "1")
+            .stderr(File::create(&marker)?);
+        let error = run_piped(&mut child, |reader| {
+            for line in reader.lines() {
+                line?;
+            }
+            Ok(())
+        })
+        .unwrap_err();
+        assert_eq!(
+            error.downcast::<io::Error>()?.kind(),
+            io::ErrorKind::InvalidData
+        );
+        assert_eq!(fs::read(marker)?, b"finished");
+        Ok(())
+    }
 }

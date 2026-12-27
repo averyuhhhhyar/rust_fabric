@@ -9,9 +9,9 @@ use serde::Deserialize;
 use std::{
     collections::BTreeSet,
     fs,
-    io::BufReader,
+    io::{self, Write},
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::Command,
 };
 
 pub const PLATFORMS: [&str; 4] = [
@@ -482,8 +482,7 @@ impl Project {
             .arg(&self.package.manifest_path)
             .args(["--lib", "--message-format=json-render-diagnostics"])
             .arg("--target-dir")
-            .arg(&target)
-            .stdout(Stdio::piped());
+            .arg(&target);
         self.enable_features(&mut build);
         if tools.offline {
             build.arg("--offline");
@@ -542,28 +541,25 @@ impl Project {
             self.package.name, selection.mode
         );
         let _slot = inputs.lock(&target, platform)?;
-        let mut child = build.spawn()?;
-        let mut path = None;
-        for message in Message::parse_stream(BufReader::new(
-            child.stdout.take().context("missing Cargo output")?,
-        )) {
-            match message? {
-                Message::CompilerArtifact(a)
-                    if a.package_id == self.package.id && a.target.is_cdylib() =>
-                {
-                    path = a
-                        .filenames
-                        .into_iter()
-                        .find(|p| matches!(p.extension(), Some("so" | "dylib" | "dll")));
+        let (status, path) = tools::run_piped(&mut build, |reader| {
+            let mut path = None;
+            for message in Message::parse_stream(reader) {
+                match message? {
+                    Message::CompilerArtifact(a)
+                        if a.package_id == self.package.id && a.target.is_cdylib() =>
+                    {
+                        path = a
+                            .filenames
+                            .into_iter()
+                            .find(|p| matches!(p.extension(), Some("so" | "dylib" | "dll")));
+                    }
+                    Message::TextLine(line) => writeln!(io::stderr(), "{line}")?,
+                    _ => {}
                 }
-                Message::TextLine(line) => eprintln!("{line}"),
-                _ => {}
             }
-        }
-        ensure!(
-            child.wait()?.success(),
-            "native build failed for {platform}"
-        );
+            Ok(path)
+        })?;
+        ensure!(status.success(), "native build failed for {platform}");
         let path = path.context("Cargo produced no shared library")?;
         let mut lib = Library::inspect(platform, fs::read(path)?)?;
         lib.compilation = Some(compilation);

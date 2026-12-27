@@ -4,15 +4,15 @@ mod server_cache;
 
 use crate::{
     native::Project,
-    tools::{Tools, run},
+    tools::{Tools, run, run_piped},
 };
 use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
 use std::{
     fs::{self, File},
-    io::{BufRead, BufReader, Write},
+    io::{self, BufRead, Write},
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::Command,
 };
 
 fn put(path: &Path, contents: &[u8]) -> Result<()> {
@@ -212,17 +212,19 @@ pub fn launch(
         .arg(format!("-PtestSources={}", sources.display()));
     let logfile = game_dir.join("test.log");
     let mut log = File::create(&logfile)?;
-    let mut child = cmd.stdout(Stdio::piped()).spawn()?;
-    let mut output = String::new();
-    for line in BufReader::new(child.stdout.take().context("missing game output")?).lines() {
-        let line = line?;
-        writeln!(log, "{line}")?;
-        println!("{line}");
-        output.push_str(&line);
-        output.push('\n');
-    }
+    let (status, output) = run_piped(&mut cmd, |reader| {
+        let mut output = String::new();
+        for line in reader.lines() {
+            let line = line?;
+            writeln!(log, "{line}")?;
+            writeln!(io::stdout(), "{line}")?;
+            output.push_str(&line);
+            output.push('\n');
+        }
+        Ok(output)
+    })?;
     ensure!(
-        child.wait()?.success(),
+        status.success(),
         "Fabric {side} test failed, see {}",
         logfile.display()
     );
