@@ -1,0 +1,22 @@
+--- a/java/bridge/GameData.java.in
++++ b/java/bridge/GameData.java.in
+@@ -18,4 +18,4 @@
+         // @if field.item
+-        private static final java.util.IdentityHashMap<net.minecraft.world.item.Item, Integer> ITEMS =
+-            new java.util.IdentityHashMap<>();
++        private static final it.unimi.dsi.fastutil.objects.Reference2IntOpenHashMap<net.minecraft.world.item.Item> ITEMS =
++            new it.unimi.dsi.fastutil.objects.Reference2IntOpenHashMap<>();
+         // @end
+@@ -27,2 +27,5 @@
+             var items = net.minecraft.core.registries.BuiltInRegistries.ITEM;
++            // @if field.item
++            ITEMS.defaultReturnValue(-1);
++            // @end
+             for (var item : items) {
+@@ -117,4 +120,4 @@
+             // @if field.item
+-            Integer index = ItemTable.ITEMS.get(stack.getItem());
+-            if (index == null) throw new IllegalStateException("Item registered after first registry read");
++            int index = ItemTable.ITEMS.getInt(stack.getItem());
++            if (index < 0) throw new IllegalStateException("Item registered after first registry read");
+             writeInt(index);

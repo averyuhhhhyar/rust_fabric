@@ -1,6 +1,8 @@
 //! Isolated JVM checks and measurements. Only the harness loads these symbols.
 #[cfg(feature = "bench")]
 mod bench;
+#[cfg(feature = "vertices")]
+mod vertices;
 
 use fabric::client::event::ClientTickEvents;
 use fabric::prelude::*;

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Build an isolated Java benchmark and run independent, reproducible forks."""
 import argparse
+from contextlib import nullcontext
 import hashlib
 import json
 import os
@@ -10,6 +11,7 @@ import subprocess
 import sys
 import time
 
+import profiler
 import report
 
 HERE = Path(__file__).resolve().parent
@@ -38,7 +40,7 @@ def parse():
     options.add_argument("--seconds", type=float, default=2.0, help="Seconds per variant")
     options.add_argument("--capacity", type=int, default=65536, help="Reservoir size per variant")
     options.add_argument("--offline", action="store_true", help="Require cached tools")
-    options.add_argument("--profile", choices=["timing", "jit", "gc", "jfr", "nmt"],
+    options.add_argument("--profile", choices=profiler.MODES,
                          default="timing")
     options.add_argument("--jvm-arg", action="append", default=[],
                          help="Extra VM option such as --jvm-arg=-Dname=value")
@@ -75,8 +77,17 @@ def locked_paths(group, offline):
     return [Path(p) for p in output(cmd).split(os.pathsep)]
 
 
-def profile(mode, out, index):
+def diagnostics(mode, out, offline, meta):
+    if mode in profiler.ASYNC:
+        [jar] = locked_paths("async-profiler", offline)
+        return profiler.native_agent(out, LOCK, jar, meta)
+    return nullcontext()
+
+
+def profile(mode, out, index, agent=None):
     prefix = out / f"fork-{index}"
+    if mode in profiler.ASYNC:
+        return [profiler.agent_option(mode, agent, prefix)]
     return {
         "timing": [],
         "jit": ["-XX:+UnlockDiagnosticVMOptions", "-XX:+LogCompilation",
@@ -176,16 +187,19 @@ def main():
     meta["compile_s"] = timed(compile_cmd, out / "compile.log")
     meta["class_bytes"] = sum(p.stat().st_size for p in classes.rglob("*.class"))
     meta["classes_sha256"] = input_digest(classes)
-    for index in range(args.forks):
-        cmd = [java, "--enable-native-access=ALL-UNNAMED", *args.jvm_arg,
-               *profile(args.profile, out, index), f"-Dbench.fork={index}",
-               f"-Dbench.warmup={args.warmup}", f"-Dbench.seconds={args.seconds}",
-               f"-Dbench.capacity={args.capacity}", f"-Dbench.results={out}/fork-{index}.jsonl",
-               "-cp", cp, args.main, *args.args]
-        print(f"Running {args.main} {args.profile} fork {index + 1}/{args.forks}", flush=True)
-        elapsed = timed(cmd, out / f"fork-{index}.log")
-        meta["forks"].append({"command": cmd, "elapsed_s": elapsed})
-        (out / "run.json").write_text(json.dumps(meta, indent=2) + "\n")
+    with diagnostics(args.profile, out, args.offline, meta) as agent:
+        for index in range(args.forks):
+            cmd = [java, "--enable-native-access=ALL-UNNAMED", *args.jvm_arg,
+                   *profile(args.profile, out, index, agent), f"-Dbench.fork={index}",
+                   f"-Dbench.warmup={args.warmup}", f"-Dbench.seconds={args.seconds}",
+                   f"-Dbench.capacity={args.capacity}", f"-Dbench.results={out}/fork-{index}.jsonl",
+                   "-cp", cp, args.main, *args.args]
+            print(f"Running {args.main} {args.profile} fork {index + 1}/{args.forks}", flush=True)
+            elapsed = timed(cmd, out / f"fork-{index}.log")
+            meta["forks"].append({"command": cmd, "elapsed_s": elapsed})
+            (out / "run.json").write_text(json.dumps(meta, indent=2) + "\n")
+            if agent or args.profile == "jfr":
+                profiler.validate_jfr(args.profile, out / f"fork-{index}", bin_dir / "jfr", output)
     report.write(out, args.forks, args.profile, args.balanced)
     print(out / "summary.md")
 

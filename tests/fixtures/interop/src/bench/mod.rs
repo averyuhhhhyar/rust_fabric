@@ -1,7 +1,10 @@
 //! Transport comparisons for the development JVM only. Every buffer is private
 //! to the single benchmark thread. No callback can observe a borrowed buffer.
+mod access;
+mod commands;
 mod kernels;
 mod ordered;
+mod schedule;
 
 use fabric::__private::contain_unwind;
 use jni::{

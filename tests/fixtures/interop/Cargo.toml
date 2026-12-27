@@ -9,9 +9,11 @@ crate-type = ["cdylib"]
 
 [features]
 bench = []
+vertices = ["bench", "dep:glam"]
 
 [dependencies]
 fabric = { path = "../../../crates/fabric", features = ["mc-26-4-1", "parallel"] }
+glam = { workspace = true, optional = true }
 jni.workspace = true
 
 [lints]

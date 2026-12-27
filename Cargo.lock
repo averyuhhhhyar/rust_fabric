@@ -832,6 +832,7 @@ name = "interop-fixture"
 version = "0.1.0"
 dependencies = [
  "fabric",
+ "glam",
  "jni",
 ]
 
