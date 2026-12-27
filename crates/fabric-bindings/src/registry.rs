@@ -319,6 +319,10 @@ struct StackReader<'a> {
 
 #[cfg(any(rf_inventory, rf_stack, test))]
 impl StackReader<'_> {
+    // Keep eager initialization bounded even if the first slot is malformed.
+    #[cfg(any(rf_inventory, test))]
+    const EAGER_SLOTS: usize = 4096 / size_of::<StackSnapshot>();
+
     fn slot(&mut self) -> Result<StackSnapshot> {
         if !boolean(&mut self.bytes)? {
             return Ok(StackSnapshot::default());
@@ -364,10 +368,7 @@ impl StackReader<'_> {
             return Err(invalid());
         }
         let value = self.slot()?;
-        if !self.bytes.is_empty() {
-            return Err(invalid());
-        }
-        Ok(value)
+        self.finish(value)
     }
 
     #[cfg(any(rf_inventory, test))]
@@ -377,14 +378,27 @@ impl StackReader<'_> {
         if slots > self.bytes.len() {
             return Err(invalid());
         }
+        if slots <= Self::EAGER_SLOTS {
+            let mut values: InventorySnapshot = std::iter::repeat_with(StackSnapshot::default)
+                .take(slots)
+                .collect();
+            for value in Arc::get_mut(&mut values).ok_or_else(invalid)? {
+                *value = self.slot()?;
+            }
+            return self.finish(values);
+        }
         let mut values = Vec::with_capacity(slots);
         for _ in 0..slots {
             values.push(self.slot()?);
         }
+        self.finish(values).map(InventorySnapshot::from)
+    }
+
+    fn finish<T>(self, value: T) -> Result<T> {
         if !self.bytes.is_empty() {
             return Err(invalid());
         }
-        Ok(values.into())
+        Ok(value)
     }
 }
 
@@ -528,6 +542,32 @@ mod tests {
         }
         assert!(reader(&[0, 0, 0, 1, 0, 0], &items).single().is_err());
         assert!(reader(&[0, 0, 0, 1, 2], &items).single().is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn inventory_validates_both_sides_of_the_eager_limit() -> Result<()> {
+        let items = Registry::parse(b"demo:item\n", ItemId)?;
+        let limit = StackReader::EAGER_SLOTS;
+        for slots in [0, 1, 41, limit - 1, limit, limit + 1, 4096] {
+            let mut bytes = Vec::from((slots as i32).to_be_bytes());
+            bytes.resize(4 + slots, 0);
+            let snapshot = reader(&bytes, &items).inventory()?;
+            assert_eq!(snapshot.len(), slots);
+            assert!(snapshot.iter().all(StackSnapshot::is_empty));
+            bytes.push(0);
+            assert!(reader(&bytes, &items).inventory().is_err());
+            bytes.pop();
+            if slots != 0 {
+                for index in [4, 3 + slots] {
+                    bytes[index] = 2;
+                    assert!(reader(&bytes, &items).inventory().is_err());
+                    bytes[index] = 0;
+                }
+            }
+            bytes.pop();
+            assert!(reader(&bytes, &items).inventory().is_err());
+        }
         Ok(())
     }
 
