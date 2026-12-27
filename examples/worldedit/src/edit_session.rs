@@ -22,12 +22,11 @@ use fabric::server::{
 
 use std::sync::Arc;
 
-/// A masked operation may skip its entire source tile when every
-/// destination is excluded. Otherwise keep the live states for set_full.
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Destination {
-    Excluded,
     Any,
-    Check(Vec<StateId>),
+    Immediate,
+    Buffered,
 }
 
 #[derive(Debug)]
@@ -158,17 +157,48 @@ impl<'a, 'env, 'local> EditSession<'a, 'env, 'local> {
         Ok(())
     }
 
-    pub fn destination(&mut self, region: CuboidRegion) -> Result<Destination> {
+    pub fn destination(&self) -> Destination {
+        if self.state.mask.is_none() {
+            Destination::Any
+        } else if self.state.reorder == reorder::Reorder::None {
+            Destination::Immediate
+        } else {
+            Destination::Buffered
+        }
+    }
+
+    /// A restore's first mask test happens before snapshot I/O and does
+    /// not consume the edit limit. Rejected rows must not request chunks.
+    pub fn visit_destinations(
+        &mut self,
+        mut points: impl Iterator<Item = Point>,
+        mut include: impl FnMut(Point, Option<StateId>),
+    ) -> Result<()> {
+        let buffered = self.destination() == Destination::Buffered;
         let Some(mask) = &mut self.state.mask else {
-            return Ok(Destination::Any);
+            for p in points {
+                include(p, None);
+            }
+            return Ok(());
         };
-        let states = read(self.source, region)?;
-        for &state in &states {
-            if mask.test(&mut self.state.blocks, self.source, state)? {
-                return Ok(Destination::Check(states));
+        let mut coords = Vec::new();
+        let mut states = Vec::new();
+        loop {
+            coords.clear();
+            coords.extend(points.by_ref().take(BATCH).map(|p| [p.x, p.y, p.z]));
+            if coords.is_empty() {
+                return Ok(());
+            }
+            states.resize(coords.len(), -1);
+            self.source.snapshot_points_into(&coords, &mut states)?;
+            for (&[x, y, z], &raw) in coords.iter().zip(&states) {
+                if let Some(id) = StateId::from_raw(raw)
+                    && mask.test(&mut self.state.blocks, self.source, id)?
+                {
+                    include(Point::new(x, y, z), buffered.then_some(id));
+                }
             }
         }
-        Ok(Destination::Excluded)
     }
 
     pub fn set_pattern(

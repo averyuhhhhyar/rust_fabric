@@ -209,7 +209,7 @@ pub(super) fn restore(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let request = args.next();
     args.finish()?;
     let repo = Repository::open(call)?;
-    let region = call.region()?;
+    let region = call.selection()?;
     let mut snapshot = if let Some(name) = request {
         repo.read(database_id(name)?)?
     } else if let Some(current) = &call.state.snapshot {

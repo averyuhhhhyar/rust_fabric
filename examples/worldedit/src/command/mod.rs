@@ -348,10 +348,6 @@ impl Call<'_, '_, '_> {
         self.require_world()?;
         self.state.selector.selection()
     }
-    fn region(&self) -> Result<CuboidRegion> {
-        self.require_world()?;
-        self.state.selector.region()
-    }
     fn pattern(&mut self, args: &mut Arguments) -> Result<Pattern> {
         self.parse_pattern(args.required("<pattern>")?, "<pattern>")
     }
