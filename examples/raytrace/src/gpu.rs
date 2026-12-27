@@ -29,6 +29,12 @@ pub const LAYER: vk::ImageSubresourceLayers = vk::ImageSubresourceLayers {
     layer_count: 1,
 };
 
+/// The encoder waits for submission N-2 before recording N. A paused pass
+/// can skip submissions, so use the last actual use of each resource.
+pub fn completed(last_use: u64, current: u64) -> bool {
+    current.saturating_sub(last_use) >= 2
+}
+
 pub fn allocation<'a>(
     frame: &Frame,
     req: vk::MemoryRequirements,
@@ -150,6 +156,8 @@ pub struct Image {
     device: ash::Device,
     pub handle: vk::Image,
     memory: vk::DeviceMemory,
+    #[cfg(feature = "validation")]
+    allocation: crate::validation::Allocation,
     pub view: vk::ImageView,
     pub size: vk::Extent2D,
 }
@@ -196,10 +204,14 @@ impl Image {
                 handle: d.create_image(&info, None)?,
                 view: vk::ImageView::null(),
                 memory: vk::DeviceMemory::null(),
+                #[cfg(feature = "validation")]
+                allocation: crate::validation::Allocation::default(),
                 size,
             };
             let req = d.get_image_memory_requirements(image.handle);
             image.memory = allocate(frame, req, vk::MemoryPropertyFlags::DEVICE_LOCAL)?;
+            #[cfg(feature = "validation")]
+            image.allocation.record(req.size);
             d.bind_image_memory(image.handle, image.memory, 0)?;
             image.view = d.create_image_view(
                 &vk::ImageViewCreateInfo::default()
@@ -314,6 +326,18 @@ pub fn composite(frame: &Frame, image: &Image, newly_written: bool, region: vk::
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn submission_retirement_handles_pauses_and_the_timeline_limit() {
+        assert!(!completed(0, 0));
+        assert!(!completed(0, 1));
+        assert!(completed(0, 2));
+        assert!(completed(22, 400));
+        assert!(completed(u64::MAX - 2, u64::MAX));
+        assert!(!completed(u64::MAX - 1, u64::MAX));
+        assert!(!completed(u64::MAX, 1));
+    }
+
     #[test]
     fn resized_inset_never_blits_past_the_attachment() {
         for (width, height) in [(1, 1), (1, 450), (3000, 1), (129, 77), (1920, 1080)] {

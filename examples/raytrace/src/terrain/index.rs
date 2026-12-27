@@ -4,6 +4,7 @@ use super::{Changes, Pos, Worker, current};
 use crate::{
     acceleration::{Acceleration, Batch, Structure},
     buffer::Buffer,
+    gpu,
 };
 use fabric::client::vulkan::{Frame, ash::vk};
 use std::{
@@ -20,6 +21,7 @@ pub struct Snapshot {
     acceleration: Acceleration,
     materials: Buffer,
     lights: Buffer,
+    last_use: u64,
     pub origin: Pos,
 }
 
@@ -46,7 +48,7 @@ pub struct Index {
     epoch: u64,
     sections: BTreeMap<Pos, Arc<Section>>,
     active: Option<Snapshot>,
-    retired: VecDeque<(u64, Snapshot)>,
+    retired: VecDeque<Snapshot>,
 }
 
 impl Index {
@@ -119,14 +121,17 @@ impl Index {
             acceleration,
             materials,
             lights,
+            last_use: frame.submission,
             origin,
         });
         Ok(())
     }
 
     fn retire(&mut self, frame: &Frame) {
-        if let Some(old) = self.active.take() {
-            self.retired.push_back((frame.submission + 2, old));
+        if let Some(old) = self.active.take()
+            && !gpu::completed(old.last_use, frame.submission)
+        {
+            self.retired.push_back(old);
         }
     }
 
@@ -134,7 +139,7 @@ impl Index {
         while self
             .retired
             .front()
-            .is_some_and(|(until, _)| *until <= frame.submission)
+            .is_some_and(|old| gpu::completed(old.last_use, frame.submission))
         {
             self.retired.pop_front();
         }
@@ -152,6 +157,7 @@ impl Index {
             self.update(frame, changes)?;
         }
         if let Some(snapshot) = &mut self.active {
+            snapshot.last_use = frame.submission;
             snapshot.acceleration.prepare(frame);
         }
         Ok(self.active.as_ref())

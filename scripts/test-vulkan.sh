@@ -41,6 +41,7 @@ test_client() {
             done
             [[ $(grep -c '^RUST_RAYTRACE_MATCH$' "$log") == 1 ]]
             [[ $(grep -c '^RUST_RAYTRACE_RELEASED$' "$log") == 1 ]]
+            grep -Eq '^RUST_RAYTRACE_MEMORY dedicated_peak_bytes=[1-9][0-9]* dedicated_live_bytes=0$' "$log"
             [[ $(grep -c 'RT_EFFECT .* changed=' "$log") == 6 ]]
             grep -q 'RT_IMAGE changed=' "$log"
             if [[ $mode == sync ]]; then
