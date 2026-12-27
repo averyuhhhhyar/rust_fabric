@@ -266,9 +266,17 @@ pub(super) fn schema_fingerprint(catalog: &str, statics: &str) -> String {
     digest.update(
         b":lookups-v1:RFL1:kind8:u16-api:u16-target:slot-id-xyz-face-i32:present32+value32",
     );
+    digest.update(b":component-default-v1:context-id-slot-present32-value32");
     digest.update(b":components-v1:RFP1:u16-key:bool1:slot32-stack-identity:present32+value32");
+    digest.update(b":biome-features-v2:RFO2:placed16:biome-kind3-step8:optional-key16");
     digest.update(
         b":attachments-v2:RFA1:u16-key:flags-bool1-persistent2-copy4-watch8:slot32:present32+value32:observe-slot32-uuid128-before64-after64",
+    );
+    digest.update(
+        b":registry-tables-v1:RFC2:key16:fire8x2-path8x2-next16-wax16-farmer:RFB1-light128-age8",
+    );
+    digest.update(
+        b":creative-tabs-v1:RFT1:u16-key:op8:title-icon-or-visibility8-anchor-count16-items",
     );
     digest.update(b":registry-sync-v1:mask:add-remap:item-block-fluid-entity_type:raw-id-identifier-object:state-i32-pairs");
     digest.update(b":tag-key-v1:server-or-level:i32-item-block-fluid-entity_type-biome-enchantment-potion-structure:tag:entry:bool");
@@ -358,6 +366,16 @@ pub fn linked_registration(key: &str) -> bool {
             | "content.data"
             | "content.item_use"
             | "content.creative"
+            | "content.registry_tables"
+            | "content.weathering"
+            | "content.fire_odds"
+            | "content.land_path"
+            | "content.oxidation"
+            | "content.waxing"
+            | "content.farmer_compost"
+            | "content.creative_tabs"
+            | "content.tab_create"
+            | "content.tab_edit"
             | "content.custom_fluids"
             | "content.item_fluids"
             // A handler requires live container rules. In a full build retain
@@ -408,8 +426,13 @@ pub fn linked_registration(key: &str) -> bool {
             | "content.components"
             | "content.component_read"
             | "content.component_access"
+            | "content.components.default.v1"
+            | "content.components.builder.v1"
             | "content.components.dirty.v1"
             | "content.components.set.v1"
+            | "content.biome_features"
+            | "content.vegetation"
+            | "content.biome_ores"
             | "content.attachments"
             | "content.attachments.observe.v1"
             | "content.attachment_access"
@@ -800,7 +823,12 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
             vec!["content.lookup_read".into()],
         );
     }
-    for method in ["content.components.set.v1", "content.components.dirty.v1"] {
+    for method in [
+        "content.components.set.v1",
+        "content.components.dirty.v1",
+        "content.components.default.v1",
+        "content.components.builder.v1",
+    ] {
         ensure!(
             api.private_writes.contains_key(method),
             "missing component write {method}"
@@ -815,6 +843,15 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
         "content.component_read".into(),
         vec!["content.component_access".into()],
     );
+    graph.insert("content.components.builder.v1".into(), vec![]);
+    graph.insert(
+        "content.components.default.v1".into(),
+        vec![
+            "content.components".into(),
+            "content.components.builder.v1".into(),
+            "type.ItemComponentContext".into(),
+        ],
+    );
     graph.insert("content.components.dirty.v1".into(), vec![]);
     graph.insert(
         "content.components.set.v1".into(),
@@ -824,6 +861,10 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
             "type.Player".into(),
         ],
     );
+    graph.insert("content.biome_features".into(), vec![]);
+    for key in ["content.biome_ores", "content.vegetation"] {
+        graph.insert(key.into(), vec!["content.biome_features".into()]);
+    }
     graph.insert("content.attachments".into(), vec![]);
     graph.insert(
         "content.attachment_access".into(),
@@ -950,6 +991,21 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
         vec!["content.items".into(), "content.mobs".into()],
     );
     graph.insert("content.creative".into(), vec!["content.items".into()]);
+    graph.insert("content.weathering".into(), vec!["content.blocks".into()]);
+    graph.insert("content.registry_tables".into(), vec![]);
+    for key in [
+        "content.fire_odds",
+        "content.land_path",
+        "content.oxidation",
+        "content.waxing",
+        "content.farmer_compost",
+    ] {
+        graph.insert(key.into(), vec!["content.registry_tables".into()]);
+    }
+    graph.insert("content.creative_tabs".into(), vec![]);
+    for key in ["content.tab_create", "content.tab_edit"] {
+        graph.insert(key.into(), vec!["content.creative_tabs".into()]);
+    }
     graph.insert(
         "content.item_use".into(),
         [
@@ -1187,6 +1243,25 @@ pub fn prepare(dir: &Path, selection: &Selection) -> Result<PathBuf> {
         ("content_item_use", plan.includes("content.item_use")),
         ("content_creative", plan.includes("content.creative")),
         (
+            "content_registry_tables",
+            plan.includes("content.registry_tables"),
+        ),
+        ("content_weathering", plan.includes("content.weathering")),
+        ("content_fire_odds", plan.includes("content.fire_odds")),
+        ("content_land_path", plan.includes("content.land_path")),
+        ("content_oxidation", plan.includes("content.oxidation")),
+        ("content_waxing", plan.includes("content.waxing")),
+        (
+            "content_farmer_compost",
+            plan.includes("content.farmer_compost"),
+        ),
+        (
+            "content_creative_tabs",
+            plan.includes("content.creative_tabs"),
+        ),
+        ("content_tab_create", plan.includes("content.tab_create")),
+        ("content_tab_edit", plan.includes("content.tab_edit")),
+        (
             "content_fluid_fill",
             plan.includes("content.fluids.fill.v1"),
         ),
@@ -1277,9 +1352,19 @@ pub fn prepare(dir: &Path, selection: &Selection) -> Result<PathBuf> {
             plan.includes("content.component_read"),
         ),
         (
+            "content_component_default",
+            plan.includes("content.components.default.v1"),
+        ),
+        (
             "content_component_write",
             plan.includes("content.components.set.v1"),
         ),
+        (
+            "content_biome_features",
+            plan.includes("content.biome_features"),
+        ),
+        ("content_vegetation", plan.includes("content.vegetation")),
+        ("content_biome_ores", plan.includes("content.biome_ores")),
         ("content_attachments", plan.includes("content.attachments")),
         (
             "content_attachment_read",
@@ -1782,6 +1867,34 @@ mod tests {
     }
 
     #[test]
+    fn component_defaults_select_only_the_builder_and_live_context() -> Result<()> {
+        let defaults = "content.components.default.v1";
+        let builder = "content.components.builder.v1";
+        let modify = "event.DefaultItemComponentEvents.MODIFY";
+        for other in [
+            modify,
+            "content.components",
+            "content.component_read",
+            "content.components.set.v1",
+        ] {
+            let without = select(&[other])?;
+            assert!(!without.includes(defaults) && !without.includes(builder));
+        }
+        let alone = select(&[defaults])?;
+        assert!(alone.events.is_empty() && alone.includes("content.components"));
+        assert!(alone.includes(builder) && alone.has_type("ItemComponentContext"));
+        let with_event = select(&[defaults, modify])?;
+        assert_eq!(with_event.events.len(), 1);
+        assert!(!with_event.has_type("Player") && !with_event.has_type("ItemStack"));
+        assert!(
+            !with_event.includes("content.items")
+                && !with_event.includes("content.component_access")
+        );
+        assert!(!with_event.includes("content.components.dirty.v1"));
+        Ok(())
+    }
+
+    #[test]
     fn item_component_reads_do_not_install_player_inventory_writes() -> Result<()> {
         let component = "content.components";
         let read = "content.component_read";
@@ -1836,6 +1949,62 @@ mod tests {
             assert!(!access.includes("content.mobs") && !access.includes("content.items"));
             assert!(!access.snapshots() && access.events.is_empty());
         }
+        Ok(())
+    }
+
+    #[test]
+    fn registry_tables_select_only_the_requested_operations() -> Result<()> {
+        let features = [
+            "content.fire_odds",
+            "content.land_path",
+            "content.oxidation",
+            "content.waxing",
+            "content.farmer_compost",
+        ];
+        for mode in [Mode::Selected, Mode::Full] {
+            let plan = Selection::new(mode, Default::default()).plan()?;
+            assert!(
+                !plan.includes("content.registry_tables") && !plan.includes("content.weathering")
+            );
+        }
+        for key in features {
+            let plan = select(&[key])?;
+            assert!(plan.includes("content.registry_tables"));
+            for other in features {
+                assert_eq!(plan.includes(other), key == other);
+            }
+            assert!(!plan.includes("content.items") && !plan.includes("content.blocks"));
+            assert!(
+                !plan.includes("content.weathering") && !plan.snapshots() && plan.events.is_empty()
+            );
+        }
+        let plan = select(&["content.weathering"])?;
+        assert!(plan.includes("content.blocks") && !plan.includes("content.registry_tables"));
+        Ok(())
+    }
+
+    #[test]
+    fn tab_declarations_do_not_force_items_or_snapshots() -> Result<()> {
+        for mode in [Mode::Selected, Mode::Full] {
+            let plan = Selection::new(mode, Default::default()).plan()?;
+            assert!(!plan.includes("content.creative_tabs"));
+        }
+        for key in ["content.tab_create", "content.tab_edit"] {
+            let plan = select(&[key])?;
+            assert!(plan.includes("content.creative_tabs"));
+            assert_eq!(
+                plan.includes("content.tab_create"),
+                key == "content.tab_create"
+            );
+            assert_eq!(plan.includes("content.tab_edit"), key == "content.tab_edit");
+            assert!(!plan.includes("content.items") && !plan.includes("content.creative"));
+            assert!(!plan.includes("table.items") && !plan.snapshots() && plan.events.is_empty());
+        }
+        let legacy = select(&["content.creative"])?;
+        assert!(legacy.includes("content.items") && !legacy.includes("content.creative_tabs"));
+        let combined = select(&["content.creative", "content.tab_edit"])?;
+        assert!(combined.includes("content.items") && combined.includes("content.creative_tabs"));
+        assert!(!combined.includes("content.tab_create"));
         Ok(())
     }
 
@@ -2073,6 +2242,49 @@ mod tests {
         assert!(!plain.includes("content.mobs") && !plain.includes("content.spawn_egg"));
         let linked = Selection::new(Mode::Full, ["content.spawn_egg".to_owned()].into()).plan()?;
         assert!(linked.includes("content.mobs") && linked.includes("content.items"));
+        Ok(())
+    }
+
+    #[test]
+    fn biome_ore_rules_do_not_require_mob_spawning_or_a_recipe() -> Result<()> {
+        let key = "content.biome_ores";
+        let plan = select(&[key])?;
+        assert!(plan.includes(key) && plan.events.is_empty());
+        for other in [
+            "content.data",
+            "content.mobs",
+            "content.mob_spawn",
+            "content.blocks",
+            "table.blocks",
+        ] {
+            assert!(!plan.includes(other) && !select(&[other])?.includes(key));
+        }
+        for mode in [Mode::Selected, Mode::Full] {
+            assert!(
+                !Selection::new(mode, Default::default())
+                    .plan()?
+                    .includes(key)
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn placement_steps_only_share_the_feature_batch() -> Result<()> {
+        for (one, other) in [
+            ("content.biome_ores", "content.vegetation"),
+            ("content.vegetation", "content.biome_ores"),
+        ] {
+            let plan = select(&[one])?;
+            assert!(plan.includes(one) && plan.includes("content.biome_features"));
+            assert!(!plan.includes(other) && !plan.includes("content.mob_spawn"));
+        }
+        assert!(!select(&["content.data"])?.includes("content.biome_features"));
+        assert!(
+            !Selection::new(Mode::Full, Default::default())
+                .plan()?
+                .includes("content.biome_features")
+        );
         Ok(())
     }
 
@@ -2847,6 +3059,31 @@ mod tests {
         assert!(!rust.contains("bind_java_type"));
         assert!(!rust.contains("extern"));
         assert!(plan.retained.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn item_cursor_and_enchantment_methods_do_not_expand_neighboring_bindings() -> Result<()> {
+        let cursor = select(&["method.SlotAccess.set"])?;
+        assert!(cursor.has_type("SlotAccess") && cursor.has_type("ItemStack"));
+        assert!(!cursor.has_type("Slot") && !cursor.includes("method.SlotAccess.stack"));
+        let pickup = select(&["method.Slot.may_pickup"])?;
+        assert!(pickup.has_type("Slot") && pickup.has_type("Player"));
+        assert!(!pickup.has_type("SlotAccess") && !pickup.includes("method.Slot.set"));
+        // Loot and enchantment holders have the same erased class and method.
+        for (kind, other) in [
+            ("EnchantmentHolder", "LootTableHolder"),
+            ("LootTableHolder", "EnchantmentHolder"),
+        ] {
+            let holder = select(&[&format!("method.{kind}.registered_name")])?;
+            assert!(holder.has_type(kind) && !holder.has_type(other));
+        }
+        let build = select(&["method.EnchantmentBuilder.build"])?;
+        assert!(build.has_type("EnchantmentBuilder") && build.has_type("Identifier"));
+        assert!(build.has_type("Enchantment") && !build.has_type("EnchantmentHolder"));
+        assert!(!build.has_type("ItemStack") && !build.includes("method.Enchantment.weight"));
+        let support = select(&["method.Enchantment.is_supported_item"])?;
+        assert!(support.has_type("ItemStack") && !support.has_type("EnchantmentBuilder"));
         Ok(())
     }
 

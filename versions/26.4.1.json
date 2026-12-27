@@ -43,6 +43,17 @@
       "member": "extract",
       "descriptor": "(Ljava/lang/Object;JLnet/fabricmc/fabric/api/transfer/v1/transaction/TransactionContext;)J"
     },
+    "content.components.default.v1": {
+      "module": "fabric-item-api-v1",
+      "java": "net.fabricmc.fabric.api.item.v1.DefaultItemComponentEvents$ModifyContext",
+      "member": "modify",
+      "descriptor": "(Lnet/minecraft/world/item/Item;Ljava/util/function/Consumer;)V"
+    },
+    "content.components.builder.v1": {
+      "java": "net.minecraft.core.component.DataComponentMap$Builder",
+      "member": "set",
+      "descriptor": "(Lnet/minecraft/core/component/DataComponentType;Ljava/lang/Object;)Lnet/minecraft/core/component/DataComponentMap$Builder;"
+    },
     "content.components.set.v1": {
       "java": "net.minecraft.world.item.ItemStack",
       "member": "set",
@@ -945,11 +956,16 @@
         "getItem",
         "hasItem",
         "getContainerSlot",
-        "getMaxStackSize"
+        "getMaxStackSize",
+        "isActive",
+        "mayPlace",
+        "mayPickup",
+        "allowModification"
       ],
       "writes": [
         "set",
-        "remove"
+        "remove",
+        "setByPlayer"
       ]
     },
     "SlotAccess": {
@@ -959,7 +975,10 @@
       ],
       "rename": {
         "get": "stack"
-      }
+      },
+      "writes": [
+        "set"
+      ]
     },
     "ClickAction": {
       "java": "net.minecraft.world.inventory.ClickAction",
@@ -986,10 +1005,30 @@
       "java": "net.minecraft.core.HolderGetter$Provider"
     },
     "EnchantmentHolder": {
-      "java": "net.minecraft.core.Holder"
+      "java": "net.minecraft.core.Holder",
+      "members": [
+        "isBound",
+        "getRegisteredName"
+      ]
     },
     "EnchantmentBuilder": {
-      "java": "net.minecraft.world.item.enchantment.Enchantment$Builder"
+      "java": "net.minecraft.world.item.enchantment.Enchantment$Builder",
+      "writes": [
+        "build"
+      ]
+    },
+    "Enchantment": {
+      "java": "net.minecraft.world.item.enchantment.Enchantment",
+      "members": [
+        "getWeight",
+        "getAnvilCost",
+        "getMinLevel",
+        "getMaxLevel",
+        "getMinCost",
+        "getMaxCost",
+        "isPrimaryItem",
+        "isSupportedItem"
+      ]
     },
     "CreativeModeTab": {
       "java": "net.minecraft.world.item.CreativeModeTab",

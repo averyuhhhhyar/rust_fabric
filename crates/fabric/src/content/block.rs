@@ -108,6 +108,7 @@ pub enum BlockSound {
 #[must_use]
 pub struct Block {
     entity: Option<super::BlockEntity>,
+    age: Option<super::tables::CopperAge>,
     switch: Option<BlockSwitch>,
     on_use: Option<BlockUse>,
     strength: Option<(f32, f32)>,
@@ -122,6 +123,7 @@ impl Block {
     pub const fn new() -> Self {
         Self {
             entity: None,
+            age: None,
             switch: None,
             on_use: None,
             strength: None,
@@ -193,6 +195,20 @@ impl Block {
         self
     }
 
+    /// Use the game's weathering copper full-block implementation. Link
+    /// successive ages with [BlockKey::oxidizes_to]. The last stage stops
+    /// ticking automatically. Incompatible with switches, use handlers and
+    /// block entities. For waxed variants use an ordinary block.
+    pub fn weathering(mut self, age: super::tables::CopperAge) -> Self {
+        if !fabric_bindings::CONTENT_WEATHERING {
+            let _: crate::Result<()> =
+                fabric_bindings::omitted("__rustfabric_use_v2[content.weathering]__");
+            std::hint::black_box(age);
+        }
+        self.age = Some(age);
+        self
+    }
+
     /// Add horizontal `facing` and boolean `lit` properties. Placement faces the
     /// player. The callback runs on server use and chooses the next light state.
     /// [Self::light] applies only when lit. New blocks start unlit.
@@ -219,6 +235,11 @@ impl Block {
     }
 
     fn validate(self) -> Result<(), RegistrationError> {
+        if self.age.is_some()
+            && (self.switch.is_some() || self.on_use.is_some() || self.entity.is_some())
+        {
+            return Err(RegistrationError::IncompatibleWeathering);
+        }
         if self.switch.is_some() && (self.entity.is_some() || self.on_use.is_some()) {
             return Err(RegistrationError::IncompatibleSwitch);
         }
@@ -392,6 +413,7 @@ fn register(key: BlockKey<'_>, block: Block) -> Result<(), RegistrationError> {
         let fixed = 5
             + usize::from(store.is_some()) * 3
             + resource.map_or(0, |tank| 11 + tank.key.as_str().len())
+            + usize::from(block.age.is_some())
             + usize::from(block.strength.is_some()) * 8
             + usize::from(block.entity.is_some()) * 4
             + usize::from(tank.is_some()) * 9;
@@ -421,10 +443,14 @@ fn register(key: BlockKey<'_>, block: Block) -> Result<(), RegistrationError> {
         let light = block.light
             | (u8::from(resource.is_some()) << 4)
             | (u8::from(store.is_some()) << 5)
-            | (u8::from(block.switch.is_some()) << 6);
+            | (u8::from(block.switch.is_some()) << 6)
+            | (u8::from(block.age.is_some()) << 7);
         batch
             .bytes
             .extend([flags, light, block.sound.map_or(0, |s| s as u8)]);
+        if let Some(age) = block.age {
+            batch.bytes.push(age as u8);
+        }
         if let Some((time, resistance)) = block.strength {
             batch.bytes.extend(time.to_be_bytes());
             batch.bytes.extend(resistance.to_be_bytes());
@@ -719,6 +745,22 @@ mod tests {
             -2
         );
         assert_eq!(take(&mut [0; 28]), -1);
+    }
+
+    #[test]
+    fn weathering_has_a_single_block_factory() {
+        let aged = Block::new().weathering(super::super::tables::CopperAge::Exposed);
+        for conflict in [
+            aged.switchable(|_| None),
+            aged.block_entity(super::super::BlockEntity::new(3)),
+            aged.on_use(|_, _, _| Ok(InteractionResult::Pass)),
+        ] {
+            assert_eq!(
+                conflict.validate(),
+                Err(RegistrationError::IncompatibleWeathering)
+            );
+        }
+        assert!(aged.validate().is_ok());
     }
 
     #[test]

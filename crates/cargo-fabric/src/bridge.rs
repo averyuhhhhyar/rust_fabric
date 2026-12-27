@@ -468,6 +468,12 @@ fn bridge(m: &Mod, libs: &[Library], plan: &Plan) -> Result<String> {
     } else {
         String::new()
     };
+    if plan.includes("content.registry_tables") {
+        install.insert_str(0, "if (kind == 1) ContentTables.install();\n            ");
+    }
+    if plan.includes("content.creative_tabs") && !content::combined_tabs(plan) {
+        install.insert_str(0, "if (kind == 1) ContentTabs.install();\n            ");
+    }
     if plan.includes("content.custom_fluids") {
         install.insert_str(0, "if (kind == 1) ContentFluids.install();\n            ");
     }
@@ -510,6 +516,9 @@ fn bridge(m: &Mod, libs: &[Library], plan: &Plan) -> Result<String> {
     } else {
         String::new()
     };
+    if plan.includes("content.biome_features") {
+        install.insert_str(0, "if (kind == 1) ContentFeatures.install();\n            ");
+    }
     let attachments = if plan.includes("content.attachments") {
         install.insert_str(
             0,
@@ -1109,6 +1118,11 @@ fn check_native_resources(
             "componentRead",
             plan.includes("content.component_read"),
             "(Ljava/lang/Object;I)J",
+        ),
+        (
+            "componentDefault",
+            plan.includes("content.components.default.v1"),
+            "(Ljava/lang/Object;Ljava/lang/String;IJ)Z",
         ),
         (
             "componentWrite",

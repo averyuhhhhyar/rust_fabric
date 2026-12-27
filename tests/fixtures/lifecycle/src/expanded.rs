@@ -35,6 +35,7 @@ const PROFILE: u32 = 1 << 20;
 const COMMANDS: u32 = 1 << 21;
 const CHAT_CANCELED: u32 = 1 << 22;
 const COMMAND_CANCELED: u32 = 1 << 23;
+const SHARPNESS_LOADED: u32 = 1 << 24;
 static SEEN: AtomicU32 = AtomicU32::new(0);
 fn mark(flag: u32) {
     SEEN.fetch_or(flag, Ordering::Release);
@@ -47,11 +48,12 @@ fn require(flags: u32) {
     assert_eq!(flags & !seen, 0, "missing Fabric callbacks, saw {seen:#x}");
 }
 pub fn check_server() {
-    require(LEVEL | CHUNK | LEVEL_TICK);
+    require(LEVEL | CHUNK | LEVEL_TICK | SHARPNESS_LOADED);
 }
 pub fn check_client() {
     require(
         ENTITY
+            | SHARPNESS_LOADED
             | PLAYER
             | SERVER_JOIN
             | SCREEN
@@ -168,13 +170,21 @@ fn item_decisions() {
     use fabric::item::EnchantingContext;
     use fabric::minecraft::ClickAction;
 
-    ItemClickBehaviorCallback::EVENT.register(|hovered, slot, held, cursor, action, _| {
+    ItemClickBehaviorCallback::EVENT.register(|hovered, slot, held, cursor, action, player| {
         if action != ClickAction::Primary || slot.container_slot()? != 12 {
             return Ok(EventResult::Pass);
         }
         assert_eq!(slot.item()?.count()?, hovered.count()?);
         assert_eq!(cursor.stack()?.count()?, held.count()?);
-        slot.set(held)?;
+        assert!(slot.is_active()? && slot.may_place(held)? && slot.may_pickup(player)?);
+        assert!(slot.allow_modification(player)?);
+        // Respect a rejecting cursor before changing the hovered slot.
+        if !cursor.set(hovered)? {
+            assert_eq!(cursor.stack()?.count()?, held.count()?);
+            return Ok(EventResult::Deny);
+        }
+        assert_eq!(cursor.stack()?.count()?, hovered.count()?);
+        slot.set_by_player_with_item_stack_item_stack(held, hovered)?;
         assert_eq!(slot.item()?.count()?, held.count()?);
         Ok(EventResult::Deny)
     });
@@ -185,17 +195,36 @@ fn item_decisions() {
         assert_eq!(action, ClickAction::Secondary);
         Ok(EventResult::Allow)
     });
-    EnchantmentEvents::ALLOW_ENCHANTING.register(|_, target, context| {
+    const SHARPNESS: &str = "minecraft:sharpness";
+    EnchantmentEvents::MODIFY_WITH_LOOKUP.register(|key, builder, _, _| {
+        let id = key.identifier()?;
+        if id.to_string()? == SHARPNESS {
+            let preview = builder.build(&id)?;
+            assert_eq!((preview.min_level()?, preview.max_level()?), (1, 5));
+            assert_eq!((preview.min_cost(2)?, preview.max_cost(2)?), (12, 32));
+            assert_eq!((preview.weight()?, preview.anvil_cost()?), (10, 1));
+            mark(SHARPNESS_LOADED);
+        }
+        Ok(())
+    });
+    EnchantmentEvents::ALLOW_ENCHANTING.register(|enchantment, target, context| {
         Ok(
-            if target.count()? == 2 && context == EnchantingContext::Primary {
+            if target.count()? == 2
+                && context == EnchantingContext::Primary
+                && enchantment.is_bound()?
+                && enchantment.registered_name()? == SHARPNESS
+            {
                 TriState::True
             } else {
                 TriState::Default
             },
         )
     });
-    EnchantmentEvents::ALLOW_ENCHANTING.register(|_, target, context| {
-        if target.count()? != 2 {
+    EnchantmentEvents::ALLOW_ENCHANTING.register(|enchantment, target, context| {
+        if target.count()? != 2
+            || !enchantment.is_bound()?
+            || enchantment.registered_name()? != SHARPNESS
+        {
             return Ok(TriState::Default);
         }
         assert_eq!(context, EnchantingContext::Acceptable);

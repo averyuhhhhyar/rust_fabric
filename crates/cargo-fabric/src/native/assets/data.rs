@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 mod advancements;
 mod ingredients;
+mod worldgen;
 
 type Fields<'a> = BTreeMap<&'a str, &'a str>;
 
@@ -118,6 +119,27 @@ impl Assets {
             }
             data
         };
+        if matches!(kind, "ore" | "surface_scatter") {
+            let (feature, placed) = if kind == "ore" {
+                worldgen::ore(id, &mut options)?
+            } else {
+                worldgen::surface(id, &mut options)?
+            };
+            self.add_json(
+                format!("data/{owner}/worldgen/feature/{path}.json"),
+                feature,
+            )?;
+            return self.add_json(
+                format!("data/{owner}/worldgen/placed_feature/{path}.json"),
+                placed,
+            );
+        }
+        if kind == "flat_dimension" {
+            return self.add_json(
+                format!("data/{owner}/dimension/{path}.json"),
+                worldgen::flat(&mut options)?,
+            );
+        }
         if kind == "advancement" {
             let data = advancements::build(id, &mut options)?;
             ensure!(options.is_empty(), "unexpected advancement options");

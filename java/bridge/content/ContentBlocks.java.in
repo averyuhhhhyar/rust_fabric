@@ -15,6 +15,10 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
+// @if content.weathering
+import net.minecraft.world.level.block.WeatheringCopper.WeatherState;
+import net.minecraft.world.level.block.WeatheringCopperFullBlock;
+// @end
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.sounds.BlockSoundSets;
 import net.minecraft.world.level.block.state.BlockBehaviour;
@@ -87,6 +91,10 @@ final class ContentBlocks {
         allowed |= 1024;
         var switches = new LinkedHashMap<ResourceKey<Block>, Integer>();
         // @end
+        // @if content.weathering
+        allowed |= 2048;
+        var ages = new LinkedHashMap<ResourceKey<Block>, WeatherState>();
+        // @end
         while (data.hasRemaining()) {
             if (data.remaining() < 2) throw invalid();
             int length = Short.toUnsignedInt(data.getShort());
@@ -112,6 +120,19 @@ final class ContentBlocks {
             if ((flags & 16) != 0) active.put(key, active.size());
             // @end
             var properties = BlockBehaviour.Properties.of().setId(key);
+            // @if content.weathering
+            if ((flags & 2048) != 0) {
+                if ((flags & (16 | 32 | 1024)) != 0 || !data.hasRemaining()) throw invalid();
+                ages.put(key, switch (data.get()) {
+                    case 0 -> WeatherState.UNAFFECTED;
+                    case 1 -> WeatherState.EXPOSED;
+                    case 2 -> WeatherState.WEATHERED;
+                    case 3 -> WeatherState.OXIDIZED;
+                    default -> throw invalid();
+                });
+                properties.randomTicks();
+            }
+            // @end
             if ((flags & 1) != 0) {
                 if (data.remaining() < 8) throw invalid();
                 float time = data.getFloat();
@@ -221,6 +242,9 @@ final class ContentBlocks {
             }
             // @end
             Block block =
+                // @if content.weathering
+                ages.containsKey(key) ? new WeatheringCopperFullBlock(ages.get(key), properties) :
+                // @end
                 // @if content.blocks.switch.v1
                 switches.containsKey(key) ? new ContentSwitch(properties, switches.get(key)) :
                 // @end

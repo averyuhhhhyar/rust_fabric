@@ -1,0 +1,170 @@
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+// @if content.tab_create
+import net.fabricmc.fabric.api.creativetab.v1.FabricCreativeModeTab;
+import net.minecraft.core.Registry;
+import net.minecraft.network.chat.Component;
+// @end
+// @if content.tab_edit
+import java.util.ArrayList;
+import java.util.function.Consumer;
+import net.fabricmc.fabric.api.creativetab.v1.CreativeModeTabEvents;
+import net.fabricmc.fabric.api.creativetab.v1.FabricCreativeModeTabOutput;
+// @end
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.item.CreativeModeTab;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+
+/** Install after the common initializer. Item stacks belong to each rebuild. */
+final class ContentTabs {
+    private ContentTabs() {}
+
+    static void install() {
+        install(Map.of());
+    }
+
+    // Item registration supplies its implicit appends here when both APIs
+    // target the same mod. No registration-stage mutable state escapes.
+    static void install(Map<ResourceKey<CreativeModeTab>, ? extends List<Item>> implicit) {
+        byte[] bytes = new byte[65536];
+        int length = ContentApi.creativeTabs(bytes);
+        if (length < 4 || length > bytes.length) throw invalid();
+        var in = ByteBuffer.wrap(bytes, 0, length);
+        if (in.getInt() != 0x52465431) throw invalid(); // RFT1
+// @if content.tab_create
+        var definitions = new LinkedHashMap<ResourceKey<CreativeModeTab>, CreativeModeTab>();
+// @end
+// @if content.tab_edit
+        var groups = new LinkedHashMap<ResourceKey<CreativeModeTab>, List<Consumer<FabricCreativeModeTabOutput>>>();
+        implicit.forEach((tab, values) -> {
+            var items = List.copyOf(values);
+            groups.computeIfAbsent(tab, ignored -> new ArrayList<>()).add(output -> items.forEach(output::accept));
+        });
+// @end
+        while (in.hasRemaining()) {
+            var id = identifier(in);
+            var key = ResourceKey.create(Registries.CREATIVE_MODE_TAB, id);
+            int op = u8(in);
+// @if content.tab_create
+            if (op == 0) {
+                if (definitions.containsKey(key) || BuiltInRegistries.CREATIVE_MODE_TAB.getOptional(id).isPresent()) {
+                    throw new IllegalArgumentException("Creative tab already registered: " + id);
+                }
+                String title = text(in);
+                var icon = identifier(in);
+                definitions.put(key, FabricCreativeModeTab.builder()
+                    .title(Component.translatable(title))
+                    .icon(() -> stack(icon))
+                    .build());
+                continue;
+            }
+// @end
+// @if content.tab_edit
+            if (op >= 1 && op <= 4) {
+                groups.computeIfAbsent(key, ignored -> new ArrayList<>()).add(edit(in, op));
+                continue;
+            }
+// @end
+            throw invalid();
+        }
+// @if content.tab_create
+        definitions.forEach((key, tab) -> Registry.register(BuiltInRegistries.CREATIVE_MODE_TAB, key, tab));
+// @end
+// @if content.tab_edit
+        groups.forEach((key, actions) -> {
+            var ordered = List.copyOf(actions);
+            CreativeModeTabEvents.modifyOutputEvent(key).register(output -> {
+                for (var action : ordered) action.accept(output);
+            });
+        });
+// @end
+    }
+
+// @if content.tab_edit
+    private static Consumer<FabricCreativeModeTabOutput> edit(ByteBuffer in, int op) {
+        int visibility = u8(in);
+        if (visibility > 2) throw invalid();
+        Identifier anchor = op >= 3 ? identifier(in) : null;
+        int count = u16(in);
+        if (count == 0 || count > in.remaining() / 5) throw invalid();
+        var entries = new ArrayList<Identifier>(count);
+        for (int n = 0; n < count; n++) entries.add(identifier(in));
+        var ids = List.copyOf(entries);
+        return output -> {
+            var stacks = new ArrayList<ItemStack>(ids.size());
+            for (var id : ids) stacks.add(stack(id));
+            if (visibility != 0) {
+                // Minecraft's nested TabVisibility type is protected on the
+                // plain game classpath. Use Fabric's mutable public views and
+                // match enabled features without access widening.
+                stacks.removeIf(value -> !value.getItem().isEnabled(output.getEnabledFeatures()));
+                var list = visibility == 1 ? output.getDisplayStacks() : output.getSearchTabStacks();
+                list.addAll(position(list, op, anchor), stacks);
+                return;
+            }
+            switch (op) {
+                case 1 -> stacks.forEach(output::accept);
+                case 2 -> stacks.reversed().forEach(output::prepend);
+                case 3 -> output.insertBefore(item(anchor), stacks);
+                case 4 -> output.insertAfter(item(anchor), stacks);
+                default -> throw invalid();
+            }
+        };
+    }
+
+    private static int position(List<ItemStack> list, int op, Identifier anchor) {
+        if (op == 1) return list.size();
+        if (op == 2) return 0;
+        Item reference = item(anchor);
+        for (int i = 0; i < list.size(); i++) {
+            int idx = op == 3 ? i : list.size() - i - 1;
+            if (list.get(idx).is(reference)) return op == 3 ? idx : idx + 1;
+        }
+        return list.size();
+    }
+// @end
+
+    private static Item item(Identifier id) {
+        return BuiltInRegistries.ITEM.getOptional(id)
+            .orElseThrow(() -> new IllegalArgumentException("Missing creative tab item: " + id));
+    }
+
+    private static ItemStack stack(Identifier id) {
+        var stack = new ItemStack(item(id));
+        if (stack.isEmpty()) throw new IllegalArgumentException("Empty creative tab item: " + id);
+        return stack;
+    }
+
+    private static int u8(ByteBuffer in) {
+        if (!in.hasRemaining()) throw invalid();
+        return Byte.toUnsignedInt(in.get());
+    }
+
+    private static int u16(ByteBuffer in) {
+        if (in.remaining() < 2) throw invalid();
+        return Short.toUnsignedInt(in.getShort());
+    }
+
+    private static String text(ByteBuffer in) {
+        int size = u16(in);
+        if (size == 0 || size > in.remaining()) throw invalid();
+        String field = new String(in.array(), in.position(), size, StandardCharsets.UTF_8);
+        in.position(in.position() + size);
+        return field;
+    }
+
+    private static Identifier identifier(ByteBuffer in) {
+        return Identifier.parse(text(in));
+    }
+
+    private static IllegalArgumentException invalid() {
+        return new IllegalArgumentException("Invalid @ID@ creative tab declarations");
+    }
+}

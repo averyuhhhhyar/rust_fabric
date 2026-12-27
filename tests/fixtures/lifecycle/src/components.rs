@@ -16,6 +16,23 @@ pub(super) fn register() {
     );
     let locked = ItemComponent::<bool>::register("rustfabric_lifecycle:locked").unwrap();
     KEYS.set((counter, locked)).unwrap();
+    let egg = ItemKey::parse("rustfabric_lifecycle:glider_spawn_egg").unwrap();
+    let plain = ItemKey::parse("rustfabric_lifecycle:plain").unwrap();
+    fabric::event::DefaultItemComponentEvents::MODIFY.register(move |context| {
+        assert!(counter.set_default(context, egg, i32::MAX)?);
+        assert!(locked.set_default(context, egg, false)?);
+        assert!(counter.set_default(context, plain, 7)?);
+        Ok(())
+    });
+    let air = ItemKey::parse("minecraft:air").unwrap();
+    let missing = ItemKey::parse("rustfabric_lifecycle:absent").unwrap();
+    fabric::event::DefaultItemComponentEvents::MODIFY.register(move |context| {
+        assert!(!counter.set_default(context, air, 1)?);
+        assert!(!counter.set_default(context, missing, 1)?);
+        assert!(counter.set_default(context, egg, 0)?);
+        assert!(counter.remove_default(context, plain)?);
+        Ok(())
+    });
     ItemKey::parse("rustfabric_lifecycle:counter")
         .unwrap()
         .register(|| Item::new().on_use(use_counter))

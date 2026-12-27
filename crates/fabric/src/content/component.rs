@@ -28,10 +28,11 @@ use super::{
 };
 use crate::{
     Result,
+    item::ItemComponentContext,
     java::{JObject, Java},
     minecraft::{ItemStack, Player, ServerPlayer},
 };
-use jni::{JValue, jni_sig, jni_str};
+use jni::{JValue, jni_sig, jni_str, objects::Auto};
 use std::marker::PhantomData;
 
 /// Immutable values with both a save codec and a matching network codec.
@@ -89,6 +90,59 @@ impl<T: ComponentValue> ItemComponent<T> {
             return std::hint::black_box(Err(RegistrationError::OutsideInitializer));
         }
         register(ItemKey::parse(name)?)
+    }
+
+    /// Set this component on the item's default stack during
+    /// [`DefaultItemComponentEvents::MODIFY`](crate::event::DefaultItemComponentEvents::MODIFY).
+    /// Fabric applies listeners in registration order. Use the callback's
+    /// borrowed context each time defaults load. Returns false for unknown
+    /// items and air. A stack-specific override still takes precedence.
+    pub fn set_default(
+        self,
+        context: &ItemComponentContext<'_, '_>,
+        item: ItemKey<'_>,
+        value: T,
+    ) -> Result<bool> {
+        self.modify_default(context, item, Some(value))
+    }
+
+    /// Clear this component from the item's defaults. The supplied context
+    /// and return value follow [Self::set_default].
+    pub fn remove_default(
+        self,
+        context: &ItemComponentContext<'_, '_>,
+        item: ItemKey<'_>,
+    ) -> Result<bool> {
+        self.modify_default(context, item, None)
+    }
+
+    fn modify_default(
+        self,
+        context: &ItemComponentContext<'_, '_>,
+        item: ItemKey<'_>,
+        value: Option<T>,
+    ) -> Result<bool> {
+        if !fabric_bindings::CONTENT_COMPONENT_DEFAULT {
+            return fabric_bindings::omitted(
+                "__rustfabric_use_v2[content.components.default.v1]__",
+            );
+        }
+        context.with_java(|java, object| {
+            let id = Auto::new(java.env.new_string(item.as_str())?);
+            java.env
+                .call_static_method(
+                    java.bridge,
+                    jni_str!("componentDefault"),
+                    jni_sig!("(Ljava/lang/Object;Ljava/lang/String;IJ)Z"),
+                    &[
+                        JValue::Object(object.as_ref()),
+                        JValue::Object(&id),
+                        JValue::Int(self.slot),
+                        JValue::Long(encode(value)),
+                    ],
+                )?
+                .z()
+        })
     }
 
     /// Read a local view on either endpoint. Missing values, including those

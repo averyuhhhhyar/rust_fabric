@@ -113,6 +113,7 @@ final class ItemClientChecks {
     private static void checkCreative(Minecraft client) {
         CreativeModeTabs.tryRebuildTabContents(client.level.enabledFeatures(), false,
             client.level.registryAccess());
+        CreativeChecks.live();
         var ingredients = BuiltInRegistries.CREATIVE_MODE_TAB.getOptional(Identifier.parse("minecraft:ingredients"))
             .orElseThrow().getDisplayItems();
         var models = client.getModelManager();

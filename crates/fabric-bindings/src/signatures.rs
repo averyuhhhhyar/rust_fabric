@@ -1,5 +1,5 @@
 // Generated Rust signatures for the complete validated API.
-const SIGNATURES_API: u64 = 13770473455884733328u64;
+const SIGNATURES_API: u64 = 329917871689222883u64;
 #[cfg(rf_facade)]
 mod signatures {
     #[cfg(not(rf_live = "type.Advancement"))]
@@ -82,6 +82,8 @@ mod signatures {
     opaque!(DynamicRegistryView);
     #[cfg(not(rf_live = "type.EffectEventContext"))]
     opaque!(EffectEventContext);
+    #[cfg(not(rf_live = "type.Enchantment"))]
+    opaque!(Enchantment);
     #[cfg(not(rf_live = "type.EnchantmentBuilder"))]
     opaque!(EnchantmentBuilder);
     #[cfg(not(rf_live = "type.EnchantmentHolder"))]
@@ -1674,6 +1676,59 @@ impl EnchantingContext {
         }
     }
 }
+///net.minecraft.world.item.enchantment.Enchantment
+pub type Enchantment<'frame, 'local> = View<'frame, 'local, raw::Enchantment<'local>>;
+#[cfg(rf_facade)]
+impl<'frame, 'local> Enchantment<'frame, 'local> {
+    #[cfg(not(rf_live = "method.Enchantment.is_primary_item"))]
+    #[inline]
+    pub fn is_primary_item(&self, arg0: &ItemStack<'frame, 'local>) -> Result<bool> {
+        let _ = (arg0,);
+        omitted("__rustfabric_use_v2[method.Enchantment.is_primary_item]__")
+    }
+    #[cfg(not(rf_live = "method.Enchantment.is_supported_item"))]
+    #[inline]
+    pub fn is_supported_item(&self, arg0: &ItemStack<'frame, 'local>) -> Result<bool> {
+        let _ = (arg0,);
+        omitted("__rustfabric_use_v2[method.Enchantment.is_supported_item]__")
+    }
+    #[cfg(not(rf_live = "method.Enchantment.weight"))]
+    #[inline]
+    pub fn weight(&self) -> Result<i32> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.Enchantment.weight]__")
+    }
+    #[cfg(not(rf_live = "method.Enchantment.anvil_cost"))]
+    #[inline]
+    pub fn anvil_cost(&self) -> Result<i32> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.Enchantment.anvil_cost]__")
+    }
+    #[cfg(not(rf_live = "method.Enchantment.min_level"))]
+    #[inline]
+    pub fn min_level(&self) -> Result<i32> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.Enchantment.min_level]__")
+    }
+    #[cfg(not(rf_live = "method.Enchantment.max_level"))]
+    #[inline]
+    pub fn max_level(&self) -> Result<i32> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.Enchantment.max_level]__")
+    }
+    #[cfg(not(rf_live = "method.Enchantment.min_cost"))]
+    #[inline]
+    pub fn min_cost(&self, arg0: i32) -> Result<i32> {
+        let _ = (arg0,);
+        omitted("__rustfabric_use_v2[method.Enchantment.min_cost]__")
+    }
+    #[cfg(not(rf_live = "method.Enchantment.max_cost"))]
+    #[inline]
+    pub fn max_cost(&self, arg0: i32) -> Result<i32> {
+        let _ = (arg0,);
+        omitted("__rustfabric_use_v2[method.Enchantment.max_cost]__")
+    }
+}
 ///net.minecraft.world.item.enchantment.Enchantment$Builder
 pub type EnchantmentBuilder<'frame, 'local> = View<
     'frame,
@@ -1681,7 +1736,17 @@ pub type EnchantmentBuilder<'frame, 'local> = View<
     raw::EnchantmentBuilder<'local>,
 >;
 #[cfg(rf_facade)]
-impl<'frame, 'local> EnchantmentBuilder<'frame, 'local> {}
+impl<'frame, 'local> EnchantmentBuilder<'frame, 'local> {
+    #[cfg(not(rf_live = "method.EnchantmentBuilder.build"))]
+    #[inline]
+    pub fn build(
+        &self,
+        arg0: &Identifier<'frame, 'local>,
+    ) -> Result<Enchantment<'frame, 'local>> {
+        let _ = (arg0,);
+        omitted("__rustfabric_use_v2[method.EnchantmentBuilder.build]__")
+    }
+}
 ///net.minecraft.core.Holder
 pub type EnchantmentHolder<'frame, 'local> = View<
     'frame,
@@ -1689,7 +1754,20 @@ pub type EnchantmentHolder<'frame, 'local> = View<
     raw::EnchantmentHolder<'local>,
 >;
 #[cfg(rf_facade)]
-impl<'frame, 'local> EnchantmentHolder<'frame, 'local> {}
+impl<'frame, 'local> EnchantmentHolder<'frame, 'local> {
+    #[cfg(not(rf_live = "method.EnchantmentHolder.is_bound"))]
+    #[inline]
+    pub fn is_bound(&self) -> Result<bool> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.EnchantmentHolder.is_bound]__")
+    }
+    #[cfg(not(rf_live = "method.EnchantmentHolder.registered_name"))]
+    #[inline]
+    pub fn registered_name(&self) -> Result<String> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.EnchantmentHolder.registered_name]__")
+    }
+}
 ///net.minecraft.world.entity.Entity
 pub type Entity<'frame, 'local> = View<'frame, 'local, raw::Entity<'local>>;
 #[cfg(rf_facade)]
@@ -5515,6 +5593,12 @@ impl<'frame, 'local> ServerPlayer<'frame, 'local> {
 pub type Slot<'frame, 'local> = View<'frame, 'local, raw::Slot<'local>>;
 #[cfg(rf_facade)]
 impl<'frame, 'local> Slot<'frame, 'local> {
+    #[cfg(not(rf_live = "method.Slot.may_place"))]
+    #[inline]
+    pub fn may_place(&self, arg0: &ItemStack<'frame, 'local>) -> Result<bool> {
+        let _ = (arg0,);
+        omitted("__rustfabric_use_v2[method.Slot.may_place]__")
+    }
     #[cfg(not(rf_live = "method.Slot.item"))]
     #[inline]
     pub fn item(&self) -> Result<ItemStack<'frame, 'local>> {
@@ -5526,6 +5610,27 @@ impl<'frame, 'local> Slot<'frame, 'local> {
     pub fn has_item(&self) -> Result<bool> {
         let _ = ();
         omitted("__rustfabric_use_v2[method.Slot.has_item]__")
+    }
+    #[cfg(not(rf_live = "method.Slot.set_by_player_with_item_stack"))]
+    #[inline]
+    pub fn set_by_player_with_item_stack(
+        &self,
+        arg0: &ItemStack<'frame, 'local>,
+    ) -> Result<()> {
+        let _ = (arg0,);
+        omitted("__rustfabric_use_v2[method.Slot.set_by_player_with_item_stack]__")
+    }
+    #[cfg(not(rf_live = "method.Slot.set_by_player_with_item_stack_item_stack"))]
+    #[inline]
+    pub fn set_by_player_with_item_stack_item_stack(
+        &self,
+        arg0: &ItemStack<'frame, 'local>,
+        arg1: &ItemStack<'frame, 'local>,
+    ) -> Result<()> {
+        let _ = (arg0, arg1);
+        omitted(
+            "__rustfabric_use_v2[method.Slot.set_by_player_with_item_stack_item_stack]__",
+        )
     }
     #[cfg(not(rf_live = "method.Slot.set"))]
     #[inline]
@@ -5554,6 +5659,24 @@ impl<'frame, 'local> Slot<'frame, 'local> {
         let _ = (arg0,);
         omitted("__rustfabric_use_v2[method.Slot.remove]__")
     }
+    #[cfg(not(rf_live = "method.Slot.may_pickup"))]
+    #[inline]
+    pub fn may_pickup(&self, arg0: &Player<'frame, 'local>) -> Result<bool> {
+        let _ = (arg0,);
+        omitted("__rustfabric_use_v2[method.Slot.may_pickup]__")
+    }
+    #[cfg(not(rf_live = "method.Slot.is_active"))]
+    #[inline]
+    pub fn is_active(&self) -> Result<bool> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.Slot.is_active]__")
+    }
+    #[cfg(not(rf_live = "method.Slot.allow_modification"))]
+    #[inline]
+    pub fn allow_modification(&self, arg0: &Player<'frame, 'local>) -> Result<bool> {
+        let _ = (arg0,);
+        omitted("__rustfabric_use_v2[method.Slot.allow_modification]__")
+    }
     #[cfg(not(rf_live = "method.Slot.container_slot"))]
     #[inline]
     pub fn container_slot(&self) -> Result<i32> {
@@ -5570,6 +5693,12 @@ impl<'frame, 'local> SlotAccess<'frame, 'local> {
     pub fn stack(&self) -> Result<ItemStack<'frame, 'local>> {
         let _ = ();
         omitted("__rustfabric_use_v2[method.SlotAccess.stack]__")
+    }
+    #[cfg(not(rf_live = "method.SlotAccess.set"))]
+    #[inline]
+    pub fn set(&self, arg0: &ItemStack<'frame, 'local>) -> Result<bool> {
+        let _ = (arg0,);
+        omitted("__rustfabric_use_v2[method.SlotAccess.set]__")
     }
 }
 ///net.fabricmc.fabric.api.recipe.v1.sync.SynchronizedRecipes
@@ -5844,6 +5973,7 @@ pub enum Stored<'frame, 'local> {
     DimensionHolder(DimensionHolder<'frame, 'local>),
     DynamicRegistryView(DynamicRegistryView<'frame, 'local>),
     EffectEventContext(EffectEventContext<'frame, 'local>),
+    Enchantment(Enchantment<'frame, 'local>),
     EnchantmentBuilder(EnchantmentBuilder<'frame, 'local>),
     EnchantmentHolder(EnchantmentHolder<'frame, 'local>),
     Entity(Entity<'frame, 'local>),

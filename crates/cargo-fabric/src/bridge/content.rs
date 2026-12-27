@@ -93,12 +93,48 @@ pub(super) fn compile(m: &Mod, plan: &Plan, tmp: &Path, javac: &mut Command) -> 
             javac,
         )?;
     }
+    if plan.includes("content.biome_features") {
+        hooks::source(
+            tmp,
+            &format!("{}.ContentFeatures", m.namespace),
+            &super::selected(
+                include_str!("../../../../java/bridge/content/ContentFeatures.java.in"),
+                |key| plan.includes(key),
+            )
+            .replace("@ID@", &m.id),
+            javac,
+        )?;
+    }
     if plan.includes("content.attachments") {
         hooks::source(
             tmp,
             &format!("{}.ContentAttachments", m.namespace),
             &super::selected(
                 include_str!("../../../../java/bridge/content/ContentAttachments.java.in"),
+                |key| plan.includes(key),
+            )
+            .replace("@ID@", &m.id),
+            javac,
+        )?;
+    }
+    if plan.includes("content.registry_tables") {
+        hooks::source(
+            tmp,
+            &format!("{}.ContentTables", m.namespace),
+            &super::selected(
+                include_str!("../../../../java/bridge/content/ContentTables.java.in"),
+                |key| plan.includes(key),
+            )
+            .replace("@ID@", &m.id),
+            javac,
+        )?;
+    }
+    if plan.includes("content.creative_tabs") {
+        hooks::source(
+            tmp,
+            &format!("{}.ContentTabs", m.namespace),
+            &super::selected(
+                include_str!("../../../../java/bridge/content/ContentTabs.java.in"),
                 |key| plan.includes(key),
             )
             .replace("@ID@", &m.id),
@@ -245,11 +281,21 @@ pub(super) fn compile(m: &Mod, plan: &Plan, tmp: &Path, javac: &mut Command) -> 
         hooks::source(
             tmp,
             &format!("{}.ContentItems", m.namespace),
-            &super::selected(ITEMS, |key| plan.includes(key)).replace("@ID@", &m.id),
+            &super::selected(ITEMS, |key| match key {
+                "content.creative_inline" => !combined_tabs(plan),
+                _ => plan.includes(key),
+            })
+            .replace("@ID@", &m.id),
             javac,
         )?;
     }
     Ok(())
+}
+
+// In the combined path ContentItems forwards its ordered per-tab appends
+// directly to ContentTabs, which installs a single listener per key.
+pub(super) fn combined_tabs(plan: &Plan) -> bool {
+    plan.includes("content.creative") && plan.includes("content.tab_edit")
 }
 
 pub(super) fn inspect(archive: &mut ZipArchive<File>, prefix: &str, plan: &Plan) -> Result<()> {
@@ -267,6 +313,18 @@ pub(super) fn inspect(archive: &mut ZipArchive<File>, prefix: &str, plan: &Plan)
         );
     }
 
+    inspect_writer(
+        archive,
+        prefix,
+        "ContentTables",
+        plan.includes("content.registry_tables"),
+    )?;
+    inspect_writer(
+        archive,
+        prefix,
+        "ContentTabs",
+        plan.includes("content.creative_tabs"),
+    )?;
     let mobs = plan.includes("content.mobs");
     let attachments = plan.includes("content.attachments");
     inspect_writer(
@@ -282,6 +340,12 @@ pub(super) fn inspect(archive: &mut ZipArchive<File>, prefix: &str, plan: &Plan)
     inspect_writer(archive, prefix, "ContentItemFluids", containers)?;
     let components = plan.includes("content.components");
     inspect_writer(archive, prefix, "ContentComponents", components)?;
+    inspect_writer(
+        archive,
+        prefix,
+        "ContentFeatures",
+        plan.includes("content.biome_features"),
+    )?;
     inspect_writer(archive, prefix, "ContentAttachments", attachments)?;
     inspect_writer(
         archive,
@@ -491,7 +555,15 @@ mod tests {
             (Mode::Selected, vec!["content.entity_provider"], false),
             (Mode::Selected, vec!["content.components"], false),
             (Mode::Selected, vec!["content.component_read"], false),
+            (Mode::Selected, vec!["content.components.default.v1"], false),
             (Mode::Selected, vec!["content.components.set.v1"], false),
+            (Mode::Selected, vec!["content.biome_ores"], false),
+            (Mode::Selected, vec!["content.vegetation"], false),
+            (
+                Mode::Selected,
+                vec!["content.biome_ores", "content.vegetation"],
+                false,
+            ),
             (Mode::Selected, vec!["content.attachments"], false),
             (
                 Mode::Selected,
@@ -539,6 +611,42 @@ mod tests {
             (Mode::Selected, vec!["content.items"], true),
             (Mode::Selected, vec!["content.item_use"], true),
             (Mode::Selected, vec!["content.creative"], true),
+            (Mode::Selected, vec!["content.weathering"], false),
+            (Mode::Selected, vec!["content.fire_odds"], false),
+            (Mode::Selected, vec!["content.land_path"], false),
+            (Mode::Selected, vec!["content.oxidation"], false),
+            (Mode::Selected, vec!["content.waxing"], false),
+            (Mode::Selected, vec!["content.farmer_compost"], false),
+            (
+                Mode::Selected,
+                vec![
+                    "content.fire_odds",
+                    "content.land_path",
+                    "content.oxidation",
+                    "content.waxing",
+                    "content.farmer_compost",
+                    "content.weathering",
+                    "content.creative",
+                ],
+                true,
+            ),
+            (Mode::Selected, vec!["content.tab_create"], false),
+            (Mode::Selected, vec!["content.tab_edit"], false),
+            (
+                Mode::Selected,
+                vec!["content.tab_edit", "content.creative"],
+                true,
+            ),
+            (
+                Mode::Selected,
+                vec!["content.tab_create", "content.creative"],
+                true,
+            ),
+            (
+                Mode::Selected,
+                vec!["content.tab_create", "content.tab_edit", "content.creative"],
+                true,
+            ),
             (Mode::Selected, vec!["table.items"], false),
             (Mode::Selected, vec![], false),
             (Mode::Full, vec![], false),
@@ -642,12 +750,34 @@ mod tests {
                 let java = std::fs::read_to_string(component_source)?;
                 assert!(!java.contains("net.minecraft.client.") && !java.contains("@ID@"));
                 for (key, method, exposed) in [
+                    (
+                        "content.components.default.v1",
+                        "context.modify(",
+                        "componentDefault(",
+                    ),
                     ("content.component_read", "stack.get(", "componentRead("),
                     ("content.components.set.v1", "stack.set(", "componentWrite("),
                 ] {
                     assert_eq!(java.contains(method), plan.includes(key));
                     assert_eq!(native.contains(exposed), plan.includes(key));
                 }
+            }
+            let features = plan.includes("content.biome_features");
+            let feature_source = pkg.join("ContentFeatures.java");
+            assert_eq!(feature_source.exists(), features);
+            assert_eq!(native.contains("ContentFeatures.install()"), features);
+            if features {
+                let java = std::fs::read_to_string(feature_source)?;
+                assert!(!java.contains("net.minecraft.client.") && !java.contains("@ID@"));
+                assert!(java.contains("BiomeModifications.addFeature("));
+                assert_eq!(
+                    java.contains("Decoration.UNDERGROUND_ORES"),
+                    plan.includes("content.biome_ores")
+                );
+                assert_eq!(
+                    java.contains("Decoration.VEGETAL_DECORATION"),
+                    plan.includes("content.vegetation")
+                );
             }
             let attachment_source = pkg.join("ContentAttachments.java");
             assert_eq!(attachment_source.exists(), attachments);
@@ -671,6 +801,46 @@ mod tests {
                     assert_eq!(java.contains(method), plan.includes(key));
                     assert_eq!(native.contains(exposed), plan.includes(key));
                 }
+            }
+            let tables = pkg.join("ContentTables.java");
+            assert_eq!(tables.exists(), plan.includes("content.registry_tables"));
+            if tables.exists() {
+                let src = std::fs::read_to_string(tables)?;
+                for (key, call) in [
+                    ("content.fire_odds", "FlammableBlockRegistry"),
+                    ("content.land_path", "LandPathTypeRegistry"),
+                    ("content.oxidation", "registerNextStage"),
+                    ("content.waxing", "registerWaxable"),
+                    ("content.farmer_compost", "VillagerInteractionRegistries"),
+                ] {
+                    assert_eq!(src.contains(call), plan.includes(key));
+                }
+            }
+            if plan.includes("content.blocks") {
+                let src = std::fs::read_to_string(pkg.join("ContentBlocks.java"))?;
+                assert_eq!(
+                    src.contains("WeatheringCopperFullBlock"),
+                    plan.includes("content.weathering")
+                );
+            }
+            let tabs = pkg.join("ContentTabs.java");
+            assert_eq!(tabs.exists(), plan.includes("content.creative_tabs"));
+            let combined = super::combined_tabs(&plan);
+            assert_eq!(
+                native.contains("ContentTabs.install();"),
+                tabs.exists() && !combined
+            );
+            if tabs.exists() {
+                let source = std::fs::read_to_string(tabs)?;
+                assert_eq!(
+                    source.contains("FabricCreativeModeTab.builder()"),
+                    plan.includes("content.tab_create")
+                );
+                assert_eq!(
+                    source.contains("CreativeModeTabEvents.modifyOutputEvent"),
+                    plan.includes("content.tab_edit")
+                );
+                assert!(!source.contains("net.minecraft.client.") && !source.contains("@ID@"));
             }
             let sync = pkg.join("ContentSync.java");
             assert_eq!(sync.exists(), plan.includes("content.registry_sync"));
@@ -848,6 +1018,7 @@ mod tests {
                     + usize::from(plan.includes("content.resource_lookup"))
                     + usize::from(plan.includes("content.providers"))
                     + usize::from(components)
+                    + usize::from(features)
                     + usize::from(attachments)
                     + usize::from(rules)
                     + usize::from(plan.includes("content.registry_sync"))
@@ -860,6 +1031,8 @@ mod tests {
                     + usize::from(goals)
                     + usize::from(spawn)
                     + 2 * usize::from(render)
+                    + usize::from(plan.includes("content.registry_tables"))
+                    + usize::from(plan.includes("content.creative_tabs"))
             );
             if mobs {
                 let source = std::fs::read_to_string(actors)?;
@@ -885,8 +1058,9 @@ mod tests {
                 );
                 assert_eq!(
                     source.contains("CreativeModeTabEvents"),
-                    plan.includes("content.creative")
+                    plan.includes("content.creative") && !combined
                 );
+                assert_eq!(source.contains("ContentTabs.install(groups);"), combined);
             }
         }
         Ok(())

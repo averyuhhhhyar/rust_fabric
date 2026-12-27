@@ -18,7 +18,9 @@ import net.minecraft.world.level.Level;
 // @end
 // @if content.creative
 import java.util.ArrayList;
+// @if content.creative_inline
 import net.fabricmc.fabric.api.creativetab.v1.CreativeModeTabEvents;
+// @end
 import net.minecraft.world.item.CreativeModeTab;
 // @end
 import net.minecraft.core.Registry;
@@ -171,9 +173,14 @@ final class ContentItems {
             // @end
         }
         // @if content.creative
+        // @if content.tab_edit
+        ContentTabs.install(groups);
+        // @end
+        // @if content.creative_inline
         // One registration per tab. No item stacks until Fabric populates it.
         groups.forEach((tab, items) -> CreativeModeTabEvents.modifyOutputEvent(tab)
             .register(output -> items.forEach(output::accept)));
+        // @end
         // @end
     }
 }

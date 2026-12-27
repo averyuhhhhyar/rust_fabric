@@ -5,6 +5,11 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.function.IntFunction;
+// @if content.components.default.v1
+import net.fabricmc.fabric.api.item.v1.DefaultItemComponentEvents;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.Items;
+// @end
 import net.minecraft.core.Registry;
 import net.minecraft.core.component.DataComponentType;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -24,6 +29,13 @@ final class ContentComponents {
     private ContentComponents() {}
 
     private record Entry<T>(DataComponentType<T> type, IntFunction<T> decode) {
+        // @if content.components.default.v1
+        void apply(DefaultItemComponentEvents.ModifyContext context, Item item, long data) {
+            if (data != 0 && (data >>> 32) != 1) throw invalid();
+            T value = data == 0 ? null : decode.apply((int) data);
+            context.modify(item, builder -> builder.set(type, value));
+        }
+        // @end
         // @if content.components.set.v1
         T replace(ItemStack stack, long data) {
             if (data != 0 && (data >>> 32) != 1) throw invalid();
@@ -79,6 +91,17 @@ final class ContentComponents {
         if (value == null) return 0;
         int data = value instanceof Integer i ? i : (Boolean) value ? 1 : 0;
         return (1L << 32) | Integer.toUnsignedLong(data);
+    }
+    // @end
+
+    // @if content.components.default.v1
+    static boolean modifyDefault(Object input, String name, int key, long data) {
+        if (!(input instanceof DefaultItemComponentEvents.ModifyContext context)
+                || key < 0 || key >= entries.size()) return false;
+        Item item = BuiltInRegistries.ITEM.getOptional(Identifier.parse(name)).orElse(null);
+        if (item == null || item == Items.AIR) return false;
+        entries.get(key).apply(context, item, data);
+        return true;
     }
     // @end
 

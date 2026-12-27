@@ -108,8 +108,8 @@ pub mod minecraft {
         BlockHitResult, Direction, EntityHitResult, HitResultType, InteractionHand, UseOnContext,
     };
     pub use fabric_bindings::{
-        ClickAction, CreativeModeTab, EnchantmentBuilder, EnchantmentHolder, HolderProvider,
-        ResourceKey, Slot, SlotAccess, TooltipContext, TooltipFlag,
+        ClickAction, CreativeModeTab, Enchantment, EnchantmentBuilder, EnchantmentHolder,
+        HolderProvider, ResourceKey, Slot, SlotAccess, TooltipContext, TooltipFlag,
     };
     pub use fabric_bindings::{
         CommandBuildContext, CommandSelection, FeatureFlagSet, ServerCommandDispatcher,
@@ -303,9 +303,10 @@ pub mod __private {
         dispatch as mob_goal,
     };
     pub use crate::content::{
-        attachments as content_attachments, blocks as content_blocks,
-        components as content_components, initialize, items as content_items,
-        menus as content_menus, rule_descriptors as content_rules, rules::changed as rule_changed,
+        attachments as content_attachments, biome_features as content_biome_features,
+        blocks as content_blocks, components as content_components, initialize,
+        items as content_items, menus as content_menus, rule_descriptors as content_rules,
+        rules::changed as rule_changed,
     };
     pub use crate::events::dispatch;
     pub use crate::events::eligibility::{counts, groups};
@@ -315,18 +316,20 @@ pub mod __private {
     pub use crate::server::play::dispatch as dispatch_play;
     pub use fabric_bindings::if_client_keys;
     pub use fabric_bindings::if_content_attachment_observe;
+    pub use fabric_bindings::if_content_creative_tabs;
     pub use fabric_bindings::if_content_custom_fluids;
     pub use fabric_bindings::if_content_item_fluids;
     pub use fabric_bindings::if_content_providers;
+    pub use fabric_bindings::if_content_registry_tables;
     pub use fabric_bindings::{
         SELECTION, export_dispatch, omitted, package_data, retains_reflection,
     };
     pub use fabric_bindings::{
         if_client_options, if_client_sections, if_client_startup, if_content_attachments,
-        if_content_block_switch, if_content_block_tick, if_content_block_use, if_content_blocks,
-        if_content_components, if_content_item_use, if_content_items, if_content_menus,
-        if_content_mob_goals, if_content_mob_predicate, if_content_mobs, if_content_rule_change,
-        if_content_rules, if_vulkan,
+        if_content_biome_features, if_content_block_switch, if_content_block_tick,
+        if_content_block_use, if_content_blocks, if_content_components, if_content_item_use,
+        if_content_items, if_content_menus, if_content_mob_goals, if_content_mob_predicate,
+        if_content_mobs, if_content_rule_change, if_content_rules, if_vulkan,
     };
     pub use fabric_bindings::{
         if_content_registry_sync, if_content_sync_add, if_content_sync_remap,

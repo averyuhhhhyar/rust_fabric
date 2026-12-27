@@ -121,6 +121,29 @@ impl Batch {
         Ok(())
     }
 
+    // An edit references an existing key (possibly in another namespace).
+    // It does not claim the registry entry. Preserve multiple actions on one
+    // key in submission order and refuse an over-limit action atomically.
+    pub(super) fn append_action(
+        &self,
+        target: &str,
+        op: u8,
+        tail: &[u8],
+    ) -> Result<(), RegistrationError> {
+        let mut phase = self.0.borrow_mut();
+        let Phase::Registering { bytes, .. } = &mut *phase else {
+            return Err(RegistrationError::OutsideInitializer);
+        };
+        if target.len() + 3 + tail.len() > (1 << 16) - bytes.len() {
+            return Err(RegistrationError::DescriptorFull);
+        }
+        bytes.extend((target.len() as u16).to_be_bytes());
+        bytes.extend(target.as_bytes());
+        bytes.push(op);
+        bytes.extend(tail);
+        Ok(())
+    }
+
     pub(super) fn take(&self, out: &mut [u8]) -> i32 {
         let mut phase = self.0.borrow_mut();
         let Phase::Ready(bytes) = &*phase else {

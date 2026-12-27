@@ -682,6 +682,30 @@ pub fn lookup(query: &str) -> Result<Vec<ApiEntry>> {
         ),
         (
             "content.data",
+            "fabric::content::surface_scatter!(id, block=..., on=..., attempts=...) -> Result<PlacedFeatureKey, RegistrationError>",
+        ),
+        (
+            "content.vegetation",
+            "fabric::content::PlacedFeatureKey::vegetation(mob::Biomes) -> Result<(), RegistrationError>",
+        ),
+        (
+            "content.data",
+            "fabric::content::ore!(id, block=..., replaces=..., size=..., attempts=..., height=... ..= ...) -> Result<PlacedFeatureKey, RegistrationError>",
+        ),
+        (
+            "content.biome_ores",
+            "fabric::content::PlacedFeatureKey::underground_ore(mob::Biomes) -> Result<(), RegistrationError>",
+        ),
+        (
+            "content.data",
+            "fabric::content::flat_dimension!(id, biome=..., layers=[(height, block), ...], features=...) -> Result<DimensionKey, RegistrationError>",
+        ),
+        (
+            "server.with_level",
+            "fabric::content::DimensionKey::with_level(&mut Context, callback) -> Result<Option<R>>",
+        ),
+        (
+            "content.data",
             "fabric::content::recipe!(id, result=..., pattern=..., key=... | ingredients=... | smelting=... | stonecutting=...)",
         ),
         (
@@ -902,9 +926,29 @@ mod tests {
             lookup("BlockKey::register(Block)")?[0].key,
             "content.blocks"
         );
-        for name in ["recipe!", "item_tag!", "block_tag!", "advancement!"] {
+        for name in [
+            "recipe!",
+            "flat_dimension!",
+            "item_tag!",
+            "block_tag!",
+            "advancement!",
+        ] {
             assert_eq!(lookup(name)?[0].key, "content.data");
         }
+        assert_eq!(
+            lookup("DimensionKey::with_level")?[0].key,
+            "server.with_level"
+        );
+        assert_eq!(lookup("surface_scatter!")?[0].key, "content.data");
+        assert_eq!(
+            lookup("PlacedFeatureKey::vegetation")?[0].key,
+            "content.vegetation"
+        );
+        assert_eq!(lookup("content::ore!")?[0].key, "content.data");
+        assert_eq!(
+            lookup("PlacedFeatureKey::underground_ore")?[0].key,
+            "content.biome_ores"
+        );
         assert_eq!(lookup("ItemKey::register")?[0].key, "content.items");
         assert_eq!(lookup("Item::on_use")?[0].key, "content.item_use");
         assert_eq!(lookup("Item::creative_tab")?[0].key, "content.creative");

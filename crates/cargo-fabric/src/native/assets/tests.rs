@@ -283,6 +283,112 @@ fn data_only(key: &str) -> bool {
 }
 
 #[test]
+fn flat_dimension_is_data_only_and_rejects_invalid_records() -> Result<()> {
+    let table = r#"[[1,"minecraft:bedrock"],[383,"amber:brick"]]"#;
+    let declare = |id: &str, fields: &[(&str, &str)]| record("flat_dimension", id, fields);
+    let fields = [("biome", "minecraft:plains"), ("layers", table)];
+    let data = declare("amber:quarry/deep", &fields);
+    let mut assets = Assets::default();
+    assert!(assets.scan(&data, "amber", |_| false).is_err());
+    assert!(assets.scan(&data, "other", data_only).is_err());
+    assets.scan(&data, "amber", data_only)?;
+    assets.scan(&data, "amber", data_only)?;
+    assert_eq!(assets.generated.len(), 1);
+    let json: serde_json::Value =
+        serde_json::from_slice(&assets.generated["data/amber/dimension/quarry/deep.json"])?;
+    assert_eq!(
+        json,
+        serde_json::json!({
+            "type":"minecraft:overworld",
+            "generator":{"type":"minecraft:flat", "settings":{
+                "biome":"minecraft:plains",
+                "features":false,"lakes":false,"structure_overrides":[],
+                "layers":[{"height":1,"block":"minecraft:bedrock"},{"height":383,"block":"amber:brick"}],
+            }}
+        })
+    );
+    for (biome, layers) in [
+        ("a:b", "[]"),
+        ("a:b", r#"[[0,"a:c"]]"#),
+        ("a:b", r#"[[384,"a:c"],[1,"a:d"]]"#),
+        ("a:b", r#"[[1,"a:../b"]]"#),
+        ("a:b", r#"[[1,"a:b",2]]"#),
+        ("#a:b", table),
+        ("minecraft:../plains", table),
+    ] {
+        let bytes = declare("amber:bad", &[("biome", biome), ("layers", layers)]);
+        assert!(Assets::default().scan(&bytes, "amber", data_only).is_err());
+    }
+    let mut different = fields.to_vec();
+    different.push(("features", "true"));
+    let conflict = declare("amber:quarry/deep", &different);
+    assert!(assets.scan(&conflict, "amber", data_only).is_err());
+    Ok(())
+}
+
+#[test]
+fn ore_generation_emits_two_data_files_and_optional_biome_binding() -> Result<()> {
+    let fields = [
+        ("block", "amber:gem_ore"),
+        ("replaces", "#minecraft:stone_ore_replaceables"),
+        ("size", "8"),
+        ("attempts", "3"),
+        ("height", "-8..=24"),
+        ("discard_air", "0.5"),
+    ];
+    let bytes = record("ore", "amber:vein", &fields);
+    let mut assets = Assets::default();
+    assert!(assets.scan(&bytes, "amber", |_| false).is_err());
+    assets.scan(&bytes, "amber", data_only)?;
+    assert_eq!(assets.generated.len(), 2);
+    let read = |path: &str| -> Result<serde_json::Value> {
+        Ok(serde_json::from_slice(&assets.generated[path])?)
+    };
+    let feature = read("data/amber/worldgen/feature/vein.json")?;
+    assert_eq!(feature["type"], "minecraft:ore");
+    assert_eq!(feature["targets"][0]["state"], "amber:gem_ore");
+    assert_eq!(
+        feature["targets"][0]["target"]["tag"],
+        "minecraft:stone_ore_replaceables"
+    );
+    assert_eq!(feature["discard_chance_on_air_exposure"], 0.5);
+    let placed = read("data/amber/worldgen/placed_feature/vein.json")?;
+    assert_eq!(placed["feature"], "amber:vein");
+    assert_eq!(placed["placement"][0]["count"], 3);
+    assert_eq!(
+        placed["placement"][2]["height"]["min_inclusive"]["absolute"],
+        -8
+    );
+    assert_eq!(
+        placed["placement"][2]["height"]["max_inclusive"]["absolute"],
+        24
+    );
+    assert_eq!(placed["placement"][3]["type"], "minecraft:biome");
+    for (index, bad) in [
+        (0, "bad"),
+        (1, "#a:../stone"),
+        (2, "65"),
+        (3, "0"),
+        (3, "4097"),
+        (4, "22..=2"),
+        (4, "-2033..=0"),
+        (4, "0..=2032"),
+        (5, "NaN"),
+        (5, "1.2"),
+    ] {
+        let mut invalid = fields;
+        invalid[index].1 = bad;
+        assert!(
+            Assets::default()
+                .scan(&record("ore", "amber:bad", &invalid), "amber", data_only)
+                .is_err(),
+            "{invalid:?}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn selected_data_files_use_vanilla_recipe_and_tag_formats() -> Result<()> {
     let tool = record(
         "recipe",
@@ -714,4 +820,64 @@ fn reject_untrusted_advancement_records() {
             "{key}: {value}"
         );
     }
+}
+
+#[test]
+fn surface_decorations_select_host_and_clearance_without_replacing_terrain() -> Result<()> {
+    for host in ["minecraft:grass_block", "#amber:soil"] {
+        let bytes = record(
+            "surface_scatter",
+            "amber:flowers",
+            &[
+                ("block", "minecraft:dandelion"),
+                ("on", host),
+                ("attempts", "8"),
+            ],
+        );
+        let mut assets = Assets::default();
+        assets.scan(&bytes, "amber", data_only)?;
+        let get = |kind: &str| -> Result<serde_json::Value> {
+            Ok(serde_json::from_slice(
+                &assets.generated[&format!("data/amber/worldgen/{kind}/flowers.json")],
+            )?)
+        };
+        assert_eq!(
+            get("feature")?,
+            json!({"type":"minecraft:simple_block","to_place":{"id":"minecraft:dandelion"}})
+        );
+        let placement = &get("placed_feature")?["placement"];
+        assert_eq!(placement[0]["count"], 8);
+        assert_eq!(placement[2]["heightmap"], "WORLD_SURFACE_WG");
+        let predicate = &placement[3]["predicate"];
+        assert_eq!(predicate["type"], "minecraft:all_of");
+        let checks = &predicate["predicates"];
+        for i in 0..2 {
+            assert_eq!(
+                checks[i],
+                json!({"type":"minecraft:matching_blocks","blocks":["minecraft:air"],"offset":[0,i,0]})
+            );
+        }
+        assert_eq!(checks[2]["offset"], json!([0, -1, 0]));
+        if let Some(tag) = host.strip_prefix('#') {
+            assert_eq!(checks[2]["tag"], tag);
+        } else {
+            assert_eq!(checks[2]["blocks"], json!([host]));
+        }
+        assert_eq!(placement[4]["type"], "minecraft:biome");
+    }
+    for (host, attempts) in [
+        ("a:b", "0"),
+        ("a:b", "4097"),
+        ("##a:b", "2"),
+        ("a:../b", "1"),
+        ("", "1"),
+    ] {
+        let bytes = record(
+            "surface_scatter",
+            "amber:flowers",
+            &[("block", "a:b"), ("on", host), ("attempts", attempts)],
+        );
+        assert!(Assets::default().scan(&bytes, "amber", data_only).is_err());
+    }
+    Ok(())
 }

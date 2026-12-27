@@ -1,4 +1,4 @@
-//! These declarations need only the vanilla recipe manager and data pack loader.
+//! Selected data files and biome registrations for lifecycle verification.
 use fabric::content::{advancement, block_tag, item_tag, recipe};
 
 #[path = "data_callbacks.rs"]
@@ -6,6 +6,87 @@ mod callbacks;
 
 pub fn pack() {
     callbacks::register();
+    let vein = fabric::content::ore!(
+        "rustfabric_lifecycle:gold_vein",
+        block = "minecraft:raw_gold_block",
+        replaces = "minecraft:deepslate",
+        size = 12,
+        attempts = 40,
+        height = -57..=-56,
+    )
+    .expect("placed gold vein");
+    let target = fabric::content::mob::Biomes::Key("minecraft:the_void");
+    vein.underground_ore(target).unwrap();
+    assert_eq!(
+        vein.underground_ore(target),
+        Err(fabric::content::RegistrationError::Duplicate)
+    );
+    if false {
+        let _ = fabric::content::ore!(
+            "rustfabric_lifecycle:dead_vein",
+            block = "minecraft:raw_iron_block",
+            replaces = "minecraft:stone",
+            size = 1,
+            attempts = 1,
+            height = 0..=3,
+        );
+    }
+    let gourds = fabric::content::surface_scatter!(
+        "rustfabric_lifecycle:pumpkins",
+        block = "minecraft:pumpkin",
+        on = "rustfabric_lifecycle:dial",
+        attempts = 16,
+    )
+    .expect("pumpkin scatter");
+    gourds.vegetation(target).unwrap();
+    fabric::content::surface_scatter!(
+        "rustfabric_lifecycle:melons",
+        block = "minecraft:melon",
+        on = "minecraft:stone",
+        attempts = 16,
+    )
+    .expect("different substrate")
+    .vegetation(target)
+    .unwrap();
+    if false {
+        let _ = fabric::content::surface_scatter!(
+            "rustfabric_lifecycle:dead_scatter",
+            block = "minecraft:hay_block",
+            on = "minecraft:stone",
+            attempts = 8,
+        );
+    }
+    fabric::content::surface_scatter!(
+        "rustfabric_lifecycle:hay",
+        block = "minecraft:hay_block",
+        on = "rustfabric_lifecycle:dial",
+        attempts = 16,
+    )
+    .expect("different biome")
+    .vegetation(fabric::content::mob::Biomes::Key("minecraft:plains"))
+    .unwrap();
+    let quarry = fabric::content::flat_dimension!(
+        "rustfabric_lifecycle:quarry",
+        biome = "minecraft:the_void",
+        features = true,
+        layers = [
+            (1, "minecraft:bedrock"),
+            (1, "minecraft:stone"),
+            (12, "minecraft:deepslate"),
+            (1, "minecraft:stone"),
+            (1, "rustfabric_lifecycle:dial"),
+        ],
+    )
+    .expect("flat dimension");
+    assert_eq!(quarry.as_str(), "rustfabric_lifecycle:quarry");
+    if false {
+        let _ = fabric::content::flat_dimension!(
+            "rustfabric_lifecycle:unreachable_level",
+            biome = "minecraft:plains",
+            layers = [(1, "minecraft:bedrock")],
+        );
+    }
+
     item_tag!(
         "rustfabric_lifecycle:gems",
         values = ["rustfabric_lifecycle:gem", "rustfabric_lifecycle:plain"],

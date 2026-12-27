@@ -1,0 +1,84 @@
+package dev.rustfabric.tests;
+
+import dev.rustfabric.tests.mixin.FarmerCompostAccess;
+import net.fabricmc.fabric.api.registry.FlammableBlockRegistry;
+import net.fabricmc.fabric.api.registry.LandPathTypeRegistry;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.level.GameType;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.item.HoneycombItem;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.context.UseOnContext;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.WeatheringCopper;
+import net.minecraft.world.level.pathfinder.PathType;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec3;
+
+final class ContentRegistryChecks {
+    private static Block block(String path) {
+        return BuiltInRegistries.BLOCK.getOptional(Identifier.parse("rustfabric_lifecycle:" + path)).orElseThrow();
+    }
+
+    private static void check(boolean result, String message) {
+        if (!result) throw new AssertionError(message);
+    }
+
+    static void verify(GameTestHelper test) {
+        var level = test.getLevel();
+        var pos = test.absolutePos(new BlockPos(1, 1, 1));
+        var bright = block("bright");
+        var patina = block("patina");
+        var sealed = block("sealed");
+        check(WeatheringCopper.getNext(Blocks.COPPER_BLOCK.weathering().unaffected()).orElseThrow() == Blocks.COPPER_BLOCK.weathering().exposed(),
+            "Vanilla oxidation");
+        check(WeatheringCopper.getNext(bright).orElseThrow() == patina
+                && WeatheringCopper.getPrevious(patina).orElseThrow() == bright
+                && WeatheringCopper.getNext(patina).isEmpty(), "Oxidation chain");
+        check(bright.defaultBlockState().isRandomlyTicking() && !patina.defaultBlockState().isRandomlyTicking(),
+            "Oxidation random tick cache");
+        check(HoneycombItem.getWaxed(Blocks.COPPER_BLOCK.weathering().unaffected().defaultBlockState()).orElseThrow().is(Blocks.COPPER_BLOCK.waxed().unaffected()),
+            "Vanilla wax");
+        check(HoneycombItem.getWaxed(bright.defaultBlockState()).orElseThrow().is(sealed)
+                && HoneycombItem.getWaxed(sealed.defaultBlockState()).isEmpty(), "Honeycomb mapping");
+        var fire = FlammableBlockRegistry.getDefaultInstance();
+        check(fire.get(Blocks.OAK_PLANKS).getIgniteOdds() == 5 && fire.get(Blocks.OAK_PLANKS).getBurnOdds() == 20,
+            "Vanilla fire odds");
+        check(fire.get(sealed).getIgniteOdds() == 9 && fire.get(sealed).getBurnOdds() == 40, "Fire odds");
+        var farmer = FarmerCompostAccess.rustfabric$getCompostables();
+        check(farmer.contains(Items.WHEAT_SEEDS) && farmer.contains(
+            BuiltInRegistries.ITEM.getOptional(Identifier.parse("rustfabric_lifecycle:plain")).orElseThrow()),
+            "Farmer table");
+        var old = level.getBlockState(pos);
+        try {
+            level.setBlockAndUpdate(pos, bright.defaultBlockState());
+            var random = RandomSource.create(1207L);
+            for (int i = 0; i < 1024 && level.getBlockState(pos).is(bright); i++) {
+                level.getBlockState(pos).randomTick(level, pos, random);
+            }
+            check(level.getBlockState(pos).is(patina), "Real weathering random tick");
+            level.setBlockAndUpdate(pos, bright.defaultBlockState());
+            var hit = new BlockHitResult(Vec3.atCenterOf(pos), Direction.UP, pos, false);
+            var stack = new ItemStack(Items.HONEYCOMB, 2);
+            var player = test.makeMockServerPlayer(GameType.SURVIVAL);
+            player.setItemInHand(InteractionHand.MAIN_HAND, stack);
+            var context = new UseOnContext(player, InteractionHand.MAIN_HAND, hit);
+            check(Items.HONEYCOMB.useOn(context).consumesAction() && stack.getCount() == 1
+                    && level.getBlockState(pos).is(sealed), "In-world honeycomb use");
+            var state = level.getBlockState(pos);
+            check(LandPathTypeRegistry.getPathType(state, level, pos, false) == PathType.FIRE
+                && LandPathTypeRegistry.getPathType(state, level, pos, true) == PathType.FIRE_IN_NEIGHBOR
+                && LandPathTypeRegistry.getPathType(Blocks.STONE.defaultBlockState(), level, pos, false) == null,
+                "Land traversal and neighbor paths");
+        } finally {
+            level.setBlockAndUpdate(pos, old);
+        }
+    }
+}

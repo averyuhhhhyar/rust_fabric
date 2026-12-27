@@ -1,0 +1,69 @@
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.function.Predicate;
+import net.fabricmc.fabric.api.biome.v1.BiomeModifications;
+import net.fabricmc.fabric.api.biome.v1.BiomeSelectionContext;
+import net.fabricmc.fabric.api.biome.v1.BiomeSelectors;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.tags.TagKey;
+import net.minecraft.world.level.levelgen.GenerationStep;
+
+/** Bind declarations to Fabric before any biome is used for terrain generation. */
+final class ContentFeatures {
+    private ContentFeatures() {}
+
+    private static IllegalArgumentException invalid() {
+        return new IllegalArgumentException("Invalid feature placement for @ID@");
+    }
+
+    private static Identifier key(ByteBuffer data) {
+        if (data.remaining() < 2) throw invalid();
+        int n = Short.toUnsignedInt(data.getShort());
+        if (n == 0 || n > data.remaining()) throw invalid();
+        var id = Identifier.parse(new String(data.array(), data.position(), n, StandardCharsets.US_ASCII));
+        data.position(data.position() + n);
+        if (id.getPath().isEmpty()) throw invalid();
+        return id;
+    }
+
+    private static GenerationStep.Decoration step(int code) {
+        // @if content.biome_ores
+        if (code == 0) return GenerationStep.Decoration.UNDERGROUND_ORES;
+        // @end
+        // @if content.vegetation
+        if (code == 8) return GenerationStep.Decoration.VEGETAL_DECORATION;
+        // @end
+        throw invalid();
+    }
+
+    static void install() {
+        var bytes = new byte[65536];
+        int length = ContentApi.biomeFeatures(bytes);
+        if (length < 4 || length > bytes.length) throw invalid();
+        var data = ByteBuffer.wrap(bytes, 0, length);
+        if (data.getInt() != 0x52464f32) throw invalid();
+        var rules = new LinkedHashMap<Identifier, Runnable>();
+        while (data.hasRemaining()) {
+            var feature = key(data);
+            if (!feature.getNamespace().equals("@ID@") || !data.hasRemaining()) throw invalid();
+            int code = Byte.toUnsignedInt(data.get());
+            var step = step(code & ~7);
+            Predicate<BiomeSelectionContext> selector = switch (code & 7) {
+                case 0 -> BiomeSelectors.foundInOverworld();
+                case 1 -> BiomeSelectors.foundInTheNether();
+                case 2 -> BiomeSelectors.foundInTheEnd();
+                case 3 -> BiomeSelectors.includeByKey(List.of(ResourceKey.create(Registries.BIOME, key(data))));
+                case 4 -> BiomeSelectors.tag(TagKey.create(Registries.BIOME, key(data)));
+                default -> throw invalid();
+            };
+            Runnable add = () -> BiomeModifications.addFeature(selector, step,
+                    ResourceKey.create(Registries.PLACED_FEATURE, feature));
+            if (rules.putIfAbsent(feature, add) != null) throw invalid();
+        }
+        rules.values().forEach(Runnable::run);
+    }
+}

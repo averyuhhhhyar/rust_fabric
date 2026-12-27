@@ -61,6 +61,13 @@ public final class ContentTest {
         var registry = BuiltInRegistries.DATA_COMPONENT_TYPE;
         var count = registry.getOptional(Identifier.parse("rustfabric_lifecycle:counter")).orElseThrow();
         var locked = registry.getOptional(Identifier.parse("rustfabric_lifecycle:locked")).orElseThrow();
+        var egg = item("glider_spawn_egg").getDefaultInstance();
+        test.assertTrue(Integer.valueOf(0).equals(egg.get(count)) && Boolean.FALSE.equals(egg.get(locked)),
+            "Later default callbacks preserve zero and false");
+        test.assertTrue(item("plain").getDefaultInstance().get(count) == null,
+            "Later callback clears the earlier default");
+        test.assertTrue(item("gem").getDefaultInstance().get(count) == null,
+            "Unrelated item remains default-free");
         var player = test.makeMockServerPlayer(GameType.SURVIVAL);
         var item = item("counter");
         var hand = InteractionHand.MAIN_HAND;
@@ -348,6 +355,13 @@ public final class ContentTest {
         test.assertTrue(full.is(bucket) && full.getCount() == 1 && level.getFluidState(center).isEmpty(),
             "Only the source yields a filled bucket");
         level.setBlockAndUpdate(edge, Blocks.AIR.defaultBlockState());
+        test.succeed();
+    }
+
+    @GameTest
+    public void customDimension(GameTestHelper test) {
+        var level = DimensionChecks.checked(test.getLevel().getServer());
+        test.assertTrue(level != test.getLevel(), "Generated quarry is a separate world");
         test.succeed();
     }
 

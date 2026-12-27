@@ -19,6 +19,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.SlotAccess;
 import net.minecraft.world.inventory.ClickAction;
 import net.minecraft.world.inventory.Slot;
@@ -83,17 +84,29 @@ public final class PickItemTest {
         var slot = new Slot(player.getInventory(), 12, 0, 0, Slot.Section.INVENTORY);
         slot.set(new ItemStack(Items.EMERALD, 5));
         var held = new ItemStack(Items.APPLE, 2);
-        var cursor = SlotAccess.forListElement(java.util.List.of(held), 0);
+        var hovered = slot.getItem();
         var click = ItemClickBehaviorCallback.EVENT.invoker();
+        player.setItemSlot(EquipmentSlot.OFFHAND, held);
+        var blocked = SlotAccess.forEquipmentSlot(player, EquipmentSlot.OFFHAND, stack -> false);
+        test.assertTrue(click.onItemClickBehavior(hovered, slot, held, blocked, ClickAction.PRIMARY, player)
+            == EventResult.DENY, "Reject a failed cursor write");
+        test.assertTrue(slot.getItem() == hovered && blocked.get() == held, "Rejection preserves both stacks");
+        player.setItemSlot(EquipmentSlot.OFFHAND, ItemStack.EMPTY);
+        var cursor = SlotAccess.forListElement(new ArrayList<>(java.util.List.of(held)), 0);
         test.assertTrue(click.onItemClickBehavior(slot.getItem(), slot, held, cursor, ClickAction.PRIMARY, player)
             == EventResult.DENY, "Primary click terminates");
-        test.assertTrue(slot.getItem() == held, "Slot receives exact carried stack");
-        test.assertTrue(click.onItemClickBehavior(slot.getItem(), slot, held, cursor, ClickAction.SECONDARY, player)
+        test.assertTrue(slot.getItem() == held && cursor.get() == hovered, "Exact stacks exchanged");
+        test.assertTrue(click.onItemClickBehavior(slot.getItem(), slot, cursor.get(), cursor, ClickAction.SECONDARY, player)
             == EventResult.ALLOW, "Secondary click reaches the next listener");
 
         var enchantments = test.getLevel().registryAccess().lookupOrThrow(Registries.ENCHANTMENT);
         var sharpness = enchantments.getOrThrow(Enchantments.SHARPNESS);
         var allow = EnchantmentEvents.ALLOW_ENCHANTING.invoker();
+        var smite = enchantments.getOrThrow(Enchantments.SMITE);
+        test.assertTrue(allow.allowEnchanting(smite, held, EnchantingContext.PRIMARY)
+            == TriState.DEFAULT, "Distinct enchantment bypasses both listeners");
+        test.assertTrue(allow.allowEnchanting(net.minecraft.core.Holder.direct(sharpness.value()), held,
+            EnchantingContext.PRIMARY) == TriState.DEFAULT, "Unregistered holder has no key");
         test.assertTrue(allow.allowEnchanting(sharpness, held, EnchantingContext.PRIMARY)
             == TriState.TRUE, "Primary enchantment stops on true");
         test.assertTrue(allow.allowEnchanting(sharpness, held, EnchantingContext.ACCEPTABLE)

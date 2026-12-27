@@ -10,6 +10,70 @@ use syn::{
     Error, Ident, LitChar, LitFloat, LitInt, LitStr, Token, braced, bracketed, parse::ParseStream,
 };
 
+pub fn flat_dimension(input: ParseStream<'_>) -> syn::Result<TokenStream> {
+    declaration(input, "flat_dimension")
+}
+
+fn layers(input: ParseStream<'_>) -> syn::Result<String> {
+    let entries;
+    bracketed!(entries in input);
+    if entries.is_empty() {
+        return Err(entries.error("expected at least one dimension layer"));
+    }
+    let mut layers = Vec::new();
+    let mut height = 0;
+    while !entries.is_empty() {
+        let pair;
+        syn::parenthesized!(pair in entries);
+        let count: LitInt = pair.parse()?;
+        let amount = count.base10_parse::<u16>()?;
+        height += u32::from(amount);
+        if amount == 0 || height > 384 {
+            return Err(Error::new(
+                count.span(),
+                "expected positive layers totaling at most 384 blocks",
+            ));
+        }
+        pair.parse::<Token![,]>()?;
+        let block: LitStr = pair.parse()?;
+        if !pair.is_empty() {
+            return Err(pair.error("expected (height, block)"));
+        }
+        layers.push((amount, block.value()));
+        if !entries.is_empty() {
+            entries.parse::<Token![,]>()?;
+        }
+    }
+    Ok(serde_json::to_string(&layers).expect("dimension layers"))
+}
+
+pub fn surface_scatter(input: ParseStream<'_>) -> syn::Result<TokenStream> {
+    declaration(input, "surface_scatter")
+}
+
+pub fn ore(input: ParseStream<'_>) -> syn::Result<TokenStream> {
+    declaration(input, "ore")
+}
+
+fn vertical_range(input: ParseStream<'_>) -> syn::Result<String> {
+    fn anchor(input: ParseStream<'_>) -> syn::Result<i32> {
+        let negative = input.parse::<Option<Token![-]>>()?.is_some();
+        let literal: LitInt = input.parse()?;
+        let value = literal.base10_parse::<i32>()?;
+        if value < 0 {
+            return Err(Error::new(literal.span(), "unexpected second sign"));
+        }
+        Ok(if negative { -value } else { value })
+    }
+    let bottom = anchor(input)?;
+    input.parse::<Token![..=]>()?;
+    let top = anchor(input)?;
+    if bottom > top {
+        return Err(input.error("ore height range is inverted"));
+    }
+    Ok(format!("{bottom}..={top}"))
+}
+
 pub fn advancement(input: ParseStream<'_>) -> syn::Result<TokenStream> {
     declaration(input, "advancement")
 }
@@ -143,6 +207,25 @@ fn declaration(input: ParseStream<'_>, kind: &str) -> syn::Result<TokenStream> {
         input.parse::<Token![=]>()?;
         let name = field.to_string();
         let value = match (kind, name.as_str()) {
+            ("surface_scatter", "block" | "on") => input.parse::<LitStr>()?.value(),
+            ("ore", "height") => vertical_range(input)?,
+            ("surface_scatter", "attempts") | ("ore", "size" | "attempts") => {
+                input.parse::<LitInt>()?.base10_parse::<u16>()?.to_string()
+            }
+            ("ore", "discard_air") => {
+                if input.peek(LitFloat) {
+                    input
+                        .parse::<LitFloat>()?
+                        .base10_parse::<f32>()?
+                        .to_string()
+                } else {
+                    input.parse::<LitInt>()?.base10_parse::<u16>()?.to_string()
+                }
+            }
+            ("ore", "block" | "replaces") => input.parse::<LitStr>()?.value(),
+            ("flat_dimension", "layers") => layers(input)?,
+            ("flat_dimension", "biome") => input.parse::<LitStr>()?.value(),
+            ("flat_dimension", "features") => input.parse::<syn::LitBool>()?.value.to_string(),
             ("item_tag" | "block_tag", "values") | ("recipe", "pattern") => strings(input)?,
             ("recipe" | "advancement", "when") => condition(input)?,
             ("advancement", "criteria") => criteria(input)?,
@@ -215,6 +298,25 @@ fn declaration(input: ParseStream<'_>, kind: &str) -> syn::Result<TokenStream> {
                 "experience and cooking_time require smelting",
             ));
         }
+    } else if kind == "surface_scatter" {
+        for key in ["block", "on", "attempts"] {
+            if !fields.contains_key(key) {
+                return Err(Error::new(
+                    id.span(),
+                    format!("missing surface scatter {key}"),
+                ));
+            }
+        }
+    } else if kind == "ore" {
+        for key in ["block", "replaces", "size", "attempts", "height"] {
+            if !fields.contains_key(key) {
+                return Err(Error::new(id.span(), format!("missing ore {key}")));
+            }
+        }
+    } else if kind == "flat_dimension" {
+        if !fields.contains_key("biome") || !fields.contains_key("layers") {
+            return Err(Error::new(id.span(), "expected a biome and layers"));
+        }
     } else if kind == "advancement" {
         if !fields.contains_key("criteria") {
             return Err(Error::new(id.span(), "missing advancement criteria"));
@@ -223,6 +325,18 @@ fn declaration(input: ParseStream<'_>, kind: &str) -> syn::Result<TokenStream> {
         return Err(Error::new(id.span(), "expected tag values"));
     }
     let record = encode(&id, kind, fields)?;
+    if matches!(kind, "ore" | "surface_scatter") {
+        return Ok(quote!({
+            ::fabric::__private::package_data!(#record);
+            ::fabric::content::PlacedFeatureKey::parse(#id)
+        }));
+    }
+    if kind == "flat_dimension" {
+        return Ok(quote!({
+            ::fabric::__private::package_data!(#record);
+            ::fabric::content::DimensionKey::parse(#id)
+        }));
+    }
     Ok(quote!(::fabric::__private::package_data!(#record)))
 }
 
@@ -230,6 +344,60 @@ fn declaration(input: ParseStream<'_>, kind: &str) -> syn::Result<TokenStream> {
 mod tests {
     use super::*;
     use syn::parse::Parser;
+
+    #[test]
+    fn flat_dimensions_keep_bottom_to_top_order_and_validate_height() {
+        let first = flat_dimension.parse_str(r#""amber:quarry",biome="minecraft:plains",layers=[(1,"a:b"),(383,"a:c"),],features=false"#).unwrap();
+        let reordered = flat_dimension.parse_str(r#""amber:quarry",features=false,layers=[(1,"a:b"),(383,"a:c")],biome="minecraft:plains","#).unwrap();
+        assert_eq!(first.to_string(), reordered.to_string());
+        let reversed = flat_dimension.parse_str(r#""amber:quarry",biome="minecraft:plains",layers=[(383,"a:c"),(1,"a:b")],features=false"#).unwrap();
+        assert_ne!(first.to_string(), reversed.to_string());
+        for bad in [
+            r#""a:q",layers=[(1,"a:b")]"#,
+            r#""a:q",biome="a:b",layers=[]"#,
+            r#""a:q",biome="a:b",layers=[(0,"a:b")]"#,
+            r#""a:q",biome="a:b",layers=[(1,"a:b"),(384,"a:c")]"#,
+            r#""a:q",biome="a:b",layers=[(1,"a:b",3)]"#,
+            r#""a:q",biome="a:b",layers=[(1,"a:b")],features=1"#,
+            r#""a:q",biome="a:b",layers=[(1,"a:b")],type="a:c""#,
+        ] {
+            assert!(flat_dimension.parse_str(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn surface_scatter_requires_substrate_and_attempts() {
+        let parse = |s: &str| {
+            surface_scatter.parse_str(&format!(r#""a:flowers",block="minecraft:dandelion",{s}"#))
+        };
+        assert!(parse(r##"on="#a:soil",attempts=3"##).is_ok());
+        for bad in [
+            "attempts=1",
+            r#"on="a:b""#,
+            r#"on="a:b",height=0..=99,attempts=2"#,
+            r#"on="a:b",attempts=1.5"#,
+        ] {
+            assert!(parse(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn ore_heights_are_inclusive_and_preserve_sign() {
+        let parse = |range: &str| {
+            ore.parse_str(&format!(r#""a:ore",block="a:crystal",replaces="minecraft:stone",size=3,attempts=1,height={range}"#))
+        };
+        assert!(parse("-63..=-63").is_ok());
+        assert!(parse("-63..=64").is_ok());
+        for bad in [
+            "0..1",
+            "-1..=-2",
+            "min..=max",
+            "1.5..=8",
+            "0..=32,height=0..=32",
+        ] {
+            assert!(parse(bad).is_err(), "{bad}");
+        }
+    }
 
     #[test]
     fn typed_criteria_and_load_conditions() {

@@ -145,8 +145,15 @@
 //! the condition holds, including parents and rewards.
 
 pub mod attachment;
+pub mod creative;
+pub mod tables;
+pub use creative::{TabPlacement, TabVisibility};
 pub mod component;
 pub use component::{ComponentOwner, ComponentValue, ItemComponent};
+mod dimension;
+pub use dimension::DimensionKey;
+pub mod worldgen;
+pub use worldgen::PlacedFeatureKey;
 pub mod fluid;
 pub mod inventory;
 pub mod lookup;
@@ -184,7 +191,10 @@ fabric_bindings::if_content_block_use! {
     #[doc(hidden)]
     pub use block::use_block;
 }
-pub use fabric_macros::{advancement, block, block_tag, item, item_tag, mob, recipe};
+pub use fabric_macros::{
+    advancement, block, block_tag, flat_dimension, item, item_tag, mob, ore, recipe,
+    surface_scatter,
+};
 
 mod block;
 pub mod mob;
@@ -411,6 +421,10 @@ pub enum RegistrationError {
     InvalidFluidSettings,
     InvalidItemFluid,
     InvalidMenu,
+    InvalidTabTitle,
+    InvalidTableRule,
+    IncompatibleWeathering,
+    InvalidTabItems,
     InvalidRuleRange { default: i32, min: i32, max: i32 },
     IncompatibleSwitch,
     InvalidBlockSettings,
@@ -435,6 +449,10 @@ impl fmt::Display for RegistrationError {
             InvalidItemFluid => {
                 "expected distinct nonempty items and a positive fluid amount fitting a Java long"
             }
+            InvalidTabTitle => "expected a nonempty creative title key without whitespace or control characters, up to 1024 UTF-8 bytes",
+            InvalidTableRule => "expected a distinct, acyclic conversion or a path override",
+            IncompatibleWeathering => "a weathering block cannot also have a switch, use callback or block entity",
+            InvalidTabItems => "expected a nonempty list of distinct creative tab items",
             InvalidMenu => {
                 "menus require one to six rows and a nonempty title of at most 1024 UTF-8 bytes"
             }
@@ -474,10 +492,13 @@ pub fn initialize(entries: &fabric_runtime::Entries, kind: i32, id: &'static str
             || fabric_bindings::CONTENT_ITEM_FLUIDS
             || fabric_bindings::CONTENT_PROVIDERS
             || fabric_bindings::CONTENT_COMPONENTS
+            || fabric_bindings::CONTENT_BIOME_FEATURES
             || fabric_bindings::CONTENT_ATTACHMENTS
+            || fabric_bindings::CONTENT_CREATIVE_TABS
             || fabric_bindings::CONTENT_REGISTRY_SYNC
             || fabric_bindings::CONTENT_RULES
             || fabric_bindings::CONTENT_MENUS
+            || fabric_bindings::CONTENT_REGISTRY_TABLES
             || fabric_bindings::CONTENT_BLOCKS)
     {
         return fabric_runtime::initialize(entries, kind);
@@ -485,7 +506,21 @@ pub fn initialize(entries: &fabric_runtime::Entries, kind: i32, id: &'static str
     fabric_runtime::contain_unwind(|| {
         let run = || {
             let init = || {
-                let main = || fabric_runtime::initialize(entries, kind);
+                let main = || {
+                    let run = || {
+                        let main = || fabric_runtime::initialize(entries, kind);
+                        if fabric_bindings::CONTENT_REGISTRY_TABLES {
+                            tables::initialize(id, main)
+                        } else {
+                            main()
+                        }
+                    };
+                    if fabric_bindings::CONTENT_CREATIVE_TABS {
+                        creative::initialize(id, run)
+                    } else {
+                        run()
+                    }
+                };
                 if fabric_bindings::CONTENT_REGISTRY_SYNC {
                     registry_sync::initialize(main)
                 } else {
@@ -533,11 +568,18 @@ pub fn initialize(entries: &fabric_runtime::Entries, kind: i32, id: &'static str
                 menus()
             }
         };
-        let attachments = || {
-            if fabric_bindings::CONTENT_ATTACHMENTS {
-                attachment::initialize(id, components)
+        let features = || {
+            if fabric_bindings::CONTENT_BIOME_FEATURES {
+                worldgen::initialize(id, components)
             } else {
                 components()
+            }
+        };
+        let attachments = || {
+            if fabric_bindings::CONTENT_ATTACHMENTS {
+                attachment::initialize(id, features)
+            } else {
+                features()
             }
         };
         let providers = || {
@@ -566,6 +608,11 @@ pub fn initialize(entries: &fabric_runtime::Entries, kind: i32, id: &'static str
 #[doc(hidden)]
 pub fn components(out: &mut [u8]) -> i32 {
     component::take(out)
+}
+
+#[doc(hidden)]
+pub fn biome_features(out: &mut [u8]) -> i32 {
+    worldgen::take(out)
 }
 
 #[doc(hidden)]

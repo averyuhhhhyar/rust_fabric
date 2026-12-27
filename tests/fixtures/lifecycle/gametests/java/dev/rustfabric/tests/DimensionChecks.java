@@ -1,0 +1,138 @@
+package dev.rustfabric.tests;
+
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.biome.Biomes;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.levelgen.FlatLevelSource;
+
+/** Only touch the fixture dimension in the game's fresh test save. */
+final class DimensionChecks {
+    private static final ResourceKey<Level> QUARRY = key("quarry");
+
+    private DimensionChecks() {}
+
+    private static ResourceKey<Level> key(String name) {
+        return ResourceKey.create(Registries.DIMENSION, Identifier.parse("rustfabric_lifecycle:" + name));
+    }
+
+    static ServerLevel checked(MinecraftServer server) {
+        if (!server.isSameThread()) throw new AssertionError("Dimension test requires the server thread");
+        var level = server.getLevel(QUARRY);
+        if (level == null || level == server.overworld() || !level.dimension().equals(QUARRY)
+                || !(level.getChunkSource().getGenerator() instanceof FlatLevelSource)
+                || server.getLevel(key("unreachable_level")) != null) {
+            throw new AssertionError("Incorrect dimension selection");
+        }
+        var bottom = marker(level).below(18);
+        var dial = BuiltInRegistries.BLOCK.getOptional(Identifier.parse("rustfabric_lifecycle:dial")).orElseThrow();
+        if (!level.getBlockState(bottom).is(Blocks.BEDROCK)
+                || !level.getBlockState(bottom.above(1)).is(Blocks.STONE)
+                || !level.getBlockState(bottom.above(14)).is(Blocks.STONE)
+                || !level.getBlockState(bottom.above(15)).is(dial)
+                || !level.getBiome(bottom).is(Biomes.THE_VOID)) {
+            throw new AssertionError("Layer order, height, custom block or biome changed");
+        }
+        ores(level, bottom);
+        surface(level, bottom, dial);
+        return level;
+    }
+
+    private static void ores(ServerLevel level, BlockPos bottom) {
+        var access = level.registryAccess();
+        var placements = access.lookupOrThrow(Registries.PLACED_FEATURE);
+        var key = Identifier.parse("rustfabric_lifecycle:gold_vein");
+        var vein = placements.getOptional(key).orElseThrow();
+        var plains = access.lookupOrThrow(Registries.BIOME).getOrThrow(Biomes.PLAINS).value();
+        if (!level.getBiome(bottom).value().getGenerationSettings().hasFeature(vein)
+                || plains.getGenerationSettings().hasFeature(vein)
+                || placements.containsKey(Identifier.parse("rustfabric_lifecycle:dead_vein"))) {
+            throw new AssertionError("Ore selection changed");
+        }
+        var chunk = level.getChunkAt(bottom);
+        var test = new BlockPos.MutableBlockPos();
+        boolean gold = false;
+        boolean rock = false;
+        for (int x = 0; x < 16; x++) {
+            for (int z = 0; z < 16; z++) {
+                for (int dy = 2; dy <= 13; dy++) {
+                    var state = chunk.getBlockState(test.set(bottom.getX() + x, bottom.getY() + dy, bottom.getZ() + z));
+                    if (state.is(Blocks.RAW_GOLD_BLOCK)) gold = true;
+                    else if (state.is(Blocks.DEEPSLATE)) rock = true;
+                    else throw new AssertionError("Unexpected ore host " + state);
+                    if (gold && rock) return;
+                }
+            }
+        }
+        throw new AssertionError("Expected ore and surrounding deepslate in a generated chunk");
+    }
+
+    private static void surface(ServerLevel level, BlockPos bottom, net.minecraft.world.level.block.Block dial) {
+        var placements = level.registryAccess().lookupOrThrow(Registries.PLACED_FEATURE);
+        var biome = level.getBiome(bottom).value().getGenerationSettings();
+        for (var name : new String[]{"pumpkins", "melons"}) {
+            var feature = placements.getOptional(Identifier.parse("rustfabric_lifecycle:" + name)).orElseThrow();
+            if (!biome.hasFeature(feature)) throw new AssertionError("Missing surface selection " + name);
+        }
+        var hay = placements.getOptional(Identifier.parse("rustfabric_lifecycle:hay")).orElseThrow();
+        var plains = level.registryAccess().lookupOrThrow(Registries.BIOME).getOrThrow(Biomes.PLAINS).value();
+        if (biome.hasFeature(hay) || !plains.getGenerationSettings().hasFeature(hay)) {
+            throw new AssertionError("Surface decorator leaked across biomes");
+        }
+        if (placements.containsKey(Identifier.parse("rustfabric_lifecycle:dead_scatter"))) {
+            throw new AssertionError("Unreachable scatter was retained");
+        }
+        var chunk = level.getChunkAt(bottom);
+        var test = new BlockPos.MutableBlockPos();
+        int pumpkins = 0;
+        for (int x = 0; x < 16; x++) {
+            for (int z = 0; z < 16; z++) {
+                test.set(bottom.getX() + x, bottom.getY() + 15, bottom.getZ() + z);
+                if (!chunk.getBlockState(test).is(dial)) throw new AssertionError("Supporting block replaced");
+                var state = chunk.getBlockState(test.move(0, 1, 0));
+                if (state.is(Blocks.PUMPKIN)) pumpkins++;
+                else if (!state.isAir()) throw new AssertionError("Unexpected surface decoration " + state);
+                if (!chunk.getBlockState(test.move(0, 1, 0)).isAir()) {
+                    throw new AssertionError("Second placement stacked over an invalid supporting block");
+                }
+            }
+        }
+        if (pumpkins == 0 || pumpkins > 16) throw new AssertionError("Scatter count " + pumpkins);
+    }
+
+    private static BlockPos marker(ServerLevel level) {
+        return new BlockPos(80, level.getMinY() + 18, 80);
+    }
+
+    static void store(MinecraftServer server) {
+        var level = checked(server);
+        var at = marker(level);
+        var actor = server.getPlayerList().getPlayers().getFirst();
+        var original = actor.level();
+        if (original == level) throw new AssertionError("Player unexpectedly already in quarry");
+        var prior = original.getBlockState(at);
+        if (!level.isEmptyBlock(at) || !level.setBlockAndUpdate(at, Blocks.AMETHYST_BLOCK.defaultBlockState())
+                || actor.level() != original || original.getBlockState(at) != prior) {
+            throw new AssertionError("Quarry change crossed level boundaries or surface was occupied");
+        }
+    }
+
+    static void reopen(MinecraftServer server) {
+        var level = checked(server);
+        var at = marker(level);
+        var actor = server.getPlayerList().getPlayers().getFirst();
+        var original = actor.level();
+        var prior = original.getBlockState(at);
+        if (original == level || !level.getBlockState(at).is(Blocks.AMETHYST_BLOCK)
+                || !level.setBlockAndUpdate(at, Blocks.AIR.defaultBlockState())
+                || !level.isEmptyBlock(at) || actor.level() != original || original.getBlockState(at) != prior) {
+            throw new AssertionError("Quarry identity, persisted state or isolated removal changed");
+        }
+    }
+}

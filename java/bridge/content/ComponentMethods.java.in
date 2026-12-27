@@ -1,3 +1,8 @@
+    // @if content.components.default.v1
+    private static boolean componentDefault(Object context, String item, int key, long data) {
+        return ContentComponents.modifyDefault(context, item, key, data);
+    }
+    // @end
     // @if content.component_read
     private static long componentRead(Object stack, int key) {
         return ContentComponents.read(stack, key);

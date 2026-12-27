@@ -362,6 +362,8 @@ pub const CONTENT_COMPONENTS: bool = cfg!(rf_content_components);
 #[doc(hidden)]
 pub const CONTENT_COMPONENT_READ: bool = cfg!(rf_content_component_read);
 #[doc(hidden)]
+pub const CONTENT_COMPONENT_DEFAULT: bool = cfg!(rf_content_component_default);
+#[doc(hidden)]
 pub const CONTENT_COMPONENT_WRITE: bool = cfg!(rf_content_component_write);
 
 #[cfg(rf_content_components)]
@@ -374,6 +376,26 @@ macro_rules! if_content_components {
 #[doc(hidden)]
 #[macro_export]
 macro_rules! if_content_components {
+    ($($body:tt)*) => {};
+}
+
+#[doc(hidden)]
+pub const CONTENT_BIOME_ORES: bool = cfg!(rf_content_biome_ores);
+#[doc(hidden)]
+pub const CONTENT_VEGETATION: bool = cfg!(rf_content_vegetation);
+#[doc(hidden)]
+pub const CONTENT_BIOME_FEATURES: bool = cfg!(rf_content_biome_features);
+
+#[cfg(rf_content_biome_features)]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! if_content_biome_features {
+    ($($body:tt)*) => { $($body)* };
+}
+#[cfg(not(rf_content_biome_features))]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! if_content_biome_features {
     ($($body:tt)*) => {};
 }
 
@@ -650,6 +672,50 @@ macro_rules! if_content_item_use {
 
 #[doc(hidden)]
 pub const CONTENT_CREATIVE: bool = cfg!(rf_content_creative);
+#[doc(hidden)]
+pub const CONTENT_REGISTRY_TABLES: bool = cfg!(rf_content_registry_tables);
+#[doc(hidden)]
+pub const CONTENT_WEATHERING: bool = cfg!(rf_content_weathering);
+#[doc(hidden)]
+pub const CONTENT_FIRE_ODDS: bool = cfg!(rf_content_fire_odds);
+#[doc(hidden)]
+pub const CONTENT_LAND_PATH: bool = cfg!(rf_content_land_path);
+#[doc(hidden)]
+pub const CONTENT_OXIDATION: bool = cfg!(rf_content_oxidation);
+#[doc(hidden)]
+pub const CONTENT_WAXING: bool = cfg!(rf_content_waxing);
+#[doc(hidden)]
+pub const CONTENT_FARMER_COMPOST: bool = cfg!(rf_content_farmer_compost);
+#[cfg(rf_content_registry_tables)]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! if_content_registry_tables {
+    ($($body:tt)*) => { $($body)* };
+}
+#[cfg(not(rf_content_registry_tables))]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! if_content_registry_tables {
+    ($($body:tt)*) => {};
+}
+#[doc(hidden)]
+pub const CONTENT_CREATIVE_TABS: bool = cfg!(rf_content_creative_tabs);
+#[doc(hidden)]
+pub const CONTENT_TAB_CREATE: bool = cfg!(rf_content_tab_create);
+#[doc(hidden)]
+pub const CONTENT_TAB_EDIT: bool = cfg!(rf_content_tab_edit);
+#[cfg(rf_content_creative_tabs)]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! if_content_creative_tabs {
+    ($($body:tt)*) => { $($body)* };
+}
+#[cfg(not(rf_content_creative_tabs))]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! if_content_creative_tabs {
+    ($($body:tt)*) => {};
+}
 
 #[doc(hidden)]
 pub const CLIENT_KEY_CLICK: bool = cfg!(rf_client_key_click);

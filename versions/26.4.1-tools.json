@@ -109,6 +109,10 @@
       "e691add155c1d40418552caf34d31b5e38768ed4aa8807a72c8cc0559e1befb7"
     ],
     [
+      "https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-content-registries-v0/16.0.3+d014d2f6ed/fabric-content-registries-v0-16.0.3+d014d2f6ed.jar",
+      "3fc77748430cd7e6688294fb8c9142829849abeaa2369ae9afad439ba3eb6f0c"
+    ],
+    [
       "https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-creative-tab-api-v1/5.0.33+d014d2f6ed/fabric-creative-tab-api-v1-5.0.33+d014d2f6ed.jar",
       "3d581372ea11f3f6cf2679d846b9ba68c3215649be2fb0f69d1885c717445b9f"
     ],

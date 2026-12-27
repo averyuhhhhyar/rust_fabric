@@ -3,7 +3,8 @@
   "package": "dev.rustfabric.tests.mixin",
   "compatibilityLevel": "JAVA_25",
   "mixins": [
-    "CountFluidProviders"
+    "CountFluidProviders",
+    "FarmerCompostAccess"
   ],
   "injectors": {
     "defaultRequire": 1

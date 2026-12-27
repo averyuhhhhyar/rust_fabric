@@ -71,6 +71,8 @@ public final class GameRuleTest {
     @GameTest(maxTicks = 60)
     public void commandChanges(GameTestHelper test) {
         RegistrySyncChecks.verify();
+        CreativeChecks.verify(test.getLevel());
+        ContentRegistryChecks.verify(test);
         var server = test.getLevel().getServer();
         request(server);
         test.runAtTickTime(3, () -> {

@@ -46,6 +46,41 @@ pub fn mob(input: TokenStream) -> TokenStream {
         .into()
 }
 
+/// Package a flat Overworld-type dimension. Specify one biome and a nonempty
+/// list of positive `(height, block)` pairs ordered from bottom to top.
+/// Biome decoration defaults to off. Set `features = true` to enable it.
+/// The resulting key can be passed to a command without holding a level.
+#[proc_macro]
+pub fn flat_dimension(input: TokenStream) -> TokenStream {
+    data::flat_dimension
+        .parse(input)
+        .unwrap_or_else(Error::into_compile_error)
+        .into()
+}
+
+/// Package a simple block feature and its surface placement. Choose the
+/// block to place, supporting block or tag (`on`) and attempts per chunk.
+/// The target and the cell above it must both be air.
+#[proc_macro]
+pub fn surface_scatter(input: TokenStream) -> TokenStream {
+    data::surface_scatter
+        .parse(input)
+        .unwrap_or_else(Error::into_compile_error)
+        .into()
+}
+
+/// Package a vanilla ore feature and its placement. Supply a qualified
+/// `block`, a replacement block or `"#namespace:tag"`, vein `size`, placement
+/// `attempts` per chunk and inclusive absolute `height`. A declaration alone
+/// leaves biome selection to data packs or `PlacedFeatureKey::underground_ore`.
+#[proc_macro]
+pub fn ore(input: TokenStream) -> TokenStream {
+    data::ore
+        .parse(input)
+        .unwrap_or_else(Error::into_compile_error)
+        .into()
+}
+
 /// Package a vanilla recipe declared in linked Rust code. Supply a qualified ID,
 /// a result and exactly one recipe form. Shaped recipes take line literals and
 /// a symbol-to-ingredient map. Tags start with `#`. A literal `unlock` ingredient
@@ -342,6 +377,12 @@ fn expand(args: Tokens, item: ItemStruct) -> syn::Result<Tokens> {
                     rf::content_components(out)
                 }
             }
+            rf::if_content_biome_features! {
+                #[::fabric::java_export(class = #content_api, abi = "panama", name = "biomeFeatures")]
+                fn __rf_biome_features(out: &mut [u8]) -> i32 {
+                    rf::content_biome_features(out)
+                }
+            }
             rf::if_content_attachments! {
                 #[::fabric::java_export(class = #content_api, abi = "panama", name = "attachments")]
                 fn __rf_attachments(out: &mut [u8]) -> i32 {
@@ -399,6 +440,18 @@ fn expand(args: Tokens, item: ItemStruct) -> syn::Result<Tokens> {
                 #[::fabric::java_export(class = #content_api, abi = "panama", name = "blocks")]
                 fn __rf_blocks(out: &mut [u8]) -> i32 {
                     rf::content_blocks(out)
+                }
+            }
+            rf::if_content_registry_tables! {
+                #[::fabric::java_export(class = #content_api, abi = "panama", name = "registryTables")]
+                fn __rf_registry_tables(out:&mut [u8])->i32 {
+                    ::fabric::content::tables::take(out)
+                }
+            }
+            rf::if_content_creative_tabs! {
+                #[::fabric::java_export(class = #content_api, abi = "panama", name = "creativeTabs")]
+                fn __rf_creative_tabs(out: &mut [u8]) -> i32 {
+                    ::fabric::content::creative::take(out)
                 }
             }
             rf::if_content_items! {

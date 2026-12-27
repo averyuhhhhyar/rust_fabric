@@ -54,7 +54,8 @@ impl Assets {
                     "item" => selected("content.items"),
                     "entity" => selected("content.mobs"),
                     "block" => selected("content.blocks"),
-                    "recipe" | "item_tag" | "block_tag" | "advancement" => selected("content.data"),
+                    "recipe" | "item_tag" | "block_tag" | "advancement" | "flat_dimension"
+                    | "ore" | "surface_scatter" => selected("content.data"),
                     _ => false,
                 },
                 "unexpected {} asset without selected adapter",
@@ -79,7 +80,13 @@ impl Assets {
         ensure!(fields.len() <= 256, "too many asset fields for {id}");
         if matches!(
             kind.as_str(),
-            "recipe" | "item_tag" | "block_tag" | "advancement"
+            "recipe"
+                | "item_tag"
+                | "block_tag"
+                | "advancement"
+                | "flat_dimension"
+                | "ore"
+                | "surface_scatter"
         ) {
             self.data(&kind, &id, &fields)
                 .with_context(|| format!("invalid {kind} {id}"))?;

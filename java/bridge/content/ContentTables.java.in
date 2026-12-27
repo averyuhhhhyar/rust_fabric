@@ -1,0 +1,140 @@
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+// @if content.fire_odds
+import net.fabricmc.fabric.api.registry.FlammableBlockRegistry;
+// @end
+// @if content.land_path
+import net.fabricmc.fabric.api.registry.LandPathTypeRegistry;
+import net.minecraft.world.level.pathfinder.PathType;
+// @end
+// @if content.farmer_compost
+import net.fabricmc.fabric.api.registry.VillagerInteractionRegistries;
+// @end
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
+
+/** Apply the common initializer's table operations after all item and block registrations. */
+final class ContentTables {
+    private ContentTables() {}
+
+    static void install() {
+        byte[] bytes = new byte[65536];
+        int size = ContentApi.registryTables(bytes);
+        if (size < 4 || size > bytes.length) throw invalid();
+        var data = ByteBuffer.wrap(bytes, 0, size);
+        if (data.getInt() != 0x52464332) throw invalid(); // RFC2
+        // Resolve the entire batch first. Neither a missing entry nor a bad
+        // descriptor should silently modify air or apply a partial batch.
+        var changes = new ArrayList<Runnable>();
+        while (data.hasRemaining()) {
+            var id = key(data);
+            switch (u8(data)) {
+                // @if content.fire_odds
+                case 1 -> {
+                    var block = BuiltInRegistries.BLOCK.getOptional(id).orElseThrow();
+                    int ignite = u8(data);
+                    int burn = u8(data);
+                    changes.add(() -> FlammableBlockRegistry.getDefaultInstance().add(block, ignite, burn));
+                }
+                // @end
+                // @if content.land_path
+                case 2 -> {
+                    var block = BuiltInRegistries.BLOCK.getOptional(id).orElseThrow();
+                    var here = path(data);
+                    var nearby = path(data);
+                    if (here == null && nearby == null) throw invalid();
+                    changes.add(() -> LandPathTypeRegistry.register(block, here, nearby));
+                }
+                // @end
+                // @if content.oxidation
+                case 3 -> {
+                    var from = BuiltInRegistries.BLOCK.getOptional(id).orElseThrow();
+                    var to = BuiltInRegistries.BLOCK.getOptional(key(data)).orElseThrow();
+                    if (from == to || net.minecraft.world.level.block.WeatheringCopper.getNext(from).isPresent()
+                            || net.minecraft.world.level.block.WeatheringCopper.getPrevious(to).isPresent()) {
+                        throw new IllegalArgumentException("Conflicting oxidation stage for " + id);
+                    }
+                    changes.add(() -> net.fabricmc.fabric.api.registry.OxidizableBlocksRegistry.registerNextStage(from, to));
+                }
+                // @end
+                // @if content.waxing
+                case 4 -> {
+                    var block = BuiltInRegistries.BLOCK.getOptional(id).orElseThrow();
+                    var waxed = BuiltInRegistries.BLOCK.getOptional(key(data)).orElseThrow();
+                    if (block == waxed || waxed instanceof net.minecraft.world.level.block.WeatheringCopper
+                            || net.minecraft.world.item.HoneycombItem.getWaxed(block.defaultBlockState()).isPresent()) {
+                        throw new IllegalArgumentException("Conflicting waxed block for " + id);
+                    }
+                    changes.add(() -> net.fabricmc.fabric.api.registry.OxidizableBlocksRegistry.registerWaxable(block, waxed));
+                }
+                // @end
+                // @if content.farmer_compost
+                case 5 -> {
+                    var item = BuiltInRegistries.ITEM.getOptional(id).orElseThrow();
+                    changes.add(() -> VillagerInteractionRegistries.registerCompostable(item));
+                }
+                // @end
+                default -> throw invalid();
+            }
+        }
+        changes.forEach(Runnable::run);
+    }
+
+    // @if content.land_path
+    private static PathType path(ByteBuffer data) {
+        return switch (u8(data)) {
+            case 0 -> null;
+            case 1 -> PathType.BLOCKED;
+            case 2 -> PathType.OPEN;
+            case 3 -> PathType.WALKABLE;
+            case 4 -> PathType.WALKABLE_DOOR;
+            case 5 -> PathType.DROP_DOWN;
+            case 6 -> PathType.POWDER_SNOW;
+            case 7 -> PathType.ON_TOP_OF_POWDER_SNOW;
+            case 8 -> PathType.FENCE;
+            case 9 -> PathType.LAVA;
+            case 10 -> PathType.WATER;
+            case 11 -> PathType.WATER_BORDER;
+            case 12 -> PathType.RAIL;
+            case 13 -> PathType.UNPASSABLE_RAIL;
+            case 14 -> PathType.FIRE_IN_NEIGHBOR;
+            case 15 -> PathType.FIRE;
+            case 16 -> PathType.DAMAGING_IN_NEIGHBOR;
+            case 17 -> PathType.DAMAGING;
+            case 18 -> PathType.DOOR_OPEN;
+            case 19 -> PathType.DOOR_WOOD_CLOSED;
+            case 20 -> PathType.DOOR_IRON_CLOSED;
+            case 21 -> PathType.BREACH;
+            case 22 -> PathType.LEAVES;
+            case 23 -> PathType.STICKY;
+            case 24 -> PathType.AVOID_IN_AIR;
+            case 25 -> PathType.DAMAGE_CAUTIOUS;
+            case 26 -> PathType.ON_TOP_OF_DROP_DOWN;
+            case 27 -> PathType.BIG_MOBS_CLOSE_TO_DANGER;
+            default -> throw invalid();
+        };
+    }
+    // @end
+
+    private static Identifier key(ByteBuffer data) {
+        if (data.remaining() < 2) throw invalid();
+        int size = Short.toUnsignedInt(data.getShort());
+        if (size == 0 || size > data.remaining()) throw invalid();
+        byte[] bytes = new byte[size];
+        data.get(bytes);
+        String text = new String(bytes, StandardCharsets.US_ASCII);
+        var id = Identifier.parse(text);
+        if (!id.getNamespace().equals("@ID@") || id.getPath().isEmpty() || !id.toString().equals(text)) throw invalid();
+        return id;
+    }
+
+    private static int u8(ByteBuffer data) {
+        if (!data.hasRemaining()) throw invalid();
+        return Byte.toUnsignedInt(data.get());
+    }
+
+    private static IllegalArgumentException invalid() {
+        return new IllegalArgumentException("Invalid content registry descriptor");
+    }
+}
