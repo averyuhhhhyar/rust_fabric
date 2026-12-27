@@ -36,7 +36,7 @@ OBSERVATIONS = {
     "OverrideChecks": 5,
     "ChatChecks": 20,
     "BuilderChecks": 59,
-    "EditSessionChecks": 99,
+    "EditSessionChecks": 107,
     "LegacyBlockChecks": 17,
     "EntityFilterChecks": 7,
     "EntityCopyChecks": 7,
@@ -233,6 +233,11 @@ CHECKS = {
             "extent.reorder.MultiStageReorder$PlacementPriority",
             "extent.reorder.ReorderingExtent",
             "function.operation.SetBlockMap",
+            "function.operation.SetLocatedBlocks",
+            "function.pattern.BlockPattern",
+            "history.changeset.BlockOptimizedHistory",
+            "util.LocatedBlock",
+            "util.collection.LocatedBlockList",
             "extent.validation.BlockChangeLimiter",
             "extent.world.SideEffectExtent",
             "function.biome.BiomeReplace",
@@ -865,6 +870,7 @@ def check_native_owners(name, pair, stock, candidate):
         required.add("dev.rustfabric.worldedit.PlatformSelection")
     if name == "EditSessionChecks":
         required.add("dev.rustfabric.worldedit.EditGeometry")
+        required.add("dev.rustfabric.worldedit.BlockMapIndex")
         required.add("dev.rustfabric.worldedit.EditPaths")
         required.add("dev.rustfabric.worldedit.ShellProbe")
         required.add("dev.rustfabric.worldedit.SoilLayers")

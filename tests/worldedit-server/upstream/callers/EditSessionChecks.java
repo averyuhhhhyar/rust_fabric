@@ -45,6 +45,13 @@ import com.sk89q.worldedit.function.factory.Snow;
 import com.sk89q.worldedit.function.mask.Mask;
 import com.sk89q.worldedit.function.mask.MaskIntersection;
 import com.sk89q.worldedit.function.operation.Operations;
+import com.sk89q.worldedit.function.operation.SetLocatedBlocks;
+import com.sk89q.worldedit.function.pattern.BlockPattern;
+import com.sk89q.worldedit.history.change.BlockChange;
+import com.sk89q.worldedit.history.change.Change;
+import com.sk89q.worldedit.history.changeset.BlockOptimizedHistory;
+import com.sk89q.worldedit.util.LocatedBlock;
+import com.sk89q.worldedit.util.collection.LocatedBlockList;
 import com.sk89q.worldedit.function.operation.RunContext;
 import com.sk89q.worldedit.function.pattern.Pattern;
 import com.sk89q.worldedit.function.util.RegionOffset;
@@ -493,6 +500,86 @@ public final class EditSessionChecks {
         } finally {
             store.fail = false;
         }
+    }
+
+    private static List<String> locations(Iterator<LocatedBlock> entries) {
+        List<String> rows = new ArrayList<>();
+        entries.forEachRemaining(block -> rows.add(block.location() + "=" + block.block().getBlockType().id()));
+        return rows;
+    }
+
+    private static List<String> replay(Iterator<Change> changes) {
+        List<String> rows = new ArrayList<>();
+        changes.forEachRemaining(raw -> {
+            var change = (BlockChange) raw;
+            assert change.previous().equals(change.current());
+            rows.add(change.position() + "=" + change.current().getBlockType().id());
+        });
+        return rows;
+    }
+
+    @SuppressWarnings({"deprecation", "removal"})
+    private static void located(WorldEdit api) throws WorldEditException {
+        var first = state("first").toBaseBlock();
+        var second = state("second").toBaseBlock();
+        var tagged = state("tagged").toBaseBlock(LinCompoundTag.builder().putString("key", "retained").build());
+        var initial = new LocatedBlock(A, first);
+        assert initial.getLocation() == A && initial.getBlock() == first;
+        var ordered = new LocatedBlockList(List.of(initial, new LocatedBlock(B, second)));
+        ordered.add(A, tagged);
+        var other = A.add(11, 0, 0);
+        ordered.add(new LocatedBlock(other, first));
+        assert ordered.get(A).equals(tagged) && ordered.get(BlockVector3.ZERO) == null;
+        assert ordered.containsLocation(B) && !ordered.containsLocation(BlockVector3.ZERO);
+        System.out.println("RF_RESULT located-order " + ordered.size() + " " + locations(ordered.iterator()));
+        System.out.println("RF_RESULT located-reverse " + locations(ordered.reverseIterator()));
+
+        var output = new Storage();
+        var write = new SetLocatedBlocks(output, ordered);
+        output.fail = true;
+        try {
+            Operations.complete(write);
+            throw new AssertionError("Expected the destination failure");
+        } catch (Failure problem) {
+            assert problem == output.failure && output.values.isEmpty();
+        }
+        trace.clear();
+        output.fail = false;
+        write.cancel();
+        Operations.complete(write);
+        assert output.getFullBlock(A).equals(tagged);
+        System.out.println("RF_RESULT located-retry " + trace);
+        trace.clear();
+        ordered.clear();
+        ordered.add(B, first);
+        Operations.complete(write);
+        System.out.println("RF_RESULT located-rebind " + trace + " " + ordered.size() + " " + ordered.get(A));
+
+        var config = api.getConfiguration();
+        var previous = config.extendedYLimit;
+        try {
+            config.extendedYLimit = true;
+            var tall = new LocatedBlockList();
+            config.extendedYLimit = false;
+            tall.add(A.withY(-12000), first);
+            tall.add(B.withY(12000), tagged);
+            System.out.println("RF_RESULT located-tall " + locations(tall.iterator()));
+        } finally {
+            config.extendedYLimit = previous;
+        }
+        var pattern = new BlockPattern(first);
+        assert pattern.applyBlock(B).equals(first);
+        pattern.setBlock(tagged);
+        assert pattern.applyBlock(A).equals(tagged);
+        System.out.println("RF_RESULT located-fill " + pattern.getBlock().getBlockType().id());
+        var changes = new BlockOptimizedHistory();
+        changes.add(new BlockChange(A, first, second));
+        changes.add(new BlockChange(B, second, first));
+        changes.add(new BlockChange(A, second, tagged));
+        assert changes.size() == 2;
+        System.out.println("RF_RESULT located-undo " + replay(changes.backwardIterator()));
+        System.out.println("RF_RESULT located-redo " + replay(changes.forwardIterator()));
+        trace.clear();
     }
 
     @SuppressWarnings("deprecation")
@@ -2274,6 +2361,10 @@ public final class EditSessionChecks {
         api.getEventBus().register(listener);
         try {
             api.getEventBus().post(new PlatformsRegisteredEvent());
+            if (args.length == 0 || args[0].equals("located")) {
+                trace.clear();
+                located(api);
+            }
             if (args.length == 0 || args[0].equals("factory")) {
                 trace.clear();
                 factory(api);
