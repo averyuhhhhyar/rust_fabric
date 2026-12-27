@@ -30,7 +30,7 @@ fn scale(factor: i64, value: i32) -> i32 {
     behavior = "invoke_all",
     exceptions = "add_suppressed"
 )]
-fn notify() {}
+fn on_failure() {}
 
 #[fabric::custom_event(
     class = "dev.rustfabric.callbacks.Observer",
