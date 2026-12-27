@@ -67,6 +67,45 @@ public final class ToolChecks {
 
     private ToolChecks() {}
 
+    @SuppressWarnings("deprecation")
+    private static void negotiation(Player player) {
+        var session = new LocalSession();
+        for (int i = 0; i < 6; i++) {
+            session.handleCUIInitializationMessage("p", List.of("1"), player);
+            session.handleCUIInitializationMessage("v", List.of(), player);
+        }
+        session.handleCUIInitializationMessage("v", List.of("1", "2"), player);
+        session.handleCUIInitializationMessage("v", List.of("bad"), player);
+        session.handleCUIInitializationMessage("v", List.of("2147483648"), player);
+        session.handleCUIInitializationMessage("V|+１２||", player);
+        assert session.hasCUISupport() && session.getCUIVersion() == 12;
+        assert trace.equals(List.of("s:cuboid")) : trace;
+        session.handleCUIInitializationMessage("v", List.of("1"), player);
+        session.handleCUIInitializationMessage("p", List.of(), player);
+        assert session.getCUIVersion() == 12;
+        assert trace.equals(List.of("s:cuboid", "s:cuboid", "s:cuboid")) : trace;
+        trace.clear();
+
+        session.onIdle();
+        for (int i = 0; i < 4; i++) session.handleCUIInitializationMessage("v|2|3", player);
+        session.handleCUIInitializationMessage("v|3", player);
+        assert !session.hasCUISupport() && session.getCUIVersion() == -1 && trace.isEmpty();
+        session.onIdle();
+        session.handleCUIInitializationMessage("v", List.of("0"), player);
+        assert session.hasCUISupport() && session.getCUIVersion() == 0;
+        assert trace.equals(List.of("s:cuboid")) : trace;
+        trace.clear();
+
+        session.onIdle();
+        try {
+            session.handleCUIInitializationMessage("v|-1", player);
+            throw new AssertionError("Expected a negative version error");
+        } catch (IllegalArgumentException expected) {
+            // The public setter order is observable, independently of wire validation.
+            assert session.hasCUISupport() && session.getCUIVersion() == -1 && trace.isEmpty();
+        }
+    }
+
     private static void idle(Player base, LocalSession session) {
         session.setLastScript("kept.js");
         session.setUseServerCUI(true);
@@ -361,6 +400,7 @@ public final class ToolChecks {
             var nav = item(config.navigationWand);
             var base = player();
             var session = api.getSessionManager().get(base);
+            negotiation(base);
             inputs(base, session);
             tools(base, session, pick);
             selection(base, session, wand, nav);

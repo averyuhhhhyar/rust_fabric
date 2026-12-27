@@ -58,6 +58,7 @@ public class LocalSession {
     private transient BlockTool superPickaxe = new SinglePickaxe();
     private transient boolean cuiSupport;
     private transient int cuiVersion = -1;
+    private transient int failedCuiAttempts;
     // JsonFileSessionStore persists just these properties. Keep member names
     // compatible with existing UUID session files, including nullable flags.
     private String lastScript;
@@ -457,6 +458,7 @@ public class LocalSession {
     public void onIdle() {
         cuiVersion = -1;
         cuiSupport = false;
+        failedCuiAttempts = 0;
     }
 
     public boolean hasCUISupport() { return cuiSupport; }
@@ -466,6 +468,41 @@ public class LocalSession {
         if (version < 0) throw new IllegalArgumentException(
             "CUI protocol version must be non-negative, but '" + version + "' was received.");
         cuiVersion = version;
+    }
+
+    /** Caller-side initialization does not authorize a PLAY channel. */
+    public void handleCUIInitializationMessage(String type, List<String> arguments, Actor actor) {
+        Objects.requireNonNull(type);
+        Objects.requireNonNull(arguments);
+        if (hasCUISupport()) {
+            dispatchCUISelection(actor);
+            return;
+        }
+        if (failedCuiAttempts >= 4 || arguments.isEmpty() || !type.equalsIgnoreCase("v")) return;
+        if (arguments.size() != 1) {
+            failedCuiAttempts++;
+            return;
+        }
+        int version;
+        try {
+            version = Integer.parseInt(arguments.getFirst());
+        } catch (NumberFormatException malformed) {
+            failedCuiAttempts++;
+            System.getLogger(LocalSession.class.getName()).log(System.Logger.Level.WARNING,
+                "Error while reading CUI init message");
+            return;
+        }
+        // These public setters are observable even if version validation throws.
+        setCUISupport(true);
+        setCUIVersion(version);
+        dispatchCUISelection(actor);
+    }
+
+    /** @deprecated Use the event type and arguments overload. */
+    @Deprecated
+    public void handleCUIInitializationMessage(String text, Actor actor) {
+        var fields = Objects.requireNonNull(text).split("\\|");
+        handleCUIInitializationMessage(fields[0], java.util.Arrays.asList(fields).subList(1, fields.length), actor);
     }
 
     public void dispatchCUIEvent(Actor actor, CUIEvent event) {
