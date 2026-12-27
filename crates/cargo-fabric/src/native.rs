@@ -391,8 +391,26 @@ impl Project {
         native: bool,
         inputs: &inputs::Inputs<'_>,
     ) -> Result<Library> {
+        let is_host = platform == tools::platform();
+        ensure!(is_host || !native, "native CPU builds are host only");
+        let triple = match platform {
+            "linux-x86_64" => "x86_64-unknown-linux-gnu",
+            "windows-x86_64" if is_host => "x86_64-pc-windows-msvc",
+            "windows-x86_64" => "x86_64-pc-windows-gnullvm",
+            "macos-x86_64" => "x86_64-apple-darwin",
+            "macos-aarch64" => "aarch64-apple-darwin",
+            _ => bail!("unsupported platform {platform}, choose one of {PLATFORMS:?}"),
+        };
+        // Probe, selected and fallback builds use one toolchain. Check or
+        // install each portable target once per packaging request.
+        let portable_target = if native {
+            None
+        } else {
+            ensure_target(triple, tools.offline)?;
+            Some(triple)
+        };
         let compile = |selection: &Selection| {
-            self.compile(tools, platform, release, native, inputs, selection)
+            self.compile(tools, platform, release, portable_target, inputs, selection)
         };
         let mut selection = if self.full_api {
             Selection::new(Mode::Full, BTreeSet::from(["full-api".to_owned()]))
@@ -440,20 +458,11 @@ impl Project {
         tools: &Tools,
         platform: &str,
         release: bool,
-        native: bool,
+        portable_target: Option<&str>,
         inputs: &inputs::Inputs<'_>,
         selection: &Selection,
     ) -> Result<Library> {
-        let is_host = platform == tools::platform();
-        ensure!(is_host || !native, "native CPU builds are host only");
-        let triple = match platform {
-            "linux-x86_64" => "x86_64-unknown-linux-gnu",
-            "windows-x86_64" if is_host => "x86_64-pc-windows-msvc",
-            "windows-x86_64" => "x86_64-pc-windows-gnullvm",
-            "macos-x86_64" => "x86_64-apple-darwin",
-            "macos-aarch64" => "aarch64-apple-darwin",
-            _ => bail!("unsupported platform {platform}, choose one of {PLATFORMS:?}"),
-        };
+        let native = portable_target.is_none();
         let generated = usage::prepare(&self.target.join("bindings/generated"), selection)?;
         let mut build = Command::new("cargo");
         let target = if selection.mode == Mode::Probe {
@@ -490,10 +499,7 @@ impl Project {
         let compilation = self.compiler.compilation(release, native);
         compilation.configure(&mut build, &self.compiler);
         let mut flags = vec!["-Dwarnings".to_owned()];
-        if native {
-            flags.push("-Ctarget-cpu=native".into());
-        } else {
-            ensure_target(triple, tools.offline)?;
+        if let Some(triple) = portable_target {
             build.args(["--target", triple]);
             if triple.ends_with("msvc") {
                 flags.push("-Ctarget-feature=+crt-static".into());
@@ -529,6 +535,8 @@ impl Project {
                     }
                 }
             }
+        } else {
+            flags.push("-Ctarget-cpu=native".into());
         }
         if !library_flags.is_empty() {
             build.arg("--").args(library_flags);
