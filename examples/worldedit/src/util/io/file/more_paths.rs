@@ -56,6 +56,16 @@ pub fn valid_relative_name(name: &str) -> bool {
             .all(|c| matches!(c, Component::Normal(_)))
 }
 
+/// Match WorldEdit's filename rule before resolving a path under a root.
+pub(super) fn valid_file_name(name: &str) -> bool {
+    name.rsplit_once('.').is_some_and(|(stem, suffix)| {
+        !stem.is_empty()
+            && allowed_characters(stem)
+            && !suffix.is_empty()
+            && suffix.bytes().all(|b| b.is_ascii_alphanumeric())
+    })
+}
+
 /// File selection is lexical only. Host callbacks own the filesystem and
 /// check the selected path under the configured root before returning it.
 /// A missing extension preserves a supplied suffix, even if it is unusual.
@@ -73,14 +83,7 @@ fn candidate(name: &[u16], extension: &[u16], has_extension: bool) -> i32 {
             name.push_str(&ext);
         }
     }
-    let Some((stem, suffix)) = name.rsplit_once('.') else {
-        return 0;
-    };
-    if stem.is_empty()
-        || !allowed_characters(stem)
-        || suffix.is_empty()
-        || !suffix.bytes().all(|b| b.is_ascii_alphanumeric())
-    {
+    if !valid_file_name(&name) {
         return 0;
     }
     if !valid_relative_name(&name) {

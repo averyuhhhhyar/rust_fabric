@@ -48,6 +48,7 @@ OBSERVATIONS = {
     "ArgumentChecks": 23,
     "HelpChecks": 24,
     "AssetChecks": 16,
+    "SchematicChecks": 12,
     "TranslationChecks": 12,
     "DateChecks": 10,
     "TraceChecks": 8,
@@ -330,6 +331,12 @@ CHECKS = {
         "com.sk89q.worldedit.util.asset.ImageHeightmapLoader",
         "com.sk89q.worldedit.util.asset.holder.ImageHeightmap",
     ],
+    "SchematicChecks": [
+        "com.sk89q.worldedit.internal.SchematicsEventListener",
+        "com.sk89q.worldedit.internal.schematic.SchematicsManager",
+        "com.sk89q.worldedit.internal.schematic.backends.SchematicsBackend",
+        "com.sk89q.worldedit.internal.schematic.backends.PollingSchematicsBackend",
+    ],
     "DateChecks": ["com.sk89q.worldedit.LocalSession"],
     "TraceChecks": [
         "com.sk89q.worldedit.EditSessionBuilder",
@@ -585,6 +592,10 @@ def windows_jvm(java):
 
 # Check origins for partially implemented owners without claiming their entire public surface.
 ORIGINS_ONLY = {
+    "SchematicChecks": [
+        "com.sk89q.worldedit.WorldEdit",
+        "com.sk89q.worldedit.extension.platform.PlatformManager",
+    ],
     "AssetChecks": [
         "com.sk89q.worldedit.WorldEdit",
         "com.sk89q.worldedit.extension.platform.PlatformManager",
@@ -670,6 +681,7 @@ def check_declarations(name, original, candidate):
 # Only API owners whose exercised implementation must delegate to Rust.
 # Ordinary record and JNBT view classes may be equivalent JVM bytecode.
 EXPORTS = {
+    "SchematicChecks": ("SchematicPaths", "SchematicsManager"),
     "AssetChecks": ("AssetColors", "ImageHeightmap"),
     "CommonRegistryChecks": ("PlatformSelection", "PlatformManager"),
     "BundledChecks": ("StateLayout", "BundledRegistries"),
@@ -710,6 +722,7 @@ EXPORTS = {
 }
 # The first native call can precede the operation whose export we require.
 FIRST_EXPORT = {
+    "SchematicChecks": "PlatformSelection",
     "BundledChecks": "SideEffects",
     "ProxyChecks": "EventDispatch",
     "ToolChecks": "PlatformSelection",
@@ -776,6 +789,7 @@ def check_blocked(name, status, output, marker):
             "LifecycleChecks",
             "ToolChecks",
             "TranslationChecks",
+            "SchematicChecks",
         ),
     )
 

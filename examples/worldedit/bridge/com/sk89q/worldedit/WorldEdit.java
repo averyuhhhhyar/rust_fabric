@@ -17,6 +17,8 @@ import com.sk89q.worldedit.extension.platform.Actor;
 import com.sk89q.worldedit.extension.platform.Capability;
 import com.sk89q.worldedit.extension.platform.Locatable;
 import com.sk89q.worldedit.extension.platform.PlatformManager;
+import com.sk89q.worldedit.internal.SchematicsEventListener;
+import com.sk89q.worldedit.internal.schematic.SchematicsManager;
 import com.sk89q.worldedit.internal.util.LogManagerCompat;
 import com.sk89q.worldedit.math.BlockVector3;
 import com.sk89q.worldedit.session.SessionManager;
@@ -48,6 +50,7 @@ public final class WorldEdit {
     private final EditSessionFactory editSessionFactory = new EditSessionFactory.EditSessionFactoryImpl(this);
     private final SessionManager sessions = new SessionManager(this);
     private AssetLoaders assets;
+    private SchematicsManager schematics;
 
     private final BlockFactory blockFactory = new BlockFactory(this);
     private final ItemFactory itemFactory = new ItemFactory(this);
@@ -80,6 +83,19 @@ public final class WorldEdit {
                 events.onNewValue(assets, (service, owner) -> service.init());
             }
             return assets;
+        }
+    }
+
+    public SchematicsManager getSchematicsManager() {
+        synchronized (platformManager) {
+            if (schematics == null) {
+                schematics = new SchematicsManager(this);
+                eventBus.register(new SchematicsEventListener());
+                var preferred = platformManager.getPreferred(Capability.CONFIGURATION);
+                preferred.events().onInvalidated(schematics, (manager, owner) -> manager.uninit());
+                if (preferred.isValid()) schematics.init();
+            }
+            return schematics;
         }
     }
 

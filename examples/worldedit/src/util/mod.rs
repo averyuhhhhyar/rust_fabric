@@ -7,6 +7,7 @@ pub mod eventbus;
 pub mod io {
     pub mod file {
         pub mod more_paths;
+        pub(crate) mod schematics;
     }
 }
 pub mod location;

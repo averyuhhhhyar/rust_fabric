@@ -31,6 +31,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.IntSupplier;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
@@ -372,6 +373,74 @@ public final class SessionChecks {
         }
     }
 
+    private static void schematicLimits(WorldEdit api, Path home, AtomicReference<Runnable> callback)
+            throws IOException {
+        var config = api.getConfiguration();
+        var prior = config.saveDir;
+        config.saveDir = "./本/Lab 1/";
+        var index = api.getSchematicsManager();
+        var root = home.resolve("本/Lab 1");
+        assert index.getRoot().equals(root.toRealPath());
+        var good = Files.createFile(root.resolve("One.schem"));
+        var hidden = Files.createFile(root.resolve(".tmp.schem"));
+        var invalid = Files.createFile(root.resolve("📁.schem"));
+        var link = root.resolve("loop");
+        var alias = home.resolve("alias");
+        boolean posix = home.getFileSystem().supportedFileAttributeViews().contains("posix");
+        if (posix) {
+            Files.createSymbolicLink(link, Path.of("."));
+            Files.createSymbolicLink(alias, Path.of("本"));
+        }
+        try {
+            assert index.getSchematicPaths().equals(java.util.Set.of(good));
+            var deep = root;
+            for (int i = 0; i < 33; i++) deep = Files.createDirectory(deep.resolve("dir"));
+            index.update();
+            assert index.getSchematicPaths().isEmpty(); // No partial snapshot on overflow.
+            while (!deep.equals(root)) {
+                Files.delete(deep);
+                deep = deep.getParent();
+            }
+            index.update();
+            assert index.getSchematicPaths().equals(java.util.Set.of(good));
+            var names = new ArrayList<>(List.of("", ".hidden", "../escape", "new/../escape",
+                home.toString(), "bad\\name", "\ud800"));
+            if (posix) names.add("alias/nested");
+            for (String name : names) {
+                config.saveDir = name;
+                try {
+                    index.init();
+                    throw new AssertionError("Accepted a malformed save directory");
+                } catch (IllegalArgumentException expected) {
+                    assert !Files.exists(home.resolve("new")) && !Files.exists(home.resolve("本/nested"));
+                }
+            }
+            config.saveDir = "retired";
+            callback.set(() -> {
+                var close = new Thread(index::uninit);
+                close.start();
+                try {
+                    close.join(3000);
+                    assert !close.isAlive();
+                } catch (InterruptedException failure) {
+                    Thread.currentThread().interrupt();
+                    throw new AssertionError(failure);
+                }
+            });
+            index.init();
+            assert callback.get() == null && !Files.exists(home.resolve("retired"));
+            try {
+                throw new AssertionError(index.getSchematicPaths());
+            } catch (NullPointerException expected) {
+                assert index.getRoot().equals(root);
+            }
+        } finally {
+            config.saveDir = prior;
+            index.uninit();
+            for (var path : List.of(alias, link, good, hidden, invalid, root, root.getParent())) Files.deleteIfExists(path);
+        }
+    }
+
     private static void archives(ArchiveUnpacker unpacker, Path home) throws IOException {
         var file = home.resolve("bad.zip");
         for (String name : List.of("../outside", "/root", "a\\b", ".unpack_finished", "large")) {
@@ -394,8 +463,13 @@ public final class SessionChecks {
 
     public static void main(String[] args) throws IOException, FilenameException {
         var home = Files.createTempDirectory(Path.of(".").toAbsolutePath().normalize(), "session-check-");
+        var callback = new AtomicReference<Runnable>();
         var config = new LocalConfiguration() {
-            @Override public Path getWorkingDirectoryPath() { return home; }
+            @Override public Path getWorkingDirectoryPath() {
+                var action = callback.getAndSet(null);
+                if (action != null) action.run();
+                return home;
+            }
             @Override public void load() { throw new AssertionError("unexpected reload"); }
         };
         var unpacker = new ArchiveUnpacker(home.resolve("archives"));
@@ -422,6 +496,7 @@ public final class SessionChecks {
             fileLinks(edit, home);
             assetLimits(edit, home);
             brushSamples();
+            schematicLimits(edit, home, callback);
         } finally {
             edit.getSessionManager().unload();
             manager.unregister(platform);

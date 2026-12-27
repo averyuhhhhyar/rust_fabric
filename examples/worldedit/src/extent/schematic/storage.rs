@@ -3,7 +3,10 @@
 //! Confine schematic operations to the mod's selected directory. A failed
 //! encode must leave an existing file untouched, even for a forced save.
 use super::{Schematic, Sponge, sponge};
-use crate::util::io::file::more_paths::{allowed_characters, valid_relative_name};
+use crate::util::io::file::{
+    more_paths::{allowed_characters, valid_relative_name},
+    schematics::save_directory,
+};
 use crate::{Error, Result, extent::clipboard::ClipboardHolder, function::BlockCatalog};
 use cap_std::{
     ambient_authority,
@@ -52,10 +55,8 @@ impl Folder {
     fn within(base: &Dir, relative: &str) -> Result<Self> {
         // Validate every component before creating even the first directory.
         // Each opened directory confines the next lookup, including subfolders.
-        let relative = relative.trim_start_matches("./").trim_end_matches('/');
-        if !valid_relative_name(relative) {
-            return Err(Error::message("Invalid schematic-save-dir."));
-        }
+        let relative = save_directory(relative)
+            .ok_or_else(|| Error::message("Invalid schematic-save-dir."))?;
         let mut dir = base.try_clone().map_err(problem)?;
         for part in std::iter::once("worldedit").chain(relative.split('/')) {
             match dir.symlink_metadata(part) {
