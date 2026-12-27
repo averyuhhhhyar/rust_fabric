@@ -113,12 +113,16 @@ fn fingerprint(manifest: &Path, lib: &Path, target: &Path) -> Result<Stamp> {
         // Include the absolute identity for env!("CARGO_MANIFEST_DIR") across
         // checkouts. No path or stamp is added to the published ABI or JAR.
         hash_path(&mut sha, &path);
+        #[cfg(target_os = "linux")]
+        hash_revision(&mut sha, &path.metadata()?);
         sha.update(tools::file_hash(&path).with_context(|| format!("reading {}", path.display()))?);
     }
     // Retargeting a module alias changes the build even when both destinations
-    // were already reachable through other paths. Keep normal stamps unchanged.
+    // were already reachable through other paths.
     for (alias, destination) in sources.links {
         sha.update(b"link");
+        #[cfg(target_os = "linux")]
+        hash_revision(&mut sha, &alias.symlink_metadata()?);
         hash_path(&mut sha, &alias);
         hash_path(&mut sha, &destination);
     }
@@ -141,6 +145,20 @@ fn output_path(target: &Path) -> Result<PathBuf> {
         }
     }
     Ok(std::env::current_dir()?.join(target))
+}
+
+// Rustc can read B after we stamp A, including in an interrupted build.
+// Restoring A with a historical mtime must not reuse B under that same key.
+// The extra file identity and change time stay private to Cargo.
+// TODO: verify equivalent file identity and change times on Windows and macOS.
+#[cfg(target_os = "linux")]
+fn hash_revision(sha: &mut Sha256, info: &fs::Metadata) {
+    use std::os::unix::fs::MetadataExt;
+
+    sha.update(info.dev().to_le_bytes());
+    sha.update(info.ino().to_le_bytes());
+    sha.update(info.ctime().to_le_bytes());
+    sha.update(info.ctime_nsec().to_le_bytes());
 }
 
 fn hash_path(sha: &mut Sha256, path: &Path) {
@@ -262,11 +280,17 @@ mod tests {
             let mtime = fs::metadata(&source)?.modified()?;
             fs::write(target.join("generated.rs"), "ignored")?;
             fs::write(root.join("unrelated.rs"), "ignored")?;
+            assert_eq!(initial, read()?);
             fs::File::options()
                 .write(true)
                 .open(&source)?
                 .set_modified(SystemTime::UNIX_EPOCH)?;
-            assert_eq!(initial, read()?);
+            // A metadata change may conservatively invalidate the mod once.
+            // The next unchanged scan must be stable.
+            let historical = read()?;
+            assert_eq!(historical, read()?);
+            #[cfg(not(target_os = "linux"))]
+            assert_eq!(initial, historical);
             fs::write(&source, "fn b() {}")?;
             fs::File::options()
                 .write(true)
@@ -276,6 +300,48 @@ mod tests {
             stamps.push(initial);
         }
         assert_ne!(stamps[0], stamps[1]);
+        Ok(())
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn reverting_an_in_flight_edit_does_not_reuse_its_cargo_key() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path();
+        let lib = root.join("src/lib.rs");
+        let manifest = root.join("Cargo.toml");
+        fs::create_dir(root.join("src"))?;
+        fs::write(&manifest, "[package]")?;
+        let edit = |source: &str| -> Result<()> {
+            let file = tempfile::NamedTempFile::new_in(root)?;
+            fs::write(file.path(), source)?;
+            file.as_file().set_modified(SystemTime::UNIX_EPOCH)?;
+            file.persist(&lib)?;
+            Ok(())
+        };
+        let read = || -> Result<Inputs<'static>> {
+            Ok(Inputs {
+                library: "demo",
+                stamp: fingerprint(&manifest, &lib, &root.join("target/fabric"))?,
+                uncached: OnceLock::new(),
+            })
+        };
+
+        edit("fn a() {}")?;
+        let initial = read()?;
+        let original = fs::File::open(&lib)?;
+        // A compiler launched with initial.cargo_stamp() could observe B.
+        edit("fn b() {}")?;
+        assert_ne!(initial.stamp, read()?.stamp);
+        edit("fn a() {}")?;
+        let restored = read()?;
+        assert_eq!(
+            original.metadata()?.modified()?,
+            lib.metadata()?.modified()?
+        );
+        assert_ne!(initial.stamp, restored.stamp);
+        assert_ne!(initial.cargo_stamp(), restored.cargo_stamp());
+        assert_eq!(restored.cargo_stamp(), read()?.cargo_stamp());
         Ok(())
     }
 
