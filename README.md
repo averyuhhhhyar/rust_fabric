@@ -195,6 +195,31 @@ JAR. A standalone Java launcher must supply its own runtime classpath.
 Run `cargo test -p cargo-fabric checked_provided -- --ignored` to compile
 an adapter, exercise cached offline packaging and check the JAR contents.
 
+## Relocated Java libraries
+
+When an adapter needs the legacy Kyori Text 3.0.4 API, give it two private
+package names under your mod's namespace. In this example the adapter imports
+`org.example.mod.text.TextComponent` and `org.example.mod.keys.Key`.
+
+```toml
+[package.metadata.fabric]
+java-sources = "bridge"
+
+[[package.metadata.fabric.java-relocated]]
+library = "kyori-text-api-3.0.4"
+packages = { "net.kyori.text" = "org.example.mod.text", "net.kyori.minecraft" = "org.example.mod.keys" }
+```
+
+This opt-in entry accepts only the [reviewed Maven Central pin](crates/cargo-fabric/src/bridge/relocated.rs).
+The CLI verifies the input, compiles against the relocated classes and
+packages the same classes with their MIT notice. Both package mappings
+are required. Precompiled `java-classes` must already use those names.
+Changing the mapping invalidates the Java compilation cache.
+
+Build once online to populate the managed cache. Subsequent builds support
+`cargo fabric --offline build`. Omit this entry for adapters that do not
+use the API. Minecraft-provided libraries stay outside the mod JAR.
+
 ## What ships in the JAR
 
 `cargo fabric build`, `package` and `native` select bindings automatically. The CLI first links a small discovery build with the requested features and target. A second build includes the reachable JNI methods, types, event adapters and data helpers. This follows references through macros, generic functions, trait objects and dependencies. A reachable runtime branch can keep a binding even when the branch never runs in a particular play session. Editors and ordinary `cargo check` retain the complete typed API.

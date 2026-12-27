@@ -51,6 +51,19 @@ cargo test --locked -p cargo-fabric checked_tool_install -- --ignored --nocaptur
 cargo test --locked -p cargo-fabric checked_java_reuse -- --ignored --nocapture
 ```
 
+## Relocated Java API checks
+
+Run `cargo test --locked -p cargo-fabric checked_relocation -- --ignored --nocapture` to
+package an adapter against the relocated text and key types and repeat with
+the managed cache offline. Verification compares every relocated class and the
+MIT notice with bytes derived from the pinned input.
+
+The accepted [Maven Central release](https://repo.maven.apache.org/maven2/net/kyori/text-api/3.0.4/)
+contains 83 classes across two package trees. Its Checker Framework references
+are annotation metadata. For any new pin, review the POM, runtime dependencies,
+license, class inventory and constant pool references. Validate signatures,
+nested types and literals against the managed JDK before extending the list.
+
 ## Shared binding inputs
 
 `cargo fabric generate` verifies all Minecraft and Fabric class and source archives against the [input manifest](../versions/26.4.1-bindings.json). Static coverage checks its pinned game client, Fabric API bundle and Loader JARs plus the normalized merged Minecraft bytecode. If that merged JAR is present and passes verification, coverage skips the binding sources and module pairs and leaves the worktree input list alone.
