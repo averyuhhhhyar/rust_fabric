@@ -57,6 +57,64 @@ fn resource(id: &str) -> bool {
 }
 
 pub(super) fn decode(value: Option<Value>, minimum: Option<Point>) -> Result<Vec<Stored>> {
+    let format = minimum.map_or(Format::Sponge2, Format::Sponge3);
+    rows(value, format)
+}
+
+pub(super) fn alpha(value: Option<Value>) -> Result<Vec<Stored>> {
+    rows(value, Format::Alpha)
+}
+
+enum Format {
+    Alpha,
+    Sponge2,
+    Sponge3(Point),
+}
+
+fn position(value: Option<&Value>, minimum: Point) -> Result<[f64; 3]> {
+    let Some(Value::List(position)) = value else {
+        return Err(invalid());
+    };
+    let [Value::Double(x), Value::Double(y), Value::Double(z)] = position.as_slice() else {
+        return Err(invalid());
+    };
+    let point = [
+        x + f64::from(minimum.x),
+        y + f64::from(minimum.y),
+        z + f64::from(minimum.z),
+    ];
+    if point
+        .iter()
+        .any(|p| !p.is_finite() || *p < f64::from(i32::MIN) || *p >= f64::from(i32::MAX) + 1.)
+    {
+        return Err(invalid());
+    }
+    Ok(point)
+}
+
+// DataFixer can move an old Riding compound to the root. The upgraded
+// location, not the input rider's position, is the placement for that row.
+pub(super) fn upgraded_position(data: &Compound) -> Result<[f64; 3]> {
+    if !data.get("id").and_then(Value::as_str).is_some_and(resource) {
+        return Err(invalid());
+    }
+    position(data.get("Pos"), Point::ZERO)
+}
+
+pub(super) fn rotation(data: &Compound) -> Result<[f32; 2]> {
+    let Some(Value::List(angle)) = data.get("Rotation") else {
+        return Err(invalid());
+    };
+    let [Value::Float(yaw), Value::Float(pitch)] = angle.as_slice() else {
+        return Err(invalid());
+    };
+    if !yaw.is_finite() || !pitch.is_finite() {
+        return Err(invalid());
+    }
+    Ok([*yaw, *pitch])
+}
+
+fn rows(value: Option<Value>, format: Format) -> Result<Vec<Stored>> {
     let Some(value) = value else {
         return Ok(Vec::new());
     };
@@ -66,8 +124,11 @@ pub(super) fn decode(value: Option<Value>, minimum: Option<Point>) -> Result<Vec
     if rows.len() > MAX_COUNT {
         return Err(invalid());
     }
-    let relative = minimum.is_some();
-    let minimum = minimum.unwrap_or(Point::ZERO);
+    let (id_key, minimum) = match format {
+        Format::Alpha => ("id", Point::ZERO),
+        Format::Sponge2 => ("Id", Point::ZERO),
+        Format::Sponge3(minimum) => ("Id", minimum),
+    };
     let mut remaining = BUDGET;
     let mut out = Vec::with_capacity(rows.len());
     if rows.is_empty() {
@@ -76,42 +137,27 @@ pub(super) fn decode(value: Option<Value>, minimum: Option<Point>) -> Result<Vec
     let mut scratch = vec![0u8; BUDGET];
     for row in rows {
         let mut row = compound(Some(row))?;
-        let Some(Value::String(id)) = row.remove("Id") else {
+        let Some(Value::String(id)) = row.remove(id_key) else {
             return Err(invalid());
         };
-        if !resource(&id) {
-            return Err(invalid());
-        }
-        let Some(Value::List(position)) = row.remove("Pos") else {
-            return Err(invalid());
-        };
-        let [Value::Double(x), Value::Double(y), Value::Double(z)] = position.as_slice() else {
-            return Err(invalid());
-        };
-        let position = [
-            x + f64::from(minimum.x),
-            y + f64::from(minimum.y),
-            z + f64::from(minimum.z),
-        ];
-        let mut data = if relative {
-            compound(row.remove("Data"))?
-        } else {
-            row
-        };
-        let Some(Value::List(angle)) = data.get("Rotation") else {
-            return Err(invalid());
-        };
-        let [Value::Float(yaw), Value::Float(pitch)] = angle.as_slice() else {
-            return Err(invalid());
-        };
-        let angle = [*yaw, *pitch];
-        if position
-            .iter()
-            .any(|p| !p.is_finite() || *p < f64::from(i32::MIN) || *p >= f64::from(i32::MAX) + 1.)
-            || angle.iter().any(|v| !v.is_finite())
+        // Pre-1.13 names such as ArmorStand are not resource identifiers.
+        // Resolve them through the data fixer, then validate the new ID.
+        if id.is_empty()
+            || id.contains('\0')
+            || (!matches!(format, Format::Alpha) && !resource(&id))
         {
             return Err(invalid());
         }
+        let position = position(row.get("Pos"), minimum)?;
+        let mut data = match format {
+            Format::Alpha => row,
+            Format::Sponge2 => {
+                row.remove("Pos");
+                row
+            }
+            Format::Sponge3(_) => compound(row.remove("Data"))?,
+        };
+        let angle = rotation(&data)?;
         data.insert("id".into(), Value::String(id));
         remaining = remaining.checked_sub(56).ok_or_else(invalid)?;
         let len = {

@@ -47,11 +47,12 @@ pub(super) fn run(source: &mut Context, version: i32, clip: &mut Schematic) -> R
 
 // Alpha maps numeric blocks directly to the current registry. Only the
 // legacy tile payloads pass through the 1.13.2 compatibility boundary.
+// MCEditSchematicReader sends entity compounds through the entire chain.
 pub(super) fn alpha(source: &mut Context, clip: &mut Schematic) -> Result<()> {
     const MC_1_13_2: i32 = 1631;
-    let mut transfer = Transfer::new(|kind, bytes: &[u8]| send(source, MC_1_13_2, kind, bytes));
     let min = clip.region.min();
-    transfer.tiles(clip, min)
+    Transfer::new(|kind, bytes: &[u8]| send(source, MC_1_13_2, kind, bytes)).tiles(clip, min)?;
+    Transfer::new(|kind, bytes: &[u8]| send(source, -1, kind, bytes)).entities(clip, true)
 }
 
 fn send(source: &mut Context, version: i32, kind: Kind, bytes: &[u8]) -> Result<Vec<u8>> {
@@ -119,29 +120,7 @@ fn convert(s: &mut Schematic, send: impl FnMut(Kind, &[u8]) -> Result<Vec<u8>>) 
         }
     }
     transfer.tiles(s, super::Point::ZERO)?;
-    let mut remaining = BUDGET;
-    transfer.page(
-        Kind::Entity,
-        &mut s.occupants,
-        |entry| Ok(entry.raw().2.to_vec()),
-        |entry, bytes| {
-            remaining = remaining
-                .checked_sub(bytes.len() + 56)
-                .ok_or_else(invalid)?;
-            let data = tag(bytes)?;
-            let Some(Value::List(rotation)) = data.get("Rotation") else {
-                return Err(invalid());
-            };
-            let [Value::Float(yaw), Value::Float(pitch)] = rotation.as_slice() else {
-                return Err(invalid());
-            };
-            if !yaw.is_finite() || !pitch.is_finite() {
-                return Err(invalid());
-            }
-            *entry = Stored::new(entry.raw().0, [*yaw, *pitch], bytes.into());
-            Ok(())
-        },
-    )
+    transfer.entities(s, false)
 }
 
 struct Transfer<F> {
@@ -195,6 +174,28 @@ impl<F: FnMut(Kind, &[u8]) -> Result<Vec<u8>>> Transfer<F> {
                     .checked_sub(encoded.len() + 8)
                     .ok_or_else(invalid)?;
                 *raw = encoded.into();
+                Ok(())
+            },
+        )
+    }
+
+    fn entities(&mut self, s: &mut Schematic, alpha: bool) -> Result<()> {
+        let mut remaining = BUDGET;
+        self.page(
+            Kind::Entity,
+            &mut s.occupants,
+            |entry| Ok(entry.raw().2.to_vec()),
+            |entry, bytes| {
+                remaining = remaining
+                    .checked_sub(bytes.len() + 56)
+                    .ok_or_else(invalid)?;
+                let data = tag(bytes)?;
+                let position = if alpha {
+                    super::occupants::upgraded_position(&data)?
+                } else {
+                    entry.raw().0
+                };
+                *entry = Stored::new(position, super::occupants::rotation(&data)?, bytes.into());
                 Ok(())
             },
         )

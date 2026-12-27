@@ -38,7 +38,9 @@ public final class SchematicUpgrade {
     }
 
     public static byte[] apply(int version, int kind, byte[] rows) throws IOException {
-        if (rows.length > LIMIT || rows.length == 0 || kind < 0 || kind > 3 || version < 0) {
+        // MCEditSchematicReader uses -1 for entities whose source predates versioned data.
+        boolean legacyEntity = version == -1 && kind == 3;
+        if (rows.length > LIMIT || rows.length == 0 || kind < 0 || kind > 3 || (version < 0 && !legacyEntity)) {
             throw new IllegalArgumentException("Invalid schematic upgrade");
         }
         var platform = WorldEdit.getInstance().getPlatformManager().queryCapability(Capability.WORLD_EDITING);

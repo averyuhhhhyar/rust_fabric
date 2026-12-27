@@ -177,15 +177,14 @@ fn read(
     if tags.get("Materials").and_then(Value::as_str) != Some("Alpha") {
         return Err(invalid());
     }
-    for key in ["Entities", "BlockEntities"] {
-        if let Some(value) = tags.get(key)
-            && !matches!(value,Value::List(rows) if rows.is_empty())
-        {
-            return Err(Error::message(
-                "Unsupported entity list in MCEdit schematic.",
-            ));
-        }
+    if let Some(value) = tags.get("BlockEntities")
+        && !matches!(value,Value::List(rows) if rows.is_empty())
+    {
+        return Err(Error::message(
+            "Unexpected BlockEntities field in MCEdit schematic.",
+        ));
     }
+    let occupants = super::occupants::alpha(tags.remove("Entities"))?;
     let (region, origin) = bounds(&tags)?;
     let (keys, cells) = numbers(&mut tags, region.checked_len()?)?;
     let tiles = tiles::read(tags.remove("TileEntities"), region)?;
@@ -196,7 +195,7 @@ fn read(
         palette,
         cells,
         entities: Default::default(),
-        occupants: Vec::new(),
+        occupants,
         biomes: None,
     };
     tiles::apply(&mut clip, tiles, names)?;

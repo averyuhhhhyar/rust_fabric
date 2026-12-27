@@ -185,3 +185,98 @@ fn legacy_tiles_are_relative_and_do_not_rewrite_resolved_states() {
     let tile = tag(&clip.entities[&1]).unwrap();
     assert!(!tile.contains_key("x"));
 }
+
+fn old_stand() -> Compound {
+    Compound::from([
+        ("id".into(), Value::String("ArmorStand".into())),
+        (
+            "Pos".into(),
+            Value::List([0.5, 2., 4.25].map(Value::Double).into()),
+        ),
+        (
+            "Rotation".into(),
+            Value::List([10., -4.].map(Value::Float).into()),
+        ),
+        (
+            "Tags".into(),
+            Value::List(vec![Value::String("fixture".into())]),
+        ),
+    ])
+}
+
+#[test]
+fn legacy_entity_uses_converted_pose_and_preserves_embedded_data() {
+    use super::super::occupants;
+    let mut clip = sample();
+    clip.occupants =
+        occupants::alpha(Some(Value::List(vec![Value::Compound(old_stand())]))).unwrap();
+    assert_eq!(clip.occupants[0].raw().0, [0.5, 2., 4.25]);
+    let mut transfer = Transfer::new(|kind, mut rows: &[u8]| {
+        assert_eq!(kind, Kind::Entity);
+        let mut entity = tag(take(&mut rows)?)?;
+        assert_eq!(entity, old_stand());
+        assert!(rows.is_empty());
+        entity.insert("id".into(), Value::String("minecraft:armor_stand".into()));
+        entity.insert(
+            "Pos".into(),
+            Value::List([-7.5, 64., 12.25].map(Value::Double).into()),
+        );
+        entity.insert(
+            "Rotation".into(),
+            Value::List([15., 45.].map(Value::Float).into()),
+        );
+        Ok(packet(&[&fastnbt::to_bytes(&entity).unwrap()]))
+    });
+    transfer.entities(&mut clip, true).unwrap();
+    let (pos, angle, _) = clip.occupants[0].raw();
+    assert_eq!(pos, [-7.5, 64., 12.25]);
+    assert_eq!(angle, [15., 45.]);
+    for relative in [false, true] {
+        let origin = relative.then_some(clip.region.min());
+        let saved = occupants::encode(&clip.occupants, origin).unwrap();
+        let restored = occupants::decode(Some(saved), origin).unwrap();
+        let (coords, orientation, data) = restored[0].raw();
+        assert_eq!((coords, orientation), (pos, angle));
+        let data = tag(data).unwrap();
+        assert_eq!(data["id"].as_str(), Some("minecraft:armor_stand"));
+        assert_eq!(data["Tags"], old_stand()["Tags"]);
+        assert_eq!(data.contains_key("Pos"), relative);
+    }
+}
+
+#[test]
+fn bad_entity_before_or_after_the_fixer_rejects_the_import() {
+    use super::super::occupants;
+    let mut clip = sample();
+    let alpha = || Some(Value::List(vec![Value::Compound(old_stand())]));
+    for (field, value) in [
+        ("id", Value::String("".into())),
+        ("Pos", Value::List(vec![Value::Double(f64::NAN); 3])),
+        (
+            "Pos",
+            Value::List(vec![Value::Double(f64::from(i32::MAX) + 1.); 3]),
+        ),
+        (
+            "Rotation",
+            Value::List(vec![Value::Float(f32::INFINITY); 2]),
+        ),
+    ] {
+        let mut invalid_row = old_stand();
+        invalid_row.insert("id".into(), Value::String("minecraft:armor_stand".into()));
+        invalid_row.insert(field.into(), value);
+        assert!(
+            occupants::alpha(Some(Value::List(vec![Value::Compound(
+                invalid_row.clone()
+            )])))
+            .is_err()
+        );
+        clip.occupants = occupants::alpha(alpha()).unwrap();
+        let mut transfer =
+            Transfer::new(|_, _: &[u8]| Ok(packet(&[&fastnbt::to_bytes(&invalid_row).unwrap()])));
+        assert!(transfer.entities(&mut clip, true).is_err());
+    }
+    clip.occupants = occupants::alpha(alpha()).unwrap();
+    // A stale unnamespaced ID is invalid after conversion.
+    let mut unchanged = Transfer::new(|_, rows: &[u8]| Ok(rows.to_vec()));
+    assert!(unchanged.entities(&mut clip, true).is_err());
+}
