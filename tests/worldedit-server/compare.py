@@ -7,6 +7,7 @@ from pathlib import Path
 
 from matrix import plan as matrix_plan
 from run import CLIENTS, HERE, REFERENCE, digest
+from upstream import distribution
 
 # net.minecraft.network.chat.TextColor permits the same color as a name or RGB.
 COLORS = {
@@ -71,14 +72,29 @@ def load(folder):
     return plan, env, observations
 
 
-def compatible(stock, candidate, roundtrip=False):
+def compatible(stock, candidate, roundtrip=False, *, source_build=None):
     plan, env, _ = stock
     other, actual, _ = candidate
-    if plan["jar"] != REFERENCE:
+    if source_build is not None:
+        receipt = distribution.verify(source_build)
+        if (
+            plan.get("source_revision") != receipt["revision"]
+            or plan["jar"] != receipt["jar"]
+            or plan["version"] != receipt["version"]
+        ):
+            raise ValueError("Use the recorded source build as the first run")
+    elif "source_revision" in plan or plan["jar"] != REFERENCE:
         raise ValueError("Use the pinned original WorldEdit release as the first run")
 
+    if "source_revision" in other:
+        raise ValueError("Supply the source build as the first run")
+
     def inputs(plan, env):
-        settings = {k: v for k, v in plan.items() if k not in {"jar", "version"}}
+        settings = {
+            k: v
+            for k, v in plan.items()
+            if k not in {"jar", "version", "source_revision"}
+        }
         if roundtrip:
             if (
                 settings["script"] != digest(HERE / "interop.txt")
@@ -258,6 +274,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("stock", type=Path)
     parser.add_argument("candidate", type=Path)
+    parser.add_argument(
+        "--source-build",
+        type=Path,
+        metavar="DIR",
+        help="Validate the first run against this trusted local source build",
+    )
     parser.add_argument("--json", type=Path, help="Write all field differences")
     parser.add_argument(
         "--coverage",
@@ -276,8 +298,12 @@ def main():
     try:
         stock = load(args.stock)
         candidate = load(args.candidate)
-        compatible(stock, candidate, args.roundtrip)
+        compatible(stock, candidate, args.roundtrip, source_build=args.source_build)
         report = compare(stock[2], candidate[2])
+        if args.source_build:
+            report["source_revision"] = stock[0]["source_revision"]
+            report["reference_jar"] = stock[0]["jar"]
+            report["candidate_jar"] = candidate[0]["jar"]
         if args.coverage:
             report["probes"] = probe_coverage(
                 report, args.coverage, args.stock / "commands.txt"

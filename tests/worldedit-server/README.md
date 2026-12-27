@@ -2,6 +2,22 @@
 
 Run the same player commands on two fresh Minecraft 26.4.1 installations. The reference is the [WorldEdit 7.4.7-beta-01 Fabric release](https://modrinth.com/plugin/worldedit/version/Fgorsc3u) from [EngineHub revision 113916974](https://github.com/EngineHub/WorldEdit/tree/1139169747ba8c7ff164a0e1d4dd6556788eef63). The runner verifies its SHA-512 before launch. The candidate can be any trusted Fabric JAR with the mod ID `worldedit`. Both runs use the workspace's pinned production loader, Fabric API and managed JDK.
 
+## Build a local Java reference
+
+To compare against unmodified upstream source, use [the pinned checkout](upstream/README.md) and the managed JDK. The following example assumes a prepared checkout and dependencies. The build invokes the upstream Gradle wrapper and its Fabric `shadowJar` task. Use fresh output directories outside the checkout. Keep the JAR, build log and `source.json` together. Only use your own trusted build directory. Its hashes detect changes after the build and cannot authenticate files supplied by others.
+
+```bash
+suite=tests/worldedit-server
+out=target/worldedit-source-check
+python3 "$suite/upstream.py" --build-reference --offline --source "$WORLDEDIT_SOURCE" --out "$out/build"
+python3 "$suite/upstream.py" --offline --source "$WORLDEDIT_SOURCE" --source-build "$out/build" --out "$out/replay"
+python3 "$suite/run.py" --offline --host singleplayer --source-build "$out/build" --out "$out/java"
+python3 "$suite/run.py" --offline --host singleplayer --jar "$candidate" --out "$out/rust"
+python3 "$suite/compare.py" --source-build "$out/build" "$out/java" "$out/rust" --json "$out/diff.json"
+```
+
+Use the same host, commands and cache options on both sides for the dedicated tests described below. For an independent release control, run `--stock` with the same settings and supply that result as the second directory after the source-built run. Keep the original full source test run separate from the distribution replay, which only covers core and Fabric. Without `--source-build`, comparisons continue to require the pinned release as the first run.
+
 ## Run a comparison
 
 For movement regression tests, add `--commands "$suite/navigation.txt"` to each dedicated run. The embedded peer acknowledges only the latest teleport in each outbound batch and aborts on repeated corrections. This covers navigation through walls, aiming, blocked ceilings and `/ascend 0` followed by `/descend -1` across several levels.

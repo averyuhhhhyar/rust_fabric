@@ -8,6 +8,7 @@ import subprocess
 from pathlib import Path
 
 from run import CACHE, HERE, ROOT, cargo_environment, digest, stage, tools
+from upstream import distribution
 from upstream.core_inputs import fingerprint, inputs
 from upstream.results import EXPECTED, inspect
 from upstream.source import REVISION, checkout
@@ -121,9 +122,11 @@ def execute(args):
         gradle.append("--offline")
     metadata = {"source": REVISION, "modules": {}}
     modules = dict.fromkeys(EXPECTED)
-    if args.jar or args.stock:
+    if args.jar or args.stock or args.source_build:
         artifact, sha, version = stage(args, output)
         metadata.update(jar=sha, version=version)
+        if args.source_build:
+            metadata["source_distribution"] = REVISION
         modules = {"worldedit-core": artifact, "worldedit-fabric": artifact}
         gradle.append(f"-PrfJar={artifact}")
         if args.bukkit_from:
@@ -211,6 +214,17 @@ def main():
         metavar="REFERENCE_JAR",
         help="Replay on the released Fabric JAR",
     )
+    choice.add_argument(
+        "--build-reference",
+        action="store_true",
+        help="Package the pinned Fabric distribution without running tests",
+    )
+    choice.add_argument(
+        "--source-build",
+        type=Path,
+        metavar="DIR",
+        help="Use the local Fabric distribution produced by --build-reference",
+    )
     choice.add_argument("--jar", type=Path, help="Replay on this candidate Fabric JAR")
     parser.add_argument(
         "--bukkit-from",
@@ -222,7 +236,11 @@ def main():
     if args.bukkit_from and not args.jar:
         parser.error("--bukkit-from requires --jar")
     CACHE.mkdir(parents=True, exist_ok=True)
-    execute(args)
+    if args.build_reference:
+        java, _ = tools(args.offline)
+        distribution.build(args.source, args.out, java, args.offline)
+    else:
+        execute(args)
 
 
 if __name__ == "__main__":

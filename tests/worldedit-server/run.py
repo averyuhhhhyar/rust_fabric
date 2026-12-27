@@ -15,6 +15,8 @@ from pathlib import Path
 
 from game_queue import launch_env, reservation, validate_host
 from launch_log import run_game
+from upstream import distribution
+from upstream.distribution import digest
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -52,11 +54,6 @@ simulation-distance=12
 gamemode=survival
 sync-chunk-writes=false
 """
-
-
-def digest(path, algorithm="sha256"):
-    with path.open("rb") as stream:
-        return hashlib.file_digest(stream, algorithm).hexdigest()
 
 
 def harness_id(*, shared_server=False):
@@ -122,12 +119,15 @@ def tools(offline):
 
 
 def stage(args, folder):
-    source = args.jar if args.jar else args.stock
+    build = getattr(args, "source_build", None)
+    source = build / distribution.ARTIFACT if build else args.jar or args.stock
     if source == "download":
         source = download_reference(args.offline)
     jar = folder / "worldedit.jar"
     shutil.copyfile(source, jar)
     sha = digest(jar, "sha512")
+    if build and sha != distribution.verify(build)["jar"]:
+        raise SystemExit("Source build changed while staging the JAR")
     if args.stock and sha != REFERENCE:
         raise SystemExit("Wrong SHA-512 for WorldEdit 7.4.7-beta-01")
     with zipfile.ZipFile(jar) as archive:
@@ -227,6 +227,8 @@ def launch(args, folder, java, gradle):
         "schematic": imported,
         "unicode_schematic": args.unicode_schematic,
     }
+    if getattr(args, "source_build", None):
+        plan["source_revision"] = distribution.REVISION
     if shared is not None:
         plan["shared_server_cache"] = True
     if packets:
@@ -282,7 +284,7 @@ def launch(args, folder, java, gradle):
         or [row["input"] for row in rows[1:-1]] != commands
     ):
         raise SystemExit("Incomplete run or wrong WorldEdit release")
-    if args.stock:
+    if args.stock or "source_revision" in plan:
         verify_reference(plan, rows[1:-1], out)
     (out / "complete.json").write_text(
         json.dumps(
@@ -551,6 +553,12 @@ def main():
         metavar="REFERENCE_JAR",
         help="Use the pinned release, downloading it when no path is supplied",
     )
+    choice.add_argument(
+        "--source-build",
+        type=Path,
+        metavar="DIR",
+        help="Use the local Fabric distribution produced by upstream.py --build-reference",
+    )
     choice.add_argument("--jar", type=Path, help="Use this candidate Fabric JAR")
     parser.add_argument(
         "--out",
@@ -597,8 +605,12 @@ def main():
     args = parser.parse_args()
     if args.unicode_schematic and not args.schematic:
         parser.error("--unicode-schematic requires --schematic")
-    if args.catalog and (not args.stock or args.host != "gametest"):
-        parser.error("--catalog requires --stock and the gametest host")
+    if args.catalog and (
+        not (args.stock or args.source_build) or args.host != "gametest"
+    ):
+        parser.error(
+            "--catalog requires --stock or --source-build and the gametest host"
+        )
     # The installer can download files in a fresh profile even with Gradle offline.
     # TODO: Require the cache on Windows and macOS once equivalent installer
     # and private directory checks are available. Only Linux has them today.
