@@ -145,6 +145,15 @@ impl BlockArrayClipboard {
     }
 
     pub fn capture_biomes(&mut self, source: &mut Context, cut: Option<&Palette>) -> Result<usize> {
+        self.copy_biomes(source, cut, |_| true)
+    }
+
+    pub(crate) fn copy_biomes(
+        &mut self,
+        source: &mut Context,
+        cut: Option<&Palette>,
+        accept: impl Fn(Point) -> bool,
+    ) -> Result<usize> {
         let mut biomes = BiomeVolume::capture(source, self.selection.bounds)?;
         let mut count = biomes.cells.len();
         // ForwardExtentCopy consults the source mask for biomes only
@@ -159,6 +168,7 @@ impl BlockArrayClipboard {
                 .enumerate()
                 .filter_map(|(i, (point, state))| {
                     if !self.selection.contains(point)
+                        || !accept(point)
                         || cut.is_some_and(|mask| mask.destination(*state).is_none())
                     {
                         count -= 1;
@@ -242,6 +252,15 @@ impl BlockArrayClipboard {
     /// export, the bounding cuboid still needs air at all omitted positions.
     /// In contrast, masked positions inside the region paste as explicit air.
     pub fn clear_unselected(&mut self, palette: &Palette, air: StateId) -> usize {
+        self.copy_blocks(palette, air, |_| true)
+    }
+
+    pub(crate) fn copy_blocks(
+        &mut self,
+        palette: &Palette,
+        air: StateId,
+        accept: impl Fn(Point) -> bool,
+    ) -> usize {
         if matches!(palette, Palette::Identity) && self.selection.is_cuboid() {
             return self.states.len();
         }
@@ -253,7 +272,10 @@ impl BlockArrayClipboard {
             .zip(&mut self.states)
             .enumerate()
         {
-            if self.selection.contains(point) && palette.destination(*state).is_some() {
+            if self.selection.contains(point)
+                && accept(point)
+                && palette.destination(*state).is_some()
+            {
                 count += 1;
             } else {
                 *state = air;
@@ -397,6 +419,56 @@ mod tests {
                 .collect::<Vec<_>>(),
             [(1, 0), (2, 8)]
         );
+    }
+
+    #[test]
+    fn first_convex_copy_keeps_the_original_clipboard_plane_but_cut_protects_all_rows() {
+        let mut selector = Selector::default();
+        selector.switch(SelectionMode::Convex);
+        for (i, p) in [
+            Point::new(30, 159, 30),
+            Point::new(33, 161, 30),
+            Point::new(30, 159, 33),
+            Point::new(31, 162, 32),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            selector.set(i != 0, p).unwrap();
+        }
+        let first = selector.selection().unwrap();
+        let clipboard = |selection: Selection| BlockArrayClipboard {
+            occupants: Vec::new(),
+            stored: Vec::new(),
+            origin: Point::new(32, 160, 32),
+            states: vec![state(1); 64],
+            biomes: None,
+            selection,
+            entities: (0..64)
+                .map(|i| (i, Arc::<[u8]>::from([10, 0, 0, 0])))
+                .collect(),
+        };
+        let mut copied = clipboard(first.clone());
+        let constraint = copied.selection.copy_constraint();
+        assert_eq!(
+            copied.copy_blocks(&Palette::Identity, state(0), constraint),
+            5
+        );
+        assert_eq!(copied.entities.len(), 5);
+        assert_eq!(copied.selected_states().count(), 10);
+        assert_eq!(
+            copied.selected_states().filter(|id| id.raw() != 0).count(),
+            5
+        );
+        let mut next = clipboard(selector.selection().unwrap());
+        let constraint = next.selection.copy_constraint();
+        assert_eq!(
+            next.copy_blocks(&Palette::Identity, state(0), constraint),
+            10
+        );
+        let mut cut = clipboard(first);
+        assert_eq!(cut.clear_unselected(&Palette::Identity, state(0)), 10);
+        assert_eq!(cut.entities.len(), 10);
     }
 
     #[test]

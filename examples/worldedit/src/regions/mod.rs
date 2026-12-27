@@ -69,6 +69,9 @@ pub(crate) struct Selection {
     pub round: Option<Round>,
     polygon: Option<Polygon>,
     hull: Option<Arc<Hull>>,
+    // Freeze each iterator's initial condition for this request. Replays
+    // over a detached state buffer must yield exactly the same positions.
+    fresh: bool,
 }
 
 impl Selection {
@@ -117,7 +120,21 @@ impl Selection {
         } else {
             VisitOrder::Shaped
         };
-        order.points(self.bounds, |point| self.contains(point))
+        let mut clipping = self.fresh;
+        order
+            .points(self.bounds, |point| self.fresh || self.contains(point))
+            .filter(move |&p| {
+                if !self.fresh {
+                    return true;
+                }
+                let hull = self.hull.as_ref().expect("only hulls cache a first face");
+                if clipping && hull.clipped(p) {
+                    return false;
+                }
+                let inside = hull.contains(p);
+                clipping &= inside;
+                inside
+            })
     }
 
     /// Regions.asFlatRegion preserves polygons and cylinders. Regions
@@ -129,6 +146,14 @@ impl Selection {
         } else {
             self.bounds.contains(column)
         }
+    }
+
+    /// The clipboard's region is cloned before the source traversal.
+    /// Its only probes are source hits, so it cannot replace a cached
+    /// clipping face by rejecting a point outside the true hull.
+    pub(crate) fn copy_constraint(&self) -> impl Fn(Point) -> bool + use<> {
+        let cached = self.hull.clone().filter(|_| self.fresh);
+        move |p| !cached.as_ref().is_some_and(|hull| hull.clipped(p))
     }
 
     pub fn hull_vertices(&self) -> Option<Vec<Point>> {
@@ -182,6 +207,7 @@ impl From<CuboidRegion> for Selection {
             round: None,
             polygon: None,
             hull: None,
+            fresh: false,
         }
     }
 }
@@ -305,6 +331,7 @@ impl Selector {
                 round: None,
                 polygon: None,
                 hull: Some(hull.clone()),
+                fresh: hull.fresh(),
             });
         }
         if let Some(poly) = &self.polygon {
@@ -316,6 +343,7 @@ impl Selector {
                 round: None,
                 polygon: Some(poly.clone()),
                 hull: None,
+                fresh: false,
             });
         }
         let (a, b) = self
@@ -329,6 +357,7 @@ impl Selector {
             round: self.round,
             polygon: None,
             hull: None,
+            fresh: false,
         })
     }
 
@@ -1084,6 +1113,32 @@ mod tests {
             );
             assert!(!selection.covers_column(selection.bounds.max() + Point::EAST));
         }
+    }
+
+    #[test]
+    fn first_convex_iteration_and_replay_keep_rows_aligned() {
+        let mut selector = Selector::default();
+        selector.switch(SelectionMode::Convex);
+        let origin = Point::new(29, 159, 29);
+        for (i, p) in [
+            origin,
+            origin + Point::EAST * 4,
+            origin + Point::SOUTH * 4,
+            origin + Point::UP * 4,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            selector.set(i != 0, p).unwrap();
+        }
+        let first = selector.selection().unwrap();
+        let visit = first.points().collect::<Vec<_>>();
+        assert_eq!(visit.len(), 24);
+        assert!(!visit.contains(&(origin + Point::UP)));
+        assert!(first.points().eq(visit));
+        let second = selector.selection().unwrap();
+        assert_eq!(second.points().count(), 34);
+        assert!(second.points().any(|p| p == origin + Point::UP));
     }
 
     #[test]

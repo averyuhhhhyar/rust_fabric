@@ -130,8 +130,13 @@ fn copy_cut(
         Transform::default(),
         filter,
     )?;
+    // A cut must retain every cleared source cell, even if the
+    // upstream clipboard clone would reject a fourth-vertex cell.
+    let visible = data.selection.copy_constraint();
+    let destructive = leave.is_some();
+    let accepts = |point| destructive || visible(point);
     let biomes = if args.flag('b') {
-        data.capture_biomes(call.source, leave.is_some().then_some(&palette))?
+        data.copy_biomes(call.source, destructive.then_some(&palette), accepts)?
     } else {
         0
     };
@@ -153,7 +158,7 @@ fn copy_cut(
             Ok(())
         })?;
     }
-    let count = data.clear_unselected(&palette, call.block("air")?);
+    let count = data.copy_blocks(&palette, call.block("air")?, accepts);
     call.state.clipboard = Some(data.into());
     status(call, count, biomes, occupants)
 }

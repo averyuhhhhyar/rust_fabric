@@ -3,6 +3,7 @@
 //! ConvexPolyhedralRegion's incremental hull. Until a fourth vertex
 //! leaves the original plane the hull consists of two opposing faces.
 use super::{CuboidRegion, Point};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 #[derive(Clone, Debug)]
 struct Triangle {
@@ -49,8 +50,28 @@ fn collinear(a: Point, b: Point, c: Point) -> bool {
         && ab.x.wrapping_mul(ac.y) == ab.y.wrapping_mul(ac.x)
 }
 
+// ConvexPolyhedralRegion's fourth noncoplanar vertex invalidates a
+// face while lastTriangle still points to it. A clipboard made before
+// the next rejection copies that plane. Source and clipboard probes
+// then invalidate their own caches independently.
+#[derive(Debug)]
+struct InitialFace {
+    face: Triangle,
+    live: AtomicBool,
+}
+
+impl Clone for InitialFace {
+    fn clone(&self) -> Self {
+        Self {
+            face: self.face.clone(),
+            live: AtomicBool::new(self.live.load(Ordering::Relaxed)),
+        }
+    }
+}
+
 #[derive(Clone, Default, Debug)]
 pub(super) struct Hull {
+    initial: Option<InitialFace>,
     vertices: Vec<Point>,
     backlog: Vec<Point>,
     faces: Vec<Triangle>,
@@ -67,6 +88,7 @@ impl Hull {
     }
 
     pub fn shift(&mut self, delta: Point) {
+        self.initial = None;
         for vertex in self.vertices.iter_mut().chain(&mut self.backlog) {
             *vertex = *vertex + delta;
         }
@@ -110,11 +132,35 @@ impl Hull {
         !self.faces.iter().any(|face| face.above(p))
     }
 
+    pub(super) fn fresh(&self) -> bool {
+        self.initial
+            .as_ref()
+            .is_some_and(|entry| entry.live.load(Ordering::Relaxed))
+    }
+
+    pub(super) fn clipped(&self, p: Point) -> bool {
+        self.initial
+            .as_ref()
+            .is_some_and(|entry| entry.face.above(p))
+    }
+
     pub fn contains(&self, p: Point) -> bool {
-        self.bounds().is_some_and(|r| r.contains(p)) && self.contains_raw(p)
+        if !self.bounds().is_some_and(|bounds| bounds.contains(p)) {
+            return false;
+        }
+        let inside = self.contains_raw(p);
+        if !inside
+            && let Some(initial) = &self.initial
+            && initial.live.load(Ordering::Relaxed)
+            && !initial.face.above(p)
+        {
+            initial.live.store(false, Ordering::Relaxed);
+        }
+        inside
     }
 
     pub fn add(&mut self, p: Point) -> bool {
+        self.initial = None;
         if self.vertices.contains(&p) || self.backlog.contains(&p) {
             return false;
         }
@@ -127,6 +173,14 @@ impl Hull {
             return true;
         }
 
+        if self.vertices.len() == 3
+            && let Some(face) = self.faces.iter().find(|f| f.above(p))
+        {
+            self.initial = Some(InitialFace {
+                face: face.clone(),
+                live: AtomicBool::new(true),
+            });
+        }
         self.vertices.push(p);
         self.bounds = Some(match self.bounds {
             None => CuboidRegion::new(p, p),
