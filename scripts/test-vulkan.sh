@@ -69,12 +69,18 @@ test_client() {
     grep -q 'RT_IDLE transitions=0' "$log"
     case "$mode" in
         vulkan|sync)
-            for marker in DEVICE PIPELINES ACCELERATION TERRAIN MATCH RELEASED; do
+            for marker in DEVICE PIPELINES ACCELERATION TERRAIN; do
                 grep -q "^RUST_RAYTRACE_$marker" "$log"
             done
             [[ $(grep -c '^RUST_RAYTRACE_MATCH$' "$log") == 1 ]]
-            [[ $(grep -c '^RUST_RAYTRACE_RELEASED$' "$log") == 1 ]]
-            grep -Eq '^RUST_RAYTRACE_MEMORY dedicated_peak_bytes=[1-9][0-9]* dedicated_live_bytes=0$' "$log"
+            # At shutdown the Vulkan loader can write its newline after
+            # Rust's marker on the merged stream. Only allow that prefix.
+            local closing='^RUST_RAYTRACE_'
+            if [[ $mode == sync ]]; then
+                closing='^(\[Vulkan Loader\] DEBUG \| LAYER: +Unloading layer library .+\.so(\.[0-9]+)*)?RUST_RAYTRACE_'
+            fi
+            [[ $(grep -Ec "${closing}RELEASED$" "$log") == 1 ]]
+            [[ $(grep -Ec "${closing}MEMORY dedicated_peak_bytes=[1-9][0-9]* dedicated_live_bytes=0$" "$log") == 1 ]]
             [[ $(grep -c 'RT_EFFECT .* changed=' "$log") == 6 ]]
             grep -q 'RT_BOUNCES changed=' "$log"
             [[ $(grep -c 'RT_REFLECTED levels=' "$log") == 1 ]]
@@ -96,7 +102,7 @@ test_client() {
             ;;
         *)
             grep -q 'RT_DISABLED' "$log"
-            if grep -q '^RUST_RAYTRACE_' "$log"; then
+            if grep -q 'RUST_RAYTRACE_' "$log"; then
                 echo "$mode unexpectedly used the ray tracing engine" >&2
                 exit 1
             fi
