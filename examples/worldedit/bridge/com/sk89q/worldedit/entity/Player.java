@@ -3,14 +3,43 @@
 
 package com.sk89q.worldedit.entity;
 
+import com.sk89q.worldedit.WorldEditException;
 import com.sk89q.worldedit.blocks.BaseItemStack;
 import com.sk89q.worldedit.extension.platform.Actor;
-import com.sk89q.worldedit.extension.platform.Locatable;
+import com.sk89q.worldedit.internal.util.DeprecationUtil;
+import com.sk89q.worldedit.internal.util.NonAbstractForCompatibility;
+import com.sk89q.worldedit.math.BlockVector3;
+import com.sk89q.worldedit.math.Vector3;
+import com.sk89q.worldedit.util.Direction;
 import com.sk89q.worldedit.util.HandSide;
+import com.sk89q.worldedit.util.Location;
 import com.sk89q.worldedit.world.World;
+import com.sk89q.worldedit.world.block.BaseBlock;
+import com.sk89q.worldedit.world.block.BlockStateHolder;
 
-/** A location-bearing actor for placement queries. */
-public interface Player extends Actor, Locatable {
+public interface Player extends Entity, Actor {
     World getWorld();
+    boolean isHoldingPickAxe();
+    Direction getCardinalDirection(int yawOffset);
+    Direction getCardinalDirection();
     BaseItemStack getItemInHand(HandSide hand);
+    BaseBlock getBlockInHand(HandSide hand) throws WorldEditException;
+    void giveItem(BaseItemStack item);
+    <B extends BlockStateHolder<B>> void sendFakeBlock(BlockVector3 position, B block);
+
+    @Deprecated default Location getBlockIn() { return getBlockLocation(); }
+    Location getBlockOn();
+
+    @Deprecated
+    default void setPosition(Vector3 position, float pitch, float yaw) {
+        trySetPosition(position, pitch, yaw);
+    }
+
+    @NonAbstractForCompatibility(delegateName = "setPosition",
+        delegateParams = {Vector3.class, float.class, float.class})
+    default boolean trySetPosition(Vector3 position, float pitch, float yaw) {
+        DeprecationUtil.checkDelegatingOverride(getClass());
+        setPosition(position, pitch, yaw);
+        return true;
+    }
 }

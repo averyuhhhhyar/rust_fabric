@@ -22,7 +22,7 @@ use handshake::Handshake;
 static CUI: PlayChannel =
     PlayChannel::new("worldedit:cui", 256, 1024).unless_mod_loaded("worldeditcui_protocol");
 
-pub(super) fn available() -> bool {
+pub(crate) fn available() -> bool {
     CUI.is_registered()
 }
 

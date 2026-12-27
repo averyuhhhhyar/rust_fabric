@@ -9,6 +9,7 @@ mod convolution;
 mod direction;
 mod eventbus;
 mod legacy;
+pub(crate) mod lifecycle;
 mod location;
 mod placement;
 mod platform;

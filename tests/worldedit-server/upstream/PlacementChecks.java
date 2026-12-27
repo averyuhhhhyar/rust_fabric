@@ -2,7 +2,7 @@ package dev.rustfabric.worldedit.replay;
 
 import com.sk89q.worldedit.IncompleteRegionException;
 import com.sk89q.worldedit.LocalConfiguration;
-import com.sk89q.worldedit.extension.platform.Actor;
+import com.sk89q.worldedit.extension.platform.AbstractNonPlayerActor;
 import com.sk89q.worldedit.extension.platform.permission.ActorSelectorLimits;
 import com.sk89q.worldedit.math.BlockVector3;
 import com.sk89q.worldedit.regions.selector.CuboidRegionSelector;
@@ -22,12 +22,18 @@ public final class PlacementChecks {
         public boolean isPersistent() { return false; }
     }
 
-    private static final class Caller implements Actor {
+    private static final class Caller extends AbstractNonPlayerActor {
+        public String[] getGroups() { throw new AssertionError(); }
+        public void checkPermission(String permission) { throw new AssertionError(permission); }
+        public java.util.Locale getLocale() { throw new AssertionError(); }
+        @Deprecated public void printRaw(String message) { throw new AssertionError(message); }
+        @Deprecated public void printDebug(String message) { throw new AssertionError(message); }
+        @Deprecated public void print(String message) { throw new AssertionError(message); }
+        @Deprecated public void printError(String message) { throw new AssertionError(message); }
         private final SessionKey key = new Key(new UUID(0, 1), "selector");
         public SessionKey getSessionKey() { return key; }
         public UUID getUniqueId() { return key.getUniqueId(); }
         boolean unrestricted;
-        public boolean isPlayer() { return false; }
         public String getName() { return "selector"; }
         public boolean hasPermission(String permission) {
             if (!permission.equals("worldedit.limit.unrestricted")) throw new AssertionError(permission);

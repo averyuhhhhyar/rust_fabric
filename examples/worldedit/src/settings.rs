@@ -7,6 +7,7 @@ use fabric::server::commands::Context;
 use std::{
     cell::RefCell,
     io::{self, Read},
+    path::{Path, PathBuf},
     rc::Rc,
 };
 
@@ -32,6 +33,14 @@ pub(crate) struct Settings {
     pub max_change_limit: i32,
     pub calculation_timeout: i32,
     pub max_calculation_timeout: i32,
+    pub default_max_polygon_points: i32,
+    pub max_polygon_points: i32,
+    pub default_max_polyhedron_points: i32,
+    pub max_polyhedron_points: i32,
+    pub creative_enable: bool,
+    pub cheat_mode: bool,
+    pub disallowed_blocks: Option<String>,
+    pub default_locale: String,
 }
 
 const NAVIGATION_DISTANCE: u32 = 50;
@@ -67,15 +76,30 @@ impl Default for Settings {
             max_change_limit: -1,
             calculation_timeout: CALCULATION_TIMEOUT,
             max_calculation_timeout: MAX_CALCULATION_TIMEOUT,
+            default_max_polygon_points: -1,
+            max_polygon_points: 20,
+            default_max_polyhedron_points: -1,
+            max_polyhedron_points: 20,
+            creative_enable: false,
+            cheat_mode: false,
+            disallowed_blocks: None,
+            default_locale: "default".into(),
         }
     }
 }
 
 thread_local! {
+    static CONFIG_DIR:RefCell<Option<PathBuf>> = const {RefCell::new(None)};
     static CURRENT:RefCell<Option<Rc<Settings>>> = const {RefCell::new(None)};
 }
 
+pub(crate) fn bind(root: PathBuf) {
+    clear();
+    CONFIG_DIR.with_borrow_mut(|entry| *entry = Some(root));
+}
+
 pub(crate) fn clear() {
+    CONFIG_DIR.with_borrow_mut(|entry| *entry = None);
     CURRENT.with_borrow_mut(|entry| *entry = None);
 }
 
@@ -83,7 +107,10 @@ pub(crate) fn load(source: &mut Context) -> fabric::Result<Rc<Settings>> {
     if let Some(config) = CURRENT.with_borrow(Clone::clone) {
         return Ok(config);
     }
-    let root = source.config_dir()?;
+    Ok(load_from(&source.config_dir()?))
+}
+
+fn load_from(root: &Path) -> Rc<Settings> {
     let result = Dir::open_ambient_dir(root, ambient_authority()).and_then(|base| {
         let file = base.open("worldedit/worldedit.properties")?;
         Settings::read(file)
@@ -95,7 +122,46 @@ pub(crate) fn load(source: &mut Context) -> fabric::Result<Rc<Settings>> {
         Settings::default()
     }));
     CURRENT.with_borrow_mut(|entry| *entry = Some(Rc::clone(&config)));
-    Ok(config)
+    config
+}
+
+// Only server startup can supply the root. A call from another thread or
+// with an invalid output buffer must leave both the cache and buffer alone.
+#[fabric::java_export(class = "dev.rustfabric.worldedit.PlatformSettings", abi = "panama")]
+fn reload(output: &mut [i32]) -> i32 {
+    if output.len() != 12 {
+        return -1;
+    }
+    let Some(root) = CONFIG_DIR.with_borrow(Clone::clone) else {
+        return -1;
+    };
+    let settings = load_from(&root);
+    output.copy_from_slice(&[
+        settings.default_change_limit,
+        settings.max_change_limit,
+        settings.vertical_height,
+        settings.default_max_polygon_points,
+        settings.max_polygon_points,
+        settings.default_max_polyhedron_points,
+        settings.max_polyhedron_points,
+        settings.calculation_timeout,
+        settings.max_calculation_timeout,
+        i32::from(settings.creative_enable),
+        i32::from(settings.cheat_mode),
+        i32::from(settings.disallowed_blocks.is_some()),
+    ]);
+    12
+}
+
+/// Keep arbitrary user text out of the numeric settings array. In particular,
+/// a missing block list and an intentionally empty list have different meanings.
+#[fabric::java_export(class = "dev.rustfabric.worldedit.PlatformSettings")]
+fn text(index: i32) -> String {
+    CURRENT.with_borrow(|entry| match (entry, index) {
+        (Some(settings), 0) => settings.default_locale.clone(),
+        (Some(settings), 1) => settings.disallowed_blocks.clone().unwrap_or_default(),
+        _ => String::new(),
+    })
 }
 
 impl Settings {
@@ -180,6 +246,26 @@ impl Settings {
         let key = unescape(key);
         let value = unescape(value);
         match key.as_str() {
+            "default-locale" => self.default_locale = value,
+            "disallowed-blocks" => self.disallowed_blocks = Some(value),
+            "use-in-creative" => {
+                self.creative_enable = value.eq_ignore_ascii_case("true") || value == "1"
+            }
+            "cheat-mode" => self.cheat_mode = value.eq_ignore_ascii_case("true") || value == "1",
+            "default-max-polygon-points" => {
+                self.default_max_polygon_points =
+                    crate::util::numbers::integer(&value).unwrap_or(-1)
+            }
+            "max-polygon-points" => {
+                self.max_polygon_points = crate::util::numbers::integer(&value).unwrap_or(20)
+            }
+            "default-max-polyhedron-points" => {
+                self.default_max_polyhedron_points =
+                    crate::util::numbers::integer(&value).unwrap_or(-1)
+            }
+            "max-polyhedron-points" => {
+                self.max_polyhedron_points = crate::util::numbers::integer(&value).unwrap_or(20)
+            }
             "craftscript-dir" => self.script_dir = value,
             "snapshots-dir" => self.snapshot_dir = value,
             "snapshots-experimental" => {
@@ -288,6 +374,51 @@ fn unescape(input: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn platform_reload_is_bound_to_the_current_server_thread() {
+        let root = tempfile::tempdir().unwrap();
+        let folder = root.path().join("worldedit");
+        std::fs::create_dir(&folder).unwrap();
+        let file = folder.join("worldedit.properties");
+        let data = concat!(
+            "default-max-changed-blocks=1\nmax-changed-blocks=2\ndefault-vertical-height=3\n",
+            "default-max-polygon-points=4\nmax-polygon-points=5\n",
+            "default-max-polyhedron-points=6\nmax-polyhedron-points=7\n",
+            "default-locale=fr_fr\ndisallowed-blocks=mod:stone, minecraft:glass\n",
+            "calculation-timeout=8\nmax-calculation-timeout=9\nuse-in-creative=tRuE\ncheat-mode=1\n",
+        );
+        std::fs::write(&file, data).unwrap();
+        bind(root.path().to_owned());
+        let mut values = [42; 12];
+        assert_eq!(reload(&mut values[..11]), -1);
+        assert_eq!(values, [42; 12]);
+        assert!(CURRENT.with_borrow(Option::is_none));
+        assert_eq!(reload(&mut values), 12);
+        assert_eq!(values, [1, 2, 3, 4, 5, 6, 7, 8, 9, 1, 1, 1]);
+        assert_eq!(text(0), "fr_fr");
+        assert_eq!(text(1), "mod:stone, minecraft:glass");
+        let config = CURRENT.with_borrow(Clone::clone).unwrap();
+        assert_eq!(
+            std::thread::spawn(|| reload(&mut [0; 12])).join().unwrap(),
+            -1
+        );
+        std::fs::write(
+            file,
+            "max-polygon-points=bad\ncheat-mode=true\ncheat-mode\n",
+        )
+        .unwrap();
+        assert_eq!(reload(&mut values), 12);
+        assert_eq!(values, [-1, -1, 256, -1, 20, -1, 20, 100, 300, 0, 0, 0]);
+        assert_eq!(text(0), "default");
+        assert_eq!(text(1), "");
+        assert!(config.cheat_mode);
+        assert!(!CURRENT.with_borrow(Clone::clone).unwrap().cheat_mode);
+        clear();
+        values.fill(42);
+        assert_eq!(reload(&mut values), -1);
+        assert_eq!(values, [42; 12]);
+    }
+
     #[test]
     fn fabric_block_change_limits_are_independent() {
         let config =

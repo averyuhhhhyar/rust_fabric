@@ -44,6 +44,7 @@ impl ModInitializer for WorldEdit {
     fn on_initialize() {
         command::install();
         internal::command::activate();
+        compat::lifecycle::install();
         ServerLifecycleEvents::SERVER_STOPPED.register_local(|_| {
             local_session::clear();
             settings::clear();

@@ -78,8 +78,7 @@ pub(super) fn version(call: &mut Call, args: &mut Arguments) -> Result<()> {
 /// current tool bindings, clipboards and history remain owned by their actors.
 pub(super) fn reload(call: &mut Call, args: &mut Arguments) -> Result<()> {
     args.finish()?;
-    crate::settings::clear();
-    crate::settings::load(call.source)?;
+    call.source.with_java(crate::compat::lifecycle::reload)?;
     call.info("Configuration reloaded!")
 }
 

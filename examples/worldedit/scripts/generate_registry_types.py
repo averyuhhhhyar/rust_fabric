@@ -12,6 +12,7 @@ PINS = {
     "Block": (1316, "18f4499ac36da28073302a11fabdc4073ac23081b9432ed900ffe3410007921a"),
     "Item": (1695, "e4ebf005cd84e01f71f57a52589dccbc0d0ba69c5e1270bcc74bad6b6175298d"),
     "Entity": (168, "4d4ef9eec1d0527e113b78e6fb04f3a79b0294e115693a7f8eb7523a5848be49"),
+    "Biome": (107, "f4897165ce2537b099d79fe639572cac1611308a4f23dbdcc199444400e808bd"),
 }
 BRIDGE = Path(__file__).resolve().parents[1] / "bridge"
 

@@ -5,7 +5,9 @@
   "entrypoints": {
     "fabric-gametest": [
       "dev.rustfabric.worldedit.tests.EditingTest",
-      "dev.rustfabric.worldedit.tests.ExpressionTest"
+      "dev.rustfabric.worldedit.tests.ExpressionTest",
+      "dev.rustfabric.worldedit.tests.PlayerTest",
+      "dev.rustfabric.worldedit.tests.RegistryTest"
     ]
   }
 }

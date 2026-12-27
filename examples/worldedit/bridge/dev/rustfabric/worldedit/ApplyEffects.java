@@ -6,6 +6,8 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.FullChunkStatus;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.redstone.ExperimentalRedstoneUtils;
 
 /**
@@ -55,6 +57,20 @@ public final class ApplyEffects {
         if ((effects & UPDATE) != 0) {
             state.onPlace(world, pos, old, false);
         }
+        notifyChanged(world, chunk, pos, old, state, effects);
+    }
+
+    /** Scalar writes supply their actual previous state, even for a tile-only change. */
+    public static void notifyAt(ServerLevel world, LevelChunk chunk, BlockPos pos,
+            BlockState old, BlockState state, int effects) {
+        if (!world.getServer().isSameThread()) {
+            throw new IllegalStateException("Block updates require the server thread");
+        }
+        notifyChanged(world, chunk, pos, old, state, effects);
+    }
+
+    private static void notifyChanged(ServerLevel world, LevelChunk chunk, BlockPos pos,
+            BlockState old, BlockState state, int effects) {
         if ((effects & LIGHTING) != 0) {
             world.getChunkSource().getLightEngine().checkBlock(pos);
         }
