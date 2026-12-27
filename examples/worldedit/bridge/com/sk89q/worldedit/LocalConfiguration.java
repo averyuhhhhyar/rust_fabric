@@ -3,6 +3,13 @@
 
 package com.sk89q.worldedit;
 
+import com.sk89q.worldedit.util.io.file.ArchiveNioSupports;
+import com.sk89q.worldedit.world.snapshot.SnapshotRepository;
+import com.sk89q.worldedit.world.snapshot.experimental.SnapshotDatabase;
+import com.sk89q.worldedit.world.snapshot.experimental.fs.FileSystemSnapshotDatabase;
+import java.io.IOException;
+import java.nio.file.Path;
+
 /** Mutable limits supplied by a WorldEdit platform to selectors and expression callers. */
 public abstract class LocalConfiguration {
     public java.util.Set<String> disallowedBlocks = new java.util.HashSet<>();
@@ -23,6 +30,30 @@ public abstract class LocalConfiguration {
     public int maxPolyhedronPoints = 20;
     public int calculationTimeout = 100;
     public int maxCalculationTimeout = 300;
+
+    public boolean snapshotsConfigured;
+    public SnapshotRepository snapshotRepo;
+    public SnapshotDatabase snapshotDatabase;
+
+    public void initializeSnapshotConfiguration(String directory, boolean experimental) {
+        snapshotsConfigured = false;
+        snapshotRepo = null;
+        snapshotDatabase = null;
+        if (directory.isEmpty()) return;
+        if (experimental) {
+            try {
+                snapshotDatabase = FileSystemSnapshotDatabase.maybeCreate(
+                    Path.of(directory), ArchiveNioSupports.combined());
+            } catch (IOException failure) {
+                System.getLogger(LocalConfiguration.class.getName()).log(
+                    System.Logger.Level.WARNING, "Failed to open snapshotDatabase", failure);
+                return;
+            }
+        } else {
+            snapshotRepo = new SnapshotRepository(directory);
+        }
+        snapshotsConfigured = true;
+    }
 
     public abstract void load();
 }

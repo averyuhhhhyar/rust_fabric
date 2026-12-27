@@ -1,8 +1,14 @@
 package dev.rustfabric.worldedit.replay;
 
 import com.sk89q.worldedit.math.BlockVector2;
+import com.sk89q.worldedit.math.BlockVector3;
+import com.sk89q.worldedit.util.io.Closer;
 import com.sk89q.worldedit.util.io.ForwardSeekableInputStream;
 import com.sk89q.worldedit.world.NullWorld;
+import com.sk89q.worldedit.world.snapshot.InvalidSnapshotException;
+import com.sk89q.worldedit.world.snapshot.SnapshotRepository;
+import com.sk89q.worldedit.world.snapshot.experimental.SnapshotInfo;
+import com.sk89q.worldedit.world.snapshot.experimental.fs.FolderSnapshot;
 import com.sk89q.worldedit.world.storage.FileLegacyChunkStore;
 import com.sk89q.worldedit.world.storage.FileMcRegionChunkStore;
 import com.sk89q.worldedit.world.storage.LegacyChunkStore;
@@ -16,9 +22,11 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.URI;
 import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.ZonedDateTime;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HexFormat;
@@ -107,19 +115,33 @@ public final class SnapshotStreamChecks {
             Files.write(Files.createDirectory(root.resolve("region")).resolve("r.-1.-3.mcr"), region);
             var archive = root.resolve("world.zip");
             try (var zip = new ZipOutputStream(Files.newOutputStream(archive))) {
+                zip.putNextEntry(new ZipEntry("backup/level.dat"));
                 zip.putNextEntry(new ZipEntry("backup/" + legacy));
                 zip.write(payload);
                 zip.putNextEntry(new ZipEntry("backup/region/" + name));
                 zip.write(region);
             }
+            var repo = new SnapshotRepository(root.toFile());
+            var latest = repo.getDefaultSnapshot("backup");
+            assert latest.getName().equals("world.zip") && latest.getDate() != null;
+            try {
+                repo.getSnapshot("missing.zip");
+                throw new AssertionError("Accepted a missing snapshot");
+            } catch (InvalidSnapshotException expected) {
+                assert !repo.isValidSnapshotName("missing.zip");
+            }
+            var info = SnapshotInfo.create(URI.create("snapfs:world"), ZonedDateTime.parse("2023-01-17T00:00Z"));
             try (var oldDisk = new FileLegacyChunkStore(root.toFile());
                  var oldZip = new ZippedLegacyChunkStore(archive.toFile(), "backup");
                  var disk = new FileMcRegionChunkStore(root.toFile());
                  var zip = new ZippedMcRegionChunkStore(archive.toFile(), "backup/region");
-                 var missing = new ZippedMcRegionChunkStore(archive.toFile())) {
+                 var missing = new ZippedMcRegionChunkStore(archive.toFile());
+                 var folder = new FolderSnapshot(info, root, Closer.create())) {
                 assert oldDisk.getChunkData(pos, world).equals(oldZip.getChunkData(pos, world));
                 assert disk.isValid() && zip.isValid();
                 var chunk = disk.getChunkData(pos, world);
+                assert folder.getInfo() == info;
+                assert folder.getChunkTag(BlockVector3.at(pos.x(), 0, pos.z())).equals(chunk);
                 assert chunk.value().containsKey("X") && chunk.equals(zip.getChunkData(pos, world));
                 try {
                     missing.getChunkData(pos, world);

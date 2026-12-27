@@ -141,6 +141,13 @@ CHECKS = {
         "com.sk89q.worldedit.world.storage.ZippedLegacyChunkStore",
         "com.sk89q.worldedit.world.storage.MissingWorldException",
         "com.sk89q.worldedit.world.storage.NBTConversions",
+        "com.sk89q.worldedit.world.snapshot.SnapshotRepository",
+        "com.sk89q.worldedit.world.snapshot.Snapshot",
+        "com.sk89q.worldedit.world.snapshot.SnapshotDateParser",
+        "com.sk89q.worldedit.world.snapshot.ModificationTimerParser",
+        "com.sk89q.worldedit.world.snapshot.YYMMDDHHIISSParser",
+        "com.sk89q.worldedit.world.snapshot.InvalidSnapshotException",
+        "com.sk89q.worldedit.world.snapshot.experimental.fs.FolderSnapshot",
     ],
     "SideEffectsChecks": [
         "com.sk89q.worldedit.util." + name
