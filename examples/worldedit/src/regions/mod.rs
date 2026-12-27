@@ -268,7 +268,7 @@ pub(crate) struct Selector {
     pub(crate) assigned: bool,
     // An explicit mode selection or clear is also a CUI setup request,
     // even when the resulting selector is geometrically identical.
-    setup_epoch: u32,
+    pub(crate) setup_epoch: u32,
     // Symmetric changes can alter a radius while both points stay fixed.
     // Round selectors describe the shape again without the setup packet.
     round_epoch: u32,

@@ -5,6 +5,7 @@ package com.sk89q.worldedit.session;
 
 import com.sk89q.worldedit.LocalSession;
 import com.sk89q.worldedit.WorldEdit;
+import com.sk89q.worldedit.coremc.internal.CoreMcPlayer;
 import com.sk89q.worldedit.extension.platform.Locatable;
 import com.sk89q.worldedit.math.BlockVector3;
 import dev.rustfabric.worldedit.PlacementValues;
@@ -20,10 +21,17 @@ public class SessionManager {
 
     private static final class Stored {
         final SessionKey key;
-        final LocalSession session = new LocalSession();
+        final LocalSession session;
         long lastActive = System.currentTimeMillis();
 
-        Stored(SessionKey key) { this.key = key; }
+        Stored(SessionKey key, SessionOwner owner) {
+            this.key = key;
+            session = owner instanceof CoreMcPlayer player ? new CommandSession(player) : new LocalSession();
+        }
+
+        void detach() {
+            if (session instanceof CommandSession live) live.detach();
+        }
     }
 
     private final WorldEdit worldEdit;
@@ -50,7 +58,7 @@ public class SessionManager {
             new HashMap<>(sessions).forEach((id, stored) -> {
                 if (sessions.get(id) != stored) return;
                 if (stored.key.isActive()) stored.lastActive = now;
-                else if (now - stored.lastActive > EXPIRATION_GRACE) sessions.remove(id, stored);
+                else if (now - stored.lastActive > EXPIRATION_GRACE && sessions.remove(id, stored)) stored.detach();
             });
         } finally {
             sweeping = false;
@@ -95,7 +103,7 @@ public class SessionManager {
             var id = getKey(owner);
             var stored = sessions.get(id);
             if (stored == null) {
-                stored = new Stored(key);
+                stored = new Stored(key, owner);
                 stored.session.setBlockChangeLimit(config.defaultChangeLimit);
                 stored.session.setTimeout(config.calculationTimeout);
                 sessions.put(id, stored);
@@ -114,7 +122,13 @@ public class SessionManager {
         return session;
     }
 
-    public synchronized void remove(SessionOwner owner) { sessions.remove(getKey(owner)); }
-    public synchronized void clear() { sessions.clear(); }
+    public synchronized void remove(SessionOwner owner) {
+        var removed = sessions.remove(getKey(owner));
+        if (removed != null) removed.detach();
+    }
+    public synchronized void clear() {
+        sessions.values().forEach(Stored::detach);
+        sessions.clear();
+    }
     public synchronized void unload() { clear(); }
 }

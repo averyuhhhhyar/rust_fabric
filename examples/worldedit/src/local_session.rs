@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! WorldEdit LocalSession and history, owned by the server thread.
 mod placement;
+mod selection;
 pub use placement::{Placement, PlacementType};
 
 use crate::{

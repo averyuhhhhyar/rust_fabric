@@ -3,6 +3,7 @@
 package dev.rustfabric.worldedit.tests;
 
 import com.mojang.authlib.GameProfile;
+import com.sk89q.worldedit.IncompleteRegionException;
 import com.sk89q.worldedit.NotABlockException;
 import com.sk89q.worldedit.WorldEdit;
 import com.sk89q.worldedit.blocks.BaseItem;
@@ -17,6 +18,7 @@ import com.sk89q.worldedit.internal.cui.SelectionMinMaxEvent;
 import com.sk89q.worldedit.internal.cui.SelectionPointEvent;
 import com.sk89q.worldedit.internal.cui.SelectionShapeEvent;
 import com.sk89q.worldedit.math.BlockVector3;
+import com.sk89q.worldedit.regions.selector.CuboidRegionSelector;
 import com.sk89q.worldedit.util.Direction;
 import com.sk89q.worldedit.util.HandSide;
 import com.sk89q.worldedit.util.Location;
@@ -35,6 +37,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Consumer;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponents;
@@ -99,6 +102,7 @@ public final class PlayerTest {
                 selectionEvents(actor, player, channel);
                 hands(test, actor, player);
                 world(test, actor);
+                sessionSelection(test, actor, player);
             } finally {
                 sessions.remove(actor);
             }
@@ -112,6 +116,40 @@ public final class PlayerTest {
         }
         System.out.println("RF_ACTOR live player, permissions, registry, session and tile data OK");
         test.succeed();
+    }
+
+    private static void sessionSelection(GameTestHelper test, CoreMcPlayer actor, ServerPlayer player)
+            throws Exception {
+        var sessions = WorldEdit.getInstance().getSessionManager();
+        var view = sessions.get(actor);
+        var world = actor.getWorld();
+        var source = player.createCommandSourceStack();
+        Consumer<String> run = text -> source.getServer().getCommands().performPrefixedCommand(source, text);
+        run.accept("//pos1 32,160,32");
+        var selector = view.getRegionSelector(world);
+        test.assertTrue(!view.isSelectionDefined(world) && selector.getPrimaryPosition().equals(BlockVector3.at(32, 160, 32)),
+            "Partial command selection");
+        run.accept("//pos2 30,159,31");
+        test.assertTrue(view.isSelectionDefined(world) && view.getSelectionWorld().equals(world), "Selection ownership");
+        test.assertTrue(view.getSelection().getVolume() == 12 && view.getSelection(world) == selector.getRegion(),
+            "Retained command selector");
+        run.accept("//sel");
+        try {
+            view.getSelection();
+            throw new AssertionError("Stale command selection");
+        } catch (IncompleteRegionException expected) {
+            test.assertTrue(!selector.isDefined(), "Retained selector did not clear");
+        }
+        var local = new CuboidRegionSelector(world, BlockVector3.ZERO, BlockVector3.ONE);
+        view.setRegionSelector(world, local);
+        test.assertTrue(view.getRegionSelector(world) == local, "Repeated read replaced Java selection");
+        sessions.remove(actor);
+        run.accept("//pos1 12,160,-3");
+        test.assertTrue(view.getRegionSelector(world) == local && local.isDefined(), "Removed session followed commands");
+        var replacement = sessions.get(actor);
+        test.assertTrue(replacement != view && replacement.getRegionSelector(world).getPrimaryPosition()
+            .equals(BlockVector3.at(12, 160, -3)), "Replacement did not read current selection");
+        run.accept("//sel");
     }
 
     private static final Identifier CUI = Identifier.parse("worldedit:cui");
