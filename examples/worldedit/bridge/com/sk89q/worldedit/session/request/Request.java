@@ -3,6 +3,7 @@
 
 package com.sk89q.worldedit.session.request;
 
+import com.sk89q.worldedit.EditSession;
 import com.sk89q.worldedit.LocalSession;
 import com.sk89q.worldedit.world.World;
 import java.util.function.Consumer;
@@ -13,6 +14,7 @@ public final class Request {
 
     private boolean valid = true;
     private LocalSession session;
+    private EditSession editSession;
     private World world;
 
     private Request() {}
@@ -39,4 +41,6 @@ public final class Request {
     public void setWorld(World world) { this.world = world; }
     public LocalSession getSession() { return session; }
     public void setSession(LocalSession session) { this.session = session; }
+    public EditSession getEditSession() { return editSession; }
+    public void setEditSession(EditSession editSession) { this.editSession = editSession; }
 }

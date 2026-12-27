@@ -5,9 +5,12 @@ package com.sk89q.worldedit;
 
 import com.sk89q.worldedit.extension.factory.BlockFactory;
 import com.sk89q.worldedit.extension.factory.MaskFactory;
+import com.sk89q.worldedit.extension.platform.Actor;
+import com.sk89q.worldedit.extension.platform.Locatable;
 import com.sk89q.worldedit.extension.platform.PlatformManager;
 import com.sk89q.worldedit.session.SessionManager;
 import com.sk89q.worldedit.util.eventbus.EventBus;
+import com.sk89q.worldedit.world.World;
 
 /** One event bus and platform registry per WorldEdit class loader. */
 public final class WorldEdit {
@@ -29,4 +32,14 @@ public final class WorldEdit {
     public EventBus getEventBus() { return eventBus; }
     public PlatformManager getPlatformManager() { return platformManager; }
     public LocalConfiguration getConfiguration() { return platformManager.getConfiguration(); }
+
+    public EditSessionBuilder newEditSessionBuilder() { return new EditSessionBuilder(eventBus); }
+
+    public EditSession newEditSession(World world) {
+        return newEditSessionBuilder().world(world).build();
+    }
+
+    public <A extends Actor & Locatable> EditSession newEditSession(A actor) {
+        return newEditSessionBuilder().locatableActor(actor).build();
+    }
 }

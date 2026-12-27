@@ -1,0 +1,35 @@
+// SPDX-FileCopyrightText: sk89q, WorldEdit team and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package com.sk89q.worldedit.event.extent;
+
+import com.sk89q.worldedit.EditSession.Stage;
+import com.sk89q.worldedit.event.Event;
+import com.sk89q.worldedit.extension.platform.Actor;
+import com.sk89q.worldedit.extent.Extent;
+import com.sk89q.worldedit.world.World;
+import java.util.Objects;
+
+/** A separate event at each boundary lets listeners wrap the current extent. */
+public class EditSessionEvent extends Event {
+    private final World world;
+    private final Actor actor;
+    private final int maxBlocks;
+    private final Stage stage;
+    private Extent extent;
+
+    public EditSessionEvent(World world, Actor actor, int maxBlocks, Stage stage) {
+        this.world = world;
+        this.actor = actor;
+        this.maxBlocks = maxBlocks;
+        this.stage = stage;
+    }
+
+    public Actor getActor() { return actor; }
+    public World getWorld() { return world; }
+    public int getMaxBlocks() { return maxBlocks; }
+    public Stage getStage() { return stage; }
+    public Extent getExtent() { return extent; }
+    public void setExtent(Extent extent) { this.extent = Objects.requireNonNull(extent); }
+    public EditSessionEvent clone(Stage stage) { return new EditSessionEvent(world, actor, maxBlocks, stage); }
+}
