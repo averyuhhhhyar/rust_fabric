@@ -228,7 +228,9 @@ The [standalone test](../scripts/test-consumer.sh) repeats the edit with a same-
 
 Cargo still tracks dependencies, build scripts, files included from elsewhere and non-Rust assets. Use separate target directories if restoring those inputs with old timestamps or building against an older init macro. This check does not cover prebuilt libraries passed via `--from-dir`.
 
-Run `cargo test -p cargo-fabric checked_distribution -- --ignored --nocapture` for a four-platform JAR. This checks the compressed bytes of every member after changing one library, compares against a clean build, loads the host binary and tests missing, malformed and mismatched checksums with a populated extraction cache.
+The ABI check in `cargo fabric test` extracts its host library under a private temporary directory in `target/fabric`. It removes that directory once the verification JVM exits. Existing native caches stay untouched. Minecraft continues to cache loaded libraries across game launches.
+
+Run `cargo test -p cargo-fabric checked_host_distribution -- --ignored --nocapture` for the host or `cargo test -p cargo-fabric checked_distribution -- --ignored --nocapture` for a four-platform JAR. This checks the compressed bytes of every member after changing one library, compares against a clean build, loads the host binary and tests missing, malformed and mismatched checksums with a populated extraction cache.
 
 The compiler key includes the managed JDK pin, ordered verified classpath, compiler options, relative source names and exact source bytes. The previous JAR supplies compiled classes only when its digest and compiler key both match the report. Cargo Fabric tries the requested variant first. For a single host platform with the default profile, it may also reuse verified class bytes between `--debug` and `--target <host>`. The sibling must have the expected platform, compilation profile and exact generated class list. Its JAR, native libraries and source archive never stand in for the requested output. The extra lookup skips receipts over 4 MiB, JARs over 64 MiB and class sets over 32 MiB unpacked. Without a verified match the CLI runs the Java compiler.
 

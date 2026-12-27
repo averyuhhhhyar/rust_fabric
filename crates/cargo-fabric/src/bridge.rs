@@ -963,6 +963,15 @@ fn inspect(project: &Project, jar: &Path) -> Result<String> {
 
 /// In a separate JVM, prove that the host's native binary and the Java ABI agree.
 pub fn verify(tools: &Tools, project: &Project, jar: &Path) -> Result<()> {
+    verify_in_scratch(tools, project, jar)?
+        .close()
+        .context("removing verification scratch")
+}
+
+// Keep extraction beside the disposable verifier until its JVM exits. A
+// verification never needs native libraries from earlier builds. The loader
+// still uses its normal persistent cache when the mod runs in Minecraft.
+fn verify_in_scratch(tools: &Tools, project: &Project, jar: &Path) -> Result<tempfile::TempDir> {
     let namespace = inspect(project, jar)?;
     fs::create_dir_all(&project.target)?;
     let temp = tempdir_in(&project.target)?;
@@ -973,10 +982,11 @@ pub fn verify(tools: &Tools, project: &Project, jar: &Path) -> Result<()> {
         .arg("--enable-native-access=ALL-UNNAMED")
         .arg(format!(
             "-Drustfabric.cache={}",
-            project.target.join("natives").display()
+            temp.path().join("natives").display()
         ))
         .arg("-cp")
         .arg(jar)
         .arg(verify)
-        .arg(format!("{namespace}.NativeBridge")))
+        .arg(format!("{namespace}.NativeBridge")))?;
+    Ok(temp)
 }

@@ -47,7 +47,7 @@ fi
 mkdir "$base/bin" "$base/install-target"
 unset CARGO_BUILD_TARGET CARGO_BUILD_TARGET_DIR CARGO_BUILD_BUILD_DIR CARGO_TARGET_DIR
 cargo install --locked --debug --path crates/cargo-fabric --root "$base" --target-dir "$base/install-target"
-for tool in cc gcc as ar ld ld.bfd git grep sed tee touch mkdir ln; do
+for tool in cc gcc as ar ld ld.bfd git grep sed tee touch mkdir ln rm; do
     ln -s "$(command -v "$tool")" "$base/bin/$tool"
 done
 unset JAVA_HOME JDK_HOME GRADLE_HOME RUST_FABRIC_JDK
@@ -121,6 +121,8 @@ if [[ ${2-} == --linux-only ]]; then
     sed -i 's/env!("CARGO_PKG_NAME")/linked::MESSAGE/' src/lib.rs
     grep -Fq 'linked::MESSAGE' src/lib.rs
     locked=$(git hash-object Cargo.lock)
+    jdk=$(cargo fabric --offline doctor --print java-home)
+    dev_jar="$PWD/target/fabric/cold-mod-0.1.0-dev.jar"
     for label in amber ivory; do
         marker="rf-linked-$label"
         log="$base/linked-$label.log"
@@ -132,14 +134,18 @@ if [[ ${2-} == --linux-only ]]; then
         grep -Fxq 'Reusing verified Java adapters' "$log"
         grep -Eq '^Reused [1-9][0-9]* verified JAR entries, encoded 2$' "$log"
 
-        # Check the library extracted and loaded from this JAR. An older
-        # cached native from an earlier phase must not satisfy this test.
-        if grep -aFq "$marker" target/fabric/natives/*/*/*.so; then
-            echo "Unexpected preexisting marker $marker" >&2
-            exit 1
-        fi
         cargo fabric --offline test --jar target/fabric/cold-mod-0.1.0-dev.jar
-        grep -aFq "$marker" target/fabric/natives/*/*/*.so
+        [[ ! -e target/fabric/natives ]]
+        # The verifier already checked the digest and loaded this JAR.
+        # Inspect its Linux member independently of any prior extraction.
+        (
+            mkdir "$base/check-$label"
+            cd "$base/check-$label"
+            member=natives/linux-x86_64/libcold-mod.so
+            "$jdk/bin/jar" --extract --file "$dev_jar" "$member"
+            grep -aFq "$marker" "$member"
+            rm -- "$member"
+        )
         [[ $(git hash-object Cargo.lock) == "$locked" ]]
     done
     cargo fabric --offline build --debug 2>&1 | tee "$base/linked-unchanged.log"

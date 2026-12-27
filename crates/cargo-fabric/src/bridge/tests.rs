@@ -56,10 +56,10 @@ fn check_distribution(platforms: &[&str], suffix: &str) -> Result<()> {
     let tools = Tools::new(false)?;
     let mut project = Project::find(Some("hello-world"), None)?;
     let mut libs = project.build_targets(&tools, platforms, true, false)?;
-    let tmp = tempfile::tempdir()?;
+    let tmp = tempdir_in(&project.target)?;
     project.target = tmp.path().to_path_buf();
     let jar = package(&tools, &project, &libs, suffix)?;
-    verify(&tools, &project, &jar)?;
+    let warm = verify_in_scratch(&tools, &project, &jar)?;
     let first = digest(&fs::read(&jar)?);
     let report: serde_json::Value =
         serde_json::from_slice(&fs::read(jar.with_extension("bindings.json"))?)?;
@@ -183,8 +183,14 @@ fn check_distribution(platforms: &[&str], suffix: &str) -> Result<()> {
     // Invoke the loader directly, bypassing Rust inspection. The host's
     // extracted library is already cached, but the JAR must still supply a
     // well-formed digest before the cache can be consulted.
-    let probe = tmp.path().join("Verify.java");
-    fs::write(&probe, include_str!("../../templates/Verify.java"))?;
+    let probe = warm.path().join("Verify.java");
+    let cache = warm.path().join("natives");
+    let hash = digest(&host.bytes);
+    let loaded = cache
+        .join(&host.metadata.id)
+        .join(&hash)
+        .join(host.filename());
+    assert_eq!(crate::tools::file_hash(&loaded)?, hash);
     for (payload, expected) in [
         (None, "Missing native checksum"),
         (Some(&[0; 33][..]), "Invalid native checksum"),
@@ -194,10 +200,7 @@ fn check_distribution(platforms: &[&str], suffix: &str) -> Result<()> {
         let result = tools
             .java("java")?
             .arg("--enable-native-access=ALL-UNNAMED")
-            .arg(format!(
-                "-Drustfabric.cache={}",
-                project.target.join("natives").display()
-            ))
+            .arg(format!("-Drustfabric.cache={}", cache.display()))
             .arg("-cp")
             .arg(&bad)
             .arg(&probe)
@@ -209,6 +212,9 @@ fn check_distribution(platforms: &[&str], suffix: &str) -> Result<()> {
             "expected {expected}, got {error}"
         );
     }
+    assert_eq!(crate::tools::file_hash(&loaded)?, hash);
+    warm.close()?;
+    assert!(!cache.try_exists()?);
     for lib in &libs {
         let name = format!("natives/{}/{}", lib.platform, lib.filename());
         let reason = if libs.len() == 1 {
@@ -238,6 +244,7 @@ fn check_distribution(platforms: &[&str], suffix: &str) -> Result<()> {
     linux.bytes.extend_from_slice(b"native-only revision");
     package(&tools, &project, &libs, suffix)?;
     verify(&tools, &project, &jar)?;
+    assert!(!project.target.join("natives").try_exists()?);
     let next: Value = serde_json::from_slice(&fs::read(jar.with_extension("bindings.json"))?)?;
     assert_eq!(report["javac_sha256"], next["javac_sha256"]);
     assert_eq!(report["sources"], next["sources"]);
