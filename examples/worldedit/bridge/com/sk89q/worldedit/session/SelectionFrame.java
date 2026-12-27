@@ -5,15 +5,21 @@ package com.sk89q.worldedit.session;
 
 import com.sk89q.worldedit.math.BlockVector2;
 import com.sk89q.worldedit.math.BlockVector3;
+import com.sk89q.worldedit.math.Vector2;
+import com.sk89q.worldedit.math.Vector3;
+import com.sk89q.worldedit.regions.CommandHull;
 import com.sk89q.worldedit.regions.RegionSelector;
 import com.sk89q.worldedit.regions.selector.CuboidRegionSelector;
+import com.sk89q.worldedit.regions.selector.CylinderRegionSelector;
+import com.sk89q.worldedit.regions.selector.EllipsoidRegionSelector;
 import com.sk89q.worldedit.regions.selector.ExtendingCuboidRegionSelector;
 import com.sk89q.worldedit.regions.selector.ExtendingPolygonal2DRegionSelector;
 import com.sk89q.worldedit.regions.selector.Polygonal2DRegionSelector;
+import com.sk89q.worldedit.regions.selector.SphereRegionSelector;
 import com.sk89q.worldedit.world.World;
 
 /** Owned snapshot of an assigned command selection. The first eight words
- * retain the legacy header, followed by a vertex count and ordered XZ pairs. */
+ * retain legacy cuboid corners. Mode-specific payloads begin at word eight. */
 final class SelectionFrame {
     static final int HEADER = 9;
     private static final int PRIMARY = 1;
@@ -21,10 +27,25 @@ final class SelectionFrame {
     private static final int EXTEND = 4;
     private static final int POLYGON = 8;
 
+    private static final int CYLINDER = 16;
+    private static final int ELLIPSOID = 20;
+    private static final int SPHERE = 24;
+    private static final int CONVEX = 28;
+
     private SelectionFrame() {}
 
     static int length(int[] data) {
+        if (data.length < HEADER) throw new IllegalStateException("Truncated command selector frame");
         int flags = data[1];
+        if (flags >= CONVEX) return CommandHull.length(data);
+        if (flags >= CYLINDER) {
+            int mode = flags & ~(PRIMARY | SECONDARY);
+            if (mode > SPHERE || flags == (mode | SECONDARY) || data[8] != 0 || data[5] < 0 || data[7] < 0
+                    || (mode == CYLINDER ? data[3] > data[6] : data[6] < 0)) {
+                throw new IllegalStateException("Invalid round selector frame");
+            }
+            return HEADER;
+        }
         boolean polygon = flags >= POLYGON;
         int count = data[8];
         if (flags < -1 || flags > (POLYGON | EXTEND | PRIMARY) || (polygon && (flags & SECONDARY) != 0)
@@ -38,6 +59,8 @@ final class SelectionFrame {
     static RegionSelector apply(World world, RegionSelector previous, int[] data) {
         // An unsupported region must not appear as its bounding cuboid.
         int flags = Math.max(0, data[1]);
+        if (flags >= CONVEX) return CommandHull.restore(world, previous, data);
+        if (flags >= CYLINDER) return round(world, previous, data);
         boolean extend = (flags & EXTEND) != 0;
         if ((flags & POLYGON) != 0) return polygon(world, previous, data, extend);
         int corners = flags & (PRIMARY | SECONDARY);
@@ -53,6 +76,41 @@ final class SelectionFrame {
             : extend ? new ExtendingCuboidRegionSelector(world) : new CuboidRegionSelector(world);
         result.clear();
         fill(result, data, corners);
+        return result;
+    }
+
+    private static RegionSelector round(World world, RegionSelector previous, int[] data) {
+        int mode = data[1] & ~(PRIMARY | SECONDARY);
+        var type = switch (mode) {
+            case CYLINDER -> CylinderRegionSelector.class;
+            case ELLIPSOID -> EllipsoidRegionSelector.class;
+            case SPHERE -> SphereRegionSelector.class;
+            default -> throw new IllegalStateException("Invalid round selector mode");
+        };
+        RegionSelector result;
+        if (previous.getClass() == type) {
+            result = previous;
+            result.clear();
+        } else if (mode == CYLINDER) {
+            result = new CylinderRegionSelector(world);
+        } else {
+            result = mode == SPHERE ? new SphereRegionSelector(world) : new EllipsoidRegionSelector(world);
+        }
+        if ((data[1] & PRIMARY) == 0) return result;
+        var first = BlockVector3.at(data[2], data[3], data[4]);
+        result.selectPrimary(first, null);
+        if ((data[1] & SECONDARY) == 0) return result;
+
+        // One click marks completion. Restore the actual radii separately:
+        // repeated clicks and asymmetric resizes need not fit a single click.
+        result.selectSecondary(first, null);
+        if (result instanceof CylinderRegionSelector cylinder) {
+            var region = cylinder.getIncompleteRegion();
+            region.setRadius(Vector2.at(data[5], data[7]));
+            region.setMaximumY(data[6]);
+        } else {
+            ((EllipsoidRegionSelector) result).getIncompleteRegion().setRadius(Vector3.at(data[5], data[6], data[7]));
+        }
         return result;
     }
 

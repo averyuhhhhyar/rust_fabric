@@ -291,6 +291,18 @@ impl Selector {
         self.mode
     }
 
+    pub(crate) fn write_mesh(&self, tail: &mut [i32]) -> std::result::Result<[i32; 3], i32> {
+        if let Some(hull) = &self.hull {
+            return hull.write_mesh(tail);
+        }
+        *tail.first_mut().ok_or(-9)? = 0;
+        Ok([0; 3])
+    }
+
+    pub(crate) fn round_view(&self) -> Option<[Point; 2]> {
+        self.round.map(Round::frame)
+    }
+
     pub(crate) fn polygon_view(&self) -> PolygonView<'_> {
         match &self.polygon {
             Some(polygon) => {

@@ -5,7 +5,7 @@
 use super::{Actor, existing};
 use crate::{
     math::BlockVector3 as Point,
-    regions::{SelectionMode, Selector},
+    regions::{SelectionMode, Selector, round::Kind},
 };
 
 impl Actor {
@@ -24,8 +24,9 @@ impl Actor {
 
 /// Return the required dimension byte count (zero if unassigned). Legacy
 /// eight-word reads remain cuboid-only. Longer frames append a vertex count
-/// and XZ pairs. A negative required word count requests growth. -1 and -2
-/// remain invalid input and an outstanding mutation. Never publish a prefix.
+/// and XZ pairs, round coordinates, or a convex mesh. A negative required word
+/// count requests growth. -1 and -2 remain invalid input and an outstanding
+/// mutation. Never publish a prefix.
 #[fabric::java_export(class = "dev.rustfabric.worldedit.PlayerSelection", abi = "panama")]
 fn read(identity: &[u8], dimension: &mut [u8], corners: &mut [i32]) -> i32 {
     let Ok(key) = str::from_utf8(identity) else {
@@ -51,6 +52,50 @@ fn read(identity: &[u8], dimension: &mut [u8], corners: &mut [i32]) -> i32 {
     }
     let (header, extra) = corners.split_at_mut(8);
     if !extra.is_empty() {
+        if selector.mode() == SelectionMode::Convex {
+            let [active, deferred, faces] = match selector.write_mesh(extra) {
+                Ok(counts) => counts,
+                Err(code) => return code,
+            };
+            let first = selector.primary.unwrap_or_default();
+            let flags = 28 | i32::from(selector.primary.is_some());
+            header.copy_from_slice(&[
+                selector.setup_epoch as i32,
+                flags,
+                first.x,
+                first.y,
+                first.z,
+                active,
+                deferred,
+                faces,
+            ]);
+            dimension[..world.len()].copy_from_slice(world.as_bytes());
+            return size;
+        }
+        if let SelectionMode::Round(kind) = selector.mode() {
+            let mode = match kind {
+                Kind::Cylinder => 16,
+                Kind::Ellipsoid => 20,
+                Kind::Sphere => 24,
+            };
+            let points = selector.round_view();
+            let flags =
+                mode | i32::from(points.is_some()) | (i32::from(selector.secondary.is_some()) << 1);
+            let [a, b] = points.unwrap_or_default();
+            dimension[..world.len()].copy_from_slice(world.as_bytes());
+            header.copy_from_slice(&[
+                selector.setup_epoch as i32,
+                flags,
+                a.x,
+                a.y,
+                a.z,
+                b.x,
+                b.y,
+                b.z,
+            ]);
+            extra[0] = 0;
+            return size;
+        }
         if let SelectionMode::Polygon { extend } = selector.mode() {
             let view = selector.polygon_view();
             let Ok(count) = i32::try_from(view.vertices.len()) else {
@@ -133,6 +178,79 @@ fn publish(
 mod tests {
     use super::*;
     use crate::local_session;
+
+    #[test]
+    fn convex_frames_preserve_backlog_and_cached_face_without_partial_writes() {
+        local_session::clear();
+        let owner = local_session::for_actor("mesh".into());
+        let mut name = [42; 6];
+        let mut frame = [99; 68];
+        {
+            let mut actor = owner.borrow_mut();
+            let selector = &mut actor.in_world("test:b".into()).0.selector;
+            selector.switch(SelectionMode::Convex);
+            selector.update(false, Point::ZERO);
+            selector.update(true, Point::EAST);
+            selector.update(true, Point::new(2, 0, 0));
+        }
+        assert_eq!(read(b"mesh", &mut name, &mut frame[..17]), -18);
+        assert_eq!(name, [42; 6]);
+        assert_eq!(frame, [99; 68]);
+        assert_eq!(read(b"mesh", &mut name, &mut frame), 6);
+        assert_eq!(&frame[1..9], &[29, 0, 0, 0, 2, 1, 0, 0]);
+        assert_eq!(&frame[9..18], &[0, 0, 0, 1, 0, 0, 2, 0, 0]);
+        {
+            let mut actor = owner.borrow_mut();
+            let selector = &mut actor.current_mut().unwrap().selector;
+            selector.update(false, Point::ZERO);
+            selector.update(true, Point::EAST);
+            selector.update(true, Point::UP);
+            selector.update(true, Point::SOUTH);
+        }
+        let before = frame;
+        assert_eq!(read(b"mesh", &mut name, &mut frame[..65]), -66);
+        assert_eq!(frame, before);
+        assert_eq!(read(b"mesh", &mut name, &mut frame), 6);
+        assert_eq!(&frame[1..9], &[29, 0, 0, 0, 4, 0, 4, 1]);
+        assert_eq!(&frame[57..], &[0, 0, 0, 1, 0, 0, 0, 1, 0, 99, 99]);
+        assert_eq!(read(b"mesh", &mut name, &mut frame[..8]), 6);
+        assert_eq!(frame[1], -1);
+        local_session::clear();
+    }
+
+    #[test]
+    fn round_frames_distinguish_height_from_radius_and_incomplete_centers() {
+        local_session::clear();
+        let owner = local_session::for_actor("round".into());
+        let mut name = [0; 6];
+        let mut frame = [99; 10];
+        let mut check = |mode, expected: &[i32]| {
+            {
+                let mut actor = owner.borrow_mut();
+                let selector = &mut actor.in_world("test:a".into()).0.selector;
+                selector.clear();
+                selector.switch(SelectionMode::Round(mode));
+                selector.update(false, Point::new(-4, 17, 3));
+            }
+            assert_eq!(read(b"round", &mut name, &mut frame), 6);
+            assert_eq!(frame[1], expected[0] - 2);
+            owner
+                .borrow_mut()
+                .current_mut()
+                .unwrap()
+                .selector
+                .update(true, Point::new(-1, 13, 3));
+            assert_eq!(read(b"round", &mut name, &mut frame), 6);
+            assert_eq!(&frame[1..8], expected);
+            assert_eq!(&frame[8..], &[0, 99]);
+            assert_eq!(read(b"round", &mut name, &mut frame[..8]), 6);
+            assert_eq!(frame[1], -1);
+        };
+        check(Kind::Cylinder, &[19, -4, 13, 3, 3, 17, 0]);
+        check(Kind::Ellipsoid, &[23, -4, 17, 3, 3, 4, 0]);
+        check(Kind::Sphere, &[27, -4, 17, 3, 5, 5, 5]);
+        local_session::clear();
+    }
 
     #[test]
     fn polygon_reads_are_atomic_and_preserve_partial_and_extended_shapes() {

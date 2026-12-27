@@ -5,7 +5,7 @@
 mod outline;
 pub(crate) use outline::Outline;
 
-use super::{CuboidRegion, Point};
+use super::{CuboidRegion, Point, round::geometry};
 use std::sync::Arc;
 
 #[derive(Clone, Debug)]
@@ -35,7 +35,7 @@ impl Polygon {
             return Err(too_large());
         }
         let (x, z) = (f64::from(radius.x) + 0.5, f64::from(radius.z) + 0.5);
-        let n = (std::f64::consts::PI * (x * x + z * z).sqrt()).ceil() as usize;
+        let n = geometry::vertices(x, z) as usize;
         // Keep vertex storage within the byte budget of a single dense
         // state transfer. Check the hull's separate quadratic work first.
         if n > limit as usize * size_of::<u32>() / size_of::<(i32, i32)>() {
@@ -46,17 +46,14 @@ impl Polygon {
             Self::check_hull_work(n, bounds)?;
         }
         let center = shape.primary();
-        let project =
-            |c: i32, delta: f64| c.checked_add(delta.floor() as i32).ok_or_else(too_large);
         let mut points = Vec::new();
         points.try_reserve_exact(n).map_err(|_| too_large())?;
         let mut min = Point::new(i32::MAX, bounds.min().y, i32::MAX);
         let mut max = Point::new(i32::MIN, bounds.max().y, i32::MIN);
         for i in 0..n {
-            let angle = i as f64 * std::f64::consts::TAU / n as f64;
-            let (sin, cos) = angle.sin_cos();
-            let px = project(center.x, cos * x)?;
-            let pz = project(center.z, sin * z)?;
+            let (dx, dz) = geometry::offset(x, z, i, n);
+            let px = center.x.checked_add(dx).ok_or_else(too_large)?;
+            let pz = center.z.checked_add(dz).ok_or_else(too_large)?;
             min.x = min.x.min(px);
             min.z = min.z.min(pz);
             max.x = max.x.max(px);

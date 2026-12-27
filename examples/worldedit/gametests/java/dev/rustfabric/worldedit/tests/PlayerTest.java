@@ -163,6 +163,8 @@ public final class PlayerTest {
         test.assertTrue(view.getRegionSelector(world) instanceof ExtendingCuboidRegionSelector
             && view.getSelection(world).getVolume() == 8, "Extending cuboid");
         System.out.println("RF_POLYGON ordered command vertices and extending selectors OK");
+        RoundLive.run(test, actor, view, run);
+        ConvexLive.run(test, actor, view, run);
     }
 
     private static void sessionSelection(GameTestHelper test, CoreMcPlayer actor, ServerPlayer player)

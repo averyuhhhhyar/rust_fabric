@@ -5,49 +5,31 @@
 use super::{CuboidRegion, Point};
 use std::sync::atomic::{AtomicBool, Ordering};
 
+mod planes;
+
 #[derive(Clone, Debug)]
 struct Triangle {
     vertices: [Point; 3],
-    normal: [f64; 3],
-    limit: f64,
+    equation: [f64; 4],
 }
 
-fn dot([x, y, z]: [f64; 3], p: Point) -> f64 {
-    x * f64::from(p.x) + y * f64::from(p.y) + z * f64::from(p.z)
+fn coords(p: Point) -> [i32; 3] {
+    [p.x, p.y, p.z]
 }
 
 impl Triangle {
     fn new(a: Point, b: Point, c: Point) -> Self {
-        let delta = |p: Point| {
-            [
-                f64::from(p.x) - f64::from(a.x),
-                f64::from(p.y) - f64::from(a.y),
-                f64::from(p.z) - f64::from(a.z),
-            ]
-        };
-        let [x, y, z] = delta(b);
-        let [u, v, w] = delta(c);
-        let cross = [y * w - z * v, z * u - x * w, x * v - y * u];
-        let length = cross.iter().map(|n| n * n).sum::<f64>().sqrt();
-        let normal = cross.map(|n| n / length);
-        let limit = dot(normal, a).max(dot(normal, b)).max(dot(normal, c));
+        let vertices = [a, b, c];
+        let [a, b, c] = vertices.map(|p| coords(p).map(f64::from));
         Self {
-            vertices: [a, b, c],
-            normal,
-            limit,
+            vertices,
+            equation: planes::plane(a, b, c),
         }
     }
-    fn above(&self, p: Point) -> bool {
-        dot(self.normal, p) > self.limit
-    }
-}
 
-fn collinear(a: Point, b: Point, c: Point) -> bool {
-    let ab = b - a;
-    let ac = c - a;
-    ab.y.wrapping_mul(ac.z) == ab.z.wrapping_mul(ac.y)
-        && ab.z.wrapping_mul(ac.x) == ab.x.wrapping_mul(ac.z)
-        && ab.x.wrapping_mul(ac.y) == ab.y.wrapping_mul(ac.x)
+    fn above(&self, p: Point) -> bool {
+        planes::above(self.equation, coords(p).map(f64::from))
+    }
 }
 
 // ConvexPolyhedralRegion's fourth noncoplanar vertex invalidates a
@@ -124,6 +106,40 @@ impl Hull {
         self.faces.iter().map(|triangle| triangle.vertices)
     }
 
+    /// The first tail word indicates a cached obsolete plane. Pack active
+    /// vertices, deferred vertices, active triangles and that trailing plane,
+    /// in order. Coordinates avoid rebuilding a vertex-index map or exposing
+    /// any native allocation. Never touch the frame until all lengths fit.
+    pub(super) fn write_mesh(&self, tail: &mut [i32]) -> Result<[i32; 3], i32> {
+        let prior = self
+            .initial
+            .as_ref()
+            .filter(|e| e.live.load(Ordering::Relaxed));
+        let counts = [self.vertices.len(), self.backlog.len(), self.faces.len()];
+        let [active, deferred, faces] = counts.map(|n| i32::try_from(n).unwrap_or(i32::MAX));
+        let words = 9
+            + 3 * (i64::from(active) + i64::from(deferred))
+            + 9 * (i64::from(faces) + i64::from(prior.is_some()));
+        let Ok(words) = i32::try_from(words) else {
+            return Err(-1);
+        };
+        if tail.len() < words as usize - 8 {
+            return Err(-words);
+        }
+        tail[0] = i32::from(prior.is_some());
+        let points = self
+            .vertices
+            .iter()
+            .chain(&self.backlog)
+            .copied()
+            .chain(self.faces().flatten())
+            .chain(prior.into_iter().flat_map(|entry| entry.face.vertices));
+        for (slot, point) in tail[1..].as_chunks_mut::<3>().0.iter_mut().zip(points) {
+            *slot = coords(point);
+        }
+        Ok([active, deferred, faces])
+    }
+
     pub fn counts(&self) -> (usize, usize) {
         (self.vertices.len() + self.backlog.len(), self.faces.len())
     }
@@ -165,7 +181,7 @@ impl Hull {
             return false;
         }
         if match self.vertices.as_slice() {
-            [a, b] => collinear(*a, *b, p),
+            [a, b] => planes::collinear(coords(*a), coords(*b), coords(p)),
             [_, _, _] => self.contains_raw(p),
             _ => false,
         } {
@@ -204,19 +220,12 @@ impl Hull {
             }
             let [a, b, c] = face.vertices;
             for (u, v) in [(a, b), (b, c), (c, a)] {
-                if let Some(i) = horizon
-                    .iter()
-                    .position(|&edge| edge == (u, v) || edge == (v, u))
-                {
-                    horizon.remove(i);
-                } else {
-                    horizon.push((u, v));
-                }
+                planes::toggle(&mut horizon, u, v, ());
             }
             false
         });
         self.faces
-            .extend(horizon.into_iter().map(|(u, v)| Triangle::new(u, v, p)));
+            .extend(horizon.into_iter().map(|(u, v, ())| Triangle::new(u, v, p)));
         if !self.backlog.is_empty() {
             self.vertices.pop();
             for prior in std::mem::take(&mut self.backlog) {

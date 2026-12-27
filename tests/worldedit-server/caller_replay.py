@@ -27,6 +27,8 @@ OBSERVATIONS = {
     "ProxyChecks": 9,
     "ToolChecks": 5,
     "SelectorChecks": 5,
+    "RoundChecks": 7,
+    "ConvexChecks": 8,
     "OverrideChecks": 5,
     "ChatChecks": 20,
     "BuilderChecks": 59,
@@ -91,6 +93,28 @@ CHECKS = {
             "ExtendingCuboidRegionSelector",
             "ExtendingPolygonal2DRegionSelector",
             "Polygonal2DRegionSelector",
+        )
+    ],
+    "RoundChecks": [
+        "com.sk89q.worldedit." + name
+        for name in (
+            "math.geom.Polygons",
+            "regions.CylinderRegion",
+            "regions.EllipsoidRegion",
+            "regions.iterator.FlatRegionIterator",
+            "regions.iterator.FlatRegion3DIterator",
+            "regions.selector.CylinderRegionSelector",
+            "regions.selector.EllipsoidRegionSelector",
+            "regions.selector.SphereRegionSelector",
+        )
+    ],
+    "ConvexChecks": [
+        "com.sk89q.worldedit.regions." + name
+        for name in (
+            "ConvexPolyhedralRegion",
+            "polyhedron.Edge",
+            "polyhedron.Triangle",
+            "selector.ConvexPolyhedralRegionSelector",
         )
     ],
     "OverrideChecks": [
@@ -479,6 +503,8 @@ EXPORTS = {
     "ProxyChecks": ("PlatformSelection", "PlatformManager"),
     "ToolChecks": ("EventDispatch", "PlatformManager"),
     "SelectorChecks": ("SelectionEdges", "ExtendingPolygonal2DRegionSelector"),
+    "RoundChecks": ("RoundGeometry", "CylinderRegion"),
+    "ConvexChecks": ("HullPlanes", "ConvexPolyhedralRegion"),
     "ChatChecks": ("StyleFormat", "StyleSerializer"),
     "BuilderChecks": ("StyleFormat", "StyleSerializer"),
     "EditSessionChecks": ("RestoreOrder", "experimental.SnapshotRestore"),
@@ -521,6 +547,8 @@ def check_native_owners(name, pair, stock, candidate):
         required.add("dev.rustfabric.worldedit.VectorSort")
     if name == "EventBusChecks":
         required.add("dev.rustfabric.worldedit.SuggestionRanges")
+    if name in ("RoundChecks", "ConvexChecks"):
+        required.add("dev.rustfabric.worldedit.RegionGeometry")
     if name in FIRST_EXPORT:
         required.add(f"dev.rustfabric.worldedit.{FIRST_EXPORT[name]}")
     if required.intersection(pair["stock"]["loaded"]) or not required.issubset(

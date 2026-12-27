@@ -174,6 +174,8 @@ class Replay(unittest.TestCase):
                         required.append("dev.rustfabric.worldedit.VectorSort")
                     if name == "EventBusChecks":
                         required.append("dev.rustfabric.worldedit.SuggestionRanges")
+                    if name in ("RoundChecks", "ConvexChecks"):
+                        required.append("dev.rustfabric.worldedit.RegionGeometry")
                     if name in FIRST_EXPORT:
                         required.append(
                             "dev.rustfabric.worldedit." + FIRST_EXPORT[name]

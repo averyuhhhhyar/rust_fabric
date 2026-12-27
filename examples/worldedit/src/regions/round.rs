@@ -5,6 +5,8 @@
 //! while edits test actual block centers.
 use super::{CuboidRegion, Point};
 
+pub(super) mod geometry;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Kind {
     Ellipsoid,
@@ -172,12 +174,11 @@ impl Round {
         if self.kind == Kind::Sphere {
             // SphereRegionSelector uses Vector3.distance, not the wrapping
             // integer squared length used in cuboid distance diagnostics.
-            let square = |a: i32, b: i32| (f64::from(a) - f64::from(b)).powi(2);
-            let r = (square(point.x, self.center.x)
-                + square(point.y, self.center.y)
-                + square(point.z, self.center.z))
-            .sqrt()
-            .ceil() as i32;
+            let r = geometry::sphere(
+                f64::from(point.x) - f64::from(self.center.x),
+                f64::from(point.y) - f64::from(self.center.y),
+                f64::from(point.z) - f64::from(self.center.z),
+            ) as i32;
             self.radius = Point::new(r, r, r);
             return;
         }
@@ -221,47 +222,48 @@ impl Round {
         )
     }
 
-    /// Region.getVolume uses BigDecimal.valueOf on fixed Java double
-    /// constants and half-block radii, floors, then takes the low 64 bits.
-    /// The result is for display only. Storage checks use the bounding box.
+    /// JVM cylinder frames carry the two endpoints in the Y slots. The
+    /// midpoint alone cannot distinguish odd heights from even ones.
+    pub(crate) fn frame(self) -> [Point; 2] {
+        let [mut center, mut radius] = [self.center, self.radius];
+        if self.kind == Kind::Cylinder {
+            center.y = self.bottom;
+            radius.y = self.top;
+        }
+        [center, radius]
+    }
+
+    /// For display only. Storage checks use the bounding box.
     pub fn volume(self) -> u64 {
-        let diameter = |r: i32| 2 * i128::from(r) + 1;
-        let area = diameter(self.radius.x) * diameter(self.radius.z);
-        let (cells, numerator, denominator) = if self.kind == Kind::Cylinder {
-            let height = self.top.wrapping_sub(self.bottom).wrapping_add(1);
-            // Math.PI / 4
-            (
-                area * i128::from(height),
-                3_141_592_653_589_793_i128,
-                4_000_000_000_000_000_i128,
-            )
+        let cylinder = self.kind == Kind::Cylinder;
+        let y = if cylinder {
+            self.top.wrapping_sub(self.bottom).wrapping_add(1)
         } else {
-            // ((4.0 / 3.0) * Math.PI) / 8
-            (
-                area * diameter(self.radius.y),
-                41_887_902_047_863_905_i128,
-                80_000_000_000_000_000_i128,
-            )
+            self.radius.y
         };
-        // All three diameters fit in 96 bits. Split before multiplying
-        // so even the largest fractional product fits comfortably in i128.
-        let whole = cells.div_euclid(denominator) * numerator;
-        let fraction = cells.rem_euclid(denominator) * numerator / denominator;
-        (whole + fraction) as u64
+        geometry::volume(self.radius.x, y, self.radius.z, cylinder) as u64
     }
 
     pub fn contains(self, p: Point) -> bool {
-        let component = |v: i32, c: i32, r: i32| {
-            let n = (f64::from(v) - f64::from(c)) / (f64::from(r) + 0.5);
-            n * n
-        };
-        let x = component(p.x, self.center.x, self.radius.x);
-        let z = component(p.z, self.center.z, self.radius.z);
-        if self.kind == Kind::Cylinder {
-            (self.bottom..=self.top).contains(&p.y) && x + z <= 1.
+        let (dy, ry) = if self.kind == Kind::Cylinder {
+            if !(self.bottom..=self.top).contains(&p.y) {
+                return false;
+            }
+            (0., 1.)
         } else {
-            x + component(p.y, self.center.y, self.radius.y) + z <= 1.
-        }
+            (
+                f64::from(p.y) - f64::from(self.center.y),
+                f64::from(self.radius.y) + 0.5,
+            )
+        };
+        geometry::contains(
+            f64::from(p.x) - f64::from(self.center.x),
+            dy,
+            f64::from(p.z) - f64::from(self.center.z),
+            f64::from(self.radius.x) + 0.5,
+            ry,
+            f64::from(self.radius.z) + 0.5,
+        )
     }
 
     pub fn describe_center(self) -> String {
