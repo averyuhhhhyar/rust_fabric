@@ -83,6 +83,40 @@ pub(super) fn append(mut add: impl FnMut(ApiEntry)) {
         module: "minecraft".into(),
         behavior: None,
     });
+    for (key, rust, java, module) in [
+        (
+            "content.sound",
+            "SoundKey::register(Option<f32>) -> Result<SoundKey, RegistrationError>",
+            "net.minecraft.sounds.SoundEvent",
+            "minecraft",
+        ),
+        (
+            "client.sound.play.v1",
+            "SoundKey::play_ui(&Minecraft, sound::Playback) -> Result<sound::PlayResult> [write]",
+            "net.minecraft.client.sounds.SoundManager.play",
+            "minecraft",
+        ),
+        (
+            "client.sound.play.v1",
+            "sound::Playback::stream_from(SoundKey) -> sound::Playback",
+            "net.fabricmc.fabric.api.client.sound.v1.FabricSoundInstance.getAudioStream",
+            "fabric-sound-api-v1",
+        ),
+        (
+            "client.sound.play.v1",
+            "sound::Playback::stream_from(SoundKey) -> sound::Playback",
+            "net.fabricmc.fabric.api.client.sound.v1.FabricSoundInstance.EMPTY_SOUND",
+            "fabric-sound-api-v1",
+        ),
+    ] {
+        add(ApiEntry {
+            key: key.into(),
+            rust: format!("fabric::content::{rust}"),
+            java: java.into(),
+            module: module.into(),
+            behavior: None,
+        });
+    }
     add(ApiEntry {
         key: "content.weathering".into(),
         rust: "fabric::content::Block::weathering(tables::CopperAge) -> Block".into(),
@@ -126,6 +160,22 @@ mod tests {
     #[test]
     fn typed_content_entries_have_both_lookup_directions() {
         for (name, key, java) in [
+            ("SoundKey::register", "content.sound", "sounds.SoundEvent"),
+            (
+                "SoundKey::play_ui",
+                "client.sound.play.v1",
+                "SoundManager.play",
+            ),
+            (
+                "Playback::stream_from",
+                "client.sound.play.v1",
+                "FabricSoundInstance.getAudioStream",
+            ),
+            (
+                "Playback::stream_from",
+                "client.sound.play.v1",
+                "FabricSoundInstance.EMPTY_SOUND",
+            ),
             (
                 "VillagerProfessionKey::hero_gift",
                 "content.hero_gift",

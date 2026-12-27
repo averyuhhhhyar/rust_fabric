@@ -30,7 +30,7 @@ pub fn register() {
                     .count(),
                 1
             );
-            println!("rf:mod-protocol-local");
+            println!("RUST_FABRIC_MOD_PROTOCOL_LOCAL");
             Ok(())
         })
     });
@@ -52,6 +52,6 @@ pub fn check_peer(peer: &impl ProtocolPeer) -> fabric::Result<()> {
     if let Some(version) = observed.as_deref() {
         assert_eq!(version, "1.0.0");
     }
-    println!("rf:mod-protocol-peer {}", observed.is_some());
+    println!("RUST_FABRIC_MOD_PROTOCOL_PEER {}", observed.is_some());
     Ok(())
 }

@@ -8,6 +8,9 @@ pub fn register() -> Result<(), RegistrationError> {
     let tag = TagKey::<registry::Block>::parse("rustfabric_lifecycle:flash")?;
     tag.flammable(7, 33)?;
     assert_eq!(tag.flammable(7, 33), Err(RegistrationError::Duplicate));
+    use fabric::content::SoundKey;
+    SoundKey::parse("rustfabric_lifecycle:button")?.register(None)?;
+    SoundKey::parse("rustfabric_lifecycle:relay")?.register(Some(8.0))?;
     register_ring()?;
     BlockKey::parse("rustfabric_lifecycle:dial")?.dynamic_land_path(|q| {
         match (q.light_emission, q.neighbor) {

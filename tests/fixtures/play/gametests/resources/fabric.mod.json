@@ -4,6 +4,7 @@
   "version": "1.0.0",
   "entrypoints": {
     "main": ["dev.rustfabric.tests.PlayTest"],
+    "fabric-client-gametest": ["dev.rustfabric.tests.ClientPlayTest"],
     "fabric-gametest": ["dev.rustfabric.tests.PlayTest"]
   }
 }

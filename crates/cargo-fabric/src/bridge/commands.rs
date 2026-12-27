@@ -5,6 +5,14 @@ use cafebabe::ParseOptions;
 use std::{path::Path, process::Command};
 
 pub(super) fn compile(m: &Mod, plan: &Plan, tmp: &Path, javac: &mut Command) -> Result<()> {
+    if plan.includes("client.play") {
+        hooks::source(
+            tmp,
+            &format!("{}.ClientPlay", m.namespace),
+            include_str!("../../../../java/bridge/ClientPlay.java.in"),
+            javac,
+        )?;
+    }
     if plan.includes("server.context") {
         let feedback = selected(
             include_str!("../../../../java/bridge/ServerFeedback.java.in"),
@@ -59,7 +67,10 @@ fn context_source(plan: &Plan) -> String {
     source
         .replace(
             "@PLAY@",
-            include_str!("../../../../java/bridge/ServerPlay.java.in"),
+            &selected(
+                include_str!("../../../../java/bridge/ServerPlay.java.in"),
+                |key| plan.includes(key),
+            ),
         )
         .replace(
             "@PLAY_SESSIONS@",
@@ -162,6 +173,11 @@ pub(super) fn check(
             "observeRegistration",
             "()V",
             plan.command_registration().is_some(),
+        ),
+        (
+            "registerPlayCodecs",
+            "(ILjava/lang/String;II)V",
+            plan.includes("client.play"),
         ),
         (
             "registerPlay",
@@ -321,7 +337,13 @@ pub(super) fn check(
             ensure!(
                 method.descriptor.to_string() == descriptor
                     && method.access_flags.contains(Method::STATIC)
-                        == matches!(name, "install" | "registerPlay" | "observeRegistration")
+                        == matches!(
+                            name,
+                            "install"
+                                | "registerPlay"
+                                | "registerPlayCodecs"
+                                | "observeRegistration"
+                        )
                     && (name != "observeRegistration"
                         || !method.access_flags.contains(Method::PRIVATE))
                     && !method.access_flags.contains(Method::NATIVE),

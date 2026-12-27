@@ -264,6 +264,7 @@ pub(super) fn schema_fingerprint(catalog: &str, statics: &str) -> String {
     ));
     digest.update(b":tick-session-v3:optional-i64:client-slot32:play-generation31:join");
     digest.update(b":interaction-held-v2:actor-identity:command-level:slot-u16");
+    digest.update(b":client-play-v1:install-minus2:negative-index-offset3:owner-peer-i64:codecs");
     digest.update(b":server-play-v2:bounded-bytes:session-i64:optional-owner");
     digest.update(
         b":lookups-v1:RFL1:kind8:u16-api:u16-target:slot-id-xyz-face-i32:present32+value32",
@@ -280,6 +281,9 @@ pub(super) fn schema_fingerprint(catalog: &str, statics: &str) -> String {
     );
     digest
         .update(b":fire-block-v1:RFB1:sound128:RFC2:target16-op10block11tag-fire16-ignite8-burn8");
+    digest.update(
+        b":sound-v1:RFC2:key16-op12-range-f32:play-ui-object-event-source-volume-pitch-status32",
+    );
     digest.update(b":fire-tag-v1:RFC2:tag16-op9-ignite8-burn8");
     digest.update(b":dynamic-path-v1:RFC2:op8:slot-xyz-min-height-light4-neighbor1-path32");
     digest.update(b":hero-gift-v1:RFC2:table16-op7-profession16");
@@ -336,7 +340,9 @@ pub(super) fn schema_fingerprint(catalog: &str, statics: &str) -> String {
 pub fn client_registration(key: &str) -> bool {
     matches!(
         key,
-        "client.keys"
+        "client.play"
+            | "client.keys"
+            | "client.sound.play.v1"
             | "client.keys.consume_click.v1"
             | "client.options"
             | "client.startup"
@@ -391,6 +397,7 @@ pub fn linked_registration(key: &str) -> bool {
             | "content.fire_block"
             | "content.flame_block"
             | "content.flame_tag"
+            | "content.sound"
             | "content.fire_tag"
             | "content.fire_odds"
             | "content.dynamic_path"
@@ -572,11 +579,14 @@ impl Plan {
     }
 
     /// A server callback can publish the first listener for a shared or
-    /// server event. Client-only plans retain their original JNI signatures.
+    /// server event. A client receiver can also subscribe to a client event.
     pub fn server_revisions(&self) -> bool {
         !self.probing()
             && (self.includes("server.commands") || self.includes("server.play"))
-            && self.events.iter().any(|event| !event.client)
+            && self
+                .events
+                .iter()
+                .any(|event| !event.client || self.includes("client.play"))
     }
 
     pub fn decorates_chat(&self) -> bool {
@@ -1101,6 +1111,7 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
     for key in [
         "content.hero_gift",
         "content.game_event",
+        "content.sound",
         "content.fire_tag",
         "content.fire_odds",
         "content.path_kinds",
@@ -1142,6 +1153,11 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
         "client.keys.consume_click.v1".into(),
         vec!["client.keys".into()],
     );
+    ensure!(
+        api.private_writes.contains_key("client.sound.play.v1"),
+        "missing client sound write"
+    );
+    graph.insert("client.sound.play.v1".into(), vec!["type.Minecraft".into()]);
     graph.insert("client.keys".into(), vec!["type.Minecraft".into()]);
     graph.insert("client.sections".into(), vec!["section.stream".into()]);
     graph.insert(
@@ -1157,6 +1173,10 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
         vec!["client.sections".into(), "section.light".into()],
     );
     graph.insert("server.context".into(), vec![]);
+    graph.insert(
+        "client.play".into(),
+        vec!["server.play".into(), "type.Minecraft".into()],
+    );
     graph.insert("server.play".into(), vec!["server.context".into()]);
     graph.insert("server.held_filters".into(), vec!["server.context".into()]);
     graph.insert("server.commands".into(), vec!["server.permissions".into()]);
@@ -1371,6 +1391,8 @@ pub fn prepare(dir: &Path, selection: &Selection) -> Result<PathBuf> {
         ("content_fire_block", plan.includes("content.fire_block")),
         ("content_flame_block", plan.includes("content.flame_block")),
         ("content_flame_tag", plan.includes("content.flame_tag")),
+        ("content_sound", plan.includes("content.sound")),
+        ("client_sound", plan.includes("client.sound.play.v1")),
         ("content_fire_tag", plan.includes("content.fire_tag")),
         ("content_fire_odds", plan.includes("content.fire_odds")),
         (
@@ -1650,6 +1672,7 @@ pub fn prepare(dir: &Path, selection: &Selection) -> Result<PathBuf> {
         ),
         ("client_neighborhood", plan.includes("client.neighborhood")),
         ("commands", plan.includes("server.commands")),
+        ("client_play", plan.includes("client.play")),
         ("server_play", plan.includes("server.play")),
         ("server_chat", plan.includes("server.chat")),
         ("server_player_name", plan.includes("server.player_name")),
@@ -2196,8 +2219,24 @@ mod tests {
     }
 
     #[test]
+    fn sound_playback_does_not_force_registration() -> Result<()> {
+        let key = "client.sound.play.v1";
+        for mode in [Mode::Selected, Mode::Full] {
+            let plan = Selection::new(mode, Default::default()).plan()?;
+            assert!(!plan.includes(key) && !plan.includes("content.sound"));
+        }
+        let play = select(&[key])?;
+        assert!(!play.includes("content.registry_tables") && play.has_type("Minecraft"));
+        let common = select(&["content.sound"])?;
+        assert!(!common.includes(key) && !common.has_type("Minecraft"));
+        assert!(common.includes("content.registry_tables"));
+        Ok(())
+    }
+
+    #[test]
     fn registry_tables_select_only_the_requested_operations() -> Result<()> {
         let features = [
+            "content.sound",
             "content.fire_tag",
             "content.fire_odds",
             "content.hero_gift",
@@ -2750,6 +2789,24 @@ mod tests {
         assert!(!uses.includes("content.creative") && !uses.includes("table.items"));
         let tabs = select(&["content.creative"])?;
         assert!(tabs.includes(key) && !tabs.includes("content.item_use") && tabs.events.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn client_play_is_explicit_and_revises_client_only_callbacks() -> Result<()> {
+        for mode in [Mode::Full, Mode::Selected] {
+            for requested in [None, Some("server.play")] {
+                let calls = requested.into_iter().map(str::to_owned).collect();
+                assert!(!Selection::new(mode, calls).plan()?.includes("client.play"));
+            }
+            let client = Selection::new(mode, ["client.play".into()].into()).plan()?;
+            assert!(client.includes("server.play") && client.has_type("Minecraft"));
+        }
+        let channel = select(&["client.play"])?;
+        assert!(channel.events.is_empty() && !channel.server_revisions());
+        let tick = "event.ClientTickEvents.END_CLIENT_TICK";
+        assert!(select(&["client.play", tick])?.server_revisions());
+        assert!(!select(&["server.play", tick])?.server_revisions());
         Ok(())
     }
 

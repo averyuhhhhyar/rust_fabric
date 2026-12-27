@@ -38,6 +38,29 @@ pub(super) fn install() {
         while pulse.consume_click(client)? {
             count = count.checked_add(1).expect("stale click read");
         }
+        if clicks.get() == 0 && count != 0 {
+            use fabric::content::{
+                SoundKey,
+                sound::{PlayResult, Playback},
+            };
+            let button = SoundKey::parse("rustfabric_lifecycle:button").unwrap();
+            let relay = SoundKey::parse("rustfabric_lifecycle:relay").unwrap();
+            let vanilla = SoundKey::parse("minecraft:ui.button.click").unwrap();
+            let silent = Playback::new(0.0, 1.0).unwrap();
+            assert_eq!(
+                button.play_ui(client, silent.stream_from(vanilla))?,
+                PlayResult::Unavailable
+            );
+            assert_eq!(
+                relay.play_ui(client, silent.stream_from(relay))?,
+                PlayResult::Unavailable
+            );
+            assert_eq!(button.play_ui(client, silent)?, PlayResult::NotStarted);
+            assert_eq!(
+                relay.play_ui(client, silent.stream_from(vanilla))?,
+                PlayResult::NotStarted
+            );
+        }
         clicks.set(count);
         if count != 0 {
             // No stale positive read and no reentry while the frame is borrowed.

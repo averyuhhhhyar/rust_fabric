@@ -14,6 +14,10 @@ final class ClientKeyChecks {
     }
 
     static void run(ClientGameTestContext context) {
+        SoundChecks.run(context);
+    }
+
+    static void exercise(ClientGameTestContext context) {
         context.runOnClient(client -> {
             RegistrySyncChecks.additions();
             var action = key("pulse");

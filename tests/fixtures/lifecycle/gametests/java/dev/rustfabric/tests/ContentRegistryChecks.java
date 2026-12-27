@@ -40,6 +40,10 @@ final class ContentRegistryChecks {
     }
 
     static void verify(GameTestHelper test) {
+        var button = BuiltInRegistries.SOUND_EVENT.getOptional(Identifier.parse("rustfabric_lifecycle:button")).orElseThrow();
+        var relay = BuiltInRegistries.SOUND_EVENT.getOptional(Identifier.parse("rustfabric_lifecycle:relay")).orElseThrow();
+        check(button.fixedRange().isEmpty() && button.getRange(2) == 32 && relay.getRange(2) == 8,
+            "Common variable and fixed range sound event registration");
         var level = test.getLevel();
         var pos = test.absolutePos(new BlockPos(1, 1, 1));
         var bright = block("bright");

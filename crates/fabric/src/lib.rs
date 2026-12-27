@@ -149,6 +149,38 @@ pub mod client {
         Custom(fabric_bindings::ClientTooltipComponent<'frame, 'local>),
     }
     pub mod keys;
+    /// PLAY packets delivered on the game client thread.
+    ///
+    /// Use the same static [PlayChannel] on both sides. Call
+    /// [PlayChannel::register] from the common initializer for two-way use,
+    /// or [PlayChannel::register_codecs] to receive only on the client.
+    /// Limits are serverbound then clientbound. Register the client receiver
+    /// in the physical client initializer, before opening any connections.
+    ///
+    /// ```no_run
+    /// use fabric::client::play::{PlayChannel, RegistrationError};
+    /// static STATUS: PlayChannel = PlayChannel::new("example:status", 1, 16);
+    /// fn common_init() -> Result<(), RegistrationError> {
+    ///     STATUS.register_codecs()
+    /// }
+    /// fn client_init() -> Result<bool, RegistrationError> {
+    ///     STATUS.register_client(|_reply, bytes| {
+    ///         if bytes == b"ready" {
+    ///             println!("The server is ready");
+    ///         }
+    ///         Ok(())
+    ///     })
+    /// }
+    /// ```
+    ///
+    /// To initiate a request, ask [PlayChannel::client_connection] for
+    /// the current [ClientPeer] using a client event’s Minecraft view.
+    /// [PlayChannel::send_to_server] returns false if the connection
+    /// changed or the server no longer advertises that channel.
+    pub mod play {
+        pub use crate::server::play::client::{ClientPeer, ClientReceiver, ClientReply};
+        pub use crate::server::play::{PlayChannel, RegistrationError};
+    }
     /// Decisions for Fabric resource reloads. Model objects stay in Java.
     pub mod model {
         pub use crate::events::models::{Geometry, Occlusion, OutsideClientInit};

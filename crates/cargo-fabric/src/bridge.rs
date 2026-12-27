@@ -195,6 +195,7 @@ fn game_data(plan: &Plan) -> String {
     selected(
         include_str!("../../../java/bridge/GameData.java.in"),
         |key| match key {
+            "sound" => plan.includes("client.sound.play.v1"),
             "keys" => plan.includes("client.keys"),
             "items" => plan.includes("table.items"),
             "blocks" => plan.includes("table.blocks"),
@@ -598,6 +599,9 @@ fn bridge(m: &Mod, libs: &[Library], plan: &Plan) -> Result<String> {
     }
     if plan.includes("server.play") {
         install.push_str("\n            if (kind == 1) playDispatch(null, -1, 0L, null);");
+    }
+    if plan.includes("client.play") {
+        install.push_str("\n            if (kind == 2) playDispatch(null, -2, 0L, null);");
     }
     let callbacks = server_callbacks(plan);
     let player_context = selected(
@@ -1090,6 +1094,22 @@ fn check_native_resources(
             revisions && plan.includes("server.play"),
             "(Ljava/lang/Object;IJ[B)I",
         ),
+        ("registerClientPlay", plan.includes("client.play"), "(I)V"),
+        (
+            "clientPlayConnection",
+            plan.includes("client.play"),
+            "(Ljava/lang/Object;I)J",
+        ),
+        (
+            "sendClientPlay",
+            plan.includes("client.play"),
+            "(Ljava/lang/Object;IJ[B)Z",
+        ),
+        (
+            "registerPlayCodecs",
+            plan.includes("client.play"),
+            "(ILjava/lang/String;IILjava/lang/String;)Z",
+        ),
         (
             "registerPlay",
             plan.includes("server.play"),
@@ -1114,6 +1134,11 @@ fn check_native_resources(
             "playerCommandSource",
             plan.includes("server.player_context"),
             "(Ljava/lang/Object;)Ljava/lang/Object;",
+        ),
+        (
+            "playSound",
+            plan.includes("client.sound.play.v1"),
+            "(Ljava/lang/Object;Ljava/lang/String;Ljava/lang/String;FF)I",
         ),
         (
             "queryKey",
@@ -1494,6 +1519,13 @@ fn inspect(project: &Project, jar: &Path) -> Result<String> {
             .is_ok()
             == plan.includes("server.transfers"),
         "unexpected or missing server transfer helper"
+    );
+    ensure!(
+        archive
+            .index_for_name(&format!("{prefix}/ClientPlay.class"))
+            .is_some()
+            == plan.includes("client.play"),
+        "unexpected or missing client PLAY helper"
     );
     for name in ["PlayData", "PlayRoute"] {
         ensure!(

@@ -55,6 +55,17 @@ final class ContentTables {
                     changes.add(() -> table.add(group, ignite, burn));
                 }
                 // @end
+                // @if content.sound
+                case 12 -> {
+                    float range = data.getFloat();
+                    if (!Float.isFinite(range) || range < 0 || BuiltInRegistries.SOUND_EVENT.containsKey(id)) {
+                        throw new IllegalArgumentException("Invalid or duplicate sound event " + id);
+                    }
+                    var sound = range == 0 ? net.minecraft.sounds.SoundEvent.createVariableRangeEvent(id)
+                        : net.minecraft.sounds.SoundEvent.createFixedRangeEvent(id, range);
+                    changes.add(() -> net.minecraft.core.Registry.register(BuiltInRegistries.SOUND_EVENT, id, sound));
+                }
+                // @end
                 // @if content.fire_tag
                 case 9 -> {
                     var tag = net.minecraft.tags.TagKey.create(net.minecraft.core.registries.Registries.BLOCK, id);

@@ -127,6 +127,10 @@
       "77a0a300070c5d84693160cba53fa29b5fc64cbec6d8656889c3d753f0f78209"
     ],
     [
+      "https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-sound-api-v1/2.0.12+d014d2f6ed/fabric-sound-api-v1-2.0.12+d014d2f6ed.jar",
+      "17ef3f7173b69bf83b5249cf566fff83baefabace7ffe05044ebc9a3e834044f"
+    ],
+    [
       "https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-command-api-v2/4.0.6+d014d2f6ed/fabric-command-api-v2-4.0.6+d014d2f6ed.jar",
       "7e5192d88a1a601471e3e4872ae668929daf822e2391a729aacfbd923e476ca5"
     ],

@@ -176,6 +176,8 @@ impl DataGenerator {
 
 pub mod attachment;
 pub mod creative;
+pub mod sound;
+pub use sound::SoundKey;
 pub mod tables;
 pub use creative::{TabPlacement, TabVisibility};
 pub use tables::{FireKey, GameEventKey, LootTableKey, VillagerProfessionKey};
@@ -455,6 +457,7 @@ pub enum RegistrationError {
     InvalidItemFluid,
     InvalidMenu,
     InvalidTabTitle,
+    InvalidSoundRange,
     InvalidGameEvent,
     InvalidTableRule,
     IncompatibleFireBlock,
@@ -490,6 +493,7 @@ impl fmt::Display for RegistrationError {
                 "expected distinct nonempty items and a positive fluid amount fitting a Java long"
             }
             InvalidTabTitle => "expected a nonempty creative title key without whitespace or control characters, up to 1024 UTF-8 bytes",
+            InvalidSoundRange => "expected a finite positive fixed sound range",
             InvalidGameEvent => "expected a positive event radius and optional vibration frequency in 1..=15",
             InvalidTableRule => "expected a distinct, acyclic conversion or a path override",
             IncompatibleFireBlock => "a fire block cannot also have a switch, use callback, weathering or block entity",
@@ -513,7 +517,14 @@ impl std::error::Error for RegistrationError {}
 #[doc(hidden)]
 pub fn initialize(entries: &fabric_runtime::Entries, kind: i32, id: &'static str) -> i32 {
     if kind == 2 {
-        let init = || fabric_runtime::initialize(entries, kind);
+        let init = || {
+            let run = || fabric_runtime::initialize(entries, kind);
+            if fabric_bindings::CLIENT_PLAY {
+                crate::server::play::client::initialize(run)
+            } else {
+                run()
+            }
+        };
         let client = || {
             if fabric_bindings::CLIENT_KEYS {
                 crate::client::keys::initialize(id, init)

@@ -1,4 +1,5 @@
 //! Exercise scoped PLAY replies with two in-memory server connections.
+mod mirror;
 use fabric::{
     ModInitializer,
     java::{JObject, Java},
@@ -36,6 +37,7 @@ impl ModInitializer for PlayTest {
         OWNED
             .register(|_, _, _| panic!("foreign channel reached Rust"))
             .unwrap();
+        mirror::common();
         PEER.register(|ctx, peer, bytes| {
             assert!(!OWNED.is_registered());
             assert_eq!(OWNED.connection(ctx)?, None);

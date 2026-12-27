@@ -1,0 +1,66 @@
+import java.lang.ref.WeakReference;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientPacketListener;
+
+/** Loaded only from the physical client initializer and active client views. */
+final class ClientPlay {
+    private static WeakReference<ClientPacketListener> peer;
+    private static long nextToken;
+
+    private ClientPlay() {}
+
+    // A physical client has one current listener. Changing worlds can
+    // replace the local player without replacing that listener.
+    private static long session(ClientPacketListener current) {
+        if (peer == null || peer.get() != current) {
+            nextToken = Math.incrementExact(nextToken);
+            peer = new WeakReference<>(current);
+        }
+        return nextToken;
+    }
+
+    private static ClientPacketListener live(Minecraft game) {
+        if (game == null || !game.isSameThread() || game != Minecraft.getInstance()) return null;
+        var player = game.player;
+        var current = game.getConnection();
+        if (current == null || player == null || player.connection != current
+                || player.isRemoved() || !current.isAcceptingMessages()) return null;
+        return game.player == player && game.getConnection() == current ? current : null;
+    }
+
+    static void register(int slot) {
+        var route = ServerCommands.playRoute(slot);
+        if (route == null || slot > Integer.MAX_VALUE - 3)
+            throw new IllegalArgumentException("Invalid client PLAY slot");
+        if (!ClientPlayNetworking.registerGlobalReceiver(route.type(), (payload, context) -> {
+            var game = context.client();
+            var current = live(game);
+            if (current == null || payload.type() != route.type()
+                    || payload.bytes().length > route.maximum()) return;
+            var player = game.player;
+            var sender = context.responseSender();
+            if (live(game) != current || sender != ClientPlayNetworking.getSender()
+                    || live(game) != current || context.player() != player
+                    || game.player != player || live(game) != current) return;
+            NativeBridge.playDispatch(game, -3 - slot, session(current), payload.bytes());
+        })) throw new IllegalStateException("Duplicate client PLAY receiver");
+    }
+
+    static long connection(Object client, int slot) {
+        if (!(client instanceof Minecraft game)) return 0;
+        var current = live(game);
+        if (current == null) return 0;
+        var route = ServerCommands.playRoute(slot);
+        if (route == null || !ClientPlayNetworking.canSend(route.type()) || live(game) != current) return 0;
+        return session(current);
+    }
+
+    static boolean send(Object client, int slot, long token, byte[] bytes) {
+        if (token <= 0 || connection(client, slot) != token) return false;
+        var route = ServerCommands.playRoute(slot);
+        if (bytes.length > route.serverboundLimit()) return false;
+        ClientPlayNetworking.send(new ServerCommands.PlayData(route.type(), bytes));
+        return true;
+    }
+}

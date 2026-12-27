@@ -14,6 +14,7 @@
 //!     })
 //! }
 //! ```
+pub(crate) mod client;
 use super::commands::{Context, invalid, valid_node};
 use crate::Result;
 use jni::{
@@ -58,7 +59,7 @@ impl fmt::Display for RegistrationError {
             Self::InvalidLimits => "invalid PLAY payload size limits",
             Self::InvalidOwner => "invalid PLAY channel owner mod ID",
             Self::Duplicate => "PLAY channel is already registered",
-            Self::Late => "register PLAY channels during common initialization",
+            Self::Late => "register PLAY codecs and server receivers in common initialization and client receivers in client initialization",
             Self::TooMany => "too many registered PLAY channels",
         })
     }
@@ -66,7 +67,7 @@ impl fmt::Display for RegistrationError {
 
 impl std::error::Error for RegistrationError {}
 
-type Entry = (&'static PlayChannel, Receiver);
+type Entry = (&'static PlayChannel, Option<Receiver>);
 static STAGING: Mutex<Option<Vec<Entry>>> = Mutex::new(Some(Vec::new()));
 static ACTIVE: OnceLock<Vec<Entry>> = OnceLock::new();
 
@@ -103,6 +104,12 @@ impl PlayChannel {
         if !fabric_bindings::SERVER_PLAY {
             let _: Result<()> = fabric_bindings::omitted("__rustfabric_use_v2[server.play]__");
         }
+        self.stage(Some(receiver))
+    }
+    fn stage(
+        &'static self,
+        receiver: Option<Receiver>,
+    ) -> std::result::Result<(), RegistrationError> {
         let mut pending = STAGING
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -112,7 +119,7 @@ impl PlayChannel {
     fn insert(
         &'static self,
         pending: &mut Option<Vec<Entry>>,
-        receiver: Receiver,
+        receiver: Option<Receiver>,
     ) -> std::result::Result<(), RegistrationError> {
         let entries = pending.as_mut().ok_or(RegistrationError::Late)?;
         if self.name.len() > 256
@@ -136,12 +143,15 @@ impl PlayChannel {
         if entries.iter().any(|(channel, _)| channel.name == self.name) {
             return Err(RegistrationError::Duplicate);
         }
-        i32::try_from(entries.len()).map_err(|_| RegistrationError::TooMany)?;
+        // The client dispatch slot is -3 - index. MIN is reserved as invalid.
+        if entries.len() > (i32::MAX - 3) as usize {
+            return Err(RegistrationError::TooMany);
+        }
         entries.push((self, receiver));
         Ok(())
     }
 
-    /// Whether this mod installed its own codec and receiver. Registration
+    /// Whether this mod installed its own codecs. Registration
     /// completes after the Rust common initializer returns. A channel left
     /// to another mod remains inactive for the entire process.
     pub fn is_registered(&self) -> bool {
@@ -230,12 +240,12 @@ impl PlayChannel {
 // STAGING has already been sealed. No lock is held across Java registration.
 fn activate(
     entries: Vec<Entry>,
-    mut register: impl FnMut(i32, &PlayChannel) -> Result<bool>,
+    mut register: impl FnMut(i32, &PlayChannel, bool) -> Result<bool>,
 ) -> Result<Vec<Entry>> {
     let mut active = Vec::with_capacity(entries.len());
     for (channel, receive) in entries {
         let slot = i32::try_from(active.len()).map_err(|_| invalid())?;
-        if register(slot, channel)? {
+        if register(slot, channel, receive.is_some())? {
             active.push((channel, receive));
         }
     }
@@ -252,7 +262,7 @@ fn install(env: &mut Env<'_>, bridge: &JClass<'_>) -> Result<()> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .take()
         .ok_or_else(invalid)?;
-    let active = activate(entries, |slot, channel| {
+    let active = activate(entries, |slot, channel, server| {
         let name = Auto::new(env.new_string(channel.name)?);
         let owner = Auto::new(match channel.owner {
             Some(id) => env.new_string(id)?.into(),
@@ -260,7 +270,11 @@ fn install(env: &mut Env<'_>, bridge: &JClass<'_>) -> Result<()> {
         });
         env.call_static_method(
             bridge,
-            jni_str!("registerPlay"),
+            if server {
+                jni_str!("registerPlay")
+            } else {
+                jni_str!("registerPlayCodecs")
+            },
             jni_sig!("(ILjava/lang/String;IILjava/lang/String;)Z"),
             &[
                 JValue::Int(slot),
@@ -288,10 +302,14 @@ pub fn dispatch<'local>(
     if slot == -1 && context.is_null() && token == 0 && data.is_null() {
         return install(env, &class);
     }
+    if fabric_bindings::CLIENT_PLAY && slot <= -2 {
+        return client::dispatch(env, class, context, slot, token, data);
+    }
     let (channel, receive) = ACTIVE
         .get()
         .and_then(|table| table.get(slot as usize))
         .ok_or_else(invalid)?;
+    let receive = receive.ok_or_else(invalid)?;
     if context.is_null() || token <= 0 || data.is_null() || data.len(env)? > channel.incoming {
         return Err(invalid());
     }
@@ -321,18 +339,19 @@ mod tests {
         let mut pending = Some(Vec::new());
         let receive: Receiver = |_, _, _| Ok(());
         assert_eq!(
-            BAD.insert(&mut pending, receive),
+            BAD.insert(&mut pending, Some(receive)),
             Err(RegistrationError::InvalidOwner)
         );
         for channel in [&A, &B, &C] {
-            channel.insert(&mut pending, receive).unwrap();
+            channel.insert(&mut pending, Some(receive)).unwrap();
         }
         assert_eq!(
-            ALIAS.insert(&mut pending, receive),
+            ALIAS.insert(&mut pending, Some(receive)),
             Err(RegistrationError::Duplicate)
         );
         let mut attempted = Vec::new();
-        let active = activate(pending.take().unwrap(), |slot, channel| {
+        let active = activate(pending.take().unwrap(), |slot, channel, server| {
+            assert!(server);
             attempted.push((slot, channel.name));
             Ok(channel.owner != Some("other_owner"))
         })
@@ -348,7 +367,7 @@ mod tests {
         assert_eq!(A.slot.get(), Some(&0));
         assert_eq!(C.slot.get(), Some(&1));
         assert_eq!(
-            B.insert(&mut pending, receive),
+            B.insert(&mut pending, Some(receive)),
             Err(RegistrationError::Late)
         );
         assert!(!B.with_slot(false, |_| panic!("called send")).unwrap());
@@ -367,8 +386,9 @@ mod tests {
         let receive: Receiver = |_, _, _| Ok(());
         let mut attempts = 0;
         let result = activate(
-            vec![(&A, receive), (&B, receive), (&C, receive)],
-            |slot, _| {
+            vec![(&A, Some(receive)), (&B, None), (&C, Some(receive))],
+            |slot, _, server| {
+                assert_eq!(server, slot != 1);
                 attempts += 1;
                 if slot == 0 {
                     return Ok(true);
@@ -404,7 +424,7 @@ mod tests {
             let jobs = [&A, &B, &C].map(|channel| {
                 scope.spawn(move || {
                     barrier.wait();
-                    channel.insert(&mut staging.lock().unwrap(), |_, _, _| Ok(()))
+                    channel.insert(&mut staging.lock().unwrap(), Some(|_, _, _| Ok(())))
                 })
             });
             let [a, b, c] = jobs.map(|job| job.join().unwrap());
@@ -415,7 +435,7 @@ mod tests {
                     | (Err(RegistrationError::Duplicate), Ok(()))
             ));
         });
-        let active = activate(staging.into_inner().unwrap().unwrap(), |_, _| Ok(true)).unwrap();
+        let active = activate(staging.into_inner().unwrap().unwrap(), |_, _, _| Ok(true)).unwrap();
         assert_eq!(active.len(), 2);
         for (slot, (channel, _)) in active.iter().enumerate() {
             assert_eq!(channel.slot.get(), Some(&(slot as i32)));
@@ -430,12 +450,12 @@ mod tests {
         static C: PlayChannel = PlayChannel::new("mod:other", 1, 1);
         let mut pending = Some(Vec::new());
         let receive: Receiver = |_, _, _| Ok(());
-        assert_eq!(A.insert(&mut pending, receive), Ok(()));
+        assert_eq!(A.insert(&mut pending, Some(receive)), Ok(()));
         assert_eq!(
-            B.insert(&mut pending, receive),
+            B.insert(&mut pending, Some(receive)),
             Err(RegistrationError::Duplicate)
         );
-        assert_eq!(C.insert(&mut pending, receive), Ok(()));
+        assert_eq!(C.insert(&mut pending, Some(receive)), Ok(()));
         for name in [
             "no_namespace",
             "Bad:name",
@@ -447,24 +467,24 @@ mod tests {
         ] {
             let channel = Box::leak(Box::new(PlayChannel::new(name, 1, 1)));
             assert_eq!(
-                channel.insert(&mut pending, receive),
+                channel.insert(&mut pending, Some(receive)),
                 Err(RegistrationError::InvalidName)
             );
         }
         for (incoming, outgoing) in [(0, 1), (1, 0), (32768, 1), (1, 1048577)] {
             let channel = Box::leak(Box::new(PlayChannel::new("mod:a", incoming, outgoing)));
             assert_eq!(
-                channel.insert(&mut pending, receive),
+                channel.insert(&mut pending, Some(receive)),
                 Err(RegistrationError::InvalidLimits)
             );
         }
-        let active = activate(pending.take().unwrap(), |_, _| Ok(true)).unwrap();
+        let active = activate(pending.take().unwrap(), |_, _, _| Ok(true)).unwrap();
         assert_eq!(active.len(), 2);
         assert_eq!(A.slot.get(), Some(&0));
         assert_eq!(B.slot.get(), None);
         assert_eq!(C.slot.get(), Some(&1));
         assert_eq!(
-            B.insert(&mut pending, receive),
+            B.insert(&mut pending, Some(receive)),
             Err(RegistrationError::Late)
         );
     }

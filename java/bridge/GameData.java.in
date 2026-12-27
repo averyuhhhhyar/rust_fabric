@@ -1,3 +1,8 @@
+    // @if sound
+    private static int playSound(Object client, String id, String source, float volume, float pitch) {
+        return ClientSound.play(client, id, source, volume, pitch);
+    }
+    // @end
     // @if keys
     // No client classes in the descriptor of the shared server bridge.
     private static boolean queryKey(Object client, int slot, int op, int other) {

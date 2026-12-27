@@ -1,7 +1,7 @@
-    private record PlayData(CustomPacketPayload.Type<PlayData> type, byte[] bytes)
+    record PlayData(CustomPacketPayload.Type<PlayData> type, byte[] bytes)
         implements CustomPacketPayload {}
 
-    private record PlayRoute(CustomPacketPayload.Type<PlayData> type, int maximum) {}
+    record PlayRoute(CustomPacketPayload.Type<PlayData> type, int maximum, int serverboundLimit) {}
 
     private static final java.util.List<PlayRoute> playRoutes = new java.util.ArrayList<>();
     private static StreamCodec<RegistryFriendlyByteBuf, PlayData> playCodec(
@@ -21,13 +21,27 @@
 
     // The common initializer installs codecs exactly once, before any connections.
     static void registerPlay(int slot, String name, int incoming, int outgoing) {
+        installPlay(slot, name, incoming, outgoing, true);
+    }
+
+    // @if client.play
+    static PlayRoute playRoute(int slot) {
+        return slot < 0 || slot >= playRoutes.size() ? null : playRoutes.get(slot);
+    }
+
+    static void registerPlayCodecs(int slot, String name, int incoming, int outgoing) {
+        installPlay(slot, name, incoming, outgoing, false);
+    }
+    // @end
+
+    private static void installPlay(int slot, String name, int incoming, int outgoing, boolean receive) {
         if (slot != playRoutes.size() || incoming < 1 || incoming > 32767 ||
                 outgoing < 1 || outgoing > 1048576)
             throw new IllegalArgumentException("Invalid PLAY channel");
         var type = new CustomPacketPayload.Type<PlayData>(Identifier.parse(name));
         PayloadTypeRegistry.serverboundPlay().register(type, playCodec(type, incoming));
         PayloadTypeRegistry.clientboundPlay().register(type, playCodec(type, outgoing));
-        if (!ServerPlayNetworking.registerGlobalReceiver(type, (payload, context) -> {
+        if (receive && !ServerPlayNetworking.registerGlobalReceiver(type, (payload, context) -> {
             var server = context.server();
             if (!server.isSameThread() || payload.type() != type || payload.bytes().length > incoming) return;
             var player = context.player();
@@ -40,7 +54,7 @@
                     || liveConnection(server, player) != connection) return;
             NativeBridge.playDispatch(new ServerCommands(stack), slot, session(connection), payload.bytes());
         })) throw new IllegalStateException("Duplicate PLAY receiver " + name);
-        playRoutes.add(new PlayRoute(type, outgoing));
+        playRoutes.add(new PlayRoute(type, outgoing, incoming));
     }
 
     private static ServerGamePacketListenerImpl liveConnection(MinecraftServer server, ServerPlayer player) {

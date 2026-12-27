@@ -4,6 +4,29 @@ use std::io::Write;
 use zip::{ZipWriter, write::SimpleFileOptions};
 
 #[test]
+fn client_play_never_leaks_into_plain_server_traffic() -> Result<()> {
+    use fabric_codegen::usage::{Mode, Selection};
+    for (mode, key, client) in [
+        (Mode::Full, "server.play", false),
+        (Mode::Selected, "server.play", false),
+        (Mode::Selected, "client.play", true),
+        (
+            Mode::Selected,
+            "event.ClientTickEvents.END_CLIENT_TICK",
+            false,
+        ),
+    ] {
+        let plan = Selection::new(mode, [key.to_owned()].into()).plan()?;
+        let source = server_callbacks(&plan);
+        assert_eq!(source.contains("registerClientPlay("), client);
+        assert_eq!(source.contains("registerPlayCodecs("), client);
+        assert_eq!(source.contains("sendClientPlay("), client);
+        assert!(!source.contains("net.minecraft.client."));
+    }
+    Ok(())
+}
+
+#[test]
 fn server_event_replies_keep_the_package_dispatch_signatures() -> Result<()> {
     use fabric_codegen::usage::{Mode, Selection};
     for service in ["server.commands", "server.play"] {

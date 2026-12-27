@@ -82,6 +82,14 @@ pub(super) fn compile(m: &Mod, plan: &Plan, tmp: &Path, javac: &mut Command) -> 
             )?;
         }
     }
+    if plan.includes("client.sound.play.v1") {
+        hooks::source(
+            tmp,
+            &format!("{}.ClientSound", m.namespace),
+            include_str!("../../../../java/bridge/client/ClientSound.java.in"),
+            javac,
+        )?;
+    }
     if plan.includes("client.keys") {
         ensure!(
             m.flags & 2 != 0,
@@ -122,6 +130,15 @@ pub(super) fn inspect(
             "unexpected or missing {path}"
         );
     }
+    inspect_helper(
+        archive,
+        &format!("{prefix}/ClientSound"),
+        plan.includes("client.sound.play.v1"),
+        &[(
+            "play",
+            "(Ljava/lang/Object;Ljava/lang/String;Ljava/lang/String;FF)I",
+        )],
+    )?;
     inspect_helper(
         archive,
         &format!("{prefix}/ClientKeys"),
@@ -174,6 +191,31 @@ fn inspect_helper(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn client_sound_is_independent_of_the_common_registry() -> Result<()> {
+        use fabric_codegen::usage::{Mode, Selection};
+        let module: Mod = serde_json::from_value(
+            serde_json::json!({"package":"sample","id":"sample","class":"Sample",
+            "namespace":"dev.example","symbol":"sample_initialize","flags":3}),
+        )?;
+        for key in ["content.sound", "client.sound.play.v1"] {
+            let mut selected = Selection::new(Mode::Selected, Default::default());
+            selected.calls.insert(key.into());
+            let plan = selected.plan()?;
+            let tmp = tempfile::tempdir()?;
+            let mut cmd = Command::new("javac");
+            compile(&module, &plan, tmp.path(), &mut cmd)?;
+            let client = key.starts_with("client.");
+            assert_eq!(
+                tmp.path().join("dev/example/ClientSound.java").exists(),
+                client
+            );
+            assert_eq!(super::super::game_data(&plan).contains("playSound"), client);
+            assert_eq!(cmd.get_args().count(), usize::from(client));
+        }
+        Ok(())
+    }
 
     #[test]
     fn keys_install_only_on_a_linked_client_entrypoint() -> Result<()> {

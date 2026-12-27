@@ -88,7 +88,7 @@ struct Rules {
     paths: Vec<Classifier>,
     fires: BTreeSet<(Box<str>, u8, Box<str>)>,
     gifts: BTreeSet<Box<str>>,
-    links: [Links; FIRE_TAG as usize + 1],
+    links: [Links; SOUND as usize + 1],
 }
 
 #[derive(Default)]
@@ -158,6 +158,12 @@ fabric_bindings::if_content_dynamic_path! {
 const FIRE: u8 = 1;
 const PATH: u8 = 2;
 const FIRE_TAG: u8 = 9;
+const SOUND: u8 = 12;
+
+pub(super) fn sound(name: &str, range: [u8; 4]) -> Result<(), RegistrationError> {
+    record(name, SOUND, &range, None)
+}
+
 const DYNAMIC: u8 = 8;
 const NEXT: u8 = 3;
 const WAX: u8 = 4;

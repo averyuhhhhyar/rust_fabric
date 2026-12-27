@@ -10,11 +10,31 @@
         try {
             revision = playDispatchWithEvents(source, slot, token, bytes);
         } catch (Throwable failure) {
-            if (slot >= 0) recoverSubscriptions(failure);
+            if (token > 0) recoverSubscriptions(failure);
             throw failure;
         }
-        // The negative slot installs channels during bootstrap.
-        if (slot >= 0 && revision > installedRevision) install(revision);
+        // Bootstrap uses token zero. Both client and server packets carry a live token.
+        if (token > 0 && revision > installedRevision) install(revision);
+    }
+
+    // @end
+    // @if client.play
+    private static boolean registerPlayCodecs(int slot, String name, int incoming, int outgoing, String owner) {
+        if (owner != null && net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded(owner)) return false;
+        ServerCommands.registerPlayCodecs(slot, name, incoming, outgoing);
+        return true;
+    }
+
+    private static void registerClientPlay(int slot) {
+        ClientPlay.register(slot);
+    }
+
+    private static long clientPlayConnection(Object client, int slot) {
+        return ClientPlay.connection(client, slot);
+    }
+
+    private static boolean sendClientPlay(Object client, int slot, long token, byte[] bytes) {
+        return ClientPlay.send(client, slot, token, bytes);
     }
 
     // @end

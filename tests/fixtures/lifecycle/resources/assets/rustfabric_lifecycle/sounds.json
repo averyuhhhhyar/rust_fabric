@@ -1,0 +1,4 @@
+{
+  "button": { "sounds": [{ "type": "event", "name": "minecraft:ui.button.click" }] },
+  "relay": { "sounds": [{ "name": "fabric-sound-api-v1:empty", "stream": true }] }
+}

@@ -117,6 +117,11 @@
       "member": "openMenu",
       "descriptor": "(Lnet/minecraft/world/MenuProvider;)Ljava/util/OptionalInt;"
     },
+    "client.sound.play.v1": {
+      "java": "net.minecraft.client.sounds.SoundManager",
+      "member": "play",
+      "descriptor": "(Lnet/minecraft/client/resources/sounds/SoundInstance;)Lnet/minecraft/client/sounds/SoundEngine$PlayResult;"
+    },
     "client.keys.consume_click.v1": {
       "java": "net.minecraft.client.KeyMapping",
       "member": "consumeClick",

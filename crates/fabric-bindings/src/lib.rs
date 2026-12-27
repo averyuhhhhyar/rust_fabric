@@ -121,6 +121,8 @@ pub const fn retains_reflection(id: &str) -> bool {
 #[doc(hidden)]
 pub const COMMANDS: bool = cfg!(rf_commands) || FULL;
 #[doc(hidden)]
+pub const CLIENT_PLAY: bool = cfg!(rf_client_play);
+#[doc(hidden)]
 pub const SERVER_PLAY: bool = cfg!(rf_server_play);
 
 #[doc(hidden)]
@@ -733,6 +735,10 @@ pub const CONTENT_FIRE_BLOCK: bool = cfg!(rf_content_fire_block);
 pub const CONTENT_FLAME_BLOCK: bool = cfg!(rf_content_flame_block);
 #[doc(hidden)]
 pub const CONTENT_FLAME_TAG: bool = cfg!(rf_content_flame_tag);
+#[doc(hidden)]
+pub const CLIENT_SOUND: bool = cfg!(rf_client_sound);
+#[doc(hidden)]
+pub const CONTENT_SOUND: bool = cfg!(rf_content_sound);
 #[doc(hidden)]
 pub const CONTENT_FIRE_TAG: bool = cfg!(rf_content_fire_tag);
 #[doc(hidden)]
