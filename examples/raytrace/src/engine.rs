@@ -153,6 +153,11 @@ impl Drop for Engine {
         if let Some(worker) = self.worker.take() {
             drop(worker.join());
         }
+        // The next startup screen can poll before the new device's first
+        // frame. Join first so no old compiler can publish another stage.
+        REQUESTED.store(false, Ordering::Release);
+        MILLIS.store(0, Ordering::Release);
+        STATUS.store(0, Ordering::Release);
         #[cfg(feature = "validation")]
         if self.programs.is_some() {
             // Verify the device cache after the same ordered destruction
@@ -286,5 +291,38 @@ impl Engine {
                 .expect("initialized")
                 .draw(frame, &mut programs.preview, quality)
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn encoder_shutdown_clears_progress_before_the_next_device_poll() {
+        for stage in [READY, UNAVAILABLE, COMPILE_FAILED, DRAW_FAILED, 2] {
+            REQUESTED.store(true, Ordering::Release);
+            MILLIS.store(42, Ordering::Release);
+            STATUS.store(stage, Ordering::Release);
+            let worker = (stage == 2).then(|| {
+                thread::spawn(|| {
+                    MILLIS.store(83, Ordering::Release);
+                    STATUS.store(3, Ordering::Release);
+                    Err(vk::Result::ERROR_INITIALIZATION_FAILED)
+                })
+            });
+            drop(Engine {
+                worker,
+                programs: None,
+                lighting: None,
+                demo: None,
+                failed: stage < 0,
+            });
+            assert!(!REQUESTED.load(Ordering::Acquire));
+            assert_eq!(MILLIS.load(Ordering::Acquire), 0);
+            assert_eq!(progress(Renderer::Vulkan), Progress::Waiting);
+            assert!(REQUESTED.load(Ordering::Acquire));
+        }
+        REQUESTED.store(false, Ordering::Release);
     }
 }

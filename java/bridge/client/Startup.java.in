@@ -33,6 +33,16 @@ final class Startup extends Screen {
     private long elapsed;
     private String estimate = "";
 
+    // A device replacement can arrive while this screen is still visible.
+    // Resume its original destination instead of stacking startup screens.
+    static Screen destination(Screen current) {
+        return current instanceof Startup startup ? startup.next : current;
+    }
+
+    private boolean isCurrentStartup() {
+        return minecraft.gui.screen() == this && !ClientHooks.startupPending();
+    }
+
     Startup(Screen next, Labels labels, String gpu, String driver, boolean vulkan) {
         super(Component.literal(labels.title));
         this.next = next;
@@ -66,20 +76,27 @@ final class Startup extends Screen {
         int y = height / 2 + 44;
         addRenderableWidget(Button.builder(Component.translatableWithFallback("@ID@.continue", "Continue"),
             b -> {
+                if (!isCurrentStartup()) return;
                 ClientHooks.finish(false);
                 minecraft.gui.setScreen(next);
             }).bounds(cx - 130, y, 128, 20).build());
         addRenderableWidget(Button.builder(Component.translatableWithFallback("@ID@.quit", "Quit"),
-            b -> minecraft.stop()).bounds(cx + 2, y, 128, 20).build());
+            b -> {
+                if (isCurrentStartup()) minecraft.stop();
+            }).bounds(cx + 2, y, 128, 20).build());
     }
 
     @Override public boolean shouldCloseOnEsc() { return false; }
 
     @Override
     public void tick() {
+        if (!isCurrentStartup()) return;
         ++ticks;
         if (stage < 0) return;
-        if (stage <= labels.stages.length) poll();
+        if (stage <= labels.stages.length) {
+            poll();
+            if (!isCurrentStartup()) return;
+        }
         if (stage < 0) {
             rebuildWidgets();
         } else if (stage > labels.stages.length && ticks >= 12) {

@@ -99,20 +99,27 @@ public final class ClientHooks {
         disabled = !success;
         update(requested);
     }
+
+    // A screen can tick or receive input before the end-of-tick hook.
+    // Check for replacement at either entry point, even under an overlay.
+    static boolean startupPending() {
+        // @if vulkan
+        if (progress != null && VulkanBridge.takeRefresh()) {
+            ready = false;
+            // Respect the user's Continue choice across device replacement.
+            pending = !disabled;
+            update(requested);
+        }
+        // @end
+        return pending;
+    }
     // @end
 
     // @if lifecycle
     public static void tick(Minecraft client) {
         // @if startup
-        // @if vulkan
-        if (progress != null && VulkanBridge.takeRefresh()) {
-            ready = false;
-            pending = true;
-            update(requested);
-        }
-        // @end
-        if (pending && requested != 0 && client.gui.overlay() == null) {
-            var screen = client.gui.screen();
+        if (startupPending() && requested != 0 && client.gui.overlay() == null) {
+            var screen = Startup.destination(client.gui.screen());
             if (screen instanceof TitleScreen || client.level != null) {
                 pending = false;
                 var gpu = RenderSystem.getDevice().getDeviceInfo();
