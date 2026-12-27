@@ -5,39 +5,39 @@ A Rust-only mod should be able to declare content, implement behavior and
 exchange data with existing Java mods. Generated JVM adapters may implement
 the contracts that Minecraft or other mods must call.
 
-## Reach at `7488fdf`
+## Reach at `764181b`
 
 The [pinned Fabric API](../versions/26.4.1.properties) contains 45 nested
 modules. Of these, 42 expose public types under `net.fabricmc.fabric.api`.
 The scan found **391 public top-level types and 322 public nested types**.
 It includes only nested types with public enclosing types.
 
-- **60 top-level types** have a generated route. They comprise 54 event
-  owners, two typed views, the `EnchantingContext` enum and three owners
+- **64 top-level types** have a generated route. They comprise 56 event
+  owners, four typed views, the `EnchantingContext` enum and three owners
   of translated static methods.
 - Nine top-level types have specialized access through
   [server commands, permissions and networking](../java/bridge/ServerCommands.java.in),
   [screen integration](../java/bridge/client/OptionsPage.java.in) or
-  [content registration](../java/bridge/content). Two of these,
-  `CreativeModeTabEvents` and `FabricDefaultAttributeRegistry`, also have
-  generated events. Count each once. **67 top-level types** have at least
-  one route across 15 modules. **324** have no identified direct route.
+  [content registration](../java/bridge/content). Three also have generated
+  events (`CreativeModeTabEvents`, `CommandRegistrationCallback` and
+  `FabricDefaultAttributeRegistry`). Counting each once, **70 top-level
+  types** have at least one route across 15 modules. **321** have no
+  identified direct route.
 - The nested builders `FabricEntityType.Builder` and
   `FabricEntityType.Builder.Mob` have specialized access. **145 nested
   types** appear as callback contracts. A callback argument alone does
   not provide a standalone constructor or implementation.
 - The [event catalog](../crates/fabric-bindings/src/catalog.json) selects
-  **154 of 200** public static fields with the exact erased type `Event`.
-  Of the 46 remaining, seven are in modules that already expose events.
-  Some have specialized support, including server command registration.
+  **156 of 200** public static fields with the exact erased type `Event`.
+  Of the 44 remaining, seven are in modules that already expose events.
   The scan also found **47 methods returning events** (39 static, eight
   instance), including 28 screen methods. These require separate checks
   for instance lifetimes, argument-dependent lookup and re-registration.
 
 The [Rust fixture](../tests/fixtures/lifecycle/src/content.rs) declares
-items, a spawn egg, two mob types, attributes, goals, spawn rules and
-client renderers. Minecraft owns item creation and registration. Fabric
-supplies the creative tab callback. Item registration expands typed mod
+items, blocks, a spawn egg, two mob types, attributes, goals, spawn rules
+and client renderers. Minecraft owns item creation and registration.
+Fabric supplies the creative tab callback. A feature can expand typed mod
 support without increasing the static event count.
 
 ## First content slice
@@ -61,6 +61,28 @@ registering a new item, creating an entity class or installing its renderer.
 Minecraft and Fabric Loader supply some of these contracts outside the API
 bundle. Include both sides in each acceptance test.
 
+### What the game tests exercise
+
+Run `cargo fabric test -p lifecycle-fixture --client --server` with the pinned API.
+The same mod JAR must load on both sides. The test harness uses Java to
+inspect the world independently of the Rust bindings.
+
+- [Items and blocks](../tests/fixtures/lifecycle/gametests/java/dev/rustfabric/tests/ContentTest.java)
+  check default settings, custom stacks, item use, stack serialization,
+  creative tabs and placed blocks. [Client checks](../tests/fixtures/lifecycle/gametests/java/dev/rustfabric/tests/ItemClientChecks.java)
+  exercise giving items, synchronizing inventory and reloading resources.
+  Reopening a saved world with the stack is a separate test.
+- [Mob creation](../tests/fixtures/lifecycle/gametests/java/dev/rustfabric/tests/MobTest.java)
+  checks the factory through summon and an egg. The [chunk reload test](../tests/fixtures/lifecycle/gametests/java/dev/rustfabric/tests/MobReload.java)
+  verifies that a new instance retains the original identity and Rust data.
+  [Behavior checks](../tests/fixtures/lifecycle/gametests/java/dev/rustfabric/tests/MobBehaviorTest.java)
+  cover attribute limits, modifiers, target selection and competing goals.
+- The mob test checks spawn weights, group limits, excluded biomes and
+  placement rules. A seeded natural spawn through the game remains open.
+- [Renderer checks](../tests/fixtures/lifecycle/gametests/java/dev/rustfabric/tests/MobRendererChecks.java)
+  follow a tracked mob across resource reload and inspect its layer,
+  texture, pose and animation. Repeat after a reconnect.
+
 ## Module backlog
 
 Module names omit the `fabric-` prefix. **Types** counts public top-level
@@ -74,14 +96,14 @@ public types need compatibility tests. Keep their internals private.
 | `advancement-api-v1` | 3 + 3 | 0 | 0/3 | Advancement builders, load lifecycle and data providers |
 | `api-base` | 7 + 2 | 1 | — | Event factories, phases, invokers, tri-state results and custom callbacks |
 | `api-lookup-api-v1` | 6 + 6 | 0 | — | Register providers, query block, item and entity APIs, invalidate caches |
-| `biome-api-v1` | 10 + 5 | 2 | — | Exercise biome selectors and spawn exclusions, add feature placement and modifier ordering |
-| `block-api-v1` | 7 + 3 | 0 | 0/1 | Custom block behavior, fluid flow and inherited state extensions |
+| `biome-api-v1` | 10 + 5 | 2 | — | Prove natural spawning and exclusions, add feature placement and modifier ordering |
+| `block-api-v1` | 7 + 3 | 0 | 0/1 | Extend block behavior, fluid flow and inherited state support |
 | `block-getter-api-v2` | 2 + 0 | 0 | — | Block render data and safe read-only world views |
-| `command-api-v2` | 6 + 0 | 1 | 0/2 | Client commands and general Brigadier trees, suggestions and redirects |
+| `command-api-v2` | 6 + 0 | 2 | 2/2 | Exercise client and server registration, add typed suggestions, redirects and forks |
 | `content-registries-v0` | 7 + 4 | 0 | — | Flammability, oxidation, path types, vibrations and other vanilla behavior tables |
 | `convention-tags-v2` | 11 + 0 | 0 | — | Typed conventional tag keys and membership |
 | `crash-report-info-v1` | 0 + 0 | 0 | — | Check crash-report integration and provider visibility on a failing test mod |
-| `creative-tab-api-v1` | 4 + 2 | 1 | 1/1 | Cover tab-specific event lookups, display order and item visibility after reload |
+| `creative-tab-api-v1` | 4 + 2 | 2 | 1/1 | Cover tab-specific event lookups, display order and item visibility after reload |
 | `data-attachment-api-v1` | 6 + 2 | 0 | — | Typed attachments, persistence, copy rules and sync predicates |
 | `data-generation-api-v1` | 24 + 14 | 0 | — | Data generator entrypoint, providers, dependency ordering and reproducible packs |
 | `debug-api-v1` | 5 + 0 | 0 | — | Debug renderers, values, subscriptions and lifecycle |
@@ -89,7 +111,7 @@ public types need compatibility tests. Keep their internals private.
 | `entity-events-v1` | 9 + 32 | 8 | 30/31 | Finish sleep callbacks and verify nullable direction and wake-up positions |
 | `events-interaction-v0` | 14 + 13 | 12 | 19/19 | Test player pick, fake player interactions and result ordering |
 | `game-rule-api-v1` | 3 + 6 | 0 | — | Register rules, serialize values, visit types and handle changes |
-| `item-api-v1` | 16 + 8 | 6 | 7/7 | Verify damage and tooltip decisions, expose component builders and use on blocks |
+| `item-api-v1` | 16 + 8 | 7 | 7/7 | Verify damage and tooltip decisions, expose component builders and use on blocks |
 | `key-mapping-api-v1` | 2 + 0 | 0 | — | Register bindings, input context, conflicts and rebinding |
 | `lifecycle-events-v1` | 14 + 39 | 13 | 39/39 | Exercise all fields in-game, including chunk generation and independent world lifetimes |
 | `loot-api-v3` | 4 + 4 | 0 | 0/4 | Loot table builders, pools, replacement and modification order |
@@ -98,7 +120,7 @@ public types need compatibility tests. Keep their internals private.
 | `mod-protocol-api-v1` | 4 + 0 | 0 | — | Declare protocols and check optional peer support and versions |
 | `model-loading-api-v1` | 16 + 19 | 0 | — | Model resolvers, extra models, baking, reload and model modifiers |
 | `networking-api-v1` | 25 + 43 | 14 | 30/30 | Typed login and configuration protocols, client payload codecs and tracking |
-| `object-builder-api-v1` | 9 + 7 | 1 | 1/1 | Test default and custom attributes and entity builders, add block entity builders |
+| `object-builder-api-v1` | 9 + 7 | 1 | 1/1 | Expand attribute and entity builders, add block entity builders |
 | `particles-v1` | 6 + 2 | 0 | 0/1 | Particle types, payloads, factories, sprites and render phases |
 | `permission-api-v1` | 6 + 4 | 1 | 0/2 | Permission nodes, contexts, providers, defaults and events |
 | `recipe-api-v1` | 9 + 0 | 0 | 0/1 | Recipes, custom ingredients, displays, sync and recipe manager extensions |
@@ -128,8 +150,6 @@ rule. Choose separate Rust types for events with distinct result semantics.
 | --- | --- | --- |
 | `advancement-api-v1` | `AdvancementEvents` | `ALL_LOADED`, `MODIFY`, `REPLACE` |
 | `block-api-v1` | `FluidFlowEvents` | `ALLOW` |
-| `command-api-v2` | `ClientCommandRegistrationCallback` | `EVENT` |
-| `command-api-v2` | `CommandRegistrationCallback` | `EVENT` |
 | `dimensions-v1` | `DimensionEvents` | `MODIFY_ATTRIBUTES` |
 | `entity-events-v1` | `EntitySleepEvents` | `MODIFY_WAKE_UP_POSITION` |
 | `loot-api-v3` | `LootTableEvents` | `ALL_LOADED`, `MODIFY`, `MODIFY_DROPS`, `REPLACE` |
@@ -174,12 +194,12 @@ static translation cache with packaging, so an offline run needs the
 verified Fabric bundle, Minecraft client and Loader. Neither coverage
 mode starts a JVM or runs mod code.
 
-At `7488fdf`, the scanner finds **3,268 public declarations** across
+At `764181b`, the scanner finds **3,268 public declarations** across
 713 types. That includes 1,100 fields, 52 constructors and 2,116 methods.
 The method count includes 82 compiler-generated bridges. Direct bindings
-match 159 declarations by owner, name and descriptor. These are 154 event
-fields, two methods on typed views and three translated static functions.
-The remaining 3,109 declarations include both missing APIs and contracts
+match 167 declarations by owner, name and descriptor. These are 156 event
+fields, eight methods on typed views and three translated static functions.
+The remaining 3,101 declarations include both missing APIs and contracts
 implemented by specialized adapters. Use this set to plan bindings and
 consumer tests, never as a percentage of mod compatibility.
 
@@ -215,7 +235,7 @@ Minecraft itself require their own inventories and integration tests.
 
 ## How to refresh the inventory
 
-The baseline is `7488fdf` and Fabric API `0.170.1+26.4.1`. Changes after this
+The baseline is `764181b` and Fabric API `0.170.1+26.4.1`. Changes after this
 revision need their own evidence. The [managed manifest](../versions/26.4.1-tools.json)
 pins the [bundle](https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-api/0.170.1+26.4.1/fabric-api-0.170.1+26.4.1.jar)
 with SHA-256 `f12968c58ba86ada3840f3cab59db7e695974498b7aa85f7b8c759201a1f977b`.
