@@ -1,0 +1,32 @@
+// SPDX-FileCopyrightText: sk89q, WorldEdit team and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package com.sk89q.jnbt;
+
+import org.enginehub.linbus.tree.*;
+
+/** Adapts the closed LinBus tag family to the legacy JVM types. */
+@Deprecated
+public class LinBusConverter {
+    private LinBusConverter() {}
+
+    @SuppressWarnings("unchecked")
+    public static <V, LT extends LinTag<? extends V>> Tag<V, LT> toJnbtTag(LT tag) {
+        Tag<?, ?> view = switch (tag.type().id()) {
+            case BYTE -> new ByteTag((LinByteTag) tag);
+            case SHORT -> new ShortTag((LinShortTag) tag);
+            case INT -> new IntTag((LinIntTag) tag);
+            case LONG -> new LongTag((LinLongTag) tag);
+            case FLOAT -> new FloatTag((LinFloatTag) tag);
+            case DOUBLE -> new DoubleTag((LinDoubleTag) tag);
+            case STRING -> new StringTag((LinStringTag) tag);
+            case BYTE_ARRAY -> new ByteArrayTag((LinByteArrayTag) tag);
+            case INT_ARRAY -> new IntArrayTag((LinIntArrayTag) tag);
+            case LONG_ARRAY -> new LongArrayTag((LinLongArrayTag) tag);
+            case COMPOUND -> new CompoundTag((LinCompoundTag) tag);
+            case LIST -> new ListTag<>((LinListTag<LinTag<Object>>) tag);
+            case END -> new EndTag();
+        };
+        return (Tag<V, LT>) view;
+    }
+}
