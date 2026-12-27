@@ -36,6 +36,13 @@
                 this.many = many;
             }
 
+            boolean current(net.minecraft.server.level.ServerPlayer owner, Object world) {
+                if (!player.refersTo(owner)) return false;
+                var connection = owner.connection;
+                return connection != null && handler.refersTo(connection)
+                    && level.refersTo(world) && !server.refersTo(null);
+            }
+
             boolean accepts(Object item) {
                 return item != null && (single == item || (many != null && many.containsKey(item)));
             }
@@ -104,12 +111,9 @@
             }
         }
 
-        static Rule find(Rule[] rules, Object player, Object level, int slot) {
-            if (!(player instanceof net.minecraft.server.level.ServerPlayer owner)
-                    || owner.connection == null) return null;
+        static Rule find(Rule[] rules, net.minecraft.server.level.ServerPlayer player, Object level, int slot) {
             for (Rule rule : rules) {
-                if (rule.slot == slot && rule.player.refersTo(player) && rule.handler.refersTo(owner.connection)
-                        && rule.level.refersTo(level) && !rule.server.refersTo(null)) return rule;
+                if (rule.slot == slot && rule.current(player, level)) return rule;
             }
             return null;
         }

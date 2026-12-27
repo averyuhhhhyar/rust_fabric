@@ -220,7 +220,7 @@ fn checked_held_interactions() -> Result<()> {
         jar,
         "interactions",
         "dev.rustfabric.actions.HeldCheck",
-        &["held"],
+        &["held", "held-one", "held-many", "held-late"],
         Adapter::Instrumented,
     )
 }
@@ -276,6 +276,17 @@ fn execute(
                 "int result = dispatch(",
                 "Check.transitions.incrementAndGet(); int result = dispatch(",
             );
+            let instrumented = if modes.contains(&"held") {
+                let scan = "for (Rule rule : rules)";
+                let scratch = "ThreadLocal.withInitial(Mask::new)";
+                ensure!(source_text.matches(scan).count() == 1);
+                ensure!(source_text.matches(scratch).count() == 1);
+                instrumented
+                    .replace(scan, &format!("HeldCheck.scans++; {scan}"))
+                    .replace(scratch, &format!("HeldCheck.scratch({scratch})"))
+            } else {
+                instrumented
+            };
             let bridge = work.path().join("NativeBridge.java");
             std::fs::write(&bridge, instrumented)?;
             javac.arg(bridge);
@@ -311,7 +322,7 @@ fn execute(
             "unexpected tick contexts"
         );
     }
-    if modes == ["held"] {
+    if modes.contains(&"held") {
         include_sources(
             &project.root.join("tests/fixtures/interactions/held"),
             &mut javac,
