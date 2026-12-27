@@ -106,16 +106,29 @@ impl Tools {
         let dir = downloads.join(sha);
         staging::directory(&dir)?;
         let dest = dir.join(url.rsplit('/').next().unwrap());
-        let _download = FileLock::acquire(&dir.join("download.lock"))?;
-        if dest.symlink_metadata().is_ok_and(|m| m.is_file()) && file_hash(&dest)? == *sha {
+        // Readers can verify an immutable, atomically published file in
+        // parallel. A miss waits for any publisher and checks again.
+        let verified = || -> Result<bool> {
+            match dest.symlink_metadata() {
+                Ok(m) => Ok(m.is_file() && file_hash(&dest)? == *sha),
+                Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+                Err(e) => Err(e.into()),
+            }
+        };
+        if staging::published(verified())? {
             return Ok(dest);
         }
+        let _download = FileLock::acquire(&dir.join("download.lock"))?;
+        if verified()? {
+            return Ok(dest);
+        }
+        // Recover interrupted work even when offline mode prevents a retry.
+        let entry = staging::Entry::acquire(&self.root, sha)?;
         ensure!(
             !self.offline,
             "missing verified cache entry for {url}, run once without --offline"
         );
         eprintln!("Fetching {url}");
-        let entry = staging::Entry::acquire(&self.root, sha)?;
         let stage = entry.stage()?;
         let mut tmp = NamedTempFile::new_in(stage.path())?;
         let mut response = ureq::get(url)

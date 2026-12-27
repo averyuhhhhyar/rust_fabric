@@ -105,6 +105,16 @@ fn ready(dir: &Path, required: &[&str]) -> Result<bool> {
     Ok(true)
 }
 
+/// A repair may replace an incomplete entry between metadata lookup and
+/// opening a required file. Retry that miss under the writer lock. Other
+/// validation errors still propagate without initiating an installation.
+pub(super) fn published(result: Result<bool>) -> Result<bool> {
+    result.or_else(|error| match error.downcast_ref::<io::Error>() {
+        Some(io) if io.kind() == io::ErrorKind::NotFound => Ok(false),
+        _ => Err(error),
+    })
+}
+
 /// Publish a single complete directory, on the same filesystem. Recheck
 /// after locking so multiple cold worktrees share just one extraction.
 pub(super) fn publish(
@@ -124,7 +134,7 @@ pub(crate) fn publish_checked(
     extract: impl FnOnce(&Path) -> Result<PathBuf>,
 ) -> Result<PathBuf> {
     let dest = home.join(name);
-    if validate(&dest)? {
+    if published(validate(&dest))? {
         return Ok(dest);
     }
     let entry = Entry::acquire(home, name)?;

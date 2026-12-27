@@ -95,6 +95,101 @@ fn next_lock_owner_removes_only_interrupted_work() -> Result<()> {
 }
 
 #[test]
+fn concurrent_verified_downloads_do_not_need_a_writer() -> Result<()> {
+    let temp = tempdir()?;
+    let tools = Tools::in_directory(temp.path(), true)?;
+    let dep = Download("https://example.invalid/file.jar".into(), digest(b"jar"));
+    let dir = tools.root.join("downloads").join(&dep.1);
+    fs::create_dir_all(&dir)?;
+    let path = dir.join("file.jar");
+    fs::write(&path, b"jar")?;
+    thread::scope(|scope| -> Result<()> {
+        let readers = (0..4)
+            .map(|_| scope.spawn(|| tools.download(&dep)))
+            .collect::<Vec<_>>();
+        for reader in readers {
+            assert_eq!(reader.join().unwrap()?, path);
+        }
+        Ok(())
+    })?;
+    assert!(!dir.join("download.lock").exists());
+    assert!(!tools.root.join(AREA).exists());
+    Ok(())
+}
+
+#[test]
+fn verified_hit_does_not_reclaim_neighboring_work() -> Result<()> {
+    let temp = tempdir()?;
+    let tools = Tools::in_directory(temp.path(), true)?;
+    let dep = Download("https://example.invalid/file.jar".into(), digest(b"jar"));
+    let dir = tools.root.join("downloads").join(&dep.1);
+    fs::create_dir_all(&dir)?;
+    let path = dir.join("file.jar");
+    fs::write(&path, b"jar")?;
+    let entry = Entry::acquire(&tools.root, &dep.1)?;
+    let stage = entry.stage()?.keep();
+    drop(entry);
+    assert_eq!(tools.download(&dep)?, path);
+    assert!(stage.is_dir());
+    let _retry = Entry::acquire(&tools.root, &dep.1)?;
+    assert!(!stage.exists());
+    Ok(())
+}
+
+#[test]
+fn offline_miss_reclaims_interrupted_download_without_publishing_it() -> Result<()> {
+    let temp = tempdir()?;
+    let tools = Tools::in_directory(temp.path(), true)?;
+    let dep = Download("https://example.invalid/file.jar".into(), digest(b"jar"));
+    let entry = Entry::acquire(&tools.root, &dep.1)?;
+    let stage = entry.stage()?.keep();
+    fs::write(stage.join("file.jar"), b"jar")?;
+    drop(entry);
+    let error = tools.download(&dep).unwrap_err();
+    assert!(error.to_string().contains("missing verified cache entry"));
+    assert!(!stage.exists());
+    assert!(
+        !tools
+            .root
+            .join("downloads")
+            .join(&dep.1)
+            .join("file.jar")
+            .exists()
+    );
+    Ok(())
+}
+
+#[test]
+fn interrupted_validation_rechecks_the_published_replacement() -> Result<()> {
+    let temp = tempdir()?;
+    let home = temp.path().canonicalize()?;
+    let dest = home.join("example");
+    fs::create_dir(&dest)?;
+    let old = dest.join("legacy");
+    fs::write(&old, b"incomplete")?;
+    let replacement = build(&home.join("replacement"))?;
+    let validated = publish_checked(
+        &home,
+        "example",
+        |path| {
+            // Deterministically model a competing publisher replacing the
+            // directory between two filesystem calls, without timing sleeps.
+            if old.is_file() {
+                fs::rename(&dest, home.join("recovered"))?;
+                fs::rename(&replacement, &dest)?;
+                fs::read(&old).context("reading previous generation")?;
+            }
+            ready(path, INPUTS)
+        },
+        |_| panic!("replacement should be reused"),
+    )?;
+    assert_eq!(validated, dest);
+    assert!(ready(&dest, INPUTS)?);
+    assert!(published(Err(io::Error::from(io::ErrorKind::PermissionDenied).into())).is_err());
+    Ok(())
+}
+
+#[test]
 fn offline_install_verifies_zip_before_reuse() -> Result<()> {
     let temp = tempdir()?;
     let tools = Tools::in_directory(temp.path(), true)?;
