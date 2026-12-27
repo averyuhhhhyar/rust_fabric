@@ -1,0 +1,53 @@
+    private static final java.lang.ref.ReferenceQueue<ServerGamePacketListenerImpl> expired =
+        new java.lang.ref.ReferenceQueue<>();
+    private static final java.util.HashMap<PlaySession, PlaySession> sessions = new java.util.HashMap<>();
+    private static PlaySession recent;
+    private static long nextSession;
+
+    // Packet listeners may implement value equality. Compare only identity,
+    // even on hash collisions, and never call listener methods under the lock.
+    private static final class PlaySession extends java.lang.ref.WeakReference<ServerGamePacketListenerImpl> {
+        private final int hash;
+        private long token;
+
+        PlaySession(ServerGamePacketListenerImpl connection) {
+            super(connection, expired);
+            hash = System.identityHashCode(connection);
+        }
+
+        @Override
+        public int hashCode() {
+            return hash;
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            if (other == this) return true;
+            var connection = get();
+            return connection != null && other instanceof PlaySession peer && peer.refersTo(connection);
+        }
+    }
+
+    // Listener identity survives respawn, but never reconnect. The weak keys
+    // do not pin disconnected worlds. No user code runs while holding the lock.
+    private static synchronized long session(ServerGamePacketListenerImpl connection) {
+        // Repeated sends to one peer need no new key. Drain stale keys on
+        // switches, before retaining another listener identity.
+        if (recent != null && recent.refersTo(connection)) return recent.token;
+        for (int i = 0; i < 8; ++i) {
+            var ref = expired.poll();
+            if (ref == null) break;
+            sessions.remove(ref);
+        }
+        var key = new PlaySession(connection);
+        var peer = sessions.get(key);
+        if (peer == null) {
+            key.token = nextSession = Math.incrementExact(nextSession);
+            sessions.put(key, key);
+            peer = key;
+        }
+        recent = peer;
+        // Keep the referent alive through lookup and publication of its weak key.
+        java.lang.ref.Reference.reachabilityFence(connection);
+        return peer.token;
+    }

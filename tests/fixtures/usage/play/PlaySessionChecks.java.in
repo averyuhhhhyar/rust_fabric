@@ -1,0 +1,43 @@
+package dev.rustfabric.usage;
+
+// Compile the production session implementation against a listener whose
+// equality methods cannot be called. No game or native library is loaded.
+public final class PlaySessionChecks {
+    private static final class ServerGamePacketListenerImpl {
+        @Override
+        public int hashCode() {
+            throw new AssertionError("PLAY used the listener hash");
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            throw new AssertionError("PLAY used listener equality");
+        }
+    }
+
+@PLAY_SESSIONS@
+    public static void main(String[] args) {
+        var first = new ServerGamePacketListenerImpl();
+        var next = new ServerGamePacketListenerImpl();
+        long token = session(first);
+        var old = recent;
+        assert token > 0 && session(first) == token;
+        long replacement = session(next);
+        assert replacement > token && session(first) == token;
+        assert session(next) == replacement;
+        // Simulate collection without relying on GC timing.
+        old.clear();
+        assert old.enqueue();
+        java.lang.ref.Reference.reachabilityFence(first);
+        long third = session(new ServerGamePacketListenerImpl());
+        assert third > replacement && !sessions.containsKey(old);
+        assert session(next) == replacement;
+        nextSession = Long.MAX_VALUE;
+        try {
+            session(new ServerGamePacketListenerImpl());
+            throw new AssertionError("PLAY token wrapped");
+        } catch (ArithmeticException expected) {
+            assert session(next) == replacement && nextSession == Long.MAX_VALUE;
+        }
+    }
+}

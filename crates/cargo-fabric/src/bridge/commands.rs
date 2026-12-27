@@ -45,14 +45,22 @@ pub(super) fn compile(m: &Mod, plan: &Plan, tmp: &Path, javac: &mut Command) -> 
 }
 
 fn context_source(plan: &Plan) -> String {
-    selected(
+    let source = selected(
         include_str!("../../../../java/bridge/ServerCommands.java.in"),
         |key| plan.includes(key),
-    )
-    .replace(
-        "@PLAY@",
-        include_str!("../../../../java/bridge/ServerPlay.java.in"),
-    )
+    );
+    if !plan.includes("server.play") {
+        return source;
+    }
+    source
+        .replace(
+            "@PLAY@",
+            include_str!("../../../../java/bridge/ServerPlay.java.in"),
+        )
+        .replace(
+            "@PLAY_SESSIONS@",
+            include_str!("../../../../java/bridge/ServerPlaySessions.java.in"),
+        )
 }
 
 fn biome_methods(plan: &Plan) -> String {
@@ -105,11 +113,20 @@ fn block_methods(plan: &Plan) -> String {
     )
 }
 
-pub(super) fn check(class: Option<&[u8]>, prefix: &str, plan: &Plan) -> Result<()> {
+pub(super) fn check(
+    class: Option<&[u8]>,
+    prefix: &str,
+    plan: &Plan,
+    has_play_session: bool,
+) -> Result<()> {
     use cafebabe::MethodAccessFlags as Method;
     ensure!(
         class.is_some() == plan.includes("server.context"),
         "unexpected or missing ServerCommands class"
+    );
+    ensure!(
+        !has_play_session || plan.includes("server.play"),
+        "unexpected PLAY session helper"
     );
     let Some(bytes) = class else {
         return Ok(());
@@ -120,6 +137,19 @@ pub(super) fn check(class: Option<&[u8]>, prefix: &str, plan: &Plan) -> Result<(
         *adapter.this_class == format!("{prefix}/ServerCommands"),
         "wrong server command class"
     );
+    if plan.includes("server.play") {
+        // Earlier JARs with the same wire version keep sessions in a map
+        // without a helper. Require the nested class only for the new field.
+        let session = format!("L{prefix}/ServerCommands$PlaySession;");
+        ensure!(
+            adapter
+                .fields
+                .iter()
+                .any(|field| field.descriptor.to_string() == session)
+                == has_play_session,
+            "unexpected or missing PLAY session helper"
+        );
+    }
     let blocks = plan.includes("server.blocks");
     let entities = plan.includes("server.block_entities");
     for (name, descriptor, enabled) in [
@@ -308,12 +338,13 @@ mod tests {
             for marker in [
                 "ServerPlayNetworking",
                 "NativeBridge.playDispatch",
+                "class PlaySession",
                 "playConnection()",
                 "sendPlay(",
             ] {
                 assert_eq!(code.contains(marker), key == "server.play");
             }
-            assert!(!code.contains("@PLAY@"));
+            assert!(!code.contains("@PLAY@") && !code.contains("@PLAY_SESSIONS@"));
         }
         Ok(())
     }
@@ -481,7 +512,12 @@ mod tests {
         for (prefix, key, plan) in emitted {
             let classes = root.join(&prefix);
             let adapter = fs::read(classes.join("ServerCommands.class"))?;
-            check(Some(&adapter), &prefix, &plan)?;
+            check(
+                Some(&adapter),
+                &prefix,
+                &plan,
+                classes.join("ServerCommands$PlaySession.class").exists(),
+            )?;
             assert_eq!(
                 classes.join("SectionRead.class").exists(),
                 key == "server.snapshot_into"

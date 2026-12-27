@@ -4,10 +4,6 @@
     private record PlayRoute(CustomPacketPayload.Type<PlayData> type, int maximum) {}
 
     private static final java.util.List<PlayRoute> playRoutes = new java.util.ArrayList<>();
-    private static final java.util.WeakHashMap<ServerGamePacketListenerImpl, Long> sessions =
-        new java.util.WeakHashMap<>();
-    private static long nextSession;
-
     private static StreamCodec<RegistryFriendlyByteBuf, PlayData> playCodec(
             CustomPacketPayload.Type<PlayData> type, int maximum) {
         return StreamCodec.of((buffer, payload) -> {
@@ -56,12 +52,7 @@
         return player.connection == connection && connection.player == player ? connection : null;
     }
 
-    // Listener identity survives respawn, but never reconnect. The weak keys
-    // do not pin disconnected worlds. No user code runs while holding the lock.
-    private static synchronized long session(ServerGamePacketListenerImpl connection) {
-        return sessions.computeIfAbsent(connection, unused -> nextSession = Math.incrementExact(nextSession));
-    }
-
+@PLAY_SESSIONS@
     private long playConnection() {
         var server = source.getServer();
         if (!server.isSameThread()) return 0;

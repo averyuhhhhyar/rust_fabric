@@ -125,6 +125,14 @@ fn checked_usage_play_channel() -> Result<()> {
         if play {
             let classes = tempfile::tempdir()?;
             let sources = project.root.join("tests/fixtures/usage/play");
+            let sessions = classes.path().join("PlaySessionChecks.java");
+            fs::write(
+                &sessions,
+                fs::read_to_string(sources.join("PlaySessionChecks.java.in"))?.replace(
+                    "@PLAY_SESSIONS@",
+                    include_str!("../../../java/bridge/ServerPlaySessions.java.in"),
+                ),
+            )?;
             tools::run(
                 tools
                     .java("javac")?
@@ -140,7 +148,15 @@ fn checked_usage_play_channel() -> Result<()> {
                     .arg("-d")
                     .arg(classes.path())
                     .arg(sources.join("FabricLoader.java"))
-                    .arg(sources.join("PlayChecks.java")),
+                    .arg(sources.join("PlayChecks.java"))
+                    .arg(&sessions),
+            )?;
+            tools::run(
+                tools
+                    .java("java")?
+                    .args(["-ea", "-cp"])
+                    .arg(classes.path())
+                    .arg("dev.rustfabric.usage.PlaySessionChecks"),
             )?;
             for scenario in ["complete", "rejected"] {
                 tools::run(
@@ -163,6 +179,7 @@ fn checked_usage_play_channel() -> Result<()> {
             "ServerCommands",
             "ServerCommands$PlayData",
             "ServerCommands$PlayRoute",
+            "ServerCommands$PlaySession",
         ] {
             assert_eq!(
                 archive

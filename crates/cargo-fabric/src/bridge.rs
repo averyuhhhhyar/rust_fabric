@@ -687,6 +687,7 @@ pub fn package(
             .map(AsRef::as_ref),
         &prefix,
         &plan,
+        files.contains_key(&format!("{prefix}/ServerCommands$PlaySession.class")),
     )?;
     let headers = manifest::encode(&project.package.metadata["fabric"], |path| {
         files.contains_key(path)
@@ -1030,7 +1031,14 @@ fn inspect(project: &Project, jar: &Path) -> Result<String> {
         Err(zip::result::ZipError::FileNotFound) => None,
         Err(e) => return Err(e.into()),
     };
-    commands::check(commands, &prefix, &plan)?;
+    commands::check(
+        commands,
+        &prefix,
+        &plan,
+        archive
+            .index_for_name(&format!("{prefix}/ServerCommands$PlaySession.class"))
+            .is_some(),
+    )?;
     ensure!(
         archive
             .by_name(&format!("{prefix}/ServerCommands$TransferScope.class"))
