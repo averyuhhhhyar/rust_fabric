@@ -126,6 +126,18 @@ final class CommandSession extends LocalSession implements ToolInput.Owner, Live
         }
     }
 
+    @Override public boolean isTracingActions() {
+        if (bindingId == 0 || liveServer() == null) return super.isTracingActions();
+        return SessionPolicy.tracing(identity, -1) == 1;
+    }
+
+    @Override public void setTracingActions(boolean enabled) {
+        if (bindingId != 0 && liveServer() != null && SessionPolicy.tracing(identity, enabled ? 1 : 0) < 0) {
+            throw new IllegalStateException("Cannot change tracing during an operation");
+        }
+        super.setTracingActions(enabled);
+    }
+
     @Override public void setUseServerCUI(boolean enabled) {
         if (bindingId != 0 && liveServer() != null) writeProfile(enabled ? DRAW_ON : DRAW_OFF, EMPTY);
         super.setUseServerCUI(enabled);

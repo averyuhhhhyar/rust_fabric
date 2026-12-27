@@ -97,6 +97,19 @@ fn packed_rows<E>(
 }
 
 impl Trace {
+    pub(crate) fn active(&self) -> bool {
+        self.active
+    }
+
+    pub(crate) fn set_active(&mut self, active: bool) {
+        if active != self.active {
+            *self = Self {
+                active,
+                ..Self::default()
+            };
+        }
+    }
+
     pub(crate) fn record(&mut self, at: Point, rejected: bool) {
         self.attempt(at, if rejected { BLOCK } else { 0 });
     }
@@ -269,14 +282,15 @@ pub(super) fn watchdog(_call: &mut Call, args: &mut Arguments) -> Result<()> {
 }
 
 pub(super) fn toggle(call: &mut Call, args: &mut Arguments) -> Result<()> {
-    let previous = call.state.trace.active;
+    let previous = call.state.trace.active();
     let mode = args.next().map(parse).transpose()?.unwrap_or(!previous);
     args.finish()?;
     let name = if mode { "active" } else { "inactive" };
     if previous == mode {
         return Err(Error::message(format!("Trace mode already {name}.")));
     }
-    call.state.trace.active = mode;
+    let id = call.source.player_id()?.unwrap_or_default();
+    crate::local_session::set_command_tracing(&id, call.state, mode)?;
     call.info(format!("Trace mode now {name}."))
 }
 

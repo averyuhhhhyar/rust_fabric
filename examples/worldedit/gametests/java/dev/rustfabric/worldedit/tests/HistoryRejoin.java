@@ -68,6 +68,14 @@ final class HistoryRejoin {
                                 .containsKey(Capability.WORLDEDIT_CUI);
                             test.assertTrue(!session.hasCUISupport() && !CuiEvents.send(player, "s|cuboid"),
                                 "Unnegotiated CUI session");
+                            var command = player.createCommandSourceStack();
+                            server.getCommands().performPrefixedCommand(command, "/we trace active");
+                            test.assertTrue(session.isTracingActions(), "Trace command did not reach the API");
+                            session.setTracingActions(false);
+                            server.getCommands().performPrefixedCommand(command, "/we trace");
+                            test.assertTrue(session.isTracingActions(), "Trace API did not reach the command");
+                            session.setTracingActions(false);
+                            System.out.println("RF_TRACE API and command agree");
                             overlay(test, actor, session, player, channel, point);
                             if (owned) {
                                 server.getCommands().performPrefixedCommand(player.createCommandSourceStack(), "/we cui");

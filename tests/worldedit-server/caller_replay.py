@@ -47,6 +47,7 @@ OBSERVATIONS = {
     "PaginationChecks": 29,
     "ArgumentChecks": 23,
     "HelpChecks": 24,
+    "TraceChecks": 8,
     "BlockMapChecks": 10,
     "ConvolutionChecks": 65,
     "PatternChecks": 13,
@@ -301,6 +302,12 @@ CHECKS = {
             "gson.GsonComponentSerializer",
         )
     ],
+    "TraceChecks": [
+        "com.sk89q.worldedit.EditSessionBuilder",
+        "com.sk89q.worldedit.extent.TracingExtent",
+        "com.sk89q.worldedit.extent.TracingExtent$Action",
+        "com.sk89q.worldedit.event.extent.EditSessionEvent",
+    ],
     "BlockMapChecks": [
         "com.sk89q.worldedit.util.collection.BlockMap",
         "com.sk89q.worldedit.internal.block.BlockStateIdAccess",
@@ -531,6 +538,11 @@ def windows_jvm(java):
 
 # Check origins for partially implemented owners without claiming their entire public surface.
 ORIGINS_ONLY = {
+    "TraceChecks": [
+        "com.sk89q.worldedit.util.collection.BlockMap",
+        "com.sk89q.worldedit.EditSession",
+        "com.sk89q.worldedit.LocalSession",
+    ],
     "CommonRegistryChecks": ["com.sk89q.worldedit.extension.platform.PlatformManager"],
     "DefaultSelectorChecks": [
         "com.sk89q.worldedit.LocalSession",
@@ -618,6 +630,7 @@ EXPORTS = {
     "ArgumentChecks": ("CommandArguments", "WorldEdit"),
     "HelpChecks": ("SideEffects", "SideEffectBox"),
     "StyleChecks": ("StyleFormat", "StyleSerializer"),
+    "TraceChecks": ("BlockMapIndex", "BlockMap"),
     "BlockMapChecks": ("BlockMapIndex", "BlockMap"),
     "ConvolutionChecks": ("Convolution", "Kernel"),
     "SideEffectsChecks": ("SideEffects", "SideEffectSet"),

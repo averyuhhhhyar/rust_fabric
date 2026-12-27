@@ -26,6 +26,7 @@ pub(super) struct Policy {
     pending_effects: Cell<Option<EffectOrigin>>,
     blocks: Cell<Option<i32>>,
     timeout: Cell<Option<i32>>,
+    tracing: Cell<bool>,
     // Before explicit publication preserve the dimension-local fallback
     // used by a non-locatable command source.
     placement: Cell<Option<Placement>>,
@@ -39,6 +40,7 @@ impl Policy {
         state.effects = self.effects.get();
         state.change_limit = self.blocks.get();
         state.timeout = self.timeout.get();
+        state.trace.set_active(self.tracing.get());
         if let Some(anchor) = self.placement.get() {
             state.set_placement(anchor);
         }
@@ -136,6 +138,7 @@ fn reorder(identity: &[u8], action: i32) -> i32 {
                 entry.policy.pending_effects.set(None);
                 entry.policy.blocks.set(None);
                 entry.policy.timeout.set(None);
+                entry.policy.tracing.set(false);
                 entry.policy.placement.set(Some(Placement::default()));
             }
             match entry.policy.mode.get() {
@@ -343,6 +346,37 @@ fn place(identity: &[u8], index: i32, x: i32, y: i32, z: i32) -> i32 {
     })
 }
 
+// Tracing belongs to the actor. Failed locations belong to one operation and
+// are never copied to another dimension or exposed to a nested edit.
+pub(crate) fn set_command_tracing(
+    key: &str,
+    state: &mut super::LocalSession,
+    active: bool,
+) -> crate::Result<()> {
+    SESSIONS
+        .with_borrow(|all| all.get(key).map(|entry| entry.policy.tracing.set(active)))
+        .ok_or_else(|| crate::Error::message("The edit session has closed."))?;
+    state.trace.set_active(active);
+    Ok(())
+}
+
+#[fabric::java_export(class = "dev.rustfabric.worldedit.SessionPolicy", abi = "panama")]
+fn tracing(identity: &[u8], action: i32) -> i32 {
+    let Ok(key) = str::from_utf8(identity) else {
+        return -1;
+    };
+    if key.is_empty() {
+        return -1;
+    }
+    match action {
+        -1 => SESSIONS.with_borrow(|all| {
+            i32::from(all.get(key).is_some_and(|entry| entry.policy.tracing.get()))
+        }),
+        0 | 1 => write(key, action, |policy| policy.tracing.set(action == 1)),
+        _ => -1,
+    }
+}
+
 fn write(key: &str, result: i32, apply: impl FnOnce(&Policy)) -> i32 {
     SESSIONS.with_borrow_mut(|all| {
         let entry = all.entry(key.to_owned()).or_default();
@@ -358,6 +392,38 @@ fn write(key: &str, result: i32, apply: impl FnOnce(&Policy)) -> i32 {
 mod tests {
     use super::*;
     use crate::local_session::{clear, existing, for_actor};
+
+    #[test]
+    fn tracing_follows_the_actor_but_never_toggles_a_busy_operation() {
+        clear();
+        assert_eq!(tracing(b"a", -1), 0);
+        assert_eq!(tracing(b"a", 2), -1);
+        assert_eq!(tracing(&[0xff], 1), -1);
+        assert_eq!(tracing(b"", 1), -1);
+        assert!(existing("a").is_none());
+        assert_eq!(tracing(b"a", 1), 1);
+        let owner = existing("a").unwrap();
+        {
+            let mut actor = owner.borrow_mut();
+            let state = actor.in_world("one".into()).0;
+            assert!(state.trace.active());
+            assert_eq!(tracing(b"a", 0), -2);
+            assert_eq!(tracing(b"a", -1), 1);
+            set_command_tracing("a", state, false).unwrap();
+            assert!(!state.trace.active());
+            assert_eq!(tracing(b"a", -1), 0);
+            let state = actor.in_world("two".into()).0;
+            assert!(!state.trace.active());
+            set_command_tracing("a", state, true).unwrap();
+            assert!(actor.in_world("one".into()).0.trace.active());
+        }
+        assert_eq!(tracing(b"b", -1), 0);
+        super::super::disconnect("a");
+        assert_eq!(tracing(b"a", -1), 1);
+        assert_eq!(reorder(b"a", -1), 2);
+        assert!(!owner.borrow_mut().current_mut().unwrap().trace.active());
+        clear();
+    }
 
     #[test]
     fn nested_leave_survives_busy_lookups_and_only_retires_the_old_connection() {

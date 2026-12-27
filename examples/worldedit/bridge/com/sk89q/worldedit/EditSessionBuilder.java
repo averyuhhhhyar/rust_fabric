@@ -15,6 +15,13 @@ public final class EditSessionBuilder {
     private Actor actor;
     private BlockBag bag;
     private int limit = -1;
+    private boolean tracing;
+
+    public boolean isTracing() { return tracing; }
+    public EditSessionBuilder tracing(boolean enabled) {
+        tracing = enabled;
+        return this;
+    }
 
     EditSessionBuilder(EventBus events) { this.events = events; }
 
@@ -35,5 +42,5 @@ public final class EditSessionBuilder {
         return world(current).actor(actor);
     }
 
-    public EditSession build() { return new EditSession(events, world, limit, bag, actor); }
+    public EditSession build() { return new EditSession(events, world, limit, bag, actor, tracing); }
 }

@@ -5,7 +5,7 @@ pub(crate) mod expiry;
 mod order;
 pub(crate) use order::{
     EffectOrigin, SessionLimit, clipboard as exchange, mask, set_command_effects,
-    set_command_order, set_command_placement, snapshot, zone,
+    set_command_order, set_command_placement, set_command_tracing, snapshot, zone,
 };
 mod placement;
 mod preference;

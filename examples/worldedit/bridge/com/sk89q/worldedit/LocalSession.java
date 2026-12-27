@@ -83,6 +83,8 @@ public class LocalSession {
     private transient Mask mask;
     private transient boolean useInventory;
     private transient boolean tickingWatchdog = true;
+    private transient boolean tracing;
+    private transient boolean announced;
     private transient List<Countable<BlockState>> lastDistribution;
     // Constructing a session for selection alone need not load the native effects adapter.
     @SuppressWarnings("deprecation")
@@ -149,7 +151,7 @@ public class LocalSession {
         else if (actor instanceof Locatable location && location.getExtent() instanceof World current) world = current;
 
         var builder = WorldEdit.getInstance().newEditSessionBuilder()
-            .world(world).actor(actor).maxBlocks(getBlockChangeLimit());
+            .world(world).actor(actor).maxBlocks(getBlockChangeLimit()).tracing(isTracingActions());
         if (actor.isPlayer() && actor instanceof Player player) builder.blockBag(getBlockBag(player));
         var session = builder.build();
         Request.applyIfPresent(request -> request.setEditSession(session));
@@ -195,7 +197,7 @@ public class LocalSession {
     private static EditSession archived(World world) {
         // This stores past changes. Only the actual replay target is a new
         // operation and posts construction events to registered listeners.
-        return new EditSession(new EventBus(), world, -1, null, null);
+        return new EditSession(new EventBus(), world, -1, null, null, false);
     }
 
     public EditSession undo(BlockBag bag, Actor actor) {
@@ -448,6 +450,15 @@ public class LocalSession {
     public void setLastScript(String lastScript) {
         this.lastScript = lastScript;
         dirty.set(true);
+    }
+
+    public boolean isTracingActions() { return tracing; }
+    public void setTracingActions(boolean enabled) { tracing = enabled; }
+
+    public void tellVersion(Actor actor) {
+        if (announced) return;
+        announced = true;
+        actor.sendAnnouncements();
     }
 
     public boolean shouldUseServerCUI() { return useServerCUI; }

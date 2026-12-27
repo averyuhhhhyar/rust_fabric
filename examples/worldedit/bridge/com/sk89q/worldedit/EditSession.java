@@ -104,28 +104,30 @@ public class EditSession implements Extent, AutoCloseable {
     private final ChangeSetExtent history;
     private final MaskingExtent filter;
     private final BlockChangeLimiter limiter;
+    private final EditTrace trace;
     private final Extent beforeChange;
     private final Extent beforeReorder;
     private final Extent beforeHistory;
     private Mask mask;
 
     @SuppressWarnings("deprecation")
-    EditSession(EventBus bus, World world, int maxBlocks, BlockBag bag, Actor actor) {
+    EditSession(EventBus bus, World world, int maxBlocks, BlockBag bag, Actor actor, boolean tracing) {
         Objects.requireNonNull(bus);
         if (maxBlocks < -1) throw new IllegalArgumentException("maxBlocks >= -1 required");
+        trace = tracing ? new EditTrace(actor) : null;
         this.world = world;
         if (world == null) {
             batch = null;
             chunks = null;
             effects = null;
             survival = new SurvivalModeExtent(new NullExtent(), NullWorld.getInstance());
-            inventory = new BlockBagExtent(survival, bag);
+            inventory = new BlockBagExtent(track(survival), bag);
             history = null;
             reorderMode = ReorderMode.MULTI_STAGE;
-            reorder = new MultiStageReorder(inventory);
-            filter = new MaskingExtent(reorder, Masks.alwaysTrue());
-            limiter = new BlockChangeLimiter(filter, maxBlocks);
-            beforeChange = beforeReorder = beforeHistory = limiter;
+            reorder = new MultiStageReorder(track(inventory));
+            filter = new MaskingExtent(track(reorder), Masks.alwaysTrue());
+            limiter = new BlockChangeLimiter(track(filter), maxBlocks);
+            beforeChange = beforeReorder = beforeHistory = track(limiter);
             return;
         }
 
@@ -133,21 +135,23 @@ public class EditSession implements Extent, AutoCloseable {
         var watchdog = WorldEdit.getInstance().getPlatformManager().queryCapability(Capability.GAME_HOOKS)
             .getWatchdog();
         effects = new SideEffectExtent(world);
-        survival = new SurvivalModeExtent(watch(effects, watchdog), world);
-        var cache = new LastAccessExtentCache(new ChunkLoadingExtent(survival, world));
+        survival = new SurvivalModeExtent(watch(track(effects), watchdog), world);
+        var loading = track(new ChunkLoadingExtent(track(survival), world));
+        var cache = track(new LastAccessExtentCache(loading));
         inventory = new BlockBagExtent(cache, bag);
-        var inner = wrap(bus, event, Stage.BEFORE_CHANGE, inventory);
-        beforeChange = new DataValidatorExtent(inner, world);
+        var inner = wrap(bus, event, Stage.BEFORE_CHANGE, track(inventory));
+        beforeChange = track(new DataValidatorExtent(inner, world));
         batch = new BatchingExtent(inner);
-        reorder = new MultiStageReorder(batch, false);
-        chunks = new ChunkBatchingExtent(reorder, false);
-        var middle = wrap(bus, event, Stage.BEFORE_REORDER, chunks);
+        reorder = new MultiStageReorder(track(batch), false);
+        chunks = new ChunkBatchingExtent(track(reorder), false);
+        var middle = wrap(bus, event, Stage.BEFORE_REORDER, track(chunks));
         var observed = watch(middle, watchdog);
-        beforeReorder = new DataValidatorExtent(observed, world);
+        beforeReorder = track(new DataValidatorExtent(observed, world));
         history = new ChangeSetExtent(observed, changes);
-        filter = new MaskingExtent(history, Masks.alwaysTrue());
-        limiter = new BlockChangeLimiter(filter, maxBlocks);
-        beforeHistory = new DataValidatorExtent(wrap(bus, event, Stage.BEFORE_HISTORY, limiter), world);
+        filter = new MaskingExtent(track(history), Masks.alwaysTrue());
+        limiter = new BlockChangeLimiter(track(filter), maxBlocks);
+        var outer = wrap(bus, event, Stage.BEFORE_HISTORY, track(limiter));
+        beforeHistory = track(new DataValidatorExtent(outer, world));
         effects.setPostEditSimulationEnabled(true);
     }
 
@@ -155,13 +159,19 @@ public class EditSession implements Extent, AutoCloseable {
         if (watchdog == null) return extent;
         var ticking = new WatchdogTickingExtent(extent, watchdog);
         watchdogs.add(ticking);
-        return ticking;
+        return track(ticking);
     }
 
-    private static Extent wrap(EventBus bus, EditSessionEvent template, Stage stage, Extent extent) {
+    private Extent track(Extent extent) {
+        return trace == null ? extent : trace.wrap(extent);
+    }
+
+    private Extent wrap(EventBus bus, EditSessionEvent template, Stage stage, Extent extent) {
         var event = template.clone(stage);
         event.setExtent(extent);
+        event.setTracing(trace != null);
         bus.post(event);
+        if (trace != null) trace.layers.addAll(event.getTracingExtents());
         return event.getExtent();
     }
 
@@ -612,5 +622,8 @@ public class EditSession implements Extent, AutoCloseable {
     @Override public Operation commit() { return beforeHistory.commit(); }
     private void flush() { Operations.completeBlindly(commit()); }
     @Deprecated public void flushSession() { flush(); }
-    @Override public void close() { flush(); }
+    @Override public void close() {
+        flush();
+        if (trace != null) trace.report();
+    }
 }
