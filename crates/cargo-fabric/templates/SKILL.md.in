@@ -29,7 +29,7 @@ impl ClientModInitializer for ExampleMod {
             .once()
             .register(|client| {
                 let size = client.player().inventory()?.size()?;
-                println!("Inventory slots at login: {size}");
+                println!("Slots on the first eligible tick: {size}");
                 Ok(())
             });
     }
@@ -45,6 +45,8 @@ Import client events from `fabric::client::event` and common or server events fr
 ## Choose an event API
 
 Register during initialization and propagate binding errors with `?`. Return `Ok(())` for a notification. The mod shares one Java listener per event. Java views belong to the current callback.
+
+A synchronous event, server command, server-thread suggestion provider or PLAY receiver can register a new event listener. The first Java adapter for that event becomes available when the callback returns. Added listeners never join the invocation in progress. Register up front if a worker will change which events matter.
 
 - For decisions, return the requested `bool`, `InteractionResult` or `Option<InteractionResult>` inside `Ok`. Both registration methods run in order. Check the catalog policy. `FirstNonPass` continues with `InteractionResult::Pass` and `FirstNonNull` continues with `None`. Use parallel and async methods only for notifications.
 - `register(move |game| { ... })` accepts independent, movable closures. A single listener runs inline. Multiple ordinary callbacks can run concurrently and finish in the same tick. Capture a mutable Rust flag directly. The framework protects each listener and routes Java operations back to the game thread.
@@ -79,8 +81,9 @@ ClientTickEvents::END_CLIENT_TICK
 - The generated Java adapter decides eligibility on the game thread. Prefer this pattern over checking the GUI and reading inventory data on every tick. `require_player()` captures an infallible `player()` and `require_world()` captures `world()`. These references expire with the event.
 - Use `.snapshot(Player::inventory())` when every eligible listener needs the inventory as it was before callbacks ran. Java captures it once and Rust shares immutable slots. A live `client.player().inventory()?.snapshot()?` makes sense if a preceding callback changed the inventory and you need those changes.
 - `.snapshot((Player::position(), Player::velocity(), Player::health()))` delivers a tuple of two `[f64; 3]` values and an `f32`. Order the fields as you want to receive them. Choose `.register_local(...)` for ordered application or `.register_async(|values| async move { ... })` for one pending Tokio future per listener by default. The owned data can outlive the tick.
-- Before `register_async` on an owned tick snapshot, choose `ordered()` or `max_concurrency::<N>()` and one of `skip_if_busy()`, `queue::<K>()` or `keep_latest()`. Saturation drops new work even when an edge consumed a delivery, except that `keep_latest()` replaces the waiting input. Use `cancel_on_disconnect()` for connection-specific work and `timeout(duration)` for a per-future deadline. Register on the client thread. Cancellation is cooperative, so a running poll may hold its slot across a reconnect. Verify identity again before applying results.
-- Combine typed tests with `&`, `|`, `!`, `.when(...)` and `.unless(...)`. Add `.when_rust(move |_| Ok(enabled()))` after a static filter for a runtime condition. It runs inside Rust.
+- For owned tick snapshots, `ordered()` runs one future at a time. `max_concurrency::<N>()` allows out-of-order completion. Choose one busy policy. `skip_if_busy()` drops new inputs, `queue::<K>()` holds up to K more in arrival order, and `keep_latest()` replaces the single waiting input. Even a dropped match can consume an edge or `take` allowance. A `timeout(duration)` starts when work begins.
+- Register on the client thread. With `cancel_on_disconnect()`, disconnecting or replacing a connection discards its waiting inputs and requests cancellation even if no snapshot matches. Changing dimension alone keeps the work alive. A running poll can still finish. Recheck the session on the game thread before applying results.
+- Combine typed tests with `&`, `|`, `!`, `.when(...)` and `.unless(...)`. For a runtime condition on a live tick, use `.when_rust(move |_| Ok(enabled())).register(...)`. The guard runs in Rust after Java advances the filter state.
 - Use `.every::<20>().offset::<3>()`, `.cooldown::<5>()`, `.skip::<2>()`, `.take::<4>()` or `.once()` on client, server and level ticks. Client screen and player tests support `.on_enter()`, `.on_exit()`, `.on_change()` and `.debounce::<N>()`. Edge state starts false. `.require_player().changed(Player::selected_slot())` observes a baseline first. Movement selectors include `block_position()` and `chunk_position()`. World and player replacement reset this history.
 - A missing or replaced player resets `require_player().on_exit()` without firing. Use the disconnect event to clean up. Tick eligibility uses entry values even if a callback subsequently changes the GUI.
 - Use `AttackBlockCallback::EVENT.server_side().main_hand().register_local(...)` for a server tool. Both hand and logical side are immutable for each invocation. The two attack and three use callbacks support either side and either hand. Check a held stack, targeted block and permissions inside the listener, since an earlier listener may have changed them.
@@ -107,7 +110,7 @@ fn register_ping() -> Result<(), RegistrationError> {
 }
 ```
 
-Validate requests and permissions on the server thread. Copy any bytes you need after the callback. A reconnect invalidates `peer`. Treat `Ok(false)` from `send` as an undelivered reply. Use `send_unannounced` only after explicit negotiation. If another mod owns the codec, add `.unless_mod_loaded("other_mod")` to the static channel constructor.
+Validate requests and permissions on the server thread. Copy any bytes you need after the callback. The `peer` token identifies the connection. It survives respawn on that connection and expires on reconnect. Treat `Ok(false)` from `send` as an undelivered reply. Use `send_unannounced` only after explicit negotiation. If another mod owns the codec, add `.unless_mod_loaded("other_mod")` to the static channel constructor.
 
 ## Check the selected bindings
 
@@ -119,7 +122,8 @@ Packaging discovers reachable Rust calls, including calls in other crates and ma
 - If your adapter needs legacy Kyori Text, add `[[package.metadata.fabric.java-relocated]]` with `library = "kyori-text-api-3.0.4"` and `packages = { "net.kyori.text" = "org.example.mod.text", "net.kyori.minecraft" = "org.example.mod.keys" }`. Use packages unique to your mod and import the relocated types. Cargo Fabric bundles those classes and the MIT notice.
 - Prefer a typed binding when one exists. For an uncovered Java member, declare a function with `#[fabric::java_method(class = "java.lang.Math", name = "abs")]` and the signature `fn abs(java: &mut Java, value: i32) -> fabric::Result<i32> {}`. Import `fabric::java::Java`. Use a view's `with_java` on the owning thread. Other kinds include `virtual`, `constructor`, `get`, `set`, `get_static` and `set_static`. For a virtual call pass a borrowed `JObject` after the Java context.
 - Expose a free Rust function with `#[fabric::java_export(class = "dev.example.Calculator", name = "sum")]`. The generated Java method is static. Use a distinct Java package per mod.
-- For a mixin use a fully qualified owner, an exact JVM descriptor, and the least invasive injection that works. Example attribute `#[fabric::mixin(class = "net.minecraft.util.Mth", method = "square(I)I", kind = "modify_return")]` on `fn result(value: i32) -> i32 { value }`. The default injection runs at the head. Validate a mixin in an actual game launch on the side that loads its target.
+- For slice arguments, `#[fabric::java_export(class = "dev.example.Mesh", abi = "panama", segments = "copy")]` on `fn copy(src: &[u8], dst: &mut [u8])` generates Java array and `MemorySegment` overloads. Java stages arrays and copies mutable results back on success. Direct segments must be aligned, initialized native memory from `Arena.ofConfined()`. A failed call can leave partial direct writes. Reads can overlap. Keep writable ranges exclusive, including nested calls. Reusing the same nonempty array for two arguments fails if either is writable.
+- For a mixin use a fully qualified owner, an exact JVM descriptor, and the least invasive injection that works. Example attribute `#[fabric::mixin(class = "net.minecraft.util.Mth", method = "square(I)I", kind = "modify_return")]` on `fn result(value: i32) -> i32 { value }`. `modify_return` defaults to `RETURN`. Ordinary injections default to `HEAD`. Validate a mixin in an actual game launch on the side that loads its target.
 - Use `cargo fabric api --statics square` and `cargo fabric coverage --json` for the static translation report. Native functions such as `fabric::statics::mth::square_i32` return a separate `StaticError` on failure. They use pinned original behavior, bypass JVM initialization and later mixins, and affect only explicit Rust calls. Use the Java path when live Java behavior matters. Plain Cargo checks use signatures. Package the mod to link the translated bodies.
 
 ## Batch reads and writes
@@ -145,10 +149,16 @@ Record commands only on the borrowed command buffer. Leave submission and device
 
 Use an optimized JAR for timing. On Linux x86-64, build it with `cargo fabric package --target linux-x86_64` and install it in an isolated profile. `cargo fabric run client` uses a debug build. Compare equivalent behavior, worlds, camera paths and graphics settings with VSync off and unlimited FPS. Warm up each run. Repeat in independent JVMs and report frame times, FPS, CPU and memory with run-to-run variation. Keep profiling and competing builds out of timed comparisons.
 
+## Reuse Java output
+
+Keep the JAR and its `.bindings.json` together under `target/fabric`. A Rust edit can change the generated adapters. Look for `Reusing verified Java adapters` when the JAR digest matches the receipt and the managed JDK, ordered classpath, compiler options, source names and bytes still match. Setting `RUST_FABRIC_JDK` or `JAVA_TOOL_OPTIONS` disables this reuse.
+
+With default profiles the packager can also reuse verified classes between `--debug` and `--target <host>`. Even after `javac` runs, it can copy unchanged compressed entries from the previous verified JAR for the requested variant. Always let the packager update native libraries and their checksums together.
+
 ## Verify and distribute
 
 1. Run `cargo fmt --check`, `cargo check`, `cargo clippy --all-targets -- -D warnings` and `cargo test`. The first package or game launch may need network access. The CLI provisions its JDK, Gradle and other tools.
-2. Use `cargo fabric build --debug` for a host-only dev JAR. Rebuild the same variant after Rust edits. Keep the previous JAR and `.bindings.json` together so the packager can skip `javac` when Java inputs are unchanged. Never replace native files by hand because the packager verifies their checksums. Use `cargo fabric run client` to launch locally. Keep any server EULA decision with the user.
-3. Use `cargo fabric build` or its alias `cargo fabric package` for a portable optimized release with Linux x86-64, Windows x86-64 and both Mac architectures. Each JVM extracts only its matching library. Keep `--native` for a host CPU build. Use `--target linux-x86_64` for one portable platform. Use `--debuginfo` for release symbols or repeat `--rustc-arg=-Cforce-frame-pointers=yes` with other supported codegen flags. A named Cargo profile works with `--profile`.
-4. Check the printed path with `cargo fabric test --jar <path>`. Add `--client` or `--server` for GameTests. With `--client`, select `--renderer vulkan` or `--renderer opengl`. Check the logs for the behavior the mod promises. Report compilation, native loading, and in-game verification separately for each target.
+2. Use `cargo fabric build --debug` for a host-only dev JAR. Use `cargo fabric run client` to launch locally. Keep any server EULA decision with the user.
+3. Use `cargo fabric build` or its alias `cargo fabric package` for a portable optimized release with Linux x86-64, Windows x86-64 and both Mac architectures. Each JVM extracts only its matching library. Keep `--native` for a host CPU build. For Linux x86-64 verification, use `cargo fabric build --target linux-x86_64`. Use `--debuginfo` for release symbols or repeat `--rustc-arg=-Cforce-frame-pointers=yes` with other supported codegen flags. A named Cargo profile works with `--profile`.
+4. Check the printed path with `cargo fabric test --jar <path>`. Add `--client` or `--server` for GameTests. Run one client at a time. With `--client`, select `--renderer vulkan` or `--renderer opengl`. Check the logs for the behavior the mod promises. Report compilation, native loading, and in-game verification separately for each target.
 5. Install the JAR in the matching Fabric Loader profile with its declared dependencies, normally Fabric API. Check JVM architecture, Java version, native resources and loader logs for failures. Custom launchers may need `--enable-native-access=ALL-UNNAMED`.
