@@ -5,6 +5,7 @@
 mod context;
 mod convolution;
 mod eventbus;
+mod region_geometry;
 mod side_effects;
 mod strings;
 mod vector_sort;
