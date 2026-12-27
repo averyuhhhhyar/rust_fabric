@@ -20,6 +20,9 @@ pub struct ParseError {
     pub args: Vec<String>,
 }
 
+const INVALID_ESCAPE: &str = "worldedit.command.parse-error.invalid-escaped-character";
+const INVALID_ESCAPE_LABEL: &str = "Invalid escaped character: ";
+
 impl ParseError {
     fn new(translation_key: &'static str) -> Self {
         Self {
@@ -28,9 +31,28 @@ impl ParseError {
         }
     }
 
+    /// Java reports a single char after the backslash. A supplementary
+    /// character therefore ends the diagnostic with an unpaired high surrogate.
+    pub(crate) fn surrogate_message(&self, prefix: &str) -> Option<Vec<u16>> {
+        if self.translation_key != INVALID_ESCAPE {
+            return None;
+        }
+        let unit = self.args.first()?.encode_utf16().next()?;
+        if !matches!(unit, 0xd800..=0xdbff) {
+            return None;
+        }
+        Some(
+            prefix
+                .encode_utf16()
+                .chain(INVALID_ESCAPE_LABEL.encode_utf16())
+                .chain([unit])
+                .collect(),
+        )
+    }
+
     fn invalid_escape(c: char) -> Self {
         Self {
-            translation_key: "worldedit.command.parse-error.invalid-escaped-character",
+            translation_key: INVALID_ESCAPE,
             args: vec![c.to_string()],
         }
     }
@@ -46,9 +68,9 @@ impl std::fmt::Display for ParseError {
                 f.write_str("Expected whitespace after quote")
             }
             "worldedit.command.parse-error.unterminated-quote" => f.write_str("Unterminated quote"),
-            "worldedit.command.parse-error.invalid-escaped-character" => write!(
+            INVALID_ESCAPE => write!(
                 f,
-                "Invalid escaped character: {}",
+                "{INVALID_ESCAPE_LABEL}{}",
                 self.args.first().map_or("", String::as_str)
             ),
             _ => f.write_str(self.translation_key),
@@ -256,6 +278,26 @@ mod tests {
             }
         }
         assert!(quote("x", '/').is_err());
+    }
+
+    #[test]
+    fn only_supplementary_invalid_escapes_need_a_java_code_unit_reply() {
+        let prefix: Vec<_> = "⚠ Invalid escaped character: ".encode_utf16().collect();
+        for (input, high) in [
+            ("\\\u{10000}", 0xd800),
+            ("'a\\😀'", 0xd83d),
+            ("\"\\\u{10ffff}\"", 0xdbff),
+        ] {
+            for completion in [false, true] {
+                let error = parse(input, completion).unwrap_err();
+                let units = error.surrogate_message("⚠ ").unwrap();
+                assert_eq!(units.split_last(), Some((&high, prefix.as_slice())));
+            }
+        }
+        for input in ["\\a", "'\\α'", "'\\", "'a'x"] {
+            let error = parse(input, false).unwrap_err();
+            assert!(error.surrogate_message("⚠ ").is_none());
+        }
     }
 
     #[test]
