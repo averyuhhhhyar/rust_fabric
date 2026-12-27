@@ -162,6 +162,8 @@ Call `client.items()?`, `client.blocks()?` or their server equivalents to initia
 
 For a client renderer, [subscribe to loaded sections](docs/section-light.md) with `fabric::client::sections::Stream` for mapped blocks or `LitStream` for blocks with raw block and sky light. The [raytracing example](examples/raytrace/src/lib.rs) uses the block stream and receives Vulkan frames through Panama.
 
+Use a [Fabric mod protocol](docs/mod-protocols.md) to advertise a capability, require a compatible version or inspect a connected peer. Check the live channel separately before sending a packet.
+
 For server PLAY packets, register a static [`PlayChannel`](crates/fabric/src/server/play.rs) in `ModInitializer::on_initialize`. Limit incoming and outgoing payloads separately. Replies use the current player's connection token, which expires on reconnect. The [PLAY fixture](tests/fixtures/play/src/lib.rs) exercises replies, stale sessions and sharing a modpack with another codec owner.
 
 ## Optional Java launcher

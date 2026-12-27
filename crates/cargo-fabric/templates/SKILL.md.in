@@ -146,6 +146,17 @@ ClientTickEvents::END_CLIENT_TICK
 - Read event views before entering `commands::with_player`, `commands::with_server_player` or `view.with_java`. For example, save `let face = hit.direction()?;` first. Use that value and the supplied context inside the closure. Calling a sibling view on the same frame during this exclusive borrow returns `FabricError::TryLock`.
 - For CPU work, pass owned data to `fabric::tasks::BoundedTasks::try_submit_cpu` on Rayon. Use `try_submit_async` for an owned I/O future on Tokio. They share the queue's capacity. Handle rejection. Pair `queue.notify(&READY)` with `ServerTickEvents::END_SERVER_TICK.when_ready(&READY).register_local(...)`, using one static `fabric::tasks::Ready` signal. Drain the owner queue, recheck identity and permissions, then apply the results. Use `try_for_each_ready` to keep later results queued if delivery fails. Cancel outstanding work on shutdown.
 
+## Advertise a protocol
+
+During common initialization use `fabric::networking::{ModProtocol, ProtocolId}`
+and `ModProtocol::new(ProtocolId::feature("amber/maps")?, "Amber maps", "2.0.0").register()?`.
+Empty requirements are optional. Use `.requirements(client, server)` before
+registration only when rejecting an incompatible peer is intentional.
+Import `ProtocolPeer` in a local JOIN listener. Read `peer.remote_version(&id)?`
+for one ID or `peer.remote_protocols()?` for one owned snapshot. An advertisement
+can be absent when negotiation did not run. Recheck the actual connection on
+reconnect and verify packet availability and permissions separately.
+
 ## Handle a server PLAY packet
 
 Use one static channel per namespaced identifier. Call `register_ping()` in `ModInitializer::on_initialize` and handle registration errors there. The limits count incoming and outgoing bytes, in that order. The peer must agree on the raw byte format.

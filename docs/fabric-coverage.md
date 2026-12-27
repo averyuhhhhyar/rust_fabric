@@ -106,21 +106,35 @@ inspect the world independently of the Rust bindings.
   checks the corresponding screen. [Key mapping checks](../tests/fixtures/lifecycle/gametests/java/dev/rustfabric/tests/ClientKeyChecks.java)
   cover overlapping keys in different input contexts.
 
-The dedicated lifecycle fixture at `4b6968f` passed 18 Linux GameTests,
-including loot drops and advancement replacement. The client ran across
-two sessions. With instrumentation enabled, 226 invocations of the two
-aliased rendering events produced 226 native calls and 452 Rust listener
-calls. This alias check counts calls across frames, independently of the
-number of distinct event types.
+At `fc5293a3` the dedicated lifecycle fixture passed all 23 Linux
+GameTests. The client saved and reopened the custom dimension. The
+GameTest server uses a fixed dimension set, so its quarry check decodes
+the active pack entry against its registry instead. The two aliased
+rendering events produced 233 native calls and 466 Rust callbacks on the
+client. Those are calls across frames, independent of the distinct ID
+counts below.
 
-The [all-events fixture](../tests/fixtures/all-events) registered 226
-distinct callbacks in the preceding catalog. Its client observed 95 and
-its dedicated server 33, with 31 in common. That gives **97 distinct
-callbacks invoked** and 129 without a live trigger in that run.
-Seven of the 28 method-based screen callbacks ran. The seven model
-modifiers and per-item provider were added later. Count each callback ID
-once per scenario and keep first invocation, deliberate test invocations
-and natural gameplay observations separate.
+### Which callbacks fired?
+
+The [all-events fixture](../tests/fixtures/all-events) at `256866ab`
+registered all 234 callback IDs. Each side logged the first invocation
+of each ID. This is a regression baseline for one workload.
+
+| Observation | Unique IDs |
+| --- | ---: |
+| Client including the integrated server | 123 |
+| Dedicated server | 33 |
+| Both | 31 |
+| Either | 125 |
+| No trigger in this run | 109 |
+
+The client observed all seven model-loading modifiers and all 28 screen
+factories. Seven screen callbacks fired during normal screen activity. The
+other 21 used explicit input invocations in the live client. Five passes
+produced 105 native entries for those 21 IDs. Count the IDs once, and keep
+explicit invocations separate from ordinary play. A neutral listener also
+cannot prove cancellation, mutation or continuation behavior. Use the
+specialized fixtures for those cases.
 
 ## Module backlog
 
@@ -158,7 +172,7 @@ integration checks.
 | `loot-api-v3` | 4 + 4 | 5/28 | 4/4 | — | Build pools and conditions and compare modded table replacement across reload |
 | `menu-api-v1` | 3 + 1 | 0/7 | — | — | Expand menu payloads, slot policies, synchronization and third-party factories |
 | `message-api-v1` | 4 + 30 | 31/63 | 31/31 | — | Exercise chained server decorators, signed messages and cross-mod cancellation |
-| `mod-protocol-api-v1` | 4 + 0 | 0/18 | — | — | Declare protocols and check optional peer support and versions |
+| `mod-protocol-api-v1` | 4 + 0 | 0/18 | — | — | [Protocol registration and version queries](mod-protocols.md), optional peers and mixed-version connections |
 | `model-loading-api-v1` | 16 + 19 | 7/89 | — | 7/7 | Model resolvers, extra models, replacing arbitrary geometry, modifier phases and bake contexts |
 | `networking-api-v1` | 25 + 43 | 31/210 | 30/30 | — | Typed login and configuration protocols, client payload codecs and tracking |
 | `object-builder-api-v1` | 9 + 7 | 1/57 | 1/1 | — | Expand builder options, block entity synchronization and interaction with other mods |

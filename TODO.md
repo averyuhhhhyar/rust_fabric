@@ -78,8 +78,9 @@ Keep [dependency findings](DEFECTS.md) separate.
   callback registrations. Preserve both deprecated rendering aliases.
 - [ ] Trigger the [remaining callbacks](docs/fabric-coverage.md#what-the-game-tests-exercise)
   on Linux. Keep a per-ID record of normal gameplay and explicit invoker
-  probes. The 226-event baseline reached 97 callbacks. Include later
-  model and per-item callbacks and test both sides where applicable.
+  probes. The 234-event Linux run reached 125 callbacks across both sides,
+  including 21 explicit screen input probes. Drive the other 109 with
+  concrete actions and test both sides where applicable.
 - [ ] Verify every event's behavior with real inputs and compare results
   with Java listeners. Exercise mutable data, replacement values, callback
   ordering, cancellation, exception paths, reload and thread affinity.
@@ -136,7 +137,8 @@ Keep [dependency findings](DEFECTS.md) separate.
 - [ ] **Vanilla behavior**. Cover flammability, oxidation and waxing,
   static and dynamic path types, villager interactions and vibration
   frequencies. Verify the result in vanilla AI, crafting and block updates.
-- [ ] **Multiplayer**. Complete protocol and feature IDs, optional peers,
+- [ ] **Multiplayer**. Test [protocol registration and peer lookup](docs/mod-protocols.md)
+  between distinct clients and servers. Cover required and optional peers,
   remote version queries, login and configuration handlers, payload
   codecs, tracking and reconnect. Use clients with and without the mod.
 - [ ] **Rendering and resources**. Cover custom model resolution, emitted
