@@ -181,6 +181,19 @@ fn checked_statics() -> Result<()> {
             "missing translated {name} or its original call"
         );
     }
+    // Unlike Mth.ceillog2, this computes ceil(log(n) / log(2)). At
+    // 1 << 29 the managed JVM can round the quotient above 29.
+    ensure!(
+        catalog.methods.iter().any(|m| {
+            m.name == "ceillog2"
+                && m.owner == "net.minecraft.util.datafix.fixes.ChunkHeightAndBiomeFix"
+                && m.descriptor == "(I)I"
+                && m.eligible
+                && m.rust.is_none()
+                && m.dependencies.contains("java.lang.Math.log(D)D")
+        }),
+        "keep the data fix's floating-point ceillog2 on the JVM"
+    );
     let tmp = tempfile::tempdir()?;
     let dir = tmp.path();
     fs::write(

@@ -127,6 +127,8 @@ The [Java oracle](../tests/statics/StaticOracle.java) runs on the managed JDK. I
 
 For `Mth.ceillog2` and `Mth.log2`, the oracle checks values on both sides of each power of two, including signed overflow. The Rust translation replaces one lookup with a trailing-zero count only when the pinned class, table reference, normalization calls and instruction sequence match. Other Java arrays remain ineligible for this substitution.
 
+Use `cargo fabric api --statics ceillog2` to compare the two implementations. `ChunkHeightAndBiomeFix.ceillog2` stays on the JVM because it evaluates `ceil(log(n) / log(2))`. At `n = 536870912` (2²⁹), the managed Linux x86-64 JDK 25.0.5.1+2 rounded the quotient one representable step above 29, so the method returned 30. An integer shortcut would return 29. The coverage report identifies `java.lang.Math.log(D)D` as the unresolved dependency.
+
 After a game update, review the packed fields, initializers and argument checks before changing any class pins. An unrecognized class revision must keep the affected operations on the JVM. Run `cargo fabric generate`, then `cargo fabric generate --check` and repeat `checked_statics`. Run `cargo fabric test -p statics-fixture --server` to exercise the selected Rust methods in Minecraft and check for `RUST_FABRIC_STATICS_OK`.
 
 ### Real game tests
