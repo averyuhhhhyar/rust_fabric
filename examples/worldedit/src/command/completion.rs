@@ -164,8 +164,48 @@ pub(super) fn complete(
             .collect();
         return Ok(Suggestions::replace(input.len(), names));
     }
+    if matches!(spec.literals[0], "apply" | "paint")
+        && preceding.last().is_some_and(|arg| arg.text == "item")
+        && !last.unclosed_quote
+        && !last.text.is_empty()
+        && source.has_permission("worldedit:brush.item")?
+        && item_exists(source, &last.text)?
+    {
+        return Ok(Suggestions::replace(
+            input.len(),
+            ITEM_DIRECTIONS
+                .iter()
+                .map(|name| format!(" {name}"))
+                .collect(),
+        ));
+    }
     let choices = choices(source, spec, preceding, last.text.as_ref())?;
     Ok(ranged(input, last, choices))
+}
+
+const ITEM_DIRECTIONS: &[&str] = &[
+    "back",
+    "down",
+    "east",
+    "forward",
+    "left",
+    "me",
+    "north",
+    "northeast",
+    "northwest",
+    "right",
+    "south",
+    "southeast",
+    "southwest",
+    "up",
+    "west",
+];
+fn item_exists(source: &mut Context, input: &str) -> fabric::Result<bool> {
+    let name = crate::world::registry::convert_legacy_item(input).to_lowercase();
+    let items = source.items()?;
+    Ok(matches!(name.as_str(), "hand" | "offhand")
+        || items.id(&name).is_some()
+        || items.id(&format!("minecraft:{name}")).is_some())
 }
 
 fn ranged(input: &str, last: &ExtractedArg, mut choices: Vec<String>) -> Suggestions {
@@ -262,6 +302,21 @@ fn choices(
         if spec.literals[0] == "biome" {
             return biome_choices(source, false, &[], last);
         }
+        if matches!(spec.literals[0], "paint" | "apply")
+            && let Some(index) = preceding.iter().position(|arg| arg.text == "item")
+        {
+            if !source.has_permission("worldedit:brush.item")? {
+                return Ok(Vec::new());
+            }
+            let items = source.items()?;
+            return Ok(match &preceding[index + 1..] {
+                [] => blocks::namespaced(items.keys(), &last.to_lowercase()),
+                [item] if last.is_empty() && item_exists(source, &item.text)? => {
+                    starting_with(ITEM_DIRECTIONS, "")
+                }
+                _ => Vec::new(),
+            });
+        }
         if matches!(spec.literals[0], "forest" | "feature")
             || preceding.iter().any(|arg| arg.text == "forest")
         {
@@ -279,7 +334,12 @@ fn choices(
         if matches!(spec.literals[0], "paint" | "apply")
             && !preceding.iter().any(|arg| arg.text == "set")
         {
-            return Ok(starting_with(&["set", "forest"], last));
+            let options: &[&str] = if source.has_permission("worldedit:brush.item")? {
+                &["set", "forest", "item"]
+            } else {
+                &["set", "forest"]
+            };
+            return Ok(starting_with(options, last));
         }
         return blocks::pattern(source, last);
     }

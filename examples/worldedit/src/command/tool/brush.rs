@@ -5,6 +5,7 @@
 mod generator;
 mod gravity;
 mod heightmap;
+mod item;
 mod morph;
 mod operation;
 mod smooth;
@@ -36,6 +37,7 @@ enum Shape {
     Region(Geometry, Mode),
     Sphere,
     Heightmap(Box<heightmap::Heightmap>),
+    Item(item::UseItem),
     Morph(morph::Morph),
     Deform(Geometry, Box<crate::command::formula::Deformation>),
     Generate(generator::Generator),
@@ -60,6 +62,7 @@ impl Shape {
             Self::Generate(generator) => generator.permission(),
             Self::Deform(_, brush) => brush.permission,
             Self::Heightmap(_) => "worldedit:brush.heightmap",
+            Self::Item(item) => item.mode.permission(),
             Self::Morph(_) => "worldedit:brush.morph",
             Self::Sphere => "worldedit:brush.sphere",
             Self::Extinguish => "worldedit:brush.ex",
@@ -122,6 +125,7 @@ impl Brush {
                 map.apply(call, origin, radius, self.mask.as_mut())?;
                 return Ok(true);
             }
+            Shape::Item(ref item) => return item.click(call, origin, radius),
             Shape::Morph(brush) => {
                 brush.apply(call, origin, radius, self.mask.as_mut())?;
                 return Ok(true);
@@ -449,6 +453,10 @@ pub(in crate::command) fn equip(call: &mut Call, args: &mut Arguments) -> Result
                     Pattern::Block(call.block("air")?),
                 )
             }
+            "item" => (
+                Shape::Item(item::UseItem::parse(call, args, geometry, mode)?),
+                Pattern::Block(call.block("air")?),
+            ),
             "set" => (Shape::Region(geometry, mode), call.pattern(args)?),
             _ => return Err(Error::InvalidSubcommand(action.to_owned())),
         };
@@ -555,6 +563,11 @@ fn report(call: &mut Call, shape: &Shape, radius: f64) -> Result<()> {
             ])?;
             return Ok(());
         }
+        Shape::Item(item) => call.source.reply_styled(&[
+            span("Set brush to ", PURPLE),
+            span(&item.description(), PURPLE),
+            span(".", PURPLE),
+        ])?,
         Shape::Butcher(_) => call.source.reply_styled(&[
             span("Butcher brush equipped (", PURPLE),
             span(&(radius as i32).to_string(), PURPLE),
