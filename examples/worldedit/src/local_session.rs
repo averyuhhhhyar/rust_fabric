@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! WorldEdit LocalSession and history, owned by the server thread.
 mod placement;
+mod preference;
 mod selection;
 pub use placement::{Placement, PlacementType};
 
@@ -10,13 +11,14 @@ use crate::{
     extent::clipboard::ClipboardHolder,
     function::{BlockCatalog, Mask},
     history::History,
-    regions::Selector,
+    regions::{SelectionMode, Selector},
 };
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
 #[derive(Default)]
 pub struct LocalSession {
     pub(crate) selector: Selector,
+    pub(crate) preference: preference::Preference,
     pub(crate) last_script: Option<String>,
     pub(crate) draw_selection: bool,
     pub(crate) cui: crate::command::cui::Link,
@@ -43,6 +45,9 @@ pub(crate) struct Actor {
     worlds: HashMap<String, LocalSession>,
     wands: Wands,
     current: Option<String>,
+    // The JVM may set a preference before the first dimension is entered.
+    pending_default: preference::Preference,
+    initial_mode: SelectionMode,
     saved_selector: Option<(String, Selector)>,
 }
 
@@ -78,7 +83,8 @@ impl Actor {
         // LocalSession.getRegionSelector changes selection worlds only
         // when the user starts choosing a region there. An unrelated
         // command in another world must not discard the last selection.
-        let mut selector = Selector::default();
+        let mut selector = Selector::empty(self.initial_mode);
+        let mut preference = std::mem::take(&mut self.pending_default);
         let mut history = History::default();
         let mut clipboard = None;
         let mut last_script = None;
@@ -87,6 +93,7 @@ impl Actor {
         if let Some(last) = self.current.replace(dimension.clone())
             && let Some(previous) = self.worlds.get_mut(&last)
         {
+            preference = std::mem::take(&mut previous.preference);
             history = std::mem::take(&mut previous.history);
             clipboard = previous.clipboard.take();
             last_script = previous.last_script.take();
@@ -103,6 +110,7 @@ impl Actor {
         }
         let state = self.worlds.entry(dimension).or_default();
         state.selector = selector;
+        state.preference = preference;
         state.history = history;
         state.clipboard = clipboard;
         state.last_script = last_script;

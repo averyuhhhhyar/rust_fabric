@@ -41,26 +41,30 @@ pub(super) fn select(call: &mut Call, args: &mut Arguments) -> Result<()> {
             call.info("Selection cleared.")
         }
         Some(choice) => {
-            let Some(mode) = crate::regions::SelectionMode::parse(choice) else {
+            let Some(mode) = SelectionMode::parse(choice) else {
                 return modes(call);
             };
-            call.state.selector.convert(mode, call.pos)?;
-            call.info(mode.message())?;
             if args.flag('d') {
-                let code = match mode {
-                    crate::regions::SelectionMode::Cuboid => "CUBOID",
-                    crate::regions::SelectionMode::Extend => "EXTENDING_CUBOID",
-                    SelectionMode::Convex => "CONVEX_POLYHEDRON",
-                    SelectionMode::Polygon { .. } => "POLYGON",
-                    SelectionMode::Round(Kind::Sphere) => "SPHERE",
-                    SelectionMode::Round(Kind::Ellipsoid) => "ELLIPSOID",
-                    SelectionMode::Round(Kind::Cylinder) => "CYLINDER",
-                };
+                // Explain a successful conversion first. The upstream selector
+                // type check may still reject it, leaving the old shape intact.
+                let mut next = call.state.selector.clone();
+                next.convert(mode, call.pos)?;
+                call.info(mode.message())?;
+                let code = call.state.preference.set(mode).ok_or_else(|| {
+                    Error::diagnostic(
+                        "RuntimeException",
+                        "Something unexpected happened. Please report this.".into(),
+                    )
+                })?;
                 call.source.reply_styled(&[
                     span("Your default region selector is now ", PURPLE),
                     span(code, PURPLE),
                     span(".", PURPLE),
                 ])?;
+                call.state.selector = next;
+            } else {
+                call.state.selector.convert(mode, call.pos)?;
+                call.info(mode.message())?;
             }
             Ok(())
         }

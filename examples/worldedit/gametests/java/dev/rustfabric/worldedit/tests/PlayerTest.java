@@ -167,6 +167,7 @@ public final class PlayerTest {
         System.out.println("RF_POLYGON ordered command vertices and extending selectors OK");
         RoundLive.run(test, actor, view, run);
         ConvexLive.run(test, actor, view, run);
+        DefaultLive.run(test, actor, view, run);
     }
 
     private static void sessionSelection(GameTestHelper test, CoreMcPlayer actor, ServerPlayer player)

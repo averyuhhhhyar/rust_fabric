@@ -30,6 +30,7 @@ OBSERVATIONS = {
     "SelectorChecks": 5,
     "RoundChecks": 7,
     "ConvexChecks": 8,
+    "DefaultSelectorChecks": 8,
     "OverrideChecks": 5,
     "ChatChecks": 20,
     "BuilderChecks": 59,
@@ -130,6 +131,9 @@ CHECKS = {
             "polyhedron.Triangle",
             "selector.ConvexPolyhedralRegionSelector",
         )
+    ],
+    "DefaultSelectorChecks": [
+        "com.sk89q.worldedit.regions.selector.RegionSelectorType"
     ],
     "OverrideChecks": [
         "com.sk89q.worldedit.internal.util.DeprecationUtil",
@@ -459,6 +463,10 @@ def windows_jvm(java):
 
 # Check origins for partially implemented owners without claiming their entire public surface.
 ORIGINS_ONLY = {
+    "DefaultSelectorChecks": [
+        "com.sk89q.worldedit.LocalSession",
+        "com.sk89q.worldedit.world.NullWorld",
+    ],
     "LifecycleChecks": ["com.sk89q.worldedit.extension.platform.PlatformManager"],
     "ProxyChecks": [
         "com.sk89q.worldedit.extension.platform.PlatformManager",

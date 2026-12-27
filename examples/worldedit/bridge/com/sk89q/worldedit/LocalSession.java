@@ -24,6 +24,7 @@ import com.sk89q.worldedit.math.BlockVector3;
 import com.sk89q.worldedit.regions.Region;
 import com.sk89q.worldedit.regions.RegionSelector;
 import com.sk89q.worldedit.regions.selector.CuboidRegionSelector;
+import com.sk89q.worldedit.regions.selector.RegionSelectorType;
 import com.sk89q.worldedit.session.ClipboardHolder;
 import com.sk89q.worldedit.session.Placement;
 import com.sk89q.worldedit.session.PlacementType;
@@ -64,6 +65,7 @@ public class LocalSession {
     private Boolean navDefault;
     private transient int cursor;
     private transient RegionSelector selector = new CuboidRegionSelector();
+    private RegionSelectorType defaultSelector;
     private transient Placement placement = new Placement(PlacementType.PLAYER, BlockVector3.ZERO);
     private transient World worldOverride;
     private transient ClipboardHolder clipboard;
@@ -231,6 +233,17 @@ public class LocalSession {
 
     private void checkOverride(World world) {
         if (hasWorldOverride() && !world.equals(getWorldOverride())) setWorldOverride(null);
+    }
+
+    public RegionSelectorType getDefaultRegionSelector() { return defaultSelector; }
+
+    public void setDefaultRegionSelector(RegionSelectorType type) {
+        defaultSelector = Objects.requireNonNull(type);
+        dirty.set(true);
+    }
+
+    public void postLoad() {
+        if (defaultSelector != null) selector = defaultSelector.createSelector();
     }
 
     public RegionSelector getRegionSelector(World world) {

@@ -15,6 +15,7 @@ import com.sk89q.worldedit.fabric.FabricAdapter;
 import com.sk89q.worldedit.math.BlockVector3;
 import com.sk89q.worldedit.regions.Region;
 import com.sk89q.worldedit.regions.RegionSelector;
+import com.sk89q.worldedit.regions.selector.RegionSelectorType;
 import com.sk89q.worldedit.world.World;
 import com.sk89q.worldedit.world.item.ItemType;
 import dev.rustfabric.worldedit.LiveEdits;
@@ -48,6 +49,7 @@ final class CommandSession extends LocalSession implements ToolInput.Owner, Live
     private byte[] key = new byte[64];
     private byte[] assigned;
     private boolean refreshing;
+    private long observedPreference;
 
     CommandSession(MinecraftServer server, UUID id) {
         this.server = new WeakReference<>(server);
@@ -133,6 +135,47 @@ final class CommandSession extends LocalSession implements ToolInput.Owner, Live
         if (bindingId == 0 || liveServer() == null) return super.hasSuperPickAxe();
         int state = ToolBindings.lookup(uid, "", bindingId);
         return state < 0 ? super.hasSuperPickAxe() : state != 0;
+    }
+
+    // Observe command writes only on demand. Same-value writes still carry a
+    // new revision, while polling or changing worlds must not re-dirty a session.
+    private void preference(int action) {
+        if (bindingId == 0 || liveServer() == null) return;
+        long stamp = PlayerSelection.preference(identity, action);
+        if (stamp < 0) throw new IllegalStateException("Cannot access selector preference during a mutation");
+        if (stamp == 0 || stamp == observedPreference) return;
+        var types = RegionSelectorType.values();
+        int code = (int) (stamp & 255);
+        if (code < 1 || code > types.length) throw new IllegalStateException("Unknown selector preference");
+        super.setDefaultRegionSelector(types[code - 1]);
+        observedPreference = stamp;
+    }
+
+    @Override public RegionSelectorType getDefaultRegionSelector() {
+        preference(0);
+        return super.getDefaultRegionSelector();
+    }
+
+    @Override public void setDefaultRegionSelector(RegionSelectorType type) {
+        int action = java.util.Objects.requireNonNull(type).ordinal() + 1;
+        if (bindingId == 0 || server.get() == null) super.setDefaultRegionSelector(type);
+        else preference(action);
+    }
+
+    @Override public void postLoad() {
+        preference(-1);
+        super.postLoad();
+        if (super.getDefaultRegionSelector() != null) assigned = null;
+    }
+
+    @Override public boolean isDirty() {
+        if (Thread.currentThread().threadId() == owner) preference(0);
+        return super.isDirty();
+    }
+
+    @Override public boolean compareAndResetDirty() {
+        if (Thread.currentThread().threadId() == owner) preference(0);
+        return super.compareAndResetDirty();
     }
 
     private void refresh() {

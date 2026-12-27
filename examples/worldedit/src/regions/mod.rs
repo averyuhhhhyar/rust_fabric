@@ -325,8 +325,12 @@ impl Selector {
     /// Preserve the current selector kind across a world change, without
     /// carrying over any corners, vertices or dimension-specific bounds.
     pub(crate) fn unassigned(&self) -> Self {
+        Self::empty(self.mode)
+    }
+
+    pub(crate) fn empty(mode: SelectionMode) -> Self {
         Self {
-            mode: self.mode,
+            mode,
             ..Self::default()
         }
     }
