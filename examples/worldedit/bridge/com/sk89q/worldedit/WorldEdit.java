@@ -22,6 +22,7 @@ import com.sk89q.worldedit.math.BlockVector3;
 import com.sk89q.worldedit.session.SessionManager;
 import com.sk89q.worldedit.util.Direction;
 import com.sk89q.worldedit.util.Location;
+import com.sk89q.worldedit.util.asset.AssetLoaders;
 import com.sk89q.worldedit.util.eventbus.EventBus;
 import com.sk89q.worldedit.util.io.file.FilenameException;
 import com.sk89q.worldedit.util.task.SimpleSupervisor;
@@ -46,6 +47,7 @@ public final class WorldEdit {
     @SuppressWarnings("deprecation")
     private final EditSessionFactory editSessionFactory = new EditSessionFactory.EditSessionFactoryImpl(this);
     private final SessionManager sessions = new SessionManager(this);
+    private AssetLoaders assets;
 
     private final BlockFactory blockFactory = new BlockFactory(this);
     private final ItemFactory itemFactory = new ItemFactory(this);
@@ -68,6 +70,19 @@ public final class WorldEdit {
     public SessionManager getSessionManager() { return sessions; }
     public EventBus getEventBus() { return eventBus; }
     public Supervisor getSupervisor() { return supervisor; }
+    /** Defer image services and filesystem setup until an asset consumer exists. */
+    public AssetLoaders getAssetLoaders() {
+        synchronized (platformManager) {
+            if (assets == null) {
+                assets = new AssetLoaders(this);
+                var events = platformManager.getPreferred(Capability.CONFIGURATION).events();
+                events.onInvalidated(assets, (service, owner) -> service.uninit());
+                events.onNewValue(assets, (service, owner) -> service.init());
+            }
+            return assets;
+        }
+    }
+
     public TranslationManager getTranslationManager() {
         return platformManager.queryCapability(Capability.CONFIGURATION).getTranslationManager();
     }

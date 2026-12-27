@@ -47,6 +47,7 @@ OBSERVATIONS = {
     "PaginationChecks": 29,
     "ArgumentChecks": 23,
     "HelpChecks": 24,
+    "AssetChecks": 16,
     "TranslationChecks": 12,
     "DateChecks": 10,
     "TraceChecks": 8,
@@ -312,6 +313,13 @@ CHECKS = {
         "com.sk89q.worldedit.util.io.file.ArchiveUnpacker",
         "com.sk89q.worldedit.util.io.ResourceLoader",
     ],
+    "AssetChecks": [
+        "com.sk89q.worldedit.util.asset.AssetLoader",
+        "com.sk89q.worldedit.util.asset.AssetLoaders",
+        "com.sk89q.worldedit.util.asset.AssetLoadTask",
+        "com.sk89q.worldedit.util.asset.ImageHeightmapLoader",
+        "com.sk89q.worldedit.util.asset.holder.ImageHeightmap",
+    ],
     "DateChecks": ["com.sk89q.worldedit.LocalSession"],
     "TraceChecks": [
         "com.sk89q.worldedit.EditSessionBuilder",
@@ -567,6 +575,10 @@ def windows_jvm(java):
 
 # Check origins for partially implemented owners without claiming their entire public surface.
 ORIGINS_ONLY = {
+    "AssetChecks": [
+        "com.sk89q.worldedit.WorldEdit",
+        "com.sk89q.worldedit.extension.platform.PlatformManager",
+    ],
     "TranslationChecks": [
         "com.sk89q.worldedit.WorldEdit",
         "com.sk89q.worldedit.extension.platform.Platform",
@@ -648,6 +660,7 @@ def check_declarations(name, original, candidate):
 # Only API owners whose exercised implementation must delegate to Rust.
 # Ordinary record and JNBT view classes may be equivalent JVM bytecode.
 EXPORTS = {
+    "AssetChecks": ("AssetColors", "ImageHeightmap"),
     "CommonRegistryChecks": ("PlatformSelection", "PlatformManager"),
     "BundledChecks": ("StateLayout", "BundledRegistries"),
     "LifecycleChecks": ("PlatformSelection", "PlatformManager"),
@@ -700,6 +713,9 @@ BRIDGE = "dev.rustfabric.examples.worldedit.NativeBridge"
 def check_native_owners(name, pair, stock, candidate):
     export, adapter = EXPORTS[name]
     required = {BRIDGE, f"dev.rustfabric.worldedit.{export}"}
+    if name == "AssetChecks":
+        required.add("dev.rustfabric.worldedit.FileNames")
+        required.add("dev.rustfabric.worldedit.PlatformSelection")
     if name == "EditSessionChecks":
         required.add("dev.rustfabric.worldedit.EditGeometry")
         required.add("dev.rustfabric.worldedit.EditPaths")

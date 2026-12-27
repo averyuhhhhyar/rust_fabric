@@ -167,6 +167,9 @@ class Replay(unittest.TestCase):
                         with zipfile.ZipFile(jar, "w") as archive:
                             archive.writestr(member, data)
                     required = [BRIDGE, "dev.rustfabric.worldedit." + export]
+                    if name == "AssetChecks":
+                        required.append("dev.rustfabric.worldedit.FileNames")
+                        required.append("dev.rustfabric.worldedit.PlatformSelection")
                     if name == "EditSessionChecks":
                         required.append("dev.rustfabric.worldedit.EditGeometry")
                         required.append("dev.rustfabric.worldedit.EditPaths")

@@ -13,10 +13,16 @@ import com.sk89q.worldedit.session.PlacementType;
 import com.sk89q.worldedit.session.SessionKey;
 import com.sk89q.worldedit.session.SessionManager;
 import com.sk89q.worldedit.session.SessionOwner;
+import com.sk89q.worldedit.util.asset.ImageHeightmapLoader;
+import com.sk89q.worldedit.util.asset.holder.ImageHeightmap;
 import com.sk89q.worldedit.util.io.file.ArchiveUnpacker;
 import com.sk89q.worldedit.util.io.file.FilenameException;
 import com.sk89q.worldedit.util.io.file.FilenameResolutionException;
 import com.sk89q.worldedit.util.translation.TranslationManager;
+import dev.rustfabric.worldedit.AssetColors;
+import dev.rustfabric.worldedit.HeightSampler;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.lang.reflect.Proxy;
 import java.nio.file.Files;
@@ -28,6 +34,7 @@ import java.util.UUID;
 import java.util.function.IntSupplier;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
+import javax.imageio.ImageIO;
 
 /** Run with -ea. Every platform callback here is synchronous on the owner thread. */
 public final class SessionChecks {
@@ -289,6 +296,82 @@ public final class SessionChecks {
         }
     }
 
+    private static byte[] png(int width, int height) throws IOException {
+        var image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
+        image.setRGB(0, 0, 0xff55aacc);
+        var output = new ByteArrayOutputStream();
+        if (!ImageIO.write(image, "png", output)) throw new AssertionError("PNG encoder unavailable");
+        return output.toByteArray();
+    }
+
+    private static void brushSamples() throws IOException {
+        var source = new BufferedImage(2, 2, BufferedImage.TYPE_INT_ARGB);
+        source.setRGB(0, 0, 2, 2, new int[]{0xff00ff03, 0x80332523, 0x00ff0000, 0xffffffff}, 0, 2);
+        var buffer = new ByteArrayOutputStream();
+        assert ImageIO.write(source, "png", buffer);
+        byte[] data = buffer.toByteArray();
+        for (int n = 1; n <= 65; n += 2) {
+            var reference = new BufferedImage(n, n, BufferedImage.TYPE_INT_RGB);
+            var graphics = reference.createGraphics();
+            try {
+                graphics.drawImage(source, 0, 0, n, n, null);
+            } finally {
+                graphics.dispose();
+            }
+            int[] grid = new int[n * n];
+            assert HeightSampler.pixels(data, n, grid) && AssetColors.orient(grid, n);
+            for (int x = 0; x < n; x++) {
+                for (int z = 0; z < n; z++) {
+                    int pixel = reference.getRGB(x, n - z - 1);
+                    assert grid[x * n + z] == ((pixel >>> 16) & 255) + ((pixel >>> 8) & 255) + (pixel & 255);
+                }
+            }
+        }
+        assert !HeightSampler.pixels(data, 2, new int[4]);
+        assert !HeightSampler.pixels(data, 67, new int[67 * 67]);
+        assert !HeightSampler.pixels(data, 3, new int[8]);
+        assert !HeightSampler.pixels(new byte[]{1}, 1, new int[1]);
+    }
+
+    private static void assetLimits(WorldEdit api, Path home) throws IOException {
+        var root = home.resolve("assets");
+        assert !Files.exists(root);
+        var assets = api.getAssetLoaders();
+        assert Files.isDirectory(root);
+        var loader = new ImageHeightmapLoader(api, root);
+        var file = root.resolve("map.png");
+        var sibling = home.resolve("sibling.png");
+        var link = root.resolve("link.png");
+        try {
+            byte[] valid = png(1, 1);
+            for (var data : List.of(png(1025, 1), png(513, 512), new byte[]{1, 2, 3},
+                    java.util.Arrays.copyOf(valid, (1 << 20) + 1))) {
+                Files.write(file, data);
+                assert loader.getAsset("map.png") == null;
+            }
+            Files.write(file, valid);
+            var loaded = loader.getAsset("map.png");
+            assert loaded != null;
+            assert loaded.getHeightAt(0, 0, 1) == (85 + 170 + 204) / 3D / 255D;
+            try {
+                throw new AssertionError(loaded.getHeightAt(0, 0, 513));
+            } catch (IllegalArgumentException expected) {
+                assert loaded.getHeightAt(0, 0, 1) > 0;
+            }
+            Files.write(sibling, valid);
+            assert loader.getAsset("../sibling.png") == null;
+            assert assets.getAssetLoader(ImageHeightmap.class, "../sibling.png").isEmpty();
+            if (home.getFileSystem().supportedFileAttributeViews().contains("posix")) {
+                Files.createSymbolicLink(link, Path.of("..", "sibling.png"));
+                assert loader.getAsset("link.png") == null;
+                assert assets.getAssetLoader(ImageHeightmap.class, "link.png").isEmpty();
+                assert assets.getFilesForAsset(ImageHeightmap.class).equals(List.of(file));
+            }
+        } finally {
+            for (var path : List.of(link, file, sibling, root)) Files.deleteIfExists(path);
+        }
+    }
+
     private static void archives(ArchiveUnpacker unpacker, Path home) throws IOException {
         var file = home.resolve("bad.zip");
         for (String name : List.of("../outside", "/root", "a\\b", ".unpack_finished", "large")) {
@@ -337,6 +420,8 @@ public final class SessionChecks {
             reentrant(edit.getSessionManager(), home);
             persistence(edit.getSessionManager(), home);
             fileLinks(edit, home);
+            assetLimits(edit, home);
+            brushSamples();
         } finally {
             edit.getSessionManager().unload();
             manager.unregister(platform);

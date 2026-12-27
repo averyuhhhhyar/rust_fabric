@@ -61,10 +61,10 @@ pub(super) struct Heightmap {
 
 #[fabric::java_method(
     class = "dev.rustfabric.worldedit.HeightSampler",
-    name = "sample",
+    name = "pixels",
     descriptor = "([BI[I)Z"
 )]
-fn sample(
+fn pixels(
     java: &mut Java,
     data: &JObject<'_>,
     side: i32,
@@ -184,14 +184,14 @@ impl Heightmap {
         let mut values = vec![0; len];
         let accepted = source.with_java(|java| {
             let data = java.env.byte_array_from_slice(&self.bytes)?;
-            let sums = java.env.new_int_array(len)?;
-            if !sample(java, &data, side, &sums)? {
+            let colors = java.env.new_int_array(len)?;
+            if !pixels(java, &data, side, &colors)? {
                 return Ok(false);
             }
-            sums.get_region(java.env, 0, &mut values)?;
+            colors.get_region(java.env, 0, &mut values)?;
             Ok(true)
         })?;
-        if !accepted {
+        if !accepted || !crate::util::asset::orient(&mut values, side) {
             return Err(Error::message("Failed to load asset"));
         }
         self.samples = values;
