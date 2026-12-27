@@ -143,6 +143,29 @@
 //! must be installed to evaluate these on data reload. The condition also
 //! covers any generated recipe unlock. Keep referenced IDs available whenever
 //! the condition holds, including parents and rewards.
+//!
+//! Compose conditions with `All(...)`, `Any(...)` and `Not(condition)`.
+//! For example, only load a recipe and its unlock when its optional item
+//! exists and its crafting tag is defined.
+//!
+//! ```
+//! use fabric::content::recipe;
+//! recipe!(
+//!     "amber:polish",
+//!     when = All(
+//!         RegistryContains("minecraft:item", "extras:polish"),
+//!         TagsExist("minecraft:item", "amber:rough"),
+//!     ),
+//!     ingredients = ["#amber:rough", "minecraft:flint"],
+//!     result = "extras:polish",
+//!     unlock = "minecraft:flint",
+//! );
+//! ```
+//!
+//! Use full registry IDs followed by one or more entry or tag IDs without
+//! a `#` prefix. All must exist. A defined tag may be empty. Use
+//! `FeaturesEnabled("minecraft:vanilla")` to check enabled feature flags.
+//! The limits are eight levels, 64 predicates and 64 IDs per predicate.
 
 /// Opt into Fabric's dedicated data-generation launcher.
 ///

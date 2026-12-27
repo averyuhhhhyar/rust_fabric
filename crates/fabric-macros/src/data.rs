@@ -1,5 +1,6 @@
 //! Data-only declarations. Parse the literal grammar here and validate game
 //! semantics in the packager, which also handles foreign-target libraries.
+mod conditions;
 mod ingredients;
 
 use crate::assets::encode;
@@ -137,21 +138,6 @@ fn requirements(input: ParseStream<'_>) -> syn::Result<String> {
     Ok(serde_json::to_string(&groups).expect("requirements"))
 }
 
-fn condition(input: ParseStream<'_>) -> syn::Result<String> {
-    let op: Ident = input.parse()?;
-    if !matches!(op.to_string().as_str(), "AllMods" | "AnyMods" | "NoMods") {
-        return Err(Error::new(op.span(), "expected AllMods, AnyMods or NoMods"));
-    }
-    let list;
-    syn::parenthesized!(list in input);
-    let mods = list.parse_terminated(|line| line.parse::<LitStr>(), Token![,])?;
-    if mods.is_empty() {
-        return Err(list.error("missing mod IDs"));
-    }
-    let ids = mods.iter().map(LitStr::value).collect::<Vec<_>>();
-    Ok(serde_json::to_string(&(op.to_string(), ids)).expect("condition"))
-}
-
 pub fn item_tag(input: ParseStream<'_>) -> syn::Result<TokenStream> {
     declaration(input, "item_tag")
 }
@@ -227,7 +213,7 @@ fn declaration(input: ParseStream<'_>, kind: &str) -> syn::Result<TokenStream> {
             ("flat_dimension", "biome") => input.parse::<LitStr>()?.value(),
             ("flat_dimension", "features") => input.parse::<syn::LitBool>()?.value.to_string(),
             ("item_tag" | "block_tag", "values") | ("recipe", "pattern") => strings(input)?,
-            ("recipe" | "advancement", "when") => condition(input)?,
+            ("recipe" | "advancement", "when") => conditions::parse(input)?,
             ("advancement", "criteria") => criteria(input)?,
             ("advancement", "requirements") => requirements(input)?,
             ("advancement", "recipes") => strings(input)?,

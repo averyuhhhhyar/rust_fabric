@@ -167,6 +167,12 @@ pub fn pack() {
     );
     recipe!(
         "rustfabric_lifecycle:make_tool",
+        when = All(
+            FeaturesEnabled("minecraft:vanilla"),
+            TagsExist("minecraft:item", "rustfabric_lifecycle:gems"),
+            RegistryContains("minecraft:item", "minecraft:stick", "rustfabric_lifecycle:gem"),
+            Not(AnyMods("rustfabric_missing_dependency")),
+        ),
         result = "rustfabric_lifecycle:tool",
         pattern = ["GG", " S"],
         key = {'G' => "#rustfabric_lifecycle:gems", 'S' => "minecraft:stick"},
@@ -209,14 +215,24 @@ pub fn pack() {
     advancement!(
         "rustfabric_lifecycle:absent",
         criteria = { ready: Tick },
-        when = NoMods("rustfabric_lifecycle"),
+        when = Any(
+            NoMods("rustfabric_lifecycle"),
+            TagsExist("minecraft:item", "rustfabric_lifecycle:gems", "rustfabric_lifecycle:absent"),
+        ),
     );
     recipe!(
         "rustfabric_lifecycle:absent",
         ingredients = ["rustfabric_lifecycle:plain", "minecraft:stick"],
         result = "rustfabric_lifecycle:gem",
         unlock = "rustfabric_lifecycle:plain",
-        when = AnyMods("rustfabric_missing_dependency"),
+        when = Any(
+            AnyMods("rustfabric_missing_dependency"),
+            RegistryContains(
+                "minecraft:item",
+                "minecraft:stick",
+                "rustfabric_lifecycle:absent"
+            ),
+        ),
     );
     advancement!(
         "rustfabric_lifecycle:triggers",

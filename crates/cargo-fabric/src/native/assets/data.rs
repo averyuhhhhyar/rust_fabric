@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
 mod advancements;
+mod conditions;
 mod ingredients;
 mod worldgen;
 
@@ -108,7 +109,7 @@ impl Assets {
         let condition = if matches!(kind, "advancement" | "recipe") {
             options
                 .remove("when")
-                .map(advancements::condition)
+                .map(conditions::condition)
                 .transpose()?
         } else {
             None

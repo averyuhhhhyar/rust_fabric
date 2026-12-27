@@ -5,34 +5,6 @@ use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub(super) fn condition(raw: &str) -> Result<Value> {
-    let (mode, ids): (String, Vec<String>) = serde_json::from_str(raw)?;
-    ensure!((1..=64).contains(&ids.len()), "expected 1..=64 mod IDs");
-    let mut seen = BTreeSet::new();
-    for id in &ids {
-        ensure!(
-            (2..=64).contains(&id.len())
-                && id.as_bytes()[0].is_ascii_lowercase()
-                && id.bytes().all(|b| b.is_ascii_lowercase()
-                    || b.is_ascii_digit()
-                    || matches!(b, b'_' | b'-')),
-            "invalid Fabric mod ID {id}"
-        );
-        ensure!(seen.insert(id), "duplicate mod ID {id}");
-    }
-    let kind = match mode.as_str() {
-        "AllMods" => "fabric:all_mods_loaded",
-        "AnyMods" | "NoMods" => "fabric:any_mods_loaded",
-        _ => bail!("unknown resource condition {mode}"),
-    };
-    let test = json!({"condition":kind,"values":ids});
-    if mode == "NoMods" {
-        Ok(json!({"condition":"fabric:not","value":test}))
-    } else {
-        Ok(test)
-    }
-}
-
 fn trigger(kind: &str, id: Option<&str>) -> Result<Value> {
     let Some(id) = id else {
         return match kind {

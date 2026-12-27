@@ -121,7 +121,7 @@ public final class RecipeTest {
             && cut.value().assemble(cube).is(plain.getItem()), "Stonecutting result");
 
         var unlock = id("recipes/misc/make_tool");
-        test.assertTrue(level.getServer().getAdvancements().get(unlock) != null, "Recipe unlock advancement");
+        test.assertTrue(level.getServer().getAdvancements().get(unlock) != null, "Enabled feature, item, generated tag and negated dependency allow the unlock");
         test.assertTrue(manager.byKey(ResourceKey.create(Registries.RECIPE, id("unreachable"))).isEmpty(),
             "Dead code must not generate recipes");
         var advancements = level.getServer().getAdvancements();
@@ -136,7 +136,7 @@ public final class RecipeTest {
         test.assertTrue(advancements.get(id("absent")) == null
             && advancements.get(id("recipes/misc/absent")) == null
             && manager.byKey(ResourceKey.create(Registries.RECIPE, id("absent"))).isEmpty(),
-            "Resource conditions must apply to recipes, unlocks and advancements");
+            "Missing item, tag and dependency must suppress recipes, unlocks and advancements");
         test.assertTrue(advancements.get(id("unreachable")) == null, "Unused advancement");
         ingredients(test);
         callbackData(test);
