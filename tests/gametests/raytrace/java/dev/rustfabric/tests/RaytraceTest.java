@@ -123,13 +123,15 @@ public final class RaytraceTest implements FabricClientGameTest {
         context.clickScreenButton("gui.done");
     }
 
-    private static void zeroBounces(ClientGameTestContext context) {
+    private static void bounces(ClientGameTestContext context, int value) {
         context.runOnClient(client -> {
             var slider = client.gui.screen().children().stream()
                 .filter(AbstractSliderButton.class::isInstance).map(AbstractSliderButton.class::cast)
                 .findFirst().orElseThrow();
-            slider.onClick(new MouseButtonEvent(slider.getX()+4, slider.getY()+5, LEFT), false);
-            if (!slider.getMessage().getString().endsWith("0")) throw new AssertionError("bounce control");
+            int x = slider.getX() + 4 + (slider.getWidth() - 8) * value / 8;
+            slider.onClick(new MouseButtonEvent(x, slider.getY() + 5, LEFT), false);
+            if (!slider.getMessage().getString().endsWith(Integer.toString(value)))
+                throw new AssertionError("bounce control");
         });
     }
 
@@ -139,7 +141,7 @@ public final class RaytraceTest implements FabricClientGameTest {
         context.waitTicks(2);
         context.takeScreenshot("rt-settings");
         press(context, "Rays per pixel");
-        zeroBounces(context);
+        bounces(context, 0);
         closeOptions(context);
         options(context);
         context.runOnClient(client -> {
@@ -196,7 +198,7 @@ public final class RaytraceTest implements FabricClientGameTest {
     private static void checkBounces(ClientGameTestContext context, Path lit) {
         options(context);
         press(context, "Defaults");
-        zeroBounces(context);
+        bounces(context, 0);
         closeOptions(context);
         context.waitTicks(8);
         var zero = context.takeScreenshot("rt-no-bounces");
@@ -204,6 +206,67 @@ public final class RaytraceTest implements FabricClientGameTest {
         int pixels = changed(lit, zero, 8, 0, 48);
         System.out.println("RT_BOUNCES changed=" + pixels);
         if (pixels < 64) throw new AssertionError("Bounce slider had no visible effect");
+    }
+
+    private static int anchorLevel(Minecraft client) {
+        if (client.level == null) return 0;
+        var state = client.level.getBlockState(new BlockPos(6, 62, -10));
+        if (state.getBlock() != Blocks.RESPAWN_ANCHOR || !state.isSolidRender()) return 0;
+        return state.getLightEmission();
+    }
+
+    private static Path mirror(ClientGameTestContext context, int level, int steps) {
+        options(context);
+        press(context, "Defaults");
+        for (var name : new String[] {"Sun shadows", "Ambient occlusion", "Water", "Sun shafts", "Local lights"})
+            press(context, name);
+        bounces(context, steps);
+        closeOptions(context);
+        context.waitTicks(12);
+        return context.takeScreenshot("rt-lamp-" + level + "-" + steps);
+    }
+
+    private static void checkReflection(int level, Path dimBase, Path dim, Path fullBase, Path full) {
+        if (level <= 0 || level >= 15) throw new AssertionError("Expected a dim anchor");
+        try {
+            var low = ImageIO.read(dim.toFile());
+            var high = ImageIO.read(full.toFile());
+            var a = ImageIO.read(dimBase.toFile());
+            var b = ImageIO.read(fullBase.toFile());
+            int w = low.getWidth(), h = low.getHeight();
+            for (var other : new BufferedImage[] {high, a, b})
+                if (other.getWidth() != w || other.getHeight() != h)
+                    throw new AssertionError("Mirror window dimensions changed");
+            // The anchor is outside the direct view. Its virtual image in
+            // the glass at z=-1 is centered near (6.5, 62.5, 7.5).
+            int brighter = 0, longest = 0;
+            for (int y = h * 43 / 100; y < h * 62 / 100; y++) {
+                int run = 0;
+                for (int x = w / 4; x < w * 46 / 100; x++) {
+                    // Exclude changes to the game's own block lighting.
+                    if (a.getRGB(x, y) != b.getRGB(x, y)) {
+                        run = 0;
+                        continue;
+                    }
+                    int p = low.getRGB(x, y), q = high.getRGB(x, y);
+                    int red = (q >> 16 & 255) - (p >> 16 & 255);
+                    int green = (q >> 8 & 255) - (p >> 8 & 255);
+                    int blue = (q & 255) - (p & 255);
+                    // A warm reflected patch must include adjacent pixels.
+                    if (red >= 3 && green >= 2 && blue >= 1 && red >= green && green >= blue) {
+                        brighter++;
+                        longest = Math.max(longest, ++run);
+                    } else {
+                        run = 0;
+                    }
+                }
+            }
+            System.out.println("RT_REFLECTED levels=" + level + "/15 brighter=" + brighter + " run=" + longest);
+            if (brighter < 64 || longest < 6)
+                throw new AssertionError("No reflected lamp intensity response");
+        } catch (IOException e) {
+            throw new AssertionError(e);
+        }
     }
 
     @Override
@@ -310,6 +373,21 @@ public final class RaytraceTest implements FabricClientGameTest {
                 context.waitTicks(24);
                 var dark = context.takeScreenshot("rt-lamps-removed");
                 if (changed(night, dark, 10, 0, 48) < 80) throw new AssertionError("Lamp edits were invisible");
+                server.runCommand("setblock 6 62 -10 respawn_anchor[charges=1]");
+                context.waitFor(c -> anchorLevel(c) > 0 && anchorLevel(c) < 15);
+                world.getConnection().waitForChunksRender(false);
+                int level = context.computeOnClient(RaytraceTest::anchorLevel);
+                Path dimBase = mirror(context, level, 0);
+                Path dim = mirror(context, level, 1);
+                server.runCommand("setblock 6 62 -10 respawn_anchor[charges=4]");
+                context.waitFor(c -> anchorLevel(c) == 15);
+                world.getConnection().waitForChunksRender(false);
+                Path fullBase = mirror(context, 15, 0);
+                checkReflection(level, dimBase, dim, fullBase, mirror(context, 15, 1));
+                server.runCommand("setblock 6 62 -10 air");
+                options(context);
+                press(context, "Defaults");
+                closeOptions(context);
                 server.runCommand("time set 12000");
                 // A glass pool divider touches water on both sides. The pane
                 // behind it crosses the vertical section boundary at y=64.
