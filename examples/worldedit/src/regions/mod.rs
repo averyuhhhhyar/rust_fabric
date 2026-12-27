@@ -333,9 +333,15 @@ impl Selector {
         let original = self.selection()?;
         let before = original.volume();
         let after = if let Some(shape) = &mut self.round {
-            shape.resize(groups, contract)?;
-            self.primary = Some(shape.primary());
-            self.round_epoch = self.round_epoch.wrapping_add(1);
+            let result = shape.resize(groups, contract);
+            // An odd later group leaves earlier valid changes in place.
+            // Keep the cached center and revision consistent with the
+            // geometry, even though the command reports an error.
+            if result.is_ok() || shape.bounds() != original.bounds {
+                self.primary = Some(shape.primary());
+                self.round_epoch = self.round_epoch.wrapping_add(1);
+            }
+            result?;
             shape.volume() as i64
         } else if let Some(poly) = &mut self.polygon {
             for &changes in groups {
@@ -857,6 +863,42 @@ mod tests {
                 .resize(&[[Point::EAST * 10, -Point::EAST * 10]], true, limits())
                 .unwrap();
             assert_eq!(selector.selection().unwrap().round.unwrap().radius().x, 1);
+        }
+    }
+
+    #[test]
+    fn odd_later_round_group_commits_only_the_valid_prefix_to_the_selector() {
+        for name in ["sphere", "ellipsoid", "cyl"] {
+            for contract in [true, false] {
+                let mut s = Selector::default();
+                s.switch(SelectionMode::parse(name).unwrap());
+                s.update(false, Point::new(1, 10, 3));
+                s.update(true, Point::new(6, 20, 8));
+                let first = if name == "cyl" {
+                    Point::UP
+                } else {
+                    Point::EAST * 2
+                };
+                let mut expected = s.clone();
+                expected
+                    .resize(&[[first, Point::ZERO]], contract, limits())
+                    .unwrap();
+                let before = s.revision();
+                let changes = [
+                    [first, Point::ZERO],
+                    [Point::SOUTH, Point::ZERO],
+                    [Point::EAST * 4, Point::ZERO],
+                ];
+                assert!(s.resize(&changes, contract, limits()).is_err());
+                assert_ne!(s.revision(), before);
+                assert_eq!(s.revision(), expected.revision());
+                assert_eq!(s.primary, s.placement_primary());
+                assert_eq!(
+                    s.selection().unwrap().bounds,
+                    expected.selection().unwrap().bounds
+                );
+                assert_eq!(s.events(4, None), expected.events(4, None));
+            }
         }
     }
 

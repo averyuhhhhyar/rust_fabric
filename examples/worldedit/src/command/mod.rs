@@ -296,7 +296,13 @@ fn execute_in(
     };
     // EditSession closes before the outer error handler. Successful
     // commands have already emitted their affected count here.
-    if !matches!(spec.literals[0], "/drawsel" | "cui") && !cui::changed(source, state, revision)? {
+    // expand and contract notify CUI only after all direction groups
+    // succeed. Earlier valid groups may still have changed the selector.
+    let failed_resize = result.is_err() && matches!(spec.literals[0], "/expand" | "/contract");
+    if !failed_resize
+        && !matches!(spec.literals[0], "/drawsel" | "cui")
+        && !cui::changed(source, state, revision)?
+    {
         draw::changed(source, state, preview)?;
     }
     state.trace.finish(source)?;
