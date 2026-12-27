@@ -14,9 +14,9 @@ use crate::{
     Result, edit_session,
     function::{Mask, Pattern},
     math::BlockVector3 as Point,
-    regions::CuboidRegion,
+    regions::{CuboidRegion, Selection},
 };
-use std::collections::{HashSet, VecDeque};
+use std::collections::HashSet;
 
 pub(super) fn set(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let mut pattern = call.pattern(args)?;
@@ -112,10 +112,18 @@ pub(super) fn hollow(call: &mut Call, args: &mut Arguments) -> Result<()> {
         Pattern::Block(call.block("air")?)
     };
     args.finish()?;
-    let region = call.region()?;
+    let shape = call.selection()?;
     check_thickness(thickness)?;
+    let region = shape.bounds;
+    region.checked_len()?;
+    if !region.min().in_world(call.pos) || !region.max().in_world(call.pos) {
+        return Err(crate::Error::message("Outside the world."));
+    }
     let states = edit_session::read(call.source, region)?;
-    let mut solid = Vec::with_capacity(states.len());
+    let mut solid = Vec::new();
+    solid
+        .try_reserve_exact(states.len())
+        .map_err(|_| crate::Error::message("Too many blocks in the operation."))?;
     for state in &states {
         solid.push(
             call.state
@@ -125,7 +133,12 @@ pub(super) fn hollow(call: &mut Call, args: &mut Arguments) -> Result<()> {
                 .legacy_solid,
         );
     }
-    let protected = hollow_mask(region, solid, thickness, |points| {
+    // The outside set is fixed before any write. With immediate
+    // updates a destination mask still needs the live block on each attempt.
+    let masked = call.state.mask.is_some();
+    let live = masked && call.state.reorder == edit_session::reorder::Reorder::None;
+    let before = (masked && !live).then_some(states);
+    let protected = hollow_mask(&shape, solid, thickness, |points| {
         let mut ids = vec![0; points.len()];
         call.source.snapshot_points_into(points, &mut ids)?;
         ids.into_iter()
@@ -144,11 +157,15 @@ pub(super) fn hollow(call: &mut Call, args: &mut Arguments) -> Result<()> {
             .collect()
     })?;
     let count = call.edit(|edit| {
-        for (i, p) in region.points().enumerate() {
+        for p in shape.points() {
+            let i = region.index(p).unwrap();
             if protected[i] {
                 continue;
             }
-            edit.set_pattern(p, &mut pattern, Some(states[i]))?;
+            edit.set_pattern(p, &mut pattern, before.as_ref().map(|states| states[i]))?;
+            if live {
+                edit.flush()?;
+            }
         }
         Ok(())
     })?;
@@ -156,17 +173,23 @@ pub(super) fn hollow(call: &mut Call, args: &mut Arguments) -> Result<()> {
 }
 
 /// EditSession.recurseHollow adds a non-solid cell to the outside set
-/// *before* checking the selection boundary. For a cuboid, each such cell
-/// beyond the boundary can touch just one selected cell, the opening that
-/// led to it. Only isolated openings therefore need an extra world read.
+/// *before* checking the selection boundary. A neighbor beyond the
+/// bounding box can touch only its originating opening, already outside.
+/// It cannot affect dilation. Only isolated openings need an extra read.
 fn hollow_mask(
-    region: CuboidRegion,
+    shape: &Selection,
     mut solid: Vec<bool>,
     thickness: i32,
     mut boundary: impl FnMut(&[[i32; 3]]) -> Result<Vec<bool>>,
 ) -> Result<Vec<bool>> {
     const BATCH: usize = 4096;
-    let outside = exterior(region, &solid, thickness);
+    let region = shape.bounds;
+    if solid.iter().all(|&cell| cell) {
+        // No opening can protect a cell, even when thickness is nonzero.
+        solid.fill(false);
+        return Ok(solid);
+    }
+    let outside = exterior(shape, &solid, thickness)?;
     let mut points = Vec::new();
     let mut owners = Vec::new();
     let mut flush = |points: &mut Vec<[i32; 3]>,
@@ -181,7 +204,8 @@ fn hollow_mask(
         points.clear();
         Ok(())
     };
-    for (i, p) in region.points().enumerate() {
+    for p in shape.points() {
+        let i = region.index(p).unwrap();
         let neighbors = p.neighbors();
         let opening = !solid[i] && outside[i];
         // Reuse the input storage for the final mask. Dilation has finished.
@@ -205,50 +229,74 @@ fn hollow_mask(
     Ok(solid)
 }
 
-fn exterior(region: CuboidRegion, solid: &[bool], thickness: i32) -> Vec<bool> {
-    let mut outside = vec![false; solid.len()];
-    let mut queue = VecDeque::new();
-    for p in region.faces(false).flat_map(CuboidRegion::points) {
-        if let Some(i) = region.index(p)
-            && !solid[i]
-            && !outside[i]
-        {
+fn exterior(shape: &Selection, solid: &[bool], thickness: i32) -> Result<Vec<bool>> {
+    let bounds = shape.bounds;
+    let len = bounds.checked_len()?;
+    debug_assert_eq!(len, solid.len());
+    // Each cell enters the queue once. Reuse the visited prefix as all
+    // the sources of the first dilation layer, including off-shape cells.
+    let too_large = |_| crate::Error::message("Too many blocks in the operation.");
+    let mut outside = Vec::new();
+    outside.try_reserve_exact(len).map_err(too_large)?;
+    outside.resize(len, false);
+    let mut queue = Vec::new();
+    queue.try_reserve_exact(len).map_err(too_large)?;
+    let size = bounds.size();
+    let min = bounds.min();
+    // checked_len caps each offset at 2^24 - 1. Invert the X/Z/Y
+    // snapshot index instead of retaining three coordinates per cell.
+    let position = |i: i32| {
+        let row = i / size.x;
+        min + Point::new(i % size.x, row / size.z, row % size.z)
+    };
+    for p in bounds.faces(false).flat_map(CuboidRegion::points) {
+        let i = bounds.index(p).unwrap();
+        if !solid[i] && !outside[i] {
             outside[i] = true;
-            queue.push_back(p);
+            queue.push(i as i32);
         }
     }
-    while let Some(p) = queue.pop_front() {
+    let mut head = 0;
+    while head < queue.len() {
+        let p = position(queue[head]);
+        head += 1;
+        // recurseHollow adds passable cells before testing membership,
+        // but only propagates from members of the actual selection.
+        if !shape.contains(p) {
+            continue;
+        }
         for q in p.neighbors() {
-            if let Some(i) = region.index(q)
+            if let Some(i) = bounds.index(q)
                 && !solid[i]
                 && !outside[i]
             {
                 outside[i] = true;
-                queue.push_back(q);
+                queue.push(i as i32);
             }
         }
     }
-    // Dilation is layer-by-layer. Never use a newly added cell while deciding
-    // whether an adjacent cell belongs in the same layer.
+    // Each layer consumes only the preceding frontier. Even MAX_VALUE
+    // thickness terminates as soon as no selected cells can be added.
+    let mut start = 0;
     for _ in 1..thickness {
-        let mut layer = Vec::new();
-        for (i, p) in region.points().enumerate() {
-            if !outside[i]
-                && p.neighbors()
-                    .iter()
-                    .any(|q| region.index(*q).is_some_and(|j| outside[j]))
-            {
-                layer.push(i);
-            }
-        }
-        if layer.is_empty() {
+        let end = queue.len();
+        if start == end {
             break;
         }
-        for i in layer {
-            outside[i] = true;
+        for index in start..end {
+            for q in position(queue[index]).neighbors() {
+                if let Some(i) = bounds.index(q)
+                    && !outside[i]
+                    && shape.contains(q)
+                {
+                    outside[i] = true;
+                    queue.push(i as i32);
+                }
+            }
         }
+        start = end;
     }
-    outside
+    Ok(outside)
 }
 
 pub(super) fn line(call: &mut Call, args: &mut Arguments) -> Result<()> {
@@ -398,10 +446,10 @@ mod tests {
         let mut solid = vec![true; 125];
         let center = region.index(Point::new(2, 2, 2)).unwrap();
         solid[center] = false;
-        assert!(!exterior(region, &solid, 1)[center]);
+        assert!(!exterior(&region.into(), &solid, 1).unwrap()[center]);
         solid[region.index(Point::new(2, 3, 2)).unwrap()] = false;
         solid[region.index(Point::new(2, 4, 2)).unwrap()] = false;
-        assert!(exterior(region, &solid, 1)[center]);
+        assert!(exterior(&region.into(), &solid, 1).unwrap()[center]);
     }
 
     #[test]
@@ -410,7 +458,8 @@ mod tests {
         let padded = CuboidRegion::new(Point::new(-1, -1, -1), Point::new(5, 5, 5));
         for (region, affected) in [(solid, 125), (padded, 27)] {
             let cells = region.points().map(|p| solid.contains(p)).collect();
-            let mask = hollow_mask(region, cells, 1, |_| panic!("no isolated openings")).unwrap();
+            let mask =
+                hollow_mask(&region.into(), cells, 1, |_| panic!("no isolated openings")).unwrap();
             assert_eq!(mask.iter().filter(|cell| !**cell).count(), affected);
         }
     }
@@ -422,7 +471,7 @@ mod tests {
         let top = region.index(Point::new(2, 4, 2)).unwrap();
         cells[top] = false;
         for open in [false, true] {
-            let mask = hollow_mask(region, cells.clone(), 1, |points| {
+            let mask = hollow_mask(&region.into(), cells.clone(), 1, |points| {
                 assert_eq!(points, &[[2, 5, 2]]);
                 Ok(vec![open])
             })
@@ -434,7 +483,7 @@ mod tests {
             );
         }
         cells[region.index(Point::new(1, 4, 2)).unwrap()] = false;
-        let mask = hollow_mask(region, cells, 1, |_| {
+        let mask = hollow_mask(&region.into(), cells, 1, |_| {
             panic!("adjacent openings already protect each other")
         })
         .unwrap();
@@ -471,7 +520,7 @@ mod tests {
                     .points()
                     .map(|p| p.neighbors().iter().any(|q| outside.contains(q)))
                     .collect();
-                let mask = hollow_mask(region, solid.clone(), thickness, |points| {
+                let mask = hollow_mask(&region.into(), solid.clone(), thickness, |points| {
                     Ok(points
                         .iter()
                         .map(|&[x, y, z]| open(Point::new(x, y, z)))
@@ -487,6 +536,59 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn off_sphere_opening_protects_the_adjacent_member_without_flooding_inward() {
+        use crate::regions::{SelectionMode, Selector};
+        let mut selector = Selector::default();
+        selector.switch(SelectionMode::parse("sphere").unwrap());
+        selector.update(false, Point::ZERO);
+        selector.update(true, Point::EAST * 3);
+        let shape = selector.selection().unwrap();
+        let bounds = shape.bounds;
+        let edge = Point::new(3, 2, 0);
+        let near = edge - Point::EAST;
+        let inner = near - Point::EAST;
+        assert!(!shape.contains(edge));
+        assert!(shape.contains(near));
+        let cells: Vec<_> = bounds.points().map(|p| p != edge && p != near).collect();
+        let mask = hollow_mask(&shape, cells.clone(), 1, |_| panic!("off-sphere opening")).unwrap();
+        assert!(mask[bounds.index(near).unwrap()]);
+        assert!(!mask[bounds.index(inner).unwrap()]);
+        let mask = hollow_mask(&shape, cells, 2, |_| panic!("no isolated opening")).unwrap();
+        assert!(mask[bounds.index(inner).unwrap()]);
+    }
+
+    #[test]
+    fn dilation_stops_at_exhaustion_and_never_crosses_the_allocation_limit() {
+        let bounds = CuboidRegion::new(Point::ZERO, Point::new(8191, 0, 0));
+        let mut solid = vec![true; 8192];
+        solid[0] = false;
+        let mask = hollow_mask(&bounds.into(), solid, i32::MAX, |_| {
+            panic!("whole line protected")
+        })
+        .unwrap();
+        assert!(mask.into_iter().all(|cell| cell));
+        let huge = CuboidRegion::new(Point::ZERO, Point::new(i32::MAX, 0, 0));
+        assert!(exterior(&huge.into(), &[], i32::MAX).is_err());
+    }
+
+    #[test]
+    fn isolated_openings_use_bounded_batches_and_propagate_read_errors() {
+        let bounds = CuboidRegion::new(Point::ZERO, Point::new(4095, 0, 0));
+        let cells = bounds.points().map(|p| p.x % 2 == 0).collect();
+        let mut batches = 0;
+        let result = hollow_mask(&bounds.into(), cells, 1, |points| {
+            assert_eq!(points.len(), 4096);
+            batches += 1;
+            if batches == 2 {
+                return Err(crate::Error::message("read failed"));
+            }
+            Ok(vec![false; points.len()])
+        });
+        assert_eq!(batches, 2);
+        assert!(matches!(result,Err(crate::Error::User(s)) if s=="read failed"));
     }
 
     #[test]
