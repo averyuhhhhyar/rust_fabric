@@ -42,6 +42,27 @@ final class Segments {
         check(longs[0] == Long.MIN_VALUE && floats[0] == -1.5f && doubles[0] == Double.MAX_VALUE);
     }
 
+    // The first direct call initializes the ownership check. It must not
+    // inherit caller state merely to compare thread identities.
+    static void firstDirectCall() {
+        Mesh.fill(new int[0], 0);
+        try (var arena = Arena.ofConfined()) {
+            var target = arena.allocate(JAVA_INT);
+            var caller = new InheritableThreadLocal<Object>() {
+                @Override protected Object childValue(Object value) {
+                    throw new AssertionError("Segment validation inherited caller state");
+                }
+            };
+            caller.set(new Object());
+            try {
+                Mesh.fill(target, 42);
+            } finally {
+                caller.remove();
+            }
+            check(target.get(JAVA_INT, 0) == 42);
+        }
+    }
+
     static void confined() {
         MemorySegment closed;
         try (var arena = Arena.ofConfined(); var shared = Arena.ofShared()) {
@@ -84,6 +105,7 @@ final class Segments {
 
     public static void main(String[] args) {
         arrays();
+        firstDirectCall();
         confined();
         var workers = new CompletableFuture<?>[8];
         for (int w = 0; w < workers.length; ++w) {

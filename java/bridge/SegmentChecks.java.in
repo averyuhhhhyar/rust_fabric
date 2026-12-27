@@ -8,7 +8,9 @@ public final class SegmentChecks {
     // A segment backed by a confined arena is accessible by its owner only.
     // Use a distinct Thread identity to reject shared/global segments. No
     // thread is started and no thread object is created per invocation.
-    private static final Thread OTHER = Thread.ofVirtual().unstarted(() -> {});
+    // This identity must never copy caller state or run childValue callbacks.
+    private static final Thread OTHER = Thread.ofVirtual()
+        .inheritInheritableThreadLocals(false).unstarted(() -> {});
 
     public static int length(MemorySegment segment, ValueLayout type, boolean writable) {
         if (!segment.scope().isAlive()) throw new IllegalStateException("Closed segment");
