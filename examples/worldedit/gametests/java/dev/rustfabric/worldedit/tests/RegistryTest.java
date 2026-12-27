@@ -6,6 +6,8 @@ import com.sk89q.worldedit.WorldEdit;
 import com.sk89q.worldedit.blocks.MobSpawnerBlock;
 import com.sk89q.worldedit.blocks.SignBlock;
 import com.sk89q.worldedit.blocks.SkullBlock;
+import com.sk89q.worldedit.coremc.internal.CoreMcDataFixer;
+import com.sk89q.worldedit.coremc.internal.CoreMcDataFixer.LegacyType;
 import com.sk89q.worldedit.extension.factory.parser.DefaultBlockParser;
 import com.sk89q.worldedit.extension.input.InputParseException;
 import com.sk89q.worldedit.extension.input.NoMatchException;
@@ -32,6 +34,8 @@ import java.util.Set;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.world.level.block.Block;
@@ -39,6 +43,50 @@ import net.minecraft.world.level.block.Blocks;
 
 /** Use the server's actual state domains and tag contents, including data-pack additions. */
 public final class RegistryTest {
+    @GameTest
+    public void legacyData(GameTestHelper test) {
+        var fixer = new CoreMcDataFixer(FabricWorldEdit.getPlatform(), 1343);
+        var level = new CompoundTag();
+        var sections = new ListTag();
+        var section = new CompoundTag();
+        section.putByte("Y", (byte) -2);
+        section.putByteArray("Blocks", new byte[] {0, 26});
+        sections.add(section);
+        level.putInt("xPos", -2);
+        level.putInt("zPos", 11);
+        level.put("Sections", sections);
+        level.put("TileEntities", new ListTag());
+        var chunk = new CompoundTag();
+        chunk.put("Level", level);
+        var fixed = fixer.convert(LegacyType.CHUNK, chunk, 1124);
+        test.assertTrue(fixed == chunk, "Legacy converter replaced the chunk root");
+        var bed = fixed.getCompoundOrEmpty("Level").getListOrEmpty("TileEntities").getCompoundOrEmpty(0);
+        test.assertTrue(bed.getStringOr("id", "").equals("bed") && !bed.contains("color")
+            && bed.getIntOr("x", 0) == -31 && bed.getIntOr("y", 0) == -32 && bed.getIntOr("z", 0) == 176,
+            "WorldEdit bed upgrade at negative coordinates");
+        var sign = new CompoundTag();
+        sign.putString("id", "Sign");
+        sign.putString("Text1", "raw");
+        var oldSign = fixer.convert(LegacyType.BLOCK_ENTITY, sign, 100);
+        test.assertTrue(oldSign.getStringOr("Text1", "").contains("raw") && oldSign.contains("Text4")
+            && oldSign.getStringOr("id", "").equals("minecraft:sign"), "Registry-backed text upgrade");
+        var pig = new CompoundTag();
+        pig.putString("id", "Pig");
+        var horse = new CompoundTag();
+        horse.putString("id", "EntityHorse");
+        pig.put("Riding", horse);
+        var mount = fixer.convert(LegacyType.ENTITY, pig);
+        test.assertTrue(mount == horse && !pig.contains("Riding")
+            && mount.getListOrEmpty("Passengers").get(0) == pig
+            && pig.getStringOr("id", "").equals("minecraft:pig"), "Legacy mounted entity root");
+        var item = new CompoundTag();
+        item.putShort("id", (short) 1);
+        var updated = fixer.convert(LegacyType.ITEM_INSTANCE.getDFUType(), item, -1);
+        test.assertTrue(updated.getStringOr("id", "").equals("minecraft:stone"), "Legacy numerical item");
+        test.assertTrue(fixer.convert(LegacyType.ITEM_INSTANCE, item, 1343) == item, "No-op data version");
+        test.succeed();
+    }
+
     @GameTest
     @SuppressWarnings("deprecation")
     public void legacyPayloads(GameTestHelper test) throws InputParseException {

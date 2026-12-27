@@ -6,6 +6,7 @@ mod affine;
 mod block_transform;
 mod context;
 mod convolution;
+mod datafix;
 mod direction;
 mod eventbus;
 mod legacy;
