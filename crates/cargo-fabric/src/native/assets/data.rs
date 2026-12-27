@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
 mod advancements;
+mod ingredients;
 
 type Fields<'a> = BTreeMap<&'a str, &'a str>;
 
@@ -200,13 +201,21 @@ fn recipe(fields: &mut Fields<'_>) -> Result<Value> {
         )?;
         Ok(json!({"type":"minecraft:crafting_shaped","pattern":pattern,"key":key,"result":result}))
     } else if fields.contains_key("ingredients") {
-        let items = list(fields, "ingredients", 9)?;
-        for item in &items {
-            validate(item, true)?;
-        }
+        let raw = fields
+            .remove("ingredients")
+            .context("missing ingredients")?;
+        let inputs: Vec<Value> = serde_json::from_str(raw)?;
+        ensure!(
+            (1..=9).contains(&inputs.len()),
+            "expected 1..=9 ingredients"
+        );
+        let items = inputs
+            .iter()
+            .map(ingredients::one)
+            .collect::<Result<Vec<_>>>()?;
         Ok(json!({"type":"minecraft:crafting_shapeless","ingredients":items,"result":result}))
     } else if let Some(item) = fields.remove("smelting") {
-        validate(item, true)?;
+        let item = ingredients::single(item)?;
         let xp = fields.remove("experience").unwrap_or("0").parse::<f32>()?;
         let time = fields
             .remove("cooking_time")
@@ -224,12 +233,12 @@ fn recipe(fields: &mut Fields<'_>) -> Result<Value> {
         let item = fields
             .remove("stonecutting")
             .context("unknown recipe form")?;
-        validate(item, true)?;
+        let item = ingredients::single(item)?;
         Ok(json!({"type":"minecraft:stonecutting","ingredient":item,"result":result}))
     }
 }
 
-fn shaped<'a>(rows: &[String], raw: &'a str) -> Result<BTreeMap<char, &'a str>> {
+fn shaped(rows: &[String], raw: &str) -> Result<BTreeMap<char, Value>> {
     ensure!(
         (1..=3).contains(&rows.len()),
         "expected one to three pattern rows"
@@ -246,11 +255,11 @@ fn shaped<'a>(rows: &[String], raw: &'a str) -> Result<BTreeMap<char, &'a str>> 
             && rows.iter().any(|r| !r.ends_with(' ')),
         "remove blank edges from recipe pattern"
     );
-    let pairs: Vec<(char, &str)> = serde_json::from_str(raw)?;
+    let pairs: Vec<(char, Value)> = serde_json::from_str(raw)?;
     let mut key = BTreeMap::new();
     for (symbol, ingredient) in pairs {
         ensure!(symbol.is_ascii_graphic(), "invalid symbol {symbol:?}");
-        validate(ingredient, true)?;
+        let ingredient = ingredients::one(&ingredient)?;
         ensure!(
             key.insert(symbol, ingredient).is_none(),
             "duplicate symbol {symbol}"

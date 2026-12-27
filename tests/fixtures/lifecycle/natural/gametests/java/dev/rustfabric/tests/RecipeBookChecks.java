@@ -7,6 +7,8 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.item.crafting.CraftingInput;
+import net.minecraft.world.item.crafting.RecipeType;
 
 final class RecipeBookChecks {
     private static Identifier id(String name) {
@@ -39,6 +41,13 @@ final class RecipeBookChecks {
                     && level.recipeAccess().byKey(ResourceKey.create(Registries.RECIPE, id("absent"))).isEmpty(),
                     "Load conditions must be reevaluated on reload");
                 DropChecks.priority(test);
+                var gem = BuiltInRegistries.ITEM.getOptional(id("gem")).orElseThrow().getDefaultInstance();
+                var tool = BuiltInRegistries.ITEM.getOptional(id("tool")).orElseThrow().getDefaultInstance();
+                tool.setDamageValue(1);
+                var input = CraftingInput.of(1, 2, List.of(gem, tool));
+                var repair = level.recipeAccess().getRecipeFor(RecipeType.CRAFTING, input, level).orElseThrow();
+                test.assertTrue(repair.id().identifier().equals(id("recondition")),
+                    "Component and tag ingredients survive data reload");
             })
             .thenSucceed();
     }

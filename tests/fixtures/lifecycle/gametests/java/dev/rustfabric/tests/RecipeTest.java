@@ -24,6 +24,39 @@ public final class RecipeTest {
         return BuiltInRegistries.ITEM.getOptional(id(path)).orElseThrow().getDefaultInstance();
     }
 
+    private static CraftingInput pair(ItemStack a, ItemStack b) {
+        return CraftingInput.of(2, 1, List.of(a, b));
+    }
+
+    private static void ingredients(GameTestHelper test) {
+        var level = test.getLevel();
+        var manager = level.recipeAccess();
+        var gem = item("gem");
+        var tool = item("tool");
+        tool.setDamageValue(1);
+        var byTag = pair(tool, gem);
+        var repair = manager.getRecipeFor(RecipeType.CRAFTING, byTag, level).orElseThrow();
+        var result = repair.value().assemble(byTag);
+        test.assertTrue(repair.id().identifier().equals(id("recondition")) && result.is(tool.getItem())
+            && result.getDamageValue() == 0, "Component-aware shapeless recipe");
+        test.assertTrue(repair.value().matches(pair(new ItemStack(Items.EMERALD), tool), level),
+            "Second alternative in reverse order");
+        test.assertTrue(!repair.value().matches(pair(item("plain"), tool), level)
+            && !repair.value().matches(pair(item("tool"), gem), level), "Excluded tag member and pristine tool");
+        tool.setDamageValue(2);
+        test.assertTrue(!repair.value().matches(pair(tool, gem), level), "Current damage must match exactly");
+        var flint = new ItemStack(Items.FLINT);
+        var cut = pair(gem, flint);
+        var chisel = manager.getRecipeFor(RecipeType.CRAFTING, cut, level).orElseThrow();
+        test.assertTrue(chisel.id().identifier().equals(id("chiseling"))
+            && chisel.value().assemble(cut).is(Items.QUARTZ)
+            && chisel.value().matches(pair(gem, new ItemStack(Items.AMETHYST_SHARD)), level),
+            "Shaped recipe accepts both alternatives");
+        test.assertTrue(!chisel.value().matches(pair(item("plain"), flint), level)
+            && !chisel.value().matches(pair(gem, new ItemStack(Items.STICK)), level),
+            "Reject a partial intersection and an unrelated ingredient");
+    }
+
     @GameTest
     public void generatedRecipes(GameTestHelper test) {
         var level = test.getLevel();
@@ -78,6 +111,7 @@ public final class RecipeTest {
             && manager.byKey(ResourceKey.create(Registries.RECIPE, id("absent"))).isEmpty(),
             "Resource conditions must apply to recipes, unlocks and advancements");
         test.assertTrue(advancements.get(id("unreachable")) == null, "Unused advancement");
+        ingredients(test);
         test.succeed();
     }
 }

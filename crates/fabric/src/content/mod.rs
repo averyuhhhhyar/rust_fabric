@@ -81,6 +81,30 @@
 //! adds a recipe book advancement. Minecraft resolves ingredients on reload,
 //! so the referenced items and tags must be available in the installed packs.
 //!
+//! ## Compound recipe ingredients
+//!
+//! In any recipe input, replace a single ID with `AnyOf(...)` (union),
+//! `AllOf(...)` (intersection), `Except(base, excluded)` or
+//! `Components(base, damage = 0)` (exact component values). Combine 2 to
+//! 16 alternatives, nesting up to eight levels and 64 total terms per input.
+//! Components support `damage`, `max_damage`, `max_stack_size` and `glint`
+//! (the explicit enchantment glint override). Omitted components do not
+//! constrain the match. A missing component differs from a set value.
+//!
+//! ```no_run
+//! use fabric::content::recipe;
+//!
+//! recipe!("amber:repair", result = "amber:tool",
+//!     ingredients = [
+//!         Components("amber:tool", damage = 1),
+//!         Except(AnyOf("#amber:gems", "minecraft:quartz"), "minecraft:emerald"),
+//!     ]);
+//! ```
+//!
+//! Minecraft resolves the tags and Fabric API handles testing and sync.
+//! Results and recipe book unlock triggers remain simple resource IDs
+//! (or a tag for an unlock).
+//!
 //! # Advancements and load conditions
 //!
 //! [advancement!] packages named criteria for Minecraft to evaluate. Each

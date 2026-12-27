@@ -49,7 +49,8 @@ pub fn mob(input: TokenStream) -> TokenStream {
 /// Package a vanilla recipe declared in linked Rust code. Supply a qualified ID,
 /// a result and exactly one recipe form. Shaped recipes take line literals and
 /// a symbol-to-ingredient map. Tags start with `#`. A literal `unlock` ingredient
-/// adds a recipe-book advancement. No registration callback runs at game time.
+/// adds a recipe-book advancement. For compound ingredients use `AnyOf`,
+/// `AllOf`, `Except` or `Components`. Fabric API decodes them on reload.
 #[proc_macro]
 pub fn recipe(input: TokenStream) -> TokenStream {
     data::recipe

@@ -1,5 +1,7 @@
 //! Data-only declarations. Parse the literal grammar here and validate game
 //! semantics in the packager, which also handles foreign-target libraries.
+mod ingredients;
+
 use crate::assets::encode;
 use proc_macro2::TokenStream;
 use quote::quote;
@@ -118,7 +120,7 @@ fn symbols(input: ParseStream<'_>) -> syn::Result<String> {
     while !entries.is_empty() {
         let symbol = entries.parse::<LitChar>()?;
         entries.parse::<Token![=>]>()?;
-        let ingredient = entries.parse::<LitStr>()?.value();
+        let ingredient = ingredients::one(&entries)?;
         if key.insert(symbol.value(), ingredient).is_some() {
             return Err(Error::new(symbol.span(), "duplicate recipe symbol"));
         }
@@ -141,9 +143,7 @@ fn declaration(input: ParseStream<'_>, kind: &str) -> syn::Result<TokenStream> {
         input.parse::<Token![=]>()?;
         let name = field.to_string();
         let value = match (kind, name.as_str()) {
-            ("item_tag" | "block_tag", "values") | ("recipe", "pattern" | "ingredients") => {
-                strings(input)?
-            }
+            ("item_tag" | "block_tag", "values") | ("recipe", "pattern") => strings(input)?,
             ("recipe" | "advancement", "when") => condition(input)?,
             ("advancement", "criteria") => criteria(input)?,
             ("advancement", "requirements") => requirements(input)?,
@@ -174,9 +174,9 @@ fn declaration(input: ParseStream<'_>, kind: &str) -> syn::Result<TokenStream> {
                 .parse::<LitFloat>()?
                 .base10_parse::<f32>()?
                 .to_string(),
-            ("recipe", "result" | "smelting" | "stonecutting" | "unlock") => {
-                input.parse::<LitStr>()?.value()
-            }
+            ("recipe", "ingredients") => ingredients::list(input)?,
+            ("recipe", "smelting" | "stonecutting") => ingredients::single(input)?,
+            ("recipe", "result" | "unlock") => input.parse::<LitStr>()?.value(),
             _ => {
                 return Err(Error::new(
                     field.span(),

@@ -75,6 +75,26 @@ pub fn pack() {
         },
         when = NoMods("rustfabric_missing_dependency"),
     );
+    recipe!(
+        "rustfabric_lifecycle:recondition",
+        result = "rustfabric_lifecycle:tool",
+        ingredients = [
+            Components("rustfabric_lifecycle:tool", damage = 1, max_damage = 300),
+            Except(
+                AnyOf("#rustfabric_lifecycle:gems", "minecraft:emerald"),
+                "rustfabric_lifecycle:plain"
+            ),
+        ],
+    );
+    recipe!(
+        "rustfabric_lifecycle:chiseling",
+        result = "minecraft:quartz",
+        pattern = ["GX"],
+        key = {
+            'G' => AllOf("#rustfabric_lifecycle:gems", "rustfabric_lifecycle:gem"),
+            'X' => AnyOf("minecraft:amethyst_shard", "minecraft:flint"),
+        },
+    );
     if false {
         advancement!("rustfabric_lifecycle:unreachable", criteria = { ready: Tick });
         recipe!(
