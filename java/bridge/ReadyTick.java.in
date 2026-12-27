@@ -1,0 +1,19 @@
+        private static final class Tick@ID@ {
+            private static final int EVENT = @ID@;
+            // Group 0 always runs (bits 0 and 1), group 1 only with work
+            // (bit 1). Rust checks each signal again before delivery.
+            private static final Routes ROUTES = new Routes(EVENT, 2, 3, 2);
+
+            private static void install() {
+                @OWNER@.@NAME@.register(Tick@ID@::accept);
+            }
+
+            private static void accept(@SOURCE@ source) {
+                var masks = ROUTES.current();
+                var selected = masks[Registrations.count(256 + EVENT) == 0 ? 0 : 1];
+                if (selected == null) return;
+                long first = selected.first;
+                long[] tail = selected.tail;
+                @FIRE@;
+            }
+        }

@@ -45,6 +45,7 @@ impl ClientModInitializer for TickChecks {
             "guards" => guards(),
             "servers" => servers(),
             "ready" => ready(),
+            "ready_routes" => ready_routes(),
             _ => panic!("unknown mode"),
         }
     }
@@ -332,6 +333,36 @@ thread_local! {
         fabric::tasks::BoundedTasks::new(2).notify(&LEFT),
         fabric::tasks::BoundedTasks::new(2).notify(&RIGHT),
     ];
+}
+
+// Grow across mask boundaries while outer callbacks still hold their prefix.
+fn ready_routes() {
+    let tick = Ticks::START_CLIENT_TICK;
+    tick.when_ready(&LEFT).register_local(move |client| {
+        hit(0);
+        let range = match hits(0) {
+            1 => 1..64,
+            2 => 64..65,
+            3 => 65..1024,
+            _ => return Ok(()),
+        };
+        for slot in range {
+            if slot % 3 == 1 {
+                tick.register_local(move |_| {
+                    hit(slot);
+                    Ok(())
+                });
+            } else {
+                let signal = if slot % 3 == 0 { &LEFT } else { &RIGHT };
+                tick.when_ready(signal).register_local(move |_| {
+                    hit(slot);
+                    Ok(())
+                });
+            }
+        }
+        client.has_singleplayer_server()?;
+        Ok(())
+    });
 }
 
 fn ready() {

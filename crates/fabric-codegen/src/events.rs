@@ -497,7 +497,7 @@ fn render_adapter(event: &Event, layout: Layout, route: Route) -> String {
         };
         return format!(
             "case {} -> {{
-                    var routes = new Interactions.Routes({groups});
+                    var routes = new Routes({groups});
                     {}.{}.register(({}) -> {{
                         var selected = routes.current()[{index}];
                         {choose}if (selected == null) return net.minecraft.world.InteractionResult.PASS;

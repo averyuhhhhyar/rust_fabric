@@ -3,7 +3,7 @@
 use fabric_codegen::{
     Event,
     filters::{Atom, Change, Edge, Filter, Predicate},
-    usage::Layout,
+    usage::{Layout, Plan},
 };
 use std::{collections::BTreeMap, fmt::Write};
 
@@ -492,6 +492,22 @@ pub(super) fn tick_source(event: &Event) -> &'static str {
     }
 }
 
+// The filter parser only accepts Ready as a standalone tick operation.
+// Its sole input is one event-wide count, independent of the owner and slot.
+pub(super) fn ready_only(groups: &[Filter]) -> bool {
+    matches!(groups, [group] if group.predicate == Predicate::Test(Atom::Ready))
+}
+
+pub(super) fn uses_routes(plan: &Plan) -> bool {
+    plan.filtered_interactions() || plan.filters.values().any(|groups| ready_only(groups))
+}
+
+pub(super) fn uses_contexts(plan: &Plan) -> bool {
+    plan.filters
+        .values()
+        .any(|groups| groups.iter().any(|g| g.interaction.is_none()) && !ready_only(groups))
+}
+
 pub(super) fn tick(
     event: &Event,
     groups: &[Filter],
@@ -499,6 +515,15 @@ pub(super) fn tick(
     admission: Option<usize>,
 ) -> String {
     let source = tick_source(event);
+    if ready_only(groups) {
+        let fire = fire(event, groups, layout, &mut Invocation::default());
+        return include_str!("../../../../java/bridge/ReadyTick.java.in")
+            .replace("@ID@", &event.id.to_string())
+            .replace("@OWNER@", &event.owner)
+            .replace("@NAME@", &event.name)
+            .replace("@SOURCE@", source)
+            .replace("@FIRE@", &fire);
+    }
     let mut state = State::default();
     for (index, filter) in groups.iter().enumerate() {
         state.group(index + 1, filter, admission);
@@ -669,11 +694,27 @@ mod tests {
 
     #[test]
     fn unfiltered_owner_has_no_control_symbols_or_state_tables() -> Result<()> {
-        let source = selected(&["event.ClientTickEvents.END_CLIENT_TICK"])?;
-        assert!(!source.contains("dispatchCounts"));
-        assert!(!source.contains("Registrations"));
-        assert!(!source.contains("class Tick38"));
-        assert_eq!(source.matches(".register(").count(), 1);
+        let client = "event.ClientTickEvents.END_CLIENT_TICK";
+        let server = "event.ServerTickEvents.END_SERVER_TICK";
+        for key in [client, server] {
+            let source = selected(&[key])?;
+            for absent in [
+                "dispatchCounts",
+                "Registrations",
+                "class Tick",
+                "class Routes",
+            ] {
+                assert!(!source.contains(absent), "unexpected {absent}");
+            }
+            assert_eq!(source.matches(".register(").count(), 1);
+        }
+        // An ordinary listener on the other side needs no route of its own.
+        for (ordinary, ready) in [(client, "filter.63.ready"), (server, "filter.38.ready")] {
+            let source = selected(&[ordinary, ready])?;
+            assert_eq!(source.matches("new Routes(").count(), 1);
+            assert_eq!(source.matches(".register(").count(), 2);
+            assert!(!source.contains("class TickContexts"));
+        }
         Ok(())
     }
 
@@ -726,14 +767,14 @@ mod tests {
         let hand = selected(&["filter.107.off"])?;
         assert!(!hand.contains("TickContexts"));
         assert!(!hand.contains("isClientSide()"));
-        assert!(hand.contains("new Interactions.Routes(107, 2, 3, 2)"));
+        assert!(hand.contains("new Routes(107, 2, 3, 2)"));
         assert!(
             hand.contains(
                 "if (selected == null) return net.minecraft.world.InteractionResult.PASS;"
             )
         );
         let both = selected(&["filter.105.server.main", "filter.38.sneaking.when"])?;
-        assert!(both.contains("new Interactions.Routes(105, 4, 15, 4)"));
+        assert!(both.contains("new Routes(105, 4, 15, 4)"));
         assert!(both.contains("class Tick38"));
         assert!(!both.contains("class Tick105"));
         assert_eq!(both.matches("class Registrations").count(), 1);
@@ -768,10 +809,30 @@ mod tests {
     #[test]
     fn ready_listener_reads_only_the_event_signal_count() -> Result<()> {
         let source = selected(&["filter.63.ready"])?;
-        assert!(source.contains("Registrations.count(256 + EVENT) != 0"));
-        assert!(!source.contains("source.player"));
-        assert!(!source.contains("long[] phase;"));
+        assert!(source.contains("new Routes(EVENT, 2, 3, 2)"));
+        assert!(source.contains("Registrations.count(256 + EVENT) == 0 ? 0 : 1"));
+        assert!(source.contains("fire(63, source, tail, first)"));
+        for absent in [
+            "TickContexts",
+            "ThreadLocal",
+            "Scratch",
+            "InteractionResult",
+            "source.player",
+        ] {
+            assert!(!source.contains(absent), "unexpected {absent}");
+        }
         assert_eq!(source.matches(".register(").count(), 1);
+
+        let mixed = selected(&["filter.63.ready", "filter.63.take_1"])?;
+        assert!(!mixed.contains("class Routes"));
+        assert!(mixed.contains("class TickContexts"));
+        assert!(mixed.contains("Registrations.count(256 + EVENT) != 0"));
+
+        let shared = selected(&["filter.63.ready", "filter.109.server.main.held_1"])?;
+        assert_eq!(shared.matches("class Routes").count(), 1);
+        assert_eq!(shared.matches("class Gate").count(), 1);
+        assert!(!shared.contains("TickContexts"));
+        assert!(shared.contains("fire(63, source, tail, null, first, 0L)"));
         Ok(())
     }
 

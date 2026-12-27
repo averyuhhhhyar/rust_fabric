@@ -17,6 +17,7 @@
         return result & 0xff;
     }
 @INTERACTION@
+@MASKS@
 @ELIGIBILITY@
     private static synchronized void install(int revision) {
         if (revision <= installedRevision) return;
