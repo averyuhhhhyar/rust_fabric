@@ -73,14 +73,26 @@ pub struct Mod {
 }
 
 impl Mod {
+    // Match #[fabric::init]. Another exported function can have a different ABI.
+    fn dispatch_prefix(&self) -> Result<String> {
+        let prefix = self.namespace.replace('_', "_1").replace('.', "_");
+        ensure!(
+            self.symbol == format!("rustfabric_{prefix}_initialize"),
+            "initializer export does not match the mod namespace"
+        );
+        Ok(prefix)
+    }
+
     pub fn vulkan_symbol(&self) -> String {
         format!("{}_vulkan_v4", self.symbol.trim_end_matches("_initialize"))
     }
+
     pub fn selection(&self) -> Result<&Selection> {
         self.selection
             .as_ref()
             .context("native library is missing the Cargo Fabric binding selection")
     }
+
     fn read(data: &[u8]) -> Result<Self> {
         ensure!(
             data.len() >= 9 && &data[..4] == b"RFM2",
@@ -147,6 +159,35 @@ pub(crate) fn binding_keys(bytes: &[u8]) -> Result<BTreeSet<String>> {
     Ok(used)
 }
 
+/// The ELF export iterator also returns data and hidden symbols. Generated
+/// Rust entry points must be callable by name without a symbol version.
+/// TODO: Verify executable sections and forwarding rules separately for PE
+/// and Mach-O on Windows and macOS. Their export formats lack ELF type flags.
+fn elf_entry(obj: &object::File<'_>, export: &object::Export<'_>) -> bool {
+    use object::{ExportFlags, ExportTarget, ObjectSegment, elf};
+    let ExportFlags::Elf {
+        st_info,
+        st_other,
+        version_hidden: false,
+        ..
+    } = export.flags()
+    else {
+        return false;
+    };
+    let ExportTarget::Address { address } = export.target() else {
+        return false;
+    };
+    // Use the image virtual address, not a file offset or a runtime pointer.
+    // ELF permits a zero symbol size, so only require a mapped entry byte.
+    st_info.st_type() == elf::STT_FUNC
+        && matches!(st_info.st_bind(), elf::STB_GLOBAL | elf::STB_WEAK)
+        && matches!(st_other.visibility(), elf::STV_DEFAULT | elf::STV_PROTECTED)
+        && obj.segments().any(|segment| {
+            segment.permissions().executable()
+                && matches!(segment.data_range(address, 1), Ok(Some(_)))
+        })
+}
+
 impl Library {
     fn usage(&self) -> Result<BTreeSet<String>> {
         binding_keys(&self.bytes)
@@ -183,7 +224,7 @@ impl Library {
             metadata.hooks = crate::hooks::records(section.data()?)?;
         }
         let exports = obj.exports()?.collect::<object::Result<Vec<_>>>()?;
-        let prefix = metadata.namespace.replace('_', "_1").replace('.', "_");
+        let prefix = metadata.dispatch_prefix()?;
         let dispatch = format!("Java_{prefix}_NativeBridge_dispatch");
         let selection = metadata.selection()?;
         let plan = selection.plan()?;
@@ -214,15 +255,20 @@ impl Library {
                 symbols.push((format!("Java_org_rustfabric_generated_H{id}_invoke"), true));
             }
         }
-        let exported = |symbol: &str| {
-            exports.iter().any(|e| {
+        let matches_export = |symbol: &str, required: bool| {
+            let mut entries = exports.iter().filter(|e| {
                 let object::NameOrOrdinal::Name(name) = e.name() else {
                     return false;
                 };
                 name == symbol.as_bytes()
                     || (format == BinaryFormat::MachO
                         && name.strip_prefix(b"_") == Some(symbol.as_bytes()))
-            })
+            });
+            if required {
+                entries.any(|entry| format != BinaryFormat::Elf || elf_entry(&obj, entry))
+            } else {
+                entries.next().is_none()
+            }
         };
         let client = ClientServices {
             options: plan.includes("client.options"),
@@ -238,7 +284,7 @@ impl Library {
                 "client screens and section streams require a ClientModInitializer"
             );
         }
-        metadata.vulkan = exported(&metadata.vulkan_symbol());
+        metadata.vulkan = plan.includes("vulkan.dispatch");
         symbols.push((
             format!("{}_device", metadata.vulkan_symbol()),
             metadata.vulkan,
@@ -248,12 +294,12 @@ impl Library {
         metadata.prepare = metadata.vulkan && plan.includes("vulkan.prepare");
         metadata.post = metadata.vulkan && plan.includes("vulkan.frame");
         ensure!(
-            metadata.vulkan == plan.includes("vulkan.dispatch"),
+            matches_export(&metadata.vulkan_symbol(), metadata.vulkan),
             "incorrect Vulkan hook export for {platform}"
         );
         for (symbol, required) in symbols {
             ensure!(
-                exported(&symbol) == required,
+                matches_export(&symbol, required),
                 "incorrect export set for {symbol} for {platform}"
             );
         }
@@ -665,6 +711,60 @@ mod tests {
         assert_eq!(override_mod.package.name.as_str(), "hello-world");
         Ok(())
     }
+
+    #[test]
+    fn initializer_must_belong_to_the_generated_namespace() -> Result<()> {
+        let mut metadata: Mod = serde_json::from_value(serde_json::json!({
+            "package":"hello-world", "id":"hello-world", "class":"HelloWorld",
+            "namespace":"dev.rustfabric.hello_0world",
+            "symbol":"rustfabric_dev_rustfabric_hello_10world_initialize"
+        }))?;
+        assert_eq!(metadata.dispatch_prefix()?, "dev_rustfabric_hello_10world");
+        metadata.symbol = "Java_dev_rustfabric_hello_10world_NativeBridge_dispatch".into();
+        assert!(metadata.dispatch_prefix().is_err());
+        Ok(())
+    }
+
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[test]
+    #[ignore = "builds a portable Linux HelloWorld library"]
+    fn checked_linux_exports() -> Result<()> {
+        use object::{LittleEndian, ObjectSymbol, elf};
+        type Symbol = elf::Sym64<LittleEndian>;
+
+        let platform = "linux-x86_64";
+        let project = Project::find(Some("hello-world"), None)?;
+        let lib = project.build(&Tools::new(false)?, platform, true, false)?;
+        let obj = object::File::parse(lib.bytes.as_slice())?;
+        let (table, _) = obj
+            .section_by_name(".dynsym")
+            .unwrap()
+            .file_range()
+            .unwrap();
+        let initializer = obj
+            .dynamic_symbols()
+            .find(|s| s.name().ok() == Some(lib.metadata.symbol.as_str()))
+            .unwrap();
+        let offset = table as usize + initializer.index().0 * size_of::<Symbol>();
+        let altered = |edit: fn(&mut Symbol)| {
+            let mut bytes = lib.bytes.clone();
+            let (entry, _) = object::pod::from_bytes_mut(&mut bytes[offset..]).unwrap();
+            edit(entry);
+            Library::inspect(platform, bytes)
+        };
+
+        altered(|e| e.st_other = elf::STV_PROTECTED.into())?;
+        altered(|e| e.set_st_info(elf::STB_WEAK, elf::STT_FUNC))?;
+        altered(|e| e.st_size.set(LittleEndian, 0))?;
+        assert!(altered(|e| e.st_other = elf::STV_HIDDEN.into()).is_err());
+        assert!(altered(|e| e.st_other = elf::STV_INTERNAL.into()).is_err());
+        assert!(altered(|e| e.set_st_info(elf::STB_GLOBAL, elf::STT_OBJECT)).is_err());
+        assert!(altered(|e| e.st_shndx.set(LittleEndian, elf::SHN_UNDEF)).is_err());
+        assert!(altered(|e| e.st_shndx.set(LittleEndian, elf::SHN_ABS)).is_err());
+        assert!(altered(|e| e.st_value.set(LittleEndian, u64::MAX)).is_err());
+        Ok(())
+    }
+
     #[test]
     fn rejects_truncation_and_bad_masks() {
         for invalid in [b"" as &[u8], b"RFM2", b"RFM2\x02\x7f\0\0\0{}"] {
