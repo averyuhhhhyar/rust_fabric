@@ -53,7 +53,9 @@ cargo test --locked -p cargo-fabric checked_java_reuse -- --ignored --nocapture
 
 ## Shared binding inputs
 
-`cargo fabric generate` and the static coverage scanner share the Minecraft classes and sources and the selected Fabric module pairs. The [input manifest](../versions/26.4.1-bindings.json) pins SHA-256 digests for each pair. The CLI verifies every file before reuse. On a miss it tries the existing project's Loom outputs, then uses the managed JDK and Gradle to resolve the exact inputs. Only a validated set is published under the cache lock. Each worktree keeps its own report and generated sources, including `target/fabric/bindings/inputs.report.json`. Changing the projection still reruns the parser and descriptor checks.
+`cargo fabric generate` verifies all Minecraft and Fabric class and source archives against the [input manifest](../versions/26.4.1-bindings.json). Static coverage checks its pinned game client, Fabric API bundle and Loader JARs plus the normalized merged Minecraft bytecode. If that merged JAR is present and passes verification, coverage skips the binding sources and module pairs and leaves the worktree input list alone.
+
+On a cache miss the CLI tries the existing project's Loom outputs, then uses the managed JDK and Gradle to resolve the exact inputs. Only a validated set is published under the cache lock. Each worktree keeps its own report and generated sources, including `target/fabric/bindings/inputs.report.json`. Changing the projection still reruns the parser and descriptor checks.
 
 Check a warm installation with `cargo fabric --offline cache verify` and `cargo fabric --offline generate --check`. Ordinary mod packaging uses the checked-in schema. The cache stores local development inputs and must stay out of Git and distributed JARs.
 

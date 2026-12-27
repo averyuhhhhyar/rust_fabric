@@ -291,6 +291,9 @@ pub fn launch(
 }
 
 pub fn merged_jar(tools: &Tools) -> Result<PathBuf> {
+    if let Some(game) = inputs::cached_game(&tools.root)? {
+        return Ok(game);
+    }
     let inputs = std::env::current_dir()?.join("target/fabric/bindings/inputs.json");
     Ok(inputs::prepare(tools, &inputs)?.game)
 }

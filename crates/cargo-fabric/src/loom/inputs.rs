@@ -82,11 +82,28 @@ impl Pins {
         }
     }
 
-    fn valid(&self, root: &Path) -> Result<bool> {
+    fn directory_present(root: &Path) -> Result<bool> {
         match root.symlink_metadata() {
             Ok(m) => ensure!(m.is_dir(), "invalid binding input directory"),
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
             Err(e) => return Err(e.into()),
+        }
+        Ok(true)
+    }
+
+    // Coverage reads only the normalized game bytecode. Never use the
+    // worktree input list or its unchecked paths to satisfy this lookup.
+    fn cached_game(&self, root: &Path) -> Result<Option<PathBuf>> {
+        if !Self::directory_present(root)? {
+            return Ok(None);
+        }
+        let game = self.paths(root).game;
+        Ok(matches(&game, &self.game.digest)?.then_some(game))
+    }
+
+    fn valid(&self, root: &Path) -> Result<bool> {
+        if !Self::directory_present(root)? {
+            return Ok(false);
         }
         let paths = self.paths(root);
         for (name, module) in paths.modules {
@@ -137,6 +154,10 @@ impl Pins {
         );
         Ok(())
     }
+}
+
+pub(super) fn cached_game(home: &Path) -> Result<Option<PathBuf>> {
+    Pins::current()?.cached_game(&home.join(key()))
 }
 
 pub(crate) fn verify(root: &Path) -> Result<bool> {

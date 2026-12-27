@@ -123,6 +123,45 @@ fn example(root: &Path) -> Result<(Pins, PathBuf)> {
 }
 
 #[test]
+fn coverage_needs_only_the_pinned_merged_game_from_the_binding_cache() -> Result<()> {
+    let tmp = tempdir()?;
+    let root = tmp.path().join(key());
+    let mut pins = Pins::current()?;
+    let game = pins.paths(&root).game;
+    assert!(pins.cached_game(&root)?.is_none());
+    assert!(!root.exists());
+    fs::create_dir(&root)?;
+
+    let bytes = b"merged";
+    pins.game.digest = digest(bytes);
+    fs::write(&game, bytes)?;
+    for _ in 0..2 {
+        assert_eq!(pins.cached_game(&root)?.as_ref(), Some(&game));
+    }
+    // The full generator and cache verification still require every pair.
+    assert!(!pins.valid(&root)?);
+    let modified = game.metadata()?.modified()?;
+    fs::write(&game, b"broken")?;
+    File::open(&game)?.set_modified(modified)?;
+    assert!(pins.cached_game(&root)?.is_none());
+    fs::remove_file(&game)?;
+    assert!(pins.cached_game(&root)?.is_none());
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::symlink;
+        let external = tmp.path().join("another.jar");
+        fs::write(&external, bytes)?;
+        symlink(&external, &game)?;
+        assert!(pins.cached_game(&root)?.is_none());
+        let alias = tmp.path().join("alias");
+        symlink(&root, &alias)?;
+        assert!(pins.cached_game(&alias).is_err());
+    }
+    Ok(())
+}
+
+#[test]
 fn independent_worktrees_resolve_once_and_reuse_offline() -> Result<()> {
     use std::{
         sync::{
