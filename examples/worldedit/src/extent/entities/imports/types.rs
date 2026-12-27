@@ -33,7 +33,8 @@ pub(super) fn kind(path: &str) -> char {
     match path {
         "armor_stand" | "item" | "painting" | "item_frame" | "glow_item_frame" | "marker"
         | "minecart" | "bamboo_raft" | "block_display" | "item_display" | "text_display"
-        | "interaction" | "villager" | "iron_golem" => 'd',
+        | "interaction" | "villager" | "iron_golem" | "mannequin" | "furnace_minecart"
+        | "cushion" => 'd',
         vehicle if chest_vehicle(vehicle) => 'd',
         boat if boat.ends_with("_boat") && !boat.ends_with("_chest_boat") => 'd',
         // Keep boss, destructive and unrecognized types out of this
@@ -41,7 +42,7 @@ pub(super) fn kind(path: &str) -> char {
         "zombie" | "zombie_villager" | "husk" | "drowned" | "skeleton" | "stray" | "bogged"
         | "spider" | "cave_spider" | "zombified_piglin" | "zoglin" | "hoglin" | "piglin"
         | "piglin_brute" | "giant" | "parched" | "wither_skeleton" | "guardian" | "endermite"
-        | "camel_husk" | "zombie_nautilus" => 'm',
+        | "camel_husk" | "zombie_nautilus" | "zombie_horse" => 'm',
         _ => 'e',
     }
 }
@@ -81,6 +82,75 @@ pub(super) fn display_block(value: &Value) -> Result<&str> {
 }
 
 pub(super) fn check(id: &str, tag: &HashMap<String, Value>) -> Result<()> {
+    match id {
+        // A string profile, or a single UUID or name, requests an external
+        // profile lookup. The vanilla mannequin defaults to Static.EMPTY.
+        "minecraft:mannequin" => {
+            if tag
+                .get("profile")
+                .is_some_and(|v| !matches!(v, Value::Compound(p) if p.is_empty()))
+            {
+                return Err(refused("only unprofiled mannequins can be pasted"));
+            }
+            if tag.get("pose").is_some_and(|v| {
+                !matches!(
+                    v.as_str(),
+                    Some("standing" | "crouching" | "swimming" | "fall_flying" | "sleeping")
+                )
+            }) {
+                return Err(refused("unsupported mannequin pose"));
+            }
+        }
+        // The cart adds its stored horizontal push directly to rail
+        // velocity. Keep the entity motion bound and vanilla fuel ceiling.
+        "minecraft:furnace_minecart" => {
+            if tag
+                .get("Fuel")
+                .is_some_and(|v| !matches!(v, Value::Short(0..=32000)))
+            {
+                return Err(refused("invalid furnace minecart fuel"));
+            }
+            for key in ["PushX", "PushZ"] {
+                if tag
+                    .get(key)
+                    .is_some_and(|v| !matches!(v,Value::Double(n) if n.abs()<=10.0))
+                {
+                    return Err(refused("invalid furnace minecart push"));
+                }
+            }
+        }
+        "minecraft:zombie_horse" if tag.contains_key("Owner") => {
+            return Err(refused("stored zombie horse owner reference"));
+        }
+        "minecraft:cushion"
+            if tag.get("color").is_some_and(|v| {
+                !matches!(
+                    v.as_str(),
+                    Some(
+                        "white"
+                            | "orange"
+                            | "magenta"
+                            | "light_blue"
+                            | "yellow"
+                            | "lime"
+                            | "pink"
+                            | "gray"
+                            | "light_gray"
+                            | "cyan"
+                            | "purple"
+                            | "blue"
+                            | "brown"
+                            | "green"
+                            | "red"
+                            | "black"
+                    )
+                )
+            }) =>
+        {
+            return Err(refused("invalid cushion dye"));
+        }
+        _ => {}
+    }
     if tag.contains_key("sleeping_pos") {
         return Err(refused(
             "stored sleeping position refers to the source world",

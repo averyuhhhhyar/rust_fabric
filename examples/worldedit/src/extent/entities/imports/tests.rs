@@ -547,3 +547,67 @@ fn stale_world_references_and_invalid_trades_reject_whole_group_before_paste() {
     );
     assert!(data(&golem).entities_for_paste(true).is_err());
 }
+
+#[test]
+fn decoration_imports_keep_data_and_use_live_registry_categories() {
+    let mut mannequin = entity("minecraft:mannequin");
+    mannequin.insert("profile".into(), Value::Compound(Tag::new()));
+    mannequin.insert("pose".into(), Value::String("crouching".into()));
+    let mut cart = entity("minecraft:furnace_minecart");
+    cart.insert("PushX".into(), Value::Double(-10.0));
+    cart.insert("PushZ".into(), Value::Double(0.5));
+    cart.insert("Fuel".into(), Value::Short(32000));
+    let board = data(&group(cart, mannequin));
+    let plan = board.entities_for_paste(true).unwrap();
+    assert_eq!(
+        plan.registry,
+        "dminecraft:furnace_minecart\ndminecraft:mannequin"
+    );
+    let loaded: Tag = fastnbt::from_bytes(&plan.rows[0].tag).unwrap();
+    assert_eq!(loaded["Fuel"], Value::Short(32000));
+    let Value::List(rows) = &loaded["Passengers"] else {
+        panic!()
+    };
+    let Value::Compound(passenger) = &rows[0] else {
+        panic!()
+    };
+    assert!(!passenger.contains_key("UUID"));
+    assert_eq!(passenger["pose"].as_str(), Some("crouching"));
+    let mut cushion = entity("minecraft:cushion");
+    cushion.insert("color".into(), Value::String("light_blue".into()));
+    assert_eq!(
+        data(&cushion).entities_for_paste(true).unwrap().registry,
+        "dminecraft:cushion"
+    );
+    assert_eq!(
+        data(&entity("minecraft:zombie_horse"))
+            .entities_for_paste(true)
+            .unwrap()
+            .registry,
+        "mminecraft:zombie_horse"
+    );
+}
+#[test]
+fn active_profile_owner_and_oversized_motion_rejected_even_in_riders() {
+    for (kind, key, value) in [
+        ("mannequin", "profile", Value::String("player".into())),
+        (
+            "mannequin",
+            "profile",
+            Value::Compound(Tag::from([("name".into(), Value::String("player".into()))])),
+        ),
+        ("mannequin", "pose", Value::String("invalid".into())),
+        ("furnace_minecart", "PushX", Value::Double(10.01)),
+        ("furnace_minecart", "PushZ", Value::Double(f64::NAN)),
+        ("furnace_minecart", "Fuel", Value::Short(32001)),
+        ("furnace_minecart", "Fuel", Value::Short(-1)),
+        ("zombie_horse", "Owner", Value::String("player".into())),
+        ("cushion", "color", Value::String("sky_blue".into())),
+    ] {
+        let mut member = entity(&format!("minecraft:{kind}"));
+        member.insert(key.into(), value);
+        let board = data(&group(entity("minecraft:minecart"), member));
+        assert!(board.entities_for_paste(false).unwrap().rows.is_empty());
+        assert!(board.entities_for_paste(true).is_err(), "{kind} {key}");
+    }
+}
