@@ -91,6 +91,15 @@ fn parse(value: &str) -> Result<bool> {
     }
 }
 
+/// GeneralCommands.watchdog checks for a platform provider after argument
+/// conversion. Rust Fabric has no such provider and leaves the server's
+/// watchdog and tick scheduling untouched.
+pub(super) fn watchdog(_call: &mut Call, args: &mut Arguments) -> Result<()> {
+    args.next().map(parse).transpose()?;
+    args.finish()?;
+    Err(Error::message("This platform has no watchdog hook."))
+}
+
 pub(super) fn toggle(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let previous = call.state.trace.active;
     let mode = args.next().map(parse).transpose()?.unwrap_or(!previous);

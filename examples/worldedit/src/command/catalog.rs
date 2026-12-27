@@ -294,6 +294,12 @@ const WORLD_EDIT: &[Spec] = &[
 ];
 pub(super) const COMMANDS: &[Spec] = &[
     command!(
+        ["/watchdog"],
+        "watchdog",
+        "[hookMode]",
+        super::trace::watchdog
+    ),
+    command!(
         ["cs"],
         "scripting.execute",
         "<filename> [args...]",
