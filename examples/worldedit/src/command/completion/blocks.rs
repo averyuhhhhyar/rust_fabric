@@ -150,7 +150,12 @@ pub(super) fn suggest(source: &mut Context, input: &str) -> fabric::Result<Vec<S
             "offhand" => Some(Hand::Off),
             _ => None,
         };
-        let key = if let Some(hand) = hand {
+        let key = if key == "pos1" {
+            let Some(key) = super::primary_type(source)? else {
+                return Ok(Vec::new());
+            };
+            key
+        } else if let Some(hand) = hand {
             let Some(key) = source.held_item(hand)? else {
                 return Ok(Vec::new());
             };

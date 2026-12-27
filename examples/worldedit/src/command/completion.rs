@@ -247,12 +247,73 @@ fn clipboard_mask(source: &mut Context, mask: &str) -> fabric::Result<bool> {
     valid_mask(source, mask, "<sourceMask>")
 }
 
+/// Only read a selection in its assigned dimension. Release the actor
+/// borrow before any world access and never create a session to complete.
+fn assigned_primary(identity: &str, level: &str) -> Option<crate::math::BlockVector3> {
+    let owner = crate::local_session::existing(identity)?;
+    let actor = owner.try_borrow().ok()?;
+    let (assigned, selector) = actor.assigned_selection()?;
+    if assigned == level {
+        selector.placement_primary()
+    } else {
+        None
+    }
+}
+
+fn primary_type(source: &mut Context) -> fabric::Result<Option<String>> {
+    use crate::local_session;
+    let identity = source.player_id()?.unwrap_or_default();
+    let read = |source: &mut Context| -> fabric::Result<Option<String>> {
+        let Some(point) = assigned_primary(&identity, &source.dimension()?) else {
+            return Ok(None);
+        };
+        let mut raw = [-1];
+        source.snapshot_points_into(&[[point.x, point.y, point.z]], &mut raw)?;
+        let Some(state) = fabric::server::blocks::StateId::from_raw(raw[0]) else {
+            return Ok(None);
+        };
+        Ok(Some(
+            crate::function::split_state(&source.block_name(state)?)
+                .0
+                .to_owned(),
+        ))
+    };
+    if let Some(level) = local_session::world(&identity) {
+        return Ok(source.with_level(&level, read)?.flatten());
+    }
+    read(source)
+}
+
 fn valid_mask(source: &mut Context, mask: &str, arg: &str) -> fabric::Result<bool> {
+    if mask
+        .as_bytes()
+        .windows(4)
+        .any(|s| s.eq_ignore_ascii_case(b"pos1"))
+    {
+        let identity = source.player_id()?.unwrap_or_default();
+        let validate = |ctx: &mut Context| -> fabric::Result<bool> {
+            let primary = assigned_primary(&identity, &ctx.dimension()?);
+            check_mask(ctx, mask, arg, primary)
+        };
+        if let Some(level) = crate::local_session::world(&identity) {
+            return Ok(source.with_level(&level, validate)?.unwrap_or(false));
+        }
+        return validate(source);
+    }
+    check_mask(source, mask, arg, None)
+}
+
+fn check_mask(
+    source: &mut Context,
+    mask: &str,
+    arg: &str,
+    primary: Option<crate::math::BlockVector3>,
+) -> fabric::Result<bool> {
     use crate::{
         Error,
         function::{BlockCatalog, Mask},
     };
-    match Mask::parse(&mut BlockCatalog::default(), source, mask, arg, None) {
+    match Mask::parse(&mut BlockCatalog::default(), source, mask, arg, primary) {
         Ok(_) => Ok(true),
         Err(Error::Game(error)) => Err(error),
         Err(_) => Ok(false),
