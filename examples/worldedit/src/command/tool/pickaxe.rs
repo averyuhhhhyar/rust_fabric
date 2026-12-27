@@ -17,6 +17,7 @@ use crate::{
 pub(super) struct Pickaxe {
     enabled: bool,
     mode: Mode,
+    revision: u32,
 }
 
 #[derive(Debug, Default, Clone, Copy)]
@@ -65,10 +66,8 @@ pub(in crate::command) fn select(call: &mut Call, args: &mut Arguments) -> Resul
     }
     call.wands.update(call.source, |wands| {
         wands.external_pick = None;
-        wands.pickaxe = Pickaxe {
-            enabled: true,
-            mode,
-        };
+        wands.pickaxe.select(mode);
+        wands.pickaxe.enable(true);
     })?;
     call.info(format!(
         "Mode is now {}. Left click with a pickaxe. // to disable.",
@@ -77,9 +76,25 @@ pub(in crate::command) fn select(call: &mut Call, args: &mut Arguments) -> Resul
 }
 
 impl Pickaxe {
-    pub(super) fn set_single(&mut self, enabled: bool) {
+    pub(super) fn select(&mut self, mode: Mode) {
+        self.mode = mode;
+        self.revision = self.revision.wrapping_add(1);
+    }
+
+    pub(super) fn enable(&mut self, enabled: bool) {
         self.enabled = enabled;
-        self.mode = Mode::Single;
+    }
+
+    // The public object survives a toggle but an explicit selection,
+    // even with identical arguments, creates a new tool.
+    pub(super) fn projection(self, radius: &mut f64) -> i64 {
+        *radius = self.mode.range();
+        let code = match self.mode {
+            Mode::Single => 1,
+            Mode::Area(_) => 2,
+            Mode::Recursive(_) => 3,
+        };
+        (i64::from(self.revision) << 8) | code
     }
 
     pub(super) fn items(self) -> &'static [&'static str] {
@@ -227,6 +242,7 @@ mod tests {
     fn mode_survives_toggle_and_only_applies_to_the_stock_item_set() {
         let mut pick = Pickaxe {
             mode: Mode::Area(2),
+            revision: 0,
             enabled: false,
         };
         assert!(pick.held("minecraft:stone_pickaxe").is_none());

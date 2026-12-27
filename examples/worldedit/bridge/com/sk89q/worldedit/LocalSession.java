@@ -347,15 +347,19 @@ public class LocalSession {
     public boolean toggleSuperPickAxe() { return pickaxe(!hasSuperPickAxe()); }
 
     private boolean pickaxe(boolean enabled) {
-        if (this instanceof ToolInput.Owner owner) owner.publishPickaxe(enabled, superPickaxe);
+        if (this instanceof ToolInput.Owner owner) owner.enablePickaxe(enabled);
         pickaxeEnabled = enabled;
         return enabled;
     }
 
-    public BlockTool getSuperPickaxe() { return superPickaxe; }
+    public BlockTool getSuperPickaxe() {
+        if (this instanceof ToolInput.Owner owner) superPickaxe = owner.resolvePickaxe(superPickaxe);
+        return superPickaxe;
+    }
+
     public void setSuperPickaxe(BlockTool tool) {
         Objects.requireNonNull(tool);
-        if (this instanceof ToolInput.Owner owner && hasSuperPickAxe()) owner.publishPickaxe(true, tool);
+        if (this instanceof ToolInput.Owner owner) owner.publishPickaxe(tool);
         superPickaxe = tool;
     }
 

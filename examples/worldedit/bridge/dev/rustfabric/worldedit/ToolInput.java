@@ -25,7 +25,9 @@ public final class ToolInput {
         Tool resolve(ItemType item, Tool current);
         void publish(ItemType item, Tool tool);
         void rememberWand(String item, int action);
-        void publishPickaxe(boolean enabled, BlockTool tool);
+        void enablePickaxe(boolean enabled);
+        void publishPickaxe(BlockTool tool);
+        BlockTool resolvePickaxe(BlockTool current);
     }
 
     public static boolean dispatch(Object raw, long owner, String item,

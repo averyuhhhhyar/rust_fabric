@@ -3,7 +3,7 @@
 //! Public JVM tools share the actor's command bindings and held-item filter.
 //! Only a numeric session token and item names survive a callback.
 
-use super::{Point, Tool, Wand, Wands};
+use super::{Point, Tool, Wand, Wands, pickaxe::Mode};
 use crate::local_session::{self, Actor};
 use fabric::java::{JObject, Java};
 use fabric::minecraft::{Direction, Player};
@@ -19,6 +19,7 @@ const PICK_SINGLE: i32 = 5;
 const PICK_CUSTOM: i32 = 6;
 // A read-only projection. Only command installation may create this binding.
 const PLANT: i32 = 7;
+const PICK_ON: i32 = 8;
 
 impl Wands {
     fn install_binding(&mut self, item: String, action: i32, owner: i64) {
@@ -31,9 +32,10 @@ impl Wands {
                 self.brushes.remove(&item);
                 self.external.insert(item, owner);
             }
-            PICK_OFF | PICK_SINGLE | PICK_CUSTOM => {
+            PICK_OFF | PICK_ON => self.pickaxe.enable(action == PICK_ON),
+            PICK_SINGLE | PICK_CUSTOM => {
                 self.external_pick = (action == PICK_CUSTOM).then_some(owner);
-                self.pickaxe.set_single(action != PICK_OFF);
+                self.pickaxe.select(Mode::Single);
             }
             _ => {
                 self.unbind(&item);
@@ -61,7 +63,7 @@ impl Wands {
         self.external.retain(|_, token| *token != owner);
         if self.external_pick == Some(owner) {
             self.external_pick = None;
-            self.pickaxe.set_single(false);
+            self.pickaxe = Default::default();
         }
     }
 }
@@ -75,7 +77,7 @@ fn bind<'a>(
     owner: i64,
 ) -> fabric::Result<bool> {
     if owner == 0
-        || !(REMOVE..=PICK_CUSTOM).contains(&action)
+        || !matches!(action, REMOVE..=PICK_CUSTOM | PICK_ON)
         || item.is_empty() != (action >= PICK_OFF)
     {
         return Ok(false);
@@ -113,10 +115,31 @@ fn lookup(identity: String, item: String, owner: i64) -> i32 {
         return -1;
     };
     let tools = current.tool_bindings();
-    if tools.config.is_none() {
+    if !item.is_empty() && tools.config.is_none() {
         return -1;
     }
     tools.public_binding(&item, owner)
+}
+
+// On the first delegated getter the normal wand configuration may still
+// be absent. Reading the pickaxe never activates that configuration.
+#[fabric::java_export(class = "dev.rustfabric.worldedit.SessionPickaxe", abi = "panama")]
+fn current(identity: &[u8], radius: &mut [f64]) -> i64 {
+    let [slot] = radius else { return -1 };
+    let Some(actor) = str::from_utf8(identity)
+        .ok()
+        .and_then(local_session::existing)
+    else {
+        return -1;
+    };
+    let Ok(mut current) = actor.try_borrow_mut() else {
+        return -1;
+    };
+    let tools = current.tool_bindings();
+    if tools.external_pick.is_some() {
+        return -1;
+    }
+    tools.pickaxe.projection(slot)
 }
 
 /// Resolve the canonical key only on a public Java lookup of a native
@@ -252,9 +275,63 @@ mod tests {
     }
 
     #[test]
+    fn pickaxe_projection_is_read_only_and_toggles_preserve_identity() {
+        local_session::clear();
+        let mut radius = [42.];
+        assert_eq!(current(b"p", &mut radius), -1);
+        assert!(local_session::existing("p").is_none());
+        let actor = local_session::for_actor("p".into());
+        {
+            let mut session = actor.borrow_mut();
+            session.tool_bindings().pickaxe.select(Mode::Area(3));
+            assert_eq!(current(b"p", &mut radius), -1);
+        }
+        assert_eq!(current(b"p", &mut []), -1);
+        assert_eq!(current(b"\xff", &mut radius), -1);
+        assert_eq!(radius, [42.]);
+        let area = current(b"p", &mut radius);
+        assert_eq!(area & 255, 2);
+        assert_eq!(radius, [3.]);
+        for op in [PICK_ON, PICK_OFF, PICK_ON] {
+            actor
+                .borrow_mut()
+                .tool_bindings()
+                .install_binding(String::new(), op, 7);
+            assert_eq!(
+                lookup("p".into(), String::new(), 7),
+                i32::from(op == PICK_ON)
+            );
+            assert_eq!(current(b"p", &mut radius), area);
+        }
+        actor
+            .borrow_mut()
+            .tool_bindings()
+            .pickaxe
+            .select(Mode::Area(3));
+        assert_ne!(current(b"p", &mut radius), area);
+        actor
+            .borrow_mut()
+            .tool_bindings()
+            .pickaxe
+            .select(Mode::Recursive(1.5));
+        assert_eq!(current(b"p", &mut radius) & 255, 3);
+        assert_eq!(radius, [1.5]);
+        for op in [PICK_CUSTOM, PICK_OFF, PICK_ON] {
+            actor
+                .borrow_mut()
+                .tool_bindings()
+                .install_binding(String::new(), op, 9);
+            assert_eq!(current(b"p", &mut radius), -1);
+        }
+        local_session::clear();
+    }
+
+    #[test]
     fn retirement_does_not_disable_a_replacement_pickaxe() {
         let mut tools = Wands::default();
         tools.install_binding(String::new(), PICK_CUSTOM, 1);
+        assert_eq!(tools.items().count(), 0);
+        tools.install_binding(String::new(), PICK_ON, 1);
         assert_eq!(tools.items().count(), 6);
         tools.install_binding(String::new(), PICK_SINGLE, 2);
         tools.retire(1);

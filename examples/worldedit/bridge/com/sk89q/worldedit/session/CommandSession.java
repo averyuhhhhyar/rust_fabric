@@ -7,9 +7,11 @@ import com.sk89q.worldedit.EditSession;
 import com.sk89q.worldedit.EmptyClipboardException;
 import com.sk89q.worldedit.IncompleteRegionException;
 import com.sk89q.worldedit.LocalSession;
+import com.sk89q.worldedit.command.tool.AreaPickaxe;
 import com.sk89q.worldedit.command.tool.BlockTool;
 import com.sk89q.worldedit.command.tool.InvalidToolBindException;
 import com.sk89q.worldedit.command.tool.NavigationWand;
+import com.sk89q.worldedit.command.tool.RecursivePickaxe;
 import com.sk89q.worldedit.command.tool.SelectionWand;
 import com.sk89q.worldedit.command.tool.SinglePickaxe;
 import com.sk89q.worldedit.command.tool.Tool;
@@ -37,6 +39,7 @@ import dev.rustfabric.worldedit.LiveEdits;
 import dev.rustfabric.worldedit.LiveMask;
 import dev.rustfabric.worldedit.PlayerSelection;
 import dev.rustfabric.worldedit.SessionMasks;
+import dev.rustfabric.worldedit.SessionPickaxe;
 import dev.rustfabric.worldedit.SessionPolicy;
 import dev.rustfabric.worldedit.SessionSnapshots;
 import dev.rustfabric.worldedit.SessionZone;
@@ -109,7 +112,10 @@ final class CommandSession extends LocalSession implements ToolInput.Owner, Live
         String navigation = getNavWandItem();
         boolean select = selection != null && !isWandItemDefault();
         boolean navigate = navigation != null && !isNavWandItemDefault();
-        if ((!select && !navigate) || ToolBindings.lookup(uid, "", bindingId) >= 0) return;
+        // The pickaxe can already exist before the ordinary tools are initialized.
+        if ((!select && !navigate) || ToolBindings.lookup(uid, select ? selection : navigation, bindingId) >= 0) {
+            return;
+        }
         var live = liveServer();
         var player = live == null ? null : live.getPlayerList().getPlayer(id);
         if (player == null || player.hasDisconnected()) return;
@@ -251,8 +257,33 @@ final class CommandSession extends LocalSession implements ToolInput.Owner, Live
         if (trees != null) trees.remove(item);
     }
 
-    @Override public void publishPickaxe(boolean enabled, BlockTool tool) {
-        bind("", !enabled ? 4 : tool.getClass() == SinglePickaxe.class ? 5 : 6);
+    // A toggle changes held items only. An explicit assignment also changes
+    // the selected tool, including when the player has it switched off.
+    @Override public void enablePickaxe(boolean enabled) {
+        bind("", enabled ? 8 : 4);
+    }
+
+    private final double[] pickaxeRange = new double[1];
+    private long observedPickaxe = -1;
+
+    @Override public void publishPickaxe(BlockTool tool) {
+        boolean single = tool.getClass() == SinglePickaxe.class;
+        bind("", single ? 5 : 6);
+        observedPickaxe = single && bindingId != 0 ? SessionPickaxe.current(identity, pickaxeRange) : -1;
+    }
+
+    @Override public BlockTool resolvePickaxe(BlockTool current) {
+        if (bindingId == 0 || liveServer() == null) return current;
+        long stamp = SessionPickaxe.current(identity, pickaxeRange);
+        if (stamp < 0 || stamp == observedPickaxe) return current;
+        BlockTool active = switch ((int) (stamp & 255)) {
+            case 1 -> new SinglePickaxe();
+            case 2 -> new AreaPickaxe((int) pickaxeRange[0]);
+            case 3 -> new RecursivePickaxe(pickaxeRange[0]);
+            default -> throw new IllegalStateException("Unknown pickaxe mode");
+        };
+        observedPickaxe = stamp;
+        return active;
     }
 
     // Only observed native tree bindings need a key. LocalSession already
