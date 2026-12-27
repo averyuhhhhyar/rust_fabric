@@ -8,7 +8,7 @@ mod sponge;
 pub(crate) mod storage;
 
 use super::biomes::BiomeVolume;
-use super::clipboard::{BlockArrayClipboard, ClipboardHolder, Filter};
+use super::clipboard::{BlockArrayClipboard, ClipboardHolder, Filter, Palette};
 use super::entities::Stored;
 use crate::{
     Error, Result,
@@ -95,6 +95,37 @@ impl Schematic {
     }
 }
 
+/// ClipboardTransformBaker encloses all eight corners when saving a
+/// rotated schematic. The two selection endpoints used by //paste -s
+/// are insufficient for angles between quarter turns.
+fn baked_region(region: CuboidRegion, origin: Point, transform: Transform) -> Result<CuboidRegion> {
+    let (lo, hi) = (region.min(), region.max());
+    let base = [origin.x, origin.y, origin.z].map(f64::from);
+    let mut min = [i32::MAX; 3];
+    let mut max = [i32::MIN; 3];
+    for x in [lo.x, hi.x] {
+        for y in [lo.y, hi.y] {
+            for z in [lo.z, hi.z] {
+                let point = [x, y, z];
+                let delta = std::array::from_fn(|i| f64::from(point[i]) - base[i]);
+                let moved = transform.vector(delta);
+                for i in 0..3 {
+                    let coord = moved[i] + base[i];
+                    if !(f64::from(i32::MIN)..=f64::from(i32::MAX)).contains(&coord) {
+                        return Err(Error::message("Invalid transformed clipboard bounds."));
+                    }
+                    min[i] = min[i].min(coord.floor() as i32);
+                    max[i] = max[i].max(coord.ceil() as i32);
+                }
+            }
+        }
+    }
+    Ok(CuboidRegion::new(
+        Point::new(min[0], min[1], min[2]),
+        Point::new(max[0], max[1], max[2]),
+    ))
+}
+
 impl ClipboardHolder {
     /// Bake a transformed view into a fresh clipboard for export. The actor's
     /// clipboard remains unchanged, including its lazy transform.
@@ -107,29 +138,46 @@ impl ClipboardHolder {
             return Ok(Arc::clone(&self.data));
         }
         let origin = self.data.origin;
-        let region = self.data.transformed_region(origin, self.transform);
+        let region = baked_region(self.data.selection.bounds, origin, self.transform)?;
         let air = blocks.state(source, "minecraft:air", "<pattern>")?;
-        let mut states = vec![air; region.checked_len()?];
+        let len = region.checked_len()?;
+        let palette = self
+            .data
+            .palette(source, blocks, self.transform, Filter::default())?;
+        self.bake_cells(region, vec![air; len], &palette)
+    }
+
+    fn bake_cells(
+        &self,
+        region: CuboidRegion,
+        mut states: Vec<StateId>,
+        palette: &Palette,
+    ) -> Result<Arc<BlockArrayClipboard>> {
+        let origin = self.data.origin;
         let mut biomes = self
             .data
             .biomes
             .as_ref()
             .map(|data| data.blank_like(states.len()));
         let mut entities = BTreeMap::new();
-        let palette = self
-            .data
-            .palette(source, blocks, self.transform, Filter::default())?;
-        for (index, p, state) in self.data.selected(&palette) {
+        for (index, p, state) in self.data.selected(palette) {
             let to = origin + self.transform.point(p - origin, 0.);
-            let dest = region
-                .index(to)
-                .ok_or_else(|| Error::message("Invalid transformed clipboard bounds."))?;
+            // ExtentBlockCopy floors the transformed offset before
+            // adding the origin, unlike ClipboardTransformBaker. A point
+            // can miss the rounded edge due to floating-point cancellation.
+            let Some(dest) = region.index(to) else {
+                continue;
+            };
             states[dest] = state;
             if let (Some(input), Some(output)) = (&self.data.biomes, &mut biomes) {
                 output.cells[dest] = input.cells[index];
             }
             if let Some(tag) = self.data.entities.get(&index) {
                 entities.insert(dest, Arc::clone(tag));
+            } else {
+                // Several source cells may round to the same destination.
+                // A later ordinary block replaces the entire prior state.
+                entities.remove(&dest);
             }
         }
         Ok(Arc::new(BlockArrayClipboard {
@@ -153,6 +201,79 @@ impl ClipboardHolder {
 mod tests {
     use super::*;
     use fastnbt::Value;
+
+    #[test]
+    fn collisions_keep_only_the_last_cells_tag() {
+        let transform = Transform::default().rotate(45., 0., 0.);
+        let bounds = CuboidRegion::new(Point::ZERO, Point::EAST);
+        let target = baked_region(bounds, Point::ZERO, transform).unwrap();
+        for last in [false, true] {
+            let state = |i| StateId::from_raw(i).unwrap();
+            let mut clip = BlockArrayClipboard {
+                selection: bounds.into(),
+                origin: Point::ZERO,
+                states: vec![state(1), state(2)],
+                biomes: None,
+                stored: Vec::new(),
+                occupants: Vec::new(),
+                entities: BTreeMap::from([(0, Arc::from([1u8]))]),
+            };
+            if last {
+                clip.entities.insert(1, Arc::from([2u8]));
+            }
+            let holder = ClipboardHolder {
+                data: Arc::new(clip),
+                transform,
+            };
+            let baked = holder
+                .bake_cells(
+                    target,
+                    vec![state(0); target.checked_len().unwrap()],
+                    &Palette::Identity,
+                )
+                .unwrap();
+            let index = target.index(Point::ZERO).unwrap();
+            assert_eq!(baked.states[index], state(2));
+            assert_eq!(
+                baked.entities.get(&index).map(|tag| tag[0]),
+                last.then_some(2)
+            );
+        }
+    }
+
+    #[test]
+    fn oblique_saves_enclose_every_corner_and_expand_fractional_edges() {
+        let origin = Point::new(-8, 60, -7);
+        let input = CuboidRegion::new(origin, origin + Point::new(2, 0, 2));
+        let turn = Transform::default().rotate(45., 0., 0.);
+        let result = baked_region(input, origin, turn).unwrap();
+        assert_eq!(
+            result,
+            CuboidRegion::new(Point::new(-10, 60, -7), Point::new(-6, 60, -4))
+        );
+        for angle in [[45., 0., 0.], [30., 45., 15.], [0., 0., 90.]] {
+            let [y, x, z] = angle;
+            let t = Transform::default().rotate(y, x, z);
+            let source =
+                CuboidRegion::new(origin - Point::new(2, 3, 1), origin + Point::new(4, 5, 6));
+            let out = baked_region(source, origin, t).unwrap();
+            for pos in source.points() {
+                assert!(out.contains(origin + t.point(pos - origin, 0.)));
+            }
+        }
+        assert!(
+            baked_region(input, origin, Transform::default().rotate(f64::NAN, 0., 0.)).is_err()
+        );
+        let far = Point::new(i32::MAX, 0, 0);
+        assert!(
+            baked_region(
+                CuboidRegion::new(far - Point::EAST, far),
+                far,
+                Transform::default().flip(Point::EAST)
+            )
+            .is_err()
+        );
+    }
 
     #[test]
     fn sponge_round_trip_preserves_origin_negative_offset_palette_and_container() {
