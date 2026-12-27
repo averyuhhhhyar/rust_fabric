@@ -136,15 +136,28 @@ mod tests {
                 &mut compiler,
             )?;
         }
+        for (name, body) in [
+            (
+                "SectionNeighborhood",
+                include_str!("../../../../java/bridge/client/SectionNeighborhood.java.in"),
+            ),
+            (
+                "SectionRevisions",
+                include_str!("../../../../java/bridge/client/SectionRevisions.java.in"),
+            ),
+        ] {
+            hooks::source(generated, &format!("cliplight.{name}"), body, &mut compiler)?;
+        }
         let sources = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/sections/java");
         run(compiler.arg(sources.join("probe/LightProbe.java")))?;
         // Link the real DataLayer before compiling the section stand-ins.
         let mut classpath = tools.classpath()?;
         classpath.insert(0, generated.to_owned());
+        let classpath = env::join_paths(classpath)?;
         run(tools
             .java("java")?
             .args(["-Xcheck:jni", "-cp"])
-            .arg(env::join_paths(classpath)?)
+            .arg(&classpath)
             .arg("probe.LightProbe"))?;
 
         // Compile stand-ins separately. If the descriptor of any simulated game
@@ -163,7 +176,33 @@ mod tests {
             .java("java")?
             .args(["-Xcheck:jni", "-cp"])
             .arg(generated)
-            .arg("probe.SectionProbe"))
+            .arg("probe.SectionProbe"))?;
+
+        // Recompile the same neighborhood source against deterministic game doubles.
+        // Keep the managed SectionPos, DataLayer and the original SectionRead bytecode.
+        let mut probe = tools.java("javac")?;
+        probe
+            .args(["-proc:none", "-Xlint:all,-classfile", "-Werror", "-d"])
+            .arg(generated)
+            .arg("-cp")
+            .arg(&classpath)
+            .arg(generated.join("cliplight/SectionNeighborhood.java"));
+        for file in [
+            "net/minecraft/client/Minecraft.java",
+            "net/minecraft/client/multiplayer/ClientLevel.java",
+            "net/minecraft/client/multiplayer/ClientChunkCache.java",
+            "net/minecraft/core/registries/Registries.java",
+            "net/minecraft/world/level/chunk/status/ChunkStatus.java",
+            "probe/NeighborhoodProbe.java",
+        ] {
+            probe.arg(sources.join(file));
+        }
+        run(&mut probe)?;
+        run(tools
+            .java("java")?
+            .args(["-Xcheck:jni", "--enable-native-access=ALL-UNNAMED", "-cp"])
+            .arg(classpath)
+            .arg("probe.NeighborhoodProbe"))
     }
 
     #[test]

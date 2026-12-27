@@ -1,4 +1,10 @@
+// @if light
 import @PACKAGE@.SectionStream;
+// @end
+// @if neighborhood
+import @PACKAGE@.SectionNeighborhood;
+import net.minecraft.network.FriendlyByteBuf;
+// @end
 import net.minecraft.client.multiplayer.ClientChunkCache;
 import net.minecraft.core.SectionPos;
 import net.minecraft.world.level.LightLayer;
@@ -12,6 +18,19 @@ abstract class DirtyLight {
     // Lighting can change without a block change in the affected section.
     @Inject(method = "onLightUpdate(Lnet/minecraft/world/level/LightLayer;Lnet/minecraft/core/SectionPos;)V", at = @At("RETURN"))
     private void rf$@UNIQUE@$light(LightLayer layer, SectionPos pos, CallbackInfo ci) {
+        // @if light
         SectionStream.invalidateLight((ClientChunkCache) (Object) this, pos);
+        // @end
+        // @if neighborhood
+        SectionNeighborhood.invalidateLight((ClientChunkCache) (Object) this, pos);
+        // @end
     }
+
+    // @if neighborhood
+    @Inject(method = "replaceBiomes(IILnet/minecraft/network/FriendlyByteBuf;)V",
+            at = { @At("HEAD"), @At("RETURN") })
+    private void rf$@UNIQUE@$biomes(int x, int z, FriendlyByteBuf data, CallbackInfo ci) {
+        SectionNeighborhood.invalidateBiomes((ClientChunkCache) (Object) this, x, z);
+    }
+    // @end
 }

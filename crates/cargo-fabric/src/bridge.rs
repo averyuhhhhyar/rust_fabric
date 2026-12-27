@@ -454,7 +454,7 @@ fn prepare_java(
     let provided = tools.java_provided(
         &package.metadata["fabric"],
         sources,
-        plan.includes("server.play"),
+        needs_netty(plan),
         &nested,
     )?;
     let mut cp = if hooks::mixins(m) || sources {
@@ -497,7 +497,7 @@ fn prepare_java(
             continue;
         }
         let class = format!("{}{suffix}", m.class);
-        let client_setup = if kind == 2 && m.client.any() {
+        let client_setup = if kind == 2 && m.client.needs_hooks() {
             " ClientHooks.install();"
         } else {
             ""
@@ -517,6 +517,12 @@ fn prepare_java(
     sections::compile(m, plan, tmp, &mut javac)?;
     hooks::compile(m, tmp, &mut javac, &cp)?;
     Ok((javac::Inputs::collect(tools, javac, tmp, &cp)?, provided))
+}
+
+// Play payloads and biome invalidations reference subclasses of ByteBuf.
+// Minecraft provides these Netty libraries at runtime.
+fn needs_netty(plan: &Plan) -> bool {
+    plan.includes("server.play") || plan.includes("client.neighborhood")
 }
 
 fn resources(root: &Path, dir: &Path, files: &mut BTreeMap<String, Cow<'_, [u8]>>) -> Result<()> {

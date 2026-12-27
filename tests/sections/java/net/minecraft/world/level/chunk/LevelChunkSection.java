@@ -14,6 +14,16 @@ public final class LevelChunkSection {
 
     public PalettedContainer<BlockState> getStates() { return palette; }
 
+    public boolean hasOnlyAir() { return cells.length == 1 && cells[0].id() == 0; }
+    public Grid getBiomes() { return new Grid(cells[0].id()); }
+
+    public record Biome(int value) {}
+    public record Grid(int base) {
+        public Biome get(int x, int y, int z) {
+            return new Biome(base * 64 + x + 4 * z + 16 * y);
+        }
+    }
+
     public BlockState getBlockState(int x, int y, int z) {
         if ((x | y | z) >>> 4 != 0) throw new AssertionError("Bad local position");
         return cells[cells.length == 1 ? 0 : 256 * y + 16 * z + x];

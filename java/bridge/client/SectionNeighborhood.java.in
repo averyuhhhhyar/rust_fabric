@@ -1,0 +1,252 @@
+import java.lang.foreign.Arena;
+import java.lang.foreign.MemorySegment;
+import java.lang.foreign.ValueLayout;
+import java.lang.ref.WeakReference;
+import java.util.Objects;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientChunkCache;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.core.SectionPos;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.world.level.LightLayer;
+import net.minecraft.world.level.chunk.DataLayer;
+import net.minecraft.world.level.chunk.status.ChunkStatus;
+
+/**
+ * A reusable confined buffer for synchronous section rebuild input. Call on
+ * the Minecraft thread. Transfer the values during the receiver call only.
+ * The returned ticket holds neither the buffer nor a strong world reference.
+ */
+public final class SectionNeighborhood implements AutoCloseable {
+    private static final int MAGIC = 0x52464e01;
+    private static final int CELLS = 20 * 20 * 20;
+    private static final int HEADER = 5;
+    private static final int WORDS = HEADER + CELLS + 27 * (1 + 64 + 2 * (1 + 512));
+    private static final AtomicReference<World> ACTIVE = new AtomicReference<>();
+
+    private static final class World extends WeakReference<ClientLevel> {
+        final SectionRevisions revisions = new SectionRevisions();
+
+        World(ClientLevel level) {
+            super(level);
+        }
+    }
+
+    private final Arena arena = Arena.ofConfined();
+    private final MemorySegment storage = arena.allocate(ValueLayout.JAVA_INT, WORDS);
+    private boolean writing;
+
+    /** Single-use publication authority for a completed synchronous capture. */
+    public static final class Ticket implements AutoCloseable {
+        private final World world;
+        private final SectionRevisions.Capture revision;
+
+        private Ticket(World world) {
+            this.world = world;
+            this.revision = world.revisions.new Capture();
+        }
+
+        private void owner() {
+            if (!world.revisions.onOwner()) throw new IllegalStateException("Wrong publication thread");
+        }
+
+        private boolean current() {
+            var level = Minecraft.getInstance().level;
+            return level != null && world.refersTo(level)
+                && revision.valid() && ACTIVE.get() == world;
+        }
+
+        /**
+         * Commit if current at the point of publication. The action must
+         * publish synchronously. Calls made by the action itself count as
+         * later changes. Never hold a registry lock while running it.
+         */
+        public boolean publishIfCurrent(Runnable action) {
+            owner();
+            Objects.requireNonNull(action);
+            boolean publish = current();
+            close();
+            if (publish) action.run();
+            return publish;
+        }
+
+        /** Cancel on the client thread when the worker fails or is discarded. */
+        @Override public void close() {
+            owner();
+            revision.close();
+        }
+    }
+
+    /**
+     * Submit one value frame to a synchronous consumer, usually a generated
+     * Panama segment method. Null means no world or invalidation during the
+     * read. The segment expires when accept() returns or throws. Copy the
+     * values before handing them to a worker. Close or publish every returned
+     * ticket on the client thread, including on cancellation.
+     */
+    public Ticket capture(Minecraft client, int x, int y, int z, Consumer<MemorySegment> receiver) {
+        if (client != Minecraft.getInstance() || !client.isSameThread()
+                || !storage.isAccessibleBy(Thread.currentThread()) || !arena.scope().isAlive()) {
+            throw new IllegalStateException("Capture requires an open buffer on the client thread");
+        }
+        if (writing) throw new IllegalStateException("Reentrant capture requires a separate buffer");
+        Objects.requireNonNull(receiver);
+        var level = client.level;
+        if (level == null) return null;
+        if (!representable(x, y, z)) throw new IllegalArgumentException("Invalid section coordinates");
+
+        var world = ACTIVE.get();
+        if (world == null || !world.refersTo(level)) {
+            world = new World(level);
+            ACTIVE.set(world);
+        }
+        var ticket = new Ticket(world);
+        boolean submitted = false;
+        writing = true;
+        try {
+            // Cover every coordinate before the first world read. Reentrant
+            // block changes during a palette or biome lookup invalidate us.
+            for (int dy = -1; dy <= 1; dy++)
+                for (int dz = -1; dz <= 1; dz++)
+                    for (int dx = -1; dx <= 1; dx++)
+                        ticket.revision.watch(SectionPos.asLong(x + dx, y + dy, z + dz));
+            long bytes = encode(level, x, y, z);
+            if (!ticket.current()) return null;
+            deliver(receiver, bytes);
+            submitted = true;
+            return ticket;
+        } finally {
+            writing = false;
+            if (!submitted) ticket.close();
+        }
+    }
+
+    @SuppressWarnings("restricted")
+    private void deliver(Consumer<MemorySegment> receiver, long bytes) {
+        // This view can expire early. The backing arena stays alive because
+        // the buffer is confined and writing forbids reentrant close or reuse.
+        // No cleanup callback owns the memory of this short-lived view.
+        try (var borrow = Arena.ofConfined()) {
+            receiver.accept(storage.asSlice(0, bytes).reinterpret(borrow, null).asReadOnly());
+        }
+    }
+
+    private static boolean representable(int x, int y, int z) {
+        // SectionPos packs signed X/Z in 22 bits and Y in 20. Leave a
+        // one-section margin so opposite edges cannot alias in the index.
+        return x > -(1 << 21) && x < (1 << 21) - 1
+            && z > -(1 << 21) && z < (1 << 21) - 1
+            && y > -(1 << 19) && y < (1 << 19) - 1;
+    }
+
+    @Override public void close() {
+        if (!storage.isAccessibleBy(Thread.currentThread()) || writing)
+            throw new IllegalStateException("Buffer is busy or on another thread");
+        if (arena.scope().isAlive()) arena.close();
+    }
+
+    private void put(int index, int word) {
+        storage.setAtIndex(ValueLayout.JAVA_INT, index, word);
+    }
+
+    private int light(int index, DataLayer layer) {
+        int tag = SectionRead.light(layer, storage, (index + 1L) * Integer.BYTES);
+        put(index++, tag);
+        return tag == SectionRead.LIGHT_DENSE ? index + SectionRead.LIGHT_BYTES / Integer.BYTES : index;
+    }
+
+    private long encode(ClientLevel level, int cx, int cy, int cz) {
+        var chunks = level.getChunkSource();
+        var engine = chunks.getLightEngine();
+        var biomes = level.registryAccess().lookupOrThrow(Registries.BIOME);
+        boolean sky = level.dimensionType().hasSkyLight();
+        int low = level.getMinSectionY();
+        int high = level.getMaxSectionY();
+        if (cy < low || cy > high) throw new IllegalArgumentException("Center outside build height");
+        put(0, MAGIC);
+        put(1, cx);
+        put(2, cy);
+        put(3, cz);
+        put(4, sky ? 1 : 0);
+        int index = HEADER + CELLS;
+        for (int dy = -1; dy <= 1; dy++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                for (int dx = -1; dx <= 1; dx++) {
+                    int x = cx + dx, y = cy + dy, z = cz + dz;
+                    int x0 = dx < 0 ? 14 : 0, x1 = dx > 0 ? 2 : 16;
+                    int y0 = dy < 0 ? 14 : 0, y1 = dy > 0 ? 2 : 16;
+                    int z0 = dz < 0 ? 14 : 0, z1 = dz > 0 ? 2 : 16;
+                    int offset = HEADER + 2 + dx * 16 + x0
+                        + 20 * (2 + dz * 16 + z0) + 400 * (2 + dy * 16 + y0);
+                    boolean outside = y < low || y > high;
+                    var chunk = outside ? null : chunks.getChunk(x, z, ChunkStatus.FULL, false);
+                    if (chunk == null) {
+                        put(index++, outside ? 1 : 0);
+                        SectionRead.fill(-1, storage, offset, 20, 400, x1 - x0, y1 - y0, z1 - z0);
+                    } else {
+                        var section = chunk.getSection(level.getSectionIndexFromSectionY(y));
+                        put(index++, section.hasOnlyAir() ? 2 : 3);
+                        SectionRead.clip(section, storage, offset, 20, 400, x0, y0, z0, x1, y1, z1);
+                        var grid = section.getBiomes();
+                        for (int i = 0; i < 64; i++) {
+                            var holder = grid.get(i & 3, i >>> 4, (i >>> 2) & 3);
+                            int id = biomes.getId(holder.value());
+                            if (id < 0) throw new IllegalStateException("Unregistered biome");
+                            put(index++, id);
+                        }
+                    }
+                    var pos = SectionPos.of(x, y, z);
+                    index = light(index, engine.getLayerListener(LightLayer.BLOCK).getDataLayerData(pos));
+                    index = light(index, sky ? engine.getLayerListener(LightLayer.SKY).getDataLayerData(pos) : null);
+                }
+            }
+        }
+        return (long) index * Integer.BYTES;
+    }
+
+    /** Invalidate all tickets on world replacement or resource reload. */
+    public static void reset() {
+        ACTIVE.set(null);
+    }
+
+    private static World active() {
+        var current = ACTIVE.get();
+        if (current != null && !current.revisions.onOwner()) {
+            // An off-thread notification cannot inspect the level or touch
+            // owner maps. Invalidate its generation without posting a task.
+            ACTIVE.compareAndSet(current, null);
+            return null;
+        }
+        return current;
+    }
+
+    /** Also available to owner-side render and model data providers. */
+    public static void invalidate(ClientLevel level, int x, int y, int z) {
+        var current = active();
+        if (current != null && current.refersTo(level)) {
+            current.revisions.invalidate(SectionPos.asLong(x, y, z));
+        }
+    }
+
+    public static void invalidateColumn(ClientLevel level, int x, int z) {
+        var current = active();
+        if (current == null || !current.refersTo(level)) return;
+        for (int y = level.getMinSectionY() - 1; y <= level.getMaxSectionY() + 1; y++) {
+            current.revisions.invalidate(SectionPos.asLong(x, y, z));
+        }
+    }
+
+    public static void invalidateBiomes(ClientChunkCache source, int x, int z) {
+        var current = active();
+        var level = current == null ? null : current.get();
+        if (level != null && level.getChunkSource() == source) invalidateColumn(level, x, z);
+    }
+
+    public static void invalidateLight(ClientChunkCache source, SectionPos pos) {
+        var current = active();
+        var level = current == null ? null : current.get();
+        if (level != null && level.getChunkSource() == source) current.revisions.invalidate(pos.asLong());
+    }
+}

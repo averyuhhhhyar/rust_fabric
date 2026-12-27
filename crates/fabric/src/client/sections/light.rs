@@ -66,6 +66,13 @@ impl Lighting {
             1 => true,
             _ => return None,
         };
+        let result = Self::read_planes(&mut rest, has_skylight)?;
+        *words = rest;
+        Some(result)
+    }
+
+    pub(super) fn read_planes(words: &mut &[i32], has_skylight: bool) -> Option<Self> {
+        let mut rest = *words;
         let block = LightPlane::read(&mut rest)?;
         let sky = LightPlane::read(&mut rest)?;
         if !has_skylight && sky != LightPlane::Absent {

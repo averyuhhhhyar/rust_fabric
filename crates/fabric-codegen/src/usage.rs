@@ -194,6 +194,7 @@ pub(super) fn schema_fingerprint(catalog: &str, statics: &str) -> String {
     digest.update(b":tick-filters-v1:mask64:captures");
     digest.update(b":vulkan-v4:client-ui-v1:sections-v1:explicit-services");
     digest.update(b":sections-v2:entity-flag:light-flag:block-and-sky-nibbles");
+    digest.update(b":neighborhood-v1:52464e01:xyz-sky:20x20x20:27-xzy:kind-quarts-planes");
     digest.update(b":tick-ready-v1:512-publication-words");
     digest.update(b":interactions-v1:side-hand-mask64");
     digest.update(b":tick-snapshot-v1:slots-v2:position-velocity-health:3-inline:4-overflow");
@@ -231,6 +232,7 @@ pub fn client_registration(key: &str) -> bool {
             | "client.startup"
             | "client.sections"
             | "client.light"
+            | "client.neighborhood"
             | "vulkan.frame"
             | "vulkan.world"
             | "vulkan.prepare"
@@ -437,6 +439,10 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
     graph.insert("section.clip".into(), vec!["section.read".into()]);
     graph.insert("client.sections".into(), vec!["section.stream".into()]);
     graph.insert(
+        "client.neighborhood".into(),
+        vec!["section.clip".into(), "section.light".into()],
+    );
+    graph.insert(
         "client.light".into(),
         vec!["client.sections".into(), "section.light".into()],
     );
@@ -622,6 +628,7 @@ pub fn prepare(dir: &Path, selection: &Selection) -> Result<PathBuf> {
         ("client_startup", plan.includes("client.startup")),
         ("client_sections", plan.includes("client.sections")),
         ("client_light", plan.includes("client.light")),
+        ("client_neighborhood", plan.includes("client.neighborhood")),
         ("commands", plan.includes("server.commands")),
         ("server_play", plan.includes("server.play")),
         ("server_chat", plan.includes("server.chat")),
@@ -1217,6 +1224,32 @@ mod tests {
             assert!(!ui.includes("section.read"));
             assert!(!ui.includes("client.sections"));
         }
+        Ok(())
+    }
+
+    #[test]
+    fn selected_neighborhood_is_independent_of_streams() -> Result<()> {
+        for mode in [Mode::Selected, Mode::Full] {
+            let mut selection = Selection::new(mode, BTreeSet::new());
+            assert!(!selection.plan()?.includes("client.neighborhood"));
+            selection.calls.insert("client.neighborhood".into());
+            let plan = selection.plan()?;
+            for key in [
+                "client.neighborhood",
+                "section.read",
+                "section.clip",
+                "section.light",
+            ] {
+                assert!(plan.includes(key), "{key}");
+            }
+            for key in ["client.sections", "client.light", "section.stream"] {
+                assert!(!plan.includes(key), "{key}");
+            }
+        }
+        let selected = select(&["client.neighborhood"])?;
+        assert!(selected.events.is_empty());
+        assert!(!selected.includes("client.nearby_blocks"));
+        assert!(!selected.includes("server.context"));
         Ok(())
     }
 

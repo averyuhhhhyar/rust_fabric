@@ -2,7 +2,9 @@
 //! reports a state's metadata once per world. Rust maps it once and hands
 //! owned cells to the callback, which may send them to a worker.
 mod light;
+mod neighborhood;
 pub use light::{LightPlane, Lighting};
+pub use neighborhood::{NeighborSection, Neighborhood, SectionStatus};
 
 use std::{
     cell::RefCell,

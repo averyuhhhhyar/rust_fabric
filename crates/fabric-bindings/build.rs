@@ -24,6 +24,7 @@ fn main() {
         "client_startup",
         "client_sections",
         "client_light",
+        "client_neighborhood",
         "commands",
         "server_play",
         "server_chat",

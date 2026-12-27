@@ -28,10 +28,15 @@ pub struct ClientServices {
     pub startup: bool,
     pub sections: bool,
     pub light: bool,
+    pub neighborhood: bool,
 }
 
 impl ClientServices {
     pub fn any(self) -> bool {
+        self.needs_hooks() || self.neighborhood
+    }
+
+    pub fn needs_hooks(self) -> bool {
         self.options || self.startup || self.sections
     }
 
@@ -336,13 +341,14 @@ impl Library {
             startup: plan.includes("client.startup"),
             sections: plan.includes("client.sections"),
             light: plan.includes("client.light"),
+            neighborhood: plan.includes("client.neighborhood"),
         };
         if metadata.flags & 2 != 0 {
             metadata.client = client;
         } else {
             ensure!(
                 !client.any(),
-                "client screens and section streams require a ClientModInitializer"
+                "client screens and section access require a ClientModInitializer"
             );
         }
         metadata.vulkan = plan.includes("vulkan.dispatch");

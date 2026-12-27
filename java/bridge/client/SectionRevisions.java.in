@@ -1,0 +1,61 @@
+import java.util.HashMap;
+
+/**
+ * Owner-thread invalidation for outstanding captures only. Each coordinate
+ * has a unique live stamp. Removing a stamp is a tombstone even if the
+ * replacement later has identical data. Completed work releases its stamps.
+ */
+final class SectionRevisions {
+    private final Thread owner = Thread.currentThread();
+    private final HashMap<Long, Stamp> live = new HashMap<>();
+
+    private static final class Stamp {
+        final long key;
+        int users;
+        boolean dirty;
+
+        Stamp(long key) {
+            this.key = key;
+        }
+    }
+
+    boolean onOwner() {
+        return Thread.currentThread() == owner;
+    }
+
+    void invalidate(long key) {
+        if (live.isEmpty()) return;
+        var old = live.remove(key);
+        if (old != null) old.dirty = true;
+    }
+
+    final class Capture implements AutoCloseable {
+        private final Stamp[] watched = new Stamp[27];
+        private int count;
+        private boolean closed;
+
+        void watch(long key) {
+            var stamp = live.computeIfAbsent(key, Stamp::new);
+            watched[count++] = stamp;
+            stamp.users++;
+        }
+
+        boolean valid() {
+            if (closed || count != watched.length) return false;
+            for (var stamp : watched) {
+                if (stamp.dirty) return false;
+            }
+            return true;
+        }
+
+        @Override public void close() {
+            if (closed) return;
+            closed = true;
+            for (int i = 0; i < count; i++) {
+                var stamp = watched[i];
+                if (--stamp.users == 0 && !stamp.dirty) live.remove(stamp.key, stamp);
+                watched[i] = null;
+            }
+        }
+    }
+}

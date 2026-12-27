@@ -22,13 +22,16 @@ pub(super) fn adapters(m: &Mod) -> impl Iterator<Item = (&'static str, &'static 
     }
     let c = m.client;
     [
-        template!("ClientHooks", "", c.any()),
+        template!("ClientHooks", "", c.needs_hooks()),
         template!("ClientLifecycle", "mixin.", c.lifecycle()),
         template!("ClientOptions", "mixin.", c.options),
         template!("OptionsPage", "", c.options),
         template!("Startup", "", c.startup),
-        template!("DirtySections", "mixin.", c.sections),
-        template!("DirtyLight", "mixin.", c.light),
+        template!("DirtySections", "mixin.", c.sections || c.neighborhood),
+        template!("DirtyLight", "mixin.", c.light || c.neighborhood),
+        template!("DirtyWorld", "mixin.", c.neighborhood),
+        template!("SectionNeighborhood", "", c.neighborhood),
+        template!("SectionRevisions", "", c.neighborhood),
         template!("SectionStream", "", c.sections),
     ]
     .into_iter()
@@ -41,6 +44,7 @@ fn materialize(m: &Mod, template: &str) -> String {
         "options" => c.options,
         "startup" => c.startup,
         "sections" => c.sections,
+        "neighborhood" => c.neighborhood,
         "light" => c.light,
         "lifecycle" => c.lifecycle(),
         "vulkan" => m.vulkan,
@@ -119,6 +123,45 @@ mod tests {
     use super::*;
 
     #[test]
+    fn on_demand_reader_omits_polling_and_reuses_hooks_with_a_stream() -> Result<()> {
+        let mut m: Mod = serde_json::from_value(serde_json::json!({
+            "package": "sample", "id": "sample", "class": "Sample",
+            "namespace": "dev.example", "symbol": "sample_initialize"
+        }))?;
+        m.client.neighborhood = true;
+        for (streaming, light) in [(false, false), (true, false), (true, true)] {
+            m.client.sections = streaming;
+            m.client.light = light;
+            let sources: std::collections::BTreeMap<_, _> = adapters(&m)
+                .filter(|(_, _, enabled)| *enabled)
+                .map(|(name, text, _)| (name, materialize(&m, text)))
+                .collect();
+            for class in ["SectionStream", "mixin.ClientLifecycle", "ClientHooks"] {
+                assert_eq!(sources.contains_key(class), streaming);
+            }
+            for mixin in [
+                "mixin.DirtySections",
+                "mixin.DirtyLight",
+                "mixin.DirtyWorld",
+            ] {
+                let code = &sources[mixin];
+                let referenced = match mixin {
+                    "mixin.DirtySections" => streaming,
+                    "mixin.DirtyLight" => light,
+                    _ => false,
+                };
+                assert_eq!(code.contains("SectionStream"), referenced, "{mixin}");
+                assert!(code.contains("SectionNeighborhood"));
+                assert!(!code.contains("// @if"));
+            }
+            for helper in ["SectionRevisions", "SectionNeighborhood"] {
+                assert!(sources.contains_key(helper));
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
     fn only_lit_streams_install_the_light_hook_and_read_planes() -> Result<()> {
         let mut module: Mod = serde_json::from_value(serde_json::json!({
             "package": "sample", "id": "sample", "class": "Sample",
@@ -141,6 +184,106 @@ mod tests {
             assert!(!stream.contains("// @if"));
             assert_eq!(stream.matches("ClientApi.publish(").count(), 1);
         }
+        Ok(())
+    }
+
+    #[test]
+    fn netty_is_only_needed_for_buffer_consumers() -> Result<()> {
+        use crate::bridge::needs_netty;
+        use fabric_codegen::usage::{Mode, Selection};
+
+        for mode in [Mode::Selected, Mode::Full] {
+            for (roots, expected) in [
+                (&[][..], false),
+                (&["server.commands"], false),
+                (&["client.light"], false),
+                (&["server.play"], true),
+                (&["client.neighborhood"], true),
+                (
+                    &["client.neighborhood", "client.light", "server.play"],
+                    true,
+                ),
+            ] {
+                let plan =
+                    Selection::new(mode, roots.iter().map(|s| (*s).to_owned()).collect()).plan()?;
+                assert_eq!(needs_netty(&plan), expected, "{mode:?} {roots:?}");
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requires cached managed JDK, game, Mixin and Netty libraries"]
+    fn checked_neighborhood_adapters() -> Result<()> {
+        use crate::{
+            bridge::prepare_java,
+            native::{Library, Project},
+            tools::{self, Tools},
+        };
+        use fabric_codegen::usage::{Mode, Selection};
+        use serde_json::json;
+
+        let tools = Tools::new(true)?;
+        let tmp = tempfile::tempdir()?;
+        let mut package = Project::find(Some("adapters-fixture"), None)?.package;
+        package.metadata = json!({"fabric":{}});
+        let plan =
+            Selection::new(Mode::Selected, ["client.neighborhood".to_owned()].into()).plan()?;
+        let mut module: Mod = serde_json::from_value(json!({
+            "package":"sample","id":"sample","class":"Sample",
+            "namespace":"dev.example","symbol":"sample_initialize"
+        }))?;
+        module.flags = 2;
+        module.client.neighborhood = plan.includes("client.neighborhood");
+        // The bridge only needs a host filename to emit its load switch.
+        // Exercise javac without linking, loading or launching the mod.
+        let host = Library {
+            platform: tools::platform(),
+            compilation: None,
+            metadata: module.clone(),
+            bytes: Vec::new(),
+        };
+        let (mut java, provided) = prepare_java(
+            &tools,
+            &package,
+            &module,
+            &[host],
+            tmp.path(),
+            &plan,
+            vec![],
+        )?;
+        let result = java.compile(&tmp.path().join("test.jar"), &Default::default(), None)?;
+        assert_eq!(provided.paths.len(), 2);
+        provided.check_output(result.classes.keys())?;
+        for name in [
+            "io/netty/buffer/ByteBuf.class",
+            "io/netty/util/ReferenceCounted.class",
+        ] {
+            assert!(
+                provided.check_output([name.to_owned()].iter()).is_err(),
+                "{name}"
+            );
+        }
+        for class in [
+            "SectionRead",
+            "SectionRevisions",
+            "SectionNeighborhood",
+            "mixin/DirtyLight",
+            "mixin/DirtySections",
+            "mixin/DirtyWorld",
+        ] {
+            assert!(
+                result
+                    .classes
+                    .contains_key(&format!("dev/example/{class}.class")),
+                "{class}"
+            );
+        }
+        assert!(
+            !result
+                .classes
+                .contains_key("dev/example/SectionStream.class")
+        );
         Ok(())
     }
 }

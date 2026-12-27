@@ -1,4 +1,10 @@
+// @if sections
 import @PACKAGE@.SectionStream;
+// @end
+// @if neighborhood
+import @PACKAGE@.SectionNeighborhood;
+import net.minecraft.world.level.chunk.LevelChunk;
+// @end
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.ChunkPos;
@@ -12,17 +18,42 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 abstract class DirtySections {
     @Inject(method = "setBlocksDirty(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/world/level/block/state/BlockState;)V", at = @At("HEAD"))
     private void rf$@UNIQUE@$blockChange(BlockPos pos, BlockState old, BlockState state, CallbackInfo ci) {
+        // @if sections
         SectionStream.invalidate((ClientLevel) (Object) this, pos);
+        // @end
+        // @if neighborhood
+        SectionNeighborhood.invalidate((ClientLevel) (Object) this,
+            pos.getX() >> 4, pos.getY() >> 4, pos.getZ() >> 4);
+        // @end
     }
 
     @Inject(method = "sendBlockUpdated(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/world/level/block/state/BlockState;I)V", at = @At("HEAD"))
     private void rf$@UNIQUE@$blockUpdate(BlockPos pos, BlockState old, BlockState state, int flags, CallbackInfo ci) {
+        // @if sections
         SectionStream.invalidate((ClientLevel) (Object) this, pos);
+        // @end
+        // @if neighborhood
+        SectionNeighborhood.invalidate((ClientLevel) (Object) this,
+            pos.getX() >> 4, pos.getY() >> 4, pos.getZ() >> 4);
+        // @end
     }
 
     // A chunk packet can refill existing section objects without replacing them.
     @Inject(method = "onChunkLoaded(Lnet/minecraft/world/level/ChunkPos;)V", at = @At("RETURN"))
     private void rf$@UNIQUE@$chunk(ChunkPos pos, CallbackInfo ci) {
+        // @if sections
         SectionStream.invalidateChunk((ClientLevel) (Object) this, pos);
+        // @end
+        // @if neighborhood
+        SectionNeighborhood.invalidateColumn((ClientLevel) (Object) this, pos.x(), pos.z());
+        // @end
     }
+
+    // @if neighborhood
+    @Inject(method = "unload(Lnet/minecraft/world/level/chunk/LevelChunk;)V", at = @At("HEAD"))
+    private void rf$@UNIQUE@$unload(LevelChunk chunk, CallbackInfo ci) {
+        var pos = chunk.getPos();
+        SectionNeighborhood.invalidateColumn((ClientLevel) (Object) this, pos.x(), pos.z());
+    }
+    // @end
 }
