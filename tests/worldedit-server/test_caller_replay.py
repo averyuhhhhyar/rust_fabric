@@ -6,9 +6,13 @@ import zipfile
 from pathlib import Path
 
 from caller_replay import (
+    BRIDGE,
     CHECKS,
+    EXPORTS,
     OBSERVATIONS,
+    check_blocked,
     check_declarations,
+    check_native_owners,
     check_output,
     check_runtime,
     verify_manifest,
@@ -121,3 +125,55 @@ class Replay(unittest.TestCase):
             for stock in (True, False):
                 with self.assertRaisesRegex(ValueError, "must be absent"):
                     verify_manifest(jar, stock=stock)
+
+    def test_only_native_adapters_must_differ_from_stock(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            stock, candidate = root / "old.jar", root / "new.jar"
+            for name, (export, adapter) in EXPORTS.items():
+                with self.subTest(name=name):
+                    (owner,) = [c for c in CHECKS[name] if c.endswith("." + adapter)]
+                    member = owner.replace(".", "/") + ".class"
+                    for jar, data in ((stock, b"stock"), (candidate, b"adapter")):
+                        with zipfile.ZipFile(jar, "w") as archive:
+                            archive.writestr(member, data)
+                    required = [BRIDGE, "dev.rustfabric.worldedit." + export]
+                    pair = {"stock": {"loaded": []}, "candidate": {"loaded": required}}
+                    self.assertEqual(
+                        check_native_owners(name, pair, stock, candidate), export
+                    )
+                    with self.assertRaisesRegex(ValueError, "retained the stock"):
+                        check_native_owners(name, pair, stock, stock)
+                    for original, actual in (
+                        (required, required),
+                        ([], required[:1]),
+                        ([], required[1:]),
+                    ):
+                        pair = {
+                            "stock": {"loaded": original},
+                            "candidate": {"loaded": actual},
+                        }
+                        with self.assertRaisesRegex(ValueError, "candidate-only"):
+                            check_native_owners(name, pair, stock, candidate)
+
+    def test_blocked_native_proof_rejects_success_and_unrelated_failures(self):
+        name = "StringChecks"
+        marker = Path("cache with space") / "worldedit"
+        lines = [
+            'Exception in thread "main" java.lang.LinkageError: Cannot load worldedit for linux-x86_64',
+            f"\tat {BRIDGE}.load(Unknown Source)",
+            "\tat dev.rustfabric.worldedit.Strings.distance(Unknown Source)",
+            f"\tat dev.rustfabric.worldedit.replay.{name}.main(Unknown Source)",
+            f"Caused by: java.nio.file.FileAlreadyExistsException: {marker}",
+            f"\tat {BRIDGE}$Library.extract(Unknown Source)",
+        ]
+        text = "\n".join(lines)
+        check_blocked(name, 1, text, marker)
+        with self.assertRaisesRegex(ValueError, "native cache rejection"):
+            check_blocked(name, 0, text, marker)
+        for missing in lines:
+            with (
+                self.subTest(line=missing),
+                self.assertRaisesRegex(ValueError, "native cache rejection"),
+            ):
+                check_blocked(name, 1, text.replace(missing, ""), marker)

@@ -1,6 +1,12 @@
+import json
+import tempfile
 import unittest
+from pathlib import Path
 
+from caller_replay import read_artifact
 from core_diff import compare_cases
+from run import digest
+from upstream.source import REVISION
 
 
 def suite(name, *cases):
@@ -13,6 +19,32 @@ def suite(name, *cases):
 
 
 class CoreDelta(unittest.TestCase):
+    def test_runtime_only_applies_to_mod_candidates(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            surface, jar = root / "surface.json", root / "worldedit.jar"
+            surface.write_text("[]")
+            jar.write_bytes(b"fixture")
+            pristine = {"dependencies": []}
+            report = dict(
+                pristine,
+                source=REVISION,
+                jar=digest(jar, "sha512"),
+                surface=digest(surface),
+            )
+            path = root / "tests.json"
+            path.write_text(json.dumps(report))
+            read_artifact(root, pristine, False, source=True)
+            with self.assertRaisesRegex(ValueError, "Missing verified"):
+                read_artifact(root, pristine, False)
+            game = [["server.jar", "sha"]]
+            with self.assertRaisesRegex(ValueError, "different runtime"):
+                read_artifact(root, pristine, False, game=game)
+            path.write_text(json.dumps(dict(report, candidate_runtime=game)))
+            read_artifact(root, pristine, False, game=game)
+            with self.assertRaisesRegex(ValueError, "Java reference"):
+                read_artifact(root, pristine, False, source=True)
+
     def test_duplicate_display_names_and_missing_dynamic_cases(self):
         first = ("dynamic:1", "example", "SUCCESSFUL")
         second = ("dynamic:2", "example", "SUCCESSFUL")

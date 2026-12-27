@@ -73,6 +73,20 @@ Use `--check ItemNbtChecks` for detached item serialization, entity identifiers,
 
 Use `--check SnapshotStreamChecks` for legacy chunk paths, compressed streams and forward-only region reads. `--check PackedChunkChecks` exercises all supported storage widths, out-of-range indices and mutation of the backing words.
 
+For block maps, convolution, side effects, event dispatch, string operations,
+legacy arguments, snapshot streams, packed chunk storage and sorting, the
+runner requires a candidate-only Rust Fabric export and native bridge in
+the class-load log. It also rejects an unchanged stock class for each
+corresponding adapter. Record accessors and JNBT wrappers have no such
+requirement.
+
+Add `--check-native` to repeat each selected native caller in a fresh JVM
+with a regular file in place of the private extraction directory. Each
+control must fail at the expected export and native loader. A successful
+Java fallback, a missing dependency or an unrelated crash fails the check.
+This confirms the caller needs its native path. It does not prove that
+every operation in that class runs in Rust.
+
 The command context caller also verifies logging from the calling class and exercises malformed argument arrays. It checks the failed string operation in helpful JVM null-pointer diagnostics when enabled. Compiling without debug information can replace local variable names with slot numbers in those messages.
 
 The vector caller checks signed packing, integer overflow, floating-point corner cases, coordinate order and invalid inputs. Scalar operations keep the Java record semantics of existing JVM callers. The Rust editing code uses its own block coordinates with the same WorldEdit packed layout. The upstream core diagnostic tests both primitive position lists.
@@ -99,6 +113,8 @@ python3 "$suite/core_replay.py" --baseline "$out/source" --source-build "$out/bu
 python3 "$suite/core_diff.py" --baseline "$out/source" --source-build "$out/build" \
     --source-replay "$out/java-core" --candidate "$out/rust-core" --out "$out/source-diff.json"
 ```
+
+If the mod replay used a private server cache, pass the same `--shared-server-cache` to `core_diff.py` to revalidate the ordered game dependencies. A comparison between the two Java references needs no server libraries.
 
 This comparison requires a passing core replay with the same pinned test identity digest and matching build receipt, JAR and version. The report records the reference kind. Keep the complete source Gradle run and the two isolated distribution diagnostics separate.
 

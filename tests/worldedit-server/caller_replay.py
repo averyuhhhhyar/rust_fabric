@@ -138,7 +138,7 @@ def check_runtime(report, dependencies, game):
         raise ValueError("Candidate replay uses a different runtime")
 
 
-def read_artifact(directory, pristine, stock, *, game=None):
+def read_artifact(directory, pristine, stock, *, game=None, source=False):
     report = json.loads((directory / "tests.json").read_text())
     jar = directory / "worldedit.jar"
     surface = directory / "surface.json"
@@ -151,7 +151,12 @@ def read_artifact(directory, pristine, stock, *, game=None):
         raise ValueError(f"Modified or incompatible replay at {directory}")
     if stock and (report["jar"] != REFERENCE or report["issues"]):
         raise ValueError("Use a passing, pinned stock core replay")
-    if not stock:
+    if source or stock:
+        if "candidate_runtime" in report:
+            raise ValueError("A Java reference cannot use the candidate runtime")
+    else:
+        if not game:
+            raise ValueError("Missing verified candidate game libraries")
         check_runtime(report, pristine["dependencies"], game)
     return jar, report["jar"], set(json.loads(surface.read_text()))
 
@@ -223,12 +228,84 @@ def check_declarations(name, original, candidate):
             raise ValueError(f"Public declarations differ for {cls}")
 
 
-def run(java, output, classes, dependencies, artifact, name, windows, *, cache):
+# Only API owners whose exercised implementation must delegate to Rust.
+# Ordinary record and JNBT view classes may be equivalent JVM bytecode.
+EXPORTS = {
+    "BlockMapChecks": ("BlockMapIndex", "BlockMap"),
+    "ConvolutionChecks": ("Convolution", "Kernel"),
+    "SideEffectsChecks": ("SideEffects", "SideEffectSet"),
+    "EventBusChecks": ("EventDispatch", "EventBus"),
+    "ContextChecks": ("LegacyArguments", "CommandContext"),
+    "StringChecks": ("Strings", "StringUtil"),
+    "SorterChecks": ("VectorSort", "RegionOptimizedVectorSorter"),
+    "SnapshotStreamChecks": ("SnapshotStorage", "LegacyChunkStore"),
+    "PackedChunkChecks": ("PackedSections", "PackedIntArrayReader"),
+}
+BRIDGE = "dev.rustfabric.examples.worldedit.NativeBridge"
+
+
+def check_native_owners(name, pair, stock, candidate):
+    export, adapter = EXPORTS[name]
+    required = {BRIDGE, f"dev.rustfabric.worldedit.{export}"}
+    if required.intersection(pair["stock"]["loaded"]) or not required.issubset(
+        pair["candidate"]["loaded"]
+    ):
+        raise ValueError(f"Expected candidate-only native export for {name}")
+    (owner,) = [cls for cls in CHECKS[name] if cls.endswith("." + adapter)]
+    path = owner.replace(".", "/") + ".class"
+    with zipfile.ZipFile(stock) as old, zipfile.ZipFile(candidate) as new:
+        if old.read(path) == new.read(path):
+            raise ValueError(f"Candidate retained the stock implementation of {owner}")
+    return export
+
+
+def check_blocked(name, status, output, marker):
+    """A broken classpath, unrelated exception or successful fallback must fail."""
+    export = "dev.rustfabric.worldedit." + EXPORTS[name][0]
+    lines = output.splitlines()
+    frames = [
+        line.strip()[3:].partition("(")[0]
+        for line in lines
+        if line.strip().startswith("at ")
+    ]
+    if (
+        status != 1
+        or not any(
+            line.startswith(
+                'Exception in thread "main" java.lang.LinkageError: Cannot load worldedit for '
+            )
+            for line in lines
+        )
+        or f"Caused by: java.nio.file.FileAlreadyExistsException: {marker}" not in lines
+        or f"{BRIDGE}.load" not in frames
+        or f"{BRIDGE}$Library.extract" not in frames
+        or not any(frame.startswith(export + ".") for frame in frames)
+        or f"dev.rustfabric.worldedit.replay.{name}.main" not in frames
+    ):
+        raise ValueError(f"Expected native cache rejection for {name}")
+
+
+def run(
+    java,
+    output,
+    classes,
+    dependencies,
+    artifact,
+    name,
+    windows,
+    *,
+    cache,
+    blocked=False,
+):
     jar, checksum, _ = artifact
     output.mkdir(parents=True)
+    if blocked:
+        cache.mkdir()
+        marker = cache / "worldedit"
+        marker.touch(exist_ok=False)
     log = output / "launch.log"
     with log.open("w") as stream:
-        subprocess.run(
+        process = subprocess.run(
             [
                 java / "bin/java",
                 "-ea",
@@ -244,14 +321,16 @@ def run(java, output, classes, dependencies, artifact, name, windows, *, cache):
             stdin=subprocess.DEVNULL,
             stdout=stream,
             stderr=subprocess.STDOUT,
-            check=True,
+            check=not blocked,
             timeout=60,
         )
-    lines = [
-        line for line in log.read_text().splitlines() if line.startswith("RF_RESULT ")
-    ]
+    text = log.read_text()
     loaded = origins(output, jar, [classes])
-    check_output(name, lines, loaded, windows=windows)
+    lines = [line for line in text.splitlines() if line.startswith("RF_RESULT ")]
+    if blocked:
+        check_blocked(name, process.returncode, text, marker)
+    else:
+        check_output(name, lines, loaded, windows=windows)
     if digest(jar, "sha512") != checksum:
         raise ValueError(f"Artifact changed during {name}")
     return {"lines": lines, "jar": checksum, "loaded": loaded}
@@ -318,6 +397,26 @@ def execute(args):
                 raise ValueError("Caller bytecode changed")
         if pair["stock"]["lines"] != pair["candidate"]["lines"]:
             raise ValueError(f"Caller output differs for {name}")
+        if name in EXPORTS:
+            pair["candidate"]["export"] = check_native_owners(
+                name, pair, stock[0], candidate[0]
+            )
+            if args.check_native:
+                target = output / name / "blocked"
+                run(
+                    java,
+                    target,
+                    classes,
+                    game,
+                    candidate,
+                    name,
+                    windows,
+                    cache=target / "cache",
+                    blocked=True,
+                )
+                if compiled != directory_manifest(classes):
+                    raise ValueError("Caller bytecode changed")
+                pair["candidate"]["blocked_native"] = True
         results[name] = pair
         print(name, "matched", len(pair["stock"]["lines"]), "observations")
     verify(paths, pristine)
@@ -346,6 +445,11 @@ def main():
     )
     parser.add_argument("--check", action="append", choices=CHECKS)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument(
+        "--check-native",
+        action="store_true",
+        help="Replay native callers in a fresh process with a blocked extraction directory",
+    )
     parser.add_argument("--offline", action="store_true")
     execute(parser.parse_args())
 

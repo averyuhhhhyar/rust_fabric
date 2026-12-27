@@ -10,6 +10,7 @@ from core_replay import source_inventory, summarize
 from run import CACHE, REFERENCE, digest
 from upstream import distribution
 from upstream.core_inputs import directory_manifest, inputs
+from upstream.game import game_classpath
 from upstream.results import origins
 from upstream.source import REVISION
 
@@ -31,8 +32,10 @@ def verify_source_role(recorded, build):
         raise ValueError("Expected a passing core replay of this source build")
 
 
-def replay(folder, expected, pristine, tests, *, stock, build=None):
-    jar, checksum, _ = read_artifact(folder, pristine, stock)
+def replay(folder, expected, pristine, tests, *, stock, build=None, game=None):
+    jar, checksum, _ = read_artifact(
+        folder, pristine, stock, game=game, source=build is not None
+    )
     verify_manifest(jar, stock=stock)
     reports = list(map(json.loads, (folder / "suites.jsonl").read_text().splitlines()))
     observed = summarize(expected, reports)
@@ -87,7 +90,9 @@ def compare_cases(reference, candidate):
     return dict(counts), rows
 
 
-def compare(baseline, source, control, candidate, *, source_build=None):
+def compare(
+    baseline, source, control, candidate, *, source_build=None, shared_server_cache=None
+):
     expected, pristine = source_inventory(baseline)
     tests, _, _ = inputs(source.resolve(), baseline / "worldedit-core/test")
     left, reference, launcher = replay(
@@ -98,7 +103,17 @@ def compare(baseline, source, control, candidate, *, source_build=None):
         stock=source_build is None,
         build=source_build,
     )
-    right, artifact, other = replay(candidate, expected, pristine, tests, stock=False)
+    # A source build can also be compared to the pinned Java distribution.
+    # Only a mod candidate ran with the isolated server runtime.
+    release = digest(candidate / "worldedit.jar", "sha512") == REFERENCE
+    game = None
+    if not release:
+        game = [
+            [path.name, digest(path)] for path in game_classpath(shared_server_cache)
+        ]
+    right, artifact, other = replay(
+        candidate, expected, pristine, tests, stock=release, game=game
+    )
     if launcher != other:
         raise ValueError("Different core launcher classes")
     if reference == artifact:
@@ -134,6 +149,11 @@ def main():
         "--candidate", type=Path, required=True, help="Candidate core replay"
     )
     parser.add_argument("--out", type=Path, required=True, help="New JSON file")
+    parser.add_argument(
+        "--shared-server-cache",
+        type=Path,
+        help="Use the same verified server libraries as the candidate replay",
+    )
     args = parser.parse_args()
     if bool(args.source_replay) != bool(args.source_build):
         parser.error("--source-replay and --source-build must be supplied together")
@@ -143,6 +163,7 @@ def main():
         args.stock or args.source_replay,
         args.candidate,
         source_build=args.source_build,
+        shared_server_cache=args.shared_server_cache,
     )
     with args.out.open("x") as stream:
         stream.write(json.dumps(result, indent=2) + "\n")
