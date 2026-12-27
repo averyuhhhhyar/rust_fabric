@@ -150,14 +150,14 @@ impl Build {
         } else {
             native::PLATFORMS.to_vec()
         };
-        let mut libraries = Vec::with_capacity(platforms.len());
-        for platform in platforms {
-            libraries.push(if let Some(dir) = &self.from_dir {
-                project.import(platform, dir)?
-            } else {
-                project.build(tools, platform, !self.debug, native)?
-            });
-        }
+        let libraries = if let Some(dir) = &self.from_dir {
+            platforms
+                .iter()
+                .map(|p| project.import(p, dir))
+                .collect::<Result<Vec<_>>>()?
+        } else {
+            project.build_targets(tools, &platforms, !self.debug, native)?
+        };
         let mut suffix = if self.debug {
             "-dev".into()
         } else if native {

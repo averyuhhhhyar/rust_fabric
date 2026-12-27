@@ -7,7 +7,7 @@ base=$(realpath "${1:?pass an empty temporary directory}")
 [[ -d $base && ! -e "$base/bin" && ! -e "$base/cache" && ! -e "$base/cold-mod" ]]
 mkdir "$base/bin"
 cargo install --locked --debug --path crates/cargo-fabric --root "$base"
-for tool in cc gcc as ar ld ld.bfd git grep sed tee; do
+for tool in cc gcc as ar ld ld.bfd git grep sed tee touch; do
     ln -s "$(command -v "$tool")" "$base/bin/$tool"
 done
 unset JAVA_HOME JDK_HOME GRADLE_HOME RUST_FABRIC_JDK CARGO_TARGET_DIR
@@ -29,11 +29,20 @@ cd "$base"
 
     # An ordinary Rust edit changes only the library and its digest. A stale
     # library would hit the whole-JAR fast path and fail the first check.
+    check_native_edit() {
+        local log="$base/$1.log"
+        grep -Fq "{} $1" src/lib.rs
+        cargo fabric --offline build --debug 2>&1 | tee "$log"
+        grep -Fxq 'Reusing verified Java adapters' "$log"
+        grep -Eq '^Reused [1-9][0-9]* verified JAR entries, encoded 2$' "$log"
+    }
     sed -i 's/{} loaded/{} rebuilt/' src/lib.rs
-    grep -Fq '{} rebuilt' src/lib.rs
-    cargo fabric --offline build --debug 2>&1 | tee "$base/rebuilt.log"
-    grep -Fxq 'Reusing verified Java adapters' "$base/rebuilt.log"
-    grep -Eq '^Reused [1-9][0-9]* verified JAR entries, encoded 2$' "$base/rebuilt.log"
+    check_native_edit rebuilt
+    # Reproduce an archive restoring a different, same-size file with an
+    # older timestamp than both the discovery and final Cargo outputs.
+    sed -i 's/{} rebuilt/{} changed/' src/lib.rs
+    touch -t 200001010000 src/lib.rs
+    check_native_edit changed
     cargo fabric --offline build --debug 2>&1 | tee "$base/unchanged.log"
     grep -Fxq 'Reusing verified mod JAR' "$base/unchanged.log"
 

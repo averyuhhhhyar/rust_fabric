@@ -138,6 +138,9 @@ fn expand(args: Tokens, item: ItemStruct) -> syn::Result<Tokens> {
     Ok(quote! {
         #item
         const _: () = {
+            // Cargo tracks this in the mod crate, even when a source archive
+            // preserves timestamps. Nothing is exported or required by rust-analyzer.
+            let _ = ::core::option_env!("RUST_FABRIC_MOD_INPUT");
             use ::fabric::__private as rf;
             #[allow(unused_imports)]
             use rf::Missing as _;

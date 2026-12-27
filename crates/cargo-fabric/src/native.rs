@@ -1,4 +1,5 @@
 //! Native build and metadata extraction. Never dlopen a foreign target.
+mod inputs;
 use crate::tools::{self, Tools, digest, run};
 use anyhow::{Context, Result, bail, ensure};
 use cargo_metadata::{Message, MetadataCommand, Package};
@@ -350,16 +351,45 @@ impl Project {
         release: bool,
         native: bool,
     ) -> Result<Library> {
+        self.build_targets(tools, &[platform], release, native)?
+            .pop()
+            .context("missing native library")
+    }
+
+    pub fn build_targets(
+        &self,
+        tools: &Tools,
+        platforms: &[&str],
+        release: bool,
+        native: bool,
+    ) -> Result<Vec<Library>> {
+        let sources = inputs::Inputs::read(self)?;
+        let libraries = platforms
+            .iter()
+            .map(|platform| self.build_target(tools, platform, release, native, &sources))
+            .collect::<Result<_>>()?;
+        ensure!(
+            sources.stamp == inputs::Inputs::read(self)?.stamp,
+            "mod sources changed during the native build, retry packaging"
+        );
+        Ok(libraries)
+    }
+
+    fn build_target(
+        &self,
+        tools: &Tools,
+        platform: &str,
+        release: bool,
+        native: bool,
+        inputs: &inputs::Inputs<'_>,
+    ) -> Result<Library> {
+        let compile = |selection: &Selection| {
+            self.compile(tools, platform, release, native, inputs, selection)
+        };
         let mut selection = if self.full_api {
             Selection::new(Mode::Full, BTreeSet::from(["full-api".to_owned()]))
         } else {
-            let probe = self.compile(
-                tools,
-                platform,
-                release,
-                native,
-                &Selection::new(Mode::Probe, BTreeSet::new()),
-            )?;
+            let probe = compile(&Selection::new(Mode::Probe, BTreeSet::new()))?;
             let calls = probe.usage()?;
             let mode = if calls.contains("all") {
                 Mode::Full
@@ -368,7 +398,7 @@ impl Project {
             };
             Selection::new(mode, calls)
         };
-        let mut lib = self.compile(tools, platform, release, native, &selection)?;
+        let mut lib = compile(&selection)?;
         let mut remaining = lib.usage()?;
         if !remaining.is_empty()
             && remaining
@@ -378,7 +408,7 @@ impl Project {
             // Full builds skip discovery. Filters and opt-in services
             // are discovered in that build and enabled only for linked uses.
             selection.calls.append(&mut remaining);
-            lib = self.compile(tools, platform, release, native, &selection)?;
+            lib = compile(&selection)?;
             remaining = lib.usage()?;
         }
         if !remaining.is_empty() && selection.mode != Mode::Full {
@@ -387,7 +417,7 @@ impl Project {
             eprintln!("Keeping the full Fabric API for unresolved calls {remaining:?}");
             selection.mode = Mode::Full;
             selection.calls.append(&mut remaining);
-            lib = self.compile(tools, platform, release, native, &selection)?;
+            lib = compile(&selection)?;
             remaining = lib.usage()?;
         }
         ensure!(
@@ -403,6 +433,7 @@ impl Project {
         platform: &str,
         release: bool,
         native: bool,
+        inputs: &inputs::Inputs<'_>,
         selection: &Selection,
     ) -> Result<Library> {
         let is_host = platform == tools::platform();
@@ -424,7 +455,10 @@ impl Project {
         } else {
             "portable"
         };
-        build.env("RUST_FABRIC_BINDINGS", &generated);
+        let target = self.target.join(target);
+        build
+            .env("RUST_FABRIC_BINDINGS", &generated)
+            .env("RUST_FABRIC_MOD_INPUT", &inputs.stamp);
         crate::coverage::prepare(tools, &generated, selection, &mut build)?;
         // A per-mod install name in RUSTFLAGS would rebuild every dependency
         // each time the user switches between mods in the same workspace.
@@ -440,7 +474,7 @@ impl Project {
             .arg(&self.package.manifest_path)
             .args(["--lib", "--message-format=json-render-diagnostics"])
             .arg("--target-dir")
-            .arg(self.target.join(target))
+            .arg(&target)
             .stdout(Stdio::piped());
         self.enable_features(&mut build);
         if tools.offline {
@@ -499,6 +533,7 @@ impl Project {
             "Building {} for {platform} ({:?})",
             self.package.name, selection.mode
         );
+        let _slot = inputs.lock(&target, platform)?;
         let mut child = build.spawn()?;
         let mut path = None;
         for message in Message::parse_stream(BufReader::new(
