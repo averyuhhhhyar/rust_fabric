@@ -50,6 +50,7 @@ OBSERVATIONS = {
     "TraceChecks": 8,
     "BlockMapChecks": 10,
     "ConvolutionChecks": 65,
+    "FileSelectionChecks": 10,
     "PatternChecks": 13,
     "ItemParserChecks": 13,
     "ItemNbtChecks": 5,
@@ -343,6 +344,12 @@ CHECKS = {
         "com.sk89q.worldedit.world.DataException",
         "com.sk89q.worldedit.world.storage.InvalidFormatException",
     ],
+    "FileSelectionChecks": [
+        "com.sk89q.worldedit.util.io.file.FilenameException",
+        "com.sk89q.worldedit.util.io.file.InvalidFilenameException",
+        "com.sk89q.worldedit.util.io.file.FilenameResolutionException",
+        "com.sk89q.worldedit.util.io.file.FileSelectionAbortedException",
+    ],
     "PatternChecks": [
         "com.sk89q.worldedit.extension.factory.PatternFactory",
         "com.sk89q.worldedit.extension.factory.parser.pattern.BlockCategoryPatternParser",
@@ -538,6 +545,10 @@ def windows_jvm(java):
 
 # Check origins for partially implemented owners without claiming their entire public surface.
 ORIGINS_ONLY = {
+    "FileSelectionChecks": [
+        "com.sk89q.worldedit.WorldEdit",
+        "com.sk89q.worldedit.LocalConfiguration",
+    ],
     "TraceChecks": [
         "com.sk89q.worldedit.util.collection.BlockMap",
         "com.sk89q.worldedit.EditSession",
@@ -619,6 +630,7 @@ EXPORTS = {
     "ChatChecks": ("StyleFormat", "StyleSerializer"),
     "BuilderChecks": ("StyleFormat", "StyleSerializer"),
     "EditSessionChecks": ("RestoreOrder", "experimental.SnapshotRestore"),
+    "FileSelectionChecks": ("FileNames", "WorldEdit"),
     "PatternChecks": ("PatternSampling", "RandomPattern"),
     "ItemParserChecks": ("ItemArguments", "DefaultItemParser"),
     "JnbtTagChecks": ("NbtText", "CompoundTag"),

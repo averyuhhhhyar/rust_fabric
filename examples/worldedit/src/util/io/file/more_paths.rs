@@ -33,6 +33,14 @@ pub fn names(path: &Path) -> Vec<&OsStr> {
         .collect()
 }
 
+// WorldEdit's SAFE_FILENAME_REGEX allows ASCII letters, digits and a
+// specific punctuation set before the extension. Path confinement and
+// regular-file checks are independent and also apply to completion.
+pub(crate) fn allowed_characters(name: &str) -> bool {
+    name.bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b"_- ./'$@~!%^*()[]+{},?".contains(&b))
+}
+
 /// Existing schematic name policy. Open approved names through the owner's
 /// directory handle so a symlink cannot escape the selected root.
 pub fn valid_relative_name(name: &str) -> bool {
@@ -46,6 +54,39 @@ pub fn valid_relative_name(name: &str) -> bool {
         && Path::new(name)
             .components()
             .all(|c| matches!(c, Component::Normal(_)))
+}
+
+/// File selection is lexical only. Host callbacks own the filesystem and
+/// check the selected path under the configured root before returning it.
+/// A missing extension preserves a supplied suffix, even if it is unusual.
+#[fabric::java_export(class = "dev.rustfabric.worldedit.FileNames", abi = "panama")]
+fn candidate(name: &[u16], extension: &[u16], has_extension: bool) -> i32 {
+    let mut name = String::from_utf16_lossy(name);
+    let mut append = false;
+    if has_extension {
+        let ext = String::from_utf16_lossy(extension);
+        append = !name
+            .rsplit_once('.')
+            .is_some_and(|(_, given)| !given.is_empty() && given.eq_ignore_ascii_case(&ext));
+        if append {
+            name.push('.');
+            name.push_str(&ext);
+        }
+    }
+    let Some((stem, suffix)) = name.rsplit_once('.') else {
+        return 0;
+    };
+    if stem.is_empty()
+        || !allowed_characters(stem)
+        || suffix.is_empty()
+        || !suffix.bytes().all(|b| b.is_ascii_alphanumeric())
+    {
+        return 0;
+    }
+    if !valid_relative_name(&name) {
+        return -1;
+    }
+    if append { 2 } else { 1 }
 }
 
 /// Keys for sort_by_key. Keep WorldEdit's epoch fallback for unreadable metadata.
@@ -104,6 +145,33 @@ mod tests {
         assert!(valid_relative_name("area/my build.schem"));
         assert!(valid_relative_name(&"a".repeat(1024)));
         assert!(!valid_relative_name(&"a".repeat(1025)));
+    }
+
+    #[test]
+    fn file_candidates_distinguish_append_invalid_and_unconfined() {
+        let units = |s: &str| s.encode_utf16().collect::<Vec<_>>();
+        for (path, ext, expected) in [
+            ("builds/Player's house [42]+", Some("schem"), 2),
+            ("map.SCHEM", Some("schem"), 1),
+            ("map.schem", Some("schematic"), 2),
+            ("map.", Some("x"), 2),
+            ("build.v1", None, 1),
+            ("no suffix", None, 0),
+            ("", Some("schem"), 0),
+            ("file", Some(""), 0),
+            ("file", Some("a-b"), 0),
+            ("😺", Some("schem"), 0),
+            ("../map", Some("schem"), -1),
+            ("area/../map", Some("schem"), -1),
+            ("/map.js", None, -1),
+        ] {
+            assert_eq!(
+                candidate(&units(path), &units(ext.unwrap_or("")), ext.is_some()),
+                expected,
+                "{path:?} {ext:?}"
+            );
+        }
+        assert_eq!(candidate(&[0xd800], &units("txt"), true), 0);
     }
 
     #[test]

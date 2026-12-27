@@ -13,6 +13,8 @@ import com.sk89q.worldedit.session.PlacementType;
 import com.sk89q.worldedit.session.SessionKey;
 import com.sk89q.worldedit.session.SessionManager;
 import com.sk89q.worldedit.session.SessionOwner;
+import com.sk89q.worldedit.util.io.file.FilenameException;
+import com.sk89q.worldedit.util.io.file.FilenameResolutionException;
 import java.io.IOException;
 import java.lang.reflect.Proxy;
 import java.nio.file.Files;
@@ -248,7 +250,42 @@ public final class SessionChecks {
         assert failures.isEmpty() : failures;
     }
 
-    public static void main(String[] args) throws IOException {
+    private static void rejected(WorldEdit api, Path root, String name) throws FilenameException {
+        try {
+            throw new AssertionError(api.getSafeSaveFile(null, root.toFile(), name, "txt"));
+        } catch (FilenameResolutionException denied) {
+            assert denied.getFilename().equals(name);
+        }
+    }
+
+    private static void fileLinks(WorldEdit api, Path home) throws IOException, FilenameException {
+        if (!home.getFileSystem().supportedFileAttributeViews().contains("posix")) return;
+        Path root = Files.createDirectory(home.resolve("selected"));
+        Path target = Files.createDirectory(root.resolve("contents"));
+        Path inside = Files.createSymbolicLink(root.resolve("inside"), Path.of("contents"));
+        Path outside = Files.createSymbolicLink(root.resolve("outside"), Path.of(".."));
+        Path leaf = Files.createSymbolicLink(root.resolve("leaf.txt"), Path.of("..", "other.txt"));
+        Path other = Files.createFile(home.resolve("other.txt"));
+        var config = api.getConfiguration();
+        assert !config.allowSymlinks;
+        try {
+            rejected(api, root, "inside/fresh");
+            rejected(api, root, "outside/fresh");
+            rejected(api, root, "leaf.txt");
+            config.allowSymlinks = true;
+            assert api.getSafeOpenFile(null, root.toFile(), "inside/fresh", "txt").toPath()
+                .equals(inside.toAbsolutePath().normalize().resolve("fresh.txt"));
+            rejected(api, root, "outside/fresh");
+            rejected(api, root, "leaf.txt");
+            Files.delete(other);
+            rejected(api, root, "leaf.txt");
+        } finally {
+            config.allowSymlinks = false;
+            for (Path path : List.of(leaf, outside, inside, other, target, root)) Files.deleteIfExists(path);
+        }
+    }
+
+    public static void main(String[] args) throws IOException, FilenameException {
         var home = Files.createTempDirectory(Path.of(".").toAbsolutePath().normalize(), "session-check-");
         var config = new LocalConfiguration() {
             @Override public Path getWorkingDirectoryPath() { return home; }
@@ -271,6 +308,7 @@ public final class SessionChecks {
             exercise(edit.getSessionManager(), config);
             reentrant(edit.getSessionManager(), home);
             persistence(edit.getSessionManager(), home);
+            fileLinks(edit, home);
         } finally {
             edit.getSessionManager().unload();
             manager.unregister(platform);

@@ -22,6 +22,7 @@ import com.sk89q.worldedit.session.SessionManager;
 import com.sk89q.worldedit.util.Direction;
 import com.sk89q.worldedit.util.Location;
 import com.sk89q.worldedit.util.eventbus.EventBus;
+import com.sk89q.worldedit.util.io.file.FilenameException;
 import com.sk89q.worldedit.world.World;
 import dev.rustfabric.worldedit.CommandArguments;
 import java.io.File;
@@ -82,6 +83,16 @@ public final class WorldEdit {
 
     @Deprecated
     public File getWorkingDirectoryFile(String path) { return getWorkingDirectoryPath(path).toFile(); }
+
+    public File getSafeSaveFile(Actor actor, File dir, String name, String defaultExt, String... extensions)
+            throws FilenameException {
+        return FileSelection.select(this, actor, dir, name, defaultExt, extensions, true);
+    }
+
+    public File getSafeOpenFile(Actor actor, File dir, String name, String defaultExt, String... extensions)
+            throws FilenameException {
+        return FileSelection.select(this, actor, dir, name, defaultExt, extensions, false);
+    }
 
     public BlockVector3 getDirection(Player player, String input) throws UnknownDirectionException {
         return direction(player, input, false);

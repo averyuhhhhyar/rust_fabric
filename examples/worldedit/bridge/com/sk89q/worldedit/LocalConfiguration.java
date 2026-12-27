@@ -41,6 +41,7 @@ public abstract class LocalConfiguration {
 
     public String saveDir = "schematics";
     public String scriptsDir = "craftscripts";
+    public boolean allowSymlinks;
     public boolean snapshotsConfigured;
     public SnapshotRepository snapshotRepo;
     public SnapshotDatabase snapshotDatabase;

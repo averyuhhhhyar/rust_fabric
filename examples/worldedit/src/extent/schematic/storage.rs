@@ -3,7 +3,7 @@
 //! Confine schematic operations to the mod's selected directory. A failed
 //! encode must leave an existing file untouched, even for a forced save.
 use super::{Schematic, Sponge, sponge};
-use crate::util::io::file::more_paths::valid_relative_name;
+use crate::util::io::file::more_paths::{allowed_characters, valid_relative_name};
 use crate::{Error, Result, extent::clipboard::ClipboardHolder, function::BlockCatalog};
 use cap_std::{
     ambient_authority,
@@ -29,14 +29,6 @@ pub(crate) struct FileInfo {
 
 fn problem(err: io::Error) -> Error {
     Error::message(format!("Schematic file error: {err}"))
-}
-
-// WorldEdit's SAFE_FILENAME_REGEX allows ASCII letters, digits and a
-// specific punctuation set before the extension. Path confinement and
-// regular-file checks are independent and also apply to completion.
-pub(crate) fn allowed_characters(name: &str) -> bool {
-    name.bytes()
-        .all(|b| b.is_ascii_alphanumeric() || b"_- ./'$@~!%^*()[]+{},?".contains(&b))
 }
 
 fn recognized(path: &Path) -> bool {

@@ -8,8 +8,8 @@ use super::{
     tool,
 };
 use crate::{
-    extent::schematic::storage::allowed_characters, settings,
-    util::io::file::more_paths::valid_relative_name,
+    settings,
+    util::io::file::more_paths::{allowed_characters, valid_relative_name},
 };
 use cap_std::{ambient_authority, fs::Dir};
 use std::{
