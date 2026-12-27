@@ -90,16 +90,32 @@ fn whitespace(c: char) -> bool {
     }
 }
 
+fn needs_quotes(mut chars: impl Iterator<Item = char>) -> bool {
+    match chars.next() {
+        None | Some('"' | '\'' | '\\') => true,
+        Some(first) => whitespace(first) || chars.any(whitespace),
+    }
+}
+
+fn write_quoted<T: Copy + Eq>(
+    input: impl Iterator<Item = T>,
+    delimiter: T,
+    slash: T,
+    mut push: impl FnMut(T),
+) {
+    push(delimiter);
+    for c in input {
+        if c == delimiter || c == slash {
+            push(slash);
+        }
+        push(c);
+    }
+    push(delimiter);
+}
+
 fn quoted(input: &str, delimiter: char) -> String {
     let mut output = String::with_capacity(input.len() + 2);
-    output.push(delimiter);
-    for c in input.chars() {
-        if c == delimiter || c == '\\' {
-            output.push('\\');
-        }
-        output.push(c);
-    }
-    output.push(delimiter);
+    write_quoted(input.chars(), delimiter, '\\', |c| output.push(c));
     output
 }
 
@@ -114,87 +130,126 @@ pub fn quote(input: &str, delimiter: char) -> Result<String, ParseError> {
 }
 
 pub fn escape(input: &str) -> Cow<'_, str> {
-    if input.is_empty() || input.starts_with(['\'', '"', '\\']) || input.chars().any(whitespace) {
+    if needs_quotes(input.chars()) {
         Cow::Owned(quoted(input, '"'))
     } else {
         Cow::Borrowed(input)
     }
 }
 
-fn read_quoted(
-    input: &str,
-    quote: char,
-    completions: bool,
-) -> Result<(Cow<'_, str>, usize, bool), ParseError> {
-    let mut chars = input.char_indices().skip(1);
-    let mut start = 1;
-    let mut escaped = None::<String>;
-    while let Some((at, c)) = chars.next() {
-        if c == quote {
-            let end = at + 1;
-            if input[end..]
-                .chars()
-                .next()
-                .is_some_and(|next| !whitespace(next))
-            {
-                return Err(ParseError::new(
-                    "worldedit.command.parse-error.expected-whitespace-after-quote",
-                ));
-            }
-            let text = finish(escaped, &input[start..at]);
-            return Ok((text, end, false));
-        }
-        if c == '\\' {
-            let output = escaped.get_or_insert_with(String::new);
-            output.push_str(&input[start..at]);
-            let Some((offset, next)) = chars.next() else {
-                start = input.len();
-                break;
-            };
-            if next != quote && next != '\\' {
-                return Err(ParseError::invalid_escape(next));
-            }
-            output.push(next);
-            start = offset + 1;
-        }
-    }
-    if !completions {
-        return Err(ParseError::new(
-            "worldedit.command.parse-error.unterminated-quote",
-        ));
-    }
-    Ok((finish(escaped, &input[start..]), input.len(), true))
+#[derive(Debug, PartialEq, Eq)]
+enum Failure {
+    TrailingEscape,
+    InvalidEscape(usize),
+    Unterminated,
+    MissingSpace,
 }
 
-fn finish(escaped: Option<String>, tail: &str) -> Cow<'_, str> {
-    if let Some(mut text) = escaped {
-        text.push_str(tail);
-        Cow::Owned(text)
-    } else {
-        Cow::Borrowed(tail)
+impl Failure {
+    fn error(self, input: &str) -> ParseError {
+        match self {
+            Self::TrailingEscape => {
+                ParseError::new("worldedit.command.parse-error.invalid-escape-at-end")
+            }
+            Self::InvalidEscape(at) => {
+                // The scanner records the offset returned by char_indices.
+                ParseError::invalid_escape(input[at..].chars().next().expect("offending character"))
+            }
+            Self::Unterminated => {
+                ParseError::new("worldedit.command.parse-error.unterminated-quote")
+            }
+            Self::MissingSpace => {
+                ParseError::new("worldedit.command.parse-error.expected-whitespace-after-quote")
+            }
+        }
     }
 }
 
-fn read_unquoted(
-    input: &str,
+struct Token {
+    // Delimiters are part of the original range, but not the text range.
+    text: std::ops::Range<usize>,
+    end: usize,
+    unclosed: bool,
+    escapes: bool,
+}
+
+// Offsets are in the original representation. Only ASCII delimiters and
+// escapes advance an offset explicitly. All other boundaries come from input.
+fn scan(
+    mut chars: impl Iterator<Item = (usize, char)>,
+    len: usize,
     completions: bool,
-) -> Result<(Cow<'_, str>, usize, bool), ParseError> {
-    let start = if let Some(rest) = input.strip_prefix('\\') {
-        match rest.chars().next() {
-            Some('\'' | '"') => 1,
-            Some(c) => return Err(ParseError::invalid_escape(c)),
+) -> Result<Token, Failure> {
+    let start = match chars.next() {
+        Some((_, delimiter @ ('\'' | '"'))) => {
+            let mut escapes = false;
+            while let Some((at, c)) = chars.next() {
+                if c == delimiter {
+                    if chars.next().is_some_and(|(_, next)| !whitespace(next)) {
+                        return Err(Failure::MissingSpace);
+                    }
+                    return Ok(Token {
+                        text: 1..at,
+                        end: at + 1,
+                        unclosed: false,
+                        escapes,
+                    });
+                }
+                if c == '\\' {
+                    escapes = true;
+                    let Some((offset, next)) = chars.next() else {
+                        break;
+                    };
+                    if next != delimiter && next != '\\' {
+                        return Err(Failure::InvalidEscape(offset));
+                    }
+                }
+            }
+            if !completions {
+                return Err(Failure::Unterminated);
+            }
+            return Ok(Token {
+                text: 1..len,
+                end: len,
+                unclosed: true,
+                escapes,
+            });
+        }
+        Some((_, '\\')) => match chars.next() {
+            Some((_, '\'' | '"')) => 1,
+            Some((offset, _)) => return Err(Failure::InvalidEscape(offset)),
             None if completions => 1,
-            None => {
-                return Err(ParseError::new(
-                    "worldedit.command.parse-error.invalid-escape-at-end",
-                ));
-            }
+            None => return Err(Failure::TrailingEscape),
+        },
+        Some((_, c)) if whitespace(c) => {
+            return Ok(Token {
+                text: 0..0,
+                end: 0,
+                unclosed: false,
+                escapes: false,
+            });
         }
-    } else {
-        0
+        _ => 0,
     };
-    let end = input.find(whitespace).unwrap_or(input.len());
-    Ok((Cow::Borrowed(&input[start..end]), end, false))
+    let end = chars
+        .find_map(|(at, c)| whitespace(c).then_some(at))
+        .unwrap_or(len);
+    Ok(Token {
+        text: start..end,
+        end,
+        unclosed: false,
+        escapes: false,
+    })
+}
+
+// Escapes have already been validated. For an unfinished quoted completion,
+// a terminal unmatched backslash contributes to the span but not its text.
+fn keep_literal<T: Copy + Eq>(slash: T) -> impl FnMut(T) -> bool {
+    let mut escaped = false;
+    move |unit| {
+        escaped = !escaped && unit == slash;
+        !escaped
+    }
 }
 
 /// Parse all arguments. Retain empty arguments between successive separators
@@ -203,18 +258,23 @@ pub fn parse(mut input: &str, completions: bool) -> Result<Vec<ExtractedArg<'_>>
     let mut args = Vec::new();
     let mut start = 0;
     loop {
-        let (text, bytes, unclosed_quote) = match input.chars().next() {
-            Some(delimiter @ ('"' | '\'')) => read_quoted(input, delimiter, completions)?,
-            _ => read_unquoted(input, completions)?,
+        let token =
+            scan(input.char_indices(), input.len(), completions).map_err(|e| e.error(input))?;
+        let content = &input[token.text];
+        let text = if token.escapes {
+            let mut keep = keep_literal('\\');
+            Cow::Owned(content.chars().filter(|&c| keep(c)).collect())
+        } else {
+            Cow::Borrowed(content)
         };
-        let end = start + input[..bytes].encode_utf16().count();
+        let end = start + input[..token.end].encode_utf16().count();
         args.push(ExtractedArg {
             text,
             start,
             end,
-            unclosed_quote,
+            unclosed_quote: token.unclosed,
         });
-        let rest = &input[bytes..];
+        let rest = &input[token.end..];
         let Some(separator) = rest.chars().next() else {
             return Ok(args);
         };
