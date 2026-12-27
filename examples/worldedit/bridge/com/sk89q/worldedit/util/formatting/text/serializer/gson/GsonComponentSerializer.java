@@ -21,14 +21,17 @@ import com.sk89q.worldedit.util.formatting.text.SelectorComponent;
 import com.sk89q.worldedit.util.formatting.text.StorageNbtComponent;
 import com.sk89q.worldedit.util.formatting.text.TextComponent;
 import com.sk89q.worldedit.util.formatting.text.TranslatableComponent;
+import com.sk89q.worldedit.util.formatting.text.event.ClickEvent;
+import com.sk89q.worldedit.util.formatting.text.event.HoverEvent;
 import com.sk89q.worldedit.util.formatting.text.format.Style;
+import com.sk89q.worldedit.util.formatting.text.format.TextColor;
+import com.sk89q.worldedit.util.formatting.text.format.TextDecoration;
 import com.sk89q.worldedit.util.formatting.text.serializer.ComponentSerializer;
 import com.sk89q.worldedit.util.kyori.Key;
 import java.lang.reflect.Type;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
-import java.util.regex.Pattern;
 
 /** Bind WorldEdit's legacy component envelopes to the Gson supplied by Minecraft. */
 public class GsonComponentSerializer implements ComponentSerializer<Component, Component, String>,
@@ -38,6 +41,11 @@ public class GsonComponentSerializer implements ComponentSerializer<Component, C
 
     public static GsonBuilder populate(GsonBuilder builder) {
         return builder.registerTypeHierarchyAdapter(Component.class, INSTANCE)
+            .registerTypeHierarchyAdapter(BlockNbtComponent.Pos.class, BlockNbtComponentPosSerializer.INSTANCE)
+            .registerTypeAdapter(TextColor.class, new NameMapSerializer<>("text color", TextColor.NAMES))
+            .registerTypeAdapter(TextDecoration.class, new NameMapSerializer<>("text decoration", TextDecoration.NAMES))
+            .registerTypeAdapter(ClickEvent.Action.class, new NameMapSerializer<>("click action", ClickEvent.Action.NAMES))
+            .registerTypeAdapter(HoverEvent.Action.class, new NameMapSerializer<>("hover action", HoverEvent.Action.NAMES))
             .registerTypeAdapter(Style.class, StyleSerializer.INSTANCE);
     }
 
@@ -89,7 +97,8 @@ public class GsonComponentSerializer implements ComponentSerializer<Component, C
             String path = object.get("nbt").getAsString();
             boolean interpret = object.has("interpret") && object.get("interpret").getAsBoolean();
             if (object.has("block")) {
-                value = BlockNbtComponent.of(path, position(object.get("block").getAsString())).interpret(interpret);
+                BlockNbtComponent.Pos pos = context.deserialize(object.get("block"), BlockNbtComponent.Pos.class);
+                value = BlockNbtComponent.of(path, pos).interpret(interpret);
             } else if (object.has("entity")) {
                 value = EntityNbtComponent.of(path, object.get("entity").getAsString()).interpret(interpret);
             } else if (object.has("storage")) {
@@ -107,46 +116,6 @@ public class GsonComponentSerializer implements ComponentSerializer<Component, C
 
     private static JsonParseException unsupported(Object value) {
         return new JsonParseException("Don't know how to turn " + value + " into a Component");
-    }
-
-    // WorldEdit permits signed builder positions but the pinned wire syntax accepts unsigned axes only.
-    private static final Pattern WORLD = Pattern.compile("~?[0-9]+");
-    private static final Pattern LOCAL = Pattern.compile("[0-9]+(?:[.][0-9]+)?");
-
-    private static BlockNbtComponent.Pos position(String source) {
-        String[] axes = source.split(" ", 4);
-        if (axes.length == 3) {
-            boolean local = source.startsWith("^");
-            for (var axis : axes) {
-                if (local ? !axis.startsWith("^") || !LOCAL.matcher(axis.substring(1)).matches()
-                        : !WORLD.matcher(axis).matches()) {
-                    throw badPosition(source);
-                }
-            }
-            if (local) {
-                return BlockNbtComponent.LocalPos.of(Double.parseDouble(axes[0].substring(1)),
-                    Double.parseDouble(axes[1].substring(1)), Double.parseDouble(axes[2].substring(1)));
-            }
-            return BlockNbtComponent.WorldPos.of(coordinate(axes[0]), coordinate(axes[1]), coordinate(axes[2]));
-        }
-        throw badPosition(source);
-    }
-
-    private static JsonParseException badPosition(String source) {
-        return new JsonParseException("Don't know how to turn " + source + " into a Position");
-    }
-
-    private static BlockNbtComponent.WorldPos.Coordinate coordinate(String axis) {
-        return axis.startsWith("~")
-            ? BlockNbtComponent.WorldPos.Coordinate.relative(Integer.parseInt(axis.substring(1)))
-            : BlockNbtComponent.WorldPos.Coordinate.absolute(Integer.parseInt(axis));
-    }
-
-    private static String position(BlockNbtComponent.Pos pos) {
-        if (pos instanceof BlockNbtComponent.LocalPos local) {
-            return "^" + local.left() + " ^" + local.up() + " ^" + local.forwards();
-        }
-        return pos.toString();
     }
 
     private static JsonArray array(List<Component> components, JsonSerializationContext context) {
@@ -178,7 +147,7 @@ public class GsonComponentSerializer implements ComponentSerializer<Component, C
             result.addProperty("nbt", nbt.nbtPath());
             result.addProperty("interpret", nbt.interpret());
             switch (nbt) {
-                case BlockNbtComponent block -> result.addProperty("block", position(block.pos()));
+                case BlockNbtComponent block -> result.add("block", context.serialize(block.pos(), BlockNbtComponent.Pos.class));
                 case EntityNbtComponent entity -> result.addProperty("entity", entity.selector());
                 case StorageNbtComponent storage -> result.addProperty("storage", storage.storage().asString());
                 default -> throw unsupported(nbt);

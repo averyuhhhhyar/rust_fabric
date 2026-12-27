@@ -362,8 +362,11 @@ CHECKS = {
                 "NbtComponentBuilder",
                 "ComponentBuilders",
                 "renderer.AbstractComponentRenderer",
+                "renderer.FriendlyComponentRenderer",
                 "renderer.TranslatableComponentRenderer",
                 "serializer.gson.GsonComponentSerializer",
+                "serializer.gson.BlockNbtComponentPosSerializer",
+                "serializer.gson.NameMapSerializer",
                 "serializer.gson.StyleSerializer",
                 "serializer.plain.PlainComponentSerializer",
             )
@@ -682,6 +685,7 @@ def windows_jvm(java):
 
 # Check origins for partially implemented owners without claiming their entire public surface.
 ORIGINS_ONLY = {
+    "ComponentChecks": ["com.sk89q.worldedit.internal.command.CommandUtil"],
     "PlatformChecks": ["com.sk89q.worldedit.extension.platform.PlatformManager"],
     "ConfigurationChecks": ["com.sk89q.worldedit.coremc.internal.CoreMcConfiguration"],
     "SchematicChecks": [

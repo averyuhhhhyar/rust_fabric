@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package dev.rustfabric.worldedit.replay;
 
+import com.google.gson.GsonBuilder;
+import com.google.gson.JsonParseException;
+import com.sk89q.worldedit.internal.command.CommandUtil;
 import com.sk89q.worldedit.util.formatting.text.BlockNbtComponent;
 import com.sk89q.worldedit.util.formatting.text.BlockNbtComponent.WorldPos.Coordinate;
 import com.sk89q.worldedit.util.formatting.text.BuildableComponent;
@@ -17,11 +20,13 @@ import com.sk89q.worldedit.util.formatting.text.event.ClickEvent;
 import com.sk89q.worldedit.util.formatting.text.event.HoverEvent;
 import com.sk89q.worldedit.util.formatting.text.format.TextColor;
 import com.sk89q.worldedit.util.formatting.text.format.TextDecoration;
+import com.sk89q.worldedit.util.formatting.text.renderer.FriendlyComponentRenderer;
 import com.sk89q.worldedit.util.formatting.text.renderer.TranslatableComponentRenderer;
 import com.sk89q.worldedit.util.formatting.text.serializer.gson.GsonComponentSerializer;
 import com.sk89q.worldedit.util.formatting.text.serializer.plain.PlainComponentSerializer;
 import com.sk89q.worldedit.util.kyori.Key;
 import java.text.MessageFormat;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.Supplier;
@@ -42,8 +47,52 @@ public final class ComponentChecks {
         }
     }
 
+    @SuppressWarnings("deprecation")
+    private static void compatibleRendering(GsonComponentSerializer json) {
+        var gson = GsonComponentSerializer.populate(new GsonBuilder()).create();
+        assert gson.toJson(TextColor.RED).equals("\"red\"");
+        assert gson.fromJson("\"bold\"", TextDecoration.class) == TextDecoration.BOLD;
+        assert gson.toJson(ClickEvent.Action.SUGGEST_COMMAND).equals("\"suggest_command\"");
+        assert gson.fromJson("\"show_text\"", HoverEvent.Action.class) == HoverEvent.Action.SHOW_TEXT;
+        var pos = gson.fromJson("\"^1 ^2 ^3\"", BlockNbtComponent.Pos.class);
+        assert gson.toJson(pos).equals("\"^1.0 ^2.0 ^3.0\"");
+        try {
+            throw new AssertionError(gson.fromJson("\"RED\"", TextColor.class));
+        } catch (JsonParseException expected) {
+            assert expected.getMessage().equals("invalid text color:  RED");
+        }
+
+        var lookups = new ArrayList<String>();
+        var renderer = FriendlyComponentRenderer.<Locale>from((locale, key) -> {
+            assert locale.equals(Locale.JAPAN);
+            lookups.add(key);
+            return new MessageFormat(key.equals("slot") ? "{0}!" : key, locale);
+        });
+        var hint = HoverEvent.showText(TranslatableComponent.of("hover"));
+        var child = TranslatableComponent.of("child");
+        var simple = TranslatableComponent.of("simple").hoverEvent(hint).append(child);
+        assert renderer.render(simple, Locale.JAPAN).children().isEmpty();
+        assert lookups.equals(List.of("simple", "hover"));
+        lookups.clear();
+        var argument = TranslatableComponent.of("arg");
+        var withArg = TranslatableComponent.of("slot", argument).hoverEvent(hint).append(child);
+        var rendered = renderer.render(withArg, Locale.JAPAN);
+        assert json.serialize(rendered).contains("\"text\":\"child\"");
+        assert lookups.equals(List.of("slot", "hover", "arg", "hover", "child"));
+
+        String command = "//perf 😺 <quoted>";
+        var usage = CommandUtil.createNewCommandReplacementText(command);
+        assert usage.color() == TextColor.GOLD && usage.children().size() == 2;
+        var link = usage.children().getFirst();
+        assert link.hasDecoration(TextDecoration.UNDERLINED);
+        assert link.clickEvent().action() == ClickEvent.Action.SUGGEST_COMMAND;
+        assert link.clickEvent().value().equals(command);
+        assert PlainComponentSerializer.INSTANCE.serialize(usage).equals("Please use " + command + " instead.");
+    }
+
     public static void main(String[] args) {
         var json = GsonComponentSerializer.INSTANCE;
+        compatibleRendering(json);
         var plain = PlainComponentSerializer.INSTANCE;
         var renderer = TranslatableComponentRenderer.<Locale>from((locale, key) ->
             new MessageFormat(key.equals("slot") ? "<{0}>" : "Translated " + key, locale));

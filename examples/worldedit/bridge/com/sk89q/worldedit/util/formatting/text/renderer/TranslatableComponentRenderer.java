@@ -11,6 +11,7 @@ import com.sk89q.worldedit.util.formatting.text.StorageNbtComponent;
 import com.sk89q.worldedit.util.formatting.text.TextComponent;
 import com.sk89q.worldedit.util.formatting.text.TranslatableComponent;
 import com.sk89q.worldedit.util.formatting.text.event.HoverEvent;
+import com.sk89q.worldedit.util.formatting.text.format.Style;
 import java.text.MessageFormat;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -67,7 +68,11 @@ public abstract class TranslatableComponentRenderer<C> extends AbstractComponent
         var body = message.asAdventure().children(List.of())
             .style(dev.rustfabric.worldedit.adventure.text.format.Style.empty());
         var translated = (dev.rustfabric.worldedit.adventure.text.TextComponent) expansion.render(body, format);
-        var result = TextComponent.builder(translated.content());
+        // The zero-argument case commits the rendered body directly. For formatted
+        // arguments, WorldEdit applies styling before expansion and during finalization.
+        var styled = renderedStyle(message, context);
+        var result = TextComponent.builder(translated.content()).style(styled);
+        if (message.args().isEmpty()) return result.build();
         for (var child : translated.children()) {
             var argument = expansion.arguments.get(child);
             result.append(argument == null ? Component.fromAdventure(child) : render(argument, context));
@@ -75,11 +80,16 @@ public abstract class TranslatableComponentRenderer<C> extends AbstractComponent
         return finish(message, result.build(), context);
     }
 
-    private Component finish(Component original, Component result, C context) {
+    private Style renderedStyle(Component original, C context) {
         // WorldEdit renders colors, decorations and events, but strips shift-click insertion text.
         var style = original.style().insertion(null);
         var hover = style.hoverEvent();
         if (hover != null) style = style.hoverEvent(HoverEvent.of(hover.action(), render(hover.value(), context)));
+        return style;
+    }
+
+    private Component finish(Component original, Component result, C context) {
+        var style = renderedStyle(original, context);
         var children = original.children();
         if (children.isEmpty()) return result.style(style);
         var combined = new java.util.ArrayList<>(result.children());

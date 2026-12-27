@@ -3,12 +3,25 @@
 
 package com.sk89q.worldedit.internal.command;
 
+import com.sk89q.worldedit.util.formatting.text.Component;
+import com.sk89q.worldedit.util.formatting.text.TextComponent;
+import com.sk89q.worldedit.util.formatting.text.event.ClickEvent;
+import com.sk89q.worldedit.util.formatting.text.format.TextColor;
+import com.sk89q.worldedit.util.formatting.text.format.TextDecoration;
 import dev.rustfabric.worldedit.SuggestionRanges;
 import java.util.ArrayList;
 import java.util.List;
 
 /** Compatibility surface for full-string suggestions. */
 public class CommandUtil {
+    public static Component createNewCommandReplacementText(String command) {
+        var replacement = TextComponent.of(command)
+            .decoration(TextDecoration.UNDERLINED, true)
+            .clickEvent(ClickEvent.suggestCommand(command));
+        return TextComponent.builder("Please use ", TextColor.GOLD)
+            .append(replacement).append(" instead.").build();
+    }
+
     public static List<String> fixSuggestions(String arguments, List<FullStringSuggestion> suggestions) {
         // The no-space case must not touch the list, including a null one.
         if (arguments.indexOf(' ') < 0) return List.of();
