@@ -36,7 +36,7 @@ OBSERVATIONS = {
     "OverrideChecks": 5,
     "ChatChecks": 20,
     "BuilderChecks": 59,
-    "EditSessionChecks": 60,
+    "EditSessionChecks": 64,
     "LegacyBlockChecks": 17,
     "EntityFilterChecks": 7,
     "EntityCopyChecks": 7,

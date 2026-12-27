@@ -78,6 +78,7 @@ import com.sk89q.worldedit.world.block.BlockTypes;
 import com.sk89q.worldedit.world.generation.TreeType;
 import dev.rustfabric.worldedit.EditGeometry;
 import dev.rustfabric.worldedit.EditPaths;
+import dev.rustfabric.worldedit.HollowRegion;
 import dev.rustfabric.worldedit.ShapePages;
 import java.util.ArrayList;
 import java.util.List;
@@ -588,6 +589,10 @@ public class EditSession implements Extent, AutoCloseable {
         return setBlocks(new CuboidRegion(getWorld(),
             BlockVector3.at(corners[0], corners[1], corners[2]),
             BlockVector3.at(corners[3], corners[4], corners[5])), pattern);
+    }
+
+    public int hollowOutRegion(Region region, int thickness, Pattern pattern) throws MaxChangedBlocksException {
+        return HollowRegion.apply(this, region, thickness, pattern);
     }
 
     public int makeFaces(Region region, Pattern pattern) throws MaxChangedBlocksException {

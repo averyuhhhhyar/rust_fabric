@@ -875,6 +875,69 @@ public final class EditSessionChecks {
         System.out.println("RF_RESULT sections " + cube.getChunks() + " " + cube.getChunkCubes());
     }
 
+    private static void hollow(WorldEdit api) throws Exception {
+        var open = foliage("passable", true, false);
+        var wall = foliage("wall", false, false);
+        var origin = BlockVector3.ZERO;
+        var calls = new ArrayList<String>();
+        var marker = new IllegalStateException("hollow read");
+        class Observed extends NullWorld {
+            boolean fail;
+            @Override public BlockState getBlock(BlockVector3 point) {
+                calls.add("read:" + point);
+                if (fail) throw marker;
+                return open;
+            }
+            @Override public BaseBlock getFullBlock(BlockVector3 point) { return open.toBaseBlock(); }
+        }
+        var world = new Observed();
+        var single = new CuboidRegion(origin, origin) {
+            @Override public boolean contains(BlockVector3 point) {
+                calls.add("contains:" + point);
+                return super.contains(point);
+            }
+        };
+        var pattern = new Samples();
+        try (var edit = api.newEditSession(world)) {
+            assert edit.hollowOutRegion(single, 0, pattern) == 0;
+            assert pattern.points.isEmpty();
+            System.out.println("RF_RESULT hollow-read " + calls);
+            world.fail = true;
+            try {
+                edit.hollowOutRegion(single, 1, pattern);
+                throw new AssertionError("Missing hollow read failure");
+            } catch (IllegalStateException expected) {
+                assert expected == marker;
+            }
+        }
+
+        var box = new CuboidRegion(origin, BlockVector3.at(3, 2, 2));
+        for (int thickness : List.of(1, 2)) {
+            var storage = new Storage();
+            for (var p : box) storage.values.put(p, wall.toBaseBlock());
+            for (int x : List.of(-1, 0, 1)) storage.values.put(BlockVector3.at(x, 1, 1), open.toBaseBlock());
+            try (var edit = api.newEditSession(storage)) {
+                pattern.points.clear();
+                int count = edit.hollowOutRegion(box, thickness, pattern);
+                assert count == pattern.points.size() && count > 0;
+                System.out.println("RF_RESULT hollow-" + thickness + " " + count + " " + pattern.points);
+            }
+        }
+
+        var solid = new Storage();
+        for (var p : box) solid.values.put(p, wall.toBaseBlock());
+        try (var edit = api.newEditSessionBuilder().world(solid).maxBlocks(2).build()) {
+            pattern.points.clear();
+            try {
+                edit.hollowOutRegion(box, 1, pattern);
+                throw new AssertionError("Missing hollow limit");
+            } catch (MaxChangedBlocksException expected) {
+                assert pattern.points.size() == 3 && edit.size() == 2;
+                System.out.println("RF_RESULT hollow-limit " + edit.size() + " " + pattern.points);
+            }
+        }
+    }
+
     private static final class Samples implements Pattern {
         private final BaseBlock block = state("shell").toBaseBlock();
         private final List<String> points = new ArrayList<>();
@@ -1728,6 +1791,10 @@ public final class EditSessionChecks {
                 resizing();
                 surfaces(api);
                 chunks();
+            }
+            if (args.length == 0 || args[0].equals("hollow")) {
+                trace.clear();
+                hollow(api);
             }
             if (args.length == 0 || args[0].equals("layers")) {
                 trace.clear();

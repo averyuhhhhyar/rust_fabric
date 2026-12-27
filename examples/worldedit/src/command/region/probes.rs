@@ -3,6 +3,7 @@
 //! RegionShape uses a one-cell halo. Cache membership in Rust for this
 //! invocation. The corresponding BaseBlock references stay on their owner
 //! in the JVM, including the pinned cache across calls to generate().
+mod hollow;
 use super::{Point, shell};
 use fabric::java::{JIntArray, JObject, Java};
 
@@ -26,7 +27,11 @@ struct Grid {
 }
 
 impl Grid {
-    fn new([x, y, z, a, b, c]: [i32; 6]) -> Option<Self> {
+    fn new(bounds: [i32; 6]) -> Option<Self> {
+        Self::bounded(bounds, 16 * 1024 * 1024)
+    }
+
+    fn bounded([x, y, z, a, b, c]: [i32; 6], limit: usize) -> Option<Self> {
         let side = |start: i32, end: i32| {
             usize::try_from(end.checked_sub(start)?)
                 .ok()?
@@ -37,7 +42,7 @@ impl Grid {
         let depth = side(z, c)?;
         let size = width.checked_mul(depth)?.checked_mul(height)?;
         // Padded object references live in the VM for as long as the shape.
-        if size > 16 * 1024 * 1024 {
+        if size > limit {
             return None;
         }
         Some(Self {
