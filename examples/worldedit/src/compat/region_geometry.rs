@@ -69,10 +69,11 @@ fn page(xz: &[i32], polygon: bool, frame: &mut [i32]) -> i32 {
     let Some(vertices) = vertices(xz) else {
         return -1;
     };
+    let outline = polygonal_2d::Outline::new(vertices);
     let mut candidates = resume(bounds, start);
     let mut count = 0;
     for p in candidates.by_ref().take(slots.len()) {
-        if !polygon || polygonal_2d::contains_in_pairs(vertices, p.x, p.z) {
+        if !polygon || outline.contains(p.x, p.z) {
             slots[count] = [p.x, p.y, p.z];
             count += 1;
         }
@@ -88,6 +89,22 @@ fn page(xz: &[i32], polygon: bool, frame: &mut [i32]) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn page_can_skip_many_flat_edges_without_losing_the_diagonal() {
+        let mut xz: Vec<i32> = (0..=80).flat_map(|x| [x, 0]).collect();
+        xz.extend([80, 80]);
+        let mut frame = [0; 10 + 3 * 9];
+        frame[..10].copy_from_slice(&[39, 1, 39, 41, 1, 41, 39, 1, 39, 1]);
+        assert_eq!(page(&xz, true, &mut frame), 6);
+        assert_eq!(frame[9], 0);
+        assert_eq!(
+            &frame[10..28],
+            &[
+                39, 1, 39, 40, 1, 39, 41, 1, 39, 40, 1, 40, 41, 1, 40, 41, 1, 41
+            ]
+        );
+    }
 
     #[test]
     fn borrowed_coordinates_match_selection_geometry_on_every_page() {

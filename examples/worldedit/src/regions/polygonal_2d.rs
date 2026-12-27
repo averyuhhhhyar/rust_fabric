@@ -2,18 +2,21 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Inclusive block geometry for a WorldEdit polygonal region.
 
+mod outline;
+pub(crate) use outline::Outline;
+
 use super::{CuboidRegion, Point};
 use std::sync::Arc;
 
 #[derive(Clone, Debug)]
 pub(super) struct Polygon {
-    points: Arc<Vec<(i32, i32)>>,
+    outline: Arc<Outline<Vec<(i32, i32)>>>,
     bounds: CuboidRegion,
 }
 impl Polygon {
     pub fn start(p: Point) -> Self {
         Self {
-            points: Arc::new(vec![(p.x, p.z)]),
+            outline: Arc::new(Outline::new(vec![(p.x, p.z)])),
             bounds: CuboidRegion::new(p, p),
         }
     }
@@ -61,7 +64,7 @@ impl Polygon {
             points.push((px, pz));
         }
         Ok(Self {
-            points: Arc::new(points),
+            outline: Arc::new(Outline::new(points)),
             bounds: CuboidRegion::new(min, max),
         })
     }
@@ -84,12 +87,17 @@ impl Polygon {
     pub fn from_box(bounds: CuboidRegion) -> Self {
         let (a, b) = (bounds.min(), bounds.max());
         Self {
-            points: Arc::new(vec![(a.x, a.z), (a.x, b.z), (b.x, b.z), (b.x, a.z)]),
+            outline: Arc::new(Outline::new(vec![
+                (a.x, a.z),
+                (a.x, b.z),
+                (b.x, b.z),
+                (b.x, a.z),
+            ])),
             bounds: CuboidRegion::new(a, b),
         }
     }
     pub(super) fn primary(&self) -> Point {
-        let (x, z) = self.points[0];
+        let (x, z) = self.vertices()[0];
         Point::new(x, self.bounds.min().y, z)
     }
 
@@ -127,7 +135,7 @@ impl Polygon {
     }
 
     pub fn shift(&mut self, delta: Point) {
-        for (x, z) in Arc::make_mut(&mut self.points) {
+        for (x, z) in Arc::make_mut(&mut self.outline).edit() {
             *x = x.wrapping_add(delta.x);
             *z = z.wrapping_add(delta.z);
         }
@@ -137,10 +145,10 @@ impl Polygon {
         );
     }
     pub fn vertices(&self) -> &[(i32, i32)] {
-        &self.points
+        self.outline.points()
     }
     pub fn len(&self) -> usize {
-        self.points.len()
+        self.vertices().len()
     }
     pub fn bounds(&self) -> CuboidRegion {
         self.bounds
@@ -151,30 +159,30 @@ impl Polygon {
         // Polygonal2DRegion may retain reversed Y edges if a horizontal
         // adjustment failed after an inset. Such a region contains no cells.
         if bottom > top {
-            let area = volume(&self.points, 0, 0).unwrap_or(u64::MAX) as i64;
+            let area = volume(self.vertices(), 0, 0).unwrap_or(u64::MAX) as i64;
             return area.wrapping_mul(i64::from(top.wrapping_sub(bottom).wrapping_add(1)));
         }
-        volume(&self.points, bottom, top).unwrap_or(u64::MAX) as i64
+        volume(self.vertices(), bottom, top).unwrap_or(u64::MAX) as i64
     }
     pub fn contains(&self, p: Point) -> bool {
         self.bounds.pos1.y <= self.bounds.pos2.y
             && self.bounds.contains(p)
-            && contains(&self.points, p.x, p.z)
+            && self.outline.contains(p.x, p.z)
     }
     pub fn add(&mut self, p: Point, extend: bool) -> bool {
         let point = (p.x, p.z);
-        let index = if extend && self.points.len() >= 3 {
-            if self.points.contains(&point) {
+        let index = if extend && self.vertices().len() >= 3 {
+            if self.vertices().contains(&point) {
                 return false;
             }
-            nearest(&self.points, point)
+            nearest(self.vertices(), point)
         } else {
-            if self.points.last() == Some(&point) {
+            if self.vertices().last() == Some(&point) {
                 return false;
             }
-            self.points.len()
+            self.vertices().len()
         };
-        Arc::make_mut(&mut self.points).insert(index, point);
+        Arc::make_mut(&mut self.outline).edit().insert(index, point);
         self.bounds = CuboidRegion::new(self.bounds.min().min(p), self.bounds.max().max(p));
         true
     }
@@ -218,6 +226,28 @@ fn nearest(points: &[(i32, i32)], point: (i32, i32)) -> usize {
 #[cfg(test)]
 mod selector_tests {
     use super::*;
+
+    #[test]
+    fn editing_or_moving_an_indexed_shape_preserves_existing_readers() {
+        let mut poly = Polygon::start(Point::ZERO);
+        for x in 1..=80 {
+            assert!(poly.add(Point::new(x, 0, 0), false));
+        }
+        assert!(poly.add(Point::new(80, 0, 80), false));
+        let p = Point::new(20, 0, 60);
+        assert!(!poly.contains(p));
+        let snapshot = poly.clone();
+        assert!(Arc::ptr_eq(&poly.outline, &snapshot.outline));
+        assert!(poly.add(Point::new(0, 0, 80), false));
+        assert!(poly.contains(p));
+        assert!(!snapshot.contains(p));
+        let delta = Point::new(-200, 1, 200);
+        poly.shift(delta);
+        assert!(poly.contains(p + delta));
+        assert!(!poly.contains(p));
+        assert!(snapshot.contains(Point::new(80, 0, 80)));
+    }
+
     #[test]
     fn polygon_bounds_cover_only_selected_columns_and_snapshots_are_immutable() {
         let mut poly = Polygon::start(Point::new(26, 158, 26));
@@ -236,7 +266,7 @@ mod selector_tests {
         let snapshot = poly.clone();
         assert!(!poly.add(Point::new(26, 160, 26), true));
         assert!(poly.add(Point::new(28, 160, 24), true));
-        assert_eq!(poly.points[1], (28, 24));
+        assert_eq!(poly.vertices()[1], (28, 24));
         assert_eq!(snapshot.len(), 4);
         assert_eq!(snapshot.volume(), 104);
     }
@@ -287,32 +317,7 @@ pub fn contains(points: &[(i32, i32)], x: i32, z: i32) -> bool {
 }
 
 pub(crate) fn contains_in_pairs(points: &[impl Copy + Into<(i32, i32)>], x: i32, z: i32) -> bool {
-    if points.len() < 3 {
-        return false;
-    }
-    let mut inside = false;
-    let mut previous = points[points.len() - 1].into();
-    for &point in points {
-        let current = point.into();
-        let ((left, near), (right, far)) = if previous.0 < current.0 {
-            (previous, current)
-        } else {
-            (current, previous)
-        };
-        previous = current;
-        if !(left..=right).contains(&x) {
-            continue;
-        }
-        let cross = (i128::from(z) - i128::from(near)) * (i128::from(right) - i128::from(left))
-            - (i128::from(far) - i128::from(near)) * (i128::from(x) - i128::from(left));
-        if cross == 0 && (near.min(far)..=near.max(far)).contains(&z) {
-            return true;
-        }
-        if cross < 0 && x != left {
-            inside = !inside;
-        }
-    }
-    inside
+    outline::direct(points, x, z)
 }
 
 #[cfg(test)]
