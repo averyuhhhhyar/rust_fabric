@@ -17,14 +17,14 @@ use std::{
     },
 };
 
-pub(super) struct Inputs<'a> {
+pub(crate) struct Inputs<'a> {
     library: &'a str,
-    pub stamp: Stamp,
+    stamp: Stamp,
     uncached: OnceLock<String>,
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
-pub(super) struct Stamp {
+struct Stamp {
     digest: String,
     incomplete: bool,
 }
@@ -51,7 +51,7 @@ impl<'a> Inputs<'a> {
     /// Do not walk unrelated source directories outside the package. Their
     /// files can change without a timestamp change, so conservatively refresh
     /// just the mod. Reuse this value across discovery and final compilation.
-    pub fn cargo_stamp(&self) -> &str {
+    fn cargo_stamp(&self) -> &str {
         if !self.stamp.incomplete {
             return &self.stamp.digest;
         }
@@ -72,6 +72,18 @@ impl<'a> Inputs<'a> {
         })
     }
 
+    pub fn configure(&self, cargo: &mut std::process::Command) {
+        cargo.env("RUST_FABRIC_MOD_INPUT", self.cargo_stamp());
+    }
+
+    pub fn verify(&self, project: &Project) -> Result<()> {
+        anyhow::ensure!(
+            self.stamp == Inputs::read(project)?.stamp,
+            "mod sources changed during compilation, retry"
+        );
+        Ok(())
+    }
+
     /// Cargo releases its output lock before we can read the library. Two
     /// workspaces can share that path even if their package IDs are distinct.
     fn lock_path(&self, target: &Path, platform: &str) -> PathBuf {
@@ -81,7 +93,7 @@ impl<'a> Inputs<'a> {
         target.join(".locks").join(format!("{platform}-{key}.lock"))
     }
 
-    pub fn lock(&self, target: &Path, platform: &str) -> Result<FileLock> {
+    pub(super) fn lock(&self, target: &Path, platform: &str) -> Result<FileLock> {
         fs::create_dir_all(target.join(".locks"))?;
         Ok(FileLock::acquire(&self.lock_path(target, platform))?)
     }

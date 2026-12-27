@@ -40,6 +40,9 @@ gate Linux milestones or renderer development.
   on each host with the [compatibility workflow](.github/workflows/compatibility.yml).
 - [ ] Run managed-tool bootstrap, offline rebuilds, native extraction, JNI and
   Panama checks, client and dedicated-server tests on each of those hosts.
+- [ ] Verify file identity, change times and backdated edits for
+  discovery, selected builds and mod unit tests on Windows and macOS.
+  Confirm unchanged builds stay fresh and retries cannot reuse stale mod code.
 - [ ] Revisit Linux-specific TODOs. Exercise file locking, atomic replacement,
   native resource cleanup and concurrent builds on each platform.
 - [ ] Check renderer capabilities and graceful disablement on actual hardware.

@@ -175,11 +175,14 @@ pub(crate) fn run_tests(tools: &Tools, project: &crate::native::Project) -> Resu
         Mode::Selected
     };
     let mut selection = Selection::new(mode, Default::default());
+    // Share one mod key through discovery, static selection and test execution.
+    let inputs = crate::native::inputs::Inputs::read(project)?;
     let command = |source: Option<&str>| -> Result<Command> {
         let mut test = crate::tools::rust_command("cargo", tools.offline);
         test.args(["test", "--manifest-path"])
             .arg(&project.package.manifest_path)
             .env_remove("RUST_FABRIC_BINDINGS");
+        inputs.configure(&mut test);
         project.enable_features(&mut test);
         if tools.offline {
             test.arg("--offline");
@@ -187,13 +190,19 @@ pub(crate) fn run_tests(tools: &Tools, project: &crate::native::Project) -> Resu
         configure_statics(&dir, source, &mut test)?;
         Ok(test)
     };
+    let execute = |source: Option<&str>| -> Result<()> {
+        let mut test = command(source)?;
+        inputs.verify(project)?;
+        crate::tools::run(&mut test)?;
+        inputs.verify(project)
+    };
     loop {
         // Discovery and execution must see the same generated code. Reuse
         // the verified source until discovery adds keys, but check the file
         // again on disk before each launch.
         let source = static_source(tools, &selection)?;
         if mode == Mode::Full {
-            return crate::tools::run(&mut command(source.as_deref())?);
+            return execute(source.as_deref());
         }
         let result = command(source.as_deref())?
             .args(["--no-run", "--message-format=json-render-diagnostics"])
@@ -215,7 +224,7 @@ pub(crate) fn run_tests(tools: &Tools, project: &crate::native::Project) -> Resu
             }
         }
         if pending.is_empty() {
-            return crate::tools::run(&mut command(source.as_deref())?);
+            return execute(source.as_deref());
         }
         let before = selection.calls.len();
         selection.calls.extend(pending);
@@ -227,6 +236,96 @@ pub(crate) fn run_tests(tools: &Tools, project: &crate::native::Project) -> Resu
 mod tests {
     use super::*;
     use std::process::Command;
+
+    // TODO: verify restored test inputs on Windows and macOS before adding
+    // those targets to this Linux regression for backdated source edits.
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "runs Cargo offline with a disposable mod and target directory"]
+    fn checked_test_freshness() -> Result<()> {
+        use std::{env, time::SystemTime};
+
+        // A child keeps Cargo overrides scoped to the fixture, even under a
+        // workspace test runner that supplies an absolute CARGO_TARGET_DIR.
+        const CHILD: &str = "RUST_FABRIC_FRESHNESS_CHILD";
+        let Some(root) = env::var_os(CHILD).map(std::path::PathBuf::from) else {
+            let temp = tempfile::tempdir()?;
+            let root = temp.path().canonicalize()?;
+            let mut child = Command::new(env::current_exe()?);
+            child
+                .args([
+                    "--ignored",
+                    "--exact",
+                    "--nocapture",
+                    "coverage::tests::checked_test_freshness",
+                ])
+                .current_dir(&root)
+                .env(CHILD, &root)
+                .env_remove("CARGO_BUILD_TARGET")
+                .env_remove("CARGO_BUILD_TARGET_DIR")
+                .env_remove("CARGO_BUILD_BUILD_DIR")
+                .env("CARGO_TARGET_DIR", root.join("target"))
+                .env("CARGO_PROFILE_TEST_DEBUG", "0")
+                .env("CARGO_INCREMENTAL", "0");
+            crate::tools::run(&mut child)?;
+            assert!(root.join("passed").is_file(), "child test did not run");
+            return Ok(());
+        };
+        assert_eq!(root, env::current_dir()?);
+        let dir = tempfile::tempdir_in(&root)?;
+        let manifest = dir.path().join("Cargo.toml");
+        fs::write(
+            &manifest,
+            r#"[workspace]
+[package]
+name = "freshness"
+version = "0.1.0"
+edition = "2024"
+[lib]
+crate-type = ["cdylib"]
+[features]
+default = []
+selected = []
+"#,
+        )?;
+        let src = dir.path().join("src");
+        fs::create_dir(&src)?;
+        let file = src.join("lib.rs");
+        fs::write(&file, [])?;
+        let tools = Tools::in_directory(dir.path(), true)?;
+        let mut project = crate::native::Project::find(None, Some(&manifest))?;
+        assert_eq!(project.target, root.join("target/fabric"));
+        // Mirror the init macro's Cargo input without a full framework build.
+        let fixture = r#"const _: () = { let _ = ::core::option_env!("RUST_FABRIC_MOD_INPUT"); };
+#[test]
+fn observe() {
+    let mode = match (cfg!(feature = "default"), cfg!(feature = "selected")) {
+        (true, false) => "default",
+        (false, true) => "selected",
+        _ => panic!("unexpected features"),
+    };
+    std::fs::write("observed", format!("MARKER {mode}")).unwrap();
+}
+"#;
+        for (marker, mode) in [
+            ("amber", "default"),
+            ("ivory", "default"),
+            ("ivory", "selected"),
+        ] {
+            if mode == "selected" {
+                project.no_default_features = true;
+                project.features.push("selected".to_owned());
+            }
+            fs::write(&file, fixture.replace("MARKER", marker))?;
+            fs::File::open(&file)?.set_modified(SystemTime::UNIX_EPOCH)?;
+            run_tests(&tools, &project)?;
+            let observed = dir.path().join("observed");
+            assert_eq!(fs::read_to_string(&observed)?, format!("{marker} {mode}"));
+            fs::remove_file(observed)?;
+        }
+        drop(fs::File::create_new(root.join("passed"))?);
+        Ok(())
+    }
 
     #[test]
     fn cached_test_sources_repair_drift_and_clear_stale_overrides() -> Result<()> {

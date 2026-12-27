@@ -1,6 +1,6 @@
 //! Native build and metadata extraction. Never dlopen a foreign target.
 mod exchange;
-mod inputs;
+pub(crate) mod inputs;
 use crate::tools::{self, Tools, digest, run};
 use anyhow::{Context, Result, bail, ensure};
 use cargo_metadata::{Message, MetadataCommand, Package};
@@ -495,10 +495,7 @@ impl Project {
             .iter()
             .map(|platform| self.build_target(tools, platform, release, native, &sources))
             .collect::<Result<_>>()?;
-        ensure!(
-            sources.stamp == inputs::Inputs::read(self)?.stamp,
-            "mod sources changed during the native build, retry packaging"
-        );
+        sources.verify(self)?;
         Ok(libraries)
     }
 
@@ -591,9 +588,8 @@ impl Project {
             "portable"
         };
         let target = self.target.join(target);
-        build
-            .env("RUST_FABRIC_BINDINGS", &generated)
-            .env("RUST_FABRIC_MOD_INPUT", inputs.cargo_stamp());
+        build.env("RUST_FABRIC_BINDINGS", &generated);
+        inputs.configure(&mut build);
         crate::coverage::prepare(tools, &generated, selection, &mut build)?;
         // A per-mod install name in RUSTFLAGS would rebuild every dependency
         // each time the user switches between mods in the same workspace.
