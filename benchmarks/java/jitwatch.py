@@ -4,10 +4,12 @@ import argparse
 import hashlib
 import json
 import os
-from pathlib import Path
 import re
 import subprocess
+import sys
 import tempfile
+from contextlib import contextmanager
+from pathlib import Path
 from urllib.parse import urlsplit
 from urllib.request import urlopen
 
@@ -57,19 +59,49 @@ def download(source, sink, size, digest):
         raise ValueError("JITWatch release size or SHA-256 mismatch")
 
 
+@contextmanager
+def download_lock(jar):
+    # TODO: Linux flock releases the lock on process exit. Add tested equivalents
+    # on Windows and macOS. Until then those hosts still publish atomically.
+    if sys.platform != "linux":
+        yield
+        return
+    import fcntl
+
+    # Never unlink the lock. Existing waiters must share an inode with new callers.
+    flags = os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW
+    with os.fdopen(os.open(jar.with_suffix(".lock"), flags, 0o600), "r+b") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(lock, fcntl.LOCK_UN)
+
+
+def verified(jar, size, digest):
+    if jar.is_symlink():
+        raise ValueError("Unexpected link in JITWatch cache")
+    return jar.is_file() and jar.stat().st_size == size and run.sha256(jar) == digest
+
+
 def acquire(root, host, offline):
     url, size, digest = asset(host)
     root.mkdir(parents=True, exist_ok=True)
     if root.is_symlink():
         raise ValueError("Use a private JITWatch cache")
     jar = root / (digest + ".jar")
-    if jar.is_symlink():
-        raise ValueError("Unexpected link in JITWatch cache")
-    if jar.is_file() and jar.stat().st_size == size and run.sha256(jar) == digest:
+    if verified(jar, size, digest):
         return jar
     if offline:
         raise ValueError("JITWatch release missing or corrupt. Prime the JITWatch cache online.")
-    with tempfile.TemporaryDirectory(dir=root, prefix="get-") as stage:
+    with download_lock(jar):
+        if not verified(jar, size, digest):
+            publish(jar, url, size, digest)
+    return jar
+
+
+def publish(jar, url, size, digest):
+    with tempfile.TemporaryDirectory(dir=jar.parent, prefix="get-") as stage:
         tmp = Path(stage) / "bundle"
         with urlopen(url, timeout=60) as source, tmp.open("xb") as sink:
             final = urlsplit(source.geturl())
@@ -81,9 +113,8 @@ def acquire(root, host, offline):
         try:
             os.replace(tmp, jar)
         except OSError:
-            if jar.is_symlink() or not jar.is_file() or run.sha256(jar) != digest:
+            if not verified(jar, size, digest):
                 raise
-    return jar
 
 
 def classpath(folder, receipt):

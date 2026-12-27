@@ -1,10 +1,10 @@
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 import xml.etree.ElementTree as ET
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
-from charts import bounds, write
+from charts import bounds, render, write
 
 
 def result(case, name):
@@ -38,6 +38,58 @@ class Charts(unittest.TestCase):
             self.assertFalse(list(folder.glob("*.svg")))
             self.assertIn("+3.50% [-1, +5]", chart.read_text())
             self.assertNotIn("#b55315", chart.read_text())
+
+    def test_only_measured_paired_intervals_can_change_the_color(self):
+        for median, limits, color in [
+            (-5, None, "#65798a"), (5, None, "#65798a"),
+            (-5, [-6, 0], "#65798a"), (5, [0, 6], "#65798a"),
+            (-5, [-6, -4], "#236988"), (5, [4, 6], "#b55315"),
+        ]:
+            with self.subTest(median=median, limits=limits):
+                row = result("case", "candidate")
+                change = row["metrics"]["ns_op"]["change_pct"]
+                change["median"] = median
+                if limits is not None:
+                    change["bootstrap95"] = limits
+                root = ET.fromstring(render([("case", [row])]))
+                self.assertEqual(root.find("{*}g/{*}rect").get("fill"), color)
+
+    def test_large_labels_and_extreme_measurements_fit_their_columns(self):
+        name = "Ｗ" * 200 + "suffix"
+        row = result(name, name)
+        for value in (5e-324, 9_999_999.999, 1.7976931348623157e308):
+            with self.subTest(value=value):
+                stat = {"median": value, "bootstrap95": [value / 2, value]}
+                row["metrics"]["ns_op"] = {"value": stat, "change_pct": stat}
+                row["metrics"]["bytes_op"]["value"] = stat
+                root = ET.fromstring(render([(name, [row])]))
+                group = root.find("{*}g")
+                self.assertIn(name, group.findtext("{*}title"))
+                label = group.findtext("{*}text")
+                self.assertTrue(label.endswith("suffix"))
+                self.assertLessEqual(18 * len(label), 240)
+                self.assertIn("% [", group.findall("{*}text")[2].text)
+                limit = float(root.get("viewBox").split()[2])
+                right = 0
+                for element in group:
+                    if element.tag.endswith("title"):
+                        continue
+                    if element.tag.endswith("path"):
+                        self.assertNotRegex(element.get("d"), "nan|inf")
+                        continue
+                    x = float(element.get("x"))
+                    self.assertGreater(x, right)
+                    if element.tag.endswith("rect"):
+                        width = float(element.get("width"))
+                        self.assertEqual(width, 450)
+                    else:
+                        self.assertEqual(element.get("lengthAdjust"), "spacingAndGlyphs")
+                        width = float(element.get("textLength"))
+                        self.assertGreaterEqual(width, 8 * len(element.text))
+                        if x != 30:
+                            self.assertNotIn("…", element.text)
+                    right = x + width
+                    self.assertLess(right, limit)
 
     def test_invalid_intervals_fail(self):
         row = result("A", "control")
