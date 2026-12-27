@@ -186,17 +186,33 @@ impl Round {
         )
     }
 
+    /// Region.getVolume uses BigDecimal.valueOf on fixed Java double
+    /// constants and half-block radii, floors, then takes the low 64 bits.
+    /// The result is for display only. Storage checks use the bounding box.
     pub fn volume(self) -> u64 {
-        let x = f64::from(self.radius.x) + 0.5;
-        let y = f64::from(self.radius.y) + 0.5;
-        let z = f64::from(self.radius.z) + 0.5;
-        let horizontal = std::f64::consts::PI * x * z;
-        let volume = if self.kind == Kind::Cylinder {
-            horizontal * (f64::from(self.top.abs_diff(self.bottom)) + 1.)
+        let diameter = |r: i32| 2 * i128::from(r) + 1;
+        let area = diameter(self.radius.x) * diameter(self.radius.z);
+        let (cells, numerator, denominator) = if self.kind == Kind::Cylinder {
+            let height = self.top.wrapping_sub(self.bottom).wrapping_add(1);
+            // Math.PI / 4
+            (
+                area * i128::from(height),
+                3_141_592_653_589_793_i128,
+                4_000_000_000_000_000_i128,
+            )
         } else {
-            horizontal * (4. / 3.) * y
+            // ((4.0 / 3.0) * Math.PI) / 8
+            (
+                area * diameter(self.radius.y),
+                41_887_902_047_863_905_i128,
+                80_000_000_000_000_000_i128,
+            )
         };
-        volume.floor() as u64
+        // All three diameters fit in 96 bits. Split before multiplying
+        // so even the largest fractional product fits comfortably in i128.
+        let whole = cells.div_euclid(denominator) * numerator;
+        let fraction = cells.rem_euclid(denominator) * numerator / denominator;
+        (whole + fraction) as u64
     }
 
     pub fn contains(self, p: Point) -> bool {
@@ -227,7 +243,7 @@ impl Round {
     }
 
     pub fn explain(self, secondary: bool) -> String {
-        let n = self.volume();
+        let n = self.volume() as i64;
         let Point { x, z, .. } = self.radius;
         match (self.kind, secondary) {
             (Kind::Cylinder, false) => {
@@ -244,6 +260,29 @@ impl Round {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn decimal_volume_keeps_low_bits_without_weakening_edit_bounds() {
+        for (kind, million, huge) in [
+            (
+                Kind::Ellipsoid,
+                4_188_796_487_974_839_272_i64,
+                -2_775_498_838_212_160_824_i64,
+            ),
+            (
+                Kind::Cylinder,
+                3_141_598_936_779_027_171,
+                -5_162_396_563_984_780_670,
+            ),
+        ] {
+            let mut shape = Round::new(kind, Point::ZERO);
+            for (n, expected) in [(1_000_000, million), (i32::MAX, huge)] {
+                shape.extend(Point::new(n, n, n));
+                assert_eq!(shape.volume() as i64, expected);
+                assert!(shape.bounds().checked_len().is_err());
+            }
+        }
+    }
+
     #[test]
     fn stock_distance_extent_and_geometric_volume() {
         let first = Point::new(31, 159, 30);
