@@ -197,6 +197,73 @@ fn checked_usage_play_channel() -> Result<()> {
     Ok(())
 }
 
+// One plugin wires the selected per-reload events. Installing that service
+// does not add a dispatch into Rust. Count each context listener separately.
+fn model_services(java: &str, plan: &fabric_codegen::usage::Plan) -> Result<usize> {
+    const PLUGIN: &str = "net.fabricmc.fabric.api.client.model.loading.v1.ModelLoadingPlugin";
+    let mut factories = std::collections::BTreeSet::new();
+    for event in &plan.events {
+        if let Some(factory) = &event.model_factory {
+            ensure!(
+                event.owner == format!("{PLUGIN}$Context") && factories.insert(factory),
+                "unexpected model event {}.{}",
+                event.owner,
+                factory
+            );
+        }
+    }
+    let services = usize::from(!factories.is_empty());
+    ensure!(
+        java.matches(&format!("{PLUGIN}.register(plugin ->"))
+            .count()
+            == services,
+        "expected {services} shared model plugin registrations"
+    );
+    for name in factories {
+        ensure!(
+            java.matches(&format!("plugin.{name}().register(")).count() == 1,
+            "expected one listener for {PLUGIN}.Context.{name}"
+        );
+    }
+    Ok(services)
+}
+
+#[test]
+fn shared_plugin_does_not_hide_duplicate_model_callbacks() -> Result<()> {
+    use fabric_codegen::usage::Selection;
+    let keys = fabric_codegen::events()
+        .into_iter()
+        .filter(|event| event.model_factory.is_some())
+        .take(2)
+        .map(|event| event.key())
+        .collect();
+    let plan = Selection::new(Mode::Selected, keys).plan()?;
+    let mut helpers = Vec::new();
+    fabric_codegen::model_adapters(&plan, &mut helpers);
+    let java = helpers.join("\n");
+    assert_eq!(model_services(&java, &plan)?, 1);
+    let [first, second] = plan.events.as_slice() else {
+        anyhow::bail!("two model events required")
+    };
+    let name = |event: &fabric_codegen::Event| {
+        format!("plugin.{}()", event.model_factory.as_ref().unwrap())
+    };
+    let duplicate = java.replace(&name(second), &name(first));
+    assert_eq!(
+        duplicate.matches(".register(").count(),
+        java.matches(".register(").count()
+    );
+    assert!(model_services(&duplicate, &plan).is_err());
+    assert!(
+        model_services(
+            &java.replace("ModelLoadingPlugin.register", "Other.register"),
+            &plan
+        )
+        .is_err()
+    );
+    Ok(())
+}
+
 #[test]
 #[ignore = "builds fixture variants and runs them under a managed JVM"]
 fn checked_usage() -> Result<()> {
@@ -352,7 +419,8 @@ fn checked_usage() -> Result<()> {
                 assert!(java.contains("ServerCommands.observeRegistration()"));
                 adapters += 1;
             }
-            assert_eq!(adapters, plan.events.len());
+            let services = model_services(&java, &plan)?;
+            assert_eq!(adapters, plan.events.len() + services);
             if results.is_empty() {
                 compile_harness(&tools, &project, &jar, classes.path())?;
             }
