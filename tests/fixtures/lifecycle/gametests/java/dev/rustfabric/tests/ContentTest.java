@@ -371,7 +371,7 @@ public final class ContentTest {
         try (var input = resources.openAsReader(path)) {
             var ops = level.registryAccess().createSerializationContext(com.mojang.serialization.JsonOps.INSTANCE);
             var stem = net.minecraft.world.level.dimension.LevelStem.CODEC
-                    .parse(ops, com.google.gson.JsonParser.parseReader(input)).getOrThrow();
+                    .parse(ops, net.minecraft.util.GsonHelper.parse(input)).getOrThrow();
             if (!(stem.generator() instanceof net.minecraft.world.level.levelgen.FlatLevelSource flat)) {
                 throw new AssertionError("Expected a flat quarry");
             }
