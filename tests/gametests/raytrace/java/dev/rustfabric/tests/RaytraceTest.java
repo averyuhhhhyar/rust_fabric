@@ -7,6 +7,7 @@ import java.nio.file.Path;
 import javax.imageio.ImageIO;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
+import net.fabricmc.fabric.api.client.gametest.v1.context.TestServerConnection;
 import net.minecraft.client.GraphicsPreset;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Options;
@@ -16,6 +17,9 @@ import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.gui.screens.options.OptionsScreen;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.input.MouseButtonInfo;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.chunk.status.ChunkStatus;
 
 public final class RaytraceTest implements FabricClientGameTest {
     private static final MouseButtonInfo LEFT = new MouseButtonInfo(0, 0);
@@ -40,6 +44,36 @@ public final class RaytraceTest implements FabricClientGameTest {
             || settings.renderDistance().get() != 16 || settings.simulationDistance().get() != 12)
             throw new AssertionError("GameTest changed video settings");
         System.out.println("RT_VIDEO preset=fancy vsync=false fps=unlimited render=16 simulation=12");
+    }
+
+    private static boolean playerLoaded(Minecraft client) {
+        if (client.level == null || client.player == null) return false;
+        var pos = client.player.chunkPosition();
+        return client.level.getChunkSource().getChunk(pos.x(), pos.z(), ChunkStatus.FULL, false) != null;
+    }
+
+    private static boolean sceneLoaded(Minecraft client) {
+        if (client.level == null || client.player == null || !client.player.isSpectator()
+            || !client.player.blockPosition().equals(new BlockPos(0, 67, -10))) return false;
+        // At distance 16 the server's tracked radius excludes the corners of
+        // Fabric's download square. Require the whole floor (x=-18..18,
+        // z=-14..27) plus one chunk of neighbors on every side.
+        var chunks = client.level.getChunkSource();
+        for (int x = -3; x <= 2; x++) {
+            for (int z = -2; z <= 2; z++) {
+                if (chunks.getChunk(x, z, ChunkStatus.FULL, false) == null) return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean sceneBuilt(Minecraft client) {
+        return sceneLoaded(client)
+            && client.level.getBlockState(new BlockPos(-18, 61, -14)).getBlock() == Blocks.SMOOTH_QUARTZ
+            && client.level.getBlockState(new BlockPos(18, 61, 27)).getBlock() == Blocks.SMOOTH_QUARTZ
+            && client.level.getBlockState(new BlockPos(1, 65, -1)).getBlock() == Blocks.GLASS
+            && client.level.getBlockState(new BlockPos(-1, 61, 0)).getBlock() == Blocks.WATER
+            && client.level.getBlockState(new BlockPos(9, 62, 0)).getBlock() == Blocks.LANTERN;
     }
 
     // The validation-only export packs world entries in the high word
@@ -200,13 +234,17 @@ public final class RaytraceTest implements FabricClientGameTest {
         }
 
         try (var world = context.worldBuilder().create()) {
-            world.getConnection().waitForChunksRender();
+            context.waitFor(RaytraceTest::playerLoaded, TestServerConnection.DEFAULT_CHUNK_LOAD_TIMEOUT);
+            // Still drain Fabric's lighting and render queues after each check.
+            world.getConnection().waitForChunksRender(false);
             context.runOnClient(RaytraceTest::verifyVideo);
             if (available) {
                 var server = world.getServer();
+                server.runCommand("gamemode spectator @a");
+                server.runCommand("tp @a 0.5 67 -9.5 0 18");
+                context.waitFor(RaytraceTest::sceneLoaded, TestServerConnection.DEFAULT_CHUNK_LOAD_TIMEOUT);
                 for (String cmd : new String[] {
                     "gamerule advance_time false", "time set 8300", "weather clear",
-                    "gamemode spectator @a", "tp @a 0.5 67 -9.5 0 18",
                     "fill -18 57 -14 18 61 27 smooth_quartz",
                     "fill -15 62 13 15 69 13 dark_prismarine",
                     "fill -8 62 9 -6 67 11 copper_block",
@@ -226,8 +264,8 @@ public final class RaytraceTest implements FabricClientGameTest {
                     "setblock -4 62 10 soul_lantern",
                     "setblock 9 62 0 lantern"
                 }) server.runCommand(cmd);
-                context.waitFor(c -> c.player != null && c.player.getY() > 66);
-                world.getConnection().waitForChunksRender();
+                context.waitFor(RaytraceTest::sceneBuilt, TestServerConnection.DEFAULT_CHUNK_LOAD_TIMEOUT);
+                world.getConnection().waitForChunksRender(false);
                 context.runOnClient(c -> {
                     if (!c.gui.hud.isHidden()) c.gui.hud.toggle();
                     if (Boolean.getBoolean("rustfabric.tests.fullHd")) {
