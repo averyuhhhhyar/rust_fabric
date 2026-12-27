@@ -119,7 +119,7 @@ public class EditSession implements Extent, AutoCloseable {
     private final MultiStageReorder reorder;
     private ReorderMode reorderMode = ReorderMode.FAST;
     protected final World world;
-    private final ChangeSet changes = new BlockOptimizedHistory();
+    private final ChangeSet changes;
     private final List<WatchdogTickingExtent> watchdogs = new ArrayList<>(2);
     private final BatchingExtent batch;
     private final ChunkBatchingExtent chunks;
@@ -135,8 +135,14 @@ public class EditSession implements Extent, AutoCloseable {
     private final Extent beforeHistory;
     private Mask mask;
 
-    @SuppressWarnings("deprecation")
     EditSession(EventBus bus, World world, int maxBlocks, BlockBag bag, Actor actor, boolean tracing) {
+        this(bus, world, maxBlocks, bag, actor, tracing, new BlockOptimizedHistory());
+    }
+
+    @SuppressWarnings("deprecation")
+    EditSession(EventBus bus, World world, int maxBlocks, BlockBag bag, Actor actor, boolean tracing,
+                ChangeSet changes) {
+        this.changes = Objects.requireNonNull(changes);
         Objects.requireNonNull(bus);
         if (maxBlocks < -1) throw new IllegalArgumentException("maxBlocks >= -1 required");
         trace = tracing ? new EditTrace(actor) : null;

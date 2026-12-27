@@ -147,6 +147,52 @@ final class BrushHistoryLive {
     }
 
 
+
+    private static Object[][] fourColumns(GameTestHelper test, int x, int y, int z) {
+        return new Object[][] {
+                column(test, x, y, z), column(test, x + 16, y, z),
+                column(test, x, y, z + 16), column(test, x + 16, y, z + 16)
+        };
+    }
+
+    // Only in the isolated, opt-in server profile. The fifth page starts
+    // after exactly 262,144 biome writes and contains the top layer.
+    private static void largeHistory(GameTestHelper test, LocalSession session, Player actor,
+                                     Consumer<String> run, BlockPos at, String coordinates) {
+        int x = at.getX() & -16;
+        int z = at.getZ() & -16;
+        int y = test.getLevel().getMinY();
+        var before = fourColumns(test, x, y, z);
+        var high = FabricAdapter.get().adapt(new BlockPos(x + 31, y + 256, z + 31));
+        var world = actor.getWorld();
+        var target = world.getBiome(high).id().equals("minecraft:desert") ? "minecraft:plains" : "minecraft:desert";
+        session.clearHistory();
+        try {
+            run.accept("//pos1 " + x + "," + y + "," + z);
+            run.accept("//pos2 " + (x + 31) + "," + (y + 256) + "," + (z + 31));
+            run.accept("//setbiome " + target);
+            var after = fourColumns(test, x, y, z);
+            test.assertTrue(world.getBiome(high).id().equals(target)
+                    && java.util.Arrays.stream(after).flatMap(java.util.Arrays::stream).allMatch(b -> b == after[0][0]),
+                    "Incomplete four-column edit");
+            var full = session.undo(null, actor);
+            test.assertTrue(full != null && full.size() == 263_168
+                    && java.util.Arrays.deepEquals(before, fourColumns(test, x, y, z)), "Missing fifth page on undo");
+            test.assertTrue(session.redo(null, actor) == full
+                    && java.util.Arrays.deepEquals(after, fourColumns(test, x, y, z)), "Missing fifth page on redo");
+            run.accept("//undo");
+            test.assertTrue(java.util.Arrays.deepEquals(before, fourColumns(test, x, y, z)), "Missing fifth page on command undo");
+        } finally {
+            if (!java.util.Arrays.deepEquals(before, fourColumns(test, x, y, z))) run.accept("//undo");
+            run.accept("//pos1 " + coordinates);
+            run.accept("//pos2 " + coordinates);
+            session.clearHistory();
+            test.assertTrue(java.util.Arrays.deepEquals(before, fourColumns(test, x, y, z)), "Large history left changed biomes");
+        }
+        System.out.println("RF_HISTORY_LARGE 263168 native rows, five pages and biome rollback OK");
+    }
+
+
     private static void raisedHistory(GameTestHelper test, LocalSession session, Player actor,
                                       Consumer<String> run, BlockPos at) throws Exception {
         int previous = LocalSession.MAX_HISTORY_SIZE;
@@ -498,6 +544,9 @@ final class BrushHistoryLive {
             raisedHistory(test, session, actor, run, at);
             richHistory(test, session, actor, run, at);
             pagedHistory(test, session, actor, run, at, coordinates);
+            if (Boolean.getBoolean("rustfabric.worldedit.historyPages")) {
+                largeHistory(test, session, actor, run, at, coordinates);
+            }
             var detached = MaskLive.run(test, actor, session, run, at);
 
             session.remember(original);

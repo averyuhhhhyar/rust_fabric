@@ -11,12 +11,8 @@ import com.sk89q.worldedit.entity.Player;
 import com.sk89q.worldedit.extension.platform.Actor;
 import com.sk89q.worldedit.extent.inventory.BlockBag;
 import com.sk89q.worldedit.fabric.FabricAdapter;
-import com.sk89q.worldedit.history.change.BiomeChange3D;
-import com.sk89q.worldedit.history.change.BlockChange;
 import com.sk89q.worldedit.history.UndoContext;
 import com.sk89q.worldedit.history.change.Change;
-import com.sk89q.worldedit.internal.block.BlockStateIdAccess;
-import com.sk89q.worldedit.math.BlockVector3;
 import com.sk89q.worldedit.world.World;
 import com.sk89q.worldedit.world.biome.BiomeType;
 import java.io.IOException;
@@ -225,6 +221,7 @@ public final class LiveEdits {
         final TransferTags previous;
         final TransferTags current;
         final BiomeType[] biomes;
+        final ArchivedHistory pages;
         EditSession draft;
         int next;
 
@@ -252,25 +249,13 @@ public final class LiveEdits {
                 }
             }
             draft = request.factory.apply(FabricAdapter.get().fromNativeWorld(level));
+            pages = (ArchivedHistory) draft.getChangeSet();
+            pages.begin(total, blocks, biomes);
         }
 
         boolean append(int[] rows) throws IOException {
-            var changes = draft.getChangeSet();
-            for (int i = 0; i < rows.length; i += 5) {
-                var point = BlockVector3.at(rows[i], rows[i + 1], rows[i + 2]);
-                int old = rows[i + 3];
-                int value = rows[i + 4];
-                if (next < blocks) {
-                    var before = BlockStateIdAccess.getBlockStateById(old);
-                    var after = BlockStateIdAccess.getBlockStateById(value);
-                    if (before == null || after == null) return false;
-                    changes.add(new BlockChange(point, previous.block(next, before), current.block(next, after)));
-                } else {
-                    if (old < 0 || old >= biomes.length || value < 0 || value >= biomes.length) return false;
-                    changes.add(new BiomeChange3D(point, biomes[old], biomes[value]));
-                }
-                next++;
-            }
+            if (!pages.receive(next, rows, previous, current)) return false;
+            next += rows.length / ArchivedHistory.STRIDE;
             return true;
         }
 
@@ -281,11 +266,11 @@ public final class LiveEdits {
         }
     }
 
-    public static boolean materialize(Object raw, String dimension, long instance, int slot, int[] rows,
+    public static boolean materializePages(Object raw, String dimension, long instance, int slot, int[] rows,
                                       int blocks, int offset, int total, byte[] previous, byte[] current,
                                       String palette, long entityKey) {
-        if (entityKey < 0 || total < 0 || total == 0 && entityKey == 0 || total > 4 * 65_536 || blocks < 0 || blocks > total || slot < 0
-                || offset < 0 || offset >= Math.max(1, total) || rows.length != 5 * Math.min(total - offset, 65_536)
+        if (entityKey < 0 || total < 0 || total == 0 && entityKey == 0 || total > ArchivedHistory.LIMIT || blocks < 0 || blocks > total || slot < 0
+                || offset < 0 || offset >= Math.max(1, total) || rows.length != ArchivedHistory.STRIDE * Math.min(total - offset, ArchivedHistory.PAGE)
                 || Thread.currentThread().isInterrupted()) return false;
         var request = (Attempt) raw;
         var live = request.live;
@@ -310,6 +295,7 @@ public final class LiveEdits {
             if (archive.next != total) return true;
             archive.previous.finish();
             archive.current.finish();
+            if (!archive.pages.complete()) return false;
             var edit = archive.draft;
             if (entityKey != 0) edit.getChangeSet().add(new Entities(entityKey, slot, live, edit));
             archive.close();

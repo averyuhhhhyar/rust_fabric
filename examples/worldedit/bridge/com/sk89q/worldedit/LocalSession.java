@@ -204,7 +204,8 @@ public class LocalSession {
     private static EditSession archived(World world) {
         // This stores past changes. Only the actual replay target is a new
         // operation and posts construction events to registered listeners.
-        return new EditSession(new EventBus(), world, -1, null, null, false);
+        return new EditSession(new EventBus(), world, -1, null, null, false,
+                new dev.rustfabric.worldedit.ArchivedHistory());
     }
 
     public EditSession undo(BlockBag bag, Actor actor) {

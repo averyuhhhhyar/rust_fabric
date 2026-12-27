@@ -62,6 +62,7 @@ fn invoke(
 #[allow(clippy::too_many_arguments)]
 #[fabric::java_method(
     class = "dev.rustfabric.worldedit.LiveEdits",
+    name = "materializePages",
     descriptor = "(Ljava/lang/Object;Ljava/lang/String;JI[IIII[B[BLjava/lang/String;J)Z"
 )]
 fn materialize(
@@ -83,10 +84,49 @@ fn materialize(
 
 // Cap the whole transfer, including repeated writes. Prepare all rows before
 // opening an archived EditSession. A partial transfer never claims a slot.
-const MAX_ROWS: usize = 4 * super::BATCH;
+const MAX_ROWS: usize = 16 * super::BATCH;
+
+// Each page is one JNI call. A row carries XYZ, both state or palette
+// indices, the last write at this position, and one entry of a sorted
+// position index. A complemented last-write index marks non-first writes.
+// This also lets a plugin append to the public history without building
+// another per-position map for all of the archived blocks.
+const STRIDE: usize = 7;
+type Row = [i32; STRIDE];
+
+fn index_blocks(rows: &mut [Row]) -> Option<()> {
+    let mut ordered = Vec::new();
+    ordered.try_reserve_exact(rows.len()).ok()?;
+    ordered.extend(0..rows.len() as i32);
+    let position = |i: i32| {
+        let [x, y, z, ..] = rows[i as usize];
+        (y, z, x)
+    };
+    // Ordinary cuboid writes are already ordered Y/Z/X. The row number
+    // breaks ties for repeated writes, even when they cross a page.
+    ordered.sort_unstable_by_key(|&i| (position(i), i));
+    for (row, &index) in rows.iter_mut().zip(&ordered) {
+        row[6] = index;
+    }
+    let mut rest = ordered.as_slice();
+    while let Some((&first, tail)) = rest.split_first() {
+        let key = rows[first as usize];
+        let count = tail
+            .iter()
+            .take_while(|&&i| rows[i as usize][..3] == key[..3])
+            .count();
+        let last = rest[count];
+        rows[first as usize][5] = last;
+        for &i in &tail[..count] {
+            rows[i as usize][5] = !last;
+        }
+        rest = &tail[count..];
+    }
+    Some(())
+}
 
 struct Page {
-    rows: Vec<[i32; 5]>,
+    rows: Vec<Row>,
     before: Vec<u8>,
     after: Vec<u8>,
     palette: String,
@@ -119,11 +159,12 @@ fn page(change: &ChangeSet) -> Option<Page> {
         return None;
     }
     let mut out = Page {
-        rows: Vec::with_capacity(n),
+        rows: Vec::new(),
         before: transfer::encode(&change.before, count).ok()?,
         after: transfer::encode(&change.after, count).ok()?,
         palette: String::new(),
     };
+    out.rows.try_reserve_exact(n).ok()?;
     out.rows.extend(change.blocks.iter().map(|row| {
         [
             row.at.x,
@@ -131,14 +172,17 @@ fn page(change: &ChangeSet) -> Option<Page> {
             row.at.z,
             row.before.raw(),
             row.after.raw(),
+            0,
+            0,
         ]
     }));
+    index_blocks(&mut out.rows)?;
     let mut keys = std::collections::HashMap::new();
     for batch in &change.biomes {
         for (at, old, new) in batch.rows() {
             let previous = palette_slot(&mut keys, &mut out.palette, old?.key())?;
             let current = palette_slot(&mut keys, &mut out.palette, new.key())?;
-            out.rows.push([at.x, at.y, at.z, previous, current]);
+            out.rows.push([at.x, at.y, at.z, previous, current, 0, 0]);
         }
     }
     (out.rows.len() == n).then_some(out)
@@ -478,6 +522,31 @@ mod tests {
     use super::*;
 
     #[test]
+    fn duplicate_block_links_use_global_row_numbers_on_both_sides_of_a_page() {
+        let edge = super::super::BATCH;
+        let mut rows = vec![[0; STRIDE]; edge + 4];
+        for (i, row) in rows.iter_mut().enumerate() {
+            row[0] = -(i as i32);
+        }
+        rows[edge + 1][0] = 0;
+        rows[edge + 2][0] = -1;
+        rows[edge + 3][0] = 0;
+        index_blocks(&mut rows).unwrap();
+        assert_eq!(rows[0][5], (edge + 3) as i32);
+        assert_eq!(rows[edge + 1][5], !((edge + 3) as i32));
+        assert_eq!(rows[edge + 3][5], !((edge + 3) as i32));
+        assert_eq!(rows[1][5], (edge + 2) as i32);
+        assert_eq!(rows[edge + 2][5], !((edge + 2) as i32));
+        let index: Vec<_> = rows.iter().map(|r| r[6] as usize).collect();
+        assert_eq!(&index[edge - 1..], &[1, edge + 2, 0, edge + 1, edge + 3]);
+        assert!(
+            index
+                .windows(2)
+                .all(|pair| rows[pair[0]][0] <= rows[pair[1]][0])
+        );
+    }
+
+    #[test]
     fn complete_pages_capture_both_tag_sets_and_reject_unsupported_actions() {
         use fabric::server::blocks::{BlockPos, StateId};
         let mut change = ChangeSet::default();
@@ -490,7 +559,7 @@ mod tests {
         assert!(page(&change).is_some());
         assert_eq!(
             page(&change).unwrap().rows,
-            [[-42, 96, 103, 0, 1], [-42, 96, 103, 1, 0]]
+            [[-42, 96, 103, 0, 1, 1, 0], [-42, 96, 103, 1, 0, !1, 1]]
         );
         let payload: Arc<[u8]> = Arc::from([10, 0, 0, 0]);
         change.before.insert(0, payload.clone());
@@ -536,7 +605,15 @@ mod tests {
     #[test]
     fn page_edges_keep_global_positions_and_tag_indices() {
         let edge = super::super::BATCH;
-        for n in [edge - 1, edge, edge + 1, MAX_ROWS] {
+        for n in [
+            edge - 1,
+            edge,
+            edge + 1,
+            4 * edge - 1,
+            4 * edge,
+            4 * edge + 1,
+            MAX_ROWS,
+        ] {
             let mut change = repeated(n);
             let nbt: Arc<[u8]> = Arc::from([10, 0, 0, 0]);
             change.after.insert(n - 1, nbt.clone());
@@ -546,11 +623,11 @@ mod tests {
             payload
                 .send(|offset, cells| {
                     assert_eq!(offset as usize, seen);
-                    assert!(cells.len() <= edge * 5);
-                    let (rows, remainder) = cells.as_chunks::<5>();
+                    assert!(cells.len() <= edge * STRIDE);
+                    let (rows, remainder) = cells.as_chunks::<STRIDE>();
                     assert!(remainder.is_empty());
                     for row in rows {
-                        assert_eq!(*row, [seen as i32, 0, 0, 0, 1]);
+                        assert_eq!(*row, [seen as i32, 0, 0, 0, 1, seen as i32, seen as i32]);
                         seen += 1;
                     }
                     Ok(true)
