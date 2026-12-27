@@ -6,16 +6,27 @@ import subprocess
 import zipfile
 from pathlib import Path
 
-from core_replay import classpath, source_inventory
+from core_replay import (
+    TEST_FAMILIES,
+    classpath,
+    require_isolated_manifest,
+    source_inventory,
+)
 from run import CACHE, REFERENCE, add_cli_option, digest, tool_home
 from upstream.core_inputs import directory_manifest, inputs, verify
+from upstream.game import game_classpath
 from upstream.results import origins
 from upstream.source import REVISION, checkout
 
 OBSERVATIONS = {
+    "BlockMapChecks": 10,
     "ConvolutionChecks": 65,
+    "ItemNbtChecks": 5,
+    "JnbtTagChecks": 18,
     "SideEffectsChecks": 9,
+    "SnapshotStreamChecks": 5,
     "EventBusChecks": 3,
+    "PackedChunkChecks": 25,
     "PathChecks": 14,
     "StringChecks": 8,
     "ContextChecks": 16,
@@ -23,9 +34,59 @@ OBSERVATIONS = {
     "SorterChecks": 16,
 }
 CHECKS = {
+    "BlockMapChecks": [
+        "com.sk89q.worldedit.util.collection.BlockMap",
+        "com.sk89q.worldedit.internal.block.BlockStateIdAccess",
+    ],
+    "JnbtTagChecks": [
+        "com.sk89q.jnbt." + name
+        for name in (
+            "CompoundTag",
+            "CompoundTagBuilder",
+            "LinBusConverter",
+            "ListTag",
+            "ListTagBuilder",
+            "NamedTag",
+            "NBTConstants",
+            "NBTInputStream",
+            "NBTOutputStream",
+            "NBTUtils",
+            "Tag",
+            "EndTag",
+            "ByteTag",
+            "ShortTag",
+            "IntTag",
+            "LongTag",
+            "FloatTag",
+            "DoubleTag",
+            "StringTag",
+            "ByteArrayTag",
+            "IntArrayTag",
+            "LongArrayTag",
+        )
+    ]
+    + [
+        "com.sk89q.worldedit.world.DataException",
+        "com.sk89q.worldedit.world.storage.InvalidFormatException",
+    ],
+    "ItemNbtChecks": [
+        "com.sk89q.worldedit.blocks.BaseItem",
+        "com.sk89q.worldedit.blocks.BaseItemStack",
+        "com.sk89q.worldedit.entity.BaseEntity",
+        "com.sk89q.worldedit.world.entity.EntityType",
+        "com.sk89q.worldedit.world.NbtValued",
+        "com.sk89q.worldedit.world.block.BlockTypes",
+        "com.sk89q.worldedit.world.entity.EntityTypes",
+        "com.sk89q.worldedit.world.item.ItemTypes",
+    ],
     "ConvolutionChecks": [
         "com.sk89q.worldedit.math.convolution." + name
         for name in ("GaussianKernel", "LinearKernel", "HeightMapFilter", "Kernel")
+    ],
+    "SnapshotStreamChecks": [
+        "com.sk89q.worldedit.util.io.ForwardSeekableInputStream",
+        "com.sk89q.worldedit.world.storage.LegacyChunkStore",
+        "com.sk89q.worldedit.world.storage.McRegionReader",
     ],
     "SideEffectsChecks": [
         "com.sk89q.worldedit.util." + name
@@ -50,6 +111,7 @@ CHECKS = {
         "com.sk89q.worldedit.math." + name
         for name in ("BitMath", "BlockVector2", "BlockVector3", "Vector2", "Vector3")
     ],
+    "PackedChunkChecks": ["com.sk89q.worldedit.world.chunk.PackedIntArrayReader"],
     "PathChecks": ["com.sk89q.worldedit.util.io.file.MorePaths"],
     "StringChecks": ["com.sk89q.util.StringUtil"],
     "ContextChecks": ["com.sk89q.worldedit.internal.util.LogManagerCompat"]
@@ -65,7 +127,18 @@ CHECKS = {
 }
 
 
-def read_artifact(directory, pristine, stock):
+def check_runtime(report, dependencies, game):
+    engines = [
+        row
+        for row in dependencies
+        if row[0].startswith(TEST_FAMILIES)
+        and not row[0].startswith("error_prone_annotations-")
+    ]
+    if report.get("candidate_runtime") != engines + game:
+        raise ValueError("Candidate replay uses a different runtime")
+
+
+def read_artifact(directory, pristine, stock, *, game=None):
     report = json.loads((directory / "tests.json").read_text())
     jar = directory / "worldedit.jar"
     surface = directory / "surface.json"
@@ -78,6 +151,8 @@ def read_artifact(directory, pristine, stock):
         raise ValueError(f"Modified or incompatible replay at {directory}")
     if stock and (report["jar"] != REFERENCE or report["issues"]):
         raise ValueError("Use a passing, pinned stock core replay")
+    if not stock:
+        check_runtime(report, pristine["dependencies"], game)
     return jar, report["jar"], set(json.loads(surface.read_text()))
 
 
@@ -189,11 +264,15 @@ def execute(args):
     verify(paths, pristine)
     dependencies = paths[2]
     stock = read_artifact(args.stock.resolve(), pristine, True)
-    candidate = read_artifact(args.candidate.resolve(), pristine, False)
+    game = game_classpath(args.shared_server_cache)
+    game_inputs = [[path.name, digest(path)] for path in game]
+    candidate = read_artifact(
+        args.candidate.resolve(), pristine, False, game=game_inputs
+    )
     if stock[1] == candidate[1]:
         raise ValueError("Choose a different candidate JAR")
     verify_manifest(stock[0], stock=True)
-    verify_manifest(candidate[0], stock=False)
+    require_isolated_manifest(candidate[0])
     java = tool_home("java", args.offline, args.cli)
     windows = windows_jvm(java)
     output = args.out.resolve()
@@ -228,7 +307,7 @@ def execute(args):
                 java,
                 output / name / label,
                 classes,
-                dependencies,
+                dependencies if label == "stock" else game,
                 artifact,
                 name,
                 windows,
@@ -242,7 +321,14 @@ def execute(args):
         results[name] = pair
         print(name, "matched", len(pair["stock"]["lines"]), "observations")
     verify(paths, pristine)
-    report = {"source": REVISION, "callers": compiled, "results": results}
+    if game_inputs != [[path.name, digest(path)] for path in game]:
+        raise ValueError("Candidate game libraries changed during replay")
+    report = {
+        "source": REVISION,
+        "callers": compiled,
+        "results": results,
+        "candidate_runtime": game_inputs,
+    }
     (output / "callers.json").write_text(json.dumps(report, indent=2) + "\n")
 
 
@@ -253,6 +339,11 @@ def main():
     parser.add_argument("--baseline", type=Path, required=True)
     parser.add_argument("--stock", type=Path, required=True)
     parser.add_argument("--candidate", type=Path, required=True)
+    parser.add_argument(
+        "--shared-server-cache",
+        type=Path,
+        help="Use a prepared private server cache for candidate game libraries",
+    )
     parser.add_argument("--check", action="append", choices=CHECKS)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--offline", action="store_true")

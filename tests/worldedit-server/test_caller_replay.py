@@ -10,11 +10,33 @@ from caller_replay import (
     OBSERVATIONS,
     check_declarations,
     check_output,
+    check_runtime,
     verify_manifest,
 )
 
 
 class Replay(unittest.TestCase):
+    def test_candidate_runtime_is_direct_and_ordered(self):
+        engine = ["junit-platform-launcher.jar", "test"]
+        game = [["server.jar", "game"], ["gson.jar", "digest"]]
+        stock = ["reference.jar", "stock"]
+        compiler = ["error_prone_annotations-api.jar", "annotations"]
+        dependencies = [engine, stock, compiler]
+        expected = [engine, *game]
+        check_runtime({"candidate_runtime": expected}, dependencies, game)
+        for rows in (
+            None,
+            [engine],
+            [*expected, stock],
+            [*expected, compiler],
+            expected[::-1],
+        ):
+            with (
+                self.subTest(rows=rows),
+                self.assertRaisesRegex(ValueError, "different runtime"),
+            ):
+                check_runtime({"candidate_runtime": rows}, dependencies, game)
+
     def test_missing_classes_or_changed_output_count_fail_each_check(self):
         self.assertEqual(set(CHECKS), set(OBSERVATIONS))
         for name, loaded in CHECKS.items():
