@@ -142,15 +142,18 @@ fn checked_usage_play_channel() -> Result<()> {
                     .arg(sources.join("FabricLoader.java"))
                     .arg(sources.join("PlayChecks.java")),
             )?;
-            tools::run(
-                tools
-                    .java("java")?
-                    .args(["--enable-native-access=ALL-UNNAMED", "-ea", "-Xcheck:jni"])
-                    .arg(format!("-Drustfabric.cache={}", classes.path().display()))
-                    .arg("-cp")
-                    .arg(env::join_paths([classes.path(), &jar])?)
-                    .arg("dev.rustfabric.usage.PlayChecks"),
-            )?;
+            for scenario in ["complete", "rejected"] {
+                tools::run(
+                    tools
+                        .java("java")?
+                        .args(["--enable-native-access=ALL-UNNAMED", "-ea", "-Xcheck:jni"])
+                        .arg(format!("-Drustfabric.cache={}", classes.path().display()))
+                        .arg("-cp")
+                        .arg(env::join_paths([classes.path(), &jar])?)
+                        .arg("dev.rustfabric.usage.PlayChecks")
+                        .arg(scenario),
+                )?;
+            }
         }
         let source = fs::read_to_string(jar.with_extension("java"))?;
         assert_eq!(source.contains("playDispatch("), play);

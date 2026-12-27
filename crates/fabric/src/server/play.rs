@@ -145,13 +145,20 @@ impl PlayChannel {
     /// completes after the Rust common initializer returns. A channel left
     /// to another mod remains inactive for the entire process.
     pub fn is_registered(&self) -> bool {
-        self.slot.get().is_some()
+        self.active_slot().is_some()
+    }
+
+    // ACTIVE is published only after every codec has been installed and all
+    // slot indices are final. A concurrent reader cannot use a partial table.
+    fn active_slot(&self) -> Option<i32> {
+        ACTIVE.get()?;
+        self.slot.get().copied()
     }
 
     // Do not cross into the JVM or allocate a payload for a skipped channel.
     fn with_slot<T>(&self, missing: T, call: impl FnOnce(i32) -> Result<T>) -> Result<T> {
-        match self.slot.get() {
-            Some(&slot) => call(slot),
+        match self.active_slot() {
+            Some(slot) => call(slot),
             None => Ok(missing),
         }
     }
@@ -229,9 +236,12 @@ fn activate(
     for (channel, receive) in entries {
         let slot = i32::try_from(active.len()).map_err(|_| invalid())?;
         if register(slot, channel)? {
-            channel.slot.set(slot).map_err(|_| invalid())?;
             active.push((channel, receive));
         }
+    }
+    // A Java exception on any registration leaves every channel unassigned.
+    for (slot, (channel, _)) in active.iter().enumerate() {
+        channel.slot.set(slot as i32).map_err(|_| invalid())?;
     }
     Ok(active)
 }
@@ -333,7 +343,8 @@ mod tests {
         );
         assert_eq!(active.len(), 2);
         assert_eq!(active[1].0.name, "mod:right");
-        assert!(A.is_registered() && C.is_registered() && !B.is_registered());
+        assert!(!A.is_registered() && !B.is_registered() && !C.is_registered());
+        assert_eq!(B.slot.get(), None);
         assert_eq!(A.slot.get(), Some(&0));
         assert_eq!(C.slot.get(), Some(&1));
         assert_eq!(
@@ -346,6 +357,38 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
+    }
+
+    #[test]
+    fn failed_registration_never_exposes_an_earlier_channel() {
+        static A: PlayChannel = PlayChannel::new("mod:first", 8, 8);
+        static B: PlayChannel = PlayChannel::new("mod:fails", 8, 8);
+        static C: PlayChannel = PlayChannel::new("mod:last", 8, 8);
+        let receive: Receiver = |_, _, _| Ok(());
+        let mut attempts = 0;
+        let result = activate(
+            vec![(&A, receive), (&B, receive), (&C, receive)],
+            |slot, _| {
+                attempts += 1;
+                if slot == 0 {
+                    return Ok(true);
+                }
+                std::thread::scope(|scope| {
+                    scope.spawn(|| {
+                        assert!(A.slot.get().is_none());
+                        assert!(!A.is_registered());
+                        assert!(!A.with_slot(false, |_| panic!("used partial slot")).unwrap());
+                    });
+                });
+                Err(invalid())
+            },
+        );
+        assert!(result.is_err());
+        assert_eq!(attempts, 2);
+        for channel in [&A, &B, &C] {
+            assert!(channel.slot.get().is_none());
+            assert!(!channel.is_registered());
+        }
     }
 
     #[test]
