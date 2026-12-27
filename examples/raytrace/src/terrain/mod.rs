@@ -10,6 +10,7 @@ use fabric::client::sections::{Change, Stream};
 use crate::mesh::Mesh;
 use std::{
     collections::{BTreeMap, BTreeSet},
+    io,
     sync::{Arc, Mutex, mpsc},
     thread,
 };
@@ -136,7 +137,7 @@ struct Worker {
 }
 
 impl Worker {
-    fn start() -> std::io::Result<Self> {
+    fn start() -> io::Result<Self> {
         let (submit, work) = mpsc::sync_channel::<Region>(1);
         let (done, receive) = mpsc::sync_channel(1);
         let handle = thread::Builder::new()
@@ -174,33 +175,36 @@ impl Worker {
 
     // Exactly one batch in flight. While it runs, newer writes to the same
     // section coalesce. Never wait for a meshing worker on a live frame.
-    fn poll(&mut self, epoch: u64) -> Option<Changes> {
+    fn poll(&mut self, epoch: u64, region: &mut Region) -> io::Result<Option<Changes>> {
         let result = match self.receive.try_recv() {
             Ok(value) => {
                 self.pending = false;
                 Some(value)
             }
             Err(mpsc::TryRecvError::Empty) => None,
-            Err(mpsc::TryRecvError::Disconnected) => panic!("terrain worker stopped"),
+            Err(mpsc::TryRecvError::Disconnected) => return Err(io::ErrorKind::BrokenPipe.into()),
         };
-        let mut region = current();
         if !self.pending && !region.dirty.is_empty() {
-            self.submit
-                .as_ref()
-                .expect("live worker")
-                .try_send(region.changes())
-                .expect("one outstanding request");
+            let queue = self.submit.as_ref().ok_or(io::ErrorKind::BrokenPipe)?;
+            if let Err(failed) = queue.try_send(region.changes()) {
+                let (work, error) = match failed {
+                    mpsc::TrySendError::Disconnected(work) => (work, io::ErrorKind::BrokenPipe),
+                    mpsc::TrySendError::Full(work) => (work, io::ErrorKind::WouldBlock),
+                };
+                region.dirty = work.dirty;
+                return Err(error.into());
+            }
             self.pending = true;
         }
         if epoch != region.epoch {
             // Never draw the previous dimension while its replacement loads.
-            return Some(Changes {
+            return Ok(Some(Changes {
                 epoch: region.epoch,
                 sections: Vec::new(),
                 lights: lights::Grid::default(),
-            });
+            }));
         }
-        result.filter(|v| v.epoch == region.epoch)
+        Ok(result.filter(|v| v.epoch == region.epoch))
     }
 }
 
@@ -216,6 +220,62 @@ impl Drop for Worker {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn channels() -> (Worker, mpsc::Receiver<Region>, mpsc::SyncSender<Changes>) {
+        let (submit, work) = mpsc::sync_channel(1);
+        let (done, receive) = mpsc::sync_channel(1);
+        let worker = Worker {
+            submit: Some(submit),
+            receive,
+            handle: None,
+            pending: false,
+        };
+        (worker, work, done)
+    }
+
+    #[test]
+    fn a_failed_worker_reports_an_error_and_preserves_queued_edits() {
+        let (mut worker, work, done) = channels();
+        let mut region = Region::new();
+        region.update([0; 3], Some(Arc::new([1; 4096])));
+        drop(work);
+        assert!(worker.poll(0, &mut region).is_err());
+        assert!(region.dirty.contains(&[0; 3]));
+        drop(done);
+        assert!(worker.poll(0, &mut region).is_err());
+    }
+
+    #[test]
+    fn world_reset_discards_the_old_mesh_and_coalesces_edits_during_rebuild() {
+        let (mut worker, work, done) = channels();
+        let mut region = Region::new();
+        region.update([0; 3], Some(Arc::new([1; 4096])));
+        assert!(worker.poll(0, &mut region).unwrap().is_none());
+        let previous = work.try_recv().unwrap();
+
+        region = Region {
+            epoch: 1,
+            ..Region::new()
+        };
+        region.update([0; 3], Some(Arc::new([2; 4096])));
+        let reset = worker.poll(0, &mut region).unwrap().unwrap();
+        assert_eq!(reset.epoch, 1);
+        assert!(reset.sections.is_empty());
+        region.update([0; 3], Some(Arc::new([3; 4096])));
+        assert!(work.try_recv().is_err());
+
+        done.try_send(Changes {
+            epoch: previous.epoch,
+            sections: vec![([0; 3], None)],
+            lights: lights::Grid::default(),
+        })
+        .unwrap();
+        assert!(worker.poll(1, &mut region).unwrap().is_none());
+        let replacement = work.try_recv().unwrap();
+        assert_eq!(replacement.epoch, 1);
+        assert_eq!(replacement.cells[&[0; 3]][0], 3);
+        assert!(region.dirty.is_empty());
+    }
 
     #[test]
     fn changing_or_unloading_a_section_invalidates_both_sides_of_its_seam() {

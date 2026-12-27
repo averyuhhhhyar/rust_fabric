@@ -1,6 +1,6 @@
 //! Each replacement references immutable BLASes. Hold on to old material
 //! tables and handles until the renderer's two-deep submission ring retires.
-use super::{Changes, Pos, Worker};
+use super::{Changes, Pos, Worker, current};
 use crate::{
     acceleration::{Acceleration, Batch, Structure},
     buffer::Buffer,
@@ -138,7 +138,17 @@ impl Index {
         {
             self.retired.pop_front();
         }
-        if let Some(changes) = self.worker.poll(self.epoch) {
+        // Drop the region lock before uploading any data. A lost worker
+        // should go through the normal disable/continue screen, even if it
+        // exited between an empty poll and the next submission.
+        let pending = self
+            .worker
+            .poll(self.epoch, &mut current())
+            .map_err(|error| {
+                eprintln!("Ray tracing terrain worker stopped: {error}");
+                vk::Result::ERROR_INITIALIZATION_FAILED
+            })?;
+        if let Some(changes) = pending {
             self.update(frame, changes)?;
         }
         if let Some(snapshot) = &mut self.active {

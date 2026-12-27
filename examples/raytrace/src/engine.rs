@@ -54,7 +54,7 @@ pub fn install() {
         errors: &[
             "This device could not enable Vulkan ray queries.",
             "The GPU could not compile the shaders.",
-            "The renderer reported a Vulkan error.",
+            "The renderer could not finish the frame.",
             "Select Vulkan in Video Settings and restart.",
         ],
         continue_hint: "Continue to play without ray tracing.",
