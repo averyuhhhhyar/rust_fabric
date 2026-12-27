@@ -192,7 +192,9 @@ pub(super) fn run(call: &mut Call, args: &mut Arguments) -> Result<()> {
         )
     };
     args.finish()?;
-    let region = call.region()?;
+    // HeightMap and SnowHeightMap both use the full X/Z rectangle,
+    // including columns outside the selected shape.
+    let region = call.selection()?.bounds;
     let changed = apply(call, region, iterations, snow_depth, mask.as_mut(), None, 5)?;
     let subject = if snow { "Snow" } else { "Terrain" };
     call.info(format!(
