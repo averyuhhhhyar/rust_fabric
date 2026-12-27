@@ -15,6 +15,8 @@ import com.sk89q.worldedit.util.Location;
 import com.sk89q.worldedit.util.auth.AuthorizationException;
 import com.sk89q.worldedit.util.formatting.text.TranslatableComponent;
 import com.sk89q.worldedit.world.block.BaseBlock;
+import com.sk89q.worldedit.world.gamemode.GameMode;
+import com.sk89q.worldedit.world.gamemode.GameModes;
 import com.sk89q.worldedit.world.item.ItemTypes;
 import dev.rustfabric.worldedit.DirectionValues;
 import java.io.File;
@@ -29,6 +31,9 @@ public abstract class AbstractPlayerActor implements Actor, Player, Cloneable {
     public void checkPermission(String permission) throws AuthorizationException {
         if (!hasPermission(permission)) throw new AuthorizationException();
     }
+
+    public GameMode getGameMode() { return GameModes.SURVIVAL; }
+    public void setGameMode(GameMode mode) {}
 
     public boolean isHoldingPickAxe() {
         var type = getItemInHand(HandSide.MAIN_HAND).getType();

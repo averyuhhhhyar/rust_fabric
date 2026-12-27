@@ -5,8 +5,11 @@ package dev.rustfabric.worldedit.tests;
 import com.mojang.authlib.GameProfile;
 import com.sk89q.worldedit.NotABlockException;
 import com.sk89q.worldedit.WorldEdit;
+import com.sk89q.worldedit.blocks.BaseItem;
 import com.sk89q.worldedit.coremc.internal.CoreMcPlayer;
 import com.sk89q.worldedit.extension.platform.Capability;
+import com.sk89q.worldedit.extent.inventory.BlockBag;
+import com.sk89q.worldedit.extent.inventory.OutOfBlocksException;
 import com.sk89q.worldedit.fabric.FabricAdapter;
 import com.sk89q.worldedit.internal.cui.SelectionMinMaxEvent;
 import com.sk89q.worldedit.internal.cui.SelectionPointEvent;
@@ -14,8 +17,14 @@ import com.sk89q.worldedit.internal.cui.SelectionShapeEvent;
 import com.sk89q.worldedit.math.BlockVector3;
 import com.sk89q.worldedit.util.Direction;
 import com.sk89q.worldedit.util.HandSide;
+import com.sk89q.worldedit.util.Location;
 import com.sk89q.worldedit.util.SideEffectSet;
 import com.sk89q.worldedit.util.formatting.text.TextComponent;
+import com.sk89q.worldedit.world.block.BlockState;
+import com.sk89q.worldedit.world.gamemode.GameModes;
+import com.sk89q.worldedit.world.item.ItemTypes;
+import com.sk89q.worldedit.world.weather.WeatherType;
+import com.sk89q.worldedit.world.weather.WeatherTypes;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.embedded.EmbeddedChannel;
 import io.netty.util.ReferenceCountUtil;
@@ -178,6 +187,9 @@ public final class PlayerTest {
         var adapter = FabricAdapter.get();
         var level = test.getLevel();
         var world = actor.getWorld();
+        test.assertTrue(actor.getInventoryBlockBag() == null, "Unexpected inventory bag");
+        test.assertTrue(actor.getGameMode() == GameModes.SURVIVAL, "CoreMC mode default");
+        weather(test, actor);
         test.assertTrue(adapter.toNativeWorld(world) == level && world.isValid(), "World identity");
         var platform = WorldEdit.getInstance().getPlatformManager().queryCapability(Capability.GAME_HOOKS);
         test.assertTrue(platform.matchWorld(world) == world, "Platform world ownership");
@@ -197,5 +209,72 @@ public final class PlayerTest {
         test.assertTrue(world.setBlock(point, adapter.fromNativeBlockState(Blocks.STONE.defaultBlockState())),
             "Block replacement");
         test.assertTrue(level.getBlockState(pos).is(Blocks.STONE), "Write did not reach the world");
+        world.checkLoadedChunk(point);
+        var stone = world.getBlock(point);
+        test.assertTrue(world.canPlaceAt(point, stone), "Block placement check");
+        var mask = world.createLiquidMask();
+        test.assertTrue(!mask.test(point), "Stone accepted as liquid");
+        level.setBlockAndUpdate(pos, Blocks.WATER.defaultBlockState());
+        test.assertTrue(mask.test(point), "Water rejected as liquid");
+        level.setBlockAndUpdate(pos, Blocks.DIRT.defaultBlockState());
+        level.setBlockAndUpdate(pos.above(), Blocks.AIR.defaultBlockState());
+        test.assertTrue(world.useItem(point, new BaseItem(ItemTypes.WOODEN_HOE), Direction.UP), "Hoe use");
+        test.assertTrue(level.getBlockState(pos).is(Blocks.FARMLAND), "Missing hoe result");
+        world.simulateBlockMine(point);
+        test.assertTrue(level.getBlockState(pos).isAir(), "Mining failed");
+        bag(test, stone, world.getBlock(point));
+    }
+
+    private static void bag(GameTestHelper test, BlockState stone, BlockState air) throws Exception {
+        var bag = new BlockBag() {
+            int fetched;
+            int stored;
+            @Override public void fetchBlock(BlockState state) throws OutOfBlocksException {
+                if (++fetched == 1) throw new OutOfBlocksException();
+            }
+            @Override public void storeBlock(BlockState state, int amount) { stored += amount; }
+            @Override public void flushChanges() {}
+            @Override public void addSourcePosition(Location point) {}
+            @Override public void addSingleSourcePosition(Location point) {}
+        };
+        bag.storeDroppedBlock(null);
+        bag.storeDroppedBlock(air);
+        bag.fetchPlacedBlock(air);
+        test.assertTrue(bag.fetched == 0 && bag.stored == 0, "Air consumed inventory");
+        bag.fetchPlacedBlock(stone);
+        test.assertTrue(bag.fetched == 2 && bag.peekBlock(stone), "Fetch retry");
+        bag.storeDroppedBlock(stone);
+        test.assertTrue(bag.stored == 2 && bag.fetched == 3, "Bag balance");
+    }
+
+    private static void weather(GameTestHelper test, CoreMcPlayer actor) {
+        var world = actor.getWorld();
+        var data = test.getLevel().getServer().getWeatherData();
+        int clear = data.getClearWeatherTime();
+        int rain = data.getRainTime();
+        int thunder = data.getThunderTime();
+        boolean raining = data.isRaining();
+        boolean thundering = data.isThundering();
+        try {
+            world.setWeather(WeatherTypes.CLEAR, 71);
+            test.assertTrue(world.getWeather() == WeatherTypes.CLEAR && world.getRemainingWeatherDuration() == 71,
+                "Clear weather");
+            world.setWeather(WeatherTypes.RAIN, 21);
+            test.assertTrue(world.getWeather() == WeatherTypes.RAIN && world.getRemainingWeatherDuration() == 21,
+                "Rain");
+            world.setWeather(WeatherTypes.THUNDER_STORM, 7);
+            world.setWeather(WeatherTypes.RAIN, 22);
+            world.setWeather(new WeatherType("clear"));
+            test.assertTrue(world.getWeather() == WeatherTypes.THUNDER_STORM && world.getRemainingWeatherDuration() == 7,
+                "Thunder precedence or noncanonical type");
+            world.setWeather(WeatherTypes.CLEAR);
+            test.assertTrue(world.getRemainingWeatherDuration() == 0, "Default duration");
+        } finally {
+            data.setClearWeatherTime(clear);
+            data.setRainTime(rain);
+            data.setThunderTime(thunder);
+            data.setRaining(raining);
+            data.setThundering(thundering);
+        }
     }
 }

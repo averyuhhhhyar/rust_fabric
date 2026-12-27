@@ -4,11 +4,18 @@
 package com.sk89q.worldedit.coremc.internal;
 
 import com.google.common.collect.Sets;
+import com.sk89q.worldedit.blocks.BaseItem;
+import com.sk89q.worldedit.blocks.BaseItemStack;
 import com.sk89q.worldedit.entity.BaseEntity;
 import com.sk89q.worldedit.entity.Entity;
+import com.sk89q.worldedit.function.mask.AbstractExtentMask;
+import com.sk89q.worldedit.function.mask.Mask;
 import com.sk89q.worldedit.internal.Constants;
+import com.sk89q.worldedit.math.BlockVector2;
 import com.sk89q.worldedit.math.BlockVector3;
+import com.sk89q.worldedit.math.Vector3;
 import com.sk89q.worldedit.regions.Region;
+import com.sk89q.worldedit.util.Direction;
 import com.sk89q.worldedit.util.Location;
 import com.sk89q.worldedit.util.SideEffect;
 import com.sk89q.worldedit.util.SideEffectSet;
@@ -19,6 +26,9 @@ import com.sk89q.worldedit.world.biome.BiomeType;
 import com.sk89q.worldedit.world.block.BaseBlock;
 import com.sk89q.worldedit.world.block.BlockState;
 import com.sk89q.worldedit.world.block.BlockStateHolder;
+import com.sk89q.worldedit.world.item.ItemTypes;
+import com.sk89q.worldedit.world.weather.WeatherType;
+import com.sk89q.worldedit.world.weather.WeatherTypes;
 import dev.rustfabric.worldedit.NativeNbt;
 import java.lang.ref.WeakReference;
 import java.nio.file.Path;
@@ -34,16 +44,24 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.Clearable;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.biome.Biome;
+import net.minecraft.world.level.block.LiquidBlock;
+import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.PalettedContainer;
-import net.minecraft.world.level.storage.LevelResource;
+import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.dimension.DimensionType;
+import net.minecraft.world.level.storage.LevelResource;
 import net.minecraft.world.level.storage.ServerLevelData;
 import net.minecraft.world.level.storage.TagValueOutput;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
 
 /** The platform owns the live server. Region references must not pin a dimension. */
 public final class CoreMcWorld extends AbstractWorld {
@@ -87,6 +105,65 @@ public final class CoreMcWorld extends AbstractWorld {
     public int getMaxY() { return getWorld().getMaxY(); }
     public BlockVector3 getSpawnPosition() {
         return platform.getAdapter().adapt(getWorld().getLevelData().getRespawnData().pos());
+    }
+
+    @Override
+    public Mask createLiquidMask() {
+        return new AbstractExtentMask(this) {
+            @Override public boolean test(BlockVector3 point) {
+                getWorld(); // Also check ownership if the mask was rebound to another extent.
+                var state = getExtent().getBlock(point);
+                return platform.getAdapter().toNativeBlockState(state).getBlock() instanceof LiquidBlock;
+            }
+        };
+    }
+
+    private WeakReference<CoreMcFakePlayer> itemUser;
+
+    @Override
+    public boolean useItem(BlockVector3 position, BaseItem item, Direction face) {
+        var level = getWorld();
+        var adapter = platform.getAdapter();
+        var stack = adapter.toNativeItemStack(new BaseItemStack(item.getType(), item.getNbtReference(), 1));
+        var user = itemUser == null ? null : itemUser.get();
+        if (user == null) user = new CoreMcFakePlayer(level);
+        // A nested use from an item callback needs a different player.
+        itemUser = null;
+        var hand = InteractionHand.MAIN_HAND;
+        user.setItemInHand(hand, stack);
+        var vector = face.toVector();
+        user.absSnapTo(position.x(), position.y(), position.z(), (float) vector.toYaw(), (float) vector.toPitch());
+        var pos = adapter.toBlockPos(position);
+        var hit = new BlockHitResult(adapter.toVec3(position), adapter.adapt(face), pos, false);
+        boolean consumed = stack.useOn(new UseOnContext(user, hand, hit)).consumesAction()
+            || level.getBlockState(pos).useItemOn(stack, level, user, hand, hit).consumesAction()
+            || stack.getItem().use(level, user, hand).consumesAction();
+        user.setItemInHand(hand, ItemStack.EMPTY);
+        itemUser = new WeakReference<>(user);
+        return consumed;
+    }
+
+    @Override
+    public void dropItem(Vector3 position, BaseItemStack item) {
+        var level = getWorld();
+        Objects.requireNonNull(position);
+        if (item.getType() == ItemTypes.AIR) return;
+        var stack = platform.getAdapter().toNativeItemStack(item);
+        var entity = new ItemEntity(level, position.x(), position.y(), position.z(), stack);
+        entity.setPickUpDelay(10);
+        level.addFreshEntity(entity);
+    }
+
+    @Override
+    public void simulateBlockMine(BlockVector3 position) {
+        getWorld().destroyBlock(platform.getAdapter().toBlockPos(position), true);
+    }
+
+    @Override
+    public boolean canPlaceAt(BlockVector3 point, BlockState state) {
+        var level = getWorld();
+        var adapter = platform.getAdapter();
+        return adapter.toNativeBlockState(state).canSurvive(level, adapter.toBlockPos(point));
     }
 
     public BlockState getBlock(BlockVector3 position) {
@@ -191,6 +268,73 @@ public final class CoreMcWorld extends AbstractWorld {
         tag.getList("Passengers").ifPresent(children -> {
             for (int i = 0; i < children.size(); i++) removeIdentity(children.getCompoundOrEmpty(i));
         });
+    }
+
+    @Override
+    public void checkLoadedChunk(BlockVector3 position) {
+        getWorld().getChunk(platform.getAdapter().toBlockPos(position));
+    }
+
+    @Override
+    public void fixAfterFastMode(Iterable<BlockVector2> chunks) { fixLighting(chunks); }
+
+    @Override
+    public void sendBiomeUpdates(Iterable<BlockVector2> chunks) {
+        var level = getWorld();
+        var loaded = new ArrayList<ChunkAccess>();
+        for (var chunk : chunks) {
+            loaded.add(level.getChunk(chunk.x(), chunk.z(), ChunkStatus.BIOMES, false));
+        }
+        level.getChunkSource().chunkMap.resendBiomesForChunks(loaded);
+    }
+
+    @Override
+    public void fixLighting(Iterable<BlockVector2> chunks) {
+        var level = getWorld();
+        var light = level.getChunkSource().getLightEngine();
+        for (var chunk : chunks) {
+            var target = level.getChunk(chunk.x(), chunk.z(), ChunkStatus.INITIALIZE_LIGHT);
+            light.lightChunk(target, false).exceptionally(error -> {
+                System.getLogger(CoreMcWorld.class.getName()).log(System.Logger.Level.WARNING,
+                    "Failed to relight chunk at " + chunk, error);
+                return null;
+            });
+        }
+    }
+
+    @Override
+    public WeatherType getWeather() {
+        var data = getWorld().getServer().getWeatherData();
+        if (data.isThundering()) return WeatherTypes.THUNDER_STORM;
+        return data.isRaining() ? WeatherTypes.RAIN : WeatherTypes.CLEAR;
+    }
+
+    @Override
+    public long getRemainingWeatherDuration() {
+        var data = getWorld().getServer().getWeatherData();
+        if (data.isThundering()) return data.getThunderTime();
+        return data.isRaining() ? data.getRainTime() : data.getClearWeatherTime();
+    }
+
+    @Override
+    public void setWeather(WeatherType type) { setWeather(type, 0); }
+
+    @Override
+    public void setWeather(WeatherType type, long duration) {
+        var data = getWorld().getServer().getWeatherData();
+        if (type == WeatherTypes.CLEAR) {
+            data.setRaining(false);
+            data.setThundering(false);
+            data.setClearWeatherTime((int) duration);
+        } else if (type == WeatherTypes.RAIN) {
+            data.setClearWeatherTime(0);
+            data.setRaining(true);
+            data.setRainTime((int) duration);
+        } else if (type == WeatherTypes.THUNDER_STORM) {
+            data.setClearWeatherTime(0);
+            data.setThundering(true);
+            data.setThunderTime((int) duration);
+        }
     }
 
     @Override public int hashCode() { return getWorld().hashCode(); }

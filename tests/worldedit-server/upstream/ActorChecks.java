@@ -5,6 +5,8 @@ import com.sk89q.worldedit.NotABlockException;
 import com.sk89q.worldedit.blocks.BaseItemStack;
 import com.sk89q.worldedit.entity.BaseEntity;
 import com.sk89q.worldedit.extension.platform.AbstractPlayerActor;
+import com.sk89q.worldedit.extension.platform.Platform;
+import com.sk89q.worldedit.extent.inventory.BlockBag;
 import com.sk89q.worldedit.math.BlockVector3;
 import com.sk89q.worldedit.math.Vector3;
 import com.sk89q.worldedit.session.SessionKey;
@@ -19,7 +21,12 @@ import com.sk89q.worldedit.world.NullWorld;
 import com.sk89q.worldedit.world.World;
 import com.sk89q.worldedit.world.block.BlockStateHolder;
 import com.sk89q.worldedit.world.block.BlockType;
+import com.sk89q.worldedit.world.gamemode.GameModes;
 import com.sk89q.worldedit.world.item.ItemType;
+import com.sk89q.worldedit.world.weather.WeatherTypes;
+import java.lang.reflect.Proxy;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 
@@ -59,6 +66,7 @@ public final class ActorChecks {
                 @Override public BlockType getBlockType() { return null; }
             });
         }
+        public BlockBag getInventoryBlockBag() { return null; }
         public void giveItem(BaseItemStack item) { throw new AssertionError(); }
         public <B extends BlockStateHolder<B>> void sendFakeBlock(BlockVector3 pos, B block) { throw new AssertionError(); }
         public BaseEntity getState() { throw new AssertionError(); }
@@ -67,6 +75,15 @@ public final class ActorChecks {
 
     public static void main(String[] args) throws Exception {
         var actor = new Visitor();
+        assert GameModes.get("adventure") == GameModes.ADVENTURE;
+        assert GameModes.get("unknown") == null;
+        actor.setGameMode(GameModes.SPECTATOR);
+        assert actor.getGameMode() == GameModes.SURVIVAL;
+        var world = actor.getWorld();
+        world.setWeather(WeatherTypes.RAIN, 8);
+        assert world.getWeather() == WeatherTypes.CLEAR && world.getRemainingWeatherDuration() == 0;
+        assert WeatherTypes.get("thunder_storm") == WeatherTypes.THUNDER_STORM;
+        effects();
         assert actor.isPlayer() && actor.getExtent() == actor.getWorld();
         assert actor.getName().equals(actor.getDisplayName());
         assert actor.getBlockOn().toVector().equals(Vector3.at(-1, 1, -3));
@@ -128,5 +145,44 @@ public final class ActorChecks {
         actor.location = actor.location.setDirection(Float.NaN, 0);
         assert actor.getCardinalDirection() == null;
         System.out.println("RF_ACTOR compass edges and offset OK");
+    }
+
+    @SuppressWarnings("deprecation")
+    private static void effects() {
+        var played = new ArrayList<Integer>();
+        var level = new NullWorld() {
+            @Override public boolean playEffect(Vector3 point, int id, int data) {
+                assert id == 2001 && data == 9;
+                played.add((int) point.x());
+                return true;
+            }
+        };
+        var block = new BlockType("test:block") {
+            @Override public int getLegacyId() { return 9; }
+        };
+        var scheduled = new ArrayList<Runnable>();
+        var scheduler = (Platform) Proxy.newProxyInstance(Platform.class.getClassLoader(),
+            new Class<?>[] { Platform.class }, (self, method, args) -> {
+                assert method.getName().equals("schedule") && args[0].equals(0L) && args[1].equals(1L);
+                scheduled.add((Runnable) args[2]);
+                return scheduled.size() == 1 ? -1 : 42;
+            });
+        assert !level.queueBlockBreakEffect(scheduler, BlockVector3.ZERO, block, -1);
+        for (int x = 6; x > 0; x--) {
+            assert level.queueBlockBreakEffect(scheduler, BlockVector3.at(x, 0, 0), block, x);
+        }
+        assert scheduled.size() == 2 && played.isEmpty();
+        var tick = scheduled.getLast();
+        tick.run();
+        assert played.equals(List.of(1, 2));
+        tick.run();
+        assert played.equals(List.of(1, 2, 3));
+        for (int i = 0; i < 4; i++) tick.run();
+        assert played.equals(List.of(1, 2, 3, 4, 5, 6));
+        for (int i = 0; i < 99; i++) {
+            assert level.queueBlockBreakEffect(scheduler, BlockVector3.ZERO, block, i);
+        }
+        tick.run();
+        assert played.size() == 36;
     }
 }

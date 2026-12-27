@@ -6,6 +6,7 @@ package com.sk89q.worldedit.coremc.internal;
 import com.sk89q.worldedit.blocks.BaseItemStack;
 import com.sk89q.worldedit.entity.BaseEntity;
 import com.sk89q.worldedit.extension.platform.AbstractPlayerActor;
+import com.sk89q.worldedit.extent.inventory.BlockBag;
 import com.sk89q.worldedit.internal.cui.CUIEvent;
 import com.sk89q.worldedit.math.BlockVector3;
 import com.sk89q.worldedit.math.Vector3;
@@ -74,6 +75,9 @@ public class CoreMcPlayer extends AbstractPlayerActor {
         var held = getPlayer().getItemInHand(side);
         return platform.getAdapter().fromNativeItemStack(held);
     }
+
+    // The CoreMC platform does not supply an inventory-backed block bag.
+    @Override public BlockBag getInventoryBlockBag() { return null; }
 
     public void giveItem(BaseItemStack item) {
         getPlayer().getInventory().add(platform.getAdapter().toNativeItemStack(item));

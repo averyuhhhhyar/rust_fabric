@@ -6,6 +6,7 @@ package com.sk89q.worldedit.entity;
 import com.sk89q.worldedit.WorldEditException;
 import com.sk89q.worldedit.blocks.BaseItemStack;
 import com.sk89q.worldedit.extension.platform.Actor;
+import com.sk89q.worldedit.extent.inventory.BlockBag;
 import com.sk89q.worldedit.internal.util.DeprecationUtil;
 import com.sk89q.worldedit.internal.util.NonAbstractForCompatibility;
 import com.sk89q.worldedit.math.BlockVector3;
@@ -16,6 +17,7 @@ import com.sk89q.worldedit.util.Location;
 import com.sk89q.worldedit.world.World;
 import com.sk89q.worldedit.world.block.BaseBlock;
 import com.sk89q.worldedit.world.block.BlockStateHolder;
+import com.sk89q.worldedit.world.gamemode.GameMode;
 
 public interface Player extends Entity, Actor {
     World getWorld();
@@ -25,6 +27,9 @@ public interface Player extends Entity, Actor {
     BaseItemStack getItemInHand(HandSide hand);
     BaseBlock getBlockInHand(HandSide hand) throws WorldEditException;
     void giveItem(BaseItemStack item);
+    BlockBag getInventoryBlockBag();
+    GameMode getGameMode();
+    void setGameMode(GameMode mode);
     <B extends BlockStateHolder<B>> void sendFakeBlock(BlockVector3 position, B block);
 
     @Deprecated default Location getBlockIn() { return getBlockLocation(); }
