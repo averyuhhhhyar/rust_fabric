@@ -1,0 +1,16 @@
+import net.fabricmc.fabric.api.client.render.fluid.v1.FluidRenderingRegistry;
+import net.minecraft.client.color.block.BlockTintSources;
+import net.minecraft.client.renderer.block.FluidModel;
+import net.minecraft.client.resources.model.sprite.Material;
+
+/** Only resolved by the client entrypoint. Fabric rebakes the models on reload. */
+final class ContentFluidModels {
+    private ContentFluidModels() {}
+
+    static void install() {
+        ContentFluids.models().forEach((fluid, model) ->
+            FluidRenderingRegistry.register(fluid, new FluidModel.Unbaked(
+                new Material(model.still()), new Material(model.flowing()), null,
+                model.tint() == null ? null : BlockTintSources.constant(model.tint()))));
+    }
+}

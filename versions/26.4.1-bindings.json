@@ -25,6 +25,11 @@
       "classes": "7e5192d88a1a601471e3e4872ae668929daf822e2391a729aacfbd923e476ca5",
       "sources": "a4054ef0f919e7144af71a2eedf3aa0dbe9c74250fc3f547cbf299e672ba8265"
     },
+    "fabric-convention-tags-v2": {
+      "version": "4.12.6+a5185b5eed",
+      "classes": "638d435952bbb04b1757917e07d4b9c123449789c3e66ad9abec5cb6f9333603",
+      "sources": "cb860145955a9d3f6eabd4dda5f1ee4504645c952384a607d1ca179ddb851021"
+    },
     "fabric-creative-tab-api-v1": {
       "version": "5.0.33+d014d2f6ed",
       "classes": "3d581372ea11f3f6cf2679d846b9ba68c3215649be2fb0f69d1885c717445b9f",

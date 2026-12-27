@@ -200,7 +200,11 @@ fn inventory(tools: &Tools) -> Result<(String, Inventory)> {
     }
     for event in events {
         for owner in event.owners() {
-            bind(&mut owners, owner, &event.name, EVENT, event.key())?;
+            let (name, descriptor) = match event.screen_factory.as_deref() {
+                Some(name) => (name, fabric_codegen::SCREEN_FACTORY_DESCRIPTOR),
+                None => (event.name.as_str(), EVENT),
+            };
+            bind(&mut owners, owner, name, descriptor, event.key())?;
         }
     }
     for entry in fabric_codegen::projected_members() {

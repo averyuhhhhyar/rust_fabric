@@ -338,7 +338,7 @@ fn neutral(policy: Policy) -> u8 {
         Policy::FirstNonPass => InteractionResult::Pass.code(),
         Policy::FirstEventResult => EventResult::Pass.code(),
         Policy::FirstTriState => TriState::Default.code(),
-        Policy::Ordered => 0,
+        Policy::Ordered | Policy::Consume => 0,
         Policy::StopOnTrue | Policy::FirstNonNull | Policy::FirstSleepingProblem => 0,
         Policy::ChainDirection | Policy::ChainComponent | Policy::ChainPosition => {
             unreachable!("a chain starts with its input value")
@@ -370,6 +370,24 @@ fn decide<T: Clone>(
         }
     }
     Ok(result)
+}
+
+// The final Fabric result counts only our own votes. The incoming flag
+// still propagates to every callback, even if none of them vote to consume.
+fn consume<T: Clone>(
+    callbacks: &List<T>,
+    mut args: Arguments<'_, '_>,
+    mut vote: impl FnMut(&T, &Arguments<'_, '_>) -> Result<u8>,
+) -> Result<u8> {
+    let mut consumed = 0;
+    callbacks.call(|f| {
+        if vote(f, &args)? != 0 {
+            args.slots[5] = Stored::Consumed;
+            consumed = 1;
+        }
+        Ok(())
+    })?;
+    Ok(consumed)
 }
 
 // CHAIN passes even a null result to the next callback. Keep the changing
@@ -409,6 +427,11 @@ fn run(
     let callbacks = listeners(&ORDINARY, event);
     let active = |slot| fabric_bindings::FILTERS.is_empty() || mask.contains(slot);
     if policy != Policy::Notify {
+        if policy == Policy::Consume {
+            return consume(&callbacks, args, |f, current| {
+                invoke(&f.callback, current, guard.nested)
+            });
+        }
         if policy == Policy::ChainDirection {
             return chain_direction(&callbacks, args, |f, current| {
                 invoke(&f.callback, current, guard.nested)
@@ -923,6 +946,35 @@ mod tests {
             })?;
             assert_eq!((result, calls), (expected, count), "{policy:?}");
         }
+        Ok(())
+    }
+
+    #[test]
+    fn mouse_consumption_forwards_prior_votes_without_skipping_or_leaking() -> Result<()> {
+        let mut seen = vec![];
+        let listeners = List::Many(Arc::new(vec![0, 1, 0]));
+        let result = consume(&listeners, empty_args(), |vote, args| {
+            seen.push(matches!(args.slots[5], Stored::Consumed));
+            assert_eq!(
+                consume(&List::One(()), empty_args(), |_, nested| {
+                    assert!(!matches!(nested.slots[5], Stored::Consumed));
+                    Ok(1)
+                })?,
+                1
+            );
+            Ok(*vote)
+        })?;
+        assert_eq!(seen, [false, false, true]);
+        assert_eq!(result, 1);
+        let mut initial = empty_args();
+        initial.slots[5] = Stored::Consumed;
+        assert_eq!(
+            consume(&List::One(()), initial, |_, args| {
+                assert!(matches!(args.slots[5], Stored::Consumed));
+                Ok(0)
+            })?,
+            0
+        );
         Ok(())
     }
 

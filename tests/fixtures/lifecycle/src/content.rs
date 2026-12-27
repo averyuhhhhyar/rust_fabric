@@ -141,6 +141,8 @@ fn use_tank(level: &Level<'_, '_>, at: BlockPos) -> fabric::Result<InteractionRe
     Ok(InteractionResult::SuccessServer)
 }
 
+const NECTAR: &str = "rustfabric_lifecycle:nectar";
+
 fn hand_transfer(
     player: &Player<'_, '_>,
     at: BlockPos,
@@ -149,6 +151,7 @@ fn hand_transfer(
     let source = FluidPort::new(at, None);
     let water = FluidKey::parse("minecraft:water").unwrap();
     let hand = InteractionHand::OffHand;
+    let nectar = FluidKey::parse(NECTAR).unwrap();
     let ok = match stage {
         27 => {
             source.fill_hand(player, hand, water, BUCKET, Transfer::Exact)? == Some(0)
@@ -162,6 +165,19 @@ fn hand_transfer(
             .is_err(),
         29 => {
             source.drain_hand(player, hand, water, BUCKET / 3, Transfer::Exact)? == Some(BUCKET / 3)
+        }
+        31 => {
+            source.drain_hand(player, hand, water, BUCKET, Transfer::Exact)? == Some(0)
+                && source.drain_hand(player, hand, nectar, BUCKET + 1, Transfer::Exact)? == Some(0)
+                && source.drain_hand(player, hand, nectar, BUCKET, Transfer::Simulate)?
+                    == Some(BUCKET)
+                && source.drain_hand(player, hand, nectar, BUCKET, Transfer::Exact)? == Some(BUCKET)
+        }
+        32 => {
+            source.fill_hand(player, hand, nectar, BUCKET - 1, Transfer::Exact)? == Some(0)
+                && source.fill_hand(player, hand, nectar, BUCKET, Transfer::Simulate)?
+                    == Some(BUCKET)
+                && source.fill_hand(player, hand, nectar, BUCKET, Transfer::Exact)? == Some(BUCKET)
         }
         _ => false,
     };
@@ -304,6 +320,16 @@ fn use_tool(
 }
 
 pub(super) fn register() -> Result<(), RegistrationError> {
+    let nectar = FluidKey::parse(NECTAR)?;
+    let liquid = fabric::content::fluid::FluidType::new(
+        "minecraft:block/water_still",
+        "minecraft:block/water_flow",
+    )?
+    .flow(10, 2, 3)
+    .light(4)
+    .tint(0xffffaa33);
+    assert_eq!(nectar.register(liquid)?, nectar);
+    assert_eq!(nectar.register(liquid), Err(RegistrationError::Duplicate));
     assert!(cached_items().is_none());
     // A dead expression must not leave resource data in the linked library.
     if false {
@@ -373,7 +399,7 @@ pub(super) fn register() -> Result<(), RegistrationError> {
                     .unwrap()
                     .find(level, at, None)?;
                 if let Some(signal) = external {
-                    if (27..=29).contains(&signal) {
+                    if matches!(signal, 27..=29 | 31 | 32) {
                         return hand_transfer(player, at, signal);
                     }
                     if signal == 30 {

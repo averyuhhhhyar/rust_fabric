@@ -1,0 +1,16 @@
+{
+  "criteria": {
+    "keep": {
+      "trigger": "minecraft:impossible"
+    },
+    "drop": {
+      "trigger": "minecraft:impossible"
+    }
+  },
+  "requirements": [
+    [
+      "keep",
+      "drop"
+    ]
+  ]
+}

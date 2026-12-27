@@ -1,7 +1,11 @@
 //! These declarations need only the vanilla recipe manager and data pack loader.
 use fabric::content::{advancement, block_tag, item_tag, recipe};
 
+#[path = "data_callbacks.rs"]
+mod callbacks;
+
 pub fn pack() {
+    callbacks::register();
     item_tag!(
         "rustfabric_lifecycle:gems",
         values = ["rustfabric_lifecycle:gem", "rustfabric_lifecycle:plain"],

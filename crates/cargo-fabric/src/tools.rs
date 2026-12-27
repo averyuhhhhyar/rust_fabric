@@ -347,6 +347,7 @@ impl Tools {
         let commands = plan.includes("server.commands");
         let permissions = plan.includes("server.permissions");
         let game = plan.includes("content.items")
+            || plan.includes("content.custom_fluids")
             || plan.includes("content.transfer_api")
             || plan.includes("content.lookups")
             || plan.includes("content.attachments")
@@ -369,6 +370,8 @@ impl Tools {
                     || game
                         && (!url.contains("/fabric-api/")
                             || url.contains("/fabric-api-base/")
+                            || plan.includes("content.custom_fluids")
+                                && url.contains("/fabric-rendering-fluids-v1/")
                             || plan.includes("content.transfer_api")
                                 && (url.contains("/fabric-api-lookup-api-v1/")
                                     || url.contains("/fabric-transfer-api-v1/"))

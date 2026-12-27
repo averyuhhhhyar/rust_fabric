@@ -7,7 +7,12 @@ mod index;
 mod lists;
 pub use index::{ApiEntry, ProjectedMember, lookup, projected_members};
 mod parse;
+/// Erased signature of Fabric's screen-scoped event accessors.
+pub const SCREEN_FACTORY_DESCRIPTOR: &str =
+    "(Lnet/minecraft/client/gui/screens/Screen;)Lnet/fabricmc/fabric/api/event/Event;";
+pub use events::screen::screen_adapters;
 pub mod statics;
+mod tags;
 pub mod usage;
 pub use events::{
     adapter, decoration_lifecycle, held_lifecycle, interaction_adapter, join_adapter,
@@ -29,7 +34,9 @@ const CATALOG: &str = include_str!("../../fabric-bindings/src/catalog.json");
 const STATICS: &str = include_str!("../../fabric-bindings/src/statics.rs");
 
 #[derive(Deserialize)]
-struct PrivateWrite {
+/// A method supplied by a Fabric module or the game. The descriptor
+/// disambiguates overloads and is checked against both source and bytecode.
+struct ExternalMethod {
     #[serde(default)]
     is_static: bool,
     module: Option<String>,
@@ -40,7 +47,7 @@ struct PrivateWrite {
 
 #[derive(Deserialize)]
 struct Projection {
-    private_writes: BTreeMap<String, PrivateWrite>,
+    private_writes: BTreeMap<String, ExternalMethod>,
     classes: BTreeMap<String, Class>,
     events: Vec<Family>,
 }
@@ -58,6 +65,9 @@ struct Class {
     writes: Vec<String>,
     #[serde(default)]
     rename: BTreeMap<String, String>,
+    /// Additional operations on this view, declared by a different Java type.
+    #[serde(default)]
+    extensions: Vec<ExternalMethod>,
 }
 
 impl Class {
@@ -79,6 +89,7 @@ impl Class {
                 )
         };
         known
+            && self.extensions.is_empty()
             && self.module.is_none()
             && !self.by_value
             && self.rename.is_empty()
@@ -103,6 +114,8 @@ struct Family {
     /// Fabric supplies a mutable context and expects modifications before return.
     #[serde(default)]
     ordered: bool,
+    #[serde(default)]
+    screen_factory: bool,
     /// A field in this owner is an exact alias, not another Fabric subscription.
     alias_owner: Option<String>,
     owner: String,
@@ -130,6 +143,8 @@ pub enum Behavior {
     Notify,
     StopOnFalse,
     StopOnTrue,
+    /// Run every listener and propagate consumption to the next.
+    Consume,
     AllTrue,
     FirstNonPass,
     FirstNonNull,
@@ -160,6 +175,9 @@ pub struct Event {
     pub owner: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub alias_owner: Option<String>,
+    /// Per-screen method name. Its result is recreated before each BEFORE_INIT.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub screen_factory: Option<String>,
     pub name: String,
     pub module: String,
     pub client: bool,
@@ -247,8 +265,13 @@ pub fn modules() -> Vec<String> {
     api.events
         .into_iter()
         .map(|e| e.module)
-        .chain(api.classes.into_values().filter_map(|c| c.module))
+        .chain(api.classes.into_values().flat_map(|c| {
+            c.module
+                .into_iter()
+                .chain(c.extensions.into_iter().filter_map(|m| m.module))
+        }))
         .chain(api.private_writes.into_values().filter_map(|w| w.module))
+        .chain([tags::MODULE.to_owned()])
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect()
@@ -274,6 +297,8 @@ struct Report {
     values: BTreeMap<String, Vec<String>>,
     events: Vec<Event>,
     unsupported: Vec<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    conventions: tags::Families,
 }
 
 fn argument(api: &Projection, param: parse::Parameter) -> Result<Argument> {
@@ -317,7 +342,17 @@ fn event_family(
     events: &mut Vec<Event>,
 ) -> Result<()> {
     let mut jar = jar.inspect();
-    let fields = jar.members(&family.owner, &family.names, true)?;
+    let fields = if family.screen_factory {
+        ensure!(
+            family.module == "fabric-screen-api-v1"
+                && !family.ordered
+                && family.alias_owner.is_none(),
+            "invalid per-screen family"
+        );
+        jar.factories(&family.owner, &family.names)?
+    } else {
+        jar.members(&family.owner, &family.names, true)?
+    };
     if let Some(owner) = &family.alias_owner {
         let aliases = jar.members(owner, &family.names, true)?;
         for alias in &aliases {
@@ -333,9 +368,12 @@ fn event_family(
             .iter()
             .find(|f| &f.name == name)
             .context("missing event field")?;
-        let parse::Callback { args, behavior } = jar
-            .check_event(field, game)
-            .with_context(|| format!("validating {name}"))?;
+        let parse::Callback { args, behavior } = if family.screen_factory {
+            jar.check_factory(field)
+        } else {
+            jar.check_event(field, game)
+        }
+        .with_context(|| format!("validating {name}"))?;
         let behavior = if family.ordered {
             ensure!(
                 behavior == Behavior::Notify,
@@ -349,10 +387,12 @@ fn event_family(
             .into_iter()
             .map(|param| argument(api, param))
             .collect::<Result<Vec<_>>>()?;
+        let consumed = usize::from(behavior == Behavior::Consume);
         ensure!(
-            args.iter().filter(|a| a.scalar()).count() <= 4
+            args.iter().filter(|a| a.scalar()).count() <= 4 + consumed
                 && args.iter().filter(|a| !a.scalar()).count()
                     + usize::from(behavior.object_result())
+                    + consumed
                     <= 6,
             "too many arguments to {name}"
         );
@@ -364,7 +404,13 @@ fn event_family(
         events.push(Event {
             owner: family.owner.clone(),
             alias_owner: family.alias_owner.clone(),
-            name: name.clone(),
+            screen_factory: family.screen_factory.then(|| name.clone()),
+            name: if family.screen_factory {
+                use heck::ToShoutySnakeCase;
+                name.to_shouty_snake_case()
+            } else {
+                name.clone()
+            },
             module: family.module.clone(),
             client: family.owner.contains(".client."),
             id,
@@ -492,7 +538,14 @@ pub fn generate_with_statics(
         jars.insert(name, Jars::new(&module.classes, &module.sources)?);
     }
     let api = projection();
-    let mut report = Report::default();
+    let mut report = Report {
+        conventions: tags::collect(
+            jars.get_mut(tags::MODULE)
+                .context("missing Fabric convention tags")?,
+            &mut game,
+        )?,
+        ..Report::default()
+    };
     // Private hot paths must still match the versioned Java source and bytecode.
     // They deliberately do not expose cacheable public view methods.
     for (key, write) in &api.private_writes {
@@ -500,7 +553,7 @@ pub fn generate_with_statics(
             Some(module) => jars.get_mut(module).context("missing write module")?,
             None => &mut game,
         };
-        let methods = jar.inspect().private_write(write)?;
+        let methods = jar.inspect().external_method(write)?;
         ensure!(
             matches!(methods.as_slice(), [m] if m.is_method
                 && m.owner == write.java.replace('.', "/")
@@ -525,7 +578,7 @@ pub fn generate_with_statics(
         let mut jar = jar.inspect();
         if class.by_value {
             ensure!(
-                selected.is_empty(),
+                selected.is_empty() && class.extensions.is_empty(),
                 "enum {name} must have no direct object methods"
             );
             report
@@ -536,6 +589,20 @@ pub fn generate_with_statics(
             Ok(mut members) => {
                 for m in &mut members {
                     m.write = class.writes.contains(&m.name);
+                }
+                // A static extension takes the receiver as the first Java
+                // parameter. Expose it as an instance method so the object,
+                // result and JNI environment share a callback frame.
+                for method in &class.extensions {
+                    ensure!(
+                        !members.iter().any(|m| m.name == method.member),
+                        "conflicting extension {name}.{}",
+                        method.member
+                    );
+                    let module = method.module.as_ref().context("missing extension module")?;
+                    let extension = jars.get_mut(module).context("unknown extension module")?;
+                    let found = extension.inspect().external_method(method)?;
+                    members.push(checked_extension(class, method, found)?);
                 }
                 report.generated.insert(name.clone(), members);
             }
@@ -582,6 +649,75 @@ pub fn generate_with_statics(
     Ok(())
 }
 
+fn checked_extension(
+    class: &Class,
+    method: &ExternalMethod,
+    mut found: Vec<parse::Member>,
+) -> Result<parse::Member> {
+    found.retain(|m| {
+        m.name == method.member
+            && m.owner == method.java.replace('.', "/")
+            && m.is_method
+            && m.descriptor == method.descriptor
+    });
+    ensure!(
+        found.len() == 1,
+        "missing or ambiguous extension {}.{} {}",
+        method.java,
+        method.member,
+        method.descriptor
+    );
+    let mut member = found.pop().unwrap();
+    if method.is_static {
+        // For now, only factory methods taking just the original view are
+        // supported. The exact receiver descriptor matters for JNI safety.
+        let expected = format!("(L{};)L", class.java.replace('.', "/"));
+        ensure!(
+            member.parameters.len() == 1
+                && !member.nullable
+                && member.descriptor.starts_with(&expected),
+            "expected a non-null factory over {} for {}.{}",
+            class.java,
+            method.java,
+            method.member
+        );
+        member.parameters.clear();
+    }
+    // A new builder is mutable and must never be shared via the read cache.
+    member.write = true;
+    Ok(member)
+}
+
+#[test]
+fn factories_reject_descriptor_drift_and_foreign_receivers() {
+    let mut api = projection();
+    let class = api.classes.get_mut("Advancement").unwrap();
+    let mut spec = class.extensions.remove(0);
+    let mut copy = parse::Member {
+        name: spec.member.clone(),
+        descriptor: spec.descriptor.clone(),
+        owner: spec.java.replace('.', "/"),
+        nullable: false,
+        java_type: "Advancement.Builder".into(),
+        parameters: vec!["Advancement".into()],
+        is_method: true,
+        write: false,
+    };
+    let valid = checked_extension(class, &spec, vec![copy.clone()]).unwrap();
+    assert!(valid.parameters.is_empty() && valid.write);
+    assert_eq!(valid.descriptor, spec.descriptor);
+    copy.nullable = true;
+    assert!(checked_extension(class, &spec, vec![copy.clone()]).is_err());
+    copy.nullable = false;
+    copy.descriptor = copy.descriptor.replace(
+        "(Lnet/minecraft/advancements/Advancement;",
+        "(Ljava/lang/Object;",
+    );
+    assert!(checked_extension(class, &spec, vec![copy.clone()]).is_err());
+    spec.descriptor.clone_from(&copy.descriptor);
+    assert!(checked_extension(class, &spec, vec![copy]).is_err());
+}
+
 fn write_bindings(
     api: &Projection,
     report: &Report,
@@ -603,10 +739,12 @@ fn write_bindings(
     let generated = emit::bindings(api, report, &all, false)?;
     let facade = emit::bindings(api, report, &all, true)?;
     let event_api = events::api(&report.events)?;
+    let tag_api = tags::api(&report.conventions)?;
     let mut outputs: Vec<(PathBuf, &str)> = vec![
         (output.with_file_name("catalog.json"), &schema),
         (output.with_file_name("signatures.rs"), &facade),
         (output.with_file_name("event_api.rs"), &event_api),
+        (output.with_file_name("tag_api.rs"), &tag_api),
     ];
     if let Some(source) = statics {
         outputs.push((output.with_file_name("statics.rs"), source));
@@ -623,6 +761,7 @@ fn invalid_binding_output_keeps_all_siblings_intact() -> Result<()> {
         "catalog.json",
         "signatures.rs",
         "event_api.rs",
+        "tag_api.rs",
         "statics.rs",
     ];
     for name in names {
@@ -674,6 +813,12 @@ fn regeneration_hashes_fresh_statics_in_one_pass() -> Result<()> {
     let error = write_bindings(&api, &report, &output, Some(fresh), true).unwrap_err();
     assert!(error.to_string().contains("statics.rs"));
     assert_eq!(fs::read_to_string(&path)?, "stale");
+    fs::write(&path, fresh)?;
+    let tags = dir.path().join("tag_api.rs");
+    fs::write(&tags, "stale")?;
+    let error = write_bindings(&api, &report, &output, Some(fresh), true).unwrap_err();
+    assert!(error.to_string().contains("tag_api.rs"));
+    assert_eq!(fs::read_to_string(tags)?, "stale");
     assert_eq!(usage::fingerprint(), embedded);
     let mut selected = usage::Selection::new(usage::Mode::Selected, BTreeSet::new());
     selected.api = digest;

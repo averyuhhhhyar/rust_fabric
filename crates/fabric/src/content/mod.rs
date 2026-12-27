@@ -397,6 +397,7 @@ pub enum RegistrationError {
     DescriptorFull,
     IncompatibleBlockItem,
     UnregisteredBlock,
+    InvalidFluidSettings,
     InvalidItemFluid,
     InvalidMenu,
     InvalidRuleRange { default: i32, min: i32, max: i32 },
@@ -418,6 +419,7 @@ impl fmt::Display for RegistrationError {
             StackableDamageable => "a damageable item must have a stack size of one",
             IncompatibleBlockItem => "a block item cannot override use or act as a spawn egg",
             UnregisteredBlock => "register this block before its item or provider",
+            InvalidFluidSettings => "expected delay 1–255, decay 1–7, slope 1–4 and light 0–15",
             InvalidItemFluid => {
                 "expected distinct nonempty items and a positive fluid amount fitting a Java long"
             }
@@ -443,6 +445,7 @@ pub fn initialize(entries: &fabric_runtime::Entries, kind: i32, id: &'static str
     if kind != 1
         || !(fabric_bindings::CONTENT_ITEMS
             || fabric_bindings::CONTENT_MOBS
+            || fabric_bindings::CONTENT_CUSTOM_FLUIDS
             || fabric_bindings::CONTENT_ITEM_FLUIDS
             || fabric_bindings::CONTENT_PROVIDERS
             || fabric_bindings::CONTENT_ATTACHMENTS
@@ -503,10 +506,17 @@ pub fn initialize(entries: &fabric_runtime::Entries, kind: i32, id: &'static str
                 attachments()
             }
         };
+        let fluids = || {
+            if fabric_bindings::CONTENT_CUSTOM_FLUIDS {
+                fluid::initialize_fluids(id, providers)
+            } else {
+                providers()
+            }
+        };
         if fabric_bindings::CONTENT_ITEM_FLUIDS {
-            fluid::initialize(id, providers)
+            fluid::initialize(id, fluids)
         } else {
-            providers()
+            fluids()
         }
     })
     .unwrap_or(-2)

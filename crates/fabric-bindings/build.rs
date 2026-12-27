@@ -46,6 +46,7 @@ fn main() {
         "content_fluid_tank",
         "content_fluid_insert",
         "content_fluid_extract",
+        "content_custom_fluids",
         "content_item_fluids",
         "content_providers",
         "content_block_lookup",

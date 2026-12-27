@@ -373,6 +373,122 @@ pub mod client {
         Minecraft), arg1 : [& fabric_bindings::SynchronizedRecipes < 'frame, 'local >] =>
         object_arg!(args, 1usize, SynchronizedRecipes)
     );
+    event_api!(
+        ScreenEventsRemove, [()], client, [], ClientLifecycleEvents::CLIENT_STOPPING,
+        args, ['frame, 'local], arg0 : [& fabric_bindings::Screen < 'frame, 'local >] =>
+        object_arg!(args, 0usize, Screen)
+    );
+    event_api!(
+        ScreenEventsBeforeExtract, [()], client, [],
+        ClientLifecycleEvents::CLIENT_STOPPING, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::Screen < 'frame, 'local >] => object_arg!(args, 0usize, Screen),
+        arg1 : [& fabric_bindings::GuiGraphicsExtractor < 'frame, 'local >] =>
+        object_arg!(args, 1usize, GuiGraphicsExtractor)
+    );
+    event_api!(
+        ScreenKeyboardEventsAllowKeyPress, [bool], client, [],
+        ClientLifecycleEvents::CLIENT_STOPPING, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::Screen < 'frame, 'local >] => object_arg!(args, 0usize, Screen),
+        arg1 : [& fabric_bindings::KeyEvent < 'frame, 'local >] => object_arg!(args,
+        1usize, KeyEvent)
+    );
+    event_api!(
+        ScreenKeyboardEventsBeforeKeyPress, [()], client, [],
+        ClientLifecycleEvents::CLIENT_STOPPING, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::Screen < 'frame, 'local >] => object_arg!(args, 0usize, Screen),
+        arg1 : [& fabric_bindings::KeyEvent < 'frame, 'local >] => object_arg!(args,
+        1usize, KeyEvent)
+    );
+    event_api!(
+        ScreenKeyboardEventsAllowCharType, [bool], client, [],
+        ClientLifecycleEvents::CLIENT_STOPPING, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::Screen < 'frame, 'local >] => object_arg!(args, 0usize, Screen),
+        arg1 : [& fabric_bindings::CharacterEvent < 'frame, 'local >] =>
+        object_arg!(args, 1usize, CharacterEvent)
+    );
+    event_api!(
+        ScreenKeyboardEventsBeforeCharType, [()], client, [],
+        ClientLifecycleEvents::CLIENT_STOPPING, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::Screen < 'frame, 'local >] => object_arg!(args, 0usize, Screen),
+        arg1 : [& fabric_bindings::CharacterEvent < 'frame, 'local >] =>
+        object_arg!(args, 1usize, CharacterEvent)
+    );
+    event_api!(
+        ScreenMouseEventsAllowMouseClick, [bool], client, [],
+        ClientLifecycleEvents::CLIENT_STOPPING, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::Screen < 'frame, 'local >] => object_arg!(args, 0usize, Screen),
+        arg1 : [& fabric_bindings::MouseButtonEvent < 'frame, 'local >] =>
+        object_arg!(args, 1usize, MouseButtonEvent)
+    );
+    event_api!(
+        ScreenMouseEventsBeforeMouseClick, [()], client, [],
+        ClientLifecycleEvents::CLIENT_STOPPING, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::Screen < 'frame, 'local >] => object_arg!(args, 0usize, Screen),
+        arg1 : [& fabric_bindings::MouseButtonEvent < 'frame, 'local >] =>
+        object_arg!(args, 1usize, MouseButtonEvent)
+    );
+    event_api!(
+        ScreenMouseEventsAfterMouseClick, [bool], client, [],
+        ClientLifecycleEvents::CLIENT_STOPPING, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::Screen < 'frame, 'local >] => object_arg!(args, 0usize, Screen),
+        arg1 : [& fabric_bindings::MouseButtonEvent < 'frame, 'local >] =>
+        object_arg!(args, 1usize, MouseButtonEvent), arg2 : [bool] => matches!(args
+        .slots[5], fabric_bindings::Stored::Consumed)
+    );
+    event_api!(
+        ScreenMouseEventsAllowMouseDrag, [bool], client, [],
+        ClientLifecycleEvents::CLIENT_STOPPING, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::Screen < 'frame, 'local >] => object_arg!(args, 0usize, Screen),
+        arg1 : [& fabric_bindings::MouseButtonEvent < 'frame, 'local >] =>
+        object_arg!(args, 1usize, MouseButtonEvent), arg2 : [f64] => f64::from_bits(args
+        .scalars[0usize] as u64), arg3 : [f64] => f64::from_bits(args.scalars[1usize] as
+        u64)
+    );
+    event_api!(
+        ScreenMouseEventsBeforeMouseDrag, [()], client, [],
+        ClientLifecycleEvents::CLIENT_STOPPING, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::Screen < 'frame, 'local >] => object_arg!(args, 0usize, Screen),
+        arg1 : [& fabric_bindings::MouseButtonEvent < 'frame, 'local >] =>
+        object_arg!(args, 1usize, MouseButtonEvent), arg2 : [f64] => f64::from_bits(args
+        .scalars[0usize] as u64), arg3 : [f64] => f64::from_bits(args.scalars[1usize] as
+        u64)
+    );
+    event_api!(
+        ScreenMouseEventsAfterMouseDrag, [bool], client, [],
+        ClientLifecycleEvents::CLIENT_STOPPING, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::Screen < 'frame, 'local >] => object_arg!(args, 0usize, Screen),
+        arg1 : [& fabric_bindings::MouseButtonEvent < 'frame, 'local >] =>
+        object_arg!(args, 1usize, MouseButtonEvent), arg2 : [f64] => f64::from_bits(args
+        .scalars[0usize] as u64), arg3 : [f64] => f64::from_bits(args.scalars[1usize] as
+        u64), arg4 : [bool] => matches!(args.slots[5], fabric_bindings::Stored::Consumed)
+    );
+    event_api!(
+        ScreenMouseEventsAllowMouseScroll, [bool], client, [],
+        ClientLifecycleEvents::CLIENT_STOPPING, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::Screen < 'frame, 'local >] => object_arg!(args, 0usize, Screen),
+        arg1 : [f64] => f64::from_bits(args.scalars[0usize] as u64), arg2 : [f64] =>
+        f64::from_bits(args.scalars[1usize] as u64), arg3 : [f64] => f64::from_bits(args
+        .scalars[2usize] as u64), arg4 : [f64] => f64::from_bits(args.scalars[3usize] as
+        u64)
+    );
+    event_api!(
+        ScreenMouseEventsBeforeMouseScroll, [()], client, [],
+        ClientLifecycleEvents::CLIENT_STOPPING, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::Screen < 'frame, 'local >] => object_arg!(args, 0usize, Screen),
+        arg1 : [f64] => f64::from_bits(args.scalars[0usize] as u64), arg2 : [f64] =>
+        f64::from_bits(args.scalars[1usize] as u64), arg3 : [f64] => f64::from_bits(args
+        .scalars[2usize] as u64), arg4 : [f64] => f64::from_bits(args.scalars[3usize] as
+        u64)
+    );
+    event_api!(
+        ScreenMouseEventsAfterMouseScroll, [bool], client, [],
+        ClientLifecycleEvents::CLIENT_STOPPING, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::Screen < 'frame, 'local >] => object_arg!(args, 0usize, Screen),
+        arg1 : [f64] => f64::from_bits(args.scalars[0usize] as u64), arg2 : [f64] =>
+        f64::from_bits(args.scalars[1usize] as u64), arg3 : [f64] => f64::from_bits(args
+        .scalars[2usize] as u64), arg4 : [f64] => f64::from_bits(args.scalars[3usize] as
+        u64), arg5 : [bool] => matches!(args.slots[5], fabric_bindings::Stored::Consumed)
+    );
     pub struct BuiltInBlockModelsCallback;
     impl BuiltInBlockModelsCallback {
         ///net.fabricmc.fabric.api.client.rendering.v1.BuiltInBlockModelsCallback.EVENT from fabric-rendering-v1. Callback arguments are `builder`. Policy is `Ordered`. Runs synchronously on the resource preparation worker. Use Send Rust state only. Access to Java objects is disabled.
@@ -968,6 +1084,193 @@ pub mod client {
         ///net.fabricmc.fabric.api.client.screen.v1.ScreenEvents.AFTER_INIT from fabric-screen-api-v1. Callback arguments are `client`, `screen`, `scaledWidth`, `scaledHeight`. Policy is `Notify`.
         pub const AFTER_INIT: ScreenEventsBeforeInit = ScreenEventsBeforeInit(
             Key::new(104i32, "__rustfabric_use_v2[event.ScreenEvents.AFTER_INIT]__"),
+        );
+        ///net.fabricmc.fabric.api.client.screen.v1.ScreenEvents.remove from fabric-screen-api-v1. Callback arguments are `screen`. Policy is `Ordered`. Runs on the client thread. Each screen subscribes at its next initialization or resize.
+        pub const REMOVE: ScreenEventsRemove = ScreenEventsRemove(
+            Key::new(198i32, "__rustfabric_use_v2[event.ScreenEvents.REMOVE]__"),
+        );
+        ///net.fabricmc.fabric.api.client.screen.v1.ScreenEvents.beforeExtract from fabric-screen-api-v1. Callback arguments are `screen`, `graphics`. Policy is `Ordered`. Runs on the client thread. Each screen subscribes at its next initialization or resize.
+        pub const BEFORE_EXTRACT: ScreenEventsBeforeExtract = ScreenEventsBeforeExtract(
+            Key::new(199i32, "__rustfabric_use_v2[event.ScreenEvents.BEFORE_EXTRACT]__"),
+        );
+        ///net.fabricmc.fabric.api.client.screen.v1.ScreenEvents.afterBackground from fabric-screen-api-v1. Callback arguments are `screen`, `graphics`. Policy is `Ordered`. Runs on the client thread. Each screen subscribes at its next initialization or resize.
+        pub const AFTER_BACKGROUND: ScreenEventsBeforeExtract = ScreenEventsBeforeExtract(
+            Key::new(
+                200i32,
+                "__rustfabric_use_v2[event.ScreenEvents.AFTER_BACKGROUND]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.client.screen.v1.ScreenEvents.afterForeground from fabric-screen-api-v1. Callback arguments are `screen`, `graphics`. Policy is `Ordered`. Runs on the client thread. Each screen subscribes at its next initialization or resize.
+        pub const AFTER_FOREGROUND: ScreenEventsBeforeExtract = ScreenEventsBeforeExtract(
+            Key::new(
+                201i32,
+                "__rustfabric_use_v2[event.ScreenEvents.AFTER_FOREGROUND]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.client.screen.v1.ScreenEvents.afterExtract from fabric-screen-api-v1. Callback arguments are `screen`, `graphics`. Policy is `Ordered`. Runs on the client thread. Each screen subscribes at its next initialization or resize.
+        pub const AFTER_EXTRACT: ScreenEventsBeforeExtract = ScreenEventsBeforeExtract(
+            Key::new(202i32, "__rustfabric_use_v2[event.ScreenEvents.AFTER_EXTRACT]__"),
+        );
+        ///net.fabricmc.fabric.api.client.screen.v1.ScreenEvents.beforeTick from fabric-screen-api-v1. Callback arguments are `screen`. Policy is `Ordered`. Runs on the client thread. Each screen subscribes at its next initialization or resize.
+        pub const BEFORE_TICK: ScreenEventsRemove = ScreenEventsRemove(
+            Key::new(203i32, "__rustfabric_use_v2[event.ScreenEvents.BEFORE_TICK]__"),
+        );
+        ///net.fabricmc.fabric.api.client.screen.v1.ScreenEvents.afterTick from fabric-screen-api-v1. Callback arguments are `screen`. Policy is `Ordered`. Runs on the client thread. Each screen subscribes at its next initialization or resize.
+        pub const AFTER_TICK: ScreenEventsRemove = ScreenEventsRemove(
+            Key::new(204i32, "__rustfabric_use_v2[event.ScreenEvents.AFTER_TICK]__"),
+        );
+    }
+    pub struct ScreenKeyboardEvents;
+    impl ScreenKeyboardEvents {
+        ///net.fabricmc.fabric.api.client.screen.v1.ScreenKeyboardEvents.allowKeyPress from fabric-screen-api-v1. Callback arguments are `screen`, `event`. Policy is `StopOnFalse`. Runs on the client thread. Each screen subscribes at its next initialization or resize.
+        pub const ALLOW_KEY_PRESS: ScreenKeyboardEventsAllowKeyPress = ScreenKeyboardEventsAllowKeyPress(
+            Key::new(
+                205i32,
+                "__rustfabric_use_v2[event.ScreenKeyboardEvents.ALLOW_KEY_PRESS]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.client.screen.v1.ScreenKeyboardEvents.beforeKeyPress from fabric-screen-api-v1. Callback arguments are `screen`, `event`. Policy is `Ordered`. Runs on the client thread. Each screen subscribes at its next initialization or resize.
+        pub const BEFORE_KEY_PRESS: ScreenKeyboardEventsBeforeKeyPress = ScreenKeyboardEventsBeforeKeyPress(
+            Key::new(
+                206i32,
+                "__rustfabric_use_v2[event.ScreenKeyboardEvents.BEFORE_KEY_PRESS]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.client.screen.v1.ScreenKeyboardEvents.afterKeyPress from fabric-screen-api-v1. Callback arguments are `screen`, `event`. Policy is `Ordered`. Runs on the client thread. Each screen subscribes at its next initialization or resize.
+        pub const AFTER_KEY_PRESS: ScreenKeyboardEventsBeforeKeyPress = ScreenKeyboardEventsBeforeKeyPress(
+            Key::new(
+                207i32,
+                "__rustfabric_use_v2[event.ScreenKeyboardEvents.AFTER_KEY_PRESS]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.client.screen.v1.ScreenKeyboardEvents.allowKeyRelease from fabric-screen-api-v1. Callback arguments are `screen`, `event`. Policy is `StopOnFalse`. Runs on the client thread. Each screen subscribes at its next initialization or resize.
+        pub const ALLOW_KEY_RELEASE: ScreenKeyboardEventsAllowKeyPress = ScreenKeyboardEventsAllowKeyPress(
+            Key::new(
+                208i32,
+                "__rustfabric_use_v2[event.ScreenKeyboardEvents.ALLOW_KEY_RELEASE]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.client.screen.v1.ScreenKeyboardEvents.beforeKeyRelease from fabric-screen-api-v1. Callback arguments are `screen`, `event`. Policy is `Ordered`. Runs on the client thread. Each screen subscribes at its next initialization or resize.
+        pub const BEFORE_KEY_RELEASE: ScreenKeyboardEventsBeforeKeyPress = ScreenKeyboardEventsBeforeKeyPress(
+            Key::new(
+                209i32,
+                "__rustfabric_use_v2[event.ScreenKeyboardEvents.BEFORE_KEY_RELEASE]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.client.screen.v1.ScreenKeyboardEvents.afterKeyRelease from fabric-screen-api-v1. Callback arguments are `screen`, `event`. Policy is `Ordered`. Runs on the client thread. Each screen subscribes at its next initialization or resize.
+        pub const AFTER_KEY_RELEASE: ScreenKeyboardEventsBeforeKeyPress = ScreenKeyboardEventsBeforeKeyPress(
+            Key::new(
+                210i32,
+                "__rustfabric_use_v2[event.ScreenKeyboardEvents.AFTER_KEY_RELEASE]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.client.screen.v1.ScreenKeyboardEvents.allowCharType from fabric-screen-api-v1. Callback arguments are `screen`, `event`. Policy is `StopOnFalse`. Runs on the client thread. Each screen subscribes at its next initialization or resize.
+        pub const ALLOW_CHAR_TYPE: ScreenKeyboardEventsAllowCharType = ScreenKeyboardEventsAllowCharType(
+            Key::new(
+                211i32,
+                "__rustfabric_use_v2[event.ScreenKeyboardEvents.ALLOW_CHAR_TYPE]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.client.screen.v1.ScreenKeyboardEvents.beforeCharType from fabric-screen-api-v1. Callback arguments are `screen`, `event`. Policy is `Ordered`. Runs on the client thread. Each screen subscribes at its next initialization or resize.
+        pub const BEFORE_CHAR_TYPE: ScreenKeyboardEventsBeforeCharType = ScreenKeyboardEventsBeforeCharType(
+            Key::new(
+                212i32,
+                "__rustfabric_use_v2[event.ScreenKeyboardEvents.BEFORE_CHAR_TYPE]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.client.screen.v1.ScreenKeyboardEvents.afterCharType from fabric-screen-api-v1. Callback arguments are `screen`, `event`. Policy is `Ordered`. Runs on the client thread. Each screen subscribes at its next initialization or resize.
+        pub const AFTER_CHAR_TYPE: ScreenKeyboardEventsBeforeCharType = ScreenKeyboardEventsBeforeCharType(
+            Key::new(
+                213i32,
+                "__rustfabric_use_v2[event.ScreenKeyboardEvents.AFTER_CHAR_TYPE]__",
+            ),
+        );
+    }
+    pub struct ScreenMouseEvents;
+    impl ScreenMouseEvents {
+        ///net.fabricmc.fabric.api.client.screen.v1.ScreenMouseEvents.allowMouseClick from fabric-screen-api-v1. Callback arguments are `screen`, `event`. Policy is `StopOnFalse`. Runs on the client thread. Each screen subscribes at its next initialization or resize.
+        pub const ALLOW_MOUSE_CLICK: ScreenMouseEventsAllowMouseClick = ScreenMouseEventsAllowMouseClick(
+            Key::new(
+                214i32,
+                "__rustfabric_use_v2[event.ScreenMouseEvents.ALLOW_MOUSE_CLICK]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.client.screen.v1.ScreenMouseEvents.beforeMouseClick from fabric-screen-api-v1. Callback arguments are `screen`, `event`. Policy is `Ordered`. Runs on the client thread. Each screen subscribes at its next initialization or resize.
+        pub const BEFORE_MOUSE_CLICK: ScreenMouseEventsBeforeMouseClick = ScreenMouseEventsBeforeMouseClick(
+            Key::new(
+                215i32,
+                "__rustfabric_use_v2[event.ScreenMouseEvents.BEFORE_MOUSE_CLICK]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.client.screen.v1.ScreenMouseEvents.afterMouseClick from fabric-screen-api-v1. Callback arguments are `screen`, `event`, `consumed`. Policy is `Consume`. Runs on the client thread. Each screen subscribes at its next initialization or resize. Every listener sees prior consumption. Return true to consume this input without skipping later listeners.
+        pub const AFTER_MOUSE_CLICK: ScreenMouseEventsAfterMouseClick = ScreenMouseEventsAfterMouseClick(
+            Key::new(
+                216i32,
+                "__rustfabric_use_v2[event.ScreenMouseEvents.AFTER_MOUSE_CLICK]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.client.screen.v1.ScreenMouseEvents.allowMouseRelease from fabric-screen-api-v1. Callback arguments are `screen`, `event`. Policy is `StopOnFalse`. Runs on the client thread. Each screen subscribes at its next initialization or resize.
+        pub const ALLOW_MOUSE_RELEASE: ScreenMouseEventsAllowMouseClick = ScreenMouseEventsAllowMouseClick(
+            Key::new(
+                217i32,
+                "__rustfabric_use_v2[event.ScreenMouseEvents.ALLOW_MOUSE_RELEASE]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.client.screen.v1.ScreenMouseEvents.beforeMouseRelease from fabric-screen-api-v1. Callback arguments are `screen`, `event`. Policy is `Ordered`. Runs on the client thread. Each screen subscribes at its next initialization or resize.
+        pub const BEFORE_MOUSE_RELEASE: ScreenMouseEventsBeforeMouseClick = ScreenMouseEventsBeforeMouseClick(
+            Key::new(
+                218i32,
+                "__rustfabric_use_v2[event.ScreenMouseEvents.BEFORE_MOUSE_RELEASE]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.client.screen.v1.ScreenMouseEvents.afterMouseRelease from fabric-screen-api-v1. Callback arguments are `screen`, `event`, `consumed`. Policy is `Consume`. Runs on the client thread. Each screen subscribes at its next initialization or resize. Every listener sees prior consumption. Return true to consume this input without skipping later listeners.
+        pub const AFTER_MOUSE_RELEASE: ScreenMouseEventsAfterMouseClick = ScreenMouseEventsAfterMouseClick(
+            Key::new(
+                219i32,
+                "__rustfabric_use_v2[event.ScreenMouseEvents.AFTER_MOUSE_RELEASE]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.client.screen.v1.ScreenMouseEvents.allowMouseDrag from fabric-screen-api-v1. Callback arguments are `screen`, `event`, `horizontalAmount`, `verticalAmount`. Policy is `StopOnFalse`. Runs on the client thread. Each screen subscribes at its next initialization or resize.
+        pub const ALLOW_MOUSE_DRAG: ScreenMouseEventsAllowMouseDrag = ScreenMouseEventsAllowMouseDrag(
+            Key::new(
+                220i32,
+                "__rustfabric_use_v2[event.ScreenMouseEvents.ALLOW_MOUSE_DRAG]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.client.screen.v1.ScreenMouseEvents.beforeMouseDrag from fabric-screen-api-v1. Callback arguments are `screen`, `event`, `horizontalAmount`, `verticalAmount`. Policy is `Ordered`. Runs on the client thread. Each screen subscribes at its next initialization or resize.
+        pub const BEFORE_MOUSE_DRAG: ScreenMouseEventsBeforeMouseDrag = ScreenMouseEventsBeforeMouseDrag(
+            Key::new(
+                221i32,
+                "__rustfabric_use_v2[event.ScreenMouseEvents.BEFORE_MOUSE_DRAG]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.client.screen.v1.ScreenMouseEvents.afterMouseDrag from fabric-screen-api-v1. Callback arguments are `screen`, `event`, `horizontalAmount`, `verticalAmount`, `consumed`. Policy is `Consume`. Runs on the client thread. Each screen subscribes at its next initialization or resize. Every listener sees prior consumption. Return true to consume this input without skipping later listeners.
+        pub const AFTER_MOUSE_DRAG: ScreenMouseEventsAfterMouseDrag = ScreenMouseEventsAfterMouseDrag(
+            Key::new(
+                222i32,
+                "__rustfabric_use_v2[event.ScreenMouseEvents.AFTER_MOUSE_DRAG]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.client.screen.v1.ScreenMouseEvents.allowMouseScroll from fabric-screen-api-v1. Callback arguments are `screen`, `mouseX`, `mouseY`, `horizontalAmount`, `verticalAmount`. Policy is `StopOnFalse`. Runs on the client thread. Each screen subscribes at its next initialization or resize.
+        pub const ALLOW_MOUSE_SCROLL: ScreenMouseEventsAllowMouseScroll = ScreenMouseEventsAllowMouseScroll(
+            Key::new(
+                223i32,
+                "__rustfabric_use_v2[event.ScreenMouseEvents.ALLOW_MOUSE_SCROLL]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.client.screen.v1.ScreenMouseEvents.beforeMouseScroll from fabric-screen-api-v1. Callback arguments are `screen`, `mouseX`, `mouseY`, `horizontalAmount`, `verticalAmount`. Policy is `Ordered`. Runs on the client thread. Each screen subscribes at its next initialization or resize.
+        pub const BEFORE_MOUSE_SCROLL: ScreenMouseEventsBeforeMouseScroll = ScreenMouseEventsBeforeMouseScroll(
+            Key::new(
+                224i32,
+                "__rustfabric_use_v2[event.ScreenMouseEvents.BEFORE_MOUSE_SCROLL]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.client.screen.v1.ScreenMouseEvents.afterMouseScroll from fabric-screen-api-v1. Callback arguments are `screen`, `mouseX`, `mouseY`, `horizontalAmount`, `verticalAmount`, `consumed`. Policy is `Consume`. Runs on the client thread. Each screen subscribes at its next initialization or resize. Every listener sees prior consumption. Return true to consume this input without skipping later listeners.
+        pub const AFTER_MOUSE_SCROLL: ScreenMouseEventsAfterMouseScroll = ScreenMouseEventsAfterMouseScroll(
+            Key::new(
+                225i32,
+                "__rustfabric_use_v2[event.ScreenMouseEvents.AFTER_MOUSE_SCROLL]__",
+            ),
         );
     }
     pub struct ServerboundConfigurationChannelEvents;

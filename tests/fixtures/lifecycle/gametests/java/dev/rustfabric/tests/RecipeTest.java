@@ -1,6 +1,7 @@
 package dev.rustfabric.tests;
 
 import java.util.List;
+import java.util.Set;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.advancements.AdvancementType;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -14,6 +15,8 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.CraftingInput;
 import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.item.crafting.SingleRecipeInput;
+import net.minecraft.world.level.storage.loot.LootParams;
+import net.minecraft.world.level.storage.loot.parameters.LootContextParamSets;
 
 public final class RecipeTest {
     private static Identifier id(String path) {
@@ -26,6 +29,30 @@ public final class RecipeTest {
 
     private static CraftingInput pair(ItemStack a, ItemStack b) {
         return CraftingInput.of(2, 1, List.of(a, b));
+    }
+
+    private static void callbackData(GameTestHelper test) {
+        var level = test.getLevel();
+        var server = level.getServer();
+        var probe = id("callback_probe");
+        var advancement = server.getAdvancements().get(probe).value();
+        var expected = Set.of("keep");
+        test.assertTrue(advancement.criteria().keySet().equals(expected)
+            && advancement.requirements().names().equals(expected)
+            && advancement.sendsTelemetryEvent(),
+            "Replacement removes one criterion and MODIFY sees the replacement");
+        var key = ResourceKey.create(Registries.LOOT_TABLE, probe);
+        var table = server.reloadableRegistries().getLootTable(key);
+        var params = new LootParams.Builder(level).create(LootContextParamSets.EMPTY);
+        for (int draw = 0; draw < 2; draw++) {
+            var drops = table.getRandomItems(params);
+            test.assertTrue(drops.size() == 2 && drops.get(0) != drops.get(1),
+                "MODIFY_DROPS returns two separate stacks on each roll");
+            for (var stack : drops) {
+                test.assertTrue(stack.is(Items.AMETHYST_SHARD) && stack.getCount() == 3,
+                    "A later Rust listener sees and mutates the split result");
+            }
+        }
     }
 
     private static void ingredients(GameTestHelper test) {
@@ -112,6 +139,7 @@ public final class RecipeTest {
             "Resource conditions must apply to recipes, unlocks and advancements");
         test.assertTrue(advancements.get(id("unreachable")) == null, "Unused advancement");
         ingredients(test);
+        callbackData(test);
         test.succeed();
     }
 }

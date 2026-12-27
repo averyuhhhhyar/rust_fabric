@@ -9,6 +9,25 @@ const MOBS: &str = include_str!("../../../../java/bridge/content/ContentMobs.jav
 const ITEMS: &str = include_str!("../../../../java/bridge/content/ContentItems.java.in");
 
 pub(super) fn compile(m: &Mod, plan: &Plan, tmp: &Path, javac: &mut Command) -> Result<()> {
+    if plan.includes("content.custom_fluids") {
+        ensure!(
+            m.flags & 2 != 0,
+            "liquid models require a ClientModInitializer"
+        );
+        hooks::source(
+            tmp,
+            &format!("{}.ContentFluids", m.namespace),
+            &include_str!("../../../../java/bridge/content/ContentFluids.java.in")
+                .replace("@ID@", &m.id),
+            javac,
+        )?;
+        hooks::source(
+            tmp,
+            &format!("{}.ContentFluidModels", m.namespace),
+            include_str!("../../../../java/bridge/content/ContentFluidModels.java.in"),
+            javac,
+        )?;
+    }
     if plan.includes("content.item_fluids") {
         hooks::source(
             tmp,
@@ -226,6 +245,9 @@ pub(super) fn inspect(archive: &mut ZipArchive<File>, prefix: &str, plan: &Plan)
         plan.includes("content.providers"),
     )?;
     let containers = plan.includes("content.item_fluids");
+    let liquids = plan.includes("content.custom_fluids");
+    inspect_writer(archive, prefix, "ContentFluids", liquids)?;
+    inspect_writer(archive, prefix, "ContentFluidModels", liquids)?;
     inspect_writer(archive, prefix, "ContentItemFluids", containers)?;
     inspect_writer(archive, prefix, "ContentAttachments", attachments)?;
     let rules = plan.includes("content.rules");
@@ -236,6 +258,10 @@ pub(super) fn inspect(archive: &mut ZipArchive<File>, prefix: &str, plan: &Plan)
     let render = plan.includes("content.mob_render");
     inspect_writer(archive, prefix, "ContentRenderers", render)?;
     for (name, selected) in [
+        ("ContentFluids$Definition", liquids),
+        ("ContentFluids$Model", liquids),
+        ("ContentFluids$FlowBlock", liquids),
+        ("ContentFluids$Liquid", liquids),
         ("ContentItemFluids$Rule", containers),
         ("ContentItemFluids$Port", containers),
         ("ContentInventory", plan.includes("content.item_store")),
@@ -399,6 +425,7 @@ mod tests {
                 vec!["content.block_tick", "content.block_use"],
                 false,
             ),
+            (Mode::Selected, vec!["content.custom_fluids"], false),
             (Mode::Selected, vec!["content.item_fluids"], false),
             (Mode::Selected, vec!["content.fluids.fill.v1"], false),
             (Mode::Selected, vec!["content.fluids.drain.v1"], false),
@@ -466,7 +493,8 @@ mod tests {
             let render = plan.includes("content.mob_render");
             let spawn = plan.includes("content.mob_spawn");
             let menus = plan.includes("content.menus");
-            if render || menus {
+            let liquids = plan.includes("content.custom_fluids");
+            if render || menus || liquids {
                 m.flags = 1;
                 assert!(compile(&m, &plan, tmp.path(), &mut javac).is_err());
             }
@@ -475,6 +503,13 @@ mod tests {
             let pkg = tmp.path().join("dev/example");
             let attachments = plan.includes("content.attachments");
             let containers = plan.includes("content.item_fluids");
+            let common = pkg.join("ContentFluids.java");
+            assert_eq!(common.exists(), liquids);
+            assert_eq!(pkg.join("ContentFluidModels.java").exists(), liquids);
+            if liquids {
+                let source = std::fs::read_to_string(common)?;
+                assert!(!source.contains("@ID@") && !source.contains(".client."));
+            }
             assert_eq!(pkg.join("ContentItemFluids.java").exists(), containers);
             assert_eq!(
                 pkg.join("ContentResourceTank.java").exists(),
@@ -681,6 +716,7 @@ mod tests {
             assert_eq!(
                 javac.get_args().count(),
                 usize::from(selected)
+                    + 2 * usize::from(liquids)
                     + usize::from(containers)
                     + usize::from(tank)
                     + usize::from(plan.includes("content.item_store"))

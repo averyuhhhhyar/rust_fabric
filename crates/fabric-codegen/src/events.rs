@@ -13,6 +13,7 @@ use std::{
 };
 
 mod providers;
+pub mod screen;
 mod snapshot;
 
 pub fn roots(events: &[Event], filters: &crate::filters::Groups) -> Result<TokenStream> {
@@ -80,6 +81,11 @@ pub fn roots(events: &[Event], filters: &crate::filters::Groups) -> Result<Token
             decode.push(quote! {
                 let value=inputs.next().unwrap();
                 slots[#index]=#value;
+            });
+        }
+        if e.behavior == Behavior::Consume {
+            decode.push(quote! {
+                if !inputs.next().unwrap().is_null() {slots[5] = Stored::Consumed;}
             });
         }
         if e.behavior.object_result() {
@@ -295,6 +301,10 @@ pub fn api(events: &[Event]) -> Result<String> {
                 let mut primitive = 0;
                 let mut object = 0;
                 let params = event.args.iter().enumerate().map(|(field, arg)| {
+                    if event.behavior == Behavior::Consume && field+1 == event.args.len() {
+                        let name = format_ident!("arg{field}");
+                        return quote!(#name:[bool] => matches!(args.slots[5],fabric_bindings::Stored::Consumed));
+                    }
                     if event.behavior == Behavior::ChainPosition && field == 3 {
                         return quote!(arg3: [Option<[f64; 3]>] => chain::position(args.scalars)?);
                     }
@@ -357,7 +367,10 @@ pub fn api(events: &[Event]) -> Result<String> {
             };
             let mut doc = format!(
                 "{}.{} from {}. Callback arguments are {parameters}. Policy is `{:?}`.",
-                event.owner, event.name, event.module, event.behavior
+                event.owner,
+                event.screen_factory.as_ref().unwrap_or(&event.name),
+                event.module,
+                event.behavior
             );
             if let Some(replacement) = event.replacement() {
                 write!(
@@ -365,6 +378,12 @@ pub fn api(events: &[Event]) -> Result<String> {
                     " Deprecated by Fabric. Prefer `{replacement}` in new code."
                 )
                 .unwrap();
+            }
+            if event.screen_factory.is_some() {
+                doc.push_str(" Runs on the client thread. Each screen subscribes at its next initialization or resize.");
+                if event.behavior == Behavior::Consume {
+                    doc.push_str(" Every listener sees prior consumption. Return true to consume this input without skipping later listeners.");
+                }
             }
             if network {
                 doc.push_str(" Fabric can call this on Netty. Local listeners require `Send + Sync`. Live Java access returns an error off the game thread.");
@@ -630,6 +649,10 @@ fn render_adapter(event: &Event, layout: Layout, route: Route) -> String {
     for (index, arg) in event.args.iter().enumerate() {
         let p = format!("a{index}");
         params.push(p.clone());
+        if event.behavior == Behavior::Consume && index + 1 == event.args.len() {
+            sources.push(format!("{p} ? Boolean.TRUE : null"));
+            continue;
+        }
         if event.behavior == Behavior::ChainPosition && index == 3 {
             sources.push("position".into());
             scalars.push("a3 == null ? 0L : 1L".into());
@@ -848,6 +871,21 @@ fn render_adapter(event: &Event, layout: Layout, route: Route) -> String {
                     {owner}.EVENT.register(handler);
                 }}"#,
             event.id
+        );
+    }
+    if let Some(name) = &event.screen_factory {
+        let guarded = match event.behavior {
+            Behavior::Ordered => format!("if (game != null && game.isSameThread()) {body};"),
+            Behavior::StopOnFalse => {
+                format!("return game == null || !game.isSameThread() || {body};")
+            }
+            Behavior::Consume => format!("return game != null && game.isSameThread() && {body};"),
+            _ => unreachable!("unsupported per-screen callback"),
+        };
+        return format!(
+            "{}.{name}(screen).register(({}) -> {{ var game = net.minecraft.client.Minecraft.getInstance(); {guarded} }});",
+            event.owner,
+            params.join(", ")
         );
     }
     if event.module == "fabric-rendering-v1" {

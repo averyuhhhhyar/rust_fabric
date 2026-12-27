@@ -56,6 +56,41 @@ Providers are function pointers receiving owned inputs. Returning `None`
 allows Fabric to try another applicable provider. Consumers resolve every
 request again, including misses. Block queries avoid loading an absent chunk.
 
+## Register a flowing liquid
+
+A liquid uses one fluid ID for its source and flowing states on Minecraft
+26.4.1. This also reserves a liquid block under the same ID and a bucket item
+with the suffix `_bucket`. Call `register` from your common initializer.
+
+```rust
+use fabric::content::{RegistrationError, fluid::{FluidKey, FluidType}};
+
+pub fn register_nectar() -> Result<FluidKey<'static>, RegistrationError> {
+    let liquid = FluidType::new("minecraft:block/water_still", "minecraft:block/water_flow")?
+        .flow(10, 2, 3)
+        .light(4)
+        .tint(0xffffaa33);
+    FluidKey::parse("amber:nectar")?.register(liquid)
+}
+```
+
+The flow parameters are the delay in ticks (1–255), drop in level per
+horizontal block (1–7) and maximum slope search distance (1–4). Light must be
+between 0 and 15. Sources are finite unless you opt into `.renewable()`.
+The ARGB tint applies to both sprites. This example uses sprites already in
+the block atlas. Custom sprites must also be present in that atlas.
+
+Implement `ClientModInitializer` even if its Rust body is empty. Cargo Fabric
+installs the model through Fabric's client fluid renderer on that entrypoint.
+Dedicated servers register the same fluid, block and bucket without loading
+the renderer. Supply an item definition for the bucket under
+`resources/assets/amber/items/nectar_bucket.json` along with language keys
+`item.amber.nectar_bucket` and `block.amber.nectar`.
+
+Use the returned `FluidKey` with `FluidPort`. Declaring a liquid alone does
+not enable a storage or attach any providers. Minecraft uses this liquid's
+own identity, so a water sprite does not add it to water tags.
+
 ## Expose a fluid tank
 
 A registered block entity can expose one saved tank through

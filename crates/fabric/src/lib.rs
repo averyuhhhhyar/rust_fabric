@@ -115,6 +115,9 @@ pub mod minecraft {
             ClientConfigurationPacketListenerImpl, ClientHandshakePacketListenerImpl, ClientLevel,
             ClientLevelData, ClientPacketListener, IntegratedServer, LocalPlayer, Minecraft,
         };
+        pub mod input {
+            pub use fabric_bindings::{CharacterEvent, KeyEvent, MouseButtonEvent};
+        }
         pub mod gui {
             pub use fabric_bindings::{
                 AnvilScreen, BookViewScreen, ChatScreen, ContainerScreen, CraftingScreen,
@@ -273,6 +276,7 @@ pub mod __private {
     fabric_bindings::if_content_block_use! { pub use crate::content::use_block; }
     fabric_bindings::if_content_item_use! { pub use crate::content::use_item; }
     pub use crate::content::attachment::changed as attachment_changed;
+    pub use crate::content::fluid::custom_fluids as content_custom_fluids;
     pub use crate::content::fluid::item_fluids as content_item_fluids;
     pub use crate::content::lookup as content_lookup;
     pub use crate::content::mob::{
@@ -292,6 +296,7 @@ pub mod __private {
     pub use crate::server::play::dispatch as dispatch_play;
     pub use fabric_bindings::if_client_keys;
     pub use fabric_bindings::if_content_attachment_observe;
+    pub use fabric_bindings::if_content_custom_fluids;
     pub use fabric_bindings::if_content_item_fluids;
     pub use fabric_bindings::if_content_providers;
     pub use fabric_bindings::{

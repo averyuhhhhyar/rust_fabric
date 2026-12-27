@@ -14,6 +14,10 @@ import net.fabricmc.fabric.api.transfer.v1.item.ItemVariant;
 import net.fabricmc.fabric.api.transfer.v1.storage.SlottedStorage;
 import net.fabricmc.fabric.api.transfer.v1.storage.Storage;
 import net.fabricmc.fabric.api.lookup.v1.block.BlockApiLookup;
+import net.minecraft.world.level.material.FlowingFluid;
+import net.minecraft.world.level.material.Fluid;
+import net.minecraft.world.level.block.LiquidBlock;
+import net.minecraft.world.item.BucketItem;
 import net.minecraft.world.level.material.Fluids;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -204,6 +208,30 @@ public final class ContentTest {
         test.assertTrue(state.useWithoutItem(level, player, use) == InteractionResult.FAIL
             && player.getHealth() == 7, "Stale action rejected after removal");
 
+        // Use a new block entity for the bucket round trip. The previous handle is detached.
+        test.setBlock(support.above(), block);
+        var replacement = level.getBlockState(at);
+        var custom = FluidStorage.SIDED.find(level, at, Direction.UP);
+        var nectar = FluidVariant.of(BuiltInRegistries.FLUID.getOptional(
+            Identifier.parse("rustfabric_lifecycle:nectar")).orElseThrow());
+        var filled = item("nectar_bucket");
+        player.setItemInHand(off, filled.getDefaultInstance());
+        signal.set(31);
+        test.assertTrue(custom != null && custom != tank
+            && replacement.useWithoutItem(level, player, use) == InteractionResult.SUCCESS_SERVER
+            && player.getItemInHand(off).is(net.minecraft.world.item.Items.BUCKET)
+            && player.getItemInHand(off).getCount() == 1
+            && custom.iterator().next().getResource().equals(nectar)
+            && custom.iterator().next().getAmount() == 81000,
+            "Native drain preserves the bucket on mismatch, rollback and simulation, then commits once");
+        signal.set(32);
+        test.assertTrue(replacement.useWithoutItem(level, player, use) == InteractionResult.SUCCESS_SERVER
+            && player.getItemInHand(off).is(filled) && player.getItemInHand(off).getCount() == 1
+            && player.getItemInHand(InteractionHand.MAIN_HAND).isEmpty()
+            && custom.iterator().next().getAmount() == 0,
+            "Native fill requires a full bucket and returns only the declared item");
+        test.setBlock(support.above(), Blocks.AIR);
+
         var params = new CreativeModeTab.ItemDisplayParameters(level.enabledFeatures(), false, level.registryAccess());
         var display = new ArrayList<ItemStack>();
         var search = new ArrayList<ItemStack>();
@@ -212,6 +240,42 @@ public final class ContentTest {
         CreativeModeTabEvents.modifyOutputEvent(tab).invoker().modifyOutput(output);
         test.assertTrue(display.stream().filter(s -> s.is(item)).count() == 1
             && search.stream().anyMatch(s -> s.is(item)), "Block item appears in its creative tab");
+        test.succeed();
+    }
+
+    @GameTest
+    public void flowingLiquid(GameTestHelper test) {
+        var id = Identifier.parse("rustfabric_lifecycle:nectar");
+        var fluid = (FlowingFluid) BuiltInRegistries.FLUID.getOptional(id).orElseThrow();
+        var block = (LiquidBlock) BuiltInRegistries.BLOCK.getOptional(id).orElseThrow();
+        var bucket = (BucketItem) item("nectar_bucket");
+        var level = test.getLevel();
+        test.assertTrue(fluid.getTickDelay(level) == 10 && fluid.getSource().createLegacyBlock().is(block)
+            && fluid.getSource().createLegacyBlock().getLightEmission() == 4, "Configured liquid and light");
+        for (var state : fluid.getStateDefinition().getPossibleStates()) {
+            int networkId = Fluid.FLUID_STATE_REGISTRY.getId(state);
+            test.assertTrue(networkId >= 0 && Fluid.FLUID_STATE_REGISTRY.byId(networkId) == state,
+                "Every fluid state has a synchronized ID");
+        }
+
+        var center = test.absolutePos(new BlockPos(1, 1, 1));
+        var edge = center.east();
+        for (var floor : new BlockPos[]{center.below(), edge.below(), center.north(), center.south(), center.west()}) {
+            level.setBlockAndUpdate(floor, Blocks.STONE.defaultBlockState());
+        }
+        test.assertTrue(bucket.emptyContents(null, level, center, null), "Bucket placed liquid");
+        var source = level.getFluidState(center);
+        test.assertTrue(source.isSourceOfType(fluid), "Bucket produced a source");
+        source.tick(level, center, level.getBlockState(center));
+        var stream = level.getFluidState(edge);
+        test.assertTrue(stream == fluid.getFlowing(6) && stream.createLegacyBlock() == level.getBlockState(edge),
+            "Decay applies to a real horizontal flow");
+        test.assertTrue(block.pickupBlock(null, level, edge, level.getBlockState(edge)).isEmpty()
+            && level.getFluidState(edge) == stream, "Flowing liquid cannot be collected");
+        var full = block.pickupBlock(null, level, center, level.getBlockState(center));
+        test.assertTrue(full.is(bucket) && full.getCount() == 1 && level.getFluidState(center).isEmpty(),
+            "Only the source yields a filled bucket");
+        level.setBlockAndUpdate(edge, Blocks.AIR.defaultBlockState());
         test.succeed();
     }
 

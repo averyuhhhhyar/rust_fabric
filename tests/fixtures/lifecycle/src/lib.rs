@@ -9,6 +9,7 @@ mod permissions;
 mod reload;
 mod rendering;
 mod rules;
+mod screen;
 mod sections;
 use fabric::prelude::*;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -194,6 +195,7 @@ mod physical {
             println!("rf:client");
             client_keys::install();
             expanded::client();
+            screen::install();
             interaction::install();
             sections::install();
             let async_done = std::sync::Arc::new(AtomicBool::new(false));

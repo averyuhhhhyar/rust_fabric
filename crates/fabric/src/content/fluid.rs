@@ -20,6 +20,12 @@ use crate::{Result, minecraft::Direction, server::blocks::BlockPos};
 use crate::minecraft::{InteractionHand, Player};
 use jni::{JValue, errors::Error, jni_sig, jni_str, objects::Auto};
 
+mod registry;
+pub use registry::FluidType;
+pub(super) use registry::initialize as initialize_fluids;
+#[doc(hidden)]
+pub use registry::take as custom_fluids;
+
 mod item;
 pub use item::ItemFluid;
 pub(super) use item::initialize;

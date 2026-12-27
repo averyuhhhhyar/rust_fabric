@@ -188,7 +188,10 @@ pub fn lookup(query: &str) -> Result<Vec<ApiEntry>> {
                     "{root}::{family}::{}  ({params}) -> Result<{value}>",
                     event.name
                 ),
-                java: format!("{owner}.{}", event.name),
+                java: event.screen_factory.as_ref().map_or_else(
+                    || format!("{owner}.{}", event.name),
+                    |name| format!("{owner}.{name}(Screen)"),
+                ),
                 module: event.module.clone(),
                 behavior: Some(event.behavior),
             });
@@ -199,6 +202,9 @@ pub fn lookup(query: &str) -> Result<Vec<ApiEntry>> {
         let module = class.module.as_deref().unwrap_or("minecraft");
         let root = match name.as_str() {
             _ if module == "fabric-rendering-v1" => "fabric::minecraft::client",
+            "CharacterEvent" | "KeyEvent" | "MouseButtonEvent" => {
+                "fabric::minecraft::client::input"
+            }
             // These three contracts are projected to copied callback data.
             // The raw views are internal and have no public Rust type path.
             "PermissionContext" | "PermissionNode" | "ContainerItemContext" => continue,
@@ -278,6 +284,12 @@ pub fn lookup(query: &str) -> Result<Vec<ApiEntry>> {
                 .collect::<Result<Vec<_>>>()?
                 .join(", ");
             let result = result(&api, member)?;
+            let module = class
+                .extensions
+                .iter()
+                .find(|e| e.member == member.name)
+                .and_then(|e| e.module.as_deref())
+                .unwrap_or(module);
             let mode = if member.write { "  [write]" } else { "" };
             add(ApiEntry {
                 key: method_key(name, &method),
@@ -509,6 +521,13 @@ pub fn lookup(query: &str) -> Result<Vec<ApiEntry>> {
         });
     }
     add(ApiEntry {
+        key: "content.custom_fluids".into(),
+        rust: "fabric::content::fluid::FluidKey::register(FluidType) -> Result<FluidKey, RegistrationError>".into(),
+        java: "net.fabricmc.fabric.api.client.render.fluid.v1.FluidRenderingRegistry.register".into(),
+        module: "fabric-rendering-fluids-v1".into(),
+        behavior: None,
+    });
+    add(ApiEntry {
         key: "client.keys.consume_click.v1".into(),
         rust: "fabric::client::keys::Mapping::consume_click(&Minecraft) -> Result<bool> [write]"
             .into(),
@@ -697,6 +716,35 @@ mod tests {
     }
 
     #[test]
+    fn fabric_extensions_are_indexed_by_their_declaring_interface() -> Result<()> {
+        let results = lookup("")?;
+        for (view, module, owner) in [
+            ("LootTable", "fabric-loot-api-v3", "FabricLootTableBuilder"),
+            (
+                "Advancement",
+                "fabric-advancement-api-v1",
+                "FabricAdvancementBuilder",
+            ),
+        ] {
+            let entry = results
+                .iter()
+                .find(|e| e.key == format!("method.{view}.to_builder"))
+                .unwrap();
+            assert_eq!(entry.module, module);
+            assert!(
+                entry
+                    .java
+                    .contains(&format!("{owner}.copyOf (Lnet/minecraft/"))
+            );
+            assert_eq!(
+                entry.rust,
+                format!("{view}::to_builder() -> Result<{view}Builder>  [write]")
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
     fn every_projected_key_is_searchable_by_jvm_declaration() -> Result<()> {
         let entries = lookup("")?;
         let selected = projected_members();
@@ -710,6 +758,15 @@ mod tests {
                 "missing {label} as {}",
                 member.key
             );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn screen_input_paths_match_public_reexports() -> Result<()> {
+        for name in ["CharacterEvent", "KeyEvent", "MouseButtonEvent"] {
+            let path = format!("fabric::minecraft::client::input::{name}");
+            assert!(lookup(&path)?.iter().any(|e| e.rust == path));
         }
         Ok(())
     }

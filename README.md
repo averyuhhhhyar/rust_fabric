@@ -122,6 +122,10 @@ There is one Fabric listener per subscribed event per mod. The adapter makes one
 
 **Decision events** return a boolean, `InteractionResult` or `Option<InteractionResult>`. Both `register` and `register_local` run synchronously in registration order. The event's Fabric policy determines when listeners can stop. The offline catalog prints that policy.
 
+**Screen events** use the factories in `ScreenEvents`, `ScreenKeyboardEvents` and `ScreenMouseEvents`. Register during client initialization. Fabric recreates the events on each screen initialization or resize. A newly selected factory starts with the next such initialization. If the factory already has a listener, a new listener joins its next invocation. One shared `BEFORE_INIT` adapter sets up the selected callbacks on the client thread. It enters Rust for `BEFORE_INIT` only when your mod subscribes to that event.
+
+For example, `ScreenKeyboardEvents::ALLOW_KEY_PRESS.register(|_, key| Ok(key.key()? != 65));` rejects the A key on every screen. Returning `false` from an `ALLOW_*` listener stops later listeners. Each `AFTER_MOUSE_*` listener receives the current `consumed` flag, including earlier votes. Return `true` to consume the input, or `false` to leave that flag unchanged. Every after-listener still runs in order.
+
 **Notification events** return `Ok(())`. Choose a registration method based on the work.
 
 - **`register`** accepts an independent `FnMut` listener that can own ordinary Rust state. One listener runs inline. Multiple listeners run through a bounded Rayon pool and join before the event returns. The crate serializes concurrent access to each listener's state, including from the client and integrated server. Game reads go through the originating thread and share a per-event cache. Game writes use exclusive access and invalidate the cache.

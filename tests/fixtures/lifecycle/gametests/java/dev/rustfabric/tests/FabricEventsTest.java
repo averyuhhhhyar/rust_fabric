@@ -82,6 +82,7 @@ public final class FabricEventsTest implements FabricClientGameTest {
         net.fabricmc.fabric.api.client.gametest.v1.world.TestWorldSave save;
         ItemClientChecks.SavedInventory inventory;
         java.util.UUID actor;
+        FluidClientChecks.SavedLiquid liquid;
         try (var world = context.worldBuilder().create()) {
             save = world.getWorldSave();
             world.getConnection().waitForChunksRender();
@@ -191,14 +192,18 @@ public final class FabricEventsTest implements FabricClientGameTest {
                 expect(BlockEvents.USE_WITHOUT_ITEM.invoker().useWithoutItem(state, level, pos, player, hit),
                     InteractionResult.PASS);
             });
+            context.runOnClient(ScreenChecks::run);
             ClientKeyChecks.run(context);
             ItemClientChecks.run(context, world);
+            liquid = FluidClientChecks.place(context, world);
             int preparations = dev.tests.RenderProbe.preparations();
             actor = MobRendererChecks.trackAndReload(context, world);
             RenderChecks.after(context, preparations);
+            liquid.verify(context, world);
             context.runOnClient(ItemClientChecks::afterReload);
             MenuClientChecks.run(context, world);
             context.runOnClient(BlockAssetChecks::afterReload);
+            context.runOnClient(FluidClientChecks::afterReload);
             world.getServer().runOnServer(GameRuleTest::request);
             inventory = ItemClientChecks.pickUp(context, world);
             world.getServer().runOnServer(game -> AttachmentTest.verify(
@@ -214,7 +219,9 @@ public final class FabricEventsTest implements FabricClientGameTest {
             context.runOnClient(client -> AttachmentTest.verify(client.player, null, null, null));
             world.getServer().runOnServer(GameRuleTest::saved);
             MobRendererChecks.reconnected(context, world, actor);
+            liquid.verify(context, world);
             context.runOnClient(BlockAssetChecks::afterReload);
+            context.runOnClient(FluidClientChecks::afterReload);
         }
     }
 }

@@ -20,7 +20,7 @@ fn main() {
                 Behavior::Notify | Behavior::Ordered => "()",
                 Behavior::FirstTriState => "fabric::event::TriState::Default",
                 Behavior::StopOnFalse | Behavior::AllTrue => "true",
-                Behavior::StopOnTrue => "false",
+                Behavior::StopOnTrue | Behavior::Consume => "false",
                 Behavior::FirstNonPass => "fabric::minecraft::InteractionResult::Pass",
                 Behavior::PrepareOffline => {
                     names.truncate(1);

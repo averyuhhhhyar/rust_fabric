@@ -1085,6 +1085,36 @@
         "showTooltipWithItemInHand"
       ]
     },
+    "CharacterEvent": {
+      "java": "net.minecraft.client.input.CharacterEvent",
+      "members": [
+        "codepoint",
+        "codepointAsString",
+        "isAllowedChatCharacter"
+      ]
+    },
+    "KeyEvent": {
+      "java": "net.minecraft.client.input.KeyEvent",
+      "members": [
+        "key",
+        "keycode",
+        "modifiers",
+        "repeat",
+        "shortcutKey"
+      ]
+    },
+    "MouseButtonEvent": {
+      "java": "net.minecraft.client.input.MouseButtonEvent",
+      "members": [
+        "x",
+        "y",
+        "button",
+        "modifiers",
+        "isLeftMouse",
+        "isMiddleMouse",
+        "isRightMouse"
+      ]
+    },
     "GuiGraphicsExtractor": {
       "java": "net.minecraft.client.gui.GuiGraphicsExtractor",
       "members": [
@@ -1202,8 +1232,21 @@
     "Advancement": {
       "java": "net.minecraft.advancements.Advancement",
       "members": [
-        "isRoot"
-      ]
+        "isRoot",
+        "sendsTelemetryEvent"
+      ],
+      "extensions": [
+        {
+          "java": "net.fabricmc.fabric.api.advancement.v1.FabricAdvancementBuilder",
+          "module": "fabric-advancement-api-v1",
+          "member": "copyOf",
+          "descriptor": "(Lnet/minecraft/advancements/Advancement;)Lnet/minecraft/advancements/Advancement$Builder;",
+          "is_static": true
+        }
+      ],
+      "rename": {
+        "copyOf": "to_builder"
+      }
     },
     "AdvancementBuilder": {
       "java": "net.minecraft.advancements.Advancement$Builder",
@@ -1211,10 +1254,28 @@
         "parent",
         "sendsTelemetryEvent",
         "build"
+      ],
+      "extensions": [
+        {
+          "java": "net.fabricmc.fabric.api.advancement.v1.FabricAdvancementBuilder",
+          "module": "fabric-advancement-api-v1",
+          "member": "removeCriterion",
+          "descriptor": "(Ljava/lang/String;)Lnet/minecraft/advancements/Advancement$Builder;"
+        },
+        {
+          "java": "net.fabricmc.fabric.api.advancement.v1.FabricAdvancementBuilder",
+          "module": "fabric-advancement-api-v1",
+          "member": "requireCriterion",
+          "descriptor": "(Ljava/lang/String;)Lnet/minecraft/advancements/Advancement$Builder;"
+        }
       ]
     },
     "AdvancementHolder": {
-      "java": "net.minecraft.advancements.AdvancementHolder"
+      "java": "net.minecraft.advancements.AdvancementHolder",
+      "members": [
+        "id",
+        "value"
+      ]
     },
     "AdvancementSource": {
       "java": "net.fabricmc.fabric.api.advancement.v1.AdvancementSource",
@@ -1268,7 +1329,19 @@
       ]
     },
     "LootTable": {
-      "java": "net.minecraft.world.level.storage.loot.LootTable"
+      "java": "net.minecraft.world.level.storage.loot.LootTable",
+      "extensions": [
+        {
+          "java": "net.fabricmc.fabric.api.loot.v3.FabricLootTableBuilder",
+          "module": "fabric-loot-api-v3",
+          "member": "copyOf",
+          "descriptor": "(Lnet/minecraft/world/level/storage/loot/LootTable;)Lnet/minecraft/world/level/storage/loot/LootTable$Builder;",
+          "is_static": true
+        }
+      ],
+      "rename": {
+        "copyOf": "to_builder"
+      }
     },
     "LootTableBuilder": {
       "java": "net.minecraft.world.level.storage.loot.LootTable$Builder",
@@ -1286,7 +1359,10 @@
       "java": "net.minecraft.core.Registry"
     },
     "LootTableHolder": {
-      "java": "net.minecraft.core.Holder"
+      "java": "net.minecraft.core.Holder",
+      "members": [
+        "getRegisteredName"
+      ]
     },
     "LootContext": {
       "java": "net.minecraft.world.level.storage.loot.LootContext",
@@ -2069,6 +2145,55 @@
       "owner": "net.fabricmc.fabric.api.transfer.v1.fluid.FluidStorage",
       "names": [
         "GENERAL_COMBINED_PROVIDER"
+      ]
+    },
+    {
+      "module": "fabric-screen-api-v1",
+      "owner": "net.fabricmc.fabric.api.client.screen.v1.ScreenEvents",
+      "screen_factory": true,
+      "names": [
+        "remove",
+        "beforeExtract",
+        "afterBackground",
+        "afterForeground",
+        "afterExtract",
+        "beforeTick",
+        "afterTick"
+      ]
+    },
+    {
+      "module": "fabric-screen-api-v1",
+      "owner": "net.fabricmc.fabric.api.client.screen.v1.ScreenKeyboardEvents",
+      "screen_factory": true,
+      "names": [
+        "allowKeyPress",
+        "beforeKeyPress",
+        "afterKeyPress",
+        "allowKeyRelease",
+        "beforeKeyRelease",
+        "afterKeyRelease",
+        "allowCharType",
+        "beforeCharType",
+        "afterCharType"
+      ]
+    },
+    {
+      "module": "fabric-screen-api-v1",
+      "owner": "net.fabricmc.fabric.api.client.screen.v1.ScreenMouseEvents",
+      "screen_factory": true,
+      "names": [
+        "allowMouseClick",
+        "beforeMouseClick",
+        "afterMouseClick",
+        "allowMouseRelease",
+        "beforeMouseRelease",
+        "afterMouseRelease",
+        "allowMouseDrag",
+        "beforeMouseDrag",
+        "afterMouseDrag",
+        "allowMouseScroll",
+        "beforeMouseScroll",
+        "afterMouseScroll"
       ]
     }
   ]

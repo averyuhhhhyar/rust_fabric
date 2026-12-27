@@ -286,6 +286,21 @@ pub const CONTENT_FLUID_INSERT: bool = cfg!(rf_content_fluid_insert);
 pub const CONTENT_FLUID_EXTRACT: bool = cfg!(rf_content_fluid_extract);
 
 #[doc(hidden)]
+pub const CONTENT_CUSTOM_FLUIDS: bool = cfg!(rf_content_custom_fluids);
+#[cfg(rf_content_custom_fluids)]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! if_content_custom_fluids {
+    ($($body:tt)*) => { $($body)* };
+}
+#[cfg(not(rf_content_custom_fluids))]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! if_content_custom_fluids {
+    ($($body:tt)*) => {};
+}
+
+#[doc(hidden)]
 pub const CONTENT_ITEM_FLUIDS: bool = cfg!(rf_content_item_fluids);
 #[cfg(rf_content_item_fluids)]
 #[doc(hidden)]
@@ -772,6 +787,7 @@ pub enum Policy {
     Notify,
     StopOnFalse,
     StopOnTrue,
+    Consume,
     AllTrue,
     FirstNonPass,
     FirstNonNull,

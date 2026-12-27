@@ -189,7 +189,10 @@ impl Layout {
                 scalars: 4,
             };
         }
-        let scalars = event.args.iter().filter(|a| a.scalar()).count();
+        // The trailing consumed flag shares an object slot as a null/non-null
+        // marker so AFTER_MOUSE_SCROLL still fits the four exact doubles.
+        let scalars = event.args.iter().filter(|a| a.scalar()).count()
+            - usize::from(event.behavior == super::Behavior::Consume);
         Self {
             objects: event.args.len() - scalars + usize::from(event.behavior.object_result()),
             scalars,
@@ -240,6 +243,7 @@ pub(super) fn schema_fingerprint(catalog: &str, statics: &str) -> String {
     digest.update(b":sections-v2:entity-flag:light-flag:block-and-sky-nibbles");
     digest.update(b":neighborhood-v1:52464e01:xyz-sky:20x20x20:27-xzy:kind-quarts-planes");
     digest.update(b":tick-ready-v1:512-publication-words");
+    digest.update(b":screen-factory-v1:before-init:consume-object");
     digest.update(b":interactions-v1:side-hand-mask64");
     digest.update(b":tick-snapshot-v1:slots-v2:position-velocity-health:3-inline:4-overflow");
     digest.update(b":level-context-v1:dimension-type-name");
@@ -268,6 +272,7 @@ pub(super) fn schema_fingerprint(catalog: &str, statics: &str) -> String {
         b":rules-v1:RFR1:u16-key:u8-bool1-category2-watch16:i32-default-min-max:i32-slot-value",
     );
     digest.update(b":content-menus-v1:RFMN:u16-key:u16-title-utf8:u8-rows:int32-payload:slots-v2");
+    digest.update(b":custom-fluids-v1:RFF1:id16-renew1-tint2-delay8-decay8-slope8-light8-optargb32-still16-flow16");
     digest.update(b":item-fluids-v1:RFC1:full16-zero8-empty16-fluid16-droplets64");
     digest.update(b":storage-hand-v1:player_xyzd_hand32-plain-qty64-policy32-fill8");
     digest.update(b":item-store-v1:RFB1:lighting-bit32-slotcount8-limit8-mask8");
@@ -325,6 +330,7 @@ pub fn linked_registration(key: &str) -> bool {
             | "content.data"
             | "content.item_use"
             | "content.creative"
+            | "content.custom_fluids"
             | "content.item_fluids"
             // A handler requires live container rules. In a full build retain
             // both only after discovery links the actual subscription.
@@ -629,6 +635,7 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
             .contains_key("content.attachments.set.v1"),
         "missing attachment write"
     );
+    graph.insert("content.custom_fluids".into(), vec![]);
     graph.insert("content.transfer_api".into(), vec![]);
     graph.insert(
         "content.item_fluids".into(),
@@ -1133,6 +1140,10 @@ pub fn prepare(dir: &Path, selection: &Selection) -> Result<PathBuf> {
         (
             "content_fluid_extract",
             plan.includes("content.fluids.extract.v1"),
+        ),
+        (
+            "content_custom_fluids",
+            plan.includes("content.custom_fluids"),
         ),
         ("content_item_fluids", plan.includes("content.item_fluids")),
         ("content_providers", plan.includes("content.providers")),
@@ -2240,6 +2251,21 @@ mod tests {
     }
 
     #[test]
+    fn fluid_models_are_independent_of_transfers_and_containers() -> Result<()> {
+        let key = "content.custom_fluids";
+        for mode in [Mode::Selected, Mode::Full] {
+            let mut selection = Selection::new(mode, BTreeSet::new());
+            assert!(!selection.plan()?.includes(key));
+            selection.calls.insert(key.into());
+            let plan = selection.plan()?;
+            assert!(plan.includes(key));
+            assert!(!plan.includes("content.transfer_api"));
+            assert!(!plan.includes("content.item_fluids"));
+        }
+        Ok(())
+    }
+
+    #[test]
     fn full_build_links_container_support_only_for_real_providers() -> Result<()> {
         let key = "event.FluidStorage.GENERAL_COMBINED_PROVIDER";
         let mut selection = Selection::new(Mode::Full, BTreeSet::from(["all".to_owned()]));
@@ -2537,6 +2563,22 @@ mod tests {
         assert!(!rust.contains("bind_java_type"));
         assert!(!rust.contains("extern"));
         assert!(plan.retained.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn data_factories_preserve_typed_dependencies_and_receiver_isolation() -> Result<()> {
+        let adv = select(&["method.Advancement.to_builder"])?;
+        assert!(adv.has_type("Advancement") && adv.has_type("AdvancementBuilder"));
+        assert!(!adv.has_type("LootTable") && !adv.includes("method.AdvancementBuilder.build"));
+        let holder = select(&["method.AdvancementHolder.value"])?;
+        assert!(holder.has_type("Advancement") && !holder.has_type("AdvancementBuilder"));
+        let loot = select(&[
+            "method.LootTable.to_builder",
+            "method.LootTableBuilder.build",
+        ])?;
+        assert!(loot.has_type("LootTable") && loot.has_type("LootTableBuilder"));
+        assert!(!loot.has_type("Advancement") && !loot.has_type("ItemStack"));
         Ok(())
     }
 

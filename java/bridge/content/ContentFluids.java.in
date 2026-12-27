@@ -1,0 +1,139 @@
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.Registry;
+import net.minecraft.core.dispenser.DispenseBehaviorIds;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.world.item.BucketItem;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.LevelReader;
+import net.minecraft.world.level.block.LiquidBlock;
+import net.minecraft.world.level.block.state.BlockBehaviour;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.material.FlowingFluid;
+import net.minecraft.world.level.material.Fluid;
+import net.minecraft.world.level.material.FluidState;
+import net.minecraft.world.level.material.MapColor;
+import net.minecraft.world.level.material.PushReaction;
+
+/** One registry entry covers the source and all flowing states on 26.4.1. */
+final class ContentFluids {
+    private ContentFluids() {}
+
+    record Model(Identifier still, Identifier flowing, Integer tint) {}
+    private record Definition(ResourceKey<Item> bucket, boolean renewable, int delay,
+                              int decay, int slope, int light, Model model) {}
+    private static volatile Map<Fluid, Model> models = Map.of();
+
+    static Map<Fluid, Model> models() {
+        return models;
+    }
+
+    private static IllegalStateException invalid() {
+        return new IllegalStateException("Invalid @ID@ fluid definitions");
+    }
+
+    private static Identifier key(ByteBuffer data) {
+        if (data.remaining() < 2) throw invalid();
+        int n = Short.toUnsignedInt(data.getShort());
+        if (n == 0 || data.remaining() < n) throw invalid();
+        String value = new String(data.array(), data.position(), n, StandardCharsets.US_ASCII);
+        data.position(data.position() + n);
+        if (value.indexOf(':') <= 0 || value.endsWith(":")) throw invalid();
+        return Identifier.parse(value);
+    }
+
+    static void install() {
+        byte[] bytes = new byte[65536];
+        int length = ContentApi.fluids(bytes);
+        if (length < 4 || length > bytes.length) throw invalid();
+        var data = ByteBuffer.wrap(bytes, 0, length);
+        if (data.getInt() != 0x52464631) throw invalid(); // RFF1
+        var entries = new LinkedHashMap<Identifier, Definition>();
+        while (data.hasRemaining()) {
+            Identifier id = key(data);
+            if (!id.getNamespace().equals("@ID@") || data.remaining() < 5) throw invalid();
+            var bucket = id.withSuffix("_bucket");
+            if (entries.containsKey(id) || BuiltInRegistries.FLUID.containsKey(id)
+                    || BuiltInRegistries.BLOCK.containsKey(id) || BuiltInRegistries.ITEM.containsKey(bucket)) {
+                throw new IllegalStateException("Duplicate liquid, block or bucket for " + id);
+            }
+            int flags = Byte.toUnsignedInt(data.get());
+            int delay = Byte.toUnsignedInt(data.get());
+            int decay = Byte.toUnsignedInt(data.get());
+            int slope = Byte.toUnsignedInt(data.get());
+            int light = Byte.toUnsignedInt(data.get());
+            if (flags > 3 || delay == 0 || decay < 1 || decay > 7 || slope < 1 || slope > 4 || light > 15) {
+                throw invalid();
+            }
+            Integer tint = null;
+            if ((flags & 2) != 0) {
+                if (data.remaining() < 4) throw invalid();
+                tint = data.getInt();
+            }
+            entries.put(id, new Definition(ResourceKey.create(Registries.ITEM, bucket),
+                (flags & 1) != 0, delay, decay, slope, light, new Model(key(data), key(data), tint)));
+        }
+
+        // Validate the entire batch before creating intrusive holders.
+        var selected = new LinkedHashMap<Fluid, Model>();
+        entries.forEach((id, spec) -> {
+            var fluid = new Liquid(spec);
+            Registry.register(BuiltInRegistries.FLUID, id, fluid);
+            var block = new FlowBlock(fluid, BlockBehaviour.Properties.of()
+                .setId(ResourceKey.create(Registries.BLOCK, id))
+                .liquid().noCollision().noLootTable().replaceable().noSound()
+                .mapColor(MapColor.WATER).pushReaction(PushReaction.POPPED)
+                .strength(100.0F).lightLevel(state -> spec.light()));
+            fluid.block = block;
+            Registry.register(BuiltInRegistries.BLOCK, id, block);
+            var item = new BucketItem(fluid, new Item.Properties().setId(spec.bucket())
+                .craftRemainder(Items.BUCKET).stacksTo(1).dispensed(DispenseBehaviorIds.FILLED_BUCKET));
+            Registry.register(BuiltInRegistries.ITEM, spec.bucket(), item);
+            selected.put(fluid, spec.model());
+        });
+        models = Map.copyOf(selected);
+    }
+
+    // The mapped game JAR exposes the protected vanilla constructor.
+    private static final class FlowBlock extends LiquidBlock {
+        FlowBlock(FlowingFluid fluid, BlockBehaviour.Properties properties) {
+            super(fluid, properties);
+        }
+    }
+
+    private static final class Liquid extends FlowingFluid {
+        private final Definition spec;
+        private LiquidBlock block;
+
+        Liquid(Definition spec) {
+            super(Fluid.Properties.of().bucketItem(spec.bucket()).soundEvent(SoundEvents.BUCKET_FILL)
+                .explosionResistance(100.0F).drag(0.8F));
+            this.spec = spec;
+        }
+
+        @Override protected boolean canConvertToSource(ServerLevel level) { return spec.renewable(); }
+        @Override protected int getSlopeFindDistance(LevelReader level) { return spec.slope(); }
+        @Override protected int getDropOff(LevelReader level) { return spec.decay(); }
+        @Override public int getTickDelay(LevelReader level) { return spec.delay(); }
+
+        @Override protected BlockState createLegacyBlock(FluidState state) {
+            return block.defaultBlockState().setValue(LiquidBlock.LEVEL, getLegacyLevel(state));
+        }
+
+        @Override protected boolean canBeReplacedWith(FluidState state, BlockGetter level, BlockPos at,
+                                                     FluidState other, Direction direction) {
+            return direction == Direction.DOWN && other.getType() != this;
+        }
+    }
+}

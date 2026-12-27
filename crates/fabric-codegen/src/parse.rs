@@ -1,5 +1,6 @@
 //! Inspect declarations only. Bodies are never emitted or executed.
 use super::Behavior;
+mod screen;
 use anyhow::{Context, Result, bail, ensure};
 use cafebabe::{FieldAccessFlags as Field, MethodAccessFlags as Method, ParseOptions};
 use std::{fs::File, io::Read, path::Path};
@@ -139,7 +140,7 @@ impl Inspection<'_> {
         )
     }
 
-    pub(super) fn private_write(&mut self, write: &super::PrivateWrite) -> Result<Vec<Member>> {
+    pub(super) fn external_method(&mut self, write: &super::ExternalMethod) -> Result<Vec<Member>> {
         self.matching(
             &write.java,
             std::slice::from_ref(&write.member),
@@ -360,7 +361,43 @@ impl Inspection<'_> {
         Ok((method.descriptor.to_string(), signature))
     }
 
-    fn initializer(&mut self, field: &Member) -> Result<&str> {
+    /// Include every public static final declaration, with its initializer
+    /// from source and its erased descriptor from the matching class.
+    pub(super) fn tag_fields(&mut self, java: &str) -> Result<Vec<(Member, String)>> {
+        let path = java.replace('.', "/");
+        let bytes = self.jars.class(&path)?;
+        let info = cafebabe::parse_class_with_options(
+            &bytes,
+            ParseOptions::default().parse_bytecode(false),
+        )?;
+        let names = info
+            .fields
+            .iter()
+            .filter(|f| {
+                f.access_flags
+                    .contains(Field::PUBLIC | Field::STATIC | Field::FINAL)
+            })
+            .map(|f| f.name.to_string())
+            .collect::<Vec<_>>();
+        let fields = self.members(java, &names, true)?;
+        ensure!(
+            !names.is_empty() && fields.len() == names.len(),
+            "missing tag fields on {java}"
+        );
+        fields
+            .into_iter()
+            .map(|field| {
+                ensure!(
+                    field.owner == path && !field.is_method,
+                    "unexpected tag declaration"
+                );
+                let initializer = self.initializer(&field)?.to_owned();
+                Ok((field, initializer))
+            })
+            .collect()
+    }
+
+    pub(super) fn initializer(&mut self, field: &Member) -> Result<&str> {
         let Source {
             text: src, tree, ..
         } = self.source(&field.owner)?;
@@ -374,7 +411,7 @@ impl Inspection<'_> {
                     .is_some_and(|key| src[key.byte_range()] == field.name)
             })
             .and_then(|n| n.child_by_field_name("value"))
-            .context("no Fabric event initializer")?;
+            .context("missing static field initializer")?;
         Ok(&src[value.byte_range()])
     }
 
@@ -767,12 +804,94 @@ fn declarations(
             descriptor: String::new(),
         });
     }
+    // Record components can have compiler-generated no-argument accessors
+    // with no method declaration. Match the record header, then require
+    // the same public instance method and descriptor in the class file.
+    if matches!(selection, Selection::View)
+        && let Some(record) = body.parent().filter(|p| p.kind() == "record_declaration")
+        && let Some(params) = record.child_by_field_name("parameters")
+    {
+        for component in params.named_children(&mut params.walk()) {
+            let Some(name) = component.child_by_field_name("name").map(text) else {
+                continue;
+            };
+            if !names.iter().any(|n| n == name)
+                || members
+                    .iter()
+                    .any(|m| m.name == name && m.parameters.is_empty())
+            {
+                continue;
+            }
+            let ty = component
+                .child_by_field_name("type")
+                .context("missing record type")?;
+            members.push(Member {
+                owner: class.into(),
+                name: name.into(),
+                is_method: true,
+                write: false,
+                parameters: vec![],
+                nullable: src[component.byte_range()].contains("@Nullable"),
+                java_type: text(ty).into(),
+                descriptor: String::new(),
+            });
+        }
+    }
     Ok(members)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nullable_record_components_and_method_overloads_remain_distinct() -> Result<()> {
+        let mut parser = Parser::new();
+        parser.set_language(&tree_sitter_java::LANGUAGE.into())?;
+        let source = "public record Entry(String id, @Nullable Value value, int flags) { public String id(){return id;} public int flags(int mask){return flags & mask;} }";
+        let tree = parser.parse(source, None).unwrap();
+        let names = ["id".into(), "value".into(), "flags".into()];
+        let members = declarations(Selection::View, &tree, source, "Entry", &names)?;
+        assert_eq!(members.len(), 4);
+        assert_eq!(members.iter().filter(|m| m.name == "id").count(), 1);
+        assert!(
+            members
+                .iter()
+                .any(|m| m.name == "value" && m.nullable && m.is_method && m.parameters.is_empty())
+        );
+        assert_eq!(members.iter().filter(|m| m.name == "flags").count(), 2);
+        assert!(
+            declarations(Selection::Event, &tree, source, "Entry", &["value".into()])?.is_empty()
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn record_accessors_are_read_only_and_explicit_methods_win() -> Result<()> {
+        let mut parser = Parser::new();
+        parser.set_language(&tree_sitter_java::LANGUAGE.into())?;
+        let src =
+            "record Key(int code, int mods, boolean repeat) { public int mods() { return mods; } }";
+        let tree = parser.parse(src, None).unwrap();
+        let names = vec!["code".into(), "mods".into()];
+        let read = declarations(Selection::View, &tree, src, "Key", &names)?;
+        assert_eq!(read.len(), 2);
+        assert_eq!(read.iter().filter(|m| m.name == "code").count(), 1);
+        assert!(
+            read.iter()
+                .all(|m| m.is_method && m.java_type == "int" && m.parameters.is_empty())
+        );
+        let declared = declarations(
+            Selection::Write { is_static: false },
+            &tree,
+            src,
+            "Key",
+            &names,
+        )?;
+        assert_eq!(declared.len(), 1);
+        assert_eq!(declared[0].name, "mods");
+        Ok(())
+    }
 
     #[test]
     fn only_explicit_unbounded_method_variables_erase_to_object() -> Result<()> {

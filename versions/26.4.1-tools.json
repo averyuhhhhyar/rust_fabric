@@ -79,6 +79,10 @@
       "06a8f5ccf3db75111d572e551b200aa63ed6f893484098b174a01dca1000105e"
     ],
     [
+      "https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-rendering-fluids-v1/7.0.3+d014d2f6ed/fabric-rendering-fluids-v1-7.0.3+d014d2f6ed.jar",
+      "90f8fdd8d69e0b62094adc073e177279638b0b1f178fc72bab379f586400e7c6"
+    ],
+    [
       "https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-transfer-api-v1/8.0.41+d014d2f6ed/fabric-transfer-api-v1-8.0.41+d014d2f6ed.jar",
       "08cd5f9ba45c45f64dfd6b17472fb407a391a18fb2529ddffa7df7af79baa24d"
     ],

@@ -45,6 +45,8 @@ struct Surface {
     /// The event ID comes from this version's Rust catalog. None denotes a gap.
     fields: BTreeMap<String, Option<i32>>,
     methods: BTreeMap<String, Receiver>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    generated_methods: BTreeMap<String, i32>,
     // The event report stays small and keeps its original JSON schema.
     #[serde(skip)]
     declarations: Option<members::Declarations>,
@@ -189,16 +191,28 @@ fn read_bundle(reader: impl Read + Seek, scope: Scope) -> Result<(String, Module
 fn match_catalog(modules: &mut Modules, events: &[fabric_codegen::Event]) -> Result<()> {
     for event in events {
         for owner in event.owners() {
-            let slot = modules
+            let class = modules
                 .get_mut(&event.module)
                 .and_then(|classes| classes.get_mut(owner))
-                .and_then(|class| class.fields.get_mut(&event.name))
-                .with_context(|| {
-                    format!(
-                        "catalog field absent from {}: {}.{}",
-                        event.module, owner, event.name
-                    )
-                })?;
+                .with_context(|| format!("missing event owner {owner}"))?;
+            if let Some(name) = &event.screen_factory {
+                let key = format!("{name}{}", fabric_codegen::SCREEN_FACTORY_DESCRIPTOR);
+                ensure!(
+                    matches!(class.methods.get(&key), Some(Receiver::Static)),
+                    "missing static screen factory {owner}.{key}"
+                );
+                ensure!(
+                    class.generated_methods.insert(key, event.id).is_none(),
+                    "duplicate registration for {owner}.{name}"
+                );
+                continue;
+            }
+            let slot = class.fields.get_mut(&event.name).with_context(|| {
+                format!(
+                    "catalog field absent from {}: {}.{}",
+                    event.module, owner, event.name
+                )
+            })?;
             ensure!(
                 slot.is_none(),
                 "duplicate registration for {}.{}",
@@ -218,6 +232,7 @@ struct Counts {
     fields: usize,
     generated: usize,
     event_methods: usize,
+    generated_methods: usize,
 }
 
 impl Counts {
@@ -232,6 +247,7 @@ impl Counts {
             counts.fields += class.fields.len();
             counts.generated += class.fields.values().flatten().count();
             counts.event_methods += class.methods.len();
+            counts.generated_methods += class.generated_methods.len();
         }
         counts
     }
@@ -270,8 +286,8 @@ pub(crate) fn report(tools: &Tools, json: bool) -> Result<()> {
         )?;
         writeln!(
             out,
-            "{} event-returning methods counted separately. Use --json for individual gaps.",
-            summary.event_methods
+            "{} / {} event-returning methods generated separately. Use --json for individual gaps.",
+            summary.generated_methods, summary.event_methods
         )?;
     }
     Ok(out.flush()?)
@@ -303,6 +319,52 @@ mod tests {
     }
 
     #[test]
+    fn screen_factories_require_the_public_static_descriptor() -> Result<()> {
+        let event = fabric_codegen::events()
+            .into_iter()
+            .find(|e| e.screen_factory.is_some())
+            .unwrap();
+        let name = event.screen_factory.as_deref().unwrap();
+        let key = format!("{name}{}", fabric_codegen::SCREEN_FACTORY_DESCRIPTOR);
+        let mut class = Surface::default();
+        class.methods.insert(key.clone(), Receiver::Instance);
+        let mut modules = Modules::from([(
+            event.module.clone(),
+            Classes::from([(event.owner.clone(), class)]),
+        )]);
+        let events = std::slice::from_ref(&event);
+        assert!(match_catalog(&mut modules, events).is_err());
+        let class = modules
+            .get_mut(&event.module)
+            .unwrap()
+            .get_mut(&event.owner)
+            .unwrap();
+        class.methods.remove(&key);
+        class
+            .methods
+            .insert(format!("{name}(){EVENT}"), Receiver::Static);
+        assert!(match_catalog(&mut modules, events).is_err());
+        let class = modules
+            .get_mut(&event.module)
+            .unwrap()
+            .get_mut(&event.owner)
+            .unwrap();
+        class.methods.insert(key, Receiver::Static);
+        match_catalog(&mut modules, events)?;
+        let counts = Counts::from_classes(modules[&event.module].values());
+        assert_eq!(
+            (
+                counts.generated,
+                counts.generated_methods,
+                counts.event_methods
+            ),
+            (0, 1, 2)
+        );
+        assert!(match_catalog(&mut modules, events).is_err());
+        Ok(())
+    }
+
+    #[test]
     fn catalog_entries_identify_one_exact_field_once() {
         let event = fabric_codegen::events().remove(0);
         let mut class = Surface::default();
@@ -330,12 +392,17 @@ mod tests {
         assert_eq!(version, "0.170.1+26.4.1");
         assert_eq!(modules.len(), 45);
         let events = fabric_codegen::events();
-        let selected: usize = events.iter().map(|e| e.owners().count()).sum();
+        let selected: usize = events
+            .iter()
+            .filter(|e| e.screen_factory.is_none())
+            .map(|e| e.owners().count())
+            .sum();
         match_catalog(&mut modules, &events)?;
         let counts = Counts::from_classes(modules.values().flat_map(|m| m.values()));
         assert_eq!((counts.top_level, counts.nested), (391, 322));
         assert_eq!((counts.fields, counts.event_methods), (200, 47));
         assert_eq!(counts.generated, selected);
+        assert_eq!(counts.generated_methods, 28);
         Ok(())
     }
 }

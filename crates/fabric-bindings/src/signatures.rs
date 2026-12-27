@@ -1,5 +1,5 @@
 // Generated Rust signatures for the complete validated API.
-const SIGNATURES_API: u64 = 8986721349385120419u64;
+const SIGNATURES_API: u64 = 13836888023155971832u64;
 #[cfg(rf_facade)]
 mod signatures {
     #[cfg(not(rf_live = "type.Advancement"))]
@@ -34,6 +34,8 @@ mod signatures {
     opaque!(Camera);
     #[cfg(not(rf_live = "type.ChannelList"))]
     opaque!(ChannelList);
+    #[cfg(not(rf_live = "type.CharacterEvent"))]
+    opaque!(CharacterEvent);
     #[cfg(not(rf_live = "type.ChatTypeBound"))]
     opaque!(ChatTypeBound);
     #[cfg(not(rf_live = "type.ChunkPos"))]
@@ -130,6 +132,8 @@ mod signatures {
     opaque!(ItemComponentContext);
     #[cfg(not(rf_live = "type.ItemStack"))]
     opaque!(ItemStack);
+    #[cfg(not(rf_live = "type.KeyEvent"))]
+    opaque!(KeyEvent);
     #[cfg(not(rf_live = "type.Level"))]
     opaque!(Level);
     #[cfg(not(rf_live = "type.LevelAccessor"))]
@@ -182,6 +186,8 @@ mod signatures {
     opaque!(Mob);
     #[cfg(not(rf_live = "type.MobEffectInstance"))]
     opaque!(MobEffectInstance);
+    #[cfg(not(rf_live = "type.MouseButtonEvent"))]
+    opaque!(MouseButtonEvent);
     #[cfg(not(rf_live = "type.MutableComponent"))]
     opaque!(MutableComponent);
     #[cfg(not(rf_live = "type.PacketSender"))]
@@ -249,6 +255,18 @@ impl<'frame, 'local> Advancement<'frame, 'local> {
         let _ = ();
         omitted("__rustfabric_use_v2[method.Advancement.is_root]__")
     }
+    #[cfg(not(rf_live = "method.Advancement.sends_telemetry_event"))]
+    #[inline]
+    pub fn sends_telemetry_event(&self) -> Result<bool> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.Advancement.sends_telemetry_event]__")
+    }
+    #[cfg(not(rf_live = "method.Advancement.to_builder"))]
+    #[inline]
+    pub fn to_builder(&self) -> Result<AdvancementBuilder<'frame, 'local>> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.Advancement.to_builder]__")
+    }
 }
 ///net.minecraft.advancements.Advancement$Builder
 pub type AdvancementBuilder<'frame, 'local> = View<
@@ -295,6 +313,24 @@ impl<'frame, 'local> AdvancementBuilder<'frame, 'local> {
         let _ = (arg0,);
         omitted("__rustfabric_use_v2[method.AdvancementBuilder.build]__")
     }
+    #[cfg(not(rf_live = "method.AdvancementBuilder.remove_criterion"))]
+    #[inline]
+    pub fn remove_criterion(
+        &self,
+        arg0: &str,
+    ) -> Result<AdvancementBuilder<'frame, 'local>> {
+        let _ = (arg0,);
+        omitted("__rustfabric_use_v2[method.AdvancementBuilder.remove_criterion]__")
+    }
+    #[cfg(not(rf_live = "method.AdvancementBuilder.require_criterion"))]
+    #[inline]
+    pub fn require_criterion(
+        &self,
+        arg0: &str,
+    ) -> Result<AdvancementBuilder<'frame, 'local>> {
+        let _ = (arg0,);
+        omitted("__rustfabric_use_v2[method.AdvancementBuilder.require_criterion]__")
+    }
 }
 ///net.minecraft.advancements.AdvancementHolder
 pub type AdvancementHolder<'frame, 'local> = View<
@@ -303,7 +339,20 @@ pub type AdvancementHolder<'frame, 'local> = View<
     raw::AdvancementHolder<'local>,
 >;
 #[cfg(rf_facade)]
-impl<'frame, 'local> AdvancementHolder<'frame, 'local> {}
+impl<'frame, 'local> AdvancementHolder<'frame, 'local> {
+    #[cfg(not(rf_live = "method.AdvancementHolder.id"))]
+    #[inline]
+    pub fn id(&self) -> Result<Identifier<'frame, 'local>> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.AdvancementHolder.id]__")
+    }
+    #[cfg(not(rf_live = "method.AdvancementHolder.value"))]
+    #[inline]
+    pub fn value(&self) -> Result<Advancement<'frame, 'local>> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.AdvancementHolder.value]__")
+    }
+}
 ///net.minecraft.core.Registry
 pub type AdvancementRegistry<'frame, 'local> = View<
     'frame,
@@ -774,6 +823,33 @@ impl<'frame, 'local> ChannelList<'frame, 'local> {
     pub fn get(&self, arg0: i32) -> Result<Identifier<'frame, 'local>> {
         let _ = (arg0,);
         omitted("__rustfabric_use_v2[method.ChannelList.get]__")
+    }
+}
+///net.minecraft.client.input.CharacterEvent
+pub type CharacterEvent<'frame, 'local> = View<
+    'frame,
+    'local,
+    raw::CharacterEvent<'local>,
+>;
+#[cfg(rf_facade)]
+impl<'frame, 'local> CharacterEvent<'frame, 'local> {
+    #[cfg(not(rf_live = "method.CharacterEvent.codepoint_as_string"))]
+    #[inline]
+    pub fn codepoint_as_string(&self) -> Result<String> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.CharacterEvent.codepoint_as_string]__")
+    }
+    #[cfg(not(rf_live = "method.CharacterEvent.is_allowed_chat_character"))]
+    #[inline]
+    pub fn is_allowed_chat_character(&self) -> Result<bool> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.CharacterEvent.is_allowed_chat_character]__")
+    }
+    #[cfg(not(rf_live = "method.CharacterEvent.codepoint"))]
+    #[inline]
+    pub fn codepoint(&self) -> Result<i32> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.CharacterEvent.codepoint]__")
     }
 }
 pub enum ChatScreen {}
@@ -2672,6 +2748,41 @@ impl<'frame, 'local> ItemStack<'frame, 'local> {
         omitted("__rustfabric_use_v2[method.ItemStack.shrink]__")
     }
 }
+///net.minecraft.client.input.KeyEvent
+pub type KeyEvent<'frame, 'local> = View<'frame, 'local, raw::KeyEvent<'local>>;
+#[cfg(rf_facade)]
+impl<'frame, 'local> KeyEvent<'frame, 'local> {
+    #[cfg(not(rf_live = "method.KeyEvent.shortcut_key"))]
+    #[inline]
+    pub fn shortcut_key(&self) -> Result<i32> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.KeyEvent.shortcut_key]__")
+    }
+    #[cfg(not(rf_live = "method.KeyEvent.key"))]
+    #[inline]
+    pub fn key(&self) -> Result<i32> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.KeyEvent.key]__")
+    }
+    #[cfg(not(rf_live = "method.KeyEvent.keycode"))]
+    #[inline]
+    pub fn keycode(&self) -> Result<i32> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.KeyEvent.keycode]__")
+    }
+    #[cfg(not(rf_live = "method.KeyEvent.modifiers"))]
+    #[inline]
+    pub fn modifiers(&self) -> Result<i32> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.KeyEvent.modifiers]__")
+    }
+    #[cfg(not(rf_live = "method.KeyEvent.repeat"))]
+    #[inline]
+    pub fn repeat(&self) -> Result<bool> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.KeyEvent.repeat]__")
+    }
+}
 ///net.minecraft.world.level.Level
 pub type Level<'frame, 'local> = View<'frame, 'local, raw::Level<'local>>;
 #[cfg(rf_facade)]
@@ -3724,7 +3835,14 @@ impl<'frame, 'local> LootDrops<'frame, 'local> {
 ///net.minecraft.world.level.storage.loot.LootTable
 pub type LootTable<'frame, 'local> = View<'frame, 'local, raw::LootTable<'local>>;
 #[cfg(rf_facade)]
-impl<'frame, 'local> LootTable<'frame, 'local> {}
+impl<'frame, 'local> LootTable<'frame, 'local> {
+    #[cfg(not(rf_live = "method.LootTable.to_builder"))]
+    #[inline]
+    pub fn to_builder(&self) -> Result<LootTableBuilder<'frame, 'local>> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.LootTable.to_builder]__")
+    }
+}
 ///net.minecraft.world.level.storage.loot.LootTable$Builder
 pub type LootTableBuilder<'frame, 'local> = View<
     'frame,
@@ -3756,7 +3874,14 @@ pub type LootTableHolder<'frame, 'local> = View<
     raw::LootTableHolder<'local>,
 >;
 #[cfg(rf_facade)]
-impl<'frame, 'local> LootTableHolder<'frame, 'local> {}
+impl<'frame, 'local> LootTableHolder<'frame, 'local> {
+    #[cfg(not(rf_live = "method.LootTableHolder.registered_name"))]
+    #[inline]
+    pub fn registered_name(&self) -> Result<String> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.LootTableHolder.registered_name]__")
+    }
+}
 ///net.minecraft.core.Registry
 pub type LootTableRegistry<'frame, 'local> = View<
     'frame,
@@ -4046,6 +4171,57 @@ impl<'frame, 'local> MobEffectInstance<'frame, 'local> {
     pub fn show_icon(&self) -> Result<bool> {
         let _ = ();
         omitted("__rustfabric_use_v2[method.MobEffectInstance.show_icon]__")
+    }
+}
+///net.minecraft.client.input.MouseButtonEvent
+pub type MouseButtonEvent<'frame, 'local> = View<
+    'frame,
+    'local,
+    raw::MouseButtonEvent<'local>,
+>;
+#[cfg(rf_facade)]
+impl<'frame, 'local> MouseButtonEvent<'frame, 'local> {
+    #[cfg(not(rf_live = "method.MouseButtonEvent.button"))]
+    #[inline]
+    pub fn button(&self) -> Result<i32> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.MouseButtonEvent.button]__")
+    }
+    #[cfg(not(rf_live = "method.MouseButtonEvent.modifiers"))]
+    #[inline]
+    pub fn modifiers(&self) -> Result<i32> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.MouseButtonEvent.modifiers]__")
+    }
+    #[cfg(not(rf_live = "method.MouseButtonEvent.is_left_mouse"))]
+    #[inline]
+    pub fn is_left_mouse(&self) -> Result<bool> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.MouseButtonEvent.is_left_mouse]__")
+    }
+    #[cfg(not(rf_live = "method.MouseButtonEvent.is_middle_mouse"))]
+    #[inline]
+    pub fn is_middle_mouse(&self) -> Result<bool> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.MouseButtonEvent.is_middle_mouse]__")
+    }
+    #[cfg(not(rf_live = "method.MouseButtonEvent.is_right_mouse"))]
+    #[inline]
+    pub fn is_right_mouse(&self) -> Result<bool> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.MouseButtonEvent.is_right_mouse]__")
+    }
+    #[cfg(not(rf_live = "method.MouseButtonEvent.x"))]
+    #[inline]
+    pub fn x(&self) -> Result<f64> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.MouseButtonEvent.x]__")
+    }
+    #[cfg(not(rf_live = "method.MouseButtonEvent.y"))]
+    #[inline]
+    pub fn y(&self) -> Result<f64> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.MouseButtonEvent.y]__")
     }
 }
 ///net.minecraft.network.chat.MutableComponent
@@ -5622,6 +5798,7 @@ impl<'frame, 'local> Vec3<'frame, 'local> {
 #[doc(hidden)]
 pub enum Stored<'frame, 'local> {
     Empty,
+    Consumed,
     Text(std::sync::Arc<str>),
     ObjectResult(Auto<'local, jni::objects::JObjectArray<'local>>),
     PositionResult(Auto<'local, jni::objects::JDoubleArray<'local>>),
@@ -5641,6 +5818,7 @@ pub enum Stored<'frame, 'local> {
     BlockTransforms(BlockTransforms<'frame, 'local>),
     Camera(Camera<'frame, 'local>),
     ChannelList(ChannelList<'frame, 'local>),
+    CharacterEvent(CharacterEvent<'frame, 'local>),
     ChatTypeBound(ChatTypeBound<'frame, 'local>),
     ChunkPos(ChunkPos<'frame, 'local>),
     ClientCommandDispatcher(ClientCommandDispatcher<'frame, 'local>),
@@ -5691,6 +5869,7 @@ pub enum Stored<'frame, 'local> {
     Item(Item<'frame, 'local>),
     ItemComponentContext(ItemComponentContext<'frame, 'local>),
     ItemStack(ItemStack<'frame, 'local>),
+    KeyEvent(KeyEvent<'frame, 'local>),
     Level(Level<'frame, 'local>),
     LevelAccessor(LevelAccessor<'frame, 'local>),
     LevelChunk(LevelChunk<'frame, 'local>),
@@ -5717,6 +5896,7 @@ pub enum Stored<'frame, 'local> {
     MinecraftServer(MinecraftServer<'frame, 'local>),
     Mob(Mob<'frame, 'local>),
     MobEffectInstance(MobEffectInstance<'frame, 'local>),
+    MouseButtonEvent(MouseButtonEvent<'frame, 'local>),
     MutableComponent(MutableComponent<'frame, 'local>),
     PacketSender(PacketSender<'frame, 'local>),
     PermissionContext(PermissionContext<'frame, 'local>),

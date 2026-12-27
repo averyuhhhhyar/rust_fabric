@@ -235,10 +235,17 @@ fn adapters(plan: &Plan) -> String {
         let mut ids = vec![];
         let mut cases = vec![];
         let mut ticks = vec![];
+        let screens = if client {
+            fabric_codegen::screen_adapters(plan, &mut ticks)
+        } else {
+            BTreeMap::new()
+        };
         for event in plan.events.iter().filter(|e| e.client == client) {
             let id = event.id;
             ids.push(id.to_string());
-            if plan.held_interactions()
+            if let Some(bit) = screens.get(&id) {
+                cases.push(format!("                case {id} -> enableScreen({bit});"));
+            } else if plan.held_interactions()
                 && let Some(flag) = event.held_observer_flag()
             {
                 cases.push(format!(
@@ -454,6 +461,9 @@ fn bridge(m: &Mod, libs: &[Library], plan: &Plan) -> Result<String> {
     } else {
         String::new()
     };
+    if plan.includes("content.custom_fluids") {
+        install.insert_str(0, "if (kind == 1) ContentFluids.install();\n            ");
+    }
     if plan.includes("content.item_fluids") {
         install.insert_str(
             0,
@@ -628,6 +638,11 @@ fn prepare_java(
         } else {
             ""
         };
+        let fluid_setup = if kind == 2 && plan.includes("content.custom_fluids") {
+            " ContentFluidModels.install();"
+        } else {
+            ""
+        };
         let renderer_setup = if kind == 2 && plan.includes("content.mob_render") {
             " ContentRenderers.install();"
         } else {
@@ -647,7 +662,7 @@ fn prepare_java(
         fs::write(
             &path,
             format!(
-                "package {};\npublic final class {class} implements {interface} {{\n    @Override public void {method}() {{ NativeBridge.initialize({kind});{key_setup}{menu_setup}{renderer_setup}{client_setup} }}\n}}\n",
+                "package {};\npublic final class {class} implements {interface} {{\n    @Override public void {method}() {{ NativeBridge.initialize({kind});{key_setup}{menu_setup}{fluid_setup}{renderer_setup}{client_setup} }}\n}}\n",
                 m.namespace
             ),
         )?;

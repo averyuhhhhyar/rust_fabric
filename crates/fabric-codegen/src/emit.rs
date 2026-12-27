@@ -170,16 +170,37 @@ pub fn bindings(
                 continue;
             }
             let check = (is_reference && !m.nullable).then(|| quote!(non_null = true,));
-            if spec.callback_only {
-                // The jni crate supplies the actual erased List methods.
-                if desc == "V" {
-                    convert = quote!(list.clear(&env));
-                }
-            } else if m.is_method {
-                methods.push(quote!(fn #func { name = #name, sig = (#(#args),*) -> #raw, #check }));
+            let factory = spec
+                .extensions
+                .iter()
+                .find(|e| e.is_static && e.member == m.name);
+            let factory_call = if let Some(extension) = factory {
+                let owner = format_ident!("{}Factory{}", class, name.to_upper_camel_case());
+                let owner_class = &extension.java;
+                let defs = type_map.iter().map(|(name, path)| quote!(#name=>#path));
+                declarations.push(quote! {
+                    jni::bind_java_type! {
+                        pub #owner => #owner_class,
+                        type_map={#ty=>#java,#(#defs,)*},
+                        methods{ static fn #func { name=#name, sig=(value:#ty)->#raw, non_null=true, } },
+                    }
+                });
+                Some(quote!(let value=raw::#owner::#func(&mut env,raw)?;))
             } else {
-                fields.push(quote!(#func { name = #name, sig = #raw, get = #func, #check }));
-            }
+                if spec.callback_only {
+                    // The jni crate supplies the actual erased List methods.
+                    if desc == "V" {
+                        convert = quote!(list.clear(&env));
+                    }
+                } else if m.is_method {
+                    methods.push(
+                        quote!(fn #func { name = #name, sig = (#(#args),*) -> #raw, #check }),
+                    );
+                } else {
+                    fields.push(quote!(#func { name = #name, sig = #raw, get = #func, #check }));
+                }
+                None
+            };
             let doc = format!(
                 "Java {}.{} {}",
                 m.owner.replace('/', "."),
@@ -204,7 +225,9 @@ pub fn bindings(
                 quote!(&env)
             };
             let remote = routed_call(projection, m, desc, &ty, &func)?;
-            let read = if spec.callback_only {
+            let read = if let Some(call) = factory_call {
+                Some(call)
+            } else if spec.callback_only {
                 Some(crate::lists::invoke(m))
             } else {
                 (desc != "V").then(|| quote!(let value = raw.#func(#receiver, #(#arg_names),*)?;))
@@ -255,6 +278,7 @@ pub fn bindings(
             #[doc(hidden)]
             pub enum Stored<'frame,'local>{
                 Empty,
+                Consumed,
                 Text(std::sync::Arc<str>),
                 ObjectResult(Auto<'local, jni::objects::JObjectArray<'local>>),
                 PositionResult(Auto<'local, jni::objects::JDoubleArray<'local>>),

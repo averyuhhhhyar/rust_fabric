@@ -293,6 +293,12 @@ fn expand(args: Tokens, item: ItemStruct) -> syn::Result<Tokens> {
                     rf::create_mob(slot, id)
                 }
             }
+            rf::if_content_custom_fluids! {
+                #[::fabric::java_export(class = #content_api, abi = "panama", name = "fluids")]
+                fn __rf_custom_fluids(out: &mut [u8]) -> i32 {
+                    rf::content_custom_fluids(out)
+                }
+            }
             rf::if_content_item_fluids! {
                 #[::fabric::java_export(class = #content_api, abi = "panama", name = "itemFluids")]
                 fn __rf_item_fluids(out: &mut [u8]) -> i32 {

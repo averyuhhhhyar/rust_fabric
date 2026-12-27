@@ -22,7 +22,7 @@ macro_rules! export_dispatch {
     };
 }
 const _: () = assert!(
-    SIGNATURES_API == 8986721349385120419u64,
+    SIGNATURES_API == 13836888023155971832u64,
     "Cargo Fabric and the mod use different binding catalogs"
 );
 pub mod raw {
@@ -30,8 +30,18 @@ pub mod raw {
     #[allow(unused_imports)]
     pub use super::signatures::*;
     jni::bind_java_type! {
-        pub Advancement => "net.minecraft.advancements.Advancement", type_map = {},
-        fields {}, methods { fn is_root { name = "isRoot", sig = () -> jboolean, }, },
+        pub AdvancementFactoryCopyOf =>
+        "net.fabricmc.fabric.api.advancement.v1.FabricAdvancementBuilder", type_map = {
+        Advancement => "net.minecraft.advancements.Advancement", AdvancementBuilder =>
+        "net.minecraft.advancements.Advancement$Builder", }, methods { static fn
+        to_builder { name = "copyOf", sig = (value : Advancement) -> AdvancementBuilder,
+        non_null = true, } },
+    }
+    jni::bind_java_type! {
+        pub Advancement => "net.minecraft.advancements.Advancement", type_map = {
+        AdvancementBuilder => "net.minecraft.advancements.Advancement$Builder", }, fields
+        {}, methods { fn is_root { name = "isRoot", sig = () -> jboolean, }, fn
+        sends_telemetry_event { name = "sendsTelemetryEvent", sig = () -> jboolean, }, },
     }
     jni::bind_java_type! {
         pub AdvancementBuilder => "net.minecraft.advancements.Advancement$Builder",
@@ -43,11 +53,17 @@ pub mod raw {
         AdvancementBuilder, non_null = true, }, fn sends_telemetry_event { name =
         "sendsTelemetryEvent", sig = () -> AdvancementBuilder, non_null = true, }, fn
         build { name = "build", sig = (arg0 : Identifier) -> AdvancementHolder, non_null
-        = true, }, },
+        = true, }, fn remove_criterion { name = "removeCriterion", sig = (arg0 : JString)
+        -> AdvancementBuilder, non_null = true, }, fn require_criterion { name =
+        "requireCriterion", sig = (arg0 : JString) -> AdvancementBuilder, non_null =
+        true, }, },
     }
     jni::bind_java_type! {
         pub AdvancementHolder => "net.minecraft.advancements.AdvancementHolder", type_map
-        = {}, fields {}, methods {},
+        = { Advancement => "net.minecraft.advancements.Advancement", Identifier =>
+        "net.minecraft.resources.Identifier", }, fields {}, methods { fn id { name =
+        "id", sig = () -> Identifier, non_null = true, }, fn value { name = "value", sig
+        = () -> Advancement, non_null = true, }, },
     }
     jni::bind_java_type! {
         pub AdvancementRegistry => "net.minecraft.core.Registry", type_map = {}, fields
@@ -163,6 +179,13 @@ pub mod raw {
     jni::bind_java_type! {
         pub ChannelList => "java.util.List", type_map = { Identifier =>
         "net.minecraft.resources.Identifier", }, fields {}, methods {},
+    }
+    jni::bind_java_type! {
+        pub CharacterEvent => "net.minecraft.client.input.CharacterEvent", type_map = {},
+        fields {}, methods { fn codepoint_as_string { name = "codepointAsString", sig =
+        () -> JString, non_null = true, }, fn is_allowed_chat_character { name =
+        "isAllowedChatCharacter", sig = () -> jboolean, }, fn codepoint { name =
+        "codepoint", sig = () -> jint, }, },
     }
     jni::bind_java_type! {
         pub ChatScreen => "net.minecraft.client.gui.screens.ChatScreen", type_map = {},
@@ -613,6 +636,13 @@ pub mod raw {
         "shrink", sig = (arg0 : jint) -> void, }, },
     }
     jni::bind_java_type! {
+        pub KeyEvent => "net.minecraft.client.input.KeyEvent", type_map = {}, fields {},
+        methods { fn shortcut_key { name = "shortcutKey", sig = () -> jint, }, fn key {
+        name = "key", sig = () -> jint, }, fn keycode { name = "keycode", sig = () ->
+        jint, }, fn modifiers { name = "modifiers", sig = () -> jint, }, fn repeat { name
+        = "repeat", sig = () -> jboolean, }, },
+    }
+    jni::bind_java_type! {
         pub Level => "net.minecraft.world.level.Level", type_map = { BlockEntity =>
         "net.minecraft.world.level.block.entity.BlockEntity", BlockPos =>
         "net.minecraft.core.BlockPos", BlockState =>
@@ -851,8 +881,17 @@ pub mod raw {
         "net.minecraft.world.item.ItemStack", }, fields {}, methods {},
     }
     jni::bind_java_type! {
-        pub LootTable => "net.minecraft.world.level.storage.loot.LootTable", type_map =
-        {}, fields {}, methods {},
+        pub LootTableFactoryCopyOf =>
+        "net.fabricmc.fabric.api.loot.v3.FabricLootTableBuilder", type_map = { LootTable
+        => "net.minecraft.world.level.storage.loot.LootTable", LootTableBuilder =>
+        "net.minecraft.world.level.storage.loot.LootTable$Builder", }, methods { static
+        fn to_builder { name = "copyOf", sig = (value : LootTable) -> LootTableBuilder,
+        non_null = true, } },
+    }
+    jni::bind_java_type! {
+        pub LootTable => "net.minecraft.world.level.storage.loot.LootTable", type_map = {
+        LootTableBuilder => "net.minecraft.world.level.storage.loot.LootTable$Builder",
+        }, fields {}, methods {},
     }
     jni::bind_java_type! {
         pub LootTableBuilder =>
@@ -865,7 +904,8 @@ pub mod raw {
     }
     jni::bind_java_type! {
         pub LootTableHolder => "net.minecraft.core.Holder", type_map = {}, fields {},
-        methods {},
+        methods { fn registered_name { name = "getRegisteredName", sig = () -> JString,
+        non_null = true, }, },
     }
     jni::bind_java_type! {
         pub LootTableRegistry => "net.minecraft.core.Registry", type_map = {}, fields {},
@@ -923,6 +963,15 @@ pub mod raw {
         fn amplifier { name = "getAmplifier", sig = () -> jint, }, fn is_ambient { name =
         "isAmbient", sig = () -> jboolean, }, fn is_visible { name = "isVisible", sig =
         () -> jboolean, }, fn show_icon { name = "showIcon", sig = () -> jboolean, }, },
+    }
+    jni::bind_java_type! {
+        pub MouseButtonEvent => "net.minecraft.client.input.MouseButtonEvent", type_map =
+        {}, fields {}, methods { fn button { name = "button", sig = () -> jint, }, fn
+        modifiers { name = "modifiers", sig = () -> jint, }, fn is_left_mouse { name =
+        "isLeftMouse", sig = () -> jboolean, }, fn is_middle_mouse { name =
+        "isMiddleMouse", sig = () -> jboolean, }, fn is_right_mouse { name =
+        "isRightMouse", sig = () -> jboolean, }, fn x { name = "x", sig = () -> jdouble,
+        }, fn y { name = "y", sig = () -> jdouble, }, },
     }
     jni::bind_java_type! {
         pub MutableComponent => "net.minecraft.network.chat.MutableComponent", type_map =
@@ -1305,7 +1354,10 @@ pub const ENABLED: &[i32] = &[
     158i32, 159i32, 160i32, 161i32, 162i32, 163i32, 164i32, 165i32, 166i32, 167i32,
     168i32, 169i32, 170i32, 171i32, 172i32, 173i32, 174i32, 175i32, 176i32, 177i32,
     178i32, 179i32, 180i32, 181i32, 182i32, 183i32, 184i32, 185i32, 186i32, 187i32,
-    188i32, 189i32, 190i32, 191i32, 192i32, 193i32, 194i32, 195i32, 196i32,
+    188i32, 189i32, 190i32, 191i32, 192i32, 193i32, 194i32, 195i32, 196i32, 198i32,
+    199i32, 200i32, 201i32, 202i32, 203i32, 204i32, 205i32, 206i32, 207i32, 208i32,
+    209i32, 210i32, 211i32, 212i32, 213i32, 214i32, 215i32, 216i32, 217i32, 218i32,
+    219i32, 220i32, 221i32, 222i32, 223i32, 224i32, 225i32,
 ];
 pub const FILTERS: &[(i32, &str)] = &[];
 pub const PUBLICATION_WORDS: usize = 512usize;
@@ -1338,6 +1390,53 @@ impl<'frame, 'local> Advancement<'frame, 'local> {
         let env = frame.env()?;
         let value = raw.is_root(&env)?;
         Ok(value)
+    }
+    ///Java net.minecraft.advancements.Advancement.sendsTelemetryEvent ()Z
+    #[inline]
+    pub fn sends_telemetry_event(&self) -> Result<bool> {
+        #[cfg(feature = "parallel")]
+        if let Backing::Shared(reader) = &self.inner {
+            return reader
+                .read(
+                    "Advancement.sends_telemetry_event",
+                    vec![],
+                    move |objects, id| {
+                        let Stored::Advancement(source) = &objects[id] else {
+                            return Err(jni::errors::Error::WrongObjectType);
+                        };
+                        let value = source.sends_telemetry_event()?;
+                        Ok(value)
+                    },
+                );
+        }
+        let (frame, raw) = self.local()?;
+        let env = frame.env()?;
+        let value = raw.sends_telemetry_event(&env)?;
+        Ok(value)
+    }
+    ///Java net.fabricmc.fabric.api.advancement.v1.FabricAdvancementBuilder.copyOf (Lnet/minecraft/advancements/Advancement;)Lnet/minecraft/advancements/Advancement$Builder;
+    #[inline]
+    pub fn to_builder(&self) -> Result<AdvancementBuilder<'frame, 'local>> {
+        #[cfg(feature = "parallel")]
+        if let Backing::Shared(reader) = &self.inner {
+            return reader
+                .write(move |objects, id| {
+                    let Stored::Advancement(source) = &objects[id] else {
+                        return Err(jni::errors::Error::WrongObjectType);
+                    };
+                    let value = source.to_builder()?;
+                    Ok({
+                        let slot = objects.len();
+                        objects.push(Stored::AdvancementBuilder(value));
+                        slot
+                    })
+                })
+                .map(|id| View::remote(reader.child(id)));
+        }
+        let (frame, raw) = self.local()?;
+        let mut env = frame.env_mut()?;
+        let value = raw::AdvancementFactoryCopyOf::to_builder(&mut env, raw)?;
+        Ok(View::new(frame, value))
     }
 }
 impl<'frame, 'local> AdvancementBuilder<'frame, 'local> {
@@ -1461,8 +1560,123 @@ impl<'frame, 'local> AdvancementBuilder<'frame, 'local> {
         let value = raw.build(&mut env, arg0)?;
         Ok(View::new(frame, value))
     }
+    ///Java net.fabricmc.fabric.api.advancement.v1.FabricAdvancementBuilder.removeCriterion (Ljava/lang/String;)Lnet/minecraft/advancements/Advancement$Builder;
+    #[inline]
+    pub fn remove_criterion(
+        &self,
+        arg0: &str,
+    ) -> Result<AdvancementBuilder<'frame, 'local>> {
+        #[cfg(feature = "parallel")]
+        if let Backing::Shared(reader) = &self.inner {
+            let arg0 = arg0.to_owned();
+            return reader
+                .write(move |objects, id| {
+                    let Stored::AdvancementBuilder(source) = &objects[id] else {
+                        return Err(jni::errors::Error::WrongObjectType);
+                    };
+                    let value = source.remove_criterion(&arg0)?;
+                    Ok({
+                        let slot = objects.len();
+                        objects.push(Stored::AdvancementBuilder(value));
+                        slot
+                    })
+                })
+                .map(|id| View::remote(reader.child(id)));
+        }
+        let (frame, raw) = self.local()?;
+        let mut env = frame.env_mut()?;
+        let arg0 = Auto::new(env.new_string(arg0)?);
+        let value = raw.remove_criterion(&mut env, &*arg0)?;
+        Ok(View::new(frame, value))
+    }
+    ///Java net.fabricmc.fabric.api.advancement.v1.FabricAdvancementBuilder.requireCriterion (Ljava/lang/String;)Lnet/minecraft/advancements/Advancement$Builder;
+    #[inline]
+    pub fn require_criterion(
+        &self,
+        arg0: &str,
+    ) -> Result<AdvancementBuilder<'frame, 'local>> {
+        #[cfg(feature = "parallel")]
+        if let Backing::Shared(reader) = &self.inner {
+            let arg0 = arg0.to_owned();
+            return reader
+                .write(move |objects, id| {
+                    let Stored::AdvancementBuilder(source) = &objects[id] else {
+                        return Err(jni::errors::Error::WrongObjectType);
+                    };
+                    let value = source.require_criterion(&arg0)?;
+                    Ok({
+                        let slot = objects.len();
+                        objects.push(Stored::AdvancementBuilder(value));
+                        slot
+                    })
+                })
+                .map(|id| View::remote(reader.child(id)));
+        }
+        let (frame, raw) = self.local()?;
+        let mut env = frame.env_mut()?;
+        let arg0 = Auto::new(env.new_string(arg0)?);
+        let value = raw.require_criterion(&mut env, &*arg0)?;
+        Ok(View::new(frame, value))
+    }
 }
-impl<'frame, 'local> AdvancementHolder<'frame, 'local> {}
+impl<'frame, 'local> AdvancementHolder<'frame, 'local> {
+    ///Java net.minecraft.advancements.AdvancementHolder.id ()Lnet/minecraft/resources/Identifier;
+    #[inline]
+    pub fn id(&self) -> Result<Identifier<'frame, 'local>> {
+        #[cfg(feature = "parallel")]
+        if let Backing::Shared(reader) = &self.inner {
+            return reader
+                .read(
+                    "AdvancementHolder.id",
+                    vec![],
+                    move |objects, id| {
+                        let Stored::AdvancementHolder(source) = &objects[id] else {
+                            return Err(jni::errors::Error::WrongObjectType);
+                        };
+                        let value = source.id()?;
+                        Ok({
+                            let slot = objects.len();
+                            objects.push(Stored::Identifier(value));
+                            slot
+                        })
+                    },
+                )
+                .map(|id| View::remote(reader.child(id)));
+        }
+        let (frame, raw) = self.local()?;
+        let mut env = frame.env_mut()?;
+        let value = raw.id(&mut env)?;
+        Ok(View::new(frame, value))
+    }
+    ///Java net.minecraft.advancements.AdvancementHolder.value ()Lnet/minecraft/advancements/Advancement;
+    #[inline]
+    pub fn value(&self) -> Result<Advancement<'frame, 'local>> {
+        #[cfg(feature = "parallel")]
+        if let Backing::Shared(reader) = &self.inner {
+            return reader
+                .read(
+                    "AdvancementHolder.value",
+                    vec![],
+                    move |objects, id| {
+                        let Stored::AdvancementHolder(source) = &objects[id] else {
+                            return Err(jni::errors::Error::WrongObjectType);
+                        };
+                        let value = source.value()?;
+                        Ok({
+                            let slot = objects.len();
+                            objects.push(Stored::Advancement(value));
+                            slot
+                        })
+                    },
+                )
+                .map(|id| View::remote(reader.child(id)));
+        }
+        let (frame, raw) = self.local()?;
+        let mut env = frame.env_mut()?;
+        let value = raw.value(&mut env)?;
+        Ok(View::new(frame, value))
+    }
+}
 impl<'frame, 'local> AdvancementRegistry<'frame, 'local> {}
 impl ScreenType for AnvilScreen {
     fn matches(screen: &Screen<'_, '_>) -> Result<bool> {
@@ -2895,6 +3109,80 @@ impl<'frame, 'local> ChannelList<'frame, 'local> {
         }
         let value = env.cast_local::<raw::Identifier>(object)?;
         Ok(View::new(frame, value))
+    }
+}
+impl<'frame, 'local> CharacterEvent<'frame, 'local> {
+    ///Java net.minecraft.client.input.CharacterEvent.codepointAsString ()Ljava/lang/String;
+    #[inline]
+    pub fn codepoint_as_string(&self) -> Result<String> {
+        #[cfg(feature = "parallel")]
+        if let Backing::Shared(reader) = &self.inner {
+            return reader
+                .read(
+                    "CharacterEvent.codepoint_as_string",
+                    vec![],
+                    move |objects, id| {
+                        let Stored::CharacterEvent(source) = &objects[id] else {
+                            return Err(jni::errors::Error::WrongObjectType);
+                        };
+                        let value = source.codepoint_as_string()?;
+                        Ok(value)
+                    },
+                );
+        }
+        let (frame, raw) = self.local()?;
+        let mut env = frame.env_mut()?;
+        let value = raw.codepoint_as_string(&mut env)?;
+        Ok({
+            let string = Auto::new(value);
+            string.try_to_string(&env)?
+        })
+    }
+    ///Java net.minecraft.client.input.CharacterEvent.isAllowedChatCharacter ()Z
+    #[inline]
+    pub fn is_allowed_chat_character(&self) -> Result<bool> {
+        #[cfg(feature = "parallel")]
+        if let Backing::Shared(reader) = &self.inner {
+            return reader
+                .read(
+                    "CharacterEvent.is_allowed_chat_character",
+                    vec![],
+                    move |objects, id| {
+                        let Stored::CharacterEvent(source) = &objects[id] else {
+                            return Err(jni::errors::Error::WrongObjectType);
+                        };
+                        let value = source.is_allowed_chat_character()?;
+                        Ok(value)
+                    },
+                );
+        }
+        let (frame, raw) = self.local()?;
+        let env = frame.env()?;
+        let value = raw.is_allowed_chat_character(&env)?;
+        Ok(value)
+    }
+    ///Java net.minecraft.client.input.CharacterEvent.codepoint ()I
+    #[inline]
+    pub fn codepoint(&self) -> Result<i32> {
+        #[cfg(feature = "parallel")]
+        if let Backing::Shared(reader) = &self.inner {
+            return reader
+                .read(
+                    "CharacterEvent.codepoint",
+                    vec![],
+                    move |objects, id| {
+                        let Stored::CharacterEvent(source) = &objects[id] else {
+                            return Err(jni::errors::Error::WrongObjectType);
+                        };
+                        let value = source.codepoint()?;
+                        Ok(value)
+                    },
+                );
+        }
+        let (frame, raw) = self.local()?;
+        let env = frame.env()?;
+        let value = raw.codepoint(&env)?;
+        Ok(value)
     }
 }
 impl ScreenType for ChatScreen {
@@ -7475,6 +7763,123 @@ impl<'frame, 'local> ItemStack<'frame, 'local> {
         raw.shrink(&env, arg0)
     }
 }
+impl<'frame, 'local> KeyEvent<'frame, 'local> {
+    ///Java net.minecraft.client.input.KeyEvent.shortcutKey ()I
+    #[inline]
+    pub fn shortcut_key(&self) -> Result<i32> {
+        #[cfg(feature = "parallel")]
+        if let Backing::Shared(reader) = &self.inner {
+            return reader
+                .read(
+                    "KeyEvent.shortcut_key",
+                    vec![],
+                    move |objects, id| {
+                        let Stored::KeyEvent(source) = &objects[id] else {
+                            return Err(jni::errors::Error::WrongObjectType);
+                        };
+                        let value = source.shortcut_key()?;
+                        Ok(value)
+                    },
+                );
+        }
+        let (frame, raw) = self.local()?;
+        let env = frame.env()?;
+        let value = raw.shortcut_key(&env)?;
+        Ok(value)
+    }
+    ///Java net.minecraft.client.input.KeyEvent.key ()I
+    #[inline]
+    pub fn key(&self) -> Result<i32> {
+        #[cfg(feature = "parallel")]
+        if let Backing::Shared(reader) = &self.inner {
+            return reader
+                .read(
+                    "KeyEvent.key",
+                    vec![],
+                    move |objects, id| {
+                        let Stored::KeyEvent(source) = &objects[id] else {
+                            return Err(jni::errors::Error::WrongObjectType);
+                        };
+                        let value = source.key()?;
+                        Ok(value)
+                    },
+                );
+        }
+        let (frame, raw) = self.local()?;
+        let env = frame.env()?;
+        let value = raw.key(&env)?;
+        Ok(value)
+    }
+    ///Java net.minecraft.client.input.KeyEvent.keycode ()I
+    #[inline]
+    pub fn keycode(&self) -> Result<i32> {
+        #[cfg(feature = "parallel")]
+        if let Backing::Shared(reader) = &self.inner {
+            return reader
+                .read(
+                    "KeyEvent.keycode",
+                    vec![],
+                    move |objects, id| {
+                        let Stored::KeyEvent(source) = &objects[id] else {
+                            return Err(jni::errors::Error::WrongObjectType);
+                        };
+                        let value = source.keycode()?;
+                        Ok(value)
+                    },
+                );
+        }
+        let (frame, raw) = self.local()?;
+        let env = frame.env()?;
+        let value = raw.keycode(&env)?;
+        Ok(value)
+    }
+    ///Java net.minecraft.client.input.KeyEvent.modifiers ()I
+    #[inline]
+    pub fn modifiers(&self) -> Result<i32> {
+        #[cfg(feature = "parallel")]
+        if let Backing::Shared(reader) = &self.inner {
+            return reader
+                .read(
+                    "KeyEvent.modifiers",
+                    vec![],
+                    move |objects, id| {
+                        let Stored::KeyEvent(source) = &objects[id] else {
+                            return Err(jni::errors::Error::WrongObjectType);
+                        };
+                        let value = source.modifiers()?;
+                        Ok(value)
+                    },
+                );
+        }
+        let (frame, raw) = self.local()?;
+        let env = frame.env()?;
+        let value = raw.modifiers(&env)?;
+        Ok(value)
+    }
+    ///Java net.minecraft.client.input.KeyEvent.repeat ()Z
+    #[inline]
+    pub fn repeat(&self) -> Result<bool> {
+        #[cfg(feature = "parallel")]
+        if let Backing::Shared(reader) = &self.inner {
+            return reader
+                .read(
+                    "KeyEvent.repeat",
+                    vec![],
+                    move |objects, id| {
+                        let Stored::KeyEvent(source) = &objects[id] else {
+                            return Err(jni::errors::Error::WrongObjectType);
+                        };
+                        let value = source.repeat()?;
+                        Ok(value)
+                    },
+                );
+        }
+        let (frame, raw) = self.local()?;
+        let env = frame.env()?;
+        let value = raw.repeat(&env)?;
+        Ok(value)
+    }
+}
 impl<'frame, 'local> Level<'frame, 'local> {
     ///Java net.minecraft.world.level.Level.isClientSide ()Z
     #[inline]
@@ -11227,7 +11632,32 @@ impl<'frame, 'local> LootDrops<'frame, 'local> {
         list.clear(&env)
     }
 }
-impl<'frame, 'local> LootTable<'frame, 'local> {}
+impl<'frame, 'local> LootTable<'frame, 'local> {
+    ///Java net.fabricmc.fabric.api.loot.v3.FabricLootTableBuilder.copyOf (Lnet/minecraft/world/level/storage/loot/LootTable;)Lnet/minecraft/world/level/storage/loot/LootTable$Builder;
+    #[inline]
+    pub fn to_builder(&self) -> Result<LootTableBuilder<'frame, 'local>> {
+        #[cfg(feature = "parallel")]
+        if let Backing::Shared(reader) = &self.inner {
+            return reader
+                .write(move |objects, id| {
+                    let Stored::LootTable(source) = &objects[id] else {
+                        return Err(jni::errors::Error::WrongObjectType);
+                    };
+                    let value = source.to_builder()?;
+                    Ok({
+                        let slot = objects.len();
+                        objects.push(Stored::LootTableBuilder(value));
+                        slot
+                    })
+                })
+                .map(|id| View::remote(reader.child(id)));
+        }
+        let (frame, raw) = self.local()?;
+        let mut env = frame.env_mut()?;
+        let value = raw::LootTableFactoryCopyOf::to_builder(&mut env, raw)?;
+        Ok(View::new(frame, value))
+    }
+}
 impl<'frame, 'local> LootTableBuilder<'frame, 'local> {
     ///Java net.minecraft.world.level.storage.loot.LootTable$Builder.setRandomSequence (Lnet/minecraft/resources/Identifier;)Lnet/minecraft/world/level/storage/loot/LootTable$Builder;
     #[inline]
@@ -11286,7 +11716,34 @@ impl<'frame, 'local> LootTableBuilder<'frame, 'local> {
         Ok(View::new(frame, value))
     }
 }
-impl<'frame, 'local> LootTableHolder<'frame, 'local> {}
+impl<'frame, 'local> LootTableHolder<'frame, 'local> {
+    ///Java net.minecraft.core.Holder.getRegisteredName ()Ljava/lang/String;
+    #[inline]
+    pub fn registered_name(&self) -> Result<String> {
+        #[cfg(feature = "parallel")]
+        if let Backing::Shared(reader) = &self.inner {
+            return reader
+                .read(
+                    "LootTableHolder.registered_name",
+                    vec![],
+                    move |objects, id| {
+                        let Stored::LootTableHolder(source) = &objects[id] else {
+                            return Err(jni::errors::Error::WrongObjectType);
+                        };
+                        let value = source.registered_name()?;
+                        Ok(value)
+                    },
+                );
+        }
+        let (frame, raw) = self.local()?;
+        let mut env = frame.env_mut()?;
+        let value = raw.registered_name(&mut env)?;
+        Ok({
+            let string = Auto::new(value);
+            string.try_to_string(&env)?
+        })
+    }
+}
 impl<'frame, 'local> LootTableRegistry<'frame, 'local> {}
 impl<'frame, 'local> Minecraft<'frame, 'local> {
     ///Java net.minecraft.client.Minecraft.gui Lnet/minecraft/client/gui/Gui;
@@ -12197,6 +12654,169 @@ impl<'frame, 'local> MobEffectInstance<'frame, 'local> {
         let (frame, raw) = self.local()?;
         let env = frame.env()?;
         let value = raw.show_icon(&env)?;
+        Ok(value)
+    }
+}
+impl<'frame, 'local> MouseButtonEvent<'frame, 'local> {
+    ///Java net.minecraft.client.input.MouseButtonEvent.button ()I
+    #[inline]
+    pub fn button(&self) -> Result<i32> {
+        #[cfg(feature = "parallel")]
+        if let Backing::Shared(reader) = &self.inner {
+            return reader
+                .read(
+                    "MouseButtonEvent.button",
+                    vec![],
+                    move |objects, id| {
+                        let Stored::MouseButtonEvent(source) = &objects[id] else {
+                            return Err(jni::errors::Error::WrongObjectType);
+                        };
+                        let value = source.button()?;
+                        Ok(value)
+                    },
+                );
+        }
+        let (frame, raw) = self.local()?;
+        let env = frame.env()?;
+        let value = raw.button(&env)?;
+        Ok(value)
+    }
+    ///Java net.minecraft.client.input.MouseButtonEvent.modifiers ()I
+    #[inline]
+    pub fn modifiers(&self) -> Result<i32> {
+        #[cfg(feature = "parallel")]
+        if let Backing::Shared(reader) = &self.inner {
+            return reader
+                .read(
+                    "MouseButtonEvent.modifiers",
+                    vec![],
+                    move |objects, id| {
+                        let Stored::MouseButtonEvent(source) = &objects[id] else {
+                            return Err(jni::errors::Error::WrongObjectType);
+                        };
+                        let value = source.modifiers()?;
+                        Ok(value)
+                    },
+                );
+        }
+        let (frame, raw) = self.local()?;
+        let env = frame.env()?;
+        let value = raw.modifiers(&env)?;
+        Ok(value)
+    }
+    ///Java net.minecraft.client.input.MouseButtonEvent.isLeftMouse ()Z
+    #[inline]
+    pub fn is_left_mouse(&self) -> Result<bool> {
+        #[cfg(feature = "parallel")]
+        if let Backing::Shared(reader) = &self.inner {
+            return reader
+                .read(
+                    "MouseButtonEvent.is_left_mouse",
+                    vec![],
+                    move |objects, id| {
+                        let Stored::MouseButtonEvent(source) = &objects[id] else {
+                            return Err(jni::errors::Error::WrongObjectType);
+                        };
+                        let value = source.is_left_mouse()?;
+                        Ok(value)
+                    },
+                );
+        }
+        let (frame, raw) = self.local()?;
+        let env = frame.env()?;
+        let value = raw.is_left_mouse(&env)?;
+        Ok(value)
+    }
+    ///Java net.minecraft.client.input.MouseButtonEvent.isMiddleMouse ()Z
+    #[inline]
+    pub fn is_middle_mouse(&self) -> Result<bool> {
+        #[cfg(feature = "parallel")]
+        if let Backing::Shared(reader) = &self.inner {
+            return reader
+                .read(
+                    "MouseButtonEvent.is_middle_mouse",
+                    vec![],
+                    move |objects, id| {
+                        let Stored::MouseButtonEvent(source) = &objects[id] else {
+                            return Err(jni::errors::Error::WrongObjectType);
+                        };
+                        let value = source.is_middle_mouse()?;
+                        Ok(value)
+                    },
+                );
+        }
+        let (frame, raw) = self.local()?;
+        let env = frame.env()?;
+        let value = raw.is_middle_mouse(&env)?;
+        Ok(value)
+    }
+    ///Java net.minecraft.client.input.MouseButtonEvent.isRightMouse ()Z
+    #[inline]
+    pub fn is_right_mouse(&self) -> Result<bool> {
+        #[cfg(feature = "parallel")]
+        if let Backing::Shared(reader) = &self.inner {
+            return reader
+                .read(
+                    "MouseButtonEvent.is_right_mouse",
+                    vec![],
+                    move |objects, id| {
+                        let Stored::MouseButtonEvent(source) = &objects[id] else {
+                            return Err(jni::errors::Error::WrongObjectType);
+                        };
+                        let value = source.is_right_mouse()?;
+                        Ok(value)
+                    },
+                );
+        }
+        let (frame, raw) = self.local()?;
+        let env = frame.env()?;
+        let value = raw.is_right_mouse(&env)?;
+        Ok(value)
+    }
+    ///Java net.minecraft.client.input.MouseButtonEvent.x ()D
+    #[inline]
+    pub fn x(&self) -> Result<f64> {
+        #[cfg(feature = "parallel")]
+        if let Backing::Shared(reader) = &self.inner {
+            return reader
+                .read(
+                    "MouseButtonEvent.x",
+                    vec![],
+                    move |objects, id| {
+                        let Stored::MouseButtonEvent(source) = &objects[id] else {
+                            return Err(jni::errors::Error::WrongObjectType);
+                        };
+                        let value = source.x()?;
+                        Ok(value)
+                    },
+                );
+        }
+        let (frame, raw) = self.local()?;
+        let env = frame.env()?;
+        let value = raw.x(&env)?;
+        Ok(value)
+    }
+    ///Java net.minecraft.client.input.MouseButtonEvent.y ()D
+    #[inline]
+    pub fn y(&self) -> Result<f64> {
+        #[cfg(feature = "parallel")]
+        if let Backing::Shared(reader) = &self.inner {
+            return reader
+                .read(
+                    "MouseButtonEvent.y",
+                    vec![],
+                    move |objects, id| {
+                        let Stored::MouseButtonEvent(source) = &objects[id] else {
+                            return Err(jni::errors::Error::WrongObjectType);
+                        };
+                        let value = source.y()?;
+                        Ok(value)
+                    },
+                );
+        }
+        let (frame, raw) = self.local()?;
+        let env = frame.env()?;
+        let value = raw.y(&env)?;
         Ok(value)
     }
 }
@@ -24395,6 +25015,832 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                 slots[5] = Stored::ObjectResult(Auto::new(output));
                 (false, Policy::FirstNonNull)
             }
+            198i32 => {
+                let value = inputs.next().unwrap();
+                slots[0usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr("ScreenEvents.REMOVE argument 0"),
+                        );
+                    }
+                    {
+                        let raw = frame.env_mut()?.cast_local::<raw::Screen>(value)?;
+                        Stored::Screen(View::new(frame, raw))
+                    }
+                };
+                (true, Policy::Ordered)
+            }
+            199i32 => {
+                let value = inputs.next().unwrap();
+                slots[0usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ScreenEvents.BEFORE_EXTRACT argument 0",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame.env_mut()?.cast_local::<raw::Screen>(value)?;
+                        Stored::Screen(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[1usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ScreenEvents.BEFORE_EXTRACT argument 1",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::GuiGraphicsExtractor>(value)?;
+                        Stored::GuiGraphicsExtractor(View::new(frame, raw))
+                    }
+                };
+                (true, Policy::Ordered)
+            }
+            200i32 => {
+                let value = inputs.next().unwrap();
+                slots[0usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ScreenEvents.AFTER_BACKGROUND argument 0",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame.env_mut()?.cast_local::<raw::Screen>(value)?;
+                        Stored::Screen(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[1usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ScreenEvents.AFTER_BACKGROUND argument 1",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::GuiGraphicsExtractor>(value)?;
+                        Stored::GuiGraphicsExtractor(View::new(frame, raw))
+                    }
+                };
+                (true, Policy::Ordered)
+            }
+            201i32 => {
+                let value = inputs.next().unwrap();
+                slots[0usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ScreenEvents.AFTER_FOREGROUND argument 0",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame.env_mut()?.cast_local::<raw::Screen>(value)?;
+                        Stored::Screen(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[1usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ScreenEvents.AFTER_FOREGROUND argument 1",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::GuiGraphicsExtractor>(value)?;
+                        Stored::GuiGraphicsExtractor(View::new(frame, raw))
+                    }
+                };
+                (true, Policy::Ordered)
+            }
+            202i32 => {
+                let value = inputs.next().unwrap();
+                slots[0usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ScreenEvents.AFTER_EXTRACT argument 0",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame.env_mut()?.cast_local::<raw::Screen>(value)?;
+                        Stored::Screen(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[1usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ScreenEvents.AFTER_EXTRACT argument 1",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::GuiGraphicsExtractor>(value)?;
+                        Stored::GuiGraphicsExtractor(View::new(frame, raw))
+                    }
+                };
+                (true, Policy::Ordered)
+            }
+            203i32 => {
+                let value = inputs.next().unwrap();
+                slots[0usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ScreenEvents.BEFORE_TICK argument 0",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame.env_mut()?.cast_local::<raw::Screen>(value)?;
+                        Stored::Screen(View::new(frame, raw))
+                    }
+                };
+                (true, Policy::Ordered)
+            }
+            204i32 => {
+                let value = inputs.next().unwrap();
+                slots[0usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ScreenEvents.AFTER_TICK argument 0",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame.env_mut()?.cast_local::<raw::Screen>(value)?;
+                        Stored::Screen(View::new(frame, raw))
+                    }
+                };
+                (true, Policy::Ordered)
+            }
+            205i32 => {
+                let value = inputs.next().unwrap();
+                slots[0usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ScreenKeyboardEvents.ALLOW_KEY_PRESS argument 0",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame.env_mut()?.cast_local::<raw::Screen>(value)?;
+                        Stored::Screen(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[1usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ScreenKeyboardEvents.ALLOW_KEY_PRESS argument 1",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame.env_mut()?.cast_local::<raw::KeyEvent>(value)?;
+                        Stored::KeyEvent(View::new(frame, raw))
+                    }
+                };
+                (true, Policy::StopOnFalse)
+            }
+            206i32 => {
+                let value = inputs.next().unwrap();
+                slots[0usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ScreenKeyboardEvents.BEFORE_KEY_PRESS argument 0",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame.env_mut()?.cast_local::<raw::Screen>(value)?;
+                        Stored::Screen(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[1usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ScreenKeyboardEvents.BEFORE_KEY_PRESS argument 1",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame.env_mut()?.cast_local::<raw::KeyEvent>(value)?;
+                        Stored::KeyEvent(View::new(frame, raw))
+                    }
+                };
+                (true, Policy::Ordered)
+            }
+            207i32 => {
+                let value = inputs.next().unwrap();
+                slots[0usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ScreenKeyboardEvents.AFTER_KEY_PRESS argument 0",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame.env_mut()?.cast_local::<raw::Screen>(value)?;
+                        Stored::Screen(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[1usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ScreenKeyboardEvents.AFTER_KEY_PRESS argument 1",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame.env_mut()?.cast_local::<raw::KeyEvent>(value)?;
+                        Stored::KeyEvent(View::new(frame, raw))
+                    }
+                };
+                (true, Policy::Ordered)
+            }
+            208i32 => {
+                let value = inputs.next().unwrap();
+                slots[0usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ScreenKeyboardEvents.ALLOW_KEY_RELEASE argument 0",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame.env_mut()?.cast_local::<raw::Screen>(value)?;
+                        Stored::Screen(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[1usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ScreenKeyboardEvents.ALLOW_KEY_RELEASE argument 1",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame.env_mut()?.cast_local::<raw::KeyEvent>(value)?;
+                        Stored::KeyEvent(View::new(frame, raw))
+                    }
+                };
+                (true, Policy::StopOnFalse)
+            }
+            209i32 => {
+                let value = inputs.next().unwrap();
+                slots[0usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ScreenKeyboardEvents.BEFORE_KEY_RELEASE argument 0",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame.env_mut()?.cast_local::<raw::Screen>(value)?;
+                        Stored::Screen(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[1usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ScreenKeyboardEvents.BEFORE_KEY_RELEASE argument 1",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame.env_mut()?.cast_local::<raw::KeyEvent>(value)?;
+                        Stored::KeyEvent(View::new(frame, raw))
+                    }
+                };
+                (true, Policy::Ordered)
+            }
+            210i32 => {
+                let value = inputs.next().unwrap();
+                slots[0usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ScreenKeyboardEvents.AFTER_KEY_RELEASE argument 0",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame.env_mut()?.cast_local::<raw::Screen>(value)?;
+                        Stored::Screen(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[1usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ScreenKeyboardEvents.AFTER_KEY_RELEASE argument 1",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame.env_mut()?.cast_local::<raw::KeyEvent>(value)?;
+                        Stored::KeyEvent(View::new(frame, raw))
+                    }
+                };
+                (true, Policy::Ordered)
+            }
+            211i32 => {
+                let value = inputs.next().unwrap();
+                slots[0usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ScreenKeyboardEvents.ALLOW_CHAR_TYPE argument 0",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame.env_mut()?.cast_local::<raw::Screen>(value)?;
+                        Stored::Screen(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[1usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ScreenKeyboardEvents.ALLOW_CHAR_TYPE argument 1",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::CharacterEvent>(value)?;
+                        Stored::CharacterEvent(View::new(frame, raw))
+                    }
+                };
+                (true, Policy::StopOnFalse)
+            }
+            212i32 => {
+                let value = inputs.next().unwrap();
+                slots[0usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ScreenKeyboardEvents.BEFORE_CHAR_TYPE argument 0",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame.env_mut()?.cast_local::<raw::Screen>(value)?;
+                        Stored::Screen(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[1usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ScreenKeyboardEvents.BEFORE_CHAR_TYPE argument 1",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::CharacterEvent>(value)?;
+                        Stored::CharacterEvent(View::new(frame, raw))
+                    }
+                };
+                (true, Policy::Ordered)
+            }
+            213i32 => {
+                let value = inputs.next().unwrap();
+                slots[0usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ScreenKeyboardEvents.AFTER_CHAR_TYPE argument 0",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame.env_mut()?.cast_local::<raw::Screen>(value)?;
+                        Stored::Screen(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[1usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ScreenKeyboardEvents.AFTER_CHAR_TYPE argument 1",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::CharacterEvent>(value)?;
+                        Stored::CharacterEvent(View::new(frame, raw))
+                    }
+                };
+                (true, Policy::Ordered)
+            }
+            214i32 => {
+                let value = inputs.next().unwrap();
+                slots[0usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ScreenMouseEvents.ALLOW_MOUSE_CLICK argument 0",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame.env_mut()?.cast_local::<raw::Screen>(value)?;
+                        Stored::Screen(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[1usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ScreenMouseEvents.ALLOW_MOUSE_CLICK argument 1",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::MouseButtonEvent>(value)?;
+                        Stored::MouseButtonEvent(View::new(frame, raw))
+                    }
+                };
+                (true, Policy::StopOnFalse)
+            }
+            215i32 => {
+                let value = inputs.next().unwrap();
+                slots[0usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ScreenMouseEvents.BEFORE_MOUSE_CLICK argument 0",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame.env_mut()?.cast_local::<raw::Screen>(value)?;
+                        Stored::Screen(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[1usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ScreenMouseEvents.BEFORE_MOUSE_CLICK argument 1",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::MouseButtonEvent>(value)?;
+                        Stored::MouseButtonEvent(View::new(frame, raw))
+                    }
+                };
+                (true, Policy::Ordered)
+            }
+            216i32 => {
+                let value = inputs.next().unwrap();
+                slots[0usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ScreenMouseEvents.AFTER_MOUSE_CLICK argument 0",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame.env_mut()?.cast_local::<raw::Screen>(value)?;
+                        Stored::Screen(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[1usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ScreenMouseEvents.AFTER_MOUSE_CLICK argument 1",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::MouseButtonEvent>(value)?;
+                        Stored::MouseButtonEvent(View::new(frame, raw))
+                    }
+                };
+                if !inputs.next().unwrap().is_null() {
+                    slots[5] = Stored::Consumed;
+                }
+                (true, Policy::Consume)
+            }
+            217i32 => {
+                let value = inputs.next().unwrap();
+                slots[0usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ScreenMouseEvents.ALLOW_MOUSE_RELEASE argument 0",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame.env_mut()?.cast_local::<raw::Screen>(value)?;
+                        Stored::Screen(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[1usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ScreenMouseEvents.ALLOW_MOUSE_RELEASE argument 1",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::MouseButtonEvent>(value)?;
+                        Stored::MouseButtonEvent(View::new(frame, raw))
+                    }
+                };
+                (true, Policy::StopOnFalse)
+            }
+            218i32 => {
+                let value = inputs.next().unwrap();
+                slots[0usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ScreenMouseEvents.BEFORE_MOUSE_RELEASE argument 0",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame.env_mut()?.cast_local::<raw::Screen>(value)?;
+                        Stored::Screen(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[1usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ScreenMouseEvents.BEFORE_MOUSE_RELEASE argument 1",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::MouseButtonEvent>(value)?;
+                        Stored::MouseButtonEvent(View::new(frame, raw))
+                    }
+                };
+                (true, Policy::Ordered)
+            }
+            219i32 => {
+                let value = inputs.next().unwrap();
+                slots[0usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ScreenMouseEvents.AFTER_MOUSE_RELEASE argument 0",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame.env_mut()?.cast_local::<raw::Screen>(value)?;
+                        Stored::Screen(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[1usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ScreenMouseEvents.AFTER_MOUSE_RELEASE argument 1",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::MouseButtonEvent>(value)?;
+                        Stored::MouseButtonEvent(View::new(frame, raw))
+                    }
+                };
+                if !inputs.next().unwrap().is_null() {
+                    slots[5] = Stored::Consumed;
+                }
+                (true, Policy::Consume)
+            }
+            220i32 => {
+                let value = inputs.next().unwrap();
+                slots[0usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ScreenMouseEvents.ALLOW_MOUSE_DRAG argument 0",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame.env_mut()?.cast_local::<raw::Screen>(value)?;
+                        Stored::Screen(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[1usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ScreenMouseEvents.ALLOW_MOUSE_DRAG argument 1",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::MouseButtonEvent>(value)?;
+                        Stored::MouseButtonEvent(View::new(frame, raw))
+                    }
+                };
+                (true, Policy::StopOnFalse)
+            }
+            221i32 => {
+                let value = inputs.next().unwrap();
+                slots[0usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ScreenMouseEvents.BEFORE_MOUSE_DRAG argument 0",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame.env_mut()?.cast_local::<raw::Screen>(value)?;
+                        Stored::Screen(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[1usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ScreenMouseEvents.BEFORE_MOUSE_DRAG argument 1",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::MouseButtonEvent>(value)?;
+                        Stored::MouseButtonEvent(View::new(frame, raw))
+                    }
+                };
+                (true, Policy::Ordered)
+            }
+            222i32 => {
+                let value = inputs.next().unwrap();
+                slots[0usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ScreenMouseEvents.AFTER_MOUSE_DRAG argument 0",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame.env_mut()?.cast_local::<raw::Screen>(value)?;
+                        Stored::Screen(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[1usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ScreenMouseEvents.AFTER_MOUSE_DRAG argument 1",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::MouseButtonEvent>(value)?;
+                        Stored::MouseButtonEvent(View::new(frame, raw))
+                    }
+                };
+                if !inputs.next().unwrap().is_null() {
+                    slots[5] = Stored::Consumed;
+                }
+                (true, Policy::Consume)
+            }
+            223i32 => {
+                let value = inputs.next().unwrap();
+                slots[0usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ScreenMouseEvents.ALLOW_MOUSE_SCROLL argument 0",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame.env_mut()?.cast_local::<raw::Screen>(value)?;
+                        Stored::Screen(View::new(frame, raw))
+                    }
+                };
+                (true, Policy::StopOnFalse)
+            }
+            224i32 => {
+                let value = inputs.next().unwrap();
+                slots[0usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ScreenMouseEvents.BEFORE_MOUSE_SCROLL argument 0",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame.env_mut()?.cast_local::<raw::Screen>(value)?;
+                        Stored::Screen(View::new(frame, raw))
+                    }
+                };
+                (true, Policy::Ordered)
+            }
+            225i32 => {
+                let value = inputs.next().unwrap();
+                slots[0usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ScreenMouseEvents.AFTER_MOUSE_SCROLL argument 0",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame.env_mut()?.cast_local::<raw::Screen>(value)?;
+                        Stored::Screen(View::new(frame, raw))
+                    }
+                };
+                if !inputs.next().unwrap().is_null() {
+                    slots[5] = Stored::Consumed;
+                }
+                (true, Policy::Consume)
+            }
             _ => return Err(jni::errors::Error::WrongObjectType),
         };
         Ok((
@@ -24463,6 +25909,11 @@ impl Stored<'_, '_> {
             }
             Self::ChannelList(_) => {
                 threaded::Root::Object(|proxy| Stored::ChannelList(View::remote(proxy)))
+            }
+            Self::CharacterEvent(_) => {
+                threaded::Root::Object(|proxy| Stored::CharacterEvent(
+                    View::remote(proxy),
+                ))
             }
             Self::ChatTypeBound(_) => {
                 threaded::Root::Object(|proxy| Stored::ChatTypeBound(
@@ -24623,6 +26074,9 @@ impl Stored<'_, '_> {
             Self::ItemStack(_) => {
                 threaded::Root::Object(|proxy| Stored::ItemStack(View::remote(proxy)))
             }
+            Self::KeyEvent(_) => {
+                threaded::Root::Object(|proxy| Stored::KeyEvent(View::remote(proxy)))
+            }
             Self::Level(_) => {
                 threaded::Root::Object(|proxy| Stored::Level(View::remote(proxy)))
             }
@@ -24722,6 +26176,11 @@ impl Stored<'_, '_> {
             }
             Self::MobEffectInstance(_) => {
                 threaded::Root::Object(|proxy| Stored::MobEffectInstance(
+                    View::remote(proxy),
+                ))
+            }
+            Self::MouseButtonEvent(_) => {
+                threaded::Root::Object(|proxy| Stored::MouseButtonEvent(
                     View::remote(proxy),
                 ))
             }
