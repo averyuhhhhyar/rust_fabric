@@ -51,7 +51,7 @@ fn bind_sanitizes_root_and_riders_without_rewriting_import() {
     let keep = board.stored[0].raw().2.to_vec();
     assert!(board.entities_for_paste(false).unwrap().rows.is_empty());
     let plan = board.entities_for_paste(true).unwrap();
-    assert_eq!(plan.registry, "eminecraft:armor_stand\neminecraft:minecart");
+    assert_eq!(plan.registry, "dminecraft:armor_stand\ndminecraft:minecart");
     assert_eq!(plan.rows.len(), 1);
     let row = &plan.rows[0];
     assert!(row.key.is_none() && row.riders.is_empty());
@@ -80,7 +80,7 @@ fn root_selection_filters_placement_but_never_bypasses_validation() {
     board.stored[0].0.position[0] = -0.01;
     let plan = board.entities_for_paste(true).unwrap();
     assert!(plan.rows.is_empty());
-    assert_eq!(plan.registry, "eminecraft:marker");
+    assert_eq!(plan.registry, "dminecraft:marker");
     let mut bad = data(&group(
         entity("minecraft:minecart"),
         entity("minecraft:player"),
@@ -102,7 +102,7 @@ fn imported_items_require_a_simple_stack_and_registered_type() {
     tag.insert("Item".into(), Value::Compound(stack.clone()));
     assert_eq!(
         data(&tag).entities_for_paste(true).unwrap().registry,
-        "eminecraft:item\niminecraft:stone"
+        "dminecraft:item\niminecraft:stone"
     );
     for key in [
         "minecraft:entity_data",
@@ -203,4 +203,106 @@ fn stored_pose_is_not_recovered_from_a_stale_id_or_untyped_tag() {
     assert!(!prepared.rows[0].incomplete);
     board.stored[0].0.position[1] = f64::INFINITY;
     assert!(board.entities_for_paste(true).is_err());
+}
+
+#[test]
+fn ordinary_monsters_require_exact_registry_category_even_as_passengers() {
+    for path in ["zombie", "skeleton", "zombified_piglin", "husk", "spider"] {
+        let id = format!("minecraft:{path}");
+        let board = data(&group(entity("minecraft:minecart"), entity(&id)));
+        let plan = board.entities_for_paste(true).unwrap();
+        assert_eq!(plan.registry, format!("dminecraft:minecart\nm{id}"));
+        assert_eq!(plan.rows[0].rider_count, 1);
+    }
+    for path in [
+        "creeper",
+        "ender_dragon",
+        "wither",
+        "zombie_dummy",
+        "tnt",
+        "command_block_minecart",
+        "chest_minecart",
+        "spawner_minecart",
+        "arrow",
+    ] {
+        // Only the live registry can classify an unknown name. No
+        // permission for a MISC entity or monster is granted by default.
+        assert_eq!(types::kind(path), 'e');
+    }
+}
+
+#[test]
+fn block_display_state_is_not_an_item_component_or_block_entity() {
+    let mut tag = entity("minecraft:block_display");
+    let mut state = Tag::from([
+        ("Name".into(), Value::String("minecraft:oak_log".into())),
+        (
+            "Properties".into(),
+            Value::Compound(Tag::from([("axis".into(), Value::String("x".into()))])),
+        ),
+    ]);
+    tag.insert("block_state".into(), Value::Compound(state.clone()));
+    let board = data(&tag);
+    let plan = board.entities_for_paste(true).unwrap();
+    assert_eq!(
+        plan.registry,
+        "bminecraft:oak_log\ndminecraft:block_display"
+    );
+    let clean: Tag = fastnbt::from_bytes(&plan.rows[0].tag).unwrap();
+    assert_eq!(clean["block_state"], tag["block_state"]);
+
+    state.insert("Command".into(), Value::String(String::new()));
+    tag.insert("block_state".into(), Value::Compound(state));
+    assert!(data(&tag).entities_for_paste(true).is_err());
+    let mut marker = entity("minecraft:marker");
+    marker.insert("block_state".into(), clean["block_state"].clone());
+    assert!(data(&marker).entities_for_paste(true).is_err());
+}
+
+#[test]
+fn display_validation_descends_into_items_and_text() {
+    let mut tag = entity("minecraft:item_display");
+    let mut item = Tag::from([("id".into(), Value::String("minecraft:stone".into()))]);
+    tag.insert("item".into(), Value::Compound(item.clone()));
+    assert_eq!(
+        data(&tag).entities_for_paste(true).unwrap().registry,
+        "dminecraft:item_display\niminecraft:stone"
+    );
+    item.insert(
+        "components".into(),
+        Value::Compound(Tag::from([(
+            "minecraft:entity_data".into(),
+            Value::Compound(Tag::new()),
+        )])),
+    );
+    tag.insert("item".into(), Value::Compound(item));
+    assert!(data(&tag).entities_for_paste(true).is_err());
+    let mut text = entity("minecraft:text_display");
+    text.insert("text".into(), Value::String("Hello".into()));
+    text.insert("view_range".into(), Value::Float(1.));
+    assert!(data(&text).entities_for_paste(true).is_ok());
+    text.insert(
+        "text".into(),
+        Value::Compound(Tag::from([(
+            "click_event".into(),
+            Value::Compound(Tag::new()),
+        )])),
+    );
+    assert!(data(&text).entities_for_paste(true).is_err());
+    let mut interaction = entity("minecraft:interaction");
+    interaction.insert("width".into(), Value::Float(1.));
+    assert!(data(&interaction).entities_for_paste(true).is_ok());
+    interaction.insert("attack".into(), Value::Compound(Tag::new()));
+    assert!(data(&interaction).entities_for_paste(true).is_err());
+}
+
+#[test]
+fn display_bounds_are_checked_before_a_brush_can_be_installed() {
+    let mut tag = entity("minecraft:block_display");
+    for n in [f32::NAN, -1., 256.01, f32::INFINITY] {
+        tag.insert("width".into(), Value::Float(n));
+        assert!(data(&tag).entities_for_paste(true).is_err());
+    }
+    tag.insert("width".into(), Value::Float(256.));
+    assert!(data(&tag).entities_for_paste(true).is_ok());
 }

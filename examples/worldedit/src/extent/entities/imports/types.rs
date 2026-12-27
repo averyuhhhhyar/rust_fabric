@@ -1,0 +1,82 @@
+// SPDX-FileCopyrightText: sk89q, WorldEdit team and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Distinguish harmless WorldEdit snapshots from entity kinds which can
+//! execute commands, place blocks or trigger immediate explosions. The
+//! live phase verifies that each registered type has the expected category.
+use super::{Result, refused};
+use fastnbt::Value;
+use std::collections::HashMap;
+
+pub(super) fn kind(path: &str) -> char {
+    match path {
+        "armor_stand" | "item" | "painting" | "item_frame" | "glow_item_frame" | "marker"
+        | "minecart" | "bamboo_raft" | "block_display" | "item_display" | "text_display"
+        | "interaction" => 'd',
+        boat if boat.ends_with("_boat") && !boat.ends_with("_chest_boat") => 'd',
+        // Keep boss, destructive and unrecognized types out of this
+        // group. An unrecognized ID must never opt in by category alone.
+        "zombie" | "zombie_villager" | "husk" | "drowned" | "skeleton" | "stray" | "bogged"
+        | "spider" | "cave_spider" | "zombified_piglin" | "zoglin" | "hoglin" | "piglin"
+        | "piglin_brute" | "giant" => 'm',
+        _ => 'e',
+    }
+}
+
+pub(super) fn display_block(value: &Value) -> Result<&str> {
+    let Value::Compound(state) = value else {
+        return Err(refused("malformed displayed block"));
+    };
+    let Some(name) = state.get("Name").and_then(Value::as_str) else {
+        return Err(refused("missing displayed block type"));
+    };
+    for (key, value) in state {
+        if key == "Name" {
+            continue;
+        }
+        let Value::Compound(properties) = value else {
+            return Err(refused("malformed displayed block properties"));
+        };
+        // Only block state is rendered. A block entity payload, inventory
+        // or any other fields inside this special case are not accepted.
+        let simple = |s: &str| {
+            !s.is_empty()
+                && s.len() <= 128
+                && s.bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+        };
+        if key != "Properties"
+            || properties.len() > 32
+            || properties
+                .iter()
+                .any(|(key, value)| !simple(key) || !value.as_str().is_some_and(simple))
+        {
+            return Err(refused("unsupported displayed block properties"));
+        }
+    }
+    Ok(name)
+}
+
+pub(super) fn check(id: &str, tag: &HashMap<String, Value>) -> Result<()> {
+    if id == "minecraft:interaction"
+        && (tag.contains_key("attack") || tag.contains_key("interaction"))
+    {
+        return Err(refused("stored player references in interaction"));
+    }
+    if matches!(
+        id,
+        "minecraft:text_display"
+            | "minecraft:block_display"
+            | "minecraft:item_display"
+            | "minecraft:interaction"
+    ) {
+        for key in ["width", "height", "view_range", "shadow_radius"] {
+            if let Some(value) = tag.get(key)
+                && !matches!(value, Value::Float(n) if (0.0..=256.0).contains(n))
+            {
+                return Err(refused("invalid display or interaction extent"));
+            }
+        }
+    }
+    Ok(())
+}

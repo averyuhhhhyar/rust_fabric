@@ -4,7 +4,7 @@
 //! Strictly bound file records before handing the sanitized bytes to
 //! Minecraft. Never construct an entity, execute a command or query a
 //! world from this pass.
-use super::{BUDGET, MAX_COUNT, Result, Snapshot, refused};
+use super::{BUDGET, MAX_COUNT, Result, Snapshot, refused, types};
 use crate::extent::schematic::nbt;
 use fastnbt::Value;
 use std::collections::{BTreeSet, HashMap};
@@ -58,6 +58,7 @@ impl Limits {
         if kind == 'e' && (path == "player" || path == "ender_dragon_part") {
             return Err(refused("player or dragon part in passenger tree"));
         }
+        let kind = if kind == 'e' { types::kind(path) } else { kind };
         self.registry.insert(format!("{kind}{id}"));
         if self.registry.len() > 2 * MAX_COUNT {
             return Err(refused("too many types"));
@@ -102,6 +103,9 @@ impl Limits {
             .and_then(Value::as_str)
             .ok_or_else(|| refused("missing entity type"))?;
         self.register('e', id)?;
+        types::check(id, tag)?;
+        let item_display = id == "minecraft:item_display";
+        let block_display = id == "minecraft:block_display";
         if id == "minecraft:item" && !tag.contains_key("Item") {
             return Err(refused("missing item stack"));
         }
@@ -122,6 +126,13 @@ impl Limits {
         for (k, v) in tag.iter() {
             match k.as_str() {
                 "Passengers" => continue,
+                "block_state" if block_display => {
+                    self.register('b', types::display_block(v)?)?;
+                    continue;
+                }
+                "item" if item_display && !matches!(v,Value::Compound(item) if item.is_empty()) => {
+                    self.item(v)?;
+                }
                 "Riding" => return Err(refused("unconverted riding record")),
                 "Pos" | "Motion" => {
                     // Entity.load reads the old pose before the paste

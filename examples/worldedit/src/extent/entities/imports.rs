@@ -6,6 +6,7 @@
 //! edit starts. Never associate permission or validation with a file path.
 #[cfg(test)]
 mod tests;
+mod types;
 mod validate;
 
 use super::{
@@ -121,7 +122,9 @@ impl Paste {
                     .nth((n - 1) as usize)
                     .and_then(|s| s.get(1..))
                     .unwrap_or("unknown");
-                return Err(refused(&format!("unsupported entity or item {token}")));
+                return Err(refused(&format!(
+                    "unsupported entity, item or displayed block {token}"
+                )));
             }
             _ => return Err(refused("invalid registry preflight")),
         }

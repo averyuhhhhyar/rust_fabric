@@ -162,6 +162,7 @@ public final class ClipboardEntities {
         }
         var entities = world.registryAccess().lookupOrThrow(Registries.ENTITY_TYPE);
         var items = world.registryAccess().lookupOrThrow(Registries.ITEM);
+        var blocks = world.registryAccess().lookupOrThrow(Registries.BLOCK);
         int row = 0;
         for (String entry : registry.split("\n", -1)) {
             if (++row > MAX_COUNT * 2 || entry.length() < 2) return -2;
@@ -172,20 +173,21 @@ public final class ClipboardEntities {
                 if (item == null || !item.isEnabled(world.enabledFeatures()) || key.getPath().equals("air")) return row;
                 continue;
             }
-            if (entry.charAt(0) != 'e') return -2;
+            if (entry.charAt(0) == 'b') {
+                var block = blocks.getOptional(key).orElse(null);
+                if (block == null || !block.isEnabled(world.enabledFeatures())) return row;
+                continue;
+            }
             var type = entities.getOptional(key).orElse(null);
             if (type == null || type == EntityTypes.PLAYER || !type.canSerialize()
                     || !type.isEnabled(world.enabledFeatures())) return row;
-            boolean allowed = switch (type.getCategory()) {
-                case CREATURE, AMBIENT, AXOLOTLS, UNDERGROUND_WATER_CREATURE, WATER_CREATURE, WATER_AMBIENT -> true;
-                case MISC -> switch (key.getPath()) {
-                    case "armor_stand", "item", "painting", "item_frame", "glow_item_frame",
-                         "marker", "minecart", "bamboo_raft" -> true;
-                    default -> key.getPath().endsWith("_boat") && !key.getPath().endsWith("_chest_boat");
-                };
-                default -> false;
+            char category = switch (type.getCategory()) {
+                case CREATURE, AMBIENT, AXOLOTLS, UNDERGROUND_WATER_CREATURE, WATER_CREATURE, WATER_AMBIENT -> 'e';
+                case MISC -> 'd';
+                case MONSTER -> 'm';
+                default -> 0;
             };
-            if (!allowed) return row;
+            if (category != entry.charAt(0)) return row;
         }
         return 0;
     }
