@@ -24,6 +24,8 @@ jobs:
       - name: Check binding selection and JVM first-use behavior
         run: |
           cargo fabric --offline api --json > target/fabric/api-index.json
+          cargo test --locked -p cargo-fabric checked_java_reuse -- --ignored --nocapture
+          cargo test --locked -p cargo-fabric checked_nested -- --ignored --nocapture
           cargo test --locked -p cargo-fabric checked_usage -- --ignored --nocapture
           cargo test --locked -p cargo-fabric checked_target_usage -- --ignored --nocapture
           cargo test --locked -p cargo-fabric checked_statics -- --ignored --nocapture
@@ -44,7 +46,7 @@ jobs:
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: rustup toolchain install stable --profile minimal
+      - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt
       - name: Build a new consumer with no Java or Gradle on PATH
         shell: bash
         run: bash scripts/test-consumer.sh "$(mktemp -d)"

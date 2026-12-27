@@ -22,4 +22,5 @@ remains the regression suite for selection and lazy data.
 - [x] Exercise generated mixins, early entrypoints and bidirectional Java interop.
 - [x] Verify frame-scoped Vulkan hooks on a real device and the inactive path on OpenGL.
 - [x] Compare the compute raytracer with a deterministic reference and test resource lifetime.
-- [ ] Verify standalone setup, generated agent skill and final release checks.
+- [x] Run [the standalone test](scripts/test-consumer.sh) on Linux. Verify skill installation, offline Rust-only rebuilds, all four release binaries and host loading.
+- [ ] Confirm native loading on Windows x86-64, Intel macOS and Apple Silicon with [the compatibility workflow](.github/workflows/compatibility.yml).

@@ -152,7 +152,7 @@ For the earlier unfiltered HelloWorld, the selected Rust implementation was 9,54
 | `macos-x86_64` | Mach-O x86-64 | Cross-link, architecture, exports and metadata |
 | `macos-aarch64` | Mach-O ARM64 | Cross-link, architecture, exports and metadata |
 
-The manual [compatibility workflow](../.github/workflows/compatibility.yml) builds native libraries and runs checked JNI tests on four runners, assembles a JAR from those libraries, cross-builds another, and loads both on each native host. It runs game tests on Linux. A separate job creates a standalone mod with no Java or Gradle on `PATH`, builds all four targets using Cargo's default release profile and loads the JAR offline. Check each runner's result before claiming native runtime support.
+The manual [compatibility workflow](../.github/workflows/compatibility.yml) builds native libraries and runs checked JNI tests on four runners, assembles a JAR from those libraries, cross-builds another, and loads both on each native host. It runs game tests on Linux. The standalone job runs `bash scripts/test-consumer.sh "$(mktemp -d)"` on Linux. It creates a mod with no Java, Gradle or Maven on `PATH`, checks the installed skill, edits a Rust message and rebuilds offline. The first rebuild must reuse Java and encode just the library and its checksum. An identical rebuild must reuse the whole JAR. The job also builds all four release targets and loads the host library offline. Check each runner's result before claiming native runtime support.
 
 `cargo fabric test --jar` checks the native paths and SHA-256 digests embedded in the compiled Java bridge against every native in the JAR before loading the host library. This also catches a changed library when an earlier test populated the extraction cache.
 

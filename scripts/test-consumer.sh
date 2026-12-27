@@ -7,15 +7,18 @@ base=$(realpath "${1:?pass an empty temporary directory}")
 [[ -d $base && ! -e "$base/bin" && ! -e "$base/cache" && ! -e "$base/cold-mod" ]]
 mkdir "$base/bin"
 cargo install --locked --debug --path crates/cargo-fabric --root "$base"
-for tool in cc gcc as ar ld ld.bfd git; do
+for tool in cc gcc as ar ld ld.bfd git grep sed tee; do
     ln -s "$(command -v "$tool")" "$base/bin/$tool"
 done
 unset JAVA_HOME JDK_HOME GRADLE_HOME RUST_FABRIC_JDK CARGO_TARGET_DIR
+unset JAVA_TOOL_OPTIONS _JAVA_OPTIONS JDK_JAVA_OPTIONS JDK_JAVAC_OPTIONS
 export RUST_FABRIC_HOME="$base/cache"
 cd "$base"
 (
     export PATH="$base/bin:${CARGO_HOME:-$HOME/.cargo}/bin"
-    if command -v java || command -v javac || command -v gradle; then exit 1; fi
+    for tool in java javac gradle mvn; do
+        if command -v "$tool"; then exit 1; fi
+    done
     cargo fabric new cold-mod
     cd cold-mod
     test -s .agents/skills/cargo-fabric/SKILL.md
@@ -23,6 +26,17 @@ cd "$base"
     cargo fabric init
     cargo fabric skill
     cargo fabric build --debug
+
+    # An ordinary Rust edit changes only the library and its digest. A stale
+    # library would hit the whole-JAR fast path and fail the first check.
+    sed -i 's/{} loaded/{} rebuilt/' src/lib.rs
+    grep -Fq '{} rebuilt' src/lib.rs
+    cargo fabric --offline build --debug 2>&1 | tee "$base/rebuilt.log"
+    grep -Fxq 'Reusing verified Java adapters' "$base/rebuilt.log"
+    grep -Eq '^Reused [1-9][0-9]* verified JAR entries, encoded 2$' "$base/rebuilt.log"
+    cargo fabric --offline build --debug 2>&1 | tee "$base/unchanged.log"
+    grep -Fxq 'Reusing verified mod JAR' "$base/unchanged.log"
+
     cargo fabric --offline test --jar target/fabric/cold-mod-0.1.0-dev.jar
     cargo fabric build
     cargo fabric --offline test --jar target/fabric/cold-mod-0.1.0.jar
