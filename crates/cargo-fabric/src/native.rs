@@ -198,6 +198,14 @@ impl Library {
             format!("Java_{prefix}_NativeBridge_commandDispatch"),
             plan.probing() || plan.includes("server.commands"),
         ));
+        ensure!(
+            !plan.includes("server.play") || metadata.flags & 1 != 0,
+            "PLAY channels require a common ModInitializer"
+        );
+        symbols.push((
+            format!("Java_{prefix}_NativeBridge_playDispatch"),
+            plan.probing() || plan.includes("server.play"),
+        ));
         for (id, hook) in &metadata.hooks {
             if hook.panama() {
                 symbols.push((format!("rustfabric_panama_{id}"), true));

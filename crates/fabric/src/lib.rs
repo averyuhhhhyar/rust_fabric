@@ -223,9 +223,11 @@ pub mod __private {
     #[cfg(not(feature = "vulkan"))]
     pub use crate::export_vulkan;
     pub use crate::server::commands::dispatch as dispatch_command;
+    pub use crate::server::play::dispatch as dispatch_play;
     pub use fabric_bindings::{SELECTION, export_dispatch, omitted, retains_reflection};
     pub use fabric_bindings::{
-        if_client_options, if_client_sections, if_client_startup, if_commands, if_vulkan,
+        if_client_options, if_client_sections, if_client_startup, if_commands, if_server_play,
+        if_vulkan,
     };
     pub use fabric_runtime::jni;
     pub use fabric_runtime::{

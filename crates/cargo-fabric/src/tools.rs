@@ -39,6 +39,7 @@ struct Manifest {
     fabric_bundle: Download,
     mixin: Vec<Download>,
     vulkan: Vec<Download>,
+    play: Vec<Download>,
     classpath: Vec<Download>,
     provided: BTreeMap<String, Vec<Download>>,
 }
@@ -49,6 +50,7 @@ impl Manifest {
             .iter()
             .chain(&self.mixin)
             .chain(&self.vulkan)
+            .chain(&self.play)
             .chain(self.provided.values().flatten())
     }
 }
@@ -330,6 +332,8 @@ impl Tools {
                         && (!url.contains("/fabric-api/")
                             || url.contains("/fabric-api-base/")
                             || commands && url.contains("/fabric-command-api-v2/")
+                            || plan.includes("server.play")
+                                && url.contains("/fabric-networking-api-v1/")
                             || permissions && url.contains("/fabric-permission-api-v1/")
                             || plan
                                 .adapter_events()

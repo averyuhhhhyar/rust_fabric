@@ -17,5 +17,6 @@ pub mod brigadier;
 pub mod chat;
 pub mod commands;
 mod held;
+pub mod play;
 pub mod player;
 mod transfers;

@@ -26,6 +26,7 @@ fn main() {
         "client_sections",
         "client_light",
         "commands",
+        "server_play",
         "server_chat",
         "server_player_name",
         "server_levels",

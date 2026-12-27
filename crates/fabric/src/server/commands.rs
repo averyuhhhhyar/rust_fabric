@@ -188,7 +188,7 @@ impl std::error::Error for RegistrationError {}
 type Registry = BTreeMap<&'static str, Command>;
 static COMMANDS: LazyLock<RwLock<Registry>> = LazyLock::new(RwLock::default);
 
-fn valid_node(node: &str) -> bool {
+pub(super) fn valid_node(node: &str) -> bool {
     let Some((namespace, path)) = node.split_once(':') else {
         return false;
     };
@@ -245,7 +245,7 @@ pub struct Context<'frame, 'local> {
     pub(super) env: &'frame mut Env<'local>,
     pub(super) bridge: &'frame JClass<'local>,
     pub(super) raw: &'frame JObject<'local>,
-    redirected: bool,
+    pub(super) redirected: bool,
 }
 
 /// Borrow the command and bulk world APIs for this server player's callback.

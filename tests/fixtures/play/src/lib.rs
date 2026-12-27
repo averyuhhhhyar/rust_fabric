@@ -1,0 +1,37 @@
+//! Exercise scoped PLAY replies with two in-memory server connections.
+use fabric::{
+    ModInitializer,
+    server::play::{PlayChannel, PlayConnection},
+};
+use std::sync::Mutex;
+
+#[fabric::init(id = "playtest")]
+pub struct PlayTest;
+
+impl ModInitializer for PlayTest {
+    fn on_initialize() {
+        // Deliberately retain a single token to probe wrong-player and stale sends.
+        static SAVED: Mutex<Option<PlayConnection>> = Mutex::new(None);
+        static PEER: PlayChannel = PlayChannel::new("playtest:peer", 256, 256);
+        PEER.register(|ctx, peer, bytes| {
+            assert_eq!(PEER.connection(ctx)?, Some(peer));
+            assert!(!PEER.send(ctx, peer, bytes)?);
+            assert!(PEER.send_unannounced(ctx, peer, &[0; 257]).is_err());
+
+            let saved = {
+                let mut saved = SAVED.lock().unwrap();
+                if bytes == b"open" {
+                    *saved = Some(peer);
+                }
+                saved.expect("send open first")
+            };
+            let sent = PEER.send_unannounced(ctx, saved, bytes)?;
+            assert_eq!(sent, saved == peer);
+            if !sent {
+                assert!(PEER.send_unannounced(ctx, peer, b"stale")?);
+            }
+            Ok(())
+        })
+        .unwrap();
+    }
+}

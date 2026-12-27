@@ -14,11 +14,24 @@ fn absent_selection_has_no_dependencies_or_downloads() -> Result<()> {
     let tmp = tempdir()?;
     let tools = Tools::in_directory(tmp.path(), true)?;
     for sources in [false, true] {
-        let supplied = tools.java_provided(&json!({}), sources, &[])?;
+        let supplied = tools.java_provided(&json!({}), sources, false, &[])?;
         assert!(supplied.paths.is_empty());
         assert!(supplied.classes.is_empty());
     }
     assert!(!tools.root.join("downloads").exists());
+    Ok(())
+}
+
+#[test]
+fn play_only_uses_game_supplied_buffer_classes() -> Result<()> {
+    let tmp = tempdir()?;
+    let tools = Tools::in_directory(tmp.path(), true)?;
+    assert_eq!(tools.manifest.play.len(), 2);
+    for pin in &tools.manifest.play {
+        assert!(pin.0.contains("/io/netty/netty-"));
+        assert!(!tools.manifest.classpath.iter().any(|d| d.1 == pin.1));
+    }
+    assert!(tools.java_provided(&json!({}), false, true, &[]).is_err());
     Ok(())
 }
 
@@ -36,10 +49,10 @@ fn selection_validation_precedes_network_and_cache_access() -> Result<()> {
         json!(["https://example.invalid/unpinned.jar"]),
     ] {
         let options = json!({"java-provided": entries});
-        assert!(tools.java_provided(&options, true, &[]).is_err());
+        assert!(tools.java_provided(&options, true, false, &[]).is_err());
     }
     let options = json!({"java-provided": ["guava"]});
-    assert!(tools.java_provided(&options, false, &[]).is_err());
+    assert!(tools.java_provided(&options, false, false, &[]).is_err());
     assert!(!tools.root.join("downloads").exists());
     Ok(())
 }
@@ -101,7 +114,7 @@ fn cache_integrity_and_shadowing_cover_direct_and_nested_classes() -> Result<()>
         )],
     );
     let options = json!({"java-provided":["sample"]});
-    let selected = tools.java_provided(&options, true, &[])?;
+    let selected = tools.java_provided(&options, true, false, &[])?;
     assert_eq!(selected.paths.as_slice(), std::slice::from_ref(&path));
     assert_eq!(tools.classpath_pin(&path), Some(sha.as_str()));
     for name in [
@@ -113,9 +126,13 @@ fn cache_integrity_and_shadowing_cover_direct_and_nested_classes() -> Result<()>
     selected.check_output(["sample/Consumer.class".to_string()].iter())?;
     let nested = tmp.path().join("module.jar");
     fs::write(&nested, &payload)?;
-    assert!(tools.java_provided(&options, true, &[nested]).is_err());
+    assert!(
+        tools
+            .java_provided(&options, true, false, &[nested])
+            .is_err()
+    );
     fs::write(&path, jar("sample/Altered")?)?;
-    assert!(tools.java_provided(&options, true, &[]).is_err());
+    assert!(tools.java_provided(&options, true, false, &[]).is_err());
     Ok(())
 }
 
