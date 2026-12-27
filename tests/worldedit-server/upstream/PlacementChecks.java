@@ -17,6 +17,7 @@ public final class PlacementChecks {
 
     private static final class Caller implements Actor {
         boolean unrestricted;
+        public boolean isPlayer() { return false; }
         public String getName() { return "selector"; }
         public boolean hasPermission(String permission) {
             if (!permission.equals("worldedit.limit.unrestricted")) throw new AssertionError(permission);

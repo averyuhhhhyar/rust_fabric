@@ -8,6 +8,7 @@ import com.sk89q.worldedit.util.formatting.text.Component;
 /** Actor operations used by placement and selection limits. */
 public interface Actor {
     String getName();
+    boolean isPlayer();
     boolean hasPermission(String permission);
     void print(Component message);
 }
