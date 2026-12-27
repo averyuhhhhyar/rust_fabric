@@ -1,5 +1,5 @@
 //! Differential observation of a live, game-thread FFM section batch.
-use fabric::client::sections::{Change, LitSection, LitStream};
+use fabric::client::sections::{Change, LitSection, LitStream, Neighborhood, SectionStatus};
 use std::{cell::RefCell, collections::HashMap};
 
 type Observations = HashMap<[i32; 3], (u32, u32)>;
@@ -51,4 +51,48 @@ fn observed(x: i32, y: i32, z: i32) -> i64 {
             Some(i64::from(revision) << 32 | i64::from(hash))
         })
         .unwrap_or(0)
+}
+
+// The game test computes this digest separately through the public game APIs.
+// Only this one FFM call crosses the boundary for the entire neighborhood.
+#[fabric::java_export(
+    class = "dev.tests.LightProbe",
+    abi = "panama",
+    segments = "fingerprint"
+)]
+fn fingerprint(words: &[i32]) -> i32 {
+    let capture = Neighborhood::decode(words).expect("malformed section neighborhood");
+    let mut hash = 1_i32;
+    let mut add = |value| hash = hash.wrapping_mul(31).wrapping_add(value);
+    for axis in capture.center() {
+        add(axis);
+    }
+    for &state in capture.states() {
+        add(state);
+    }
+    for dy in -1..=1 {
+        for dz in -1..=1 {
+            for dx in -1..=1 {
+                let section = capture.section([dx, dy, dz]).unwrap();
+                add(match section.status {
+                    SectionStatus::Unloaded => 0,
+                    SectionStatus::OutsideBuildHeight => 1,
+                    SectionStatus::Air => 2,
+                    SectionStatus::Populated => 3,
+                });
+                if let Some(biomes) = section.biomes() {
+                    for &biome in biomes {
+                        add(biome);
+                    }
+                }
+                let light = &section.lighting;
+                add(i32::from(light.has_skylight));
+                for i in 0..4096 {
+                    add(i32::from(light.block.get(i).unwrap_or(16)));
+                    add(i32::from(light.sky.get(i).unwrap_or(16)));
+                }
+            }
+        }
+    }
+    hash
 }

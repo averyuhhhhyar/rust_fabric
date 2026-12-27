@@ -55,11 +55,11 @@ final class SectionChecks {
         context.runOnClient(client -> {
             at = SectionPos.of(client.getCameraEntity().blockPosition());
             verify(client);
-            // A notification for the original section without modifying any blocks.
-            client.level.getChunkSource().onLightUpdate(LightLayer.BLOCK, at);
+            NeighborhoodChecks.verifyAndInvalidate(client, at);
         });
         context.waitTicks(2);
         context.runOnClient(this::verify);
+        System.out.println("RUST_FABRIC_NEIGHBORHOOD_CHECKED");
         System.out.println("RUST_FABRIC_LIT_SECTION_CHECKED");
     }
 }

@@ -133,6 +133,8 @@ Packaging discovers reachable Rust calls, including calls in other crates and ma
 
 Install one `fabric::client::sections::Stream` in the client initializer for nonempty sections, or `LitStream` for loaded air sections and lighting updates too. Set `radius` in 0 through 8 and `per_tick` in 1 through 64. Map block states once per world using `map`. The synchronous `changed` callback receives `Change::Reset`, `Remove` and `Replace`. Unload old data on reset and reject stale worker results. Index cells and light planes with `x | (z << 4) | (y << 8)`. An absent light plane has no stored sample. Avoid per-block Java calls and keep registry IDs within their world.
 
+For a rebuild that needs adjacent blocks, biomes and light, use a Panama export accepting `&[i32]` and decode it with `fabric::client::sections::Neighborhood::decode`. From a Java render hook on the client thread, call the generated `SectionNeighborhood.capture` on a reusable reader. Pass its read-only segment to the export during the callback. Send only the owned snapshot to workers. Keep the returned ticket on the client thread, discard a null ticket, and call `publishIfCurrent` on completion or `close` on cancellation. Close the reader on its owning thread. Prefer the plain stream if all you need is changed block states.
+
 ## Render with Vulkan
 
 Enable the `vulkan` feature on the `fabric` dependency. During client initialization call `fabric::client::vulkan::register(|frame| { ... })`. The callback runs after world post-processing and before the HUD. `with_frame` returns `None` outside that render-thread scope and on OpenGL. Panama passes Minecraft's Vulkan handles directly.
