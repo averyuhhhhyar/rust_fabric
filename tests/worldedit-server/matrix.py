@@ -246,7 +246,10 @@ def probe(scope, handler, path, flag=""):
 
 def plan(catalog):
     """Derive the exact scripts and expected probes from the original catalog bytes."""
-    commands = list(handlers(json.loads(catalog)))
+    entries = json.loads(catalog)
+    if not isinstance(entries, list):
+        raise TypeError("Expected a command array. Run --catalog without RUST_FABRIC_WE_HELP_METADATA")
+    commands = list(handlers(entries))
     paths = [path for command in commands for path in command.paths]
     if len(set(paths)) != len(paths) or not paths:
         raise ValueError("Duplicate command registration or empty catalog")

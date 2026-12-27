@@ -74,6 +74,12 @@ for scope in alias guest flag; do
 done
 ```
 
+For a separate English help catalog, run the observer with `RUST_FABRIC_WE_HELP_METADATA=1`. Its `catalog.json` contains `schema` set to `1` and a `commands` array. Each command includes its plain-text description and footer. Each argument or flag includes its description. Subcommand groups contain their own command entries. The observer renders the text with WorldEdit’s US English locale. Use the default command array above for matrix generation.
+
+```bash
+RUST_FABRIC_WE_HELP_METADATA=1 python3 "$suite/run.py" --stock --catalog --out "$out/help"
+```
+
 The pinned tree has 186 handlers, 422 complete spellings including nested aliases and 132 command-specific switches. The alias and guest suites each probe every spelling. The flag suite applies one switch at a time to its canonical command. The generator keeps required parent arguments in front of subcommands and includes a parent as a separate handler if its subcommand is optional. Review the scripts before running them against a new release.
 
 `coverage.json` records the catalog digest, exact script digests, line numbers, permission metadata and inputs. Keep the copied `catalog.json` beside `coverage.json`. The comparator regenerates all probe paths, switches, values and counts from that catalog, then separates probe outcomes from setup commands such as selecting corners. The probes use a real dispatcher with fresh players per group. The per-handler totals require a match for every setup command and probe in that group. Variants in one group share their selection and clipboard. They can observe effects from earlier variants. Guest probes omit operator setup. A rejected command remains a coverage gap even when both sides emit the same rejection.
