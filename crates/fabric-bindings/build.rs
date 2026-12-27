@@ -4,16 +4,15 @@ use std::{env, fs, path::PathBuf};
 fn main() {
     println!("cargo::rerun-if-env-changed=RUST_FABRIC_BINDINGS");
     println!("cargo::rerun-if-env-changed=RUST_FABRIC_STATICS");
+    // include! resolves fallback inputs beside src/lib.rs and tracks changes.
+    // A cached build script must never point back into a different checkout.
+    println!("cargo::rerun-if-changed=build.rs");
     let statics = env::var_os("RUST_FABRIC_STATICS")
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/statics.rs"));
-    println!("cargo::rerun-if-changed={}", statics.display());
+        .unwrap_or_else(|| PathBuf::from("statics.rs"));
     println!("cargo::rustc-env=RF_STATICS={}", statics.display());
     let selected = env::var_os("RUST_FABRIC_BINDINGS").map(PathBuf::from);
-    let root = selected
-        .clone()
-        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src"));
-    let options = if selected.is_some() {
+    let options = if let Some(root) = &selected {
         let path = root.join("options");
         println!("cargo::rerun-if-changed={}", path.display());
         fs::read_to_string(path).expect("binding options")
@@ -99,16 +98,16 @@ fn main() {
     {
         println!("cargo::rustc-cfg=rf_live={key:?}");
     }
-    let file = if selected.is_some() {
-        "bindings.rs"
-    } else {
-        "generated.rs"
-    };
-    println!("cargo::rustc-env=RF_BINDINGS={}", root.join(file).display());
-    if selected.is_some() {
+    if let Some(root) = selected {
+        println!(
+            "cargo::rustc-env=RF_BINDINGS={}",
+            root.join("bindings.rs").display()
+        );
         println!(
             "cargo::rustc-env=RF_SELECTION={}",
             root.join("selection.json").display()
         );
+    } else {
+        println!("cargo::rustc-env=RF_BINDINGS=generated.rs");
     }
 }
