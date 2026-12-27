@@ -27,12 +27,18 @@ import com.sk89q.worldedit.function.operation.Operations;
 import com.sk89q.worldedit.function.operation.RunContext;
 import com.sk89q.worldedit.math.BlockVector2;
 import com.sk89q.worldedit.math.BlockVector3;
+import com.sk89q.worldedit.regions.AbstractRegion;
 import com.sk89q.worldedit.regions.CuboidRegion;
 import com.sk89q.worldedit.regions.FlatRegion;
 import com.sk89q.worldedit.regions.NullRegion;
+import com.sk89q.worldedit.regions.Polygonal2DRegion;
+import com.sk89q.worldedit.regions.Region;
+import com.sk89q.worldedit.regions.RegionIntersection;
 import com.sk89q.worldedit.regions.RegionOperationException;
+import com.sk89q.worldedit.regions.selector.CuboidRegionSelector;
 import com.sk89q.worldedit.registry.state.Property;
 import com.sk89q.worldedit.session.request.Request;
+import com.sk89q.worldedit.session.request.RequestSelection;
 import com.sk89q.worldedit.util.Location;
 import com.sk89q.worldedit.util.SideEffect;
 import com.sk89q.worldedit.util.SideEffectSet;
@@ -67,6 +73,7 @@ import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.NoSuchElementException;
 import java.util.Set;
 import org.enginehub.linbus.tree.LinCompoundTag;
 
@@ -626,6 +633,158 @@ public final class EditSessionChecks {
         trace.clear();
     }
 
+    private static void resizing() throws RegionOperationException {
+        var storage = new Storage();
+        var cube = new CuboidRegion(storage, BlockVector3.at(4, 318, 3), BlockVector3.at(1, -64, 3));
+        cube.expand(BlockVector3.at(3, 2, -4), BlockVector3.at(-1, -5, 0));
+        assert cube.getPos1().equals(BlockVector3.at(7, 319, -1));
+        assert cube.getPos2().equals(BlockVector3.at(0, -64, 3));
+        cube.contract(BlockVector3.at(-9, 3, 0), BlockVector3.at(2, -5, 0));
+        assert cube.getPos1().equals(BlockVector3.at(0, 314, -1));
+        assert cube.getPos2().equals(BlockVector3.at(0, -61, 3));
+        var point = BlockVector3.at(Integer.MAX_VALUE, 2, 3);
+        cube = new CuboidRegion(point, point);
+        cube.expand(BlockVector3.UNIT_X);
+        assert cube.getPos1().x() == Integer.MIN_VALUE && cube.getPos2() == point;
+        try {
+            cube.contract(BlockVector3.UNIT_X, null);
+            throw new AssertionError("Missing vector");
+        } catch (NullPointerException expected) {
+            assert cube.getPos1().x() == Integer.MIN_VALUE + 1;
+        }
+        var polygon = new Polygonal2DRegion(storage, List.of(
+            BlockVector2.at(1, 2), BlockVector2.at(4, 5), BlockVector2.at(8, 2)), 2, 7);
+        polygon.expand(BlockVector3.at(0, 2, 0), BlockVector3.at(0, -3, 0));
+        assert polygon.getMinimumY() == -1 && polygon.getMaximumY() == 9;
+        polygon.contract(BlockVector3.at(0, 14, 0), BlockVector3.at(0, -3, 0));
+        assert polygon.getMinimumY() == 6 && polygon.getMaximumY() == 13;
+        reject(() -> polygon.expand(BlockVector3.UNIT_Y, BlockVector3.UNIT_X));
+        assert polygon.getMaximumY() == 14;
+        reject(() -> polygon.contract(BlockVector3.UNIT_Z));
+        reject(() -> new NullRegion().shift(BlockVector3.ZERO));
+        var selection = new RequestSelection();
+        Request.runWithRequest(() -> {
+            var local = new LocalSession();
+            local.setRegionSelector(storage, new CuboidRegionSelector(storage, A, A));
+            Request.request().setSession(local);
+            Request.request().setWorld(storage);
+            try {
+                selection.expand(BlockVector3.UNIT_X);
+                selection.contract(BlockVector3.UNIT_X);
+                selection.shift(BlockVector3.UNIT_Z);
+            } catch (RegionOperationException failure) {
+                throw new AssertionError(failure);
+            }
+            assert selection.getMinimumPoint().equals(A.add(1, 0, 1));
+            assert selection.getMaximumPoint().equals(selection.getMinimumPoint());
+        });
+        System.out.println("RF_RESULT resize " + trace);
+        trace.clear();
+    }
+
+    @FunctionalInterface
+    private interface RegionEdit {
+        void run() throws RegionOperationException;
+    }
+
+    private static void reject(RegionEdit operation) {
+        try {
+            operation.run();
+            throw new AssertionError("Missing region rejection");
+        } catch (RegionOperationException expected) {
+            trace.add(expected.getMessage());
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private static void surfaces(WorldEdit api) throws Exception {
+        var cube = new CuboidRegion(BlockVector3.at(2, 2, 2), BlockVector3.ZERO);
+        var walls = cube.getWalls();
+        var faces = cube.getFaces();
+        assert !faces.contains(BlockVector3.ONE);
+        assert faces.contains(BlockVector3.at(1, 2, 1)) && !walls.contains(BlockVector3.at(1, 2, 1));
+        var visited = new ArrayList<BlockVector3>();
+        faces.forEach(visited::add);
+        assert visited.size() == 54 && Set.copyOf(visited).size() == 26;
+        reject(() -> walls.expand(BlockVector3.UNIT_X));
+        reject(() -> walls.contract(BlockVector3.UNIT_X));
+        var mutable = new ArrayList<Region>(List.of(walls, faces));
+        var both = new RegionIntersection(mutable);
+        mutable.clear();
+        assert both.getMinimumPoint().equals(BlockVector3.ZERO);
+        assert both.getMaximumPoint().equals(BlockVector3.at(2, 2, 2));
+        var buffer = new ForgetfulExtentBuffer(new Storage()).asRegion();
+        try {
+            buffer.shift(BlockVector3.UNIT_Y);
+            throw new AssertionError("Mutable buffer view");
+        } catch (UnsupportedOperationException expected) {
+            assert expected.getMessage().equals("Cannot change the size of this region");
+        }
+        System.out.println("RF_RESULT faces " + visited + " " + trace);
+        trace.clear();
+        var store = new Storage();
+        try (var edit = api.newEditSession(store)) {
+            var block = state("outline");
+            trace.add("walls:" + edit.makeCuboidWalls(cube, block));
+            trace.add("faces:" + edit.makeCuboidFaces(cube, block));
+        }
+        assert store.values.size() == 26 && !store.values.containsKey(BlockVector3.ONE);
+        System.out.println("RF_RESULT outline " + trace);
+        trace.clear();
+    }
+
+    private static void chunks() {
+        var calls = new ArrayList<BlockVector3>();
+        var sparse = new AbstractRegion(null) {
+            @Override public BlockVector3 getMinimumPoint() { return BlockVector3.at(-1, -1, -1); }
+            @Override public BlockVector3 getMaximumPoint() { return BlockVector3.ZERO; }
+            @Override public boolean contains(BlockVector3 p) {
+                calls.add(p);
+                return p.x() == p.y();
+            }
+            @Override public void expand(BlockVector3... changes) { throw new UnsupportedOperationException(); }
+            @Override public void contract(BlockVector3... changes) { throw new UnsupportedOperationException(); }
+        };
+        var iter = sparse.iterator();
+        assert calls.size() == 1;
+        assert iter.hasNext() && iter.next().equals(sparse.getMinimumPoint()) && calls.size() == 4;
+        assert iter.next().equals(BlockVector3.at(0, 0, -1));
+        assert iter.next().equals(BlockVector3.at(-1, -1, 0));
+        assert iter.next().equals(BlockVector3.ZERO) && !iter.hasNext();
+        try {
+            iter.next();
+            throw new AssertionError("Missing end of iterator");
+        } catch (NoSuchElementException expected) {
+            assert calls.size() == 8;
+        }
+        assert sparse.getChunks().equals(Set.of(BlockVector2.at(-1, -1), BlockVector2.at(-1, 0)));
+        assert sparse.getChunkCubes().equals(Set.of(BlockVector3.at(-1, -1, -1), BlockVector3.at(0, 0, -1),
+            BlockVector3.at(-1, -1, 0), BlockVector3.ZERO));
+        assert calls.size() == 20;
+        System.out.println("RF_RESULT chunk-calls " + calls);
+
+        var cube = new CuboidRegion(BlockVector3.at(-17, -1, 15), BlockVector3.at(16, 16, 16));
+        assert cube.getChunks().size() == 8 && cube.getChunkCubes().size() == 24;
+        assert cube.getChunkCubes().contains(BlockVector3.at(-2, -1, 0));
+        var longRow = new CuboidRegion(BlockVector3.at(-16, 0, 0), BlockVector3.at(16 * 1025, 0, 0));
+        assert longRow.getChunks().size() == 1027 && longRow.getChunkCubes().size() == 1027;
+        var corner = new CuboidRegion(BlockVector3.at(Integer.MIN_VALUE, 0, -1),
+            BlockVector3.at(Integer.MIN_VALUE + 1, 0, -1));
+        assert corner.getChunks().equals(Set.of(BlockVector2.at(Integer.MIN_VALUE >> 4, -1)));
+        var selection = new RequestSelection();
+        Request.runWithRequest(() -> {
+            assert selection.getChunks().isEmpty() && selection.getChunkCubes().isEmpty();
+            var local = new LocalSession();
+            var world = new Storage();
+            local.setRegionSelector(world, new CuboidRegionSelector(world, cube.getPos1(), cube.getPos2()));
+            Request.request().setSession(local);
+            Request.request().setWorld(world);
+            assert selection.getChunks().equals(cube.getChunks());
+            assert selection.getChunkCubes().equals(cube.getChunkCubes());
+        });
+        System.out.println("RF_RESULT sections " + cube.getChunks() + " " + cube.getChunkCubes());
+    }
+
     private static final class Messages {
         private static TranslationManager manager;
 
@@ -683,6 +842,9 @@ public final class EditSessionChecks {
                 filters(api);
                 stacking(api);
                 movement(api);
+                resizing();
+                surfaces(api);
+                chunks();
             }
         } finally {
             api.getEventBus().unregister(listener);

@@ -19,9 +19,19 @@ final class RegionPages implements Iterator<BlockVector3> {
     private int limit;
 
     RegionPages(Region region, boolean flat, int[] vertices) {
+        this(region.getMinimumPoint(), region.getMaximumPoint(), flat, vertices, true);
+    }
+
+    RegionPages(BlockVector3 min, BlockVector3 max) {
+        this(min, max, false, null, false);
+    }
+
+    private RegionPages(BlockVector3 min, BlockVector3 max, boolean flat, int[] vertices, boolean useSentinel) {
         this.vertices = vertices;
-        var min = region.getMinimumPoint();
-        var max = region.getMaximumPoint();
+        if (min.x() > max.x() || min.y() > max.y() || min.z() > max.z()) {
+            frame = new int[HEADER];
+            return;
+        }
         int top = flat ? min.y() : max.y();
         // Only size the next page. The entire volume may not fit in a long.
         long cells = Math.min(1024, max.x() - (long) min.x() + 1);
@@ -34,7 +44,7 @@ final class RegionPages implements Iterator<BlockVector3> {
         frame[3] = max.x();
         frame[4] = top;
         frame[5] = max.z();
-        frame[9] = min.x() == Integer.MIN_VALUE ? 0 : 1;
+        frame[9] = useSentinel && min.x() == Integer.MIN_VALUE ? 0 : 1;
     }
 
     static Iterator<BlockVector2> columns(Region region, int[] vertices) {

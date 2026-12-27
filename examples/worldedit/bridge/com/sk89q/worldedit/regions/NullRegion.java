@@ -6,6 +6,7 @@ package com.sk89q.worldedit.regions;
 import com.sk89q.worldedit.math.BlockVector2;
 import com.sk89q.worldedit.math.BlockVector3;
 import com.sk89q.worldedit.math.Vector3;
+import com.sk89q.worldedit.util.formatting.text.TranslatableComponent;
 import com.sk89q.worldedit.world.World;
 import java.util.Collections;
 import java.util.Iterator;
@@ -23,6 +24,14 @@ public class NullRegion implements Region {
     @Override public int getWidth() { return 0; }
     @Override public int getHeight() { return 0; }
     @Override public int getLength() { return 0; }
+    private static RegionOperationException immutable() {
+        return new RegionOperationException(TranslatableComponent.of("worldedit.selection.null.error.immutable"));
+    }
+
+    @Override public void expand(BlockVector3... changes) throws RegionOperationException { throw immutable(); }
+    @Override public void contract(BlockVector3... changes) throws RegionOperationException { throw immutable(); }
+    @Override public void shift(BlockVector3 change) throws RegionOperationException { throw immutable(); }
+
     @Override public boolean contains(BlockVector3 point) { return false; }
     @Override public World getWorld() { return world; }
     @Override public void setWorld(World world) { this.world = world; }

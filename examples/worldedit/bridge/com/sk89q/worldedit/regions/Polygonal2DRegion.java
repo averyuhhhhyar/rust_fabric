@@ -5,8 +5,10 @@ package com.sk89q.worldedit.regions;
 
 import com.sk89q.worldedit.math.BlockVector2;
 import com.sk89q.worldedit.math.BlockVector3;
+import com.sk89q.worldedit.util.formatting.text.TranslatableComponent;
 import com.sk89q.worldedit.world.World;
 import dev.rustfabric.worldedit.RegionGeometry;
+import dev.rustfabric.worldedit.RegionResize;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Iterator;
@@ -48,6 +50,10 @@ public class Polygonal2DRegion extends AbstractRegion implements FlatRegion {
 
     public List<BlockVector2> getPoints() { return Collections.unmodifiableList(points); }
     public int size() { return points.size(); }
+    @Override public int getWidth() { return max.x() - min.x() + 1; }
+    @Override public int getLength() { return max.z() - min.z() + 1; }
+    @Override public int getHeight() { return maxY - minY + 1; }
+
     public int getMinimumY() { return minY; }
     public int getMaximumY() { return maxY; }
     public BlockVector3 getMinimumPoint() { return min.toBlockVector3(minY); }
@@ -111,7 +117,32 @@ public class Polygonal2DRegion extends AbstractRegion implements FlatRegion {
         return true;
     }
 
-    public void shift(BlockVector3 change) {
+    @Override public void expand(BlockVector3... changes) throws RegionOperationException {
+        resize(changes, false);
+    }
+
+    @Override public void contract(BlockVector3... changes) throws RegionOperationException {
+        resize(changes, true);
+    }
+
+    private void resize(BlockVector3[] changes, boolean contract) throws RegionOperationException {
+        int[] heights = {minY, maxY};
+        for (var delta : changes) {
+            int status = RegionResize.adjust(heights, delta.x(), delta.y(), delta.z(), contract);
+            if (status < 0) throw new IllegalStateException("Invalid polygon bounds");
+            if (status == 0) {
+                String key = contract ? "worldedit.selection.polygon2d.error.contract-only-vertical"
+                    : "worldedit.selection.polygon2d.error.expand-only-vertical";
+                throw new RegionOperationException(TranslatableComponent.of(key));
+            }
+            // A later invalid vector must not roll back earlier vertical changes.
+            minY = heights[0];
+            maxY = heights[1];
+        }
+        recalculate();
+    }
+
+    @Override public void shift(BlockVector3 change) {
         points.replaceAll(point -> point.add(change.x(), change.z()));
         minY += change.y();
         maxY += change.y();

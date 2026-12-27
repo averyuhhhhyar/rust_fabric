@@ -292,6 +292,29 @@ public class EditSession implements Extent, AutoCloseable {
             BlockVector3.at(corners[3], corners[4], corners[5])), pattern);
     }
 
+    @Deprecated
+    public final <B extends BlockStateHolder<B>> int makeCuboidFaces(Region region, B block)
+            throws MaxChangedBlocksException {
+        return makeCuboidFaces(region, (Pattern) block);
+    }
+
+    public int makeCuboidFaces(Region region, Pattern pattern) throws MaxChangedBlocksException {
+        Objects.requireNonNull(region);
+        Objects.requireNonNull(pattern);
+        return setBlocks(CuboidRegion.makeCuboid(region).getFaces(), pattern);
+    }
+
+    public <B extends BlockStateHolder<B>> int makeCuboidWalls(Region region, B block)
+            throws MaxChangedBlocksException {
+        return makeCuboidWalls(region, (Pattern) block);
+    }
+
+    public int makeCuboidWalls(Region region, Pattern pattern) throws MaxChangedBlocksException {
+        Objects.requireNonNull(region);
+        Objects.requireNonNull(pattern);
+        return setBlocks(CuboidRegion.makeCuboid(region).getWalls(), pattern);
+    }
+
     public int stackCuboidRegion(Region region, BlockVector3 direction, int count, boolean copyAir)
             throws MaxChangedBlocksException {
         return stackCuboidRegion(region, direction, count, true, false, copyAir ? null : new ExistingBlockMask(this));

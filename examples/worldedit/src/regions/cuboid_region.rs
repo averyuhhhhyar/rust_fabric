@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: sk89q, WorldEdit team and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Inclusive cuboids, following WorldEdit's CuboidRegion.
+mod resize;
+
 use crate::{Error, Result, math::BlockVector3 as Point};
 use fabric::server::{
     blocks::{MAX_BATCH, Volume},
@@ -59,11 +61,7 @@ impl CuboidRegion {
         // A positive expansion moves the positive face. A positive contraction
         // moves the opposite face, preserving whichever corner the player set.
         let adjust = |a: &mut i32, b: &mut i32, change: i32| {
-            let first = if (change > 0) != contract {
-                *a >= *b
-            } else {
-                *a <= *b
-            };
+            let first = resize::axis(*a, *b, change, contract);
             let target = if first { a } else { b };
             *target = target.saturating_add(change);
         };

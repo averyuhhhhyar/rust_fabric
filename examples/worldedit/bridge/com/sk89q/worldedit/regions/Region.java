@@ -10,6 +10,7 @@ import com.sk89q.worldedit.math.BlockVector3;
 import com.sk89q.worldedit.math.Vector3;
 import com.sk89q.worldedit.world.World;
 import java.util.List;
+import java.util.Set;
 
 /** Detached region geometry. A null world means no vertical clipping. */
 public interface Region extends Iterable<BlockVector3>, Cloneable {
@@ -29,6 +30,13 @@ public interface Region extends Iterable<BlockVector3>, Cloneable {
     int getWidth();
     int getHeight();
     int getLength();
+    void expand(BlockVector3... changes) throws RegionOperationException;
+    void contract(BlockVector3... changes) throws RegionOperationException;
+    void shift(BlockVector3 change) throws RegionOperationException;
+
+    Set<BlockVector2> getChunks();
+    Set<BlockVector3> getChunkCubes();
+
     boolean contains(BlockVector3 position);
     World getWorld();
     void setWorld(World world);

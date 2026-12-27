@@ -75,6 +75,13 @@ public class ForgetfulExtentBuffer extends AbstractDelegateExtent implements Pat
         return new AbstractFlatRegion(null) {
             @Override public BlockVector3 getMinimumPoint() { return min == null ? BlockVector3.ZERO : min; }
             @Override public BlockVector3 getMaximumPoint() { return max == null ? BlockVector3.ZERO : max; }
+            @Override public void expand(BlockVector3... changes) {
+                throw new UnsupportedOperationException("Cannot change the size of this region");
+            }
+            @Override public void contract(BlockVector3... changes) {
+                throw new UnsupportedOperationException("Cannot change the size of this region");
+            }
+
             @Override public boolean contains(BlockVector3 point) { return blocks.containsKey(point); }
             @Override public Iterator<BlockVector3> iterator() { return blocks.keySet().iterator(); }
             @Override public Iterable<BlockVector2> asFlatRegion() {

@@ -167,6 +167,7 @@ class Replay(unittest.TestCase):
                     required = [BRIDGE, "dev.rustfabric.worldedit." + export]
                     if name == "EditSessionChecks":
                         required.append("dev.rustfabric.worldedit.EditGeometry")
+                        required.append("dev.rustfabric.worldedit.RegionResize")
                     if name in FIRST_EXPORT:
                         required.append(
                             "dev.rustfabric.worldedit." + FIRST_EXPORT[name]
