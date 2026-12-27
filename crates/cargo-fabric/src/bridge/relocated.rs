@@ -1,4 +1,4 @@
-//! Audited, opt-in relocation of compile and runtime classes. Never treat an
+//! Audited, opt-in packaging of compile and runtime classes. Never treat an
 //! arbitrary Maven artifact or an untrusted mod JAR as a relocation input.
 use super::{hooks, jar};
 use crate::{
@@ -17,6 +17,7 @@ use std::{
 };
 use zip::ZipArchive;
 
+mod linbus;
 mod pool;
 
 // The 3.0.4 POM has only checker-qual annotations beyond the JDK. They are
@@ -80,8 +81,25 @@ fn selection(settings: &Value) -> Result<Option<Selection>> {
     Ok(Some(entry))
 }
 
+pub(super) fn enabled(settings: &Value) -> bool {
+    settings.get("java-relocated").is_some() || settings.get("java-bundled").is_some()
+}
+
 pub(super) fn package(tools: &Tools, settings: &Value, files: &mut jar::Files<'_>) -> Result<()> {
-    let Some(entry) = selection(settings)? else {
+    let selection = selection(settings)?;
+    if let Some(libraries) = settings.get("java-bundled") {
+        ensure!(
+            matches!(libraries.as_array().map(Vec::as_slice), Some([id]) if id == linbus::ID),
+            "expected java-bundled = [\"{}\"]",
+            linbus::ID
+        );
+        ensure!(
+            settings.get("java-sources").is_some() || settings.get("java-classes").is_some(),
+            "java-bundled requires Java inputs"
+        );
+        linbus::package(tools, files)?;
+    }
+    let Some(entry) = selection else {
         return Ok(());
     };
     let bytes = tools.relocation_input(COORDINATE, "MIT", SHA256)?;
@@ -144,14 +162,14 @@ pub(super) fn verify(tools: &Tools, settings: &Value, path: &Path) -> Result<()>
     for (name, expected) in files {
         let member = archive
             .by_name(&name)
-            .with_context(|| format!("missing relocated entry {name}"))?;
+            .with_context(|| format!("missing bundled entry {name}"))?;
         actual.clear();
         member
             .take(expected.len() as u64 + 1)
             .read_to_end(&mut actual)?;
         ensure!(
             actual.as_slice() == expected.as_ref(),
-            "altered relocated entry {name}"
+            "altered bundled entry {name}"
         );
     }
     Ok(())

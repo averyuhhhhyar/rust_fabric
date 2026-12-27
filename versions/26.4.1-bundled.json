@@ -1,0 +1,45 @@
+{
+  "schema": 1,
+  "minecraft": "26.4.1",
+  "groups": {
+    "lin-bus-0.2.0": [
+      "org.enginehub.lin-bus:lin-bus-tree:0.2.0",
+      "org.enginehub.lin-bus.format:lin-bus-format-snbt:0.2.0"
+    ]
+  },
+  "artifacts": [
+    {
+      "coordinate": "org.enginehub.lin-bus:lin-bus-common:0.2.0",
+      "license": "GPL-3.0-or-later",
+      "repository": "enginehub",
+      "sha256": "ced5cac9d2ed2fd84b44641345acd9c89d97e598766c0af22f5fce51bba50a9a"
+    },
+    {
+      "coordinate": "org.enginehub.lin-bus:lin-bus-stream:0.2.0",
+      "license": "GPL-3.0-or-later",
+      "repository": "enginehub",
+      "sha256": "d27ce5c51dbabce5d1bbd059da5a22725ad993d611f9306b0c90fe8faff1cb8e",
+      "requires": ["org.enginehub.lin-bus:lin-bus-common:0.2.0"]
+    },
+    {
+      "coordinate": "org.enginehub.lin-bus:lin-bus-tree:0.2.0",
+      "license": "GPL-3.0-or-later",
+      "repository": "enginehub",
+      "sha256": "6203a4e4a78d8b0dcb7a9dae2a8d1296a76c14ca863c178be34b2fbc1d83a814",
+      "requires": [
+        "org.enginehub.lin-bus:lin-bus-common:0.2.0",
+        "org.enginehub.lin-bus:lin-bus-stream:0.2.0"
+      ]
+    },
+    {
+      "coordinate": "org.enginehub.lin-bus.format:lin-bus-format-snbt:0.2.0",
+      "license": "GPL-3.0-or-later",
+      "repository": "enginehub",
+      "sha256": "d4d24524d78e702e077453a1f0c3fd3696e1f7f109c4713b523f120bc5b23a53",
+      "requires": [
+        "org.enginehub.lin-bus:lin-bus-common:0.2.0",
+        "org.enginehub.lin-bus:lin-bus-stream:0.2.0"
+      ]
+    }
+  ]
+}

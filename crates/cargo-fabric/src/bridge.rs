@@ -468,7 +468,7 @@ fn prepare_java(
     if m.vulkan {
         cp.extend(tools.vulkan_classpath()?);
     }
-    if package.metadata["fabric"].get("java-relocated").is_some() {
+    if relocated::enabled(&package.metadata["fabric"]) {
         // Check the supplied bytecode against the base classpath too,
         // including mods without java-provided runtime groups.
         tools.check_relocation(&cp, &nested)?;
@@ -611,7 +611,7 @@ pub fn package(
         hooks::classes(dir, dir, &mut files)?;
     }
     relocated::package(tools, settings, &mut files)?;
-    if classes.is_some() || settings.get("java-relocated").is_some() {
+    if classes.is_some() || relocated::enabled(settings) {
         modules.push(javac::stage_classes(tmp.path(), &files)?);
     }
     let (mut java, provided) =
