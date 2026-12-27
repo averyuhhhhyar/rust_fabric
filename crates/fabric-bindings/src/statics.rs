@@ -774,6 +774,13 @@ pub mod layer_light_section_storage_section_state {
             "__rustfabric_use_v2[static.layer_light_section_storage_section_state::neighbor_count]__",
         )
     }
+    ///net.minecraft.world.level.lighting.LayerLightSectionStorage$SectionState.neighborCount(BI)B
+    #[inline]
+    pub fn neighbor_count_bi(p0: i8, p1: i32) -> Result<i8, super::StaticError> {
+        super::unlinked(
+            "__rustfabric_use_v2[static.layer_light_section_storage_section_state::neighbor_count_bi]__",
+        )
+    }
 }
 pub mod leaves_fix {
     ///net.minecraft.util.datafix.fixes.LeavesFix.getIndex(III)I

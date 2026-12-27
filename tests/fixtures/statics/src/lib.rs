@@ -2,7 +2,8 @@
 use fabric::{
     ModInitializer,
     statics::{
-        StaticError, argb, block_pos, fluid_constants, mth, section_pos, string_util,
+        StaticError, argb, block_pos, fluid_constants,
+        layer_light_section_storage_section_state as light, mth, section_pos, string_util,
         vec_delta_codec,
     },
 };
@@ -11,6 +12,13 @@ use fabric::{
 pub struct StaticChecks;
 impl ModInitializer for StaticChecks {
     fn on_initialize() {
+        let state = light::neighbor_count_bi(-32, 26).unwrap();
+        assert_eq!(state, -6);
+        assert_eq!(light::neighbor_count(state), Ok(26));
+        assert_eq!(
+            light::neighbor_count_bi(state, 27),
+            Err(StaticError::InvalidBounds)
+        );
         assert_eq!(fluid_constants::from_bucket_fraction(1, 3), Ok(27_000));
         assert_eq!(
             fluid_constants::from_bucket_fraction(1, 7),

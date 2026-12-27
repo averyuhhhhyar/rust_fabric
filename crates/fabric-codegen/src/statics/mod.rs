@@ -84,6 +84,12 @@ const BUCKET_FRACTION: &str =
     "net.fabricmc.fabric.api.transfer.v1.fluid.FluidConstants.fromBucketFraction(JJ)J";
 const FLUID_SHA: &str = "7ba8a816745adaf14ef41c762963ab1e8a793d174fb0cc30ee6362e34451f340";
 
+const SECTION_STATE_SHA: &str = "fc8888d13765d3f8f206529559376ae7f3dab72a5a0c2fede229c5096509e189";
+const NEIGHBOR_GET: &str =
+    "net.minecraft.world.level.lighting.LayerLightSectionStorage$SectionState.neighborCount(B)I";
+const NEIGHBOR_SET: &str =
+    "net.minecraft.world.level.lighting.LayerLightSectionStorage$SectionState.neighborCount(BI)B";
+
 const EASE_SHA: &str = "d6d83305f205ca79376399f2aa4ea94dff360cf6bdbd990525a243e6a9892df1";
 const POW: &str = "java.lang.Math.pow(DD)D";
 
@@ -140,6 +146,29 @@ fn argument_guard(ops: &[(usize, Opcode<'_>)]) -> Option<Range<usize>> {
             (branch, Ifeq(delta)),
             failure @ ..,
         ] => (branch, delta, failure),
+        // A negative count jumps to the same exception as a count above 26.
+        // Both the signed guard and the byte packing stay in ordinary lowering.
+        [
+            (0, Iload(1)),
+            (1, Iflt(9)),
+            (4, Iload(1)),
+            (5, Bipush(26)),
+            (branch @ 7, IfIcmple(delta @ 13)),
+            (10, _),
+            (13, _),
+            (14, _),
+            (16, _),
+            (19, _),
+            (20, Iload(0)),
+            (21, Bipush(-32)),
+            (23, Iand),
+            (24, Iload(1)),
+            (25, Bipush(31)),
+            (27, Iand),
+            (28, Ior),
+            (29, I2b),
+            (30, Ireturn),
+        ] => (branch, delta, &ops[5..]),
         _ => return None,
     };
     let [
@@ -377,6 +406,12 @@ impl Scan {
                     "net.minecraft.util.Mth.smallestSquareSide(I)I" if pinned_math => {
                         argument_guard(&bc.opcodes)
                     }
+                    NEIGHBOR_SET
+                        if module == "minecraft"
+                            && HEXLOWER.encode(&Sha256::digest(bytes)) == SECTION_STATE_SHA =>
+                    {
+                        argument_guard(&bc.opcodes)
+                    }
                     BUCKET_FRACTION if HEXLOWER.encode(&Sha256::digest(bytes)) == FLUID_SHA => {
                         argument_guard(&bc.opcodes)
                     }
@@ -536,7 +571,9 @@ impl Scan {
                 .to_snake_case();
             let mut method = m.name.to_snake_case();
             let overloads = &names[&(m.owner.clone(), m.name.clone())];
-            if overloads.len() > 1 {
+            // Keep the published getter and its discovery marker stable when
+            // the (BI)B overload becomes available as neighbor_count_bi.
+            if overloads.len() > 1 && id != NEIGHBOR_GET {
                 method.push('_');
                 let args = &m.descriptor[1..m.descriptor.len() - 2];
                 if !args.is_empty() && args.bytes().all(|c| c == args.as_bytes()[0]) {
@@ -657,6 +694,38 @@ mod tests {
             (6, Nop),
         ] {
             let mut other = code.clone();
+            other[i].1 = op;
+            assert_eq!(argument_guard(&other), None);
+        }
+
+        let mut count = vec![
+            (0, Iload(1)),
+            (1, Iflt(9)),
+            (4, Iload(1)),
+            (5, Bipush(26)),
+            (7, IfIcmple(13)),
+        ];
+        count.extend(code[2..].iter().map(|(pc, op)| (pc + 6, op.clone())));
+        count.extend([
+            (21, Bipush(-32)),
+            (23, Iand),
+            (24, Iload(1)),
+            (25, Bipush(31)),
+            (27, Iand),
+            (28, Ior),
+            (29, I2b),
+            (30, Ireturn),
+        ]);
+        assert_eq!(argument_guard(&count), Some(10..20));
+        for (i, op) in [
+            (1, Iflt(10)),
+            (3, Bipush(27)),
+            (4, IfIcmple(12)),
+            (5, New("other/Error".into())),
+            (9, Nop),
+            (17, Nop),
+        ] {
+            let mut other = count.clone();
             other[i].1 = op;
             assert_eq!(argument_guard(&other), None);
         }

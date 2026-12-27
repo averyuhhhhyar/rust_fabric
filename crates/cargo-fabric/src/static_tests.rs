@@ -6,9 +6,13 @@ use crate::{
 use anyhow::{Result, ensure};
 use fabric_codegen::{
     statics::rust_type,
-    usage::{Mode, Selection},
+    usage::{Mode, Selection, marker},
 };
 use std::{collections::BTreeSet, env, fmt::Write, fs, path::Path, process::Command};
+
+const NEIGHBOR_SET: &str =
+    "net.minecraft.world.level.lighting.LayerLightSectionStorage$SectionState.neighborCount(BI)B";
+const COUNT_PATH: &str = "layer_light_section_storage_section_state::neighbor_count";
 
 /// Change a source marker, field or callee name to invalidate one class
 /// revision at a time. Both direct and transitive callers must lose eligibility.
@@ -20,6 +24,38 @@ fn check_class_pins(dir: &Path, game: &Path) -> Result<()> {
     let sample = dir.join("positions.jar");
     let empty = dir.join("empty.jar");
     ZipWriter::new(fs::File::create(&empty)?).finish()?;
+    // Neither identical bytes in another module nor a changed class in
+    // Minecraft may suppress a Java exception at a new call site.
+    let entry = "net/minecraft/world/level/lighting/LayerLightSectionStorage$SectionState.class";
+    let mut bytes = Vec::new();
+    source.by_name(entry)?.read_to_end(&mut bytes)?;
+    for minecraft in [false, true] {
+        if minecraft {
+            let marker = b"LayerLightSectionStorage.java";
+            let at = bytes
+                .windows(marker.len())
+                .position(|s| s == marker)
+                .ok_or_else(|| anyhow::anyhow!("missing section source marker"))?;
+            bytes[at] = b'X';
+        }
+        let mut jar = ZipWriter::new(fs::File::create(&sample)?);
+        jar.start_file(entry, SimpleFileOptions::default())?;
+        jar.write_all(&bytes)?;
+        jar.finish()?;
+        let (game, loader) = if minecraft {
+            (&sample, &empty)
+        } else {
+            (&empty, &sample)
+        };
+        let catalog = fabric_codegen::statics::scan(game, &empty, loader)?;
+        ensure!(
+            catalog
+                .methods
+                .iter()
+                .any(|m| m.id() == NEIGHBOR_SET && !m.eligible && m.rust.is_none()),
+            "unverified neighbor count guard"
+        );
+    }
     for changed in [
         "Ease.java",
         "BlockPos.java",
@@ -174,6 +210,25 @@ fn checked_statics() -> Result<()> {
             .any(|m| m.rust.as_deref() == Some("note_block::get_pitch_from_note")),
         "pinned note pitch was not translated"
     );
+    let setter = format!("{COUNT_PATH}_bi");
+    ensure!(
+        methods
+            .iter()
+            .any(|m| m.rust.as_deref() == Some(COUNT_PATH) && m.descriptor == "(B)I")
+            && methods
+                .iter()
+                .any(|m| m.id() == NEIGHBOR_SET && m.rust.as_ref() == Some(&setter)),
+        "missing or renamed section neighbor overload"
+    );
+    let selected = catalog.generate(&Selection::new(
+        Mode::Selected,
+        BTreeSet::from([format!("static.{setter}")]),
+    ))?;
+    ensure!(
+        selected.contains(&marker(&format!("static.{COUNT_PATH}")))
+            && !selected.contains(&marker(&format!("static.{setter}"))),
+        "neighbor setter must link independently of the getter"
+    );
     for name in ["ease::in_out_circ", "ease::in_out_quad"] {
         ensure!(
             methods.iter().any(|m| m.rust.as_deref() == Some(name)
@@ -276,6 +331,14 @@ fn checked_statics() -> Result<()> {
                     for d in [edge / 4096., -edge / 4096.] {
                         writeln!(cases, "{index} {}", d.to_bits() as i64)?;
                     }
+                }
+            }
+        }
+        if m.id() == NEIGHBOR_SET {
+            // Include every signed state and both exits to InvalidBounds.
+            for state in i8::MIN..=i8::MAX {
+                for count in (-1..=27).chain([i32::MIN, i32::MAX]) {
+                    writeln!(cases, "{index} {state} {count}")?;
                 }
             }
         }
