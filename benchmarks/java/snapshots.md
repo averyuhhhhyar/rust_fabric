@@ -61,7 +61,37 @@ compare_inventory --balanced --forks 6 --warmup .2 --seconds .25 \
 
 The Java helper borrows scratch storage from a thread-local slot. The slot contains only a byte array. It is empty during an active encode, including callbacks that compute a display name. A nested snapshot gets separate scratch. The generated method copies the used prefix for its result, then restores scratch of at most 8 KiB in a `finally` block. Larger buffers fall out of scope. Tests inspect the retained capacity after normal growth, an oversized write, recursive reads and an exception.
 
+## Short inventory names
+
+When an inventory selection includes names, [GameData](../../java/bridge/GameData.java.in)
+writes up to 64 ASCII code units directly if both the length and the bytes fit in current
+scratch. The cursor advances only on success. Non-ASCII text, longer strings and growth
+use the JDK UTF-8 conversion. A mod selecting both inventory and single-stack snapshots
+shares the writer. Stack-only selections keep their original method.
+
+A Linux x86-64 Java 25 interpreter check compared the selected template before and after
+`a83acb0` with immutable fixture items. Each result escaped and was compared byte for byte
+with the reference. ThreadMXBean counts cover a complete warm encode on the calling thread.
+The [HelloWorld game test](../events/inventory/README.md) provided the slot changes. Its
+published game runs predate the encoding change.
+
+| 41-slot input | Previous caller bytes | Direct ASCII caller bytes |
+| --- | ---: | ---: |
+| Three diamonds in slot 3 and one apple in slot 9 | 168 | 120 |
+| Five diamonds in slot 3 and one apple in slot 10 | 168 | 120 |
+| Empty after reconnect | 88 | 88 |
+| Distinct short labels from `item-0` through `item-40` | 1,680 | 696 |
+
+The control saved 96 bytes across the three example openings. It excluded component
+rendering, JNI copying and Rust. A late non-ASCII character can still add scanning work.
+For a fresh comparison, build the display fixture at `a83acb0^` and `a83acb0` with the
+same toolchain and features. Retain both receipts and verify the same selection and native
+bytes. Use the paired helper above with each text pattern, then run
+`cargo fabric test -p hello-world --client --server` to verify the actual screen transitions.
+
 ## Allocation evidence
+
+The following stream comparison predates direct ASCII writes.
 
 On Linux x86-64 with Temurin 25.0.5.1 and the 512 MiB test heap, a separate checked-JNI run with GC logging compared the two packaged serializers. Measurements below are caller-thread bytes allocated per complete inventory in that single diagnostic fork. Each variant passed the byte oracle on all 32 inputs per pattern.
 

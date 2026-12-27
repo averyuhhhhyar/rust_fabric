@@ -87,3 +87,34 @@ cargo fabric --offline native -p interop-fixture -F bench --out target/ordered-n
 ```
 
 Substitute the host native image for the Linux example. The check compares Java unaligned int and long stores with an ordinary Rust downcall writing a borrowed byte slice. The record has a gap, overlapping fields and a final backpatch. For all 16 starting offsets and all lengths from 0 to 32, the completed write count and every byte of the backing allocation must match Java. In particular a failed store leaves the successful prefix intact and prevents later stores. This primitive storage test cannot justify reordering callbacks, changing custom writers or skipping observable conversions.
+
+## Block entity frames
+
+[Clipboard reads](../../examples/worldedit/src/extent/clipboard.rs) call
+`snapshot_with_entities`. [History writes](../../examples/worldedit/src/history.rs) call
+`apply_entity_window` for prior states and tags. The [Java adapter](../../java/bridge/ServerBlockEntities.java.in)
+frames each committed tag with its row and length. Its per-batch scratch is separate from
+the framing stream. A full stream can release its backing array when both writer handles
+are discarded. Partial streams still copy only the valid prefix. The
+[Rust reader](../../crates/fabric/src/server/blocks/entities.rs) still copies the Java
+array and validates the framed rows.
+
+An isolated Linux x86-64 Java 25 interpreter check compared finalization before and after
+`cc53430`. It used a stand-in encoder that wrote each compound in two parts. ThreadMXBean
+covered the warm batch from opening to payload retrieval. The test checked every byte,
+including row numbers across a 65,536-row window boundary. It exercised a failed encode,
+a rejected write, nested capture and a later write to the previous scratch stream.
+
+| Committed tags | Bytes per tag | Previous caller bytes | New caller bytes |
+| ---: | ---: | ---: | ---: |
+| 0 | 0 | 72 | 72 |
+| 1 | 55 | 616 | 616 |
+| 1 | 257 | 1,376 | 1,088 |
+| 64 | 257 | 56,600 | 39,624 |
+| 65 | 257 | 90,888 | 90,888 |
+
+Capacity depends on the stream's growth history. The 65-tag case needed a final copy.
+These are allocation controls only. Run `cargo fabric test -p commands-fixture --server`
+and require `rf:server-entities-ok` for sparse, repeated and budget-limited operations.
+Measure matching clipboard, paste and undo workloads with actual NBT before inferring a
+game-thread benefit.
