@@ -8,6 +8,8 @@ import com.sk89q.worldedit.LocalSession;
 import com.sk89q.worldedit.NotABlockException;
 import com.sk89q.worldedit.WorldEdit;
 import com.sk89q.worldedit.blocks.BaseItem;
+import com.sk89q.worldedit.command.tool.NavigationWand;
+import com.sk89q.worldedit.command.tool.SelectionWand;
 import com.sk89q.worldedit.coremc.internal.CoreMcPlayer;
 import com.sk89q.worldedit.coremc.internal.ThreadSafeCache;
 import com.sk89q.worldedit.entity.Player;
@@ -107,6 +109,7 @@ public final class PlayerTest {
                 test.assertTrue(actor.getCardinalDirection(180) == Direction.DOWN, "Pitch before offset");
                 selectionEvents(actor, player, channel);
                 hands(test, actor, player);
+                toolInput(test, actor, player);
                 world(test, actor);
                 dev.rustfabric.worldedit.EntityInsertTest.run(test, actor.getWorld());
                 sessionSelection(test, actor, player);
@@ -244,6 +247,33 @@ public final class PlayerTest {
             }
         }
         if (!received.equals(expected)) throw new AssertionError("CUI messages " + received + ", expected " + expected);
+    }
+
+    private static void toolInput(GameTestHelper test, CoreMcPlayer actor, ServerPlayer player) throws Exception {
+        var api = WorldEdit.getInstance();
+        var session = api.getSessionManager().get(actor);
+        var held = player.getMainHandItem();
+        var item = ItemTypes.STICK;
+        var previous = session.getTool(item);
+        try {
+            test.assertTrue(session.getTool(ItemTypes.WOODEN_AXE) instanceof SelectionWand
+                && session.getTool(ItemTypes.COMPASS) instanceof NavigationWand, "Default tools");
+            player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.STICK));
+            session.setTool(item, new SelectionWand());
+            var world = actor.getWorld();
+            test.assertTrue(api.handleBlockLeftClick(actor, new Location(world, 2, 160, -3), Direction.NORTH)
+                && api.handleBlockRightClick(actor, new Location(world, 3, 161, -2), Direction.UP),
+                "Selection wand input ignored");
+            test.assertTrue(session.getSelection(world).getVolume() == 8, "Bound tool lost its actor selection");
+            session.setTool(item, null);
+            test.assertTrue(!api.handleBlockLeftClick(actor, new Location(world, 6, 160, -3), Direction.WEST),
+                "Removed tool still active");
+        } finally {
+            player.setItemInHand(InteractionHand.MAIN_HAND, held);
+            session.setTool(ItemTypes.WOODEN_AXE, new SelectionWand());
+            session.setTool(item, previous);
+            session.getRegionSelector(actor.getWorld()).clear();
+        }
     }
 
     private static void hands(GameTestHelper test, CoreMcPlayer actor, ServerPlayer player) throws Exception {

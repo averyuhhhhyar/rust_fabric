@@ -28,6 +28,10 @@ public abstract class LocalConfiguration {
     public int maxPolygonalPoints = 20;
     public int defaultMaxPolyhedronPoints = -1;
     public int maxPolyhedronPoints = 20;
+    public String wandItem = "minecraft:wooden_axe";
+    public String navigationWand = "minecraft:compass";
+    public int navigationWandMaxDistance = 50;
+    public boolean superPickaxeDrop = true;
     public int calculationTimeout = 100;
     public int maxCalculationTimeout = 300;
 

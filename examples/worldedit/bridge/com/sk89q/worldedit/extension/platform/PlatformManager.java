@@ -6,15 +6,25 @@ package com.sk89q.worldedit.extension.platform;
 import com.google.common.util.concurrent.ListeningExecutorService;
 import com.google.common.util.concurrent.MoreExecutors;
 import com.sk89q.worldedit.LocalConfiguration;
+import com.sk89q.worldedit.LocalSession;
 import com.sk89q.worldedit.WorldEdit;
+import com.sk89q.worldedit.command.tool.BlockTool;
+import com.sk89q.worldedit.command.tool.DoubleActionBlockTool;
+import com.sk89q.worldedit.command.tool.DoubleActionTraceTool;
+import com.sk89q.worldedit.command.tool.TraceTool;
 import com.sk89q.worldedit.coremc.internal.CoreMcPlatform;
 import com.sk89q.worldedit.entity.Player;
+import com.sk89q.worldedit.event.platform.BlockInteractEvent;
 import com.sk89q.worldedit.event.platform.ConfigurationLoadEvent;
+import com.sk89q.worldedit.event.platform.Interaction;
 import com.sk89q.worldedit.event.platform.PlatformInitializeEvent;
 import com.sk89q.worldedit.event.platform.PlatformReadyEvent;
 import com.sk89q.worldedit.event.platform.PlatformUnreadyEvent;
 import com.sk89q.worldedit.event.platform.PlatformsRegisteredEvent;
+import com.sk89q.worldedit.event.platform.PlayerInputEvent;
 import com.sk89q.worldedit.internal.block.BlockStateIdAccess;
+import com.sk89q.worldedit.session.request.Request;
+import com.sk89q.worldedit.util.HandSide;
 import com.sk89q.worldedit.util.SideEffect;
 import com.sk89q.worldedit.util.concurrency.EvenMoreExecutors;
 import com.sk89q.worldedit.util.eventbus.Subscribe;
@@ -247,5 +257,58 @@ public class PlatformManager {
             var config = queryCapability(Capability.CONFIGURATION).getConfiguration();
             worldEdit.getEventBus().post(new ConfigurationLoadEvent(config));
         }
+    }
+
+    private void input(Player player, java.util.function.Consumer<LocalSession> dispatch) {
+        var session = worldEdit.getSessionManager().get(player);
+        Request.runWithRequest(() -> {
+            Request.request().setSession(session);
+            Request.request().setWorld(player.getWorld());
+            dispatch.accept(session);
+        });
+    }
+
+    @Subscribe
+    public void handleBlockInteract(BlockInteractEvent event) {
+        var actor = createProxyActor(event.getCause());
+        var clicked = event.getLocation();
+        if (!(actor instanceof Player player)) return;
+        input(player, session -> {
+            // Primary tool action is the use button. A super pickaxe takes
+            // priority over a bound item's secondary action on a hit.
+            boolean hit = event.getType() == Interaction.HIT;
+            if (hit && session.hasSuperPickAxe() && player.isHoldingPickAxe()) {
+                var pick = session.getSuperPickaxe();
+                if (pick != null && pick.canUse(player)) {
+                    if (pick.actPrimary(queryCapability(Capability.WORLD_EDITING), getConfiguration(),
+                            player, session, clicked, event.getFace())) event.setCancelled(true);
+                    return;
+                }
+            }
+            var tool = session.getTool(player.getItemInHand(HandSide.MAIN_HAND).getType());
+            if (hit && tool instanceof DoubleActionBlockTool block && tool.canUse(player)) {
+                if (block.actSecondary(queryCapability(Capability.WORLD_EDITING), getConfiguration(),
+                        player, session, clicked, event.getFace())) event.setCancelled(true);
+            } else if (!hit && tool instanceof BlockTool block && tool.canUse(player)) {
+                if (block.actPrimary(queryCapability(Capability.WORLD_EDITING), getConfiguration(),
+                        player, session, clicked, event.getFace())) event.setCancelled(true);
+            }
+        });
+    }
+
+    @Subscribe
+    public void handlePlayerInput(PlayerInputEvent event) {
+        Player player = createProxyActor(event.getPlayer());
+        input(player, session -> {
+            var action = event.getInputType();
+            var tool = session.getTool(player.getItemInHand(HandSide.MAIN_HAND).getType());
+            boolean handled = switch (action) {
+                case PRIMARY -> tool instanceof DoubleActionTraceTool trace && trace.canUse(player)
+                    && trace.actSecondary(queryCapability(Capability.WORLD_EDITING), getConfiguration(), player, session);
+                case SECONDARY -> tool instanceof TraceTool trace && trace.canUse(player)
+                    && trace.actPrimary(queryCapability(Capability.WORLD_EDITING), getConfiguration(), player, session);
+            };
+            if (handled) event.setCancelled(true);
+        });
     }
 }

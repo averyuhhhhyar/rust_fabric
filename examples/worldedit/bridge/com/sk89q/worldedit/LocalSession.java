@@ -3,12 +3,21 @@
 
 package com.sk89q.worldedit;
 
+import com.sk89q.worldedit.command.tool.BlockTool;
+import com.sk89q.worldedit.command.tool.InvalidToolBindException;
+import com.sk89q.worldedit.command.tool.NavigationWand;
+import com.sk89q.worldedit.command.tool.SelectionWand;
+import com.sk89q.worldedit.command.tool.SinglePickaxe;
+import com.sk89q.worldedit.command.tool.Tool;
 import com.sk89q.worldedit.entity.Player;
 import com.sk89q.worldedit.extension.platform.Actor;
 import com.sk89q.worldedit.extension.platform.Locatable;
 import com.sk89q.worldedit.extent.inventory.BlockBag;
 import com.sk89q.worldedit.function.mask.Mask;
 import com.sk89q.worldedit.function.operation.Operations;
+import com.sk89q.worldedit.internal.cui.CUIEvent;
+import com.sk89q.worldedit.internal.cui.CUIRegion;
+import com.sk89q.worldedit.internal.cui.SelectionShapeEvent;
 import com.sk89q.worldedit.math.BlockVector3;
 import com.sk89q.worldedit.regions.Region;
 import com.sk89q.worldedit.regions.RegionSelector;
@@ -18,17 +27,32 @@ import com.sk89q.worldedit.session.Placement;
 import com.sk89q.worldedit.session.PlacementType;
 import com.sk89q.worldedit.session.request.Request;
 import com.sk89q.worldedit.util.SideEffectSet;
+import com.sk89q.worldedit.util.formatting.text.TranslatableComponent;
 import com.sk89q.worldedit.world.World;
+import com.sk89q.worldedit.world.item.ItemType;
 import com.sk89q.worldedit.world.snapshot.Snapshot;
 import com.sk89q.worldedit.world.snapshot.experimental.SnapshotInfo;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /** The session owns the JVM selector, clipboard and original edit references for replay. */
 public class LocalSession {
     public static int MAX_HISTORY_SIZE = 15;
     private final transient ArrayList<EditSession> history = new ArrayList<>();
+    private final transient HashMap<ItemType, Tool> tools = new HashMap<>();
+    private final transient AtomicBoolean dirty = new AtomicBoolean();
+    private transient LocalConfiguration config;
+    private transient boolean pickaxeEnabled;
+    private transient BlockTool superPickaxe = new SinglePickaxe();
+    private transient boolean cuiSupport;
+    private transient int cuiVersion = -1;
+    private String wandItem;
+    private String navWandItem;
+    private Boolean wandDefault;
+    private Boolean navDefault;
     private transient int cursor;
     private transient RegionSelector selector = new CuboidRegionSelector();
     private transient Placement placement = new Placement(PlacementType.PLAYER, BlockVector3.ZERO);
@@ -244,5 +268,98 @@ public class LocalSession {
     public boolean togglePlacementPosition() {
         placeAt(placement.placementType() != PlacementType.POS1);
         return placement.placementType() == PlacementType.POS1;
+    }
+
+    public LocalSession() {}
+    public LocalSession(LocalConfiguration config) { this.config = config; }
+    public void setConfiguration(LocalConfiguration config) { this.config = Objects.requireNonNull(config); }
+
+    public boolean isDirty() { return dirty.get(); }
+    public boolean compareAndResetDirty() { return dirty.getAndSet(false); }
+    public boolean hasSuperPickAxe() { return pickaxeEnabled; }
+    public void enableSuperPickAxe() { pickaxeEnabled = true; }
+    public void disableSuperPickAxe() { pickaxeEnabled = false; }
+    public boolean toggleSuperPickAxe() { return pickaxeEnabled = !pickaxeEnabled; }
+    public BlockTool getSuperPickaxe() { return superPickaxe; }
+    public void setSuperPickaxe(BlockTool tool) { superPickaxe = Objects.requireNonNull(tool); }
+
+    @Deprecated public boolean isToolControlEnabled() { return true; }
+    @Deprecated public void setToolControl(boolean enabled) { /* Each tool has its own binding. */ }
+
+    public Tool getTool(ItemType item) { return tools.get(item); }
+    public String getWandItem() { return wandItem; }
+    public String getNavWandItem() { return navWandItem; }
+
+    public boolean isWandItemDefault() {
+        if (wandDefault == null) {
+            wandDefault = Objects.equals(wandItem, config.wandItem);
+            dirty.set(true);
+        }
+        return wandDefault;
+    }
+
+    public boolean isNavWandItemDefault() {
+        if (navDefault == null) {
+            navDefault = Objects.equals(navWandItem, config.navigationWand);
+            dirty.set(true);
+        }
+        return navDefault;
+    }
+
+    public void setTool(ItemType item, Tool tool) throws InvalidToolBindException {
+        if (item.hasBlockType()) {
+            throw new InvalidToolBindException(item, TranslatableComponent.of("worldedit.tool.error.item-only"));
+        }
+        if (tool instanceof SelectionWand) {
+            if (wandItem != null) tools.remove(ItemType.REGISTRY.get(wandItem));
+            wandItem = item.id();
+            wandDefault = wandItem.equals(config.wandItem);
+            dirty.set(true);
+        } else if (tool instanceof NavigationWand) {
+            if (navWandItem != null) tools.remove(ItemType.REGISTRY.get(navWandItem));
+            navWandItem = item.id();
+            navDefault = navWandItem.equals(config.navigationWand);
+            dirty.set(true);
+        } else if (tool == null) {
+            if (item.id().equals(wandItem)) {
+                wandItem = null;
+                dirty.set(true);
+            } else if (item.id().equals(navWandItem)) {
+                navWandItem = null;
+                dirty.set(true);
+            }
+        }
+        if (tool == null) tools.remove(item);
+        else tools.put(item, tool);
+    }
+
+    public boolean hasCUISupport() { return cuiSupport; }
+    public void setCUISupport(boolean support) { cuiSupport = support; }
+    public int getCUIVersion() { return cuiVersion; }
+    public void setCUIVersion(int version) {
+        if (version < 0) throw new IllegalArgumentException(
+            "CUI protocol version must be non-negative, but '" + version + "' was received.");
+        cuiVersion = version;
+    }
+
+    public void dispatchCUIEvent(Actor actor, CUIEvent event) {
+        Objects.requireNonNull(actor);
+        Objects.requireNonNull(event);
+        if (cuiSupport) actor.dispatchCUIEvent(event);
+    }
+
+    public void dispatchCUISetup(Actor actor) { dispatchCUISelection(actor); }
+    public void dispatchCUISelection(Actor actor) { describe(actor, true); }
+    public void describeCUI(Actor actor) { describe(actor, false); }
+
+    private void describe(Actor actor, boolean announce) {
+        Objects.requireNonNull(actor);
+        if (!cuiSupport || !(selector instanceof CUIRegion region)) return;
+        boolean legacy = region.getProtocolVersion() > cuiVersion;
+        if (announce) {
+            actor.dispatchCUIEvent(new SelectionShapeEvent(legacy ? region.getLegacyTypeID() : region.getTypeID()));
+        }
+        if (legacy) region.describeLegacyCUI(this, actor);
+        else region.describeCUI(this, actor);
     }
 }

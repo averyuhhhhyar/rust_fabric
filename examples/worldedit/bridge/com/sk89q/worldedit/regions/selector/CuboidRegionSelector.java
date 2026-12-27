@@ -4,16 +4,28 @@
 package com.sk89q.worldedit.regions.selector;
 
 import com.sk89q.worldedit.IncompleteRegionException;
+import com.sk89q.worldedit.LocalSession;
+import com.sk89q.worldedit.extension.platform.Actor;
+import com.sk89q.worldedit.internal.cui.CUIRegion;
+import com.sk89q.worldedit.internal.cui.SelectionPointEvent;
+import com.sk89q.worldedit.internal.cui.SelectionShapeEvent;
 import com.sk89q.worldedit.math.BlockVector3;
 import com.sk89q.worldedit.regions.CuboidRegion;
 import com.sk89q.worldedit.regions.Region;
 import com.sk89q.worldedit.regions.RegionSelector;
 import com.sk89q.worldedit.regions.selector.limit.SelectorLimits;
+import com.sk89q.worldedit.util.formatting.text.Component;
+import com.sk89q.worldedit.util.formatting.text.TextComponent;
+import com.sk89q.worldedit.util.formatting.text.TranslatableComponent;
+import com.sk89q.worldedit.util.formatting.text.event.ClickEvent;
+import com.sk89q.worldedit.util.formatting.text.event.HoverEvent;
 import com.sk89q.worldedit.world.World;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 
 /** Keep the clicked corners separate from the bounds until learnChanges(). */
-public class CuboidRegionSelector implements RegionSelector {
+public class CuboidRegionSelector implements RegionSelector, CUIRegion {
     protected transient BlockVector3 position1;
     protected transient BlockVector3 position2;
     protected transient CuboidRegion region;
@@ -92,4 +104,55 @@ public class CuboidRegionSelector implements RegionSelector {
         region.setPos1(BlockVector3.ZERO);
         region.setPos2(BlockVector3.ZERO);
     }
+
+    @Override public void explainPrimarySelection(Actor actor, LocalSession session, BlockVector3 point) {
+        explain(actor, session, point, 0, position1, "worldedit.selection.cuboid.explain.primary");
+    }
+
+    @Override public void explainSecondarySelection(Actor actor, LocalSession session, BlockVector3 point) {
+        explain(actor, session, point, 1, position2, "worldedit.selection.cuboid.explain.secondary");
+    }
+
+    private void explain(Actor actor, LocalSession session, BlockVector3 point,
+            int side, BlockVector3 current, String key) {
+        Objects.requireNonNull(actor);
+        Objects.requireNonNull(session);
+        Objects.requireNonNull(point);
+        if (current != null) {
+            var name = TextComponent.of(current.toString());
+            actor.printInfo(isDefined()
+                ? TranslatableComponent.of(key + "-area", name, TextComponent.of(region.getVolume()))
+                : TranslatableComponent.of(key, name));
+        }
+        session.dispatchCUIEvent(actor, new SelectionPointEvent(side, point, getVolume()));
+    }
+
+    @Override public void explainRegionAdjust(Actor actor, LocalSession session) {
+        session.dispatchCUIEvent(actor, new SelectionShapeEvent(getTypeID()));
+        describeCUI(session, actor);
+    }
+
+    @Override public List<Component> getSelectionInfoLines() {
+        var lines = new ArrayList<Component>(2);
+        if (position1 != null) lines.add(info("worldedit.selection.cuboid.info.pos1", position1));
+        if (position2 != null) lines.add(info("worldedit.selection.cuboid.info.pos2", position2));
+        return lines;
+    }
+
+    private static Component info(String key, BlockVector3 point) {
+        var label = TextComponent.of(point.toString())
+            .clickEvent(ClickEvent.of(ClickEvent.Action.COPY_TO_CLIPBOARD, point.toParserString()))
+            .hoverEvent(HoverEvent.of(HoverEvent.Action.SHOW_TEXT, TextComponent.of("Click to copy")));
+        return TranslatableComponent.of(key, label);
+    }
+
+    @Override public void describeCUI(LocalSession session, Actor actor) {
+        if (position1 != null) session.dispatchCUIEvent(actor, new SelectionPointEvent(0, position1, getVolume()));
+        if (position2 != null) session.dispatchCUIEvent(actor, new SelectionPointEvent(1, position2, getVolume()));
+    }
+
+    @Override public void describeLegacyCUI(LocalSession session, Actor actor) { describeCUI(session, actor); }
+    @Override public int getProtocolVersion() { return 0; }
+    @Override public String getTypeID() { return "cuboid"; }
+    @Override public String getLegacyTypeID() { return "cuboid"; }
 }

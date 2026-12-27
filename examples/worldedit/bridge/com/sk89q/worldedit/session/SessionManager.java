@@ -5,12 +5,16 @@ package com.sk89q.worldedit.session;
 
 import com.sk89q.worldedit.LocalSession;
 import com.sk89q.worldedit.WorldEdit;
+import com.sk89q.worldedit.command.tool.InvalidToolBindException;
+import com.sk89q.worldedit.command.tool.NavigationWand;
+import com.sk89q.worldedit.command.tool.SelectionWand;
 import com.sk89q.worldedit.coremc.internal.CoreMcPlayer;
 import com.sk89q.worldedit.coremc.internal.CoreMcWorld;
 import com.sk89q.worldedit.entity.Player;
 import com.sk89q.worldedit.extension.platform.Locatable;
 import com.sk89q.worldedit.math.BlockVector3;
 import com.sk89q.worldedit.session.request.Request;
+import com.sk89q.worldedit.world.item.ItemType;
 import dev.rustfabric.worldedit.PlacementValues;
 import java.util.HashMap;
 import java.util.Map;
@@ -117,8 +121,12 @@ public class SessionManager {
             var stored = sessions.get(id);
             if (stored == null) {
                 stored = new Stored(key, owner);
+                stored.session.setConfiguration(config);
                 stored.session.setBlockChangeLimit(config.defaultChangeLimit);
                 stored.session.setTimeout(config.calculationTimeout);
+                install(stored.session, config.wandItem, false);
+                install(stored.session, config.navigationWand, true);
+                stored.session.compareAndResetDirty();
                 // A location callback can re-enter with the base actor first.
                 var existing = sessions.putIfAbsent(id, stored);
                 if (existing != null) {
@@ -152,4 +160,15 @@ public class SessionManager {
         sessions.clear();
     }
     public synchronized void unload() { clear(); }
+
+    private static void install(LocalSession session, String id, boolean navigation) {
+        var item = ItemType.REGISTRY.get(id);
+        if (item == null) return;
+        try {
+            session.setTool(item, navigation ? new NavigationWand() : new SelectionWand());
+        } catch (InvalidToolBindException invalid) {
+            System.getLogger(SessionManager.class.getName()).log(System.Logger.Level.WARNING,
+                "Cannot bind a wand to block item {0}", id);
+        }
+    }
 }

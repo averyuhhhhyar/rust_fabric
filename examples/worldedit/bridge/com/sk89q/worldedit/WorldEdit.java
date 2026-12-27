@@ -3,12 +3,19 @@
 
 package com.sk89q.worldedit;
 
+import com.sk89q.worldedit.entity.Player;
+import com.sk89q.worldedit.event.platform.BlockInteractEvent;
+import com.sk89q.worldedit.event.platform.InputType;
+import com.sk89q.worldedit.event.platform.Interaction;
+import com.sk89q.worldedit.event.platform.PlayerInputEvent;
 import com.sk89q.worldedit.extension.factory.BlockFactory;
 import com.sk89q.worldedit.extension.factory.MaskFactory;
 import com.sk89q.worldedit.extension.platform.Actor;
 import com.sk89q.worldedit.extension.platform.Locatable;
 import com.sk89q.worldedit.extension.platform.PlatformManager;
 import com.sk89q.worldedit.session.SessionManager;
+import com.sk89q.worldedit.util.Direction;
+import com.sk89q.worldedit.util.Location;
 import com.sk89q.worldedit.util.eventbus.EventBus;
 import com.sk89q.worldedit.world.World;
 
@@ -41,5 +48,38 @@ public final class WorldEdit {
 
     public <A extends Actor & Locatable> EditSession newEditSession(A actor) {
         return newEditSessionBuilder().locatableActor(actor).build();
+    }
+
+    public boolean handleArmSwing(Player player) { return input(player, InputType.PRIMARY); }
+    public boolean handleRightClick(Player player) { return input(player, InputType.SECONDARY); }
+
+    private boolean input(Player player, InputType type) {
+        var event = new PlayerInputEvent(player, type);
+        eventBus.post(event);
+        return event.isCancelled();
+    }
+
+    @Deprecated
+    public boolean handleBlockLeftClick(Player player, Location clicked) {
+        return handleBlockLeftClick(player, clicked, null);
+    }
+
+    @Deprecated
+    public boolean handleBlockRightClick(Player player, Location clicked) {
+        return handleBlockRightClick(player, clicked, null);
+    }
+
+    public boolean handleBlockLeftClick(Player player, Location clicked, Direction face) {
+        return block(player, clicked, face, Interaction.HIT);
+    }
+
+    public boolean handleBlockRightClick(Player player, Location clicked, Direction face) {
+        return block(player, clicked, face, Interaction.OPEN);
+    }
+
+    private boolean block(Player player, Location clicked, Direction face, Interaction interaction) {
+        var event = new BlockInteractEvent(player, clicked, face, interaction);
+        eventBus.post(event);
+        return event.isCancelled();
     }
 }
