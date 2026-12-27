@@ -42,24 +42,33 @@ fn change_entry(source: &Path, dest: &Path, entry: &str, replace: Option<&[u8]>)
 #[test]
 #[ignore = "builds the four release libraries and uses the managed JDK"]
 fn checked_distribution() -> Result<()> {
+    check_distribution(&PLATFORMS, "")
+}
+
+#[test]
+#[ignore = "builds one release library and uses the managed JDK"]
+fn checked_host_distribution() -> Result<()> {
+    let host = platform();
+    check_distribution(&[&host], &format!("-{host}"))
+}
+
+fn check_distribution(platforms: &[&str], suffix: &str) -> Result<()> {
     let tools = Tools::new(false)?;
     let mut project = Project::find(Some("hello-world"), None)?;
-    let mut libs = PLATFORMS
-        .iter()
-        .map(|target| project.build(&tools, target, true, false))
-        .collect::<Result<Vec<_>>>()?;
+    let mut libs = project.build_targets(&tools, platforms, true, false)?;
     let tmp = tempfile::tempdir()?;
     project.target = tmp.path().to_path_buf();
-    let jar = package(&tools, &project, &libs, "")?;
+    let jar = package(&tools, &project, &libs, suffix)?;
     verify(&tools, &project, &jar)?;
     let first = digest(&fs::read(&jar)?);
     let report: serde_json::Value =
         serde_json::from_slice(&fs::read(jar.with_extension("bindings.json"))?)?;
+    assert_eq!(report["platforms"], serde_json::json!(platforms));
     assert_eq!(
         report["compilation"],
         serde_json::json!({"profile":"release", "native_cpu":false})
     );
-    let repeated = package(&tools, &project, &libs, "")?;
+    let repeated = package(&tools, &project, &libs, suffix)?;
     assert_eq!(first, digest(&fs::read(repeated)?));
 
     let other = Project::find(Some("lifecycle-fixture"), None)?;
@@ -202,7 +211,9 @@ fn checked_distribution() -> Result<()> {
     }
     for lib in &libs {
         let name = format!("natives/{}/{}", lib.platform, lib.filename());
-        let reason = if lib.platform == platform() {
+        let reason = if libs.len() == 1 {
+            "no Rust Fabric native libraries"
+        } else if lib.platform == platform() {
             "missing host binary"
         } else {
             "resource list"
@@ -215,17 +226,17 @@ fn checked_distribution() -> Result<()> {
             rejected(&name, Some(&libs[0].bytes), "binary format")?;
         }
     }
-    // Change one real ELF payload without changing its symbols or metadata.
-    // Only that target and its digest may change in the universal JAR.
+    // Appending data preserves ELF symbols and metadata. It can invalidate
+    // a signed library. TODO: build a second valid native revision for
+    // Windows and macOS host-only runs instead of editing a signed binary.
+    let Some(linux) = libs.iter_mut().find(|lib| lib.platform == "linux-x86_64") else {
+        return Ok(());
+    };
     let old = tmp.path().join("original.jar");
     fs::copy(&jar, &old)?;
-    let linux = libs
-        .iter_mut()
-        .find(|lib| lib.platform == "linux-x86_64")
-        .unwrap();
     let changed = [natives::checksum_path(linux), natives::library_path(linux)];
     linux.bytes.extend_from_slice(b"native-only revision");
-    package(&tools, &project, &libs, "")?;
+    package(&tools, &project, &libs, suffix)?;
     verify(&tools, &project, &jar)?;
     let next: Value = serde_json::from_slice(&fs::read(jar.with_extension("bindings.json"))?)?;
     assert_eq!(report["javac_sha256"], next["javac_sha256"]);
