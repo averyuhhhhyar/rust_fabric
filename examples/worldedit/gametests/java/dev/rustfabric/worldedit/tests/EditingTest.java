@@ -388,9 +388,9 @@ public final class EditingTest {
             var api = Class.forName("dev.rustfabric.worldedit.FeaturePlacement");
             var generate = api.getMethod("generate", net.minecraft.server.level.ServerLevel.class,
                 String.class, String.class, int.class, int.class, int.class);
-            var plan = (String) generate.invoke(null, level, "structure", "minecraft:buried_treasure",
+            var plan = (byte[]) generate.invoke(null, level, "structure", "minecraft:buried_treasure",
                 chest.getX(), chest.getY(), chest.getZ());
-            test.assertTrue(plan.startsWith("1\n") && plan.lines().count() > 1, "treasure plan " + plan);
+            checkPlacement(plan, chest, Blocks.CHEST, 1);
             unchanged.run();
             run.accept("//pos1 " + chest.getX() + "," + chest.getY() + "," + chest.getZ());
             run.accept("//structure buried_treasure");
@@ -603,6 +603,43 @@ public final class EditingTest {
         }
     }
 
+    private static void checkPlacement(byte[] plan, BlockPos at, Block expected, int minimum) throws Exception {
+        if (plan == null || plan.length < 5 || plan[0] != 1) throw new AssertionError("Placement failed for " + expected);
+        var rows = java.nio.ByteBuffer.wrap(plan);
+        int count = rows.getInt(1);
+        rows.position(5);
+        if (count < minimum || count > 65_536 || count > rows.remaining() / 16) {
+            throw new AssertionError("Invalid placement count " + count);
+        }
+        int found = -1;
+        for (int i = 0; i < count; i++) {
+            var pos = new BlockPos(rows.getInt(), rows.getInt(), rows.getInt());
+            int id = rows.getInt();
+            if (id < 0 || Block.getId(Block.stateById(id)) != id) throw new AssertionError("Unknown state " + id);
+            if (pos.equals(at)) found = Block.stateById(id).is(expected) ? i : -1;
+        }
+        if (found < 0) throw new AssertionError("Missing " + expected + " at " + at);
+        if (rows.remaining() > (4 << 20)) throw new AssertionError("Oversized tag section");
+        int last = -1;
+        boolean chest = false;
+        while (rows.hasRemaining()) {
+            if (rows.remaining() < 8) throw new AssertionError("Truncated tag header");
+            int index = rows.getInt();
+            int size = rows.getInt();
+            if (index <= last || index >= count || size <= 0 || size > (1 << 20) || size > rows.remaining()) {
+                throw new AssertionError("Invalid placement tag range");
+            }
+            var bytes = new java.io.ByteArrayInputStream(plan, rows.position(), size);
+            var tag = net.minecraft.nbt.NbtIo.read(new java.io.DataInputStream(bytes),
+                net.minecraft.nbt.NbtAccounter.create(8L << 20));
+            if (tag == null || bytes.available() != 0) throw new AssertionError("Invalid placement tag");
+            if (index == found) chest = tag.getStringOr("id", "").equals("minecraft:chest");
+            rows.position(rows.position() + size);
+            last = index;
+        }
+        if (expected == Blocks.CHEST && !chest) throw new AssertionError("Missing captured treasure chest data");
+    }
+
     private static void treePlacement(GameTestHelper test, Consumer<String> run, BlockPos ground) throws Exception {
         var level = test.getLevel();
         var plant = ground.above();
@@ -621,11 +658,9 @@ public final class EditingTest {
             var api = Class.forName("dev.rustfabric.worldedit.FeaturePlacement");
             var generate = api.getMethod("generate", net.minecraft.server.level.ServerLevel.class,
                 String.class, String.class, int.class, int.class, int.class);
-            var plan = (String) generate.invoke(null, level, "tree", "minecraft:oak",
+            var plan = (byte[]) generate.invoke(null, level, "tree", "minecraft:oak",
                 plant.getX(), plant.getY(), plant.getZ());
-            if (!plan.startsWith("1\n") || plan.lines().count() < 3) {
-                throw new AssertionError("Oak capture failed: " + plan);
-            }
+            checkPlacement(plan, plant, Blocks.OAK_LOG, 2);
             unchanged.run();
             String position = ground.getX() + "," + ground.getY() + "," + ground.getZ();
             run.accept("//pos1 " + position);
