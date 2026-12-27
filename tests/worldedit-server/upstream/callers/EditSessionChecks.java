@@ -34,11 +34,13 @@ import com.sk89q.worldedit.extent.world.SideEffectExtent;
 import com.sk89q.worldedit.function.LayerFunction;
 import com.sk89q.worldedit.function.biome.BiomeReplace;
 import com.sk89q.worldedit.function.block.BlockDistributionCounter;
+import com.sk89q.worldedit.function.block.Naturalizer;
 import com.sk89q.worldedit.function.mask.Mask;
 import com.sk89q.worldedit.function.mask.MaskIntersection;
 import com.sk89q.worldedit.function.operation.Operations;
 import com.sk89q.worldedit.function.operation.RunContext;
 import com.sk89q.worldedit.function.pattern.Pattern;
+import com.sk89q.worldedit.function.util.RegionOffset;
 import com.sk89q.worldedit.function.visitor.LayerVisitor;
 import com.sk89q.worldedit.math.BlockVector2;
 import com.sk89q.worldedit.math.BlockVector3;
@@ -883,6 +885,82 @@ public final class EditSessionChecks {
         }
     }
 
+    @SuppressWarnings("deprecation")
+    private static void layers(WorldEdit api) throws Exception {
+        var calls = new ArrayList<BlockVector3>();
+        var fallback = state("overlay").toBaseBlock();
+        var plate = new Pattern() {
+            @Override public BaseBlock applyBlock(BlockVector3 point) {
+                calls.add(point);
+                return fallback;
+            }
+        };
+        var offset = new RegionOffset(null, point -> calls.add(point));
+        assert offset.getOffset() == null;
+        var delta = BlockVector3.at(-3, -1, 4);
+        offset.setOffset(delta);
+        assert offset.apply(A);
+        try {
+            offset.setOffset(null);
+            throw new AssertionError("Missing offset rejection");
+        } catch (NullPointerException expected) {
+            assert offset.getOffset() == delta;
+        }
+        System.out.println("RF_RESULT layer-offset " + calls);
+        calls.clear();
+
+        var air = foliage("sky", true, false).toBaseBlock();
+        var stone = BlockType.REGISTRY.get("stone").getDefaultState().toBaseBlock();
+        var dirt = BlockType.REGISTRY.get("dirt").getDefaultState().toBaseBlock();
+        var sand = BlockType.REGISTRY.get("sand").getDefaultState().toBaseBlock();
+        var region = new CuboidRegion(BlockVector3.ZERO, BlockVector3.at(3, 4, 0));
+        var storage = new Storage();
+        for (int x = 0; x < 4; x++) {
+            int height = switch (x) { case 0 -> 4; case 1 -> 3; case 2 -> 5; default -> -1; };
+            for (int y = 0; y <= 5; y++) storage.values.put(BlockVector3.at(x, y, 0), y <= height ? stone : air);
+        }
+        try (var edit = api.newEditSession(storage)) {
+            int count = edit.overlayCuboidBlocks(region, plate);
+            assert count == 2 : calls;
+            System.out.println("RF_RESULT layer-scan " + count + " " + calls);
+        }
+        storage.values.put(BlockVector3.at(0, 5, 0), air);
+        try (var edit = api.newEditSessionBuilder().world(storage).maxBlocks(0).build()) {
+            try {
+                edit.overlayCuboidBlocks(region, dirt);
+                throw new AssertionError("Missing layer limit");
+            } catch (MaxChangedBlocksException expected) {
+                assert expected.getBlockLimit() == 0;
+            }
+        }
+
+        var column = new CuboidRegion(BlockVector3.ZERO, BlockVector3.at(0, 4, 0));
+        storage.values.put(BlockVector3.ZERO, dirt);
+        storage.values.put(BlockVector3.at(0, 2, 0), sand);
+        int affected;
+        try (var edit = api.newEditSession(storage)) {
+            affected = edit.naturalizeCuboidBlocks(column);
+        }
+        var layers = new ArrayList<String>();
+        for (var point : column) layers.add(storage.getBlock(point).getBlockType().id());
+        System.out.println("RF_RESULT layer-soil " + affected + " " + layers);
+
+        try (var edit = api.newEditSessionBuilder().world(storage).maxBlocks(1).build()) {
+            var naturalizer = new Naturalizer(edit);
+            assert naturalizer.isGround(BlockVector3.ZERO);
+            assert !naturalizer.isGround(BlockVector3.at(0, 2, 0));
+            assert naturalizer.apply(BlockVector3.at(0, 2, 0), 0);
+            assert naturalizer.apply(BlockVector3.at(0, 1, 0), -1);
+            try {
+                naturalizer.apply(BlockVector3.ZERO, 1);
+                throw new AssertionError("Missing naturalizer limit");
+            } catch (MaxChangedBlocksException expected) {
+                assert naturalizer.getAffected() == 1;
+                System.out.println("RF_RESULT layer-limit " + naturalizer.getAffected() + " " + edit.size());
+            }
+        }
+    }
+
     private static void shells(WorldEdit api) throws Exception {
         var low = BlockVector3.at(0, 4, 0);
         var box = new CuboidRegion(low, BlockVector3.at(2, 6, 2));
@@ -1610,12 +1688,12 @@ public final class EditSessionChecks {
                 case "equals" -> self == params[0];
                 default -> throw new AssertionError(method);
             });
-        if (args.length == 0 || args[0].equals("terrain") || args[0].equals("reorder")
+        if (args.length == 0 || args[0].equals("terrain") || args[0].equals("layers") || args[0].equals("reorder")
                 || args[0].equals("generation") || args[0].equals("forest") || args[0].equals("masked-forest")) {
             BlockType.REGISTRY.register("minecraft:air", new BlockType("minecraft:air"));
         }
-        if (args.length == 0 || args[0].equals("reorder") || args[0].equals("generation")) {
-            for (String id : List.of("stone", "sand", "torch", "cactus", "oak_log", "oak_leaves")) {
+        if (args.length == 0 || args[0].equals("reorder") || args[0].equals("layers") || args[0].equals("generation")) {
+            for (String id : List.of("stone", "sand", "torch", "cactus", "oak_log", "oak_leaves", "grass_block", "dirt")) {
                 BlockType.REGISTRY.register("minecraft:" + id, new BlockType("minecraft:" + id));
             }
         }
@@ -1650,6 +1728,10 @@ public final class EditSessionChecks {
                 resizing();
                 surfaces(api);
                 chunks();
+            }
+            if (args.length == 0 || args[0].equals("layers")) {
+                trace.clear();
+                layers(api);
             }
             if (args.length == 0 || args[0].equals("shells")) {
                 trace.clear();

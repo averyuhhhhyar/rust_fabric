@@ -33,6 +33,7 @@ import com.sk89q.worldedit.function.biome.BiomeReplace;
 import com.sk89q.worldedit.function.block.BlockDistributionCounter;
 import com.sk89q.worldedit.function.block.BlockReplace;
 import com.sk89q.worldedit.function.block.Counter;
+import com.sk89q.worldedit.function.block.Naturalizer;
 import com.sk89q.worldedit.function.mask.BlockMask;
 import com.sk89q.worldedit.function.mask.ExistingBlockMask;
 import com.sk89q.worldedit.function.mask.Mask;
@@ -45,6 +46,7 @@ import com.sk89q.worldedit.function.operation.Operation;
 import com.sk89q.worldedit.function.operation.OperationQueue;
 import com.sk89q.worldedit.function.operation.Operations;
 import com.sk89q.worldedit.function.pattern.Pattern;
+import com.sk89q.worldedit.function.util.RegionOffset;
 import com.sk89q.worldedit.function.visitor.LayerVisitor;
 import com.sk89q.worldedit.function.visitor.RegionVisitor;
 import com.sk89q.worldedit.history.UndoContext;
@@ -609,6 +611,29 @@ public class EditSession implements Extent, AutoCloseable {
             }
         };
         return sides.generate(this, pattern, true);
+    }
+
+    @Deprecated
+    public <B extends BlockStateHolder<B>> int overlayCuboidBlocks(Region region, B block)
+            throws MaxChangedBlocksException {
+        return overlayCuboidBlocks(region, (Pattern) Objects.requireNonNull(block));
+    }
+
+    public int overlayCuboidBlocks(Region region, Pattern pattern) throws MaxChangedBlocksException {
+        Objects.requireNonNull(region);
+        var offset = new RegionOffset(BlockVector3.UNIT_Y, new BlockReplace(this, pattern));
+        var ground = new GroundFunction(new ExistingBlockMask(this), offset);
+        Operations.completeLegacy(new LayerVisitor(Regions.asFlatRegion(region),
+                Regions.minimumBlockY(region), Regions.maximumBlockY(region), ground));
+        return ground.getAffected();
+    }
+
+    public int naturalizeCuboidBlocks(Region region) throws MaxChangedBlocksException {
+        Objects.requireNonNull(region);
+        var naturalizer = new Naturalizer(this);
+        Operations.completeLegacy(new LayerVisitor(Regions.asFlatRegion(region),
+                Regions.minimumBlockY(region), Regions.maximumBlockY(region), naturalizer));
+        return naturalizer.getAffected();
     }
 
     @Deprecated

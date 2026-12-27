@@ -185,6 +185,37 @@ const fn soil_layer(depth: i32) -> usize {
     }
 }
 
+/// Resolve the finite surface prefix once for the JVM adapter. The last
+/// entry applies below the prefix and to custom negative depth arguments.
+#[fabric::java_export(class = "dev.rustfabric.worldedit.SoilLayers", abi = "panama")]
+fn profile(layers: &mut [i32]) -> bool {
+    let [top, one, two, three, other] = layers else {
+        return false;
+    };
+    for (cell, depth) in [(top, 0), (one, 1), (two, 2), (three, 3), (other, 4)] {
+        *cell = soil_layer(depth) as i32;
+    }
+    true
+}
+
+#[cfg(test)]
+mod profile_tests {
+    use super::*;
+
+    #[test]
+    fn soil_palette_matches_native_edits() {
+        let mut layers = [-1; 5];
+        assert!(!profile(&mut layers[..4]));
+        assert_eq!(layers, [-1; 5]);
+        assert!(profile(&mut layers));
+        assert_eq!(layers, [0, 1, 1, 1, 2]);
+        for depth in [i32::MIN, -1, 0, 1, 2, 3, 4, i32::MAX] {
+            let index = (depth as usize).min(layers.len() - 1);
+            assert_eq!(soil_layer(depth), layers[index] as usize);
+        }
+    }
+}
+
 pub(super) fn visit(
     region: CuboidRegion,
     ground: &[bool],

@@ -36,7 +36,7 @@ OBSERVATIONS = {
     "OverrideChecks": 5,
     "ChatChecks": 20,
     "BuilderChecks": 59,
-    "EditSessionChecks": 56,
+    "EditSessionChecks": 60,
     "LegacyBlockChecks": 17,
     "EntityFilterChecks": 7,
     "EntityCopyChecks": 7,
@@ -237,6 +237,8 @@ CHECKS = {
             "regions.RegionIntersection",
             "regions.RegionOperationException",
             "regions.iterator.RegionIterator",
+            "function.block.Naturalizer",
+            "function.util.RegionOffset",
             "regions.shape.ArbitraryShape",
             "regions.shape.RegionShape",
             "session.request.Request",
@@ -743,6 +745,7 @@ def check_native_owners(name, pair, stock, candidate):
         required.add("dev.rustfabric.worldedit.EditGeometry")
         required.add("dev.rustfabric.worldedit.EditPaths")
         required.add("dev.rustfabric.worldedit.ShellProbe")
+        required.add("dev.rustfabric.worldedit.SoilLayers")
         required.add("dev.rustfabric.worldedit.GenerationRows")
         required.add("dev.rustfabric.worldedit.RegionResize")
         required.add("dev.rustfabric.worldedit.ShapePages")
