@@ -51,6 +51,7 @@ OBSERVATIONS = {
     "BlockMapChecks": 10,
     "ConvolutionChecks": 65,
     "FileSelectionChecks": 10,
+    "TaskChecks": 12,
     "PatternChecks": 13,
     "ItemParserChecks": 13,
     "ItemNbtChecks": 5,
@@ -350,6 +351,18 @@ CHECKS = {
         "com.sk89q.worldedit.util.io.file.FilenameResolutionException",
         "com.sk89q.worldedit.util.io.file.FileSelectionAbortedException",
     ],
+    "TaskChecks": [
+        "com.sk89q.worldedit.util.task.AbstractTask",
+        "com.sk89q.worldedit.util.task.FutureForwardingTask",
+        "com.sk89q.worldedit.util.task.SimpleSupervisor",
+        "com.sk89q.worldedit.util.task.Supervisor",
+        "com.sk89q.worldedit.util.task.Task",
+        "com.sk89q.worldedit.util.task.Task$State",
+        "com.sk89q.worldedit.util.task.TaskStateComparator",
+        "com.sk89q.worldedit.util.task.progress.Progress",
+        "com.sk89q.worldedit.util.task.progress.ProgressIterator",
+        "com.sk89q.worldedit.util.task.progress.ProgressObservable",
+    ],
     "PatternChecks": [
         "com.sk89q.worldedit.extension.factory.PatternFactory",
         "com.sk89q.worldedit.extension.factory.parser.pattern.BlockCategoryPatternParser",
@@ -545,6 +558,7 @@ def windows_jvm(java):
 
 # Check origins for partially implemented owners without claiming their entire public surface.
 ORIGINS_ONLY = {
+    "TaskChecks": ["com.sk89q.worldedit.WorldEdit"],
     "FileSelectionChecks": [
         "com.sk89q.worldedit.WorldEdit",
         "com.sk89q.worldedit.LocalConfiguration",
@@ -631,6 +645,7 @@ EXPORTS = {
     "BuilderChecks": ("StyleFormat", "StyleSerializer"),
     "EditSessionChecks": ("RestoreOrder", "experimental.SnapshotRestore"),
     "FileSelectionChecks": ("FileNames", "WorldEdit"),
+    "TaskChecks": ("TaskProgress", "progress.Progress"),
     "PatternChecks": ("PatternSampling", "RandomPattern"),
     "ItemParserChecks": ("ItemArguments", "DefaultItemParser"),
     "JnbtTagChecks": ("NbtText", "CompoundTag"),

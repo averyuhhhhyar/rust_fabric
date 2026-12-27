@@ -58,6 +58,12 @@
         "96d3dd843dc2911de01cdabcd50064cb9e860353102a0a78c96fd833d396fc7d"
       ]
     ],
+    "guava-annotations": [
+      [
+        "https://repo.maven.apache.org/maven2/com/google/j2objc/j2objc-annotations/3.1/j2objc-annotations-3.1.jar",
+        "84d3a150518485f8140ea99b8a985656749629f6433c92b80c75b36aba3b099b"
+      ]
+    ],
     "guava": [
       [
         "https://libraries.minecraft.net/com/google/guava/guava/33.8.0-jre/guava-33.8.0-jre.jar",

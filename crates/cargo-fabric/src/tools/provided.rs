@@ -1,4 +1,4 @@
-//! Opt-in javac dependencies supplied by Minecraft at runtime.
+//! Opt-in javac dependencies, including game libraries and compile-only annotations.
 //! Each versioned group pins its complete additional compile classpath.
 
 use super::{Download, Manifest, Tools, dependencies::check_classes, versions};

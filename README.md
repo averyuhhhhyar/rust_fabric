@@ -191,6 +191,11 @@ java-provided = ["authlib"]
 | `guava` | Guava 33.8.0-jre and failureaccess 1.0.3 |
 | `log4j-api` | Log4j API 2.26.0 |
 
+When an adapter extends `AbstractFuture`, add `"guava-annotations"` alongside
+`"guava"`. This separate compile-only group supplies J2ObjC annotations
+3.1 (Apache-2.0) so javac can read Guava's class metadata with warnings
+treated as errors. Minecraft does not provide these annotations at runtime.
+
 Omit `java-provided` if no group is needed. The base classpath already
 includes JSpecify 1.0.1. Cargo Fabric checks SHA-256 on download and cache
 reuse against [the version pins](versions/26.4.1-tools.json). It adds the

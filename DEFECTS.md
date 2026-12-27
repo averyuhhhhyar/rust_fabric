@@ -58,6 +58,12 @@ The archived directories repositories moved to [directories-rs](https://codeberg
 
 ## Java and Minecraft
 
+- [x] Verify [J2ObjC](https://github.com/google/j2objc) for the Guava task
+  adapter. On 27 December 2026, the repository had 6,034 stars and a push
+  on 22 December. The Apache-2.0 `j2objc-annotations:3.1` artifact has
+  no transitive dependencies. It resolves `ReflectionSupport.Level` for
+  javac only. Neither the game nor the mod needs it at runtime.
+
 - [ ] Check the eight entries in the upstream Gradle plugin resolution below. These belong to the Fabric test toolchain. A change needs a successful rerun against the pinned upstream project.
 
 | Resolved artifact | Repository | Finding |

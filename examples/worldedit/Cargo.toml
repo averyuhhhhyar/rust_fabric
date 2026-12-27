@@ -8,7 +8,7 @@ publish = false
 
 [package.metadata.fabric]
 java-sources = "bridge"
-java-provided = ["guava", "log4j-api", "authlib", "gson"]
+java-provided = ["guava", "guava-annotations", "log4j-api", "authlib", "gson"]
 
 [[package.metadata.fabric.java-relocated]]
 library = "adventure-api-5.2.0"

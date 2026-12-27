@@ -23,6 +23,8 @@ import com.sk89q.worldedit.util.Direction;
 import com.sk89q.worldedit.util.Location;
 import com.sk89q.worldedit.util.eventbus.EventBus;
 import com.sk89q.worldedit.util.io.file.FilenameException;
+import com.sk89q.worldedit.util.task.SimpleSupervisor;
+import com.sk89q.worldedit.util.task.Supervisor;
 import com.sk89q.worldedit.world.World;
 import dev.rustfabric.worldedit.CommandArguments;
 import java.io.File;
@@ -37,6 +39,7 @@ public final class WorldEdit {
     private static final WorldEdit INSTANCE = new WorldEdit();
 
     private final EventBus eventBus = new EventBus();
+    private final Supervisor supervisor = new SimpleSupervisor();
     private final PlatformManager platformManager = new PlatformManager(this);
     @SuppressWarnings("deprecation")
     private final EditSessionFactory editSessionFactory = new EditSessionFactory.EditSessionFactoryImpl(this);
@@ -62,6 +65,7 @@ public final class WorldEdit {
     public PatternFactory getPatternFactory() { return patternFactory; }
     public SessionManager getSessionManager() { return sessions; }
     public EventBus getEventBus() { return eventBus; }
+    public Supervisor getSupervisor() { return supervisor; }
     public PlatformManager getPlatformManager() { return platformManager; }
     public LocalConfiguration getConfiguration() { return platformManager.getConfiguration(); }
     public ListeningExecutorService getExecutorService() { return platformManager.getExecutorService(); }

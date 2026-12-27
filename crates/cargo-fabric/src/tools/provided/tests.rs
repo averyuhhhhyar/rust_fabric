@@ -125,6 +125,23 @@ fn minecraft_provided_pins_cover_runtime_dependencies_and_use_no_base_slot() -> 
     Ok(())
 }
 
+#[test]
+fn guava_future_annotations_are_a_separate_compile_only_group() -> Result<()> {
+    let tmp = tempdir()?;
+    let tools = Tools::in_directory(tmp.path(), true)?;
+    let settings = json!({"java-provided": ["guava", "guava-annotations"]});
+    let selected = tools.manifest.select_provided(&settings, true)?;
+    assert_eq!(selected.len(), 3);
+    let annotation = selected[2];
+    assert!(annotation.0.ends_with("/j2objc-annotations-3.1.jar"));
+    assert!(!tools.manifest.classpath.iter().any(|d| d.1 == annotation.1));
+    let settings = json!({"java-provided": ["guava-annotations"]});
+    let missing = tools.java_provided(&settings, true, false, false, &[]);
+    let error = missing.err().context("unexpected offline cache hit")?;
+    assert!(error.to_string().contains(&annotation.0), "{error:#}");
+    Ok(())
+}
+
 fn jar(class: &str) -> Result<Vec<u8>> {
     let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
     zip.start_file(format!("{class}.class"), SimpleFileOptions::default())?;
@@ -292,7 +309,8 @@ fn checked_provided() -> Result<()> {
         check_packaged_jar(&jar)?;
     }
 
-    project.package.metadata["fabric"]["java-provided"] = json!(["guava", "authlib"]);
+    project.package.metadata["fabric"]["java-provided"] =
+        json!(["guava", "authlib", "guava-annotations"]);
     fs::write(
         root.join("bridge/Consumer.java"),
         r#"package app;
@@ -300,6 +318,7 @@ fn checked_provided() -> Result<()> {
             public com.mojang.authlib.GameProfile profile;
             public com.google.common.collect.Multimap<String, String> entries;
             public com.google.common.util.concurrent.internal.InternalFutureFailureAccess failure;
+            public static final class Job extends com.google.common.util.concurrent.AbstractFuture<String> {}
         }
     "#,
     )?;
