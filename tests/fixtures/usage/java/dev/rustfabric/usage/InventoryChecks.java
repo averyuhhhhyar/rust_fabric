@@ -98,6 +98,15 @@ public final class InventoryChecks {
     public static void main(String[] args) throws Exception {
         verify(slots());
         if (retained() == 0) throw new AssertionError("Small buffer was not reused");
+        String prefix = "x".repeat(63);
+        verify(slots(item(prefix), item(prefix + "\u007f"), item(prefix + "ab")));
+        verify(slots(item(prefix + "\u0080"), item(prefix + "\ud800"), item("after")));
+        // Fill the current scratch through the last byte of a second name.
+        // Two present slots use a slot count, two flags and four integers.
+        int room = retained() - (5 * Integer.BYTES + 2);
+        var leading = item("y".repeat(room - 64));
+        verify(slots(leading, item(prefix + "\0")));
+        verify(slots(leading, item(prefix + "\u0080"), item("after growth")));
         var empty = new ItemStack(true, 0, () -> { throw new AssertionError("Empty name read"); });
         var full = new ItemStack[4096];
         Arrays.fill(full, empty);

@@ -102,6 +102,26 @@
 
         // @if field.name
         private void writeName(String value) {
+            // @if inventory
+            // Short ASCII names fit one byte per character. Bound the scan
+            // before falling back to the JDK for Unicode or buffer growth.
+            int length = value.length();
+            if (length <= 64 && length <= bytes.length - used - Integer.BYTES) {
+                int start = used + Integer.BYTES;
+                int i = 0;
+                for (; i < length; ++i) {
+                    char c = value.charAt(i);
+                    if (c > 0x7f) break;
+                    bytes[start + i] = (byte) c;
+                }
+                if (i == length) {
+                    writeInt(length);
+                    used += length;
+                    return;
+                }
+                // The cursor never moved. UTF-8 overwrites the partial prefix.
+            }
+            // @end
             byte[] utf8 = value.getBytes(StandardCharsets.UTF_8);
             writeInt(utf8.length);
             reserve(utf8.length);
