@@ -10,6 +10,10 @@ publish = false
 java-sources = "bridge"
 java-provided = ["guava", "log4j-api", "authlib"]
 
+[[package.metadata.fabric.java-relocated]]
+library = "kyori-text-api-3.0.4"
+packages = { "net.kyori.text" = "com.sk89q.worldedit.util.formatting.text", "net.kyori.minecraft" = "com.sk89q.worldedit.util.kyori" }
+
 [lib]
 crate-type = ["cdylib", "rlib"]
 
