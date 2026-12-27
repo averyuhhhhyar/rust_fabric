@@ -6,7 +6,7 @@ use super::{Actor, existing};
 use crate::{math::BlockVector3 as Point, regions::Selector};
 
 impl Actor {
-    fn assigned_selection(&self) -> Option<(&str, &Selector)> {
+    pub(crate) fn assigned_selection(&self) -> Option<(&str, &Selector)> {
         if let Some(world) = self.current.as_deref()
             && let Some(state) = self.worlds.get(world)
             && state.selector.assigned
