@@ -44,31 +44,41 @@ fn array(out: &mut String, kind: char, values: &[impl fmt::Display]) {
     out.push(']');
 }
 
-fn decimal(out: &mut String, value: impl fmt::Display + fmt::UpperExp, n: f64) {
-    if n.is_infinite() {
-        out.push_str(if n < 0. { "-Infinity" } else { "Infinity" });
-    } else if n != 0. && n.is_finite() && !(0.001..1e7).contains(&n.abs()) {
-        let text = format!("{value:E}");
-        let (mantissa, exponent) = text.split_once('E').unwrap();
-        out.push_str(mantissa);
-        if !mantissa.contains('.') {
-            out.push_str(".0");
-        }
-        out.push('E');
-        out.push_str(exponent);
+#[derive(Clone, Copy)]
+pub(crate) enum Decimal {
+    Float(f32),
+    Double(f64),
+}
+
+fn decimal(
+    out: &mut String,
+    value: Decimal,
+    format: &mut impl FnMut(Decimal) -> fabric::Result<String>,
+) -> Result<()> {
+    let x = match value {
+        Decimal::Float(v) => f64::from(v),
+        Decimal::Double(v) => v,
+    };
+    // Java prints small integers with a decimal point and one digit.
+    // Outside this exact subset, use the JVM's shortest representation,
+    // including its rounding of ties and single-digit subnormals.
+    if x.fract() == 0. && x.abs() < 1e7 {
+        write!(out, "{x:.1}").unwrap();
     } else {
-        write!(out, "{value}").unwrap();
-        if n.fract() == 0. {
-            out.push_str(".0");
-        }
+        out.push_str(&format(value)?);
     }
+    Ok(())
 }
 
 fn invalid() -> Error {
     Error::message("Invalid block entity data.")
 }
 
-fn children(out: &mut String, parser: &mut Parser<&[u8]>) -> Result<()> {
+fn children(
+    out: &mut String,
+    parser: &mut Parser<&[u8]>,
+    format: &mut impl FnMut(Decimal) -> fabric::Result<String>,
+) -> Result<()> {
     let mut first = true;
     loop {
         let next = parser.next().map_err(|_| invalid())?;
@@ -103,7 +113,7 @@ fn children(out: &mut String, parser: &mut Parser<&[u8]>) -> Result<()> {
                     ('[', ']')
                 };
                 out.push(open);
-                children(out, parser)?;
+                children(out, parser, format)?;
                 out.push(close);
             }
             Value::Byte(_, x) => write!(out, "{x}B").unwrap(),
@@ -111,11 +121,11 @@ fn children(out: &mut String, parser: &mut Parser<&[u8]>) -> Result<()> {
             Value::Int(_, x) => write!(out, "{x}").unwrap(),
             Value::Long(_, x) => write!(out, "{x}L").unwrap(),
             Value::Float(_, x) => {
-                decimal(out, x, x.into());
+                decimal(out, Decimal::Float(x), format)?;
                 out.push('F');
             }
             Value::Double(_, x) => {
-                decimal(out, x, x);
+                decimal(out, Decimal::Double(x), format)?;
                 out.push('D');
             }
             Value::ByteArray(_, v) => array(out, 'B', &v),
@@ -127,7 +137,11 @@ fn children(out: &mut String, parser: &mut Parser<&[u8]>) -> Result<()> {
     }
 }
 
-pub(crate) fn append(out: &mut String, data: &[u8]) -> Result<()> {
+pub(crate) fn append(
+    out: &mut String,
+    data: &[u8],
+    mut format: impl FnMut(Decimal) -> fabric::Result<String>,
+) -> Result<()> {
     // Includes the nesting and array length limits used for schematics.
     nbt::validate(data).map_err(|_| invalid())?;
     let mut parser = Parser::new(data);
@@ -135,7 +149,7 @@ pub(crate) fn append(out: &mut String, data: &[u8]) -> Result<()> {
         return Err(invalid());
     }
     out.push('{');
-    children(out, &mut parser)?;
+    children(out, &mut parser, &mut format)?;
     out.push('}');
     Ok(())
 }
@@ -146,9 +160,45 @@ mod tests {
     use fastnbt::{ByteArray, IntArray, LongArray};
     use serde::Serialize;
 
+    #[test]
+    fn empty_tokens_quotes_and_subnormal_suffixes() {
+        let mut values = std::collections::BTreeMap::new();
+        values.insert("", "b");
+        values.insert("c", "quote' and \" both");
+        values.insert("e", "");
+        assert_eq!(render(values), r#"{:b,c:'quote\' and " both',e:}"#);
+        #[derive(Serialize)]
+        struct Corners {
+            a: f32,
+            b: f64,
+            c: f64,
+        }
+        let bytes = fastnbt::to_bytes(&Corners {
+            a: f32::from_bits(1),
+            b: f64::from_bits(1),
+            c: -0.0,
+        })
+        .unwrap();
+        let mut out = String::new();
+        append(&mut out, &bytes, |number| {
+            Ok(match number {
+                Decimal::Float(v) if v.to_bits() == 1 => "1.4E-45",
+                Decimal::Double(v) if v.to_bits() == 1 => "4.9E-324",
+                _ => unreachable!(),
+            }
+            .to_string())
+        })
+        .unwrap();
+        assert_eq!(out, "{a:1.4E-45F,b:4.9E-324D,c:-0.0D}");
+    }
     fn render(data: impl Serialize) -> String {
         let mut out = String::new();
-        append(&mut out, &fastnbt::to_bytes(&data).unwrap()).unwrap();
+        append(
+            &mut out,
+            &fastnbt::to_bytes(&data).unwrap(),
+            |_| unreachable!(),
+        )
+        .unwrap();
         out
     }
 
@@ -221,6 +271,13 @@ mod tests {
             render(list),
             r#"{'my:tag':["o'neil",'two"more','one\\two','☃🚀']}"#
         );
-        assert!(append(&mut String::new(), &[10, 0, 0, 7, 0, 0, 127, 255, 255, 255]).is_err());
+        assert!(
+            append(
+                &mut String::new(),
+                &[10, 0, 0, 7, 0, 0, 127, 255, 255, 255],
+                |_| unreachable!()
+            )
+            .is_err()
+        );
     }
 }
