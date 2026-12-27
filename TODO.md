@@ -24,6 +24,17 @@ remains the regression suite for selection and lazy data.
 - [x] Compare the compute raytracer with a deterministic reference and test resource lifetime.
 - [x] Run [the standalone test](scripts/test-consumer.sh) on Linux. Verify skill installation, offline Rust-only rebuilds, all four release binaries and host loading.
 
+## Example commit cleanup
+
+- [ ] Squash all Vulkan raytracing example work into one commit, including
+  its dedicated tests, shaders and documentation.
+- [ ] Squash all Rust WorldEdit example work into one separate commit,
+  including its dedicated tests, compatibility adapters and documentation.
+
+Keep reusable framework changes separate when splitting mixed commits.
+Preserve the original history locally, verify the final tree is unchanged
+and refresh any test or benchmark references to rewritten commits.
+
 ## Platform verification
 
 Development, builds, integration tests and benchmarks currently target Linux
