@@ -21,6 +21,11 @@ public final class MobBehaviorTest {
         return Identifier.parse("rustfabric_lifecycle:" + path);
     }
 
+    @GameTest(maxTicks = 240)
+    public void chunkReload(GameTestHelper test) {
+        new MobReload(test).start();
+    }
+
     @GameTest
     public void attributesAndGoals(GameTestHelper test) {
         var sentinel = BuiltInRegistries.ENTITY_TYPE.getOptional(id("sentinel")).orElseThrow();
