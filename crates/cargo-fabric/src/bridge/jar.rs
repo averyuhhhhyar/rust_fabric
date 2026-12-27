@@ -87,7 +87,8 @@ fn compare<R: Read + Seek>(
 
 /// The caller holds the per-output lock until the matching binding receipt
 /// has been published. No partial archive ever becomes a cache hit.
-pub(super) fn publish(
+pub(super) fn stage(
+    pending: &mut super::publication::Pending,
     output: &Path,
     headers: &[u8],
     files: &Files<'_>,
@@ -152,7 +153,7 @@ pub(super) fn publish(
         || !output.is_file()
         || !file_hash(output).is_ok_and(|old| old == hash)
     {
-        jar.persist(output)?;
+        pending.push(output, jar);
     }
     Ok(hash)
 }
@@ -161,6 +162,18 @@ pub(super) fn publish(
 mod tests {
     use super::*;
     use std::time::{Duration, UNIX_EPOCH};
+
+    fn publish(
+        path: &Path,
+        headers: &[u8],
+        files: &Files<'_>,
+        previous: Option<Verified>,
+    ) -> Result<String> {
+        let mut pending = crate::bridge::publication::Pending::default();
+        let hash = stage(&mut pending, path, headers, files, previous)?;
+        pending.commit()?;
+        Ok(hash)
+    }
 
     #[test]
     fn validates_inputs_before_reusing_bytes() -> Result<()> {

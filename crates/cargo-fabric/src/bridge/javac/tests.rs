@@ -1,7 +1,13 @@
 use super::*;
-use crate::bridge::{publication_lock, publish};
+use crate::bridge::{publication::Pending, publication_lock};
 use serde_json::json;
 use std::time::{Duration, UNIX_EPOCH};
+
+fn publish(path: &Path, bytes: &[u8]) -> Result<()> {
+    let mut pending = Pending::default();
+    pending.write(path, bytes)?;
+    pending.commit()
+}
 
 fn fixture(root: &Path, cp: &[PathBuf]) -> Result<Command> {
     let author = root.join(AUTHOR_INPUTS);
@@ -258,14 +264,20 @@ fn damaged_sources_archive_is_repaired_independently() -> Result<()> {
     let cp = tools.test_classpath();
     let input = Inputs::from_command(&tools, fixture(dir, &cp)?, dir, &cp, true)?;
     let target = dir.join("mod.sources.zip");
-    let hash = input.publish_archive(&target, None)?;
+    let publish_archive = |previous| -> Result<String> {
+        let mut pending = Pending::default();
+        let hash = input.stage_archive(&mut pending, &target, previous)?;
+        pending.commit()?;
+        Ok(hash)
+    };
+    let hash = publish_archive(None)?;
     for damage in [false, true] {
         if damage {
             fs::write(&target, b"changed")?;
         } else {
             fs::remove_file(&target)?;
         }
-        assert_eq!(input.publish_archive(&target, Some(hash.clone()))?, hash);
+        assert_eq!(publish_archive(Some(hash.clone()))?, hash);
         assert_eq!(file_hash(&target)?, hash);
     }
     Ok(())

@@ -194,7 +194,12 @@ impl Inputs {
 
     /// The source archive is diagnostic. Regenerate it on a cache miss
     /// or if removed or damaged, without forcing a javac invocation.
-    pub fn publish_archive(&self, path: &Path, previous: Option<String>) -> Result<String> {
+    pub fn stage_archive(
+        &self,
+        pending: &mut super::publication::Pending,
+        path: &Path,
+        previous: Option<String>,
+    ) -> Result<String> {
         if let Some(hash) = previous
             && !path.is_symlink()
             && path.is_file()
@@ -203,7 +208,7 @@ impl Inputs {
             return Ok(hash);
         }
         let bytes = self.archive()?;
-        super::publish(path, &bytes)?;
+        pending.write(path, &bytes)?;
         Ok(digest(&bytes))
     }
 

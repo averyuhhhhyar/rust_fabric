@@ -9,7 +9,6 @@ use anyhow::{Context, Result, ensure};
 use cafebabe::ParseOptions;
 use cargo_metadata::Package;
 use fabric_codegen::usage::{self, Plan};
-use fabric_codegen::write_if_changed as publish;
 use heck::ToTitleCase;
 use serde_json::{Value, json};
 use std::{
@@ -32,6 +31,7 @@ mod javac;
 mod manifest;
 mod natives;
 mod nested;
+mod publication;
 mod sections;
 #[cfg(test)]
 mod tests;
@@ -693,7 +693,8 @@ pub fn package(
     let report = output.with_extension("bindings.json");
     let mut result = serde_json::to_value(&plan)?;
     let adapters = output.with_extension("sources.zip");
-    let archive_hash = java.publish_archive(&adapters, source_hash)?;
+    let mut pending = publication::Pending::default();
+    let archive_hash = java.stage_archive(&mut pending, &adapters, source_hash)?;
     result["compilation"] = json!(compilation);
     result["javac_sha256"] = json!(java.fingerprint);
     result["generated_classes"] = json!(generated_classes);
@@ -705,7 +706,7 @@ pub fn package(
     });
     if plan.includes("server.context") {
         let source = output.with_extension("commands.java");
-        publish(
+        pending.write(
             &source,
             &fs::read(tmp.path().join(&prefix).join("ServerCommands.java"))?,
         )?;
@@ -741,14 +742,15 @@ pub fn package(
         .collect::<Vec<_>>();
     result["hooks"] = json!(hooks);
     result["platforms"] = json!(libs.iter().map(|lib| &lib.platform).collect::<Vec<_>>());
-    publish(
+    pending.write(
         &output.with_extension("java"),
         &fs::read(tmp.path().join("NativeBridge.java"))?,
     )?;
-    let hash = jar::publish(&output, &headers, &files, previous)?;
+    let hash = jar::stage(&mut pending, &output, &headers, &files, previous)?;
     result["jar_sha256"] = json!(hash);
     // A receipt is valid only once its referenced output has been published.
-    publish(&report, &serde_json::to_vec_pretty(&result)?)?;
+    pending.write(&report, &serde_json::to_vec_pretty(&result)?)?;
+    pending.commit()?;
     println!(
         "Retained {} events, {} JNI members. See {}",
         plan.adapter_events().count(),
