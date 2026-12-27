@@ -184,6 +184,7 @@ fn event_family(
     jar: &mut Jars,
     events: &mut Vec<Event>,
 ) -> Result<()> {
+    let mut jar = jar.inspect();
     let fields = jar.members(&family.owner, &family.names, true)?;
     for name in &family.names {
         let field = fields
@@ -303,6 +304,7 @@ pub fn generate_resolved(
             Some(module) => jars.get_mut(module).context("missing Fabric module")?,
             None => &mut game,
         };
+        let mut jar = jar.inspect();
         if class.by_value {
             ensure!(
                 selected.is_empty(),
