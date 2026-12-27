@@ -527,6 +527,7 @@ fn click(
                     true
                 }
             };
+            state.trace.finish(source)?;
             state.last_interaction = Some((now, handled));
             return Ok(handled);
         }
@@ -637,6 +638,7 @@ fn click(
                 true
             }
         };
+        state.trace.finish(source)?;
         state.last_interaction = Some((now, handled));
         Ok(handled)
     })?;

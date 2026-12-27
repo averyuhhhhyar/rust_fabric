@@ -241,14 +241,19 @@ impl<'a, 'env, 'local> EditSession<'a, 'env, 'local> {
                     value
                 }
             };
-            if let Some(mask) = &mut self.state.mask
-                && !mask.test(&mut self.state.blocks, self.source, previous)?
-            {
-                return Ok(false);
-            }
-            if let Some(mask) = brush
-                && !mask.test(&mut self.state.blocks, self.source, previous)?
-            {
+            let rejected = if let Some(mask) = &mut self.state.mask {
+                !mask.test(&mut self.state.blocks, self.source, previous)?
+            } else {
+                false
+            };
+            let rejected = rejected
+                || if let Some(mask) = brush {
+                    !mask.test(&mut self.state.blocks, self.source, previous)?
+                } else {
+                    false
+                };
+            self.state.trace.record(p, rejected);
+            if rejected {
                 return Ok(false);
             }
         }

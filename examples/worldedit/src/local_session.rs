@@ -27,6 +27,7 @@ pub struct LocalSession {
     pub(crate) timezone: String,
     pub(crate) change_limit: Option<i32>,
     pub(crate) timeout: Option<i32>,
+    pub(crate) trace: crate::command::trace::Trace,
     pub(crate) reorder: crate::edit_session::reorder::Reorder,
     pub(crate) effects: crate::util::side_effect_set::SideEffectSet,
     placement: Placement,

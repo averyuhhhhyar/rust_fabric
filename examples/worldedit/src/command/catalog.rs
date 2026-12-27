@@ -269,6 +269,7 @@ const SCHEMATIC: &[Spec] = &[
 
 const WORLD_EDIT: &[Spec] = &[
     command!(["version", "ver"], "", "", super::platform::version),
+    command!(["trace"], "", "[hookMode]", super::trace::toggle),
     command!(["reload"], "reload", "", super::platform::reload),
     command!(["tz"], "", "<timezone>", super::snapshot::timezone),
 ];
@@ -321,7 +322,12 @@ pub(super) const COMMANDS: &[Spec] = &[
         "[snapshot]",
         super::snapshot::restore
     ),
-    group!(["worldedit", "we"], "", "<version|reload|tz>", WORLD_EDIT),
+    group!(
+        ["worldedit", "we"],
+        "",
+        "<version|trace|reload|tz>",
+        WORLD_EDIT
+    ),
     group!(
         ["snapshot", "snap"],
         "snapshots.list" | "snapshots.restore",

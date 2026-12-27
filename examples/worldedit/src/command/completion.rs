@@ -318,6 +318,7 @@ fn choices(
         "/fast" | "/" if preceding.is_empty() => {
             starting_with(&super::performance::STATES, &prefix)
         }
+        "trace" if preceding.is_empty() => starting_with(super::trace::MODES, &prefix),
         "/reorder" if preceding.is_empty() => {
             starting_with(crate::edit_session::reorder::Reorder::NAMES, &prefix)
         }

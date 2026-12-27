@@ -32,6 +32,7 @@ mod smooth;
 mod snapshot;
 mod target_block;
 pub(crate) mod tool;
+pub(crate) mod trace;
 mod utility;
 mod weather;
 mod world;
@@ -249,6 +250,9 @@ fn execute_in(
         usage = args.usage.unwrap_or(usage);
         result
     });
+    // EditSession closes before the outer error handler. Successful
+    // commands have already emitted their affected count here.
+    state.trace.finish(source)?;
     if let Err(error) = result {
         feedback::send_error(source, &command, usage, error)?;
     }

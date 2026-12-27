@@ -55,6 +55,8 @@ Use `//forest oak 5` to plant trees on the selected surface. Use `//feature oak`
 
 Use `//structure buried_treasure` to plan a structure in the chunk containing the placement position. Minecraft chooses the height. Structure placement shares the generation restrictions above and caps each bounding box at 256 chunks. Pieces that need chunk storage, entity spawning or live post-processing cannot be placed. The structure manager and its index are temporary. Only captured block states and block-entity tags reach the world and history.
 
+Use `/we reload` to reread the supported settings in `worldedit.properties`. Existing tools, clipboards and undo history remain available. Use `/we trace active` to report a representative block write rejected by a global or brush mask. Above 65,536 attempts the diagnostic reports the first rejection to limit memory use. Other extent diagnostics, including entity and biome actions, are still missing.
+
 ## Historical item numbers
 
 The WorldEdit compatibility tables map historical item numbers such as `271:0` to resource keys and block numbers such as `17:4` to block states. Resolve those names in the running server registry. Registry assignments can vary between servers.
