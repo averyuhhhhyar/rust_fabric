@@ -52,13 +52,99 @@ fn path(parent: &str, name: &str) -> String {
     }
 }
 
-fn list(call: &mut Call, root: &str, page: i32, parent: &str, commands: &[Spec]) -> Result<()> {
+// Some Piston subcommands come after positional arguments. They share a
+// handler with the parent, but keep their own usage, description and visibility.
+#[derive(Clone, Copy)]
+enum Topic {
+    Route(&'static Spec),
+    Inline {
+        name: &'static str,
+        before: &'static str,
+        after: &'static str,
+    },
+}
+
+impl Topic {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Route(spec) => spec.literals[0],
+            Self::Inline { name, .. } => name,
+        }
+    }
+
+    fn permitted(self, call: &mut Call) -> fabric::Result<bool> {
+        match self {
+            Self::Route(spec) => spec.permitted(call.source),
+            Self::Inline { name: "item", .. } => call.source.has_permission("worldedit:brush.item"),
+            Self::Inline { .. } => Ok(true),
+        }
+    }
+
+    fn children(self) -> impl Iterator<Item = Self> + Clone {
+        const OPERATIONS: &[(&str, &str)] = &[
+            ("forest", "<type>"),
+            ("item", "<item> [direction]"),
+            ("set", "<pattern>"),
+        ];
+        let routes = if let Self::Route(spec) = self
+            && let Handler::Group(routes) = spec.handler
+        {
+            routes
+        } else {
+            &[]
+        };
+        let (before, inline): (&str, &[(&str, &str)]) = match self.name() {
+            "/expand" => ("", &[("vert", "")]),
+            "apply" => ("<shape> [radius]", OPERATIONS),
+            "paint" => ("<shape> [radius] [density]", OPERATIONS),
+            _ => ("", &[]),
+        };
+        routes
+            .iter()
+            .map(Self::Route)
+            .chain(inline.iter().map(move |&(name, after)| Self::Inline {
+                name,
+                before,
+                after,
+            }))
+    }
+
+    // HelpGenerator keeps only the arguments preceding a selected child
+    // and skips the alternatives from that point on.
+    fn usage(self, path: &'static str) -> impl Iterator<Item = &'static str> {
+        let parts = match self {
+            Self::Route(spec) => {
+                let suffix = match self.name() {
+                    "apply" => "<shape> [radius] <forest|item|set>",
+                    "paint" => "<shape> [radius] [density] <forest|item|set>",
+                    _ => spec.usage,
+                };
+                [path, suffix, "", ""]
+            }
+            Self::Inline {
+                name,
+                before,
+                after,
+            } => {
+                let parent = path.rsplit_once(' ').map_or("", |(p, _)| p);
+                [parent, before, name, after]
+            }
+        };
+        parts.into_iter().filter(|part| !part.is_empty())
+    }
+}
+
+fn list(
+    call: &mut Call,
+    root: &str,
+    page: i32,
+    parent: &str,
+    commands: impl Iterator<Item = Topic>,
+) -> Result<()> {
     let mut visible = Vec::new();
     for command in commands {
-        if canonical(command.literals[0]) == command.literals[0]
-            && command.permitted(call.source)?
-        {
-            visible.push(command.literals[0]);
+        if canonical(command.name()) == command.name() && command.permitted(call)? {
+            visible.push(command.name());
         }
     }
     visible.sort_by_key(|name| name.trim_start_matches('/'));
@@ -109,7 +195,7 @@ fn syntax(out: &mut Vec<RichSpan<'static>>, usage: &'static str) {
     }
 }
 
-fn body(command: &Spec, key: &str) -> Vec<RichSpan<'static>> {
+fn body(command: Topic, key: &str) -> Vec<RichSpan<'static>> {
     let Some(doc) = entry(key) else {
         return Vec::new();
     };
@@ -118,15 +204,11 @@ fn body(command: &Spec, key: &str) -> Vec<RichSpan<'static>> {
         rich("\nUsage: ", GRAY),
         rich("/", GOLD),
     ];
-    for (i, word) in doc.path.split(' ').enumerate() {
+    for (i, part) in command.usage(doc.path).enumerate() {
         if i > 0 {
             out.push(rich(" ", GRAY));
         }
-        out.push(rich(word, GOLD));
-    }
-    if !command.usage.is_empty() {
-        out.push(rich(" ", GRAY));
-        syntax(&mut out, command.usage);
+        syntax(&mut out, part);
     }
     for flags in [false, true] {
         let mut header = true;
@@ -180,11 +262,11 @@ fn body(command: &Spec, key: &str) -> Vec<RichSpan<'static>> {
     out
 }
 
-fn usage(call: &mut Call, root: &str, command: &Spec, key: &str, name: &str) -> Result<()> {
+fn usage(call: &mut Call, root: &str, command: Topic, key: &str, name: &str) -> Result<()> {
     let title = format!("Help for {name}");
     let list = format!("{root} -s {name}");
     let mut out: Vec<RichSpan<'_>> = body(command, key);
-    if matches!(command.handler, Handler::Group(_)) {
+    if command.children().next().is_some() {
         out.extend([
             RichSpan::new("\n"),
             rich("> ", GRAY),
@@ -205,9 +287,15 @@ pub(super) fn show(call: &mut Call, args: &mut Arguments) -> Result<()> {
     };
     let page = args.page();
     let Some(first) = args.next() else {
-        return list(call, root, page, "", catalog::COMMANDS);
+        return list(
+            call,
+            root,
+            page,
+            "",
+            catalog::COMMANDS.iter().map(Topic::Route),
+        );
     };
-    let Some(mut current) = detect(first) else {
+    let Some(mut current) = detect(first).map(Topic::Route) else {
         call.source.reply_styled(&[
             span("The command '", RED),
             span(first, RED),
@@ -215,10 +303,11 @@ pub(super) fn show(call: &mut Call, args: &mut Arguments) -> Result<()> {
         ])?;
         return Ok(());
     };
-    let mut key = current.literals[0].to_owned();
+    let mut key = current.name().to_owned();
     while let Some(name) = args.next() {
         let parent = format!("/{key}");
-        let Handler::Group(children) = current.handler else {
+        let children = current.children();
+        if children.clone().next().is_none() {
             call.source.reply_styled(&[
                 span("'", RED),
                 span(&parent, RED),
@@ -228,8 +317,8 @@ pub(super) fn show(call: &mut Call, args: &mut Arguments) -> Result<()> {
             ])?;
             // The upstream error branch omits the leading slash from the title.
             return usage(call, root, current, &key, &key);
-        };
-        let Some(child) = children.iter().find(|child| child.literals[0] == name) else {
+        }
+        let Some(child) = children.clone().find(|child| child.name() == name) else {
             call.source.reply_styled(&[
                 span("The sub-command '", RED),
                 span(name, RED),
@@ -242,10 +331,8 @@ pub(super) fn show(call: &mut Call, args: &mut Arguments) -> Result<()> {
         current = child;
         key = path(&key, name);
     }
-    if args.flag('s')
-        && let Handler::Group(children) = current.handler
-    {
-        return list(call, root, page, &key, children);
+    if args.flag('s') && current.children().next().is_some() {
+        return list(call, root, page, &key, current.children());
     }
     usage(call, root, current, &key, &format!("/{key}"))
 }
@@ -257,16 +344,43 @@ mod tests {
     #[test]
     fn every_registered_path_has_one_source_description() {
         assert!(entries::ENTRIES.windows(2).all(|p| p[0].path < p[1].path));
-        fn check(parent: &str, specs: &[Spec]) {
-            for command in specs {
-                let key = path(parent, canonical(command.literals[0]));
-                assert!(entry(&key).is_some(), "{key}");
-                if let Handler::Group(children) = command.handler {
-                    check(&key, children);
-                }
+        fn check(parent: &str, topic: Topic) {
+            let key = path(parent, canonical(topic.name()));
+            assert!(entry(&key).is_some(), "{key}");
+            for child in topic.children() {
+                check(&key, child);
             }
         }
-        check("", catalog::COMMANDS);
+        for command in catalog::COMMANDS {
+            check("", Topic::Route(command));
+        }
+    }
+
+    #[test]
+    fn inline_paths_retain_parent_arguments_before_the_child() {
+        for (key, expected) in [
+            ("/expand vert", "/expand vert"),
+            (
+                "brush apply item",
+                "brush apply <shape> [radius] item <item> [direction]",
+            ),
+            (
+                "brush paint set",
+                "brush paint <shape> [radius] [density] set <pattern>",
+            ),
+            (
+                "brush paint forest",
+                "brush paint <shape> [radius] [density] forest <type>",
+            ),
+        ] {
+            let mut words = key.split(' ');
+            let mut topic = Topic::Route(detect(words.next().unwrap()).unwrap());
+            for name in words {
+                topic = topic.children().find(|child| child.name() == name).unwrap();
+            }
+            assert!(topic.children().next().is_none());
+            assert_eq!(topic.usage(key).collect::<Vec<_>>().join(" "), expected);
+        }
     }
 
     #[test]
