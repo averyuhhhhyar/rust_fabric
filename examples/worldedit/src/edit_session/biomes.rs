@@ -88,10 +88,37 @@ impl EditSession<'_, '_, '_> {
     pub fn paint_biomes<'a>(
         &mut self,
         rows: impl Iterator<Item = (Point, &'a Biome)>,
-        mut brush: Option<&mut Mask>,
+        brush: Option<&mut Mask>,
     ) -> Result<usize> {
         self.flush()?;
-        let mut rows = rows.filter(|(p, _)| p.in_world(self.pos)).peekable();
+        self.paint(rows.map(|(at, biome)| (at, biome, None)), brush)
+    }
+
+    /// A move or stack may have already resolved the global mask for
+    /// this exact destination while copying a block. None requires a
+    /// fresh check, including biomes without a corresponding block.
+    pub fn copy_biomes<'a>(
+        &mut self,
+        rows: impl Iterator<Item = (Point, &'a Biome, Option<bool>)>,
+    ) -> Result<usize> {
+        // WorldEdit's BatchingExtent holds block changes until after
+        // biome masks run. Omitted source states can share a destination
+        // with a copied block after rotation. Preserve that earlier view.
+        let result = self.paint(rows, None);
+        if result.is_err() {
+            self.flush()?;
+        }
+        result
+    }
+
+    fn paint<'a>(
+        &mut self,
+        rows: impl Iterator<Item = (Point, &'a Biome, Option<bool>)>,
+        mut brush: Option<&mut Mask>,
+    ) -> Result<usize> {
+        let mut rows = rows
+            .filter(|(p, _, allowed)| *allowed != Some(false) && p.in_world(self.pos))
+            .peekable();
         let mut changed = 0;
         let mut points = Vec::new();
         let mut states = Vec::new();
@@ -100,10 +127,23 @@ impl EditSession<'_, '_, '_> {
             batch.extend(rows.by_ref().take(BATCH));
             let mut edits = BiomeEdits::with_capacity(batch.len());
             if brush.is_some() || self.state.mask.is_some() {
-                points.extend(batch.iter().map(|(p, _)| [p.x, p.y, p.z]));
+                points.extend(
+                    batch
+                        .iter()
+                        .filter(|(_, _, known)| known.is_none())
+                        .map(|(p, _, _)| [p.x, p.y, p.z]),
+                );
                 states.resize(points.len(), -1);
-                self.source.snapshot_points_into(&points, &mut states)?;
-                for ((at, key), &raw) in batch.drain(..).zip(&states) {
+                if !points.is_empty() {
+                    self.source.snapshot_points_into(&points, &mut states)?;
+                }
+                let mut unchecked = states.iter();
+                for (at, key, known) in batch.drain(..) {
+                    if known.is_some() {
+                        edits.push(at.into(), key)?;
+                        continue;
+                    }
+                    let &raw = unchecked.next().expect("one state per unchecked position");
                     let Some(state) = StateId::from_raw(raw) else {
                         continue;
                     };
@@ -121,7 +161,7 @@ impl EditSession<'_, '_, '_> {
                 }
                 points.clear();
             } else {
-                for (at, key) in batch.drain(..) {
+                for (at, key, _) in batch.drain(..) {
                     edits.push(at.into(), key)?;
                 }
             }

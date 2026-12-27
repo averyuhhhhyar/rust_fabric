@@ -1,10 +1,12 @@
 // SPDX-FileCopyrightText: sk89q, WorldEdit team and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! EditSession.moveRegion sends each source block to ForgetfulExtentBuffer
-//! before applying its replacement. Only destinations inside the source
-//! selection are deferred. This order is visible in a limited, partial edit.
+//! ForwardExtentCopy visits blocks, then biomes. On a move only the
+//! overlapping destinations are buffered and replayed in those two phases.
 use super::{BlockArrayClipboard, Pattern, Point, Result};
-use crate::{edit_session::EditSession, extent::clipboard::Palette};
+use crate::{
+    edit_session::{Destination, EditSession},
+    extent::clipboard::Palette,
+};
 use fabric::server::blocks::StateId;
 
 enum Write {
@@ -12,50 +14,170 @@ enum Write {
     Replace,
 }
 
+/// A translation is one-to-one. For a biome transfer under a global
+/// block mask, retain its original answer across flushes and replacement
+/// writes. One bit per source cell, at most 2 MiB per operation.
+struct Accepted(Vec<u64>);
+
+impl Accepted {
+    fn new(count: usize) -> Result<Self> {
+        let words = count.div_ceil(64);
+        let mut bits = Vec::new();
+        bits.try_reserve_exact(words)
+            .map_err(|_| crate::Error::message("Clipboard too large."))?;
+        bits.resize(words, 0);
+        Ok(Self(bits))
+    }
+
+    fn record(&mut self, index: usize, accepted: bool) {
+        if accepted && !self.0.is_empty() {
+            self.0[index / 64] |= 1u64 << (index % 64);
+        }
+    }
+
+    fn get(&self, index: usize) -> Option<bool> {
+        self.0
+            .get(index / 64)
+            .map(|word| word & (1u64 << (index % 64)) != 0)
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum BiomePass {
+    Stack,
+    Move,
+    Replay,
+}
+
+fn biome_rows<'a>(
+    data: &'a BlockArrayClipboard,
+    palette: &'a Palette,
+    offset: Point,
+    pass: BiomePass,
+) -> impl Iterator<Item = (usize, Point, bool)> + 'a {
+    data.selected_points().filter_map(move |(i, p)| {
+        // Stacking has no source function. It copies biomes even
+        // where the source mask omitted a block. Moving has one, so
+        // it retests the original states behind the edit buffer.
+        let included = palette.destination(data.states[i]).is_some();
+        let at = p + offset;
+        if pass != BiomePass::Stack
+            && (!included || data.selection.contains(at) != (pass == BiomePass::Replay))
+        {
+            return None;
+        }
+        Some((i, at, included))
+    })
+}
+
 pub(super) fn apply(
     edit: &mut EditSession,
     data: &BlockArrayClipboard,
     palette: &Palette,
     offset: Point,
-    replacement: &mut Pattern,
+    mut replacement: Option<&mut Pattern>,
 ) -> Result<usize> {
-    visit(data, palette, offset, |at, state, action| match action {
-        Write::Copy(index) => edit.queue(at, state, None, data.entities.get(&index)),
-        Write::Replace => {
-            let sample = replacement.sample(at);
-            edit.queue(at, sample.state, Some(state), sample.tag)
-        }
-    })
-}
+    let moving = replacement.is_some();
+    let track = data.biomes.is_some() && edit.destination() != Destination::Any;
+    let mut accepted = Accepted::new(if track { data.states.len() } else { 0 })?;
+    let (mut changed, overlap) =
+        start(
+            data,
+            palette,
+            offset,
+            moving,
+            |at, state, action| match action {
+                Write::Copy(index) => {
+                    let admitted = edit.queue(at, state, None, data.entities.get(&index))?;
+                    accepted.record(index, admitted);
+                    Ok(admitted)
+                }
+                Write::Replace => {
+                    let sample = replacement
+                        .as_mut()
+                        .expect("only a move replaces blocks")
+                        .sample(at);
+                    edit.queue(at, sample.state, Some(state), sample.tag)
+                }
+            },
+        )?;
 
-fn visit(
-    data: &BlockArrayClipboard,
-    palette: &Palette,
-    offset: Point,
-    mut write: impl FnMut(Point, StateId, Write) -> Result<bool>,
-) -> Result<usize> {
-    let mut changed = 0;
-    let mut deferred = false;
-    for (index, from, state) in data.selected(palette) {
-        let to = from + offset;
-        let buffered = data.selection.contains(to);
-        deferred |= buffered;
-        let copied = buffered || write(to, state, Write::Copy(index))?;
-        // CombinedRegionFunction runs both actions, even if the first succeeded.
-        let replaced = write(from, state, Write::Replace)?;
-        changed += usize::from(copied || replaced);
-    }
-    if deferred {
-        // Translation is one-to-one. Replaying the immutable source reproduces
-        // the buffer's insertion order without retaining a second volume.
-        for (index, from, state) in data.selected(palette) {
-            let to = from + offset;
-            if data.selection.contains(to) {
-                write(to, state, Write::Copy(index))?;
-            }
+    let biomes = |edit: &mut EditSession, accepted: &Accepted, pass| -> Result<usize> {
+        let Some(biomes) = &data.biomes else {
+            return Ok(0);
+        };
+        let rows = biome_rows(data, palette, offset, pass).map(|(i, at, included)| {
+            let key = &biomes.palette[biomes.cells[i] as usize];
+            (at, key, if included { accepted.get(i) } else { None })
+        });
+        edit.copy_biomes(rows)
+    };
+    changed += biomes(
+        edit,
+        &accepted,
+        if moving {
+            BiomePass::Move
+        } else {
+            BiomePass::Stack
+        },
+    )?;
+    if overlap != 0 {
+        replay(data, palette, offset, |to, state, index| {
+            // The destination mask observes the pre-move state, even
+            // after the original was removed in a previous batch.
+            let before = data.states[data
+                .selection
+                .bounds
+                .index(to)
+                .expect("buffered destination inside clipboard")];
+            let admitted = edit.queue(to, state, Some(before), data.entities.get(&index))?;
+            accepted.record(index, admitted);
+            Ok(())
+        })?;
+        if data.biomes.is_some() {
+            biomes(edit, &accepted, BiomePass::Replay)?;
+            // ForgetfulExtentBuffer always acknowledges an overlapping
+            // write. Replaying its contents does not add to the count.
+            changed += overlap;
         }
     }
     Ok(changed)
+}
+
+fn start(
+    data: &BlockArrayClipboard,
+    palette: &Palette,
+    offset: Point,
+    moving: bool,
+    mut write: impl FnMut(Point, StateId, Write) -> Result<bool>,
+) -> Result<(usize, usize)> {
+    let mut changed = 0;
+    let mut overlap = 0;
+    for (index, from, state) in data.selected(palette) {
+        let to = from + offset;
+        let buffered = moving && data.selection.contains(to);
+        overlap += usize::from(buffered);
+        let copied = buffered || write(to, state, Write::Copy(index))?;
+        // CombinedRegionFunction runs both actions, even if the first succeeded.
+        let replaced = moving && write(from, state, Write::Replace)?;
+        changed += usize::from(copied || replaced);
+    }
+    Ok((changed, overlap))
+}
+
+fn replay(
+    data: &BlockArrayClipboard,
+    palette: &Palette,
+    offset: Point,
+    mut copy: impl FnMut(Point, StateId, usize) -> Result<()>,
+) -> Result<()> {
+    for (index, from, state) in data.selected(palette) {
+        let to = from + offset;
+        if data.selection.contains(to) {
+            copy(to, state, index)?;
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -64,6 +186,56 @@ mod tests {
     use crate::{Error, regions::CuboidRegion};
     use std::{collections::HashMap, sync::Arc};
 
+    #[test]
+    fn biome_visits_distinguish_moves_from_stacks_and_keep_overlap_order() {
+        let clip = line(&[1, 2, 1, 1]);
+        let palette = Palette::Remapped(HashMap::from([
+            (clip.states[0], Some(clip.states[0])),
+            (clip.states[1], None),
+        ]));
+        let rows = |distance, pass| {
+            biome_rows(&clip, &palette, Point::EAST * distance, pass)
+                .map(|(i, p, matched)| (i, p.x, matched))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(rows(1, BiomePass::Move), [(3, 34, true)]);
+        assert_eq!(rows(1, BiomePass::Replay), [(0, 31, true), (2, 33, true)]);
+        assert_eq!(
+            rows(4, BiomePass::Stack),
+            [(0, 34, true), (1, 35, false), (2, 36, true), (3, 37, true)]
+        );
+    }
+
+    fn visit(
+        data: &BlockArrayClipboard,
+        palette: &Palette,
+        offset: Point,
+        mut write: impl FnMut(Point, StateId, Write) -> Result<bool>,
+    ) -> Result<usize> {
+        let (changed, overlap) = start(data, palette, offset, true, &mut write)?;
+        if overlap != 0 {
+            replay(data, palette, offset, |at, state, index| {
+                write(at, state, Write::Copy(index)).map(|_| ())
+            })?;
+        }
+        Ok(changed)
+    }
+
+    #[test]
+    fn copied_biomes_keep_destination_decisions_across_word_and_transfer_boundaries() {
+        let mut answers = Accepted::new(65_537).unwrap();
+        for i in [0, 63, 65, 65_535, 65_536] {
+            answers.record(i, true);
+        }
+        answers.record(64, false);
+        for i in 0..=65_536 {
+            assert_eq!(
+                answers.get(i),
+                Some(matches!(i, 0 | 63 | 65 | 65_535 | 65_536))
+            );
+        }
+        assert_eq!(Accepted::new(0).unwrap().get(0), None);
+    }
     fn line(ids: &[i32]) -> BlockArrayClipboard {
         let start = Point::new(30, 160, 30);
         let end = start + Point::EAST * (ids.len() as i32 - 1);

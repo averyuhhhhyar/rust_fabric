@@ -63,6 +63,22 @@ pub(crate) struct EditSession<'a, 'env, 'local> {
     history: ChangeSet,
 }
 
+/// Apply the actor's current permission to read-only clipboard checks
+/// and explicit side-effect requests as well as edit sessions.
+pub(crate) fn change_limit(source: &mut Context, state: &mut LocalSession) -> Result<i32> {
+    let config = crate::settings::load(source)?;
+    let mut limit = state.change_limit.unwrap_or(config.default_change_limit);
+    let max = config.max_change_limit;
+    if max >= 0
+        && (limit < 0 || limit > max)
+        && !source.has_permission("worldedit:limit.unrestricted")?
+    {
+        state.change_limit = Some(max);
+        limit = max;
+    }
+    Ok(limit)
+}
+
 impl<'a, 'env, 'local> EditSession<'a, 'env, 'local> {
     pub fn registry(&mut self) -> (&mut Context<'env, 'local>, &mut BlockCatalog) {
         (self.source, &mut self.state.blocks)
@@ -74,16 +90,7 @@ impl<'a, 'env, 'local> EditSession<'a, 'env, 'local> {
         pos: Position,
         action: impl FnOnce(&mut Self) -> Result<()>,
     ) -> Result<usize> {
-        let config = crate::settings::load(source)?;
-        let mut limit = state.change_limit.unwrap_or(config.default_change_limit);
-        let max = config.max_change_limit;
-        if max >= 0
-            && (limit < 0 || limit > max)
-            && !source.has_permission("worldedit:limit.unrestricted")?
-        {
-            state.change_limit = Some(max);
-            limit = max;
-        }
+        let limit = change_limit(source, state)?;
         let change = ChangeSet::begin(source)?;
         let mut session = Self {
             limit: BlockLimit::new(limit),

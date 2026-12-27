@@ -53,7 +53,7 @@ pub(crate) enum Palette {
 }
 
 impl Palette {
-    fn destination(&self, state: StateId) -> Option<StateId> {
+    pub(crate) fn destination(&self, state: StateId) -> Option<StateId> {
         match self {
             Self::Identity => Some(state),
             Self::SkipVoid(id) => (state != *id).then_some(state),
@@ -262,7 +262,7 @@ impl BlockArrayClipboard {
 
     /// ForwardExtentCopy visits the original region for blocks and biomes.
     /// Storage stays in X,Z,Y order, even when a region visits whole columns.
-    fn selected_points(&self) -> impl Iterator<Item = (usize, Point)> {
+    pub(crate) fn selected_points(&self) -> impl Iterator<Item = (usize, Point)> {
         let dense = self.selection.is_cuboid();
         let bounds = self.selection.bounds;
         self.selection.points().enumerate().map(move |(row, p)| {

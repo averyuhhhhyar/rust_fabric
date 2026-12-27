@@ -11,6 +11,7 @@ use crate::{
     extent::clipboard::{BlockArrayClipboard, ClipboardHolder, Filter},
     function::Pattern,
     math::{BlockVector3 as Point, transform::Transform},
+    regions::{Selection, round::Kind},
 };
 
 const EMPTY: &str = "Your clipboard is empty. Use //copy first.";
@@ -86,13 +87,41 @@ pub(super) fn transfer(
     copy_cut(call, &args, filter, leave)
 }
 
+/// ClipboardCommands checks the entire bounding box, before considering
+/// masks or the region's actual volume. Equality already exceeds the limit.
+fn check_clipboard(region: CuboidRegion, limit: i32) -> Result<()> {
+    if limit >= 0 && region.volume() >= limit as u64 {
+        return Err(Error::ChangeLimit(limit));
+    }
+    Ok(())
+}
+
+fn copy_selection(call: &mut Call) -> Result<Selection> {
+    let selection = call.selection()?;
+    check_clipboard(
+        selection.bounds,
+        crate::edit_session::change_limit(call.source, call.state)?,
+    )?;
+    Ok(selection)
+}
+
+// EditSession.moveRegion requires FlatRegion when copying biomes.
+// Stacking does not have this restriction.
+fn permits_biome_move(selection: &Selection) -> bool {
+    selection.is_cuboid()
+        || selection.polygon_count().is_some()
+        || selection
+            .round
+            .is_some_and(|shape| shape.kind == Kind::Cylinder)
+}
+
 fn copy_cut(
     call: &mut Call,
     args: &Arguments,
     filter: Filter,
     mut leave: Option<Pattern>,
 ) -> Result<()> {
-    let selection = call.selection()?;
+    let selection = copy_selection(call)?;
     let origin = call.origin()?;
     let mut data = BlockArrayClipboard::capture(call.source, selection, origin)?;
     let palette = data.palette(
@@ -311,6 +340,12 @@ pub(super) fn move_stack(call: &mut Call, args: &mut Arguments) -> Result<()> {
         }));
     }
     let selection = call.selection()?;
+    if moving && args.flag('b') && !permits_biome_move(&selection) {
+        return super::feedback::illegal_argument(
+            call.source,
+            "can't copy biomes from non-flat region",
+        );
+    }
     let region = selection.bounds;
     let CopyPlan {
         copies,
@@ -338,12 +373,7 @@ pub(super) fn move_stack(call: &mut Call, args: &mut Arguments) -> Result<()> {
     call.edit(|edit| {
         for n in 1..=copies {
             let to = origin + stride * n;
-            changed += if let Some(pattern) = &mut replace {
-                movement::apply(edit, &data, &palette, stride, pattern)?
-            } else {
-                data.paste(edit, &palette, to, transform, 0.)?
-            };
-            changed += data.paste_biomes(edit, to, transform)?;
+            changed += movement::apply(edit, &data, &palette, stride * n, replace.as_mut())?;
             if !data.occupants.is_empty() {
                 let added = edit.occupants(crate::extent::entities::Changes::paste(
                     &data.occupants,
@@ -378,10 +408,10 @@ pub(super) fn revolve(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let count = integer(args.required("<pasteCount>")?, "<pasteCount>")?;
     let mut filter = filter(call, args, true)?;
     args.finish()?;
+    let selection = copy_selection(call)?;
     if count < 2 {
         return Err(Error::message("Paste count must be at least 2."));
     }
-    let selection = call.selection()?;
     if selection
         .bounds
         .checked_len()?
@@ -441,6 +471,40 @@ pub(super) fn revolve(call: &mut Call, args: &mut Arguments) -> Result<()> {
 #[cfg(test)]
 mod intersection_tests {
     use super::*;
+    #[test]
+    fn clipboard_limit_rejects_equality_and_uses_bounds_not_shape_or_mask() {
+        let region = CuboidRegion::new(Point::new(1, 3, 2), Point::new(0, 2, 0));
+        for n in [0, 1, 11, 12] {
+            assert!(matches!(check_clipboard(region,n),Err(Error::ChangeLimit(m)) if m==n));
+        }
+        for n in [-1, 13, i32::MAX] {
+            check_clipboard(region, n).unwrap();
+        }
+    }
+
+    #[test]
+    fn only_flat_regions_can_move_biomes() {
+        use crate::regions::{SelectionMode, Selector};
+        for (name, ok) in [
+            ("cuboid", true),
+            ("extend", true),
+            ("poly", true),
+            ("polyextend", true),
+            ("cyl", true),
+            ("ellipsoid", false),
+            ("sphere", false),
+            ("convex", false),
+        ] {
+            let mut s = Selector::default();
+            s.switch(SelectionMode::parse(name).unwrap());
+            s.update(false, Point::ZERO);
+            for p in [Point::EAST, Point::SOUTH, Point::UP] {
+                s.update(true, p);
+            }
+            assert_eq!(permits_biome_move(&s.selection().unwrap()), ok, "{name}");
+        }
+    }
+
     #[test]
     fn stack_requires_clearance_along_at_least_one_axis() {
         let size = Point::new(5, 3, 5);
