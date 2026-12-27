@@ -141,6 +141,41 @@ pub struct Library {
     pub bytes: Vec<u8>,
 }
 
+/// Both a position-independent executable and a shared object report ET_DYN.
+/// Check the loader's dynamic flags before accepting any bridge exports.
+/// TODO: Check the equivalent loader restrictions on Windows and macOS using
+/// their own native images. PE and Mach-O have no ELF dynamic segment.
+fn check_elf_library(file: &object::read::elf::ElfFile64<'_>) -> Result<()> {
+    use object::elf;
+    use object::read::elf::{Dyn, ProgramHeader};
+
+    let endian = file.endian();
+    for header in file.elf_program_headers() {
+        let Some(entries) = header.dynamic(endian, file.data())? else {
+            continue;
+        };
+        for entry in entries {
+            match entry.d_tag(endian) {
+                elf::DT_NULL => return Ok(()),
+                elf::DT_FLAGS_1 => {
+                    let flags = elf::DynamicFlags1(entry.d_val(endian));
+                    ensure!(
+                        !flags.contains(elf::DF_1_PIE),
+                        "expected an ELF shared library, found a position-independent executable"
+                    );
+                    ensure!(
+                        !flags.contains(elf::DF_1_NOOPEN),
+                        "ELF library forbids dynamic loading (DF_1_NOOPEN)"
+                    );
+                }
+                _ => {}
+            }
+        }
+        bail!("unterminated ELF dynamic segment");
+    }
+    bail!("missing ELF dynamic segment")
+}
+
 /// Ignore source paths, debug sections and symbol names. Match only marker
 /// literals retained in a native library or a linked Rust test executable.
 pub(crate) fn binding_keys(bytes: &[u8]) -> Result<BTreeSet<String>> {
@@ -208,6 +243,9 @@ impl Library {
                 && obj.kind() == ObjectKind::Dynamic,
             "wrong binary format for {platform}"
         );
+        if let object::File::Elf64(file) = &obj {
+            check_elf_library(file)?;
+        }
         let section = obj
             .section_by_name(if format == BinaryFormat::MachO {
                 "__rfmeta"
@@ -701,6 +739,51 @@ fn ensure_target(triple: &str, offline: bool) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
+    #[test]
+    #[ignore = "uses the host C compiler and ELF linker"]
+    fn checked_linux_library_kind() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let source = tmp.path().join("fixture.c");
+        let output = tmp.path().join("fixture");
+        fs::write(
+            &source,
+            "int fixture_initializer(void) { return 1; }\nint main(void) { return 0; }\n",
+        )?;
+        // The loadable controls must reach the next validation step. The
+        // other two must fail before reading any Fabric records.
+        let missing = "missing Rust Fabric metadata";
+        for (options, reason) in [
+            (&["-fPIC", "-shared"][..], missing),
+            (&["-fPIC", "-shared", "-Wl,-z,now"], missing),
+            (
+                &["-fPIE", "-pie", "-rdynamic"],
+                "position-independent executable",
+            ),
+            (&["-fPIC", "-shared", "-Wl,-z,nodlopen"], "DF_1_NOOPEN"),
+        ] {
+            run(Command::new("cc")
+                .args(options)
+                .arg(&source)
+                .arg("-o")
+                .arg(&output))?;
+            let bytes = fs::read(&output)?;
+            let obj = object::File::parse(bytes.as_slice())?;
+            assert_eq!(obj.kind(), ObjectKind::Dynamic);
+            let exports = obj.exports()?.collect::<object::Result<Vec<_>>>()?;
+            assert!(exports.iter().any(|export| matches!(
+                export.name(),
+                object::NameOrOrdinal::Name(name) if name == b"fixture_initializer"
+            )));
+            let error = Library::inspect("linux-x86_64", bytes)
+                .err()
+                .context("accepted a fixture without Fabric metadata")?;
+            assert!(error.to_string().contains(reason), "{options:?}: {error}");
+        }
+        Ok(())
+    }
+
     #[test]
     fn member_manifest_takes_precedence_over_the_workspace_default() -> Result<()> {
         let manifest =
