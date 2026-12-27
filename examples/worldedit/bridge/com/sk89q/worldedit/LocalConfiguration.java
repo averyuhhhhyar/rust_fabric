@@ -5,6 +5,15 @@ package com.sk89q.worldedit;
 
 /** Mutable limits supplied by a WorldEdit platform to selectors and expression callers. */
 public abstract class LocalConfiguration {
+    public java.util.Set<String> disallowedBlocks = new java.util.HashSet<>();
+    public String defaultLocaleName = "default";
+    public java.util.Locale defaultLocale = java.util.Locale.getDefault();
+
+    public void setDefaultLocaleName(String name) {
+        defaultLocaleName = name;
+        defaultLocale = name.equals("default") ? java.util.Locale.getDefault()
+            : java.util.Locale.forLanguageTag(name.replace('_', '-'));
+    }
     public int defaultChangeLimit = -1;
     public int maxChangeLimit = -1;
     public int defaultVerticalHeight = 256;
