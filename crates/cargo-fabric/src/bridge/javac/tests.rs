@@ -180,7 +180,7 @@ fn checked_java_reuse() -> Result<()> {
     let mut input = Inputs::collect(&tools, cmd, dir, &cp)?;
     let supplied = jar::Files::new();
     let jar = dir.join("mod.jar");
-    let classes = input.compile(&jar, &supplied)?.classes;
+    let classes = input.compile(&jar, &supplied, None)?.classes;
     assert_eq!(classes.len(), 2);
     let Some(key) = input.fingerprint.clone() else {
         ensure!(!clean_environment(), "missing managed JDK fingerprint");
@@ -199,17 +199,18 @@ fn checked_java_reuse() -> Result<()> {
     // really came from the receipt and the JAR alone.
     input.compiler = Command::new(dir.join("no-such-compiler"));
     fs::remove_dir_all(&input.dir)?;
-    assert_eq!(input.compile(&jar, &supplied)?.classes, classes);
-    assert!(previous(&jar, "stale", &supplied).is_err());
+    exercise_sibling(&mut input, dir, &classes, &key)?;
+    assert_eq!(input.compile(&jar, &supplied, None)?.classes, classes);
+    assert!(previous(&jar, "stale", &supplied, None).is_err());
     publish(&report, b"{")?;
-    assert!(input.compile(&jar, &supplied).is_err());
+    assert!(input.compile(&jar, &supplied, None).is_err());
     publish(&report, &serde_json::to_vec(&receipt)?)?;
     publish(&jar, b"truncated")?;
-    assert!(input.compile(&jar, &supplied).is_err());
+    assert!(input.compile(&jar, &supplied, None).is_err());
     let mut recovery = tools.java("javac")?;
     recovery.args(fixture(dir, &cp)?.get_args());
     input.compiler = recovery;
-    assert_eq!(input.compile(&jar, &supplied)?.classes, classes);
+    assert_eq!(input.compile(&jar, &supplied, None)?.classes, classes);
     Ok(())
 }
 
@@ -280,5 +281,124 @@ fn damaged_sources_archive_is_repaired_independently() -> Result<()> {
         assert_eq!(publish_archive(Some(hash.clone()))?, hash);
         assert_eq!(file_hash(&target)?, hash);
     }
+    Ok(())
+}
+
+#[test]
+fn sibling_requires_exact_host_layout() -> Result<()> {
+    let host = crate::tools::platform();
+    let dev = Variant {
+        platform: &host,
+        suffix: "-dev",
+    };
+    let jar = Path::new("mod-dev-1.0-dev.jar");
+    assert_eq!(
+        dev.sibling(jar),
+        Some((PathBuf::from(format!("mod-dev-1.0-{host}.jar")), false))
+    );
+    assert_eq!(dev.sibling(Path::new("mod.jar")), None);
+    assert_eq!(
+        Variant {
+            platform: "foreign",
+            suffix: "-dev"
+        }
+        .sibling(jar),
+        None
+    );
+    assert_eq!(
+        Variant {
+            platform: &host,
+            suffix: "-checked"
+        }
+        .sibling(Path::new("mod-checked.jar")),
+        None
+    );
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("large");
+    fs::write(&path, b"1234")?;
+    assert!(bounded_read(&path, 3).is_err());
+    Ok(())
+}
+
+// Called with real generated classes and an unavailable compiler. A cache
+// miss cannot silently succeed by launching another javac.
+fn exercise_sibling(
+    input: &mut Inputs,
+    root: &Path,
+    classes: &jar::Files<'_>,
+    key: &str,
+) -> Result<()> {
+    let host = crate::tools::platform();
+    let portable = format!("-{host}");
+    let dev = root.join("demo-dev.jar");
+    let target = root.join(format!("demo{portable}.jar"));
+    let supplied = jar::Files::new();
+    let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
+    for (name, bytes) in classes {
+        zip.start_file(name.as_str(), SimpleFileOptions::default())?;
+        zip.write_all(bytes)?;
+    }
+    let bytes = zip.finish()?.into_inner();
+    let doc = |native: bool| {
+        json!({
+            "javac_sha256": key,
+            "jar_sha256": digest(&bytes),
+            "generated_classes": generated_classes(classes),
+            "sources": {"sha256": "sibling-only"},
+            "platforms": [host],
+            "compilation": {"native_cpu": native, "profile": if native { "dev" } else { "release" }}
+        })
+    };
+    let report = dev.with_extension("bindings.json");
+    publish(&dev, &bytes)?;
+    let compile = |input: &mut Inputs, jar: &Path, suffix: &str| {
+        input.compile(
+            jar,
+            &supplied,
+            Some(Variant {
+                platform: &host,
+                suffix,
+            }),
+        )
+    };
+    for (field, value) in [
+        ("platforms", json!(["foreign"])),
+        ("compilation", doc(false)["compilation"].clone()),
+        ("jar_sha256", json!("torn")),
+        ("javac_sha256", json!("changed")),
+        ("generated_classes", json!([])),
+    ] {
+        let mut wrong = doc(true);
+        wrong[field] = value;
+        publish(&report, &serde_json::to_vec(&wrong)?)?;
+        assert!(compile(input, &target, &portable).is_err(), "{field}");
+    }
+    publish(&report, &serde_json::to_vec(&doc(true))?)?;
+    #[cfg(unix)]
+    {
+        let real = root.join("saved.jar");
+        fs::rename(&dev, &real)?;
+        std::os::unix::fs::symlink(&real, &dev)?;
+        assert!(compile(input, &target, &portable).is_err());
+        fs::remove_file(&dev)?;
+        fs::rename(&real, &dev)?;
+    }
+    let managed = input.fingerprint.take();
+    assert!(compile(input, &target, &portable).is_err());
+    input.fingerprint = managed;
+    let hit = compile(input, &target, &portable)?;
+    assert_eq!(&hit.classes, classes);
+    assert!(hit.previous.is_none() && hit.source_hash.is_none());
+    assert!(!target.try_exists()?);
+    publish(&target, &bytes)?;
+    publish(
+        &target.with_extension("bindings.json"),
+        &serde_json::to_vec(&doc(false))?,
+    )?;
+    assert!(compile(input, &target, &portable)?.previous.is_some());
+    fs::remove_file(&dev)?;
+    let reverse = compile(input, &dev, "-dev")?;
+    assert_eq!(&reverse.classes, classes);
+    assert!(reverse.previous.is_none() && reverse.source_hash.is_none());
     Ok(())
 }

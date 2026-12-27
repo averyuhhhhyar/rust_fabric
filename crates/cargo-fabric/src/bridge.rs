@@ -608,16 +608,17 @@ pub fn package(
     // Only serialize competing publishers of the same mod variant. Keep the
     // lock outside the JAR in a stable location across atomic replacements.
     let _publication = publication_lock(&output)?;
+    let variant =
+        (libs.len() == 1 && project.compiler.profile.is_none()).then_some(javac::Variant {
+            platform: &first.platform,
+            suffix,
+        });
     let javac::Compiled {
         classes,
         previous,
         source_hash,
-    } = java.compile(&output, &files)?;
-    let generated_classes = classes
-        .keys()
-        .filter_map(|path| path.strip_suffix(".class"))
-        .map(|class| class.replace('/', "."))
-        .collect::<BTreeSet<_>>();
+    } = java.compile(&output, &files, variant)?;
+    let generated_classes = javac::generated_classes(&classes);
     for (name, bytes) in classes {
         ensure!(
             files.insert(name.clone(), bytes).is_none(),

@@ -1,4 +1,4 @@
-//! The prior packaged output is the only cache. Reuse requires a matching
+//! Whole JAR reuse requires the same output path, a matching
 //! compiler receipt and a byte-for-byte match for each reused member.
 //! Nested mods stay stored. Deterministic ordering puts the manifest first.
 use super::manifest;
@@ -23,7 +23,10 @@ pub(super) struct Verified {
 
 impl Verified {
     pub fn load(path: &Path, expected: &str) -> Result<Self> {
-        let bytes = fs::read(path)?;
+        Self::from_bytes(fs::read(path)?, expected)
+    }
+
+    pub fn from_bytes(bytes: Vec<u8>, expected: &str) -> Result<Self> {
         let hash = digest(&bytes);
         ensure!(hash == expected, "JAR checksum changed");
         let mut archive = ZipArchive::new(Cursor::new(bytes))?;

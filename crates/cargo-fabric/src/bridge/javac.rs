@@ -1,4 +1,4 @@
-//! Reuse the last verified JAR as the class cache for one output variant.
+//! Reuse verified classes from this variant or its single-host counterpart.
 //! No mutable class directory, external compiler or ambient Java flags can
 //! participate. Only native resource paths affect the generated Java source.
 use super::{hooks, jar, run};
@@ -7,7 +7,7 @@ use anyhow::{Context, Result, ensure};
 use serde_json::Value;
 use std::{
     borrow::Cow,
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     env, fs,
     io::{Cursor, Read, Write},
     path::{Path, PathBuf},
@@ -212,12 +212,26 @@ impl Inputs {
         Ok(digest(&bytes))
     }
 
-    pub fn compile(&mut self, output: &Path, supplied: &jar::Files<'_>) -> Result<Compiled> {
-        if let Some(key) = &self.fingerprint
-            && let Ok(classes) = previous(output, key, supplied)
-        {
-            eprintln!("Reusing verified Java adapters");
-            return Ok(classes);
+    pub fn compile(
+        &mut self,
+        output: &Path,
+        supplied: &jar::Files<'_>,
+        variant: Option<Variant<'_>>,
+    ) -> Result<Compiled> {
+        if let Some(key) = &self.fingerprint {
+            if let Ok(classes) = previous(output, key, supplied, None) {
+                eprintln!("Reusing verified Java adapters");
+                return Ok(classes);
+            }
+            // No nested publication lock. A racing sibling is a cache miss
+            // unless its receipt verifies the exact JAR snapshot we read.
+            if let Some(variant) = variant
+                && let Some((peer, dev)) = variant.sibling(output)
+                && let Ok(classes) = previous(&peer, key, supplied, Some((variant.platform, dev)))
+            {
+                eprintln!("Reusing verified Java adapters from {}", peer.display());
+                return Ok(classes);
+            }
         }
         run(&mut self.compiler)?;
         let mut files = BTreeMap::new();
@@ -230,16 +244,76 @@ impl Inputs {
     }
 }
 
+/// A single host build can try exactly one peer. The caller passes the
+/// validated suffix, never a suffix inferred from an artifact or version.
+pub(super) struct Variant<'a> {
+    pub platform: &'a str,
+    pub suffix: &'a str,
+}
+
+impl Variant<'_> {
+    fn sibling(&self, output: &Path) -> Option<(PathBuf, bool)> {
+        if self.platform != crate::tools::platform() {
+            return None;
+        }
+        let target = self.suffix.strip_prefix('-')?;
+        let peer = if target == "dev" {
+            self.platform
+        } else if target == self.platform {
+            "dev"
+        } else {
+            return None;
+        };
+        let base = output
+            .file_name()?
+            .to_str()?
+            .strip_suffix(".jar")?
+            .strip_suffix(self.suffix)?;
+        Some((
+            output.with_file_name(format!("{base}-{peer}.jar")),
+            peer == "dev",
+        ))
+    }
+}
+
+pub(super) fn generated_classes(classes: &jar::Files<'_>) -> BTreeSet<String> {
+    classes
+        .keys()
+        .filter_map(|path| path.strip_suffix(".class"))
+        .map(|class| class.replace('/', "."))
+        .collect()
+}
+
+// Cross-variant reuse is optional. Cap extra work on unusually large mods.
+fn bounded_read(path: &Path, limit: u64) -> Result<Vec<u8>> {
+    let file = fs::File::open(path)?;
+    let len = file.metadata()?.len();
+    ensure!(len <= limit, "large sibling artifact");
+    let mut bytes = Vec::with_capacity(len as usize);
+    file.take(len + 1).read_to_end(&mut bytes)?;
+    ensure!(bytes.len() as u64 == len, "sibling artifact changed");
+    Ok(bytes)
+}
+
 /// Read only a fully published pair. A crash between the two renames, a
 /// truncated member or a stale digest is a cache miss. Never extract paths
 /// from an existing archive to the local filesystem.
-fn previous(output: &Path, key: &str, supplied: &jar::Files<'_>) -> Result<Compiled> {
+fn previous(
+    output: &Path,
+    key: &str,
+    supplied: &jar::Files<'_>,
+    sibling: Option<(&str, bool)>,
+) -> Result<Compiled> {
     let report = output.with_extension("bindings.json");
     ensure!(
-        !output.is_symlink() && !report.is_symlink() && output.is_file() && report.is_file(),
+        output.symlink_metadata()?.is_file() && report.symlink_metadata()?.is_file(),
         "external output"
     );
-    let receipt: Value = serde_json::from_slice(&fs::read(report)?)?;
+    let receipt: Value = if sibling.is_some() {
+        serde_json::from_slice(&bounded_read(&report, 4 * 1024 * 1024)?)?
+    } else {
+        serde_json::from_slice(&fs::read(report)?)?
+    };
     ensure!(
         receipt["javac_sha256"].as_str() == Some(key),
         "javac inputs changed"
@@ -247,7 +321,19 @@ fn previous(output: &Path, key: &str, supplied: &jar::Files<'_>) -> Result<Compi
     let expected = receipt["jar_sha256"]
         .as_str()
         .context("missing JAR checksum")?;
-    let mut previous = jar::Verified::load(output, expected)?;
+    let mut previous = if let Some((platform, dev)) = sibling {
+        let profile = if dev { "dev" } else { "release" };
+        ensure!(
+            receipt["platforms"] == serde_json::json!([platform])
+                && receipt["compilation"]["native_cpu"] == dev
+                && receipt["compilation"]["profile"] == profile,
+            "unexpected sibling variant"
+        );
+        jar::Verified::from_bytes(bounded_read(output, 64 * 1024 * 1024)?, expected)?
+    } else {
+        jar::Verified::load(output, expected)?
+    };
+    let mut budget = 32_u64 * 1024 * 1024;
     let jar = &mut previous.archive;
     let mut classes = BTreeMap::new();
     for index in 0..jar.len() {
@@ -257,11 +343,30 @@ fn previous(output: &Path, key: &str, supplied: &jar::Files<'_>) -> Result<Compi
         // is not compiler output and must not appear in generated_classes.
         if name.ends_with(".class") && !supplied.contains_key(&name) {
             let mut bytes = Vec::new();
-            file.read_to_end(&mut bytes)?;
+            if sibling.is_some() {
+                file.take(budget + 1).read_to_end(&mut bytes)?;
+                budget = budget
+                    .checked_sub(bytes.len() as u64)
+                    .context("large sibling classes")?;
+            } else {
+                file.read_to_end(&mut bytes)?;
+            }
             hooks::insert_class(name, bytes, &mut classes)?;
         }
     }
     ensure!(!classes.is_empty(), "missing adapters");
+    if sibling.is_some() {
+        ensure!(
+            receipt["generated_classes"] == serde_json::to_value(generated_classes(&classes))?,
+            "unexpected sibling classes"
+        );
+        // Never treat the sibling JAR or source archive as this destination.
+        return Ok(Compiled {
+            classes,
+            previous: None,
+            source_hash: None,
+        });
+    }
     Ok(Compiled {
         classes,
         previous: Some(previous),
