@@ -3,6 +3,8 @@
 
 package com.sk89q.worldedit.world;
 
+import com.sk89q.worldedit.EditSession;
+import com.sk89q.worldedit.MaxChangedBlocksException;
 import com.sk89q.worldedit.WorldEditException;
 import com.sk89q.worldedit.blocks.BaseItem;
 import com.sk89q.worldedit.blocks.BaseItemStack;
@@ -19,6 +21,9 @@ import com.sk89q.worldedit.util.SideEffectSet;
 import com.sk89q.worldedit.world.block.BlockState;
 import com.sk89q.worldedit.world.block.BlockStateHolder;
 import com.sk89q.worldedit.world.block.BlockType;
+import com.sk89q.worldedit.world.generation.ConfiguredFeatureType;
+import com.sk89q.worldedit.world.generation.StructureType;
+import com.sk89q.worldedit.world.generation.TreeType;
 import com.sk89q.worldedit.world.weather.WeatherType;
 import java.nio.file.Path;
 import java.util.Set;
@@ -39,6 +44,14 @@ public interface World extends Extent, Keyed {
     void simulateBlockMine(BlockVector3 position);
 
     default boolean canPlaceAt(BlockVector3 position, BlockState state) { return true; }
+
+    boolean generateTree(TreeType type, EditSession session, BlockVector3 position) throws MaxChangedBlocksException;
+    default boolean generateFeature(ConfiguredFeatureType type, EditSession session, BlockVector3 position) {
+        return false;
+    }
+    default boolean generateStructure(StructureType type, EditSession session, BlockVector3 position) {
+        return false;
+    }
 
     void checkLoadedChunk(BlockVector3 position);
     @Deprecated void fixAfterFastMode(Iterable<BlockVector2> chunks);

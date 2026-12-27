@@ -16,8 +16,15 @@ public final class TransferTags {
     private int last = -1;
 
     public TransferTags(byte[] bytes) throws IOException {
-        if (bytes != null && bytes.length > (4 << 20)) throw new IOException("Oversized block entity transfer");
-        rows = bytes == null || bytes.length == 0 ? null : ByteBuffer.wrap(bytes);
+        this(bytes, 0);
+    }
+
+    TransferTags(byte[] bytes, int offset) throws IOException {
+        int size = bytes == null ? 0 : bytes.length;
+        if (offset < 0 || offset > size || size - offset > (4 << 20)) {
+            throw new IOException("Invalid block entity transfer bounds");
+        }
+        rows = size == offset ? null : ByteBuffer.wrap(bytes, offset, size - offset);
     }
 
     public BaseBlock block(int index, BlockState state) throws IOException {

@@ -107,6 +107,27 @@ fn decode(data: &[u8]) -> Result<(bool, Vec<Change>)> {
     Ok((outcome == 1, changes))
 }
 
+/// Validate the complete attempt list, including sparse tags, before the
+/// first plugin edit. JVM block ids and immutable tags use the original
+/// transfer order. A false placement result can still carry real changes.
+#[fabric::java_export(class = "dev.rustfabric.worldedit.GenerationRows", abi = "panama")]
+fn unpack(data: &[u8], rows: &mut [i32]) -> i32 {
+    if data == [2] {
+        return 2;
+    }
+    let Ok((success, changes)) = decode(data) else {
+        return -1;
+    };
+    if rows.len() != changes.len() * 4 {
+        return -1;
+    }
+    for (row, change) in rows.as_chunks_mut::<4>().0.iter_mut().zip(changes) {
+        let p = change.at;
+        *row = [p.x, p.y, p.z, change.block.raw()];
+    }
+    i32::from(success)
+}
+
 pub(super) fn place(kind: Kind, edit: &mut EditSession, point: Point, key: &str) -> Result<bool> {
     place_masked(kind, edit, point, key, None)
 }
@@ -211,6 +232,28 @@ mod tests {
     }
 
     #[test]
+    fn replay_preserves_repeated_attempts_and_rejects_malformed_tails_before_writing() {
+        let mut frame = vec![0];
+        let expected = [-33, 7, 21, 2, -33, 7, 21, 2, -33, 7, 21, 17];
+        for value in [3_i32].into_iter().chain(expected).chain([2, 4]) {
+            frame.extend(value.to_be_bytes());
+        }
+        frame.extend([10, 0, 0, 0]);
+        let mut rows = [0; 12];
+        assert_eq!(unpack(&frame, &mut rows), 0);
+        assert_eq!(rows, expected);
+        frame[0] = 1;
+        assert_eq!(unpack(&frame, &mut rows), 1);
+        assert_eq!(rows, expected);
+        assert_eq!(unpack(&frame, &mut rows[1..]), -1);
+        assert_eq!(unpack(&[2], &mut rows), 2);
+        assert_eq!(unpack(&[0; 5], &mut []), 0);
+        frame.pop();
+        assert_eq!(unpack(&frame, &mut rows), -1);
+        assert_eq!(rows, expected);
+    }
+
+    #[test]
     fn accept_full_write_window_and_bound_counts_before_allocating() {
         let mut frame = vec![1];
         frame.extend(65_536_i32.to_be_bytes());
@@ -218,6 +261,9 @@ mod tests {
         let (success, rows) = decode(&frame).unwrap();
         assert!(success);
         assert_eq!(rows.len(), 65_536);
+        let mut output = vec![1; 65_536 * 4];
+        assert_eq!(unpack(&frame, &mut output), 1);
+        assert!(output.iter().all(|&v| v == 0));
         frame.extend([0; 16]);
         frame[4] = 1;
         assert!(decode(&frame).is_err());

@@ -3,6 +3,8 @@
 
 package com.sk89q.worldedit.world;
 
+import com.sk89q.worldedit.EditSession;
+import com.sk89q.worldedit.MaxChangedBlocksException;
 import com.sk89q.worldedit.WorldEditException;
 import com.sk89q.worldedit.blocks.BaseItemStack;
 import com.sk89q.worldedit.entity.BaseEntity;
@@ -19,6 +21,7 @@ import com.sk89q.worldedit.world.block.BaseBlock;
 import com.sk89q.worldedit.world.block.BlockState;
 import com.sk89q.worldedit.world.block.BlockStateHolder;
 import com.sk89q.worldedit.world.block.BlockTypes;
+import com.sk89q.worldedit.world.generation.TreeType;
 import com.sk89q.worldedit.world.weather.WeatherType;
 import com.sk89q.worldedit.world.weather.WeatherTypes;
 import java.util.Collections;
@@ -53,6 +56,11 @@ public class NullWorld extends AbstractWorld {
     public Set<SideEffect> applySideEffects(BlockVector3 position, BlockState previous, SideEffectSet effects)
             throws WorldEditException {
         return Set.of();
+    }
+
+    @Override public boolean generateTree(TreeType type, EditSession session, BlockVector3 position)
+            throws MaxChangedBlocksException {
+        return false;
     }
 
     @Override public int getBlockLightLevel(BlockVector3 position) { return 0; }

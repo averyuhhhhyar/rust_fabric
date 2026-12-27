@@ -73,7 +73,14 @@ import com.sk89q.worldedit.world.block.BlockStateHolder;
 import com.sk89q.worldedit.world.block.BlockType;
 import com.sk89q.worldedit.world.item.ItemType;
 import com.sk89q.worldedit.world.chunk.Chunk;
+import com.sk89q.worldedit.world.generation.ConfiguredFeatureType;
+import com.sk89q.worldedit.world.generation.StructureType;
+import com.sk89q.worldedit.world.generation.TreeType;
+import com.sk89q.worldedit.world.generation.WorldEditTreeGeneration;
+import com.sk89q.worldedit.world.generation.WorldEditTreeTypes;
+import com.sk89q.worldedit.world.registry.BlockMaterial;
 import com.sk89q.worldedit.world.registry.BundledRegistries;
+import com.sk89q.worldedit.world.registry.PassthroughBlockMaterial;
 import com.sk89q.worldedit.world.snapshot.SnapshotRepository;
 import com.sk89q.worldedit.world.snapshot.experimental.Snapshot;
 import com.sk89q.worldedit.world.snapshot.experimental.SnapshotInfo;
@@ -1291,6 +1298,58 @@ public final class EditSessionChecks {
         System.out.println("RF_RESULT multi-modes " + trace);
     }
 
+    private static void generation(WorldEdit api) throws Exception {
+        var store = new Storage();
+        var type = new TreeType("minecraft:oak");
+        TreeType.REGISTRY.clear();
+        TreeType.REGISTRY.register(type.id(), type);
+        try (var edit = api.newEditSession(store)) {
+            assert !store.generateTree(type, edit, A);
+            assert !store.generateStructure(new StructureType("minecraft:village"), edit, A);
+            assert !store.generateFeature(new ConfiguredFeatureType("minecraft:oak"), edit, A);
+            assert WorldEditTreeGeneration.handleWorldEditTrees(store, type, edit, A) == null;
+            assert WorldEditTreeGeneration.handleWorldEditTrees(store, new TreeType("worldedit:pine"), edit, A) == null;
+            assert !WorldEditTreeGeneration.handleWorldEditTrees(store, WorldEditTreeTypes.RANDOM, edit, A);
+            System.out.println("RF_RESULT generation delegates " + edit.size());
+        }
+        // A detached registry has no server material for air. Supply the
+        // platform's air flag without replacing the shared registry entry.
+        var air = new BlockType("test:empty") {
+            @Override public BlockMaterial getMaterial() {
+                return new PassthroughBlockMaterial(super.getMaterial()) {
+                    @Override public boolean isAir() { return true; }
+                };
+            }
+        }.getDefaultState().toBaseBlock();
+        var stone = BlockType.REGISTRY.get("stone").getDefaultState().toBaseBlock();
+        store.values.put(A, air);
+        store.values.put(A.add(0, 1, 0), stone);
+        try (var edit = api.newEditSession(store)) {
+            assert WorldEditTreeGeneration.handleWorldEditTrees(store, WorldEditTreeTypes.PINE, edit, A);
+        }
+        assert store.getBlock(A).getBlockType().id().equals("minecraft:oak_log") : trace;
+        assert store.getFullBlock(A.add(0, 1, 0)) == stone && store.values.size() == 2;
+        System.out.println("RF_RESULT generation blocked " + store.values.size());
+        store.values.put(A, air);
+        try (var edit = api.newEditSession(store)) {
+            edit.setMask(point -> false);
+            assert WorldEditTreeGeneration.handleWorldEditTrees(store, WorldEditTreeTypes.PINE, edit, A);
+            assert edit.size() == 0;
+            System.out.println("RF_RESULT generation masked " + edit.size());
+        }
+        store.values.put(A.add(0, 1, 0), air);
+        try (var edit = api.newEditSessionBuilder().world(store).maxBlocks(1).build()) {
+            try {
+                WorldEditTreeGeneration.handleWorldEditTrees(store, WorldEditTreeTypes.PINE, edit, A);
+                throw new AssertionError("missing pine limit");
+            } catch (MaxChangedBlocksException expected) {
+                System.out.println("RF_RESULT generation limited " + edit.size());
+            }
+        }
+        assert store.getBlock(A).getBlockType().id().equals("minecraft:oak_log") : trace;
+        assert store.getFullBlock(A.add(0, 1, 0)) == air;
+    }
+
     public static void main(String[] args) throws Exception {
         // Initialize this native dependency outside EventBus, which wraps and reports failures.
         assert SideEffectSet.defaults().doesApplyAny();
@@ -1314,11 +1373,12 @@ public final class EditSessionChecks {
                 case "equals" -> self == params[0];
                 default -> throw new AssertionError(method);
             });
-        if (args.length == 0 || args[0].equals("terrain") || args[0].equals("reorder")) {
+        if (args.length == 0 || args[0].equals("terrain") || args[0].equals("reorder")
+                || args[0].equals("generation")) {
             BlockType.REGISTRY.register("minecraft:air", new BlockType("minecraft:air"));
         }
-        if (args.length == 0 || args[0].equals("reorder")) {
-            for (String id : List.of("stone", "sand", "torch", "cactus")) {
+        if (args.length == 0 || args[0].equals("reorder") || args[0].equals("generation")) {
+            for (String id : List.of("stone", "sand", "torch", "cactus", "oak_log", "oak_leaves")) {
                 BlockType.REGISTRY.register("minecraft:" + id, new BlockType("minecraft:" + id));
             }
         }
@@ -1375,6 +1435,10 @@ public final class EditSessionChecks {
             if (args.length == 0 || args[0].equals("reorder")) {
                 trace.clear();
                 reorder(api);
+            }
+            if (args.length == 0 || args[0].equals("generation")) {
+                trace.clear();
+                generation(api);
             }
         } finally {
             api.getEventBus().unregister(listener);

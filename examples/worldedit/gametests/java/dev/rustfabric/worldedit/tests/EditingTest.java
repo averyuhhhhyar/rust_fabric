@@ -392,6 +392,8 @@ public final class EditingTest {
                 chest.getX(), chest.getY(), chest.getZ());
             checkPlacement(plan, chest, Blocks.CHEST, 1);
             unchanged.run();
+            dev.rustfabric.worldedit.GenerationLive.treasure(test, chest, plan);
+            unchanged.run();
             run.accept("//pos1 " + chest.getX() + "," + chest.getY() + "," + chest.getZ());
             run.accept("//structure buried_treasure");
             check(test, chest, Blocks.CHEST);
@@ -661,6 +663,8 @@ public final class EditingTest {
             var plan = (byte[]) generate.invoke(null, level, "tree", "minecraft:oak",
                 plant.getX(), plant.getY(), plant.getZ());
             checkPlacement(plan, plant, Blocks.OAK_LOG, 2);
+            unchanged.run();
+            dev.rustfabric.worldedit.GenerationLive.tree(test, plant, plan);
             unchanged.run();
             String position = ground.getX() + "," + ground.getY() + "," + ground.getZ();
             run.accept("//pos1 " + position);

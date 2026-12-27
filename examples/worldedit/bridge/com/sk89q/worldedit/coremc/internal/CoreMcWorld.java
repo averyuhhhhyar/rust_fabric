@@ -4,6 +4,8 @@
 package com.sk89q.worldedit.coremc.internal;
 
 import com.google.common.collect.Sets;
+import com.sk89q.worldedit.EditSession;
+import com.sk89q.worldedit.MaxChangedBlocksException;
 import com.sk89q.worldedit.blocks.BaseItem;
 import com.sk89q.worldedit.blocks.BaseItemStack;
 import com.sk89q.worldedit.entity.BaseEntity;
@@ -26,10 +28,15 @@ import com.sk89q.worldedit.world.biome.BiomeType;
 import com.sk89q.worldedit.world.block.BaseBlock;
 import com.sk89q.worldedit.world.block.BlockState;
 import com.sk89q.worldedit.world.block.BlockStateHolder;
+import com.sk89q.worldedit.world.generation.ConfiguredFeatureType;
+import com.sk89q.worldedit.world.generation.StructureType;
+import com.sk89q.worldedit.world.generation.TreeType;
+import com.sk89q.worldedit.world.generation.WorldEditTreeGeneration;
 import com.sk89q.worldedit.world.item.ItemTypes;
 import com.sk89q.worldedit.world.weather.WeatherType;
 import com.sk89q.worldedit.world.weather.WeatherTypes;
 import dev.rustfabric.worldedit.ClipboardEntities;
+import dev.rustfabric.worldedit.FeaturePlacement;
 import dev.rustfabric.worldedit.NativeNbt;
 import java.lang.ref.WeakReference;
 import java.nio.file.Path;
@@ -183,6 +190,33 @@ public final class CoreMcWorld extends AbstractWorld {
         });
         // Defer only conversion of the detached tag, never a read from a live block entity.
         return getBlock(position).toBaseBlock(LazyReference.from(() -> NativeNbt.fromMinecraft(tag)));
+    }
+
+    @Override
+    public boolean generateTree(TreeType type, EditSession session, BlockVector3 position)
+            throws MaxChangedBlocksException {
+        ServerLevel level = getWorld();
+        Boolean custom = WorldEditTreeGeneration.handleWorldEditTrees(this, type, session, position);
+        if (custom != null) return custom;
+        return FeaturePlacement.place(level, platform.getAdapter(), session, position, "tree", type.id());
+    }
+
+    @Override
+    public boolean generateFeature(ConfiguredFeatureType type, EditSession session, BlockVector3 position) {
+        return generate("feature", type.id(), session, position);
+    }
+
+    @Override
+    public boolean generateStructure(StructureType type, EditSession session, BlockVector3 position) {
+        return generate("structure", type.id(), session, position);
+    }
+
+    private boolean generate(String kind, String id, EditSession session, BlockVector3 position) {
+        try {
+            return FeaturePlacement.place(getWorld(), platform.getAdapter(), session, position, kind, id);
+        } catch (MaxChangedBlocksException limit) {
+            throw new RuntimeException(limit);
+        }
     }
 
     public int getBlockLightLevel(BlockVector3 position) {

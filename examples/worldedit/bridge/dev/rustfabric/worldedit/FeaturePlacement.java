@@ -2,7 +2,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package dev.rustfabric.worldedit;
 
+import com.sk89q.worldedit.EditSession;
+import com.sk89q.worldedit.MaxChangedBlocksException;
+import com.sk89q.worldedit.coremc.CoreMcAdapter;
+import com.sk89q.worldedit.coremc.internal.CoreMcWorld;
+import com.sk89q.worldedit.internal.block.BlockStateIdAccess;
 import com.sk89q.worldedit.math.BlockVector3;
+import com.sk89q.worldedit.world.block.BaseBlock;
 import dev.rustfabric.worldedit.generation.GenerationPayload;
 import java.io.IOException;
 import java.lang.reflect.InvocationHandler;
@@ -12,6 +18,7 @@ import java.lang.reflect.Proxy;
 import java.nio.ByteBuffer;
 import java.util.HashMap;
 import java.util.Optional;
+import java.util.function.Function;
 import java.util.function.Predicate;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
@@ -52,8 +59,11 @@ public final class FeaturePlacement implements InvocationHandler {
     private final HashMap<BlockPos, BlockState> writes = new HashMap<>();
     private final HashMap<BlockVector3, BlockEntity> entities = new HashMap<>();
 
-    private FeaturePlacement(ServerLevel level) {
+    private Function<BlockPos, BlockState> original;
+
+    private FeaturePlacement(ServerLevel level, Function<BlockPos, BlockState> original) {
         this.level = level;
+        this.original = original;
     }
 
     public static boolean tree(PlacedFeature placement) {
@@ -83,11 +93,61 @@ public final class FeaturePlacement implements InvocationHandler {
     }
 
     public static byte[] generate(ServerLevel level, String kind, String key, int x, int y, int z) throws IOException {
-        var capture = new FeaturePlacement(level);
+        return generate(level, kind, Identifier.parse(key), new BlockPos(x, y, z), 10, level::getBlockState);
+    }
+
+    /** A direct platform call represents one attempt, including any partial writes on failure. */
+    public static boolean place(ServerLevel level, CoreMcAdapter adapter, EditSession session,
+                                BlockVector3 position, String kind, String key) throws MaxChangedBlocksException {
+        if (!level.getServer().isSameThread()) throw new IllegalStateException("Server thread required");
+        if (!(session.getWorld() instanceof CoreMcWorld world) || world.getWorld() != level) {
+            throw new IllegalArgumentException("Generation requires an edit session for this level");
+        }
+        Identifier id = Identifier.tryParse(key);
+        if (id == null) return false;
+        try {
+            byte[] data = generate(level, kind, id, adapter.toBlockPos(position), 1,
+                at -> adapter.toNativeBlockState(session.getBlockWithBuffer(adapter.adapt(at))));
+            return replay(session, data);
+        } catch (IOException malformed) {
+            throw new IllegalStateException("Invalid feature placement data", malformed);
+        }
+    }
+
+    /** No calls into the editing extent until all ids and sparse entity payloads check out. */
+    static boolean replay(EditSession session, byte[] data) throws IOException, MaxChangedBlocksException {
+        if (data.length == 1 && data[0] == 2) return false;
+        if (data.length < 5) throw new IOException("Missing feature placement header");
+        int count = ByteBuffer.wrap(data).getInt(1);
+        if (count < 0 || count > 65_536 || count > (data.length - 5) / 16) {
+            throw new IOException("Invalid feature row count");
+        }
+        int[] rows = new int[count * 4];
+        int outcome = GenerationRows.unpack(data, rows);
+        if (outcome != 0 && outcome != 1) throw new IOException("Invalid feature rows");
+        var tags = new TransferTags(data, 5 + count * 16);
+        var blocks = new BaseBlock[count];
+        for (int i = 0; i < count; i++) {
+            var state = BlockStateIdAccess.getBlockStateById(rows[4 * i + 3]);
+            if (state == null) throw new IOException("Unknown generation state");
+            blocks[i] = tags.block(i, state);
+        }
+        tags.finish();
+        for (int i = 0; i < count; i++) {
+            int start = 4 * i;
+            var point = BlockVector3.at(rows[start], rows[start + 1], rows[start + 2]);
+            var block = blocks[i];
+            if (block.getNbtReference() == null) session.setBlock(point, block.toImmutableState());
+            else session.setBlock(point, block);
+        }
+        return outcome == 1;
+    }
+
+    private static byte[] generate(ServerLevel level, String kind, Identifier id, BlockPos origin,
+                                   int attempts, Function<BlockPos, BlockState> original) throws IOException {
+        var capture = new FeaturePlacement(level, original);
         var view = (WorldGenLevel) Proxy.newProxyInstance(WorldGenLevel.class.getClassLoader(),
             new Class<?>[] {WorldGenLevel.class}, capture);
-        var origin = new BlockPos(x, y, z);
-        var id = Identifier.parse(key);
         var generator = level.getChunkSource().getGenerator();
         try {
             if (kind.equals("structure")) return capture.encode(capture.structure(view, id, origin));
@@ -98,7 +158,7 @@ public final class FeaturePlacement implements InvocationHandler {
             var tree = level.registryAccess().lookupOrThrow(Registries.PLACED_FEATURE).getValue(id);
             if (tree == null || !tree(tree)) return capture.encode(false);
             // TreeGenerator attempts up to ten placements on the same edit session.
-            for (int i = 0; i < 10; ++i) {
+            for (int i = 0; i < attempts; ++i) {
                 if (tree.place(view, generator, capture.random, origin)) {
                     return capture.encode(true);
                 }
@@ -107,6 +167,8 @@ public final class FeaturePlacement implements InvocationHandler {
         } catch (UnsupportedOperationException unsupported) {
             // Some decorators require live access. Discard the isolated plan.
             return new byte[] {2};
+        } finally {
+            capture.original = null;
         }
     }
 
@@ -153,7 +215,7 @@ public final class FeaturePlacement implements InvocationHandler {
 
     private BlockState read(BlockPos pos) {
         var state = writes.get(pos);
-        return state == null ? level.getBlockState(pos) : state;
+        return state == null ? original.apply(pos) : state;
     }
 
     // The limit and mask wrap setBlock itself. Repeated positions, identical
@@ -241,6 +303,9 @@ public final class FeaturePlacement implements InvocationHandler {
     @Override
     @SuppressWarnings("unchecked")
     public Object invoke(Object proxy, Method method, Object[] args) throws Throwable {
+        if (original == null || !level.getServer().isSameThread()) {
+            throw new IllegalStateException("Generator accessed outside its capture");
+        }
         return switch (method.getName()) {
             case "getBlockState" -> read((BlockPos) args[0]);
             case "getFluidState" -> read((BlockPos) args[0]).getFluidState();

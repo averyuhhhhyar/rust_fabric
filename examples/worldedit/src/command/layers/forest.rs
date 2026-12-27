@@ -37,8 +37,7 @@ fn pine(
     noise: &mut Noise,
     mut mask: Option<&mut Mask>,
 ) -> Result<bool> {
-    let trunk = 3 + noise.sample(2.) as i32;
-    let height = 8 + noise.sample(5.) as i32;
+    let (trunk, height) = pine_size(noise);
     let area = CuboidRegion::new(
         base - Point::new(2, 0, 2),
         base + Point::new(2, trunk + height, 2),
@@ -53,7 +52,12 @@ fn pine(
         .iter()
         .map(|&state| Ok(blocks.info(source, state)?.traits.air))
         .collect::<Result<Vec<_>>>()?;
-    let mut set = |p, state| -> Result<bool> {
+    visit_pine(base, trunk, height, noise, |p, part| {
+        let state = if matches!(part, PinePart::Leaves) {
+            leaves
+        } else {
+            log
+        };
         let Some(i) = area.index(p) else {
             return Ok(false);
         };
@@ -62,16 +66,39 @@ fn pine(
         }
         air[i] = false;
         Ok(true)
-    };
+    })?;
+    Ok(true)
+}
+
+#[derive(Clone, Copy)]
+enum PinePart {
+    Trunk = 0,
+    Log = 1,
+    Leaves = 2,
+}
+
+fn pine_size(noise: &mut Noise) -> (i32, i32) {
+    (3 + noise.sample(2.) as i32, 8 + noise.sample(5.) as i32)
+}
+
+// Both callers walk exactly the same candidate offsets. A rejected trunk
+// stops growth. Rejected crown positions do not stop later attempts.
+fn visit_pine(
+    base: Point,
+    trunk: i32,
+    height: i32,
+    noise: &mut Noise,
+    mut set: impl FnMut(Point, PinePart) -> Result<bool>,
+) -> Result<()> {
     for i in 0..trunk {
-        if !set(base + Point::UP * i, log)? {
-            return Ok(true);
+        if !set(base + Point::UP * i, PinePart::Trunk)? {
+            return Ok(());
         }
     }
     let center = base + Point::UP * trunk;
     for i in 0..height {
         let at = center + Point::UP * i;
-        set(at, log)?;
+        set(at, PinePart::Log)?;
         let end = i == 0 || i == height - 1;
         let chance = if end { 0.6 } else { 1. };
         for (x, z) in [
@@ -85,7 +112,7 @@ fn pine(
             (-1, -1),
         ] {
             if noise.sample(1.) <= chance {
-                set(at + Point::new(x, 0, z), leaves)?;
+                set(at + Point::new(x, 0, z), PinePart::Leaves)?;
             }
         }
         if !end {
@@ -94,15 +121,44 @@ fn pine(
                 for side in [-2, 2] {
                     for j in -2..=2 {
                         if noise.sample(1.) <= 0.6 {
-                            set(at + axis * side + along * j, leaves)?;
+                            set(at + axis * side + along * j, PinePart::Leaves)?;
                         }
                     }
                 }
             }
         }
     }
-    set(center + Point::UP * height, leaves)?;
-    Ok(true)
+    set(center + Point::UP * height, PinePart::Leaves)?;
+    Ok(())
+}
+
+// Four trunk blocks, twelve 3x3 layers, up to ten outer rings and a cap.
+// Keep repeated corners in source order for masks and history.
+const MAX_PINE: usize = 4 + 12 * 9 + 10 * 20 + 1;
+
+#[fabric::java_export(
+    class = "dev.rustfabric.worldedit.GenerationRows",
+    name = "pine",
+    abi = "panama"
+)]
+fn pine_plan(rows: &mut [i32]) -> i32 {
+    if rows.len() != MAX_PINE * 4 {
+        return -1;
+    }
+    let mut noise = Noise::new();
+    let (trunk, height) = pine_size(&mut noise);
+    let mut output = rows.as_chunks_mut::<4>().0.iter_mut();
+    let result = visit_pine(Point::ZERO, trunk, height, &mut noise, |point, part| {
+        let row = output
+            .next()
+            .ok_or_else(|| Error::message("Pine plan exceeded its bound."))?;
+        *row = [point.x, point.y, point.z, part as i32];
+        Ok(true)
+    });
+    if result.is_err() {
+        return -1;
+    }
+    (MAX_PINE - output.len()) as i32
 }
 
 /// Resolve random trees from this level's registry once per operation.
@@ -217,6 +273,29 @@ pub(in crate::command) fn run(call: &mut Call, args: &mut Arguments) -> Result<(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn pine_callbacks_preserve_trunk_abort_and_crown_order() {
+        let mut noise = Noise::seeded(17);
+        let mut visits = Vec::new();
+        visit_pine(Point::ZERO, 4, 12, &mut noise, |p, _| {
+            visits.push(p);
+            Ok(p.y == 0)
+        })
+        .unwrap();
+        assert_eq!(visits, [Point::ZERO, Point::UP]);
+        let mut rows = [0; MAX_PINE * 4];
+        assert_eq!(pine_plan(&mut rows[1..]), -1);
+        let count = pine_plan(&mut rows);
+        assert!((12..=MAX_PINE as i32).contains(&count));
+        let rows = &rows.as_chunks::<4>().0[..count as usize];
+        let trunk = rows.iter().take_while(|row| row[3] == 0).count();
+        assert!((3..=4).contains(&trunk));
+        assert_eq!(rows[trunk], [0, trunk as i32, 0, 1]);
+        let [x, y, z, part] = rows[rows.len() - 1];
+        assert_eq!([x, z, part], [0, 0, 2]);
+        assert!((8..=12).contains(&(y - trunk as i32)));
+    }
+
     #[test]
     fn tree_registry_keeps_custom_namespaces() {
         let keys = "minecraft:oak\nworldedit:pine\n";

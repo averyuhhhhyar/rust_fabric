@@ -36,7 +36,7 @@ OBSERVATIONS = {
     "OverrideChecks": 5,
     "ChatChecks": 20,
     "BuilderChecks": 59,
-    "EditSessionChecks": 37,
+    "EditSessionChecks": 41,
     "LegacyBlockChecks": 17,
     "EntityFilterChecks": 7,
     "EntityCopyChecks": 7,
@@ -231,6 +231,7 @@ CHECKS = {
             "session.request.RequestSelection",
             "util.Countable",
             "util.SideEffectSet",
+            "world.generation.WorldEditTreeGeneration",
             "world.snapshot.SnapshotRestore",
             "world.snapshot.experimental.SnapshotRestore",
         )
@@ -701,6 +702,7 @@ def check_native_owners(name, pair, stock, candidate):
     required = {BRIDGE, f"dev.rustfabric.worldedit.{export}"}
     if name == "EditSessionChecks":
         required.add("dev.rustfabric.worldedit.EditGeometry")
+        required.add("dev.rustfabric.worldedit.GenerationRows")
         required.add("dev.rustfabric.worldedit.RegionResize")
         required.add("dev.rustfabric.worldedit.ShapePages")
         required.add("dev.rustfabric.worldedit.PlacementOrder")
