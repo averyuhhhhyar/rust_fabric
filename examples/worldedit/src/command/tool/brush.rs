@@ -260,7 +260,11 @@ impl Brush {
             .snapshot_points_into(positions, &mut states)?;
         for (&[x, y, z], raw) in positions.iter().zip(states) {
             let point = Point::new(x, y, z);
-            paint_state(&mut self.pattern, point, raw, |before, replacement| {
+            let (source, blocks) = session.registry();
+            let sample = self
+                .pattern
+                .sample_at(point, source, blocks, StateId::from_raw(raw))?;
+            paint_state(sample, raw, |before, replacement| {
                 session.queue_masked(
                     point,
                     replacement.state,
@@ -286,12 +290,10 @@ fn splatter_accepts(delta: Point, radius: f64, decay: i32, sample: f64) -> bool 
 /// EditSession evaluates the pattern before a destination mask rejects
 /// the write. A skipped destination must still advance a random pattern.
 fn paint_state(
-    pattern: &mut Pattern,
-    at: Point,
+    replacement: Sample<'_>,
     raw: i32,
     write: impl FnOnce(StateId, Sample<'_>) -> Result<()>,
 ) -> Result<()> {
-    let replacement = pattern.sample(at);
     if let Some(before) = StateId::from_raw(raw) {
         write(before, replacement)?;
     }
@@ -849,7 +851,7 @@ mod tests {
             let raw = if i % 7 == 0 { -1 } else { 1 };
             let matches = i % 3 == 0;
             let mut observed = None;
-            paint_state(&mut actual, Point::ZERO, raw, |_, sample| {
+            paint_state(actual.sample(Point::ZERO), raw, |_, sample| {
                 if matches {
                     observed = Some(sample.state);
                 }

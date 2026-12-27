@@ -67,7 +67,9 @@ impl Build {
         } else {
             &mut self.secondary
         };
-        let sample = pattern.sample(at).state;
+        let sample = pattern
+            .sample_at(at, call.source, &mut call.state.blocks, None)?
+            .state;
         let is_air = call.state.blocks.info(call.source, sample)?.traits.air;
         // Java asks the pattern for a preview and then samples it again
         // at the destination, which can change the result.

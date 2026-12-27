@@ -65,10 +65,11 @@ pub(super) fn apply(
                     Ok(admitted)
                 }
                 Write::Replace => {
+                    let (source, blocks) = edit.registry();
                     let sample = replacement
                         .as_mut()
                         .expect("only a move replaces blocks")
-                        .sample(at);
+                        .sample_at(at, source, blocks, Some(state))?;
                     edit.queue(at, sample.state, Some(state), sample.tag)
                 }
             },

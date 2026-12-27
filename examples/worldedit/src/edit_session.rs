@@ -233,7 +233,7 @@ impl<'a, 'env, 'local> EditSession<'a, 'env, 'local> {
         pattern: &mut Pattern,
         before: Option<StateId>,
     ) -> Result<()> {
-        let sample = pattern.sample(p);
+        let sample = pattern.sample_at(p, self.source, &mut self.state.blocks, before)?;
         self.set_full(p, sample.state, before, sample.tag)
     }
 
@@ -383,14 +383,14 @@ impl<'a, 'env, 'local> EditSession<'a, 'env, 'local> {
         let region = selection.bounds;
         region.checked_len()?;
         if !selection.is_cuboid() {
-            if self.state.mask.is_none() && filter.is_none() {
+            if self.state.mask.is_none() && filter.is_none() && !pattern.reads_blocks() {
                 return selection
                     .points()
                     .try_for_each(|p| self.set_pattern(p, pattern, None));
             }
             return self.set_masked_region(&selection, pattern, filter);
         }
-        if self.state.mask.is_none() && filter.is_none() {
+        if self.state.mask.is_none() && filter.is_none() && !pattern.reads_blocks() {
             for p in region.points() {
                 self.set_pattern(p, pattern, None)?;
             }

@@ -39,13 +39,13 @@ impl StateMask {
     }
 
     fn resolve(
-        &self,
+        requested: &HashMap<String, String>,
         properties: &[BlockProperty],
         mut kind: impl FnMut(&str) -> fabric::Result<i32>,
     ) -> fabric::Result<Vec<String>> {
         let mut checks = Vec::new();
         for prop in properties {
-            let Some(raw) = self.requested.get(&prop.name) else {
+            let Some(raw) = requested.get(&prop.name) else {
                 continue;
             };
             let canonical;
@@ -83,15 +83,25 @@ impl StateMask {
             checks
         } else {
             let properties = source.block_properties(id)?.unwrap_or_default();
-            let checks = self.resolve(&properties, |key| {
-                source.with_java(|java| property_kind(java, state.raw(), key))
-            })?;
+            let checks = resolve_properties(&self.requested, &properties, source, state)?;
             self.resolved.entry(id.to_owned()).or_insert(checks)
         };
         // Upstream strict mode only requires one property to resolve. Every
         // resolved property must match in both modes.
         Ok((!self.strict || !checks.is_empty()) && matches_type(info, id, checks))
     }
+}
+
+/// Both BlockStateMask and StateApplyingPattern use Blocks.resolveProperties.
+pub(in crate::function) fn resolve_properties(
+    requested: &HashMap<String, String>,
+    properties: &[BlockProperty],
+    source: &mut Context,
+    state: StateId,
+) -> fabric::Result<Vec<String>> {
+    StateMask::resolve(requested, properties, |key| {
+        source.with_java(|java| property_kind(java, state.raw(), key))
+    })
 }
 
 #[cfg(test)]
@@ -140,17 +150,16 @@ mod tests {
             prop("lit", &["true", "false"]),
             prop("wet", &["true", "false"]),
         ];
-        let checks = request
-            .resolve(&properties, |key| {
-                Ok(match key {
-                    "lit" => 1,
-                    "layers" => 2,
-                    "facing" => 3,
-                    "type" => 0,
-                    _ => panic!("unexpected kind lookup"),
-                })
+        let checks = StateMask::resolve(&request.requested, &properties, |key| {
+            Ok(match key {
+                "lit" => 1,
+                "layers" => 2,
+                "facing" => 3,
+                "type" => 0,
+                _ => panic!("unexpected kind lookup"),
             })
-            .unwrap();
+        })
+        .unwrap();
         assert_eq!(checks, ["layers=8", "facing=west", "lit=false", "wet=true"]);
     }
 }

@@ -332,7 +332,8 @@ pub(super) fn generate(call: &mut Call, args: &mut Arguments) -> Result<()> {
             let changed = call.edit(|session| {
                 for point in points {
                     if let Some(state) = material(&mut shell, point, |p| {
-                        let sample = pattern.sample(p);
+                        let (source, blocks) = session.registry();
+                        let sample = pattern.sample_at(p, source, blocks, None)?;
                         let state = formula.block(session, p, sample.state)?;
                         if let Some(tag) = sample.tag
                             && state == Some(sample.state)

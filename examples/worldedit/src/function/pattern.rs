@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: sk89q, WorldEdit team and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
+mod apply;
 mod choices;
 mod repeating;
 use super::{BlockCatalog, parts};
@@ -40,6 +41,7 @@ impl Noise {
 #[derive(Debug)]
 pub(crate) enum Pattern {
     Clipboard(Repeating),
+    Apply(Box<apply::Applying>),
     States {
         ids: Box<[StateId]>,
         noise: Noise,
@@ -72,6 +74,18 @@ impl Pattern {
         arg: &str,
         remaining: &mut usize,
     ) -> Result<Self> {
+        if let Some(value) = input.strip_prefix('^') {
+            if value.len() - value.trim_start_matches('^').len() >= 32 {
+                return Err(Error::bad_value(
+                    arg,
+                    "Pattern is nested too deeply.",
+                    "any pattern",
+                ));
+            }
+            return apply::Applying::parse(value, arg, |input| {
+                Self::single(blocks, source, clipboard, input, arg, remaining)
+            });
+        }
         if input.starts_with("##") || input.starts_with('*') {
             return choices::choices(blocks, source, input, arg, remaining);
         }
@@ -140,8 +154,41 @@ impl Pattern {
         &mut choices[index].1
     }
 
-    pub fn sample(&mut self, at: Point) -> Sample<'_> {
+    pub fn reads_blocks(&self) -> bool {
         match self {
+            Self::Apply(_) => true,
+            Self::Random { choices, .. } => {
+                choices.iter().any(|(_, pattern)| pattern.reads_blocks())
+            }
+            _ => false,
+        }
+    }
+
+    pub(crate) fn sample_at(
+        &mut self,
+        at: Point,
+        source: &mut Context,
+        blocks: &mut BlockCatalog,
+        before: Option<StateId>,
+    ) -> Result<Sample<'_>> {
+        self.sample_with(at, |apply| apply.sample(at, source, blocks, before))
+    }
+
+    #[cfg(test)]
+    pub fn sample(&mut self, at: Point) -> Sample<'_> {
+        self.sample_with(at, |_| {
+            unreachable!("extent-dependent pattern without a source")
+        })
+        .expect("pure pattern")
+    }
+
+    fn sample_with(
+        &mut self,
+        at: Point,
+        resolve: impl FnOnce(&mut apply::Applying) -> Result<StateId>,
+    ) -> Result<Sample<'_>> {
+        Ok(match self {
+            Self::Apply(apply) => Sample::block(resolve(apply)?),
             Self::Block(block) => Sample::block(*block),
             Self::Clipboard(pattern) => pattern.sample(at),
             Self::States { ids, noise } => {
@@ -152,7 +199,7 @@ impl Pattern {
                 choices,
                 total,
                 noise,
-            } => Self::choose(choices, noise.sample(*total)).sample(at),
-        }
+            } => Self::choose(choices, noise.sample(*total)).sample_with(at, resolve)?,
+        })
     }
 }

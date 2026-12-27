@@ -5,6 +5,7 @@ use super::{BlockCatalog, BlockInfo, parts, split_state};
 use crate::{Error, Result};
 use fabric::java::Java;
 use fabric::server::{blocks::StateId, commands::Context};
+pub(super) use state::resolve_properties;
 
 pub(crate) fn tail(input: &str) -> (&str, &str) {
     let blocks = crate::util::string::split_outside_brackets(input, |c| c == ',');

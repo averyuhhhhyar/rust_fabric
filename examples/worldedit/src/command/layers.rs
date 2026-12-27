@@ -156,11 +156,15 @@ pub(super) fn flora(call: &mut Call, args: &mut Arguments) -> Result<()> {
                 if !selection.covers_column(at) || noise.sample(100.) > density {
                     return Ok(false);
                 }
-                let plant = match terrain[&states[index]] {
-                    Terrain::Grass => temperate.sample(at).state,
-                    Terrain::Sand => desert.sample(at).state,
+                let pattern = match terrain[&states[index]] {
+                    Terrain::Grass => &mut temperate,
+                    Terrain::Sand => &mut desert,
                     _ => return Ok(false),
                 };
+                let (source, blocks) = edit.registry();
+                let plant = pattern
+                    .sample_at(at, source, blocks, Some(states[index]))?
+                    .state;
                 let above = at + Point::UP;
                 edit.set_known(above, plant, scan.index(above).map(|i| states[i]))?;
                 // GroundFunction counts successful applications, including air
