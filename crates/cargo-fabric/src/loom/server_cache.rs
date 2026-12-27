@@ -15,6 +15,8 @@ pub(super) fn configured(
     let Some(value) = value.filter(|_| test && side == "server") else {
         return Ok(None);
     };
+    // TODO: Validate POSIX ownership, mode, locking and atomic moves on macOS.
+    // Windows needs equivalent ACL checks and tests for open-file replacement.
     ensure!(
         cfg!(target_os = "linux"),
         "RUST_FABRIC_TEST_SERVER_CACHE currently requires Linux"
@@ -93,11 +95,8 @@ fn checked_shared_server_cache() -> Result<()> {
     fs::DirBuilder::new().mode(0o700).create(&cache)?;
     fs::create_dir(cache.join("nested"))?;
     symlink(cache.join("nested"), &game)?;
-    let mut cmd = super::gradle(&Tools::new(true)?, root)?;
-    prepare(root, &mut cmd, &cache)?;
-    cmd.args(["prepareServerCache", "-PgameTest", "-PmodJar=unused.jar"])
-        .arg(format!("-PgameDir={}", game.display()));
-    let mut run = |error: Option<&str>| -> Result<()> {
+    let tools = Tools::new(true)?;
+    let invoke = |cmd: &mut Command, error: Option<&str>| -> Result<()> {
         let output = cmd.output()?;
         let logs = format!(
             "{}{}",
@@ -111,6 +110,29 @@ fn checked_shared_server_cache() -> Result<()> {
         Ok(())
     };
 
+    // No server script or pin file is present yet. An accidental client
+    // property must be rejected without configuring the server cache.
+    let mut client = super::gradle(&tools, root)?;
+    client
+        .args([
+            "fabricClient",
+            "--dry-run",
+            "-PgameTest",
+            "-PmodJar=unused.jar",
+            "-PrustFabricSharedServer=invalid",
+        ])
+        .arg(format!("-PgameDir={}", game.display()));
+    invoke(&mut client, Some("requires a single dedicated test task"))?;
+
+    let command = |mode: &str| -> Result<Command> {
+        let mut cmd = super::gradle(&tools, root)?;
+        prepare(root, &mut cmd, &cache)?;
+        cmd.args(["prepareServerCache", mode, "-PmodJar=unused.jar"])
+            .arg(format!("-PgameDir={}", game.display()));
+        Ok(cmd)
+    };
+    let mut cmd = command("-PgameTest")?;
+    let mut run = |error| invoke(&mut cmd, error);
     run(Some("test profile must be separate directories"))?;
     fs::remove_file(&game)?;
     fs::create_dir(&game)?;
@@ -123,6 +145,7 @@ fn checked_shared_server_cache() -> Result<()> {
         .join("versions/26.4.1/server-26.4.1.jar");
     let hash = file_hash(&member)?;
     let first = member.metadata()?;
+    invoke(&mut command("-PtestHost=dedicated")?, None)?;
     run(None)?;
     assert_eq!(first.ino(), member.metadata()?.ino());
     assert_eq!(first.modified()?, member.metadata()?.modified()?);

@@ -78,8 +78,14 @@ if (providers.gradleProperty('modJar').isPresent()) {
         launch(it, false)
     }
     if (providers.gradleProperty('rustFabricSharedServer').isPresent()) {
-        if (!gameTest && providers.gradleProperty('testHost').orNull != 'dedicated') {
-            throw new GradleException('The shared server cache is only for dedicated tests')
+        // Client GameTests also set -PgameTest. Reject conflicting requests
+        // before applying the script or resolving any server-only inputs.
+        def host = providers.gradleProperty('testHost').orNull
+        def dedicated = gameTest ? (host == null || host == 'gametest') : host == 'dedicated'
+        def requested = gradle.startParameter.taskNames
+        def allowed = ['fabricServer', ':fabricServer', 'prepareServerCache', ':prepareServerCache']
+        if (!dedicated || requested.size() != 1 || !allowed.contains(requested.first())) {
+            throw new GradleException('The shared server cache requires a single dedicated test task')
         }
         // Loom resolves the game provider during project evaluation.
         afterEvaluate { apply from: 'shared-server.gradle' }
