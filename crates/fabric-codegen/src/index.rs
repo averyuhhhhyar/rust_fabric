@@ -40,7 +40,8 @@ fn result(api: &Projection, member: &Member) -> Result<String> {
         .rsplit(')')
         .next()
         .context("missing result type")?;
-    let value = match desc {
+    let element = crate::lists::result_descriptor(member)?;
+    let value = match element.as_deref().unwrap_or(desc) {
         "V" => "()".into(),
         "Ljava/lang/String;" => "String".into(),
         "[Ljava/lang/String;" => "Vec<String>".into(),
@@ -198,8 +199,41 @@ pub fn lookup(query: &str) -> Result<Vec<ApiEntry>> {
         let module = class.module.as_deref().unwrap_or("minecraft");
         let root = match name.as_str() {
             _ if module == "fabric-rendering-v1" => "fabric::minecraft::client",
-            "PacketSender" => "fabric::networking",
-            "EffectEventContext" => "fabric::entity",
+            // These three contracts are projected to copied callback data.
+            // The raw views are internal and have no public Rust type path.
+            "PermissionContext" | "PermissionNode" | "ContainerItemContext" => continue,
+            "Advancement"
+            | "AdvancementBuilder"
+            | "AdvancementHolder"
+            | "AdvancementRegistry"
+            | "AdvancementSource"
+            | "DimensionHolder"
+            | "DynamicRegistryView"
+            | "EnvironmentAttributeMap"
+            | "EnvironmentAttributes"
+            | "Identifier"
+            | "LookupProvider"
+            | "LootContext"
+            | "LootDrops"
+            | "LootTable"
+            | "LootTableBuilder"
+            | "LootTableHolder"
+            | "LootTableRegistry"
+            | "LootTableSource"
+            | "ResourceManager"
+            | "SynchronizedRecipes" => "fabric::data",
+            "GameProfile" | "Instant" | "ChannelList" | "LoginPacketSender"
+            | "LoginSynchronizer" | "PacketSender" => "fabric::networking",
+            "BlockTransformData"
+            | "BlockTransforms"
+            | "CreativeTabOutput"
+            | "CreativeTabVisibility"
+            | "EnchantingContext"
+            | "ItemComponentContext"
+            | "ResourceSource"
+            | "TooltipLines" => "fabric::item",
+            "DefaultAttributeContext" | "EffectEventContext" => "fabric::entity",
+            "ClientCommandDispatcher" => "fabric::minecraft::client",
             "Gui" | "Screen" => "fabric::minecraft::client::gui",
             name if screen(name) => "fabric::minecraft::client::gui",
             _ if class.java.starts_with("net.minecraft.client.") => "fabric::minecraft::client",
@@ -273,6 +307,36 @@ pub fn lookup(query: &str) -> Result<Vec<ApiEntry>> {
         (
             "content.fluids.drain.v1",
             "fluid::FluidPort::drain_hand(&Player, InteractionHand, FluidKey, u64, Transfer) -> Result<Option<u64>> [write]",
+            "storage.StorageUtil.move",
+        ),
+        (
+            "content.item_store",
+            "BlockEntity::item_store(ItemStore) -> BlockEntity",
+            "item.ItemStorage.SIDED",
+        ),
+        (
+            "content.resource_tank",
+            "BlockEntity::resource_tank(ResourceTank) -> BlockEntity",
+            "storage.base.SingleSlotStorage",
+        ),
+        (
+            "content.resource_read",
+            "resource::ResourcePort::snapshot(&impl LookupLevel) -> Result<Option<Vec<ResourceView>>>",
+            "storage.Storage.iterator",
+        ),
+        (
+            "content.resources.insert.v1",
+            "resource::ResourcePort::insert(&impl LookupLevel, u64, Transfer) -> Result<Option<u64>> [write]",
+            "storage.Storage.insert",
+        ),
+        (
+            "content.resources.extract.v1",
+            "resource::ResourcePort::extract(&impl LookupLevel, u64, Transfer) -> Result<Option<u64>> [write]",
+            "storage.Storage.extract",
+        ),
+        (
+            "content.resources.move.v1",
+            "resource::ResourcePort::move_to(&impl LookupLevel, ResourcePort, u64, Transfer) -> Result<Option<u64>> [write]",
             "storage.StorageUtil.move",
         ),
         (
@@ -599,6 +663,27 @@ pub fn lookup(query: &str) -> Result<Vec<ApiEntry>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn callback_list_views_have_importable_paths_and_typed_results() -> Result<()> {
+        let entries = lookup("")?;
+        for (module, name, elem) in [
+            ("networking", "ChannelList", "Identifier"),
+            ("item", "BlockTransforms", "BlockTransformData"),
+            ("data", "LootDrops", "ItemStack"),
+            ("item", "TooltipLines", "Component"),
+        ] {
+            assert!(entries.iter().any(|e| e.key == format!("type.{name}")
+                && e.rust == format!("fabric::{module}::{name}")));
+            let method = entries
+                .iter()
+                .find(|e| e.key == format!("method.{name}.get"))
+                .unwrap();
+            assert_eq!(method.java, "java.util.List.get (I)Ljava/lang/Object;");
+            assert_eq!(method.rust, format!("{name}::get(i32) -> Result<{elem}>"));
+        }
+        Ok(())
+    }
+
     #[test]
     fn a_mutator_with_a_result_is_still_a_write() -> Result<()> {
         for method in ["ItemStack::split(", "Player::add_item(", "Slot::remove("] {

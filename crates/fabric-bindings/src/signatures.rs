@@ -1,5 +1,5 @@
 // Generated Rust signatures for the complete validated API.
-const SIGNATURES_API: u64 = 6612533774507079856u64;
+const SIGNATURES_API: u64 = 8986721349385120419u64;
 #[cfg(rf_facade)]
 mod signatures {
     #[cfg(not(rf_live = "type.Advancement"))]
@@ -26,6 +26,8 @@ mod signatures {
     opaque!(BlockPos);
     #[cfg(not(rf_live = "type.BlockState"))]
     opaque!(BlockState);
+    #[cfg(not(rf_live = "type.BlockTransformData"))]
+    opaque!(BlockTransformData);
     #[cfg(not(rf_live = "type.BlockTransforms"))]
     opaque!(BlockTransforms);
     #[cfg(not(rf_live = "type.Camera"))]
@@ -283,6 +285,15 @@ impl<'frame, 'local> AdvancementBuilder<'frame, 'local> {
     pub fn sends_telemetry_event(&self) -> Result<AdvancementBuilder<'frame, 'local>> {
         let _ = ();
         omitted("__rustfabric_use_v2[method.AdvancementBuilder.sends_telemetry_event]__")
+    }
+    #[cfg(not(rf_live = "method.AdvancementBuilder.build"))]
+    #[inline]
+    pub fn build(
+        &self,
+        arg0: &Identifier<'frame, 'local>,
+    ) -> Result<AdvancementHolder<'frame, 'local>> {
+        let _ = (arg0,);
+        omitted("__rustfabric_use_v2[method.AdvancementBuilder.build]__")
     }
 }
 ///net.minecraft.advancements.AdvancementHolder
@@ -649,6 +660,14 @@ impl<'frame, 'local> BlockState<'frame, 'local> {
         omitted("__rustfabric_use_v2[method.BlockState.has_block_entity]__")
     }
 }
+///net.minecraft.core.component.BlockTransformer$BlockTransformData
+pub type BlockTransformData<'frame, 'local> = View<
+    'frame,
+    'local,
+    raw::BlockTransformData<'local>,
+>;
+#[cfg(rf_facade)]
+impl<'frame, 'local> BlockTransformData<'frame, 'local> {}
 ///java.util.List
 pub type BlockTransforms<'frame, 'local> = View<
     'frame,
@@ -656,7 +675,44 @@ pub type BlockTransforms<'frame, 'local> = View<
     raw::BlockTransforms<'local>,
 >;
 #[cfg(rf_facade)]
-impl<'frame, 'local> BlockTransforms<'frame, 'local> {}
+impl<'frame, 'local> BlockTransforms<'frame, 'local> {
+    #[cfg(not(rf_live = "method.BlockTransforms.size"))]
+    #[inline]
+    pub fn size(&self) -> Result<i32> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.BlockTransforms.size]__")
+    }
+    #[cfg(not(rf_live = "method.BlockTransforms.is_empty"))]
+    #[inline]
+    pub fn is_empty(&self) -> Result<bool> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.BlockTransforms.is_empty]__")
+    }
+    #[cfg(not(rf_live = "method.BlockTransforms.get"))]
+    #[inline]
+    pub fn get(&self, arg0: i32) -> Result<BlockTransformData<'frame, 'local>> {
+        let _ = (arg0,);
+        omitted("__rustfabric_use_v2[method.BlockTransforms.get]__")
+    }
+    #[cfg(not(rf_live = "method.BlockTransforms.add"))]
+    #[inline]
+    pub fn add(&self, arg0: &BlockTransformData<'frame, 'local>) -> Result<bool> {
+        let _ = (arg0,);
+        omitted("__rustfabric_use_v2[method.BlockTransforms.add]__")
+    }
+    #[cfg(not(rf_live = "method.BlockTransforms.remove"))]
+    #[inline]
+    pub fn remove(&self, arg0: i32) -> Result<BlockTransformData<'frame, 'local>> {
+        let _ = (arg0,);
+        omitted("__rustfabric_use_v2[method.BlockTransforms.remove]__")
+    }
+    #[cfg(not(rf_live = "method.BlockTransforms.clear"))]
+    #[inline]
+    pub fn clear(&self) -> Result<()> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.BlockTransforms.clear]__")
+    }
+}
 pub enum BookViewScreen {}
 impl projected::Screen for BookViewScreen {}
 impl EventScreen for BookViewScreen {
@@ -700,7 +756,26 @@ impl<'frame, 'local> Camera<'frame, 'local> {
 ///java.util.List
 pub type ChannelList<'frame, 'local> = View<'frame, 'local, raw::ChannelList<'local>>;
 #[cfg(rf_facade)]
-impl<'frame, 'local> ChannelList<'frame, 'local> {}
+impl<'frame, 'local> ChannelList<'frame, 'local> {
+    #[cfg(not(rf_live = "method.ChannelList.size"))]
+    #[inline]
+    pub fn size(&self) -> Result<i32> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.ChannelList.size]__")
+    }
+    #[cfg(not(rf_live = "method.ChannelList.is_empty"))]
+    #[inline]
+    pub fn is_empty(&self) -> Result<bool> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.ChannelList.is_empty]__")
+    }
+    #[cfg(not(rf_live = "method.ChannelList.get"))]
+    #[inline]
+    pub fn get(&self, arg0: i32) -> Result<Identifier<'frame, 'local>> {
+        let _ = (arg0,);
+        omitted("__rustfabric_use_v2[method.ChannelList.get]__")
+    }
+}
 pub enum ChatScreen {}
 impl projected::Screen for ChatScreen {}
 impl EventScreen for ChatScreen {
@@ -3608,7 +3683,44 @@ impl<'frame, 'local> LootContext<'frame, 'local> {
 ///java.util.List
 pub type LootDrops<'frame, 'local> = View<'frame, 'local, raw::LootDrops<'local>>;
 #[cfg(rf_facade)]
-impl<'frame, 'local> LootDrops<'frame, 'local> {}
+impl<'frame, 'local> LootDrops<'frame, 'local> {
+    #[cfg(not(rf_live = "method.LootDrops.size"))]
+    #[inline]
+    pub fn size(&self) -> Result<i32> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.LootDrops.size]__")
+    }
+    #[cfg(not(rf_live = "method.LootDrops.is_empty"))]
+    #[inline]
+    pub fn is_empty(&self) -> Result<bool> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.LootDrops.is_empty]__")
+    }
+    #[cfg(not(rf_live = "method.LootDrops.get"))]
+    #[inline]
+    pub fn get(&self, arg0: i32) -> Result<ItemStack<'frame, 'local>> {
+        let _ = (arg0,);
+        omitted("__rustfabric_use_v2[method.LootDrops.get]__")
+    }
+    #[cfg(not(rf_live = "method.LootDrops.add"))]
+    #[inline]
+    pub fn add(&self, arg0: &ItemStack<'frame, 'local>) -> Result<bool> {
+        let _ = (arg0,);
+        omitted("__rustfabric_use_v2[method.LootDrops.add]__")
+    }
+    #[cfg(not(rf_live = "method.LootDrops.remove"))]
+    #[inline]
+    pub fn remove(&self, arg0: i32) -> Result<ItemStack<'frame, 'local>> {
+        let _ = (arg0,);
+        omitted("__rustfabric_use_v2[method.LootDrops.remove]__")
+    }
+    #[cfg(not(rf_live = "method.LootDrops.clear"))]
+    #[inline]
+    pub fn clear(&self) -> Result<()> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.LootDrops.clear]__")
+    }
+}
 ///net.minecraft.world.level.storage.loot.LootTable
 pub type LootTable<'frame, 'local> = View<'frame, 'local, raw::LootTable<'local>>;
 #[cfg(rf_facade)]
@@ -3629,6 +3741,12 @@ impl<'frame, 'local> LootTableBuilder<'frame, 'local> {
     ) -> Result<LootTableBuilder<'frame, 'local>> {
         let _ = (arg0,);
         omitted("__rustfabric_use_v2[method.LootTableBuilder.set_random_sequence]__")
+    }
+    #[cfg(not(rf_live = "method.LootTableBuilder.build"))]
+    #[inline]
+    pub fn build(&self) -> Result<LootTable<'frame, 'local>> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.LootTableBuilder.build]__")
     }
 }
 ///net.minecraft.core.Holder
@@ -5333,7 +5451,44 @@ impl<'frame, 'local> TooltipFlag<'frame, 'local> {
 ///java.util.List
 pub type TooltipLines<'frame, 'local> = View<'frame, 'local, raw::TooltipLines<'local>>;
 #[cfg(rf_facade)]
-impl<'frame, 'local> TooltipLines<'frame, 'local> {}
+impl<'frame, 'local> TooltipLines<'frame, 'local> {
+    #[cfg(not(rf_live = "method.TooltipLines.size"))]
+    #[inline]
+    pub fn size(&self) -> Result<i32> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.TooltipLines.size]__")
+    }
+    #[cfg(not(rf_live = "method.TooltipLines.is_empty"))]
+    #[inline]
+    pub fn is_empty(&self) -> Result<bool> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.TooltipLines.is_empty]__")
+    }
+    #[cfg(not(rf_live = "method.TooltipLines.get"))]
+    #[inline]
+    pub fn get(&self, arg0: i32) -> Result<Component<'frame, 'local>> {
+        let _ = (arg0,);
+        omitted("__rustfabric_use_v2[method.TooltipLines.get]__")
+    }
+    #[cfg(not(rf_live = "method.TooltipLines.add"))]
+    #[inline]
+    pub fn add(&self, arg0: &Component<'frame, 'local>) -> Result<bool> {
+        let _ = (arg0,);
+        omitted("__rustfabric_use_v2[method.TooltipLines.add]__")
+    }
+    #[cfg(not(rf_live = "method.TooltipLines.remove"))]
+    #[inline]
+    pub fn remove(&self, arg0: i32) -> Result<Component<'frame, 'local>> {
+        let _ = (arg0,);
+        omitted("__rustfabric_use_v2[method.TooltipLines.remove]__")
+    }
+    #[cfg(not(rf_live = "method.TooltipLines.clear"))]
+    #[inline]
+    pub fn clear(&self) -> Result<()> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.TooltipLines.clear]__")
+    }
+}
 ///net.minecraft.world.item.context.UseOnContext
 pub type UseOnContext<'frame, 'local> = View<'frame, 'local, raw::UseOnContext<'local>>;
 #[cfg(rf_facade)]
@@ -5482,6 +5637,7 @@ pub enum Stored<'frame, 'local> {
     BlockOutlineRenderState(BlockOutlineRenderState<'frame, 'local>),
     BlockPos(BlockPos<'frame, 'local>),
     BlockState(BlockState<'frame, 'local>),
+    BlockTransformData(BlockTransformData<'frame, 'local>),
     BlockTransforms(BlockTransforms<'frame, 'local>),
     Camera(Camera<'frame, 'local>),
     ChannelList(ChannelList<'frame, 'local>),

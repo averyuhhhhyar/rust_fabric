@@ -294,7 +294,16 @@ fn register(key: BlockKey<'_>, block: Block) -> Result<(), RegistrationError> {
         block.validate()?;
         // u16 key length, ASCII key, flags, light, sound and optional strength and entity data.
         let tank = block.entity.and_then(|entity| entity.tank);
+        let resource = block.entity.and_then(|entity| entity.resource);
+        if resource.is_some_and(|tank| {
+            tank.key.as_str().split_once(':').map(|(ns, _)| ns) != Some(batch.owner)
+        }) {
+            return Err(RegistrationError::ForeignNamespace);
+        }
+        let store = block.entity.and_then(|entity| entity.items);
         let fixed = 5
+            + usize::from(store.is_some()) * 3
+            + resource.map_or(0, |tank| 11 + tank.key.as_str().len())
             + usize::from(block.strength.is_some()) * 8
             + usize::from(block.entity.is_some()) * 4
             + usize::from(tank.is_some()) * 9;
@@ -317,9 +326,12 @@ fn register(key: BlockKey<'_>, block: Block) -> Result<(), RegistrationError> {
         if let Some(handler) = block.on_use {
             batch.handlers.uses.push(handler);
         }
+        // The high nibble of the light byte extends the eight option bits.
+        let light =
+            block.light | (u8::from(resource.is_some()) << 4) | (u8::from(store.is_some()) << 5);
         batch
             .bytes
-            .extend([flags, block.light, block.sound.map_or(0, |s| s as u8)]);
+            .extend([flags, light, block.sound.map_or(0, |s| s as u8)]);
         if let Some((time, resistance)) = block.strength {
             batch.bytes.extend(time.to_be_bytes());
             batch.bytes.extend(resistance.to_be_bytes());
@@ -329,6 +341,16 @@ fn register(key: BlockKey<'_>, block: Block) -> Result<(), RegistrationError> {
             if let Some(tank) = tank {
                 batch.bytes.extend(tank.capacity.to_be_bytes());
                 batch.bytes.push(tank.mask);
+            }
+            if let Some(tank) = resource {
+                let key = tank.key.as_str();
+                batch.bytes.extend((key.len() as u16).to_be_bytes());
+                batch.bytes.extend_from_slice(key.as_bytes());
+                batch.bytes.extend(tank.capacity.to_be_bytes());
+                batch.bytes.push(tank.mask);
+            }
+            if let Some(store) = store {
+                batch.bytes.extend([store.slots, store.limit, store.mask]);
             }
             if let Some(tick) = entity.tick {
                 batch.handlers.ticks.push(tick);
@@ -435,6 +457,58 @@ mod tests {
             -2
         );
         assert_eq!(take(&mut [0; 32]), -1);
+    }
+
+    #[test]
+    fn bounded_item_slots_keep_their_declaration_order() {
+        use super::super::inventory::ItemStore;
+        for (slots, limit) in [(0, 1), (55, 1), (1, 100), (1, 0)] {
+            assert!(ItemStore::new(slots, limit).is_none());
+        }
+        let mut entity = super::super::BlockEntity::new(0);
+        entity.items = ItemStore::new(54, 99).unwrap().sides(&[]);
+        let block = BlockKey::parse("a:c").unwrap();
+        assert_eq!(
+            initialize("a", || {
+                register(block, Block::new().block_entity(entity)).unwrap();
+                0
+            }),
+            0
+        );
+        let mut bytes = [0; 32];
+        let n = take(&mut bytes);
+        assert_eq!(
+            &bytes[..n as usize],
+            b"RFB1\0\x03a:c\x20\x20\0\0\0\0\0\x36\x63\0"
+        );
+    }
+
+    #[test]
+    fn resource_descriptors_protect_ownership_and_escape_light_bits() {
+        use super::super::resource::{ResourceKey, ResourceTank};
+        let block = BlockKey::parse("a:c").unwrap();
+        let build = |id| {
+            let mut entity = super::super::BlockEntity::new(-1);
+            entity.resource = ResourceTank::new(ResourceKey::parse(id).unwrap(), 40);
+            Block::new().light(15).block_entity(entity)
+        };
+        assert_eq!(
+            initialize("a", || {
+                assert_eq!(
+                    register(block, build("other:charge")),
+                    Err(RegistrationError::ForeignNamespace)
+                );
+                register(block, build("a:charge")).unwrap();
+                0
+            }),
+            0
+        );
+        let mut bytes = [0; 64];
+        let n = take(&mut bytes);
+        assert_eq!(
+            &bytes[..n as usize],
+            b"RFB1\0\x03a:c\x20\x1f\0\xff\xff\xff\xff\0\x08a:charge\0\0\0\0\0\0\0\x28\x3f"
+        );
     }
 
     #[test]

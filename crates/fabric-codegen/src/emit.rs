@@ -125,6 +125,10 @@ pub fn bindings(
                 .rsplit(')')
                 .next()
                 .context("missing descriptor")?;
+            // java.util.List returns Object. Use the verified SAM element
+            // type for the Rust result, dependency graph and worker routing.
+            let element = crate::lists::result_descriptor(m)?;
+            let desc = element.as_deref().unwrap_or(desc);
             let is_reference = desc.starts_with(['L', '[']);
             ensure!(
                 m.write || desc != "V",
@@ -166,7 +170,12 @@ pub fn bindings(
                 continue;
             }
             let check = (is_reference && !m.nullable).then(|| quote!(non_null = true,));
-            if m.is_method {
+            if spec.callback_only {
+                // The jni crate supplies the actual erased List methods.
+                if desc == "V" {
+                    convert = quote!(list.clear(&env));
+                }
+            } else if m.is_method {
                 methods.push(quote!(fn #func { name = #name, sig = (#(#args),*) -> #raw, #check }));
             } else {
                 fields.push(quote!(#func { name = #name, sig = #raw, get = #func, #check }));
@@ -195,8 +204,11 @@ pub fn bindings(
                 quote!(&env)
             };
             let remote = routed_call(projection, m, desc, &ty, &func)?;
-            let read =
-                (desc != "V").then(|| quote!(let value = raw.#func(#receiver, #(#arg_names),*)?;));
+            let read = if spec.callback_only {
+                Some(crate::lists::invoke(m))
+            } else {
+                (desc != "V").then(|| quote!(let value = raw.#func(#receiver, #(#arg_names),*)?;))
+            };
             wrappers.push(quote! {
                 #[doc = #doc]
                 #[inline]

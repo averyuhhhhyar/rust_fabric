@@ -493,6 +493,10 @@ fn bridge(m: &Mod, libs: &[Library], plan: &Plan) -> Result<String> {
     } else {
         String::new()
     };
+    let data = selected(
+        include_str!("../../../java/bridge/content/ServerData.java.in"),
+        |key| plan.includes(key),
+    );
     let rules = if plan.includes("content.rules") {
         install.insert_str(0, "if (kind == 1) ContentRules.install();\n            ");
         selected(
@@ -537,7 +541,7 @@ fn bridge(m: &Mod, libs: &[Library], plan: &Plan) -> Result<String> {
         .replace(
             "@HELPERS@",
             &format!(
-                "{}{storage}{lookups}{attachments}{rules}{menus}{held}{decorators}",
+                "{}{storage}{lookups}{attachments}{data}{rules}{menus}{held}{decorators}",
                 game_data(plan)
             ),
         )
@@ -1041,12 +1045,12 @@ fn check_native_resources(
         (
             "storageSnapshot",
             plan.includes("content.storage_read"),
-            "(Ljava/lang/Object;IIIIZ)[B",
+            "(Ljava/lang/Object;IIIIILjava/lang/String;)[B",
         ),
         (
             "storageTransfer",
             plan.includes("content.storage_write"),
-            "(Ljava/lang/Object;IIIIZLjava/lang/String;JIIIIII)J",
+            "(Ljava/lang/Object;IIIIILjava/lang/String;JIIIIII)J",
         ),
         (
             "blockLookup",
@@ -1067,6 +1071,11 @@ fn check_native_resources(
             "attachmentWrite",
             plan.includes("content.attachments.set.v1"),
             "(Ljava/lang/Object;IJ)J",
+        ),
+        (
+            "serverData",
+            plan.includes("content.server_data"),
+            "(Ljava/lang/Object;Ljava/lang/String;)[B",
         ),
         (
             "ruleRead",

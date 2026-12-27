@@ -1,13 +1,13 @@
     // @if content.storage_read
-    private static byte[] storageSnapshot(Object world, int x, int y, int z, int face, boolean item)
+    private static byte[] storageSnapshot(Object world, int x, int y, int z, int face, int family, String channel)
             throws java.io.IOException {
-        return StorageAccess.storageSnapshot(world, x, y, z, face, item);
+        return StorageAccess.storageSnapshot(world, x, y, z, face, family, channel);
     }
     // @end
     // @if content.storage_write
-    private static long storageTransfer(Object world, int x, int y, int z, int face, boolean item, String resource,
+    private static long storageTransfer(Object world, int x, int y, int z, int face, int family, String resource,
             long amount, int policy, int operation, int tx, int ty, int tz, int targetFace) {
-        return StorageAccess.storageTransfer(world, x, y, z, face, item, resource, amount, policy, operation,
+        return StorageAccess.storageTransfer(world, x, y, z, face, family, resource, amount, policy, operation,
             tx, ty, tz, targetFace);
     }
     // @end
@@ -20,7 +20,7 @@
     // Standalone verification loads NativeBridge without Minecraft or Fabric.
     // Resolve game classes only once a live callback actually requests this helper.
     private static final class StorageAccess {
-        // Both transfer families use fresh world lookups and the same transaction contract.
+        // All transfer families use fresh world lookups and the same transaction contract.
         private static final net.minecraft.core.Direction[] STORAGE_SIDES = net.minecraft.core.Direction.values();
 
         private static <T> net.fabricmc.fabric.api.transfer.v1.storage.Storage<T> storageAt(
@@ -37,38 +37,45 @@
         }
 
         // @if content.storage_read
-        private static byte[] storageSnapshot(Object world, int x, int y, int z, int face, boolean item)
+        private static byte[] storageSnapshot(Object world, int x, int y, int z, int face, int family, String channel)
                 throws java.io.IOException {
             // @if content.inventory_read
-            if (item) {
+            if (family == 1) {
                 var lookup = net.fabricmc.fabric.api.transfer.v1.item.ItemStorage.SIDED;
-                return storageViews(storageAt(world, x, y, z, face, lookup), net.minecraft.core.registries.BuiltInRegistries.ITEM);
+                return storageViews(storageAt(world, x, y, z, face, lookup), v -> net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(v.getObject()));
             }
             // @end
             // @if content.fluid_read
-            if (!item) {
+            if (family == 0) {
                 var lookup = net.fabricmc.fabric.api.transfer.v1.fluid.FluidStorage.SIDED;
-                return storageViews(storageAt(world, x, y, z, face, lookup), net.minecraft.core.registries.BuiltInRegistries.FLUID);
+                return storageViews(storageAt(world, x, y, z, face, lookup), v -> net.minecraft.core.registries.BuiltInRegistries.FLUID.getKey(v.getObject()));
+            }
+            // @end
+            // @if content.resource_read
+            if (family == 2) {
+                var lookup = ContentResourceLookup.get(net.minecraft.resources.Identifier.parse(channel));
+                return storageViews(storageAt(world, x, y, z, face, lookup), id -> id);
             }
             // @end
             throw new LinkageError("Unselected storage snapshot");
         }
 
-        private static <R, V extends net.fabricmc.fabric.api.transfer.v1.storage.TransferVariant<R>> byte[] storageViews(
+        private static <V> byte[] storageViews(
                 net.fabricmc.fabric.api.transfer.v1.storage.Storage<V> storage,
-                net.minecraft.core.Registry<R> registry) throws java.io.IOException {
+                java.util.function.Function<V, net.minecraft.resources.Identifier> key) throws java.io.IOException {
             if (storage == null) return null;
             var bytes = new java.io.ByteArrayOutputStream();
             var output = new java.io.DataOutputStream(bytes);
             for (var view : storage) {
                 var variant = view.getResource();
-                String name = view.isResourceBlank() ? "" : registry.getKey(variant.getObject()).toString();
+                String name = view.isResourceBlank() ? "" : key.apply(variant).toString();
                 if (name.length() > 65535 || bytes.size() + 19 + name.length() > (1 << 20)) {
                     throw new IllegalStateException("Storage snapshot exceeds the transfer limit");
                 }
                 output.writeShort(name.length());
                 output.writeBytes(name);
-                output.writeBoolean(variant.hasComponents());
+                output.writeBoolean(variant instanceof net.fabricmc.fabric.api.transfer.v1.storage.TransferVariant<?> typed
+                    && typed.hasComponents());
                 output.writeLong(view.getAmount());
                 output.writeLong(view.getCapacity());
             }
@@ -77,14 +84,25 @@
         // @end
 
         // @if content.storage_write
-        private static long storageTransfer(Object world, int x, int y, int z, int face, boolean item, String resource,
+        private static long storageTransfer(Object world, int x, int y, int z, int face, int family, String resource,
                 long amount, int policy, int operation, int tx, int ty, int tz, int targetFace) {
             if (amount < 0 || policy < 0 || policy > 2 || net.fabricmc.fabric.api.transfer.v1.transaction.Transaction.isOpen()) {
                 return -2;
             }
             var id = net.minecraft.resources.Identifier.parse(resource);
+            // @if content.resource_write
+            if (family == 2) {
+                var lookup = ContentResourceLookup.get(id);
+                var source = storageAt(world, x, y, z, face, lookup);
+                // @if content.resources.move.v1
+                if (operation == 2) return storageUpdate(source, storageAt(world, tx, ty, tz, targetFace, lookup),
+                    id, amount, policy, operation);
+                // @end
+                return storageUpdate(source, null, id, amount, policy, operation);
+            }
+            // @end
             // @if content.inventory_write
-            if (item) {
+            if (family == 1) {
                 var type = net.minecraft.core.registries.BuiltInRegistries.ITEM.getOptional(id).orElse(null);
                 if (type == null) return -2;
                 var variant = net.fabricmc.fabric.api.transfer.v1.item.ItemVariant.of(type);
@@ -99,7 +117,7 @@
             }
             // @end
             // @if content.fluid_write
-            if (!item) {
+            if (family == 0) {
                 var type = net.minecraft.core.registries.BuiltInRegistries.FLUID.getOptional(id).orElse(null);
                 if (type == null) return -2;
                 var variant = net.fabricmc.fabric.api.transfer.v1.fluid.FluidVariant.of(type);

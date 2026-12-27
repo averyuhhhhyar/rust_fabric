@@ -18,6 +18,30 @@ pub(super) fn compile(m: &Mod, plan: &Plan, tmp: &Path, javac: &mut Command) -> 
             javac,
         )?;
     }
+    if plan.includes("content.item_store") {
+        hooks::source(
+            tmp,
+            &format!("{}.ContentInventory", m.namespace),
+            include_str!("../../../../java/bridge/content/ContentInventory.java.in"),
+            javac,
+        )?;
+    }
+    if plan.includes("content.resource_lookup") {
+        hooks::source(
+            tmp,
+            &format!("{}.ContentResourceLookup", m.namespace),
+            include_str!("../../../../java/bridge/content/ContentResourceLookup.java.in"),
+            javac,
+        )?;
+    }
+    if plan.includes("content.resource_tank") {
+        hooks::source(
+            tmp,
+            &format!("{}.ContentResourceTank", m.namespace),
+            include_str!("../../../../java/bridge/content/ContentResourceTank.java.in"),
+            javac,
+        )?;
+    }
     if plan.includes("content.fluid_tank") {
         hooks::source(
             tmp,
@@ -214,6 +238,16 @@ pub(super) fn inspect(archive: &mut ZipArchive<File>, prefix: &str, plan: &Plan)
     for (name, selected) in [
         ("ContentItemFluids$Rule", containers),
         ("ContentItemFluids$Port", containers),
+        ("ContentInventory", plan.includes("content.item_store")),
+        ("ContentInventory$Slot", plan.includes("content.item_store")),
+        (
+            "ContentResourceLookup",
+            plan.includes("content.resource_lookup"),
+        ),
+        (
+            "ContentResourceTank",
+            plan.includes("content.resource_tank"),
+        ),
         (
             "NativeBridge$LookupAccess",
             plan.includes("content.lookup_read"),
@@ -368,6 +402,12 @@ mod tests {
             (Mode::Selected, vec!["content.item_fluids"], false),
             (Mode::Selected, vec!["content.fluids.fill.v1"], false),
             (Mode::Selected, vec!["content.fluids.drain.v1"], false),
+            (Mode::Selected, vec!["content.item_store"], false),
+            (Mode::Selected, vec!["content.resource_read"], false),
+            (Mode::Selected, vec!["content.resource_tank"], false),
+            (Mode::Selected, vec!["content.resources.insert.v1"], false),
+            (Mode::Selected, vec!["content.resources.extract.v1"], false),
+            (Mode::Selected, vec!["content.resources.move.v1"], false),
             (Mode::Selected, vec!["content.inventory_read"], false),
             (Mode::Selected, vec!["content.inventory.insert.v1"], false),
             (Mode::Selected, vec!["content.inventory.extract.v1"], false),
@@ -384,6 +424,7 @@ mod tests {
             (Mode::Selected, vec!["content.attachments"], false),
             (Mode::Selected, vec!["content.attachment_read"], false),
             (Mode::Selected, vec!["content.attachments.set.v1"], false),
+            (Mode::Selected, vec!["content.server_data"], false),
             (Mode::Selected, vec!["content.rules"], false),
             (Mode::Selected, vec!["content.rule_read"], false),
             (Mode::Selected, vec!["content.rules.set.v1"], false),
@@ -430,6 +471,18 @@ mod tests {
             let attachments = plan.includes("content.attachments");
             let containers = plan.includes("content.item_fluids");
             assert_eq!(pkg.join("ContentItemFluids.java").exists(), containers);
+            assert_eq!(
+                pkg.join("ContentResourceTank.java").exists(),
+                plan.includes("content.resource_tank")
+            );
+            assert_eq!(
+                pkg.join("ContentResourceLookup.java").exists(),
+                plan.includes("content.resource_lookup")
+            );
+            assert_eq!(
+                pkg.join("ContentInventory.java").exists(),
+                plan.includes("content.item_store")
+            );
             let tank = plan.includes("content.fluid_tank");
             assert_eq!(pkg.join("ContentFluidTank.java").exists(), tank);
             if pkg.join("ContentBlockEntity.java").exists() {
@@ -473,6 +526,7 @@ mod tests {
                 ("storage.insert(", "content.storage_insert"),
                 ("storage.extract(", "content.storage_extract"),
                 ("StorageUtil.move(", "content.storage_move"),
+                ("ContentResourceLookup.get(", "content.resource_access"),
                 ("ItemStorage.SIDED", "content.inventory_access"),
                 ("FluidStorage.SIDED", "content.fluid_access"),
             ] {
@@ -500,6 +554,10 @@ mod tests {
                     assert_eq!(native.contains(exposed), plan.includes(key));
                 }
             }
+            assert_eq!(
+                native.contains("getResourceStack("),
+                plan.includes("content.server_data")
+            );
             let rules = plan.includes("content.rules");
             let source = pkg.join("ContentRules.java");
             assert_eq!(source.exists(), rules);
@@ -615,6 +673,9 @@ mod tests {
                 usize::from(selected)
                     + usize::from(containers)
                     + usize::from(tank)
+                    + usize::from(plan.includes("content.item_store"))
+                    + usize::from(plan.includes("content.resource_tank"))
+                    + usize::from(plan.includes("content.resource_lookup"))
                     + usize::from(plan.includes("content.providers"))
                     + usize::from(attachments)
                     + usize::from(rules)

@@ -105,11 +105,13 @@ impl FluidPort {
             return fabric_bindings::omitted("__rustfabric_use_v2[content.fluid_read]__");
         }
         self.address()
-            .snapshot(level, |fluid, has_components, amount, capacity| FluidView {
-                fluid,
-                has_components,
-                amount,
-                capacity,
+            .snapshot(level, None, |fluid, has_components, amount, capacity| {
+                FluidView {
+                    fluid,
+                    has_components,
+                    amount,
+                    capacity,
+                }
             })
     }
 

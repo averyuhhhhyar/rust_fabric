@@ -6,6 +6,7 @@ mod data;
 mod expanded;
 mod interaction;
 mod permissions;
+mod reload;
 mod rendering;
 mod rules;
 mod sections;
@@ -36,6 +37,7 @@ impl ModInitializer for Lifecycle {
         content::register().expect("lifecycle items");
         permissions::register();
         rules::register();
+        reload::register();
         expanded::common();
         ServerLifecycleEvents::SERVER_STARTING
             .register_async(ready)

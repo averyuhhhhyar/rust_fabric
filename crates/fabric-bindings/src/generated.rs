@@ -22,7 +22,7 @@ macro_rules! export_dispatch {
     };
 }
 const _: () = assert!(
-    SIGNATURES_API == 6612533774507079856u64,
+    SIGNATURES_API == 8986721349385120419u64,
     "Cargo Fabric and the mod use different binding catalogs"
 );
 pub mod raw {
@@ -41,7 +41,9 @@ pub mod raw {
         AdvancementHolder) -> AdvancementBuilder, non_null = true, }, fn
         parent_with_identifier { name = "parent", sig = (arg0 : Identifier) ->
         AdvancementBuilder, non_null = true, }, fn sends_telemetry_event { name =
-        "sendsTelemetryEvent", sig = () -> AdvancementBuilder, non_null = true, }, },
+        "sendsTelemetryEvent", sig = () -> AdvancementBuilder, non_null = true, }, fn
+        build { name = "build", sig = (arg0 : Identifier) -> AdvancementHolder, non_null
+        = true, }, },
     }
     jni::bind_java_type! {
         pub AdvancementHolder => "net.minecraft.advancements.AdvancementHolder", type_map
@@ -136,7 +138,14 @@ pub mod raw {
         }, fn has_block_entity { name = "hasBlockEntity", sig = () -> jboolean, }, },
     }
     jni::bind_java_type! {
-        pub BlockTransforms => "java.util.List", type_map = {}, fields {}, methods {},
+        pub BlockTransformData =>
+        "net.minecraft.core.component.BlockTransformer$BlockTransformData", type_map =
+        {}, fields {}, methods {},
+    }
+    jni::bind_java_type! {
+        pub BlockTransforms => "java.util.List", type_map = { BlockTransformData =>
+        "net.minecraft.core.component.BlockTransformer$BlockTransformData", }, fields {},
+        methods {},
     }
     jni::bind_java_type! {
         pub BookViewScreen =>
@@ -152,7 +161,8 @@ pub mod raw {
         "yRot", sig = () -> jfloat, }, },
     }
     jni::bind_java_type! {
-        pub ChannelList => "java.util.List", type_map = {}, fields {}, methods {},
+        pub ChannelList => "java.util.List", type_map = { Identifier =>
+        "net.minecraft.resources.Identifier", }, fields {}, methods {},
     }
     jni::bind_java_type! {
         pub ChatScreen => "net.minecraft.client.gui.screens.ChatScreen", type_map = {},
@@ -837,7 +847,8 @@ pub mod raw {
         = {}, fields {}, methods { fn luck { name = "getLuck", sig = () -> jfloat, }, },
     }
     jni::bind_java_type! {
-        pub LootDrops => "java.util.List", type_map = {}, fields {}, methods {},
+        pub LootDrops => "java.util.List", type_map = { ItemStack =>
+        "net.minecraft.world.item.ItemStack", }, fields {}, methods {},
     }
     jni::bind_java_type! {
         pub LootTable => "net.minecraft.world.level.storage.loot.LootTable", type_map =
@@ -846,9 +857,11 @@ pub mod raw {
     jni::bind_java_type! {
         pub LootTableBuilder =>
         "net.minecraft.world.level.storage.loot.LootTable$Builder", type_map = {
-        Identifier => "net.minecraft.resources.Identifier", }, fields {}, methods { fn
+        Identifier => "net.minecraft.resources.Identifier", LootTable =>
+        "net.minecraft.world.level.storage.loot.LootTable", }, fields {}, methods { fn
         set_random_sequence { name = "setRandomSequence", sig = (arg0 : Identifier) ->
-        LootTableBuilder, non_null = true, }, },
+        LootTableBuilder, non_null = true, }, fn build { name = "build", sig = () ->
+        LootTable, non_null = true, }, },
     }
     jni::bind_java_type! {
         pub LootTableHolder => "net.minecraft.core.Holder", type_map = {}, fields {},
@@ -1238,7 +1251,8 @@ pub mod raw {
         is_creative { name = "isCreative", sig = () -> jboolean, }, },
     }
     jni::bind_java_type! {
-        pub TooltipLines => "java.util.List", type_map = {}, fields {}, methods {},
+        pub TooltipLines => "java.util.List", type_map = { Component =>
+        "net.minecraft.network.chat.Component", }, fields {}, methods {},
     }
     jni::bind_java_type! {
         pub UseOnContext => "net.minecraft.world.item.context.UseOnContext", type_map = {
@@ -1413,6 +1427,38 @@ impl<'frame, 'local> AdvancementBuilder<'frame, 'local> {
         let (frame, raw) = self.local()?;
         let mut env = frame.env_mut()?;
         let value = raw.sends_telemetry_event(&mut env)?;
+        Ok(View::new(frame, value))
+    }
+    ///Java net.minecraft.advancements.Advancement$Builder.build (Lnet/minecraft/resources/Identifier;)Lnet/minecraft/advancements/AdvancementHolder;
+    #[inline]
+    pub fn build(
+        &self,
+        arg0: &Identifier<'frame, 'local>,
+    ) -> Result<AdvancementHolder<'frame, 'local>> {
+        #[cfg(feature = "parallel")]
+        if let Backing::Shared(reader) = &self.inner {
+            let arg0 = arg0.slot(*reader)?;
+            return reader
+                .write(move |objects, id| {
+                    let Stored::AdvancementBuilder(source) = &objects[id] else {
+                        return Err(jni::errors::Error::WrongObjectType);
+                    };
+                    let Stored::Identifier(arg0) = &objects[arg0] else {
+                        return Err(jni::errors::Error::WrongObjectType)
+                    };
+                    let value = source.build(arg0)?;
+                    Ok({
+                        let slot = objects.len();
+                        objects.push(Stored::AdvancementHolder(value));
+                        slot
+                    })
+                })
+                .map(|id| View::remote(reader.child(id)));
+        }
+        let (frame, raw) = self.local()?;
+        let mut env = frame.env_mut()?;
+        let arg0 = arg0.local()?.1;
+        let value = raw.build(&mut env, arg0)?;
         Ok(View::new(frame, value))
     }
 }
@@ -2503,7 +2549,162 @@ impl<'frame, 'local> BlockState<'frame, 'local> {
         Ok(value)
     }
 }
-impl<'frame, 'local> BlockTransforms<'frame, 'local> {}
+impl<'frame, 'local> BlockTransformData<'frame, 'local> {}
+impl<'frame, 'local> BlockTransforms<'frame, 'local> {
+    ///Java java.util.List.size ()I
+    #[inline]
+    pub fn size(&self) -> Result<i32> {
+        #[cfg(feature = "parallel")]
+        if let Backing::Shared(reader) = &self.inner {
+            return reader
+                .read(
+                    "BlockTransforms.size",
+                    vec![],
+                    move |objects, id| {
+                        let Stored::BlockTransforms(source) = &objects[id] else {
+                            return Err(jni::errors::Error::WrongObjectType);
+                        };
+                        let value = source.size()?;
+                        Ok(value)
+                    },
+                );
+        }
+        let (frame, raw) = self.local()?;
+        let env = frame.env()?;
+        let list = env.as_cast::<jni::objects::JList>(raw)?;
+        let value = list.size(&env)?;
+        Ok(value)
+    }
+    ///Java java.util.List.isEmpty ()Z
+    #[inline]
+    pub fn is_empty(&self) -> Result<bool> {
+        #[cfg(feature = "parallel")]
+        if let Backing::Shared(reader) = &self.inner {
+            return reader
+                .read(
+                    "BlockTransforms.is_empty",
+                    vec![],
+                    move |objects, id| {
+                        let Stored::BlockTransforms(source) = &objects[id] else {
+                            return Err(jni::errors::Error::WrongObjectType);
+                        };
+                        let value = source.is_empty()?;
+                        Ok(value)
+                    },
+                );
+        }
+        let (frame, raw) = self.local()?;
+        let env = frame.env()?;
+        let list = env.as_cast::<jni::objects::JList>(raw)?;
+        let value = list.is_empty(&env)?;
+        Ok(value)
+    }
+    ///Java java.util.List.get (I)Ljava/lang/Object;
+    #[inline]
+    pub fn get(&self, arg0: i32) -> Result<BlockTransformData<'frame, 'local>> {
+        #[cfg(feature = "parallel")]
+        if let Backing::Shared(reader) = &self.inner {
+            return reader
+                .read(
+                    "BlockTransforms.get",
+                    vec![threaded::Argument::Number(arg0 as u64)],
+                    move |objects, id| {
+                        let Stored::BlockTransforms(source) = &objects[id] else {
+                            return Err(jni::errors::Error::WrongObjectType);
+                        };
+                        let value = source.get(arg0)?;
+                        Ok({
+                            let slot = objects.len();
+                            objects.push(Stored::BlockTransformData(value));
+                            slot
+                        })
+                    },
+                )
+                .map(|id| View::remote(reader.child(id)));
+        }
+        let (frame, raw) = self.local()?;
+        let mut env = frame.env_mut()?;
+        let list = env.as_cast::<jni::objects::JList>(raw)?;
+        let object = list.get(&mut env, arg0)?;
+        if object.is_null() {
+            return Err(jni::errors::Error::WrongObjectType);
+        }
+        let value = env.cast_local::<raw::BlockTransformData>(object)?;
+        Ok(View::new(frame, value))
+    }
+    ///Java java.util.List.add (Ljava/lang/Object;)Z
+    #[inline]
+    pub fn add(&self, arg0: &BlockTransformData<'frame, 'local>) -> Result<bool> {
+        #[cfg(feature = "parallel")]
+        if let Backing::Shared(reader) = &self.inner {
+            let arg0 = arg0.slot(*reader)?;
+            return reader
+                .write(move |objects, id| {
+                    let Stored::BlockTransforms(source) = &objects[id] else {
+                        return Err(jni::errors::Error::WrongObjectType);
+                    };
+                    let Stored::BlockTransformData(arg0) = &objects[arg0] else {
+                        return Err(jni::errors::Error::WrongObjectType)
+                    };
+                    let value = source.add(arg0)?;
+                    Ok(value)
+                });
+        }
+        let (frame, raw) = self.local()?;
+        let env = frame.env()?;
+        let arg0 = arg0.local()?.1;
+        let list = env.as_cast::<jni::objects::JList>(raw)?;
+        let value = list.add(&env, arg0.as_ref())?;
+        Ok(value)
+    }
+    ///Java java.util.List.remove (I)Ljava/lang/Object;
+    #[inline]
+    pub fn remove(&self, arg0: i32) -> Result<BlockTransformData<'frame, 'local>> {
+        #[cfg(feature = "parallel")]
+        if let Backing::Shared(reader) = &self.inner {
+            return reader
+                .write(move |objects, id| {
+                    let Stored::BlockTransforms(source) = &objects[id] else {
+                        return Err(jni::errors::Error::WrongObjectType);
+                    };
+                    let value = source.remove(arg0)?;
+                    Ok({
+                        let slot = objects.len();
+                        objects.push(Stored::BlockTransformData(value));
+                        slot
+                    })
+                })
+                .map(|id| View::remote(reader.child(id)));
+        }
+        let (frame, raw) = self.local()?;
+        let mut env = frame.env_mut()?;
+        let list = env.as_cast::<jni::objects::JList>(raw)?;
+        let object = list.remove(&mut env, arg0)?;
+        if object.is_null() {
+            return Err(jni::errors::Error::WrongObjectType);
+        }
+        let value = env.cast_local::<raw::BlockTransformData>(object)?;
+        Ok(View::new(frame, value))
+    }
+    ///Java java.util.List.clear ()V
+    #[inline]
+    pub fn clear(&self) -> Result<()> {
+        #[cfg(feature = "parallel")]
+        if let Backing::Shared(reader) = &self.inner {
+            return reader
+                .write(move |objects, id| {
+                    let Stored::BlockTransforms(source) = &objects[id] else {
+                        return Err(jni::errors::Error::WrongObjectType);
+                    };
+                    source.clear()
+                });
+        }
+        let (frame, raw) = self.local()?;
+        let env = frame.env()?;
+        let list = env.as_cast::<jni::objects::JList>(raw)?;
+        list.clear(&env)
+    }
+}
 impl ScreenType for BookViewScreen {
     fn matches(screen: &Screen<'_, '_>) -> Result<bool> {
         screen.test::<raw::BookViewScreen>()
@@ -2613,7 +2814,89 @@ impl<'frame, 'local> Camera<'frame, 'local> {
         Ok(value)
     }
 }
-impl<'frame, 'local> ChannelList<'frame, 'local> {}
+impl<'frame, 'local> ChannelList<'frame, 'local> {
+    ///Java java.util.List.size ()I
+    #[inline]
+    pub fn size(&self) -> Result<i32> {
+        #[cfg(feature = "parallel")]
+        if let Backing::Shared(reader) = &self.inner {
+            return reader
+                .read(
+                    "ChannelList.size",
+                    vec![],
+                    move |objects, id| {
+                        let Stored::ChannelList(source) = &objects[id] else {
+                            return Err(jni::errors::Error::WrongObjectType);
+                        };
+                        let value = source.size()?;
+                        Ok(value)
+                    },
+                );
+        }
+        let (frame, raw) = self.local()?;
+        let env = frame.env()?;
+        let list = env.as_cast::<jni::objects::JList>(raw)?;
+        let value = list.size(&env)?;
+        Ok(value)
+    }
+    ///Java java.util.List.isEmpty ()Z
+    #[inline]
+    pub fn is_empty(&self) -> Result<bool> {
+        #[cfg(feature = "parallel")]
+        if let Backing::Shared(reader) = &self.inner {
+            return reader
+                .read(
+                    "ChannelList.is_empty",
+                    vec![],
+                    move |objects, id| {
+                        let Stored::ChannelList(source) = &objects[id] else {
+                            return Err(jni::errors::Error::WrongObjectType);
+                        };
+                        let value = source.is_empty()?;
+                        Ok(value)
+                    },
+                );
+        }
+        let (frame, raw) = self.local()?;
+        let env = frame.env()?;
+        let list = env.as_cast::<jni::objects::JList>(raw)?;
+        let value = list.is_empty(&env)?;
+        Ok(value)
+    }
+    ///Java java.util.List.get (I)Ljava/lang/Object;
+    #[inline]
+    pub fn get(&self, arg0: i32) -> Result<Identifier<'frame, 'local>> {
+        #[cfg(feature = "parallel")]
+        if let Backing::Shared(reader) = &self.inner {
+            return reader
+                .read(
+                    "ChannelList.get",
+                    vec![threaded::Argument::Number(arg0 as u64)],
+                    move |objects, id| {
+                        let Stored::ChannelList(source) = &objects[id] else {
+                            return Err(jni::errors::Error::WrongObjectType);
+                        };
+                        let value = source.get(arg0)?;
+                        Ok({
+                            let slot = objects.len();
+                            objects.push(Stored::Identifier(value));
+                            slot
+                        })
+                    },
+                )
+                .map(|id| View::remote(reader.child(id)));
+        }
+        let (frame, raw) = self.local()?;
+        let mut env = frame.env_mut()?;
+        let list = env.as_cast::<jni::objects::JList>(raw)?;
+        let object = list.get(&mut env, arg0)?;
+        if object.is_null() {
+            return Err(jni::errors::Error::WrongObjectType);
+        }
+        let value = env.cast_local::<raw::Identifier>(object)?;
+        Ok(View::new(frame, value))
+    }
+}
 impl ScreenType for ChatScreen {
     fn matches(screen: &Screen<'_, '_>) -> Result<bool> {
         screen.test::<raw::ChatScreen>()
@@ -10789,7 +11072,161 @@ impl<'frame, 'local> LootContext<'frame, 'local> {
         Ok(value)
     }
 }
-impl<'frame, 'local> LootDrops<'frame, 'local> {}
+impl<'frame, 'local> LootDrops<'frame, 'local> {
+    ///Java java.util.List.size ()I
+    #[inline]
+    pub fn size(&self) -> Result<i32> {
+        #[cfg(feature = "parallel")]
+        if let Backing::Shared(reader) = &self.inner {
+            return reader
+                .read(
+                    "LootDrops.size",
+                    vec![],
+                    move |objects, id| {
+                        let Stored::LootDrops(source) = &objects[id] else {
+                            return Err(jni::errors::Error::WrongObjectType);
+                        };
+                        let value = source.size()?;
+                        Ok(value)
+                    },
+                );
+        }
+        let (frame, raw) = self.local()?;
+        let env = frame.env()?;
+        let list = env.as_cast::<jni::objects::JList>(raw)?;
+        let value = list.size(&env)?;
+        Ok(value)
+    }
+    ///Java java.util.List.isEmpty ()Z
+    #[inline]
+    pub fn is_empty(&self) -> Result<bool> {
+        #[cfg(feature = "parallel")]
+        if let Backing::Shared(reader) = &self.inner {
+            return reader
+                .read(
+                    "LootDrops.is_empty",
+                    vec![],
+                    move |objects, id| {
+                        let Stored::LootDrops(source) = &objects[id] else {
+                            return Err(jni::errors::Error::WrongObjectType);
+                        };
+                        let value = source.is_empty()?;
+                        Ok(value)
+                    },
+                );
+        }
+        let (frame, raw) = self.local()?;
+        let env = frame.env()?;
+        let list = env.as_cast::<jni::objects::JList>(raw)?;
+        let value = list.is_empty(&env)?;
+        Ok(value)
+    }
+    ///Java java.util.List.get (I)Ljava/lang/Object;
+    #[inline]
+    pub fn get(&self, arg0: i32) -> Result<ItemStack<'frame, 'local>> {
+        #[cfg(feature = "parallel")]
+        if let Backing::Shared(reader) = &self.inner {
+            return reader
+                .read(
+                    "LootDrops.get",
+                    vec![threaded::Argument::Number(arg0 as u64)],
+                    move |objects, id| {
+                        let Stored::LootDrops(source) = &objects[id] else {
+                            return Err(jni::errors::Error::WrongObjectType);
+                        };
+                        let value = source.get(arg0)?;
+                        Ok({
+                            let slot = objects.len();
+                            objects.push(Stored::ItemStack(value));
+                            slot
+                        })
+                    },
+                )
+                .map(|id| View::remote(reader.child(id)));
+        }
+        let (frame, raw) = self.local()?;
+        let mut env = frame.env_mut()?;
+        let list = env.as_cast::<jni::objects::JList>(raw)?;
+        let object = list.get(&mut env, arg0)?;
+        if object.is_null() {
+            return Err(jni::errors::Error::WrongObjectType);
+        }
+        let value = env.cast_local::<raw::ItemStack>(object)?;
+        Ok(View::new(frame, value))
+    }
+    ///Java java.util.List.add (Ljava/lang/Object;)Z
+    #[inline]
+    pub fn add(&self, arg0: &ItemStack<'frame, 'local>) -> Result<bool> {
+        #[cfg(feature = "parallel")]
+        if let Backing::Shared(reader) = &self.inner {
+            let arg0 = arg0.slot(*reader)?;
+            return reader
+                .write(move |objects, id| {
+                    let Stored::LootDrops(source) = &objects[id] else {
+                        return Err(jni::errors::Error::WrongObjectType);
+                    };
+                    let Stored::ItemStack(arg0) = &objects[arg0] else {
+                        return Err(jni::errors::Error::WrongObjectType)
+                    };
+                    let value = source.add(arg0)?;
+                    Ok(value)
+                });
+        }
+        let (frame, raw) = self.local()?;
+        let env = frame.env()?;
+        let arg0 = arg0.local()?.1;
+        let list = env.as_cast::<jni::objects::JList>(raw)?;
+        let value = list.add(&env, arg0.as_ref())?;
+        Ok(value)
+    }
+    ///Java java.util.List.remove (I)Ljava/lang/Object;
+    #[inline]
+    pub fn remove(&self, arg0: i32) -> Result<ItemStack<'frame, 'local>> {
+        #[cfg(feature = "parallel")]
+        if let Backing::Shared(reader) = &self.inner {
+            return reader
+                .write(move |objects, id| {
+                    let Stored::LootDrops(source) = &objects[id] else {
+                        return Err(jni::errors::Error::WrongObjectType);
+                    };
+                    let value = source.remove(arg0)?;
+                    Ok({
+                        let slot = objects.len();
+                        objects.push(Stored::ItemStack(value));
+                        slot
+                    })
+                })
+                .map(|id| View::remote(reader.child(id)));
+        }
+        let (frame, raw) = self.local()?;
+        let mut env = frame.env_mut()?;
+        let list = env.as_cast::<jni::objects::JList>(raw)?;
+        let object = list.remove(&mut env, arg0)?;
+        if object.is_null() {
+            return Err(jni::errors::Error::WrongObjectType);
+        }
+        let value = env.cast_local::<raw::ItemStack>(object)?;
+        Ok(View::new(frame, value))
+    }
+    ///Java java.util.List.clear ()V
+    #[inline]
+    pub fn clear(&self) -> Result<()> {
+        #[cfg(feature = "parallel")]
+        if let Backing::Shared(reader) = &self.inner {
+            return reader
+                .write(move |objects, id| {
+                    let Stored::LootDrops(source) = &objects[id] else {
+                        return Err(jni::errors::Error::WrongObjectType);
+                    };
+                    source.clear()
+                });
+        }
+        let (frame, raw) = self.local()?;
+        let env = frame.env()?;
+        let list = env.as_cast::<jni::objects::JList>(raw)?;
+        list.clear(&env)
+    }
+}
 impl<'frame, 'local> LootTable<'frame, 'local> {}
 impl<'frame, 'local> LootTableBuilder<'frame, 'local> {
     ///Java net.minecraft.world.level.storage.loot.LootTable$Builder.setRandomSequence (Lnet/minecraft/resources/Identifier;)Lnet/minecraft/world/level/storage/loot/LootTable$Builder;
@@ -10822,6 +11259,30 @@ impl<'frame, 'local> LootTableBuilder<'frame, 'local> {
         let mut env = frame.env_mut()?;
         let arg0 = arg0.local()?.1;
         let value = raw.set_random_sequence(&mut env, arg0)?;
+        Ok(View::new(frame, value))
+    }
+    ///Java net.minecraft.world.level.storage.loot.LootTable$Builder.build ()Lnet/minecraft/world/level/storage/loot/LootTable;
+    #[inline]
+    pub fn build(&self) -> Result<LootTable<'frame, 'local>> {
+        #[cfg(feature = "parallel")]
+        if let Backing::Shared(reader) = &self.inner {
+            return reader
+                .write(move |objects, id| {
+                    let Stored::LootTableBuilder(source) = &objects[id] else {
+                        return Err(jni::errors::Error::WrongObjectType);
+                    };
+                    let value = source.build()?;
+                    Ok({
+                        let slot = objects.len();
+                        objects.push(Stored::LootTable(value));
+                        slot
+                    })
+                })
+                .map(|id| View::remote(reader.child(id)));
+        }
+        let (frame, raw) = self.local()?;
+        let mut env = frame.env_mut()?;
+        let value = raw.build(&mut env)?;
         Ok(View::new(frame, value))
     }
 }
@@ -16237,7 +16698,161 @@ impl<'frame, 'local> TooltipFlag<'frame, 'local> {
         Ok(value)
     }
 }
-impl<'frame, 'local> TooltipLines<'frame, 'local> {}
+impl<'frame, 'local> TooltipLines<'frame, 'local> {
+    ///Java java.util.List.size ()I
+    #[inline]
+    pub fn size(&self) -> Result<i32> {
+        #[cfg(feature = "parallel")]
+        if let Backing::Shared(reader) = &self.inner {
+            return reader
+                .read(
+                    "TooltipLines.size",
+                    vec![],
+                    move |objects, id| {
+                        let Stored::TooltipLines(source) = &objects[id] else {
+                            return Err(jni::errors::Error::WrongObjectType);
+                        };
+                        let value = source.size()?;
+                        Ok(value)
+                    },
+                );
+        }
+        let (frame, raw) = self.local()?;
+        let env = frame.env()?;
+        let list = env.as_cast::<jni::objects::JList>(raw)?;
+        let value = list.size(&env)?;
+        Ok(value)
+    }
+    ///Java java.util.List.isEmpty ()Z
+    #[inline]
+    pub fn is_empty(&self) -> Result<bool> {
+        #[cfg(feature = "parallel")]
+        if let Backing::Shared(reader) = &self.inner {
+            return reader
+                .read(
+                    "TooltipLines.is_empty",
+                    vec![],
+                    move |objects, id| {
+                        let Stored::TooltipLines(source) = &objects[id] else {
+                            return Err(jni::errors::Error::WrongObjectType);
+                        };
+                        let value = source.is_empty()?;
+                        Ok(value)
+                    },
+                );
+        }
+        let (frame, raw) = self.local()?;
+        let env = frame.env()?;
+        let list = env.as_cast::<jni::objects::JList>(raw)?;
+        let value = list.is_empty(&env)?;
+        Ok(value)
+    }
+    ///Java java.util.List.get (I)Ljava/lang/Object;
+    #[inline]
+    pub fn get(&self, arg0: i32) -> Result<Component<'frame, 'local>> {
+        #[cfg(feature = "parallel")]
+        if let Backing::Shared(reader) = &self.inner {
+            return reader
+                .read(
+                    "TooltipLines.get",
+                    vec![threaded::Argument::Number(arg0 as u64)],
+                    move |objects, id| {
+                        let Stored::TooltipLines(source) = &objects[id] else {
+                            return Err(jni::errors::Error::WrongObjectType);
+                        };
+                        let value = source.get(arg0)?;
+                        Ok({
+                            let slot = objects.len();
+                            objects.push(Stored::Component(value));
+                            slot
+                        })
+                    },
+                )
+                .map(|id| View::remote(reader.child(id)));
+        }
+        let (frame, raw) = self.local()?;
+        let mut env = frame.env_mut()?;
+        let list = env.as_cast::<jni::objects::JList>(raw)?;
+        let object = list.get(&mut env, arg0)?;
+        if object.is_null() {
+            return Err(jni::errors::Error::WrongObjectType);
+        }
+        let value = env.cast_local::<raw::Component>(object)?;
+        Ok(View::new(frame, value))
+    }
+    ///Java java.util.List.add (Ljava/lang/Object;)Z
+    #[inline]
+    pub fn add(&self, arg0: &Component<'frame, 'local>) -> Result<bool> {
+        #[cfg(feature = "parallel")]
+        if let Backing::Shared(reader) = &self.inner {
+            let arg0 = arg0.slot(*reader)?;
+            return reader
+                .write(move |objects, id| {
+                    let Stored::TooltipLines(source) = &objects[id] else {
+                        return Err(jni::errors::Error::WrongObjectType);
+                    };
+                    let Stored::Component(arg0) = &objects[arg0] else {
+                        return Err(jni::errors::Error::WrongObjectType)
+                    };
+                    let value = source.add(arg0)?;
+                    Ok(value)
+                });
+        }
+        let (frame, raw) = self.local()?;
+        let env = frame.env()?;
+        let arg0 = arg0.local()?.1;
+        let list = env.as_cast::<jni::objects::JList>(raw)?;
+        let value = list.add(&env, arg0.as_ref())?;
+        Ok(value)
+    }
+    ///Java java.util.List.remove (I)Ljava/lang/Object;
+    #[inline]
+    pub fn remove(&self, arg0: i32) -> Result<Component<'frame, 'local>> {
+        #[cfg(feature = "parallel")]
+        if let Backing::Shared(reader) = &self.inner {
+            return reader
+                .write(move |objects, id| {
+                    let Stored::TooltipLines(source) = &objects[id] else {
+                        return Err(jni::errors::Error::WrongObjectType);
+                    };
+                    let value = source.remove(arg0)?;
+                    Ok({
+                        let slot = objects.len();
+                        objects.push(Stored::Component(value));
+                        slot
+                    })
+                })
+                .map(|id| View::remote(reader.child(id)));
+        }
+        let (frame, raw) = self.local()?;
+        let mut env = frame.env_mut()?;
+        let list = env.as_cast::<jni::objects::JList>(raw)?;
+        let object = list.remove(&mut env, arg0)?;
+        if object.is_null() {
+            return Err(jni::errors::Error::WrongObjectType);
+        }
+        let value = env.cast_local::<raw::Component>(object)?;
+        Ok(View::new(frame, value))
+    }
+    ///Java java.util.List.clear ()V
+    #[inline]
+    pub fn clear(&self) -> Result<()> {
+        #[cfg(feature = "parallel")]
+        if let Backing::Shared(reader) = &self.inner {
+            return reader
+                .write(move |objects, id| {
+                    let Stored::TooltipLines(source) = &objects[id] else {
+                        return Err(jni::errors::Error::WrongObjectType);
+                    };
+                    source.clear()
+                });
+        }
+        let (frame, raw) = self.local()?;
+        let env = frame.env()?;
+        let list = env.as_cast::<jni::objects::JList>(raw)?;
+        list.clear(&env)
+    }
+}
 impl<'frame, 'local> UseOnContext<'frame, 'local> {
     ///Java net.minecraft.world.item.context.UseOnContext.getClickedPos ()Lnet/minecraft/core/BlockPos;
     #[inline]

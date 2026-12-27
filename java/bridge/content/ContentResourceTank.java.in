@@ -1,0 +1,73 @@
+import net.fabricmc.fabric.api.transfer.v1.storage.base.SingleSlotStorage;
+import net.fabricmc.fabric.api.transfer.v1.transaction.TransactionContext;
+import net.fabricmc.fabric.api.transfer.v1.transaction.base.SnapshotParticipant;
+import net.minecraft.resources.Identifier;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.storage.ValueInput;
+import net.minecraft.world.level.storage.ValueOutput;
+
+/** One fixed resource. Fabric snapshots both sides of a move until final commit. */
+final class ContentResourceTank extends SnapshotParticipant<Long> implements SingleSlotStorage<Identifier> {
+    private static final Identifier EMPTY = Identifier.parse("rustfabric:empty");
+    private final BlockEntity owner;
+    private final Identifier key;
+    private final long capacity;
+    private long amount;
+    private String storedKey;
+
+    ContentResourceTank(BlockEntity owner, Identifier key, long capacity) {
+        this.owner = owner;
+        this.key = key;
+        this.capacity = capacity;
+        storedKey = key.toString();
+    }
+
+    void save(ValueOutput output) {
+        output.putString("id", storedKey);
+        output.putLong("amount", amount);
+    }
+
+    void load(ValueInput input) {
+        // Preserve saved units across capacity reductions and key changes.
+        // The old key remains inaccessible until its declaration is restored.
+        long saved = input.getLongOr("amount", 0L);
+        amount = Math.max(0L, saved);
+        storedKey = amount > 0 ? input.getStringOr("id", "") : key.toString();
+    }
+
+    boolean live() {
+        return owner.getLevel() instanceof ServerLevel level && level.getServer().isSameThread()
+            && !owner.isRemoved() && level.getBlockEntity(owner.getBlockPos()) == owner
+            && storedKey.equals(key.toString());
+    }
+
+    @Override public boolean isResourceBlank() { return amount == 0; }
+    @Override public Identifier getResource() { return isResourceBlank() ? EMPTY : key; }
+    @Override public long getCapacity() { return capacity; }
+    @Override public long getAmount() { return amount; }
+
+    @Override
+    public long insert(Identifier resource, long maximum, TransactionContext transaction) {
+        if (maximum < 0 || EMPTY.equals(resource)) throw new IllegalArgumentException();
+        if (!live() || !key.equals(resource) || amount >= capacity || maximum == 0) return 0;
+        long moved = Math.min(maximum, capacity - amount);
+        updateSnapshots(transaction);
+        amount += moved;
+        return moved;
+    }
+
+    @Override
+    public long extract(Identifier resource, long maximum, TransactionContext transaction) {
+        if (maximum < 0 || EMPTY.equals(resource)) throw new IllegalArgumentException();
+        if (!live() || !key.equals(resource) || amount == 0 || maximum == 0) return 0;
+        long moved = Math.min(maximum, amount);
+        updateSnapshots(transaction);
+        amount -= moved;
+        return moved;
+    }
+
+    @Override protected Long createSnapshot() { return amount; }
+    @Override protected void readSnapshot(Long snapshot) { amount = snapshot; }
+    @Override protected void onFinalCommit() { if (live()) owner.setChanged(); }
+}

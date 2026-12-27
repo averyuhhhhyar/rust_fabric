@@ -27,4 +27,10 @@ The same connected observer must unlock the tool recipe by receiving a gem, then
 
 The observer also tests both alternatives for the collector advancement, the required permit, reward grants and revocation. After disconnect and biome restoration, the test reloads the selected server packs and checks conditions and the stonecutting override again.
 
+The Rust server data subscription reads the full provider stack on startup
+and after each silent reload. The winning speed is 8. A second reload disables
+the priority pack and reveals an invalid lower file. The previous Rust value
+and revision must remain published. Restoring the pack must publish a new
+revision. The test observes all four states through the mod's reload probe rule.
+
 This directly exercises the position routine. It does not measure ambient spawn rates or the frequency of natural ticks. Retain the test report, then discard the disposable copy and test world.

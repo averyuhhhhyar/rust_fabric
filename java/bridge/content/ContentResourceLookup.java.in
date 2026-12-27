@@ -1,0 +1,18 @@
+import net.fabricmc.fabric.api.lookup.v1.block.BlockApiLookup;
+import net.fabricmc.fabric.api.transfer.v1.storage.Storage;
+import net.minecraft.core.Direction;
+import net.minecraft.resources.Identifier;
+
+/** A public channel is shared across mods by name, not by a mod-local Java class. */
+final class ContentResourceLookup {
+    private ContentResourceLookup() {}
+
+    // Java class tokens erase the resource type. The dedicated lookup path
+    // identifies Storage<Identifier> rather than ItemStorage or FluidStorage.
+    @SuppressWarnings("unchecked")
+    static BlockApiLookup<Storage<Identifier>, Direction> get(Identifier key) {
+        BlockApiLookup<?, Direction> lookup = BlockApiLookup.get(
+            key.withPrefix("rustfabric_resource/"), Storage.class, Direction.class);
+        return (BlockApiLookup<Storage<Identifier>, Direction>) lookup;
+    }
+}

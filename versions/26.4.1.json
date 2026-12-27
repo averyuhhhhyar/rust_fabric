@@ -7,6 +7,18 @@
       "is_static": true,
       "descriptor": "(Lnet/fabricmc/fabric/api/transfer/v1/storage/Storage;Lnet/fabricmc/fabric/api/transfer/v1/storage/Storage;Ljava/util/function/Predicate;JLnet/fabricmc/fabric/api/transfer/v1/transaction/TransactionContext;)J"
     },
+    "content.resources.insert.v1": {
+      "module": "fabric-transfer-api-v1",
+      "java": "net.fabricmc.fabric.api.transfer.v1.storage.Storage",
+      "member": "insert",
+      "descriptor": "(Ljava/lang/Object;JLnet/fabricmc/fabric/api/transfer/v1/transaction/TransactionContext;)J"
+    },
+    "content.resources.extract.v1": {
+      "module": "fabric-transfer-api-v1",
+      "java": "net.fabricmc.fabric.api.transfer.v1.storage.Storage",
+      "member": "extract",
+      "descriptor": "(Ljava/lang/Object;JLnet/fabricmc/fabric/api/transfer/v1/transaction/TransactionContext;)J"
+    },
     "content.inventory.insert.v1": {
       "module": "fabric-transfer-api-v1",
       "java": "net.fabricmc.fabric.api.transfer.v1.storage.Storage",
@@ -891,7 +903,12 @@
     },
     "ChannelList": {
       "java": "java.util.List",
-      "callback_only": true
+      "callback_only": true,
+      "members": [
+        "size",
+        "isEmpty",
+        "get"
+      ]
     },
     "GameProfile": {
       "java": "com.mojang.authlib.GameProfile",
@@ -994,11 +1011,31 @@
     },
     "TooltipLines": {
       "java": "java.util.List",
-      "callback_only": true
+      "callback_only": true,
+      "members": [
+        "size",
+        "isEmpty",
+        "get"
+      ],
+      "writes": [
+        "add",
+        "remove",
+        "clear"
+      ]
     },
     "BlockTransforms": {
       "java": "java.util.List",
-      "callback_only": true
+      "callback_only": true,
+      "members": [
+        "size",
+        "isEmpty",
+        "get"
+      ],
+      "writes": [
+        "add",
+        "remove",
+        "clear"
+      ]
     },
     "CommandSelection": {
       "java": "net.minecraft.commands.Commands$CommandSelection",
@@ -1166,7 +1203,8 @@
       "java": "net.minecraft.advancements.Advancement$Builder",
       "writes": [
         "parent",
-        "sendsTelemetryEvent"
+        "sendsTelemetryEvent",
+        "build"
       ]
     },
     "AdvancementHolder": {
@@ -1229,7 +1267,8 @@
     "LootTableBuilder": {
       "java": "net.minecraft.world.level.storage.loot.LootTable$Builder",
       "writes": [
-        "setRandomSequence"
+        "setRandomSequence",
+        "build"
       ]
     },
     "LootTableSource": {
@@ -1251,7 +1290,17 @@
     },
     "LootDrops": {
       "java": "java.util.List",
-      "callback_only": true
+      "callback_only": true,
+      "members": [
+        "size",
+        "isEmpty",
+        "get"
+      ],
+      "writes": [
+        "add",
+        "remove",
+        "clear"
+      ]
     },
     "PermissionContext": {
       "java": "net.fabricmc.fabric.api.permission.v1.PermissionContext",
@@ -1264,6 +1313,9 @@
     "ContainerItemContext": {
       "java": "net.fabricmc.fabric.api.transfer.v1.context.ContainerItemContext",
       "module": "fabric-transfer-api-v1"
+    },
+    "BlockTransformData": {
+      "java": "net.minecraft.core.component.BlockTransformer$BlockTransformData"
     }
   },
   "events": [

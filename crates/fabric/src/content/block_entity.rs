@@ -16,6 +16,8 @@
 #[must_use]
 pub struct BlockEntity {
     pub(super) initial: i32,
+    pub(super) items: Option<super::inventory::ItemStore>,
+    pub(super) resource: Option<super::resource::ResourceTank>,
     pub(super) tank: Option<super::fluid::FluidTank>,
     pub(super) tick: Option<fn(BlockTick) -> i32>,
 }
@@ -36,8 +38,33 @@ impl BlockEntity {
         Self {
             initial,
             tank: None,
+            items: None,
+            resource: None,
             tick: None,
         }
+    }
+
+    /// Attach a sided inventory to the block. Saved items survive chunk reloads.
+    /// Normal replacement drops its contents when Minecraft runs removal effects.
+    pub fn item_store(mut self, store: super::inventory::ItemStore) -> Self {
+        if !fabric_bindings::CONTENT_ITEM_STORE {
+            let _: crate::Result<()> =
+                fabric_bindings::omitted("__rustfabric_use_v2[content.item_store]__");
+            std::hint::black_box(&store);
+        }
+        self.items = Some(store);
+        self
+    }
+
+    /// Install one persistent resource channel alongside any fluid tank.
+    pub fn resource_tank(mut self, tank: super::resource::ResourceTank) -> Self {
+        if !fabric_bindings::CONTENT_RESOURCE_TANK {
+            let _: crate::Result<()> =
+                fabric_bindings::omitted("__rustfabric_use_v2[content.resource_tank]__");
+            std::hint::black_box(&tank);
+        }
+        self.resource = Some(tank);
+        self
     }
 
     /// Attach one sided, persisted fluid tank per placed block. The provider

@@ -138,8 +138,7 @@ available space. Encoded snapshots larger than 1 MiB return an error.
 
 ## Offer a fillable item
 
-Live verification of the general combined provider is pending. This example
-targets the event-enabled build. Register `amber:empty_flask` and
+Register `amber:empty_flask` and
 `amber:water_flask` as items before declaring the rule.
 
 ```rust
@@ -177,6 +176,83 @@ or `FluidPort::drain_hand` for the reverse. Supply the live server player,
 uses the player's level and a fresh hand lookup. A player cannot be a
 spectator or a removed entity. The same rollback rules apply to both the
 tank and the inventory.
+
+## Persistent slotted inventories
+
+Use `ItemStore` to expose slots to other Fabric mods and hoppers. The
+provider stores real stacks with their components. Only a plain variant
+matches an `InventoryPort` operation using a plain item key.
+
+```rust
+use fabric::content::{Block, BlockEntity, BlockKey, RegistrationError};
+use fabric::content::inventory::ItemStore;
+use fabric::minecraft::Direction;
+
+fn register_crate() -> Result<(), RegistrationError> {
+    let slots = ItemStore::new(9, 16)
+        .expect("nine slots with a stack limit of 16")
+        .sides(&[Direction::Down])
+        .expect("known face");
+    let entity = BlockEntity::new(0).item_store(slots);
+    BlockKey::parse("amber:crate")?.register(Block::new().block_entity(entity))?;
+    Ok(())
+}
+```
+
+Use one to 54 slots and a limit of one to 99, subject to the item's own
+stack limit. Java mods can request `ItemStorage.SIDED` with a declared face
+or `null` and use the returned `SlottedStorage<ItemVariant>`. Reducing the
+number of slots hides the extra stacks without discarding them. Restore
+the old size to access them again.
+
+A normal break drops the committed contents once. If a transaction is
+changing the inventory at removal, the spill waits for its outermost
+commit or abort. Chunk unloads preserve the inventory without dropping it.
+World edits that suppress Minecraft's removal effects also suppress spills.
+
+## Registered resource channels
+
+A custom resource uses the mod's own whole units and needs no item, fluid
+or game registry entry. One block can hold both a fluid tank and a resource
+tank. The channel namespace belongs to the registering mod. Supply block
+assets as usual.
+
+```rust
+use fabric::content::{Block, BlockEntity, BlockKey, RegistrationError};
+use fabric::content::resource::{ResourceKey, ResourceTank};
+use fabric::minecraft::Direction;
+
+fn register_battery() -> Result<(), RegistrationError> {
+    let charge = ResourceKey::parse("amber:charge")?;
+    let tank = ResourceTank::new(charge, 1_000)
+        .expect("positive capacity")
+        .sides(&[Direction::Up, Direction::Down])
+        .expect("known sides");
+    let data = BlockEntity::new(0).resource_tank(tank);
+    BlockKey::parse("amber:battery")?.register(Block::new().block_entity(data))?;
+    Ok(())
+}
+```
+
+Consumers construct `ResourcePort::new(charge, pos, Some(Direction::Up))`
+and use `snapshot`, `insert`, `extract` or `move_to`. Both ends of a move must
+use the same resource key. Amounts and capacities are limited to a positive
+Java long, with zero permitted for a requested transfer. Unsided access uses
+`None`. Choose stable, declared channel names because Fabric remembers
+lookup identities globally.
+
+A separate Java mod can request a
+`BlockApiLookup<Storage<Identifier>, Direction>` at
+`amber:rustfabric_resource/charge` with class tokens `Storage.class` and
+`Direction.class`. The transferred identifier is `amber:charge`. A blank view
+returns the reserved `rustfabric:empty`. Fabric transactions control every
+movement, including nested changes through this lookup.
+
+On load, lowering capacity preserves existing units and prevents further
+insertion until room is available. If a nonempty channel's ID changes, its
+old units remain saved and inaccessible until the old declaration returns.
+Removing a block invalidates its provider. No automatic transfer into a
+dropped item occurs.
 
 ## Exercise the adapters
 

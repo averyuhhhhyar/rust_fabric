@@ -69,11 +69,12 @@ pub fn markers(bytes: &[u8]) -> Result<BTreeSet<String>> {
 
 pub(super) fn method_name(class: &Class, m: &Member, members: &[Member]) -> String {
     let name = &m.name;
-    let mut rust = class
-        .rename
-        .get(name)
-        .cloned()
-        .unwrap_or_else(|| name.strip_prefix("get").unwrap_or(name).to_snake_case());
+    let mut rust = class.rename.get(name).cloned().unwrap_or_else(|| {
+        name.strip_prefix("get")
+            .filter(|suffix| !suffix.is_empty())
+            .unwrap_or(name)
+            .to_snake_case()
+    });
     if !m.parameters.is_empty() && members.iter().filter(|other| other.name == *name).count() > 1 {
         rust.push_str("_with_");
         rust.push_str(&m.parameters.join("_").to_snake_case());
@@ -262,13 +263,15 @@ pub(super) fn schema_fingerprint(catalog: &str, statics: &str) -> String {
     digest.update(
         b":attachments-v1:RFA1:u16-key:flags-bool1-persistent2-copy4:slot32:present32+value32",
     );
+    digest.update(b":server-data-v1:RFD1:u16-utf8-pack:u32-bytes:64-layers:1mib");
     digest.update(
         b":rules-v1:RFR1:u16-key:u8-bool1-category2-watch16:i32-default-min-max:i32-slot-value",
     );
     digest.update(b":content-menus-v1:RFMN:u16-key:u16-title-utf8:u8-rows:int32-payload:slots-v2");
     digest.update(b":item-fluids-v1:RFC1:full16-zero8-empty16-fluid16-droplets64");
     digest.update(b":storage-hand-v1:player_xyzd_hand32-plain-qty64-policy32-fill8");
-    digest.update(b":storage-v2:RFB1:bit128-capacity64-mask8:face32-item8:views-u16id-components8-amount64-capacity64:qty64-policy32-operation32-target_xyzd32");
+    digest.update(b":item-store-v1:RFB1:lighting-bit32-slotcount8-limit8-mask8");
+    digest.update(b":storage-v3:RFB1:bit128-capacity64-mask8:lighting-bit16-channel16-capacity64-mask8:face32-family32-optional-channel:views-u16id-components8-amount64-capacity64:qty64-policy32-operation32-target_xyzd32");
     digest.update(b":content-blocks-v1:RFB1:be-u16-ascii:u8-strength1-tool2-noCollision4-noOcclusion8-use16-entity32-tick64:light8:sound8:strength-f32x2:initial-i32");
     digest.update(b":content-items-v1:RFI1:be-u16-ascii:u8-count:i32-uses:u8-rarity-fire8-use16-tab32:tab-u16-ascii:egg64-u16-ascii:block128");
     digest.update(b":mob-attributes2:n8:key16:f64:flags8:range64x2:mod8:key16:f64:op8");
@@ -330,6 +333,15 @@ pub fn linked_registration(key: &str) -> bool {
             | "content.fluids.drain.v1"
             | "content.storage_hand"
             | "content.storage_update"
+            | "content.resource_read"
+            | "content.item_store"
+            | "content.resource_tank"
+            | "content.resources.insert.v1"
+            | "content.resources.extract.v1"
+            | "content.resources.move.v1"
+            | "content.resource_lookup"
+            | "content.resource_access"
+            | "content.resource_write"
             | "content.inventory_read"
             | "content.inventory.insert.v1"
             | "content.inventory.extract.v1"
@@ -362,6 +374,7 @@ pub fn linked_registration(key: &str) -> bool {
             | "content.attachment_access"
             | "content.attachment_read"
             | "content.attachments.set.v1"
+            | "content.server_data"
             | "content.rules"
             | "content.rule_access"
             | "content.rule_read"
@@ -621,6 +634,21 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
         vec!["content.transfer_api".into()],
     );
     graph.insert(
+        "content.resource_lookup".into(),
+        vec!["content.transfer_api".into()],
+    );
+    graph.insert(
+        "content.item_store".into(),
+        vec!["content.block_entity".into(), "content.transfer_api".into()],
+    );
+    graph.insert(
+        "content.resource_tank".into(),
+        vec![
+            "content.resource_lookup".into(),
+            "content.block_entity".into(),
+        ],
+    );
+    graph.insert(
         "content.fluid_tank".into(),
         vec!["content.transfer_api".into(), "content.block_entity".into()],
     );
@@ -661,10 +689,18 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
         "content.storage.move.v1".into(),
         vec!["content.storage_move".into()],
     );
-    for (kind, root) in [("fluid", "fluids"), ("inventory", "inventory")] {
+    for (kind, root) in [
+        ("fluid", "fluids"),
+        ("inventory", "inventory"),
+        ("resource", "resources"),
+    ] {
         let access = format!("content.{kind}_access");
         let write = format!("content.{kind}_write");
-        graph.insert(access.clone(), vec!["content.storage_access".into()]);
+        let mut dependencies = vec!["content.storage_access".into()];
+        if kind == "resource" {
+            dependencies.push("content.resource_lookup".into());
+        }
+        graph.insert(access.clone(), dependencies);
         graph.insert(
             format!("content.{kind}_read"),
             vec![access.clone(), "content.storage_read".into()],
@@ -711,6 +747,12 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
     ensure!(
         api.private_writes.contains_key("content.rules.set.v1"),
         "missing game rule write"
+    );
+    graph.insert(
+        "content.server_data".into(),
+        ["SERVER_STARTING", "END_DATA_PACK_RELOAD", "SERVER_STOPPED"]
+            .map(|event| format!("event.ServerLifecycleEvents.{event}"))
+            .to_vec(),
     );
     graph.insert("content.rules".into(), vec![]);
     for key in ["content.rule_change", "content.rule_access"] {
@@ -1051,6 +1093,27 @@ pub fn prepare(dir: &Path, selection: &Selection) -> Result<PathBuf> {
             "content_fluid_move",
             plan.includes("content.fluids.move.v1"),
         ),
+        (
+            "content_resource_read",
+            plan.includes("content.resource_read"),
+        ),
+        ("content_item_store", plan.includes("content.item_store")),
+        (
+            "content_resource_tank",
+            plan.includes("content.resource_tank"),
+        ),
+        (
+            "content_resource_insert",
+            plan.includes("content.resources.insert.v1"),
+        ),
+        (
+            "content_resource_extract",
+            plan.includes("content.resources.extract.v1"),
+        ),
+        (
+            "content_resource_move",
+            plan.includes("content.resources.move.v1"),
+        ),
         ("content_fluid_read", plan.includes("content.fluid_read")),
         ("content_fluid_tank", plan.includes("content.fluid_tank")),
         (
@@ -1088,6 +1151,7 @@ pub fn prepare(dir: &Path, selection: &Selection) -> Result<PathBuf> {
             "content_attachment_write",
             plan.includes("content.attachments.set.v1"),
         ),
+        ("content_server_data", plan.includes("content.server_data")),
         ("content_rules", plan.includes("content.rules")),
         ("content_rule_read", plan.includes("content.rule_read")),
         ("content_rule_write", plan.includes("content.rules.set.v1")),
@@ -1283,7 +1347,34 @@ mod tests {
         let read = select(&["content.inventory_read"])?;
         assert!(read.includes("content.transfer_api") && read.includes("content.storage_read"));
         assert!(!read.includes("content.fluid_access") && !read.includes("content.storage_write"));
-        for family in ["inventory", "fluids"] {
+        let slotted = select(&["content.item_store"])?;
+        assert!(
+            slotted.includes("content.block_entity") && slotted.includes("content.transfer_api")
+        );
+        assert!(
+            !slotted.includes("content.storage_access")
+                && !slotted.includes("content.resource_lookup")
+        );
+        assert!(!read.includes("content.item_store"));
+        let provider = select(&["content.resource_tank"])?;
+        assert!(
+            provider.includes("content.resource_lookup")
+                && provider.includes("content.block_entity")
+        );
+        assert!(
+            !provider.includes("content.storage_access")
+                && !provider.includes("content.fluid_tank")
+        );
+        let resource = select(&["content.resource_read"])?;
+        assert!(
+            resource.includes("content.resource_lookup")
+                && resource.includes("content.storage_read")
+        );
+        assert!(
+            !resource.includes("content.storage_write")
+                && !resource.includes("content.block_entity")
+        );
+        for family in ["inventory", "fluids", "resources"] {
             let key = format!("content.{family}.move.v1");
             let plan = select(&[&key])?;
             assert!(
@@ -1297,6 +1388,10 @@ mod tests {
             assert_eq!(
                 plan.includes("content.inventory_access"),
                 family == "inventory"
+            );
+            assert_eq!(
+                plan.includes("content.resource_lookup"),
+                family == "resources"
             );
             assert_eq!(plan.includes("content.fluid_access"), family == "fluids");
         }
@@ -1509,6 +1604,24 @@ mod tests {
             assert!(!access.includes("content.mobs") && !access.includes("content.items"));
             assert!(!access.snapshots() && access.events.is_empty());
         }
+        Ok(())
+    }
+
+    #[test]
+    fn server_data_reuses_exact_owner_events_only_when_selected() -> Result<()> {
+        let read = "content.server_data";
+        for mode in [Mode::Full, Mode::Selected] {
+            let plain = Selection::new(mode, Default::default()).plan()?;
+            assert!(!plain.includes(read));
+        }
+        let plan = select(&[read])?;
+        assert_eq!(plan.events.len(), 3);
+        for key in ["SERVER_STARTING", "END_DATA_PACK_RELOAD", "SERVER_STOPPED"] {
+            let event = format!("event.ServerLifecycleEvents.{key}");
+            assert!(plan.includes(&event));
+            assert!(!select(&[&event])?.includes(read));
+        }
+        assert!(!plan.includes("content.rules") && !plan.includes("content.items"));
         Ok(())
     }
 

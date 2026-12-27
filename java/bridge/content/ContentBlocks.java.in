@@ -77,6 +77,12 @@ final class ContentBlocks {
         // @if content.fluid_tank
         allowed |= 128;
         // @end
+        // @if content.resource_tank
+        allowed |= 256;
+        // @end
+        // @if content.item_store
+        allowed |= 512;
+        // @end
         while (data.hasRemaining()) {
             if (data.remaining() < 2) throw invalid();
             int length = Short.toUnsignedInt(data.getShort());
@@ -93,9 +99,11 @@ final class ContentBlocks {
                 throw new IllegalStateException("Duplicate block " + id);
             }
             int flags = Byte.toUnsignedInt(data.get());
-            int light = Byte.toUnsignedInt(data.get());
+            int lighting = Byte.toUnsignedInt(data.get());
+            int light = lighting & 15;
+            flags |= (lighting >>> 4) << 8;
             int sound = Byte.toUnsignedInt(data.get());
-            if ((flags & ~allowed) != 0 || light > 15) throw invalid();
+            if ((flags & ~allowed) != 0) throw invalid();
             // @if content.block_use
             if ((flags & 16) != 0) active.put(key, active.size());
             // @end
@@ -141,12 +149,49 @@ final class ContentBlocks {
                     if (capacity <= 0 || sides > 63) throw invalid();
                 }
                 // @end
+                // @if content.resource_tank
+                Identifier resource = null;
+                long units = 0;
+                int faces = 0;
+                if ((flags & 256) != 0) {
+                    if (data.remaining() < 2) throw invalid();
+                    int size = Short.toUnsignedInt(data.getShort());
+                    if (size == 0 || data.remaining() < size + 9) throw invalid();
+                    byte[] bytes = new byte[size];
+                    data.get(bytes);
+                    String text = new String(bytes, StandardCharsets.US_ASCII);
+                    resource = Identifier.parse(text);
+                    if (!resource.getNamespace().equals(id.getNamespace()) || resource.getPath().isEmpty()
+                            || !resource.toString().equals(text) || text.equals("rustfabric:empty")) throw invalid();
+                    units = data.getLong();
+                    faces = Byte.toUnsignedInt(data.get());
+                    if (units <= 0 || faces > 63) throw invalid();
+                }
+                // @end
+                // @if content.item_store
+                int slots = 0;
+                int limit = 0;
+                int itemFaces = 0;
+                if ((flags & 512) != 0) {
+                    if (data.remaining() < 3) throw invalid();
+                    slots = Byte.toUnsignedInt(data.get());
+                    limit = Byte.toUnsignedInt(data.get());
+                    itemFaces = Byte.toUnsignedInt(data.get());
+                    if (slots == 0 || slots > 54 || limit == 0 || limit > 99 || itemFaces > 63) throw invalid();
+                }
+                // @end
                 entities.put(key, new ContentBlockEntity.Settings(initial, tick
+                    // @if content.item_store
+                    , slots, limit, itemFaces
+                    // @end
+                    // @if content.resource_tank
+                    , resource, units, faces
+                    // @end
                     // @if content.fluid_tank
                     , capacity, sides
                     // @end
                 ));
-            } else if ((flags & (64 | 128)) != 0) throw invalid();
+            } else if ((flags & (64 | 128 | 256 | 512)) != 0) throw invalid();
             // @end
             entries.put(key, properties);
         }

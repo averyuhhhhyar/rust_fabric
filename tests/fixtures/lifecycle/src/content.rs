@@ -172,6 +172,47 @@ fn hand_transfer(
     })
 }
 
+const CHARGE: &str = "rustfabric_lifecycle:charge";
+
+fn charge(level: &Level<'_, '_>, at: BlockPos) -> fabric::Result<InteractionResult> {
+    use fabric::content::resource::{ResourceKey, ResourcePort};
+    let key = ResourceKey::parse(CHARGE).unwrap();
+    let source = ResourcePort::new(key, at, Some(Direction::North));
+    let dest = ResourcePort::new(key, BlockPos::new(at.x + 1, at.y, at.z), None);
+    let west = ResourcePort::new(key, at, Some(Direction::West));
+    let other = ResourcePort::new(
+        ResourceKey::parse("rustfabric_lifecycle:other").unwrap(),
+        dest.position,
+        None,
+    );
+    if west.snapshot(level)?.is_some()
+        || source.insert(level, 121, Transfer::Simulate)? != Some(120)
+        || source.insert(level, 121, Transfer::Exact)? != Some(0)
+        || source.insert(level, 80, Transfer::Exact)? != Some(80)
+        || source.extract(level, 81, Transfer::Exact)? != Some(0)
+        || source.extract(level, 3, Transfer::Exact)? != Some(3)
+        || source.move_to(level, other, 5, Transfer::Exact).is_ok()
+        || source.move_to(level, dest, 78, Transfer::Exact)? != Some(0)
+        || source.move_to(level, dest, 7, Transfer::Exact)? != Some(7)
+    {
+        return Ok(InteractionResult::Fail);
+    }
+    let Some(views) = source.snapshot(level)? else {
+        return Ok(InteractionResult::Fail);
+    };
+    Ok(
+        if views.len() == 1
+            && views[0].resource.as_deref() == Some(CHARGE)
+            && views[0].amount == 70
+            && views[0].capacity == 120
+        {
+            InteractionResult::SuccessServer
+        } else {
+            InteractionResult::Fail
+        },
+    )
+}
+
 fn transfer(level: &Level<'_, '_>, at: BlockPos) -> fabric::Result<InteractionResult> {
     use fabric::content::inventory::InventoryPort;
     let north = InventoryPort::new(BlockPos::new(at.x, at.y, at.z - 1), Some(Direction::Up));
@@ -194,6 +235,18 @@ fn transfer(level: &Level<'_, '_>, at: BlockPos) -> fabric::Result<InteractionRe
         return Ok(InteractionResult::Fail);
     }
 
+    let store = InventoryPort::new(at, Some(Direction::Down));
+    let Some(stored) = store.snapshot(level)? else {
+        return Ok(InteractionResult::Fail);
+    };
+    if stored.len() != 2
+        || stored.iter().any(|v| v.amount != 0 || v.item.is_some())
+        || store.insert(level, gem, 11, Transfer::Exact)? != Some(0)
+        || store.insert(level, gem, 11, Transfer::UpTo)? != Some(10)
+        || store.extract(level, gem, 10, Transfer::Exact)? != Some(10)
+    {
+        return Ok(InteractionResult::Fail);
+    }
     let water = FluidKey::parse("minecraft:water").unwrap();
     let first = FluidPort::new(at, None);
     let east = FluidPort::new(BlockPos::new(at.x + 1, at.y, at.z), Some(Direction::Up));
@@ -282,6 +335,21 @@ pub(super) fn register() -> Result<(), RegistrationError> {
             .light(12)
             .block_entity(
                 fabric::content::BlockEntity::new(-1)
+                    .item_store(
+                        fabric::content::inventory::ItemStore::new(2, 5)
+                            .unwrap()
+                            .sides(&[Direction::Down])
+                            .unwrap(),
+                    )
+                    .resource_tank(
+                        fabric::content::resource::ResourceTank::new(
+                            fabric::content::resource::ResourceKey::parse(CHARGE)?,
+                            120,
+                        )
+                        .unwrap()
+                        .sides(&[Direction::North])
+                        .unwrap(),
+                    )
                     .fluid_tank(
                         FluidTank::new(BUCKET)
                             .unwrap()
@@ -307,6 +375,9 @@ pub(super) fn register() -> Result<(), RegistrationError> {
                 if let Some(signal) = external {
                     if (27..=29).contains(&signal) {
                         return hand_transfer(player, at, signal);
+                    }
+                    if signal == 30 {
+                        return charge(level, at);
                     }
                     if signal == 26 {
                         return transfer(level, at);

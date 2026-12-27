@@ -1,4 +1,4 @@
-//! Common transaction and snapshot transport for both Fabric storage families.
+//! Common transaction and snapshot transport for Fabric storage families.
 //! Live storage, transaction and game handles stay on the Java stack.
 use super::{
     ItemKey,
@@ -9,7 +9,7 @@ use jni::{
     JValue,
     errors::Error,
     jni_sig, jni_str,
-    objects::{Auto, JByteArray},
+    objects::{Auto, JByteArray, JObject},
 };
 
 /// Each movement runs inside exactly one Fabric transaction.
@@ -25,9 +25,11 @@ pub enum Transfer {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(i32)]
 pub(super) enum Kind {
     Fluid,
     Item,
+    Resource,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -47,24 +49,35 @@ impl Address {
     pub(super) fn snapshot<T>(
         self,
         level: &impl LookupLevel,
+        channel: Option<&str>,
         make: fn(Option<String>, bool, u64, u64) -> T,
     ) -> Result<Option<Vec<T>>> {
         let p = self.position;
         let face = side_index(self.side)?;
         level.access_level(|java, world| {
+            let channel = channel
+                .map(|id| java.env.new_string(id))
+                .transpose()?
+                .map(Auto::new);
+            let null = JObject::null();
+            let key: &JObject<'_> = match &channel {
+                Some(value) => value,
+                None => &null,
+            };
             let data = java
                 .env
                 .call_static_method(
                     java.bridge,
                     jni_str!("storageSnapshot"),
-                    jni_sig!("(Ljava/lang/Object;IIIIZ)[B"),
+                    jni_sig!("(Ljava/lang/Object;IIIIILjava/lang/String;)[B"),
                     &[
                         JValue::Object(world),
                         JValue::Int(p.x),
                         JValue::Int(p.y),
                         JValue::Int(p.z),
                         JValue::Int(face),
-                        JValue::Bool(self.kind == Kind::Item),
+                        JValue::Int(self.kind as i32),
+                        JValue::Object(key),
                     ],
                 )?
                 .l()?;
@@ -102,14 +115,14 @@ impl Address {
                 .call_static_method(
                     java.bridge,
                     jni_str!("storageTransfer"),
-                    jni_sig!("(Ljava/lang/Object;IIIIZLjava/lang/String;JIIIIII)J"),
+                    jni_sig!("(Ljava/lang/Object;IIIIILjava/lang/String;JIIIIII)J"),
                     &[
                         JValue::Object(world),
                         JValue::Int(p.x),
                         JValue::Int(p.y),
                         JValue::Int(p.z),
                         JValue::Int(face),
-                        JValue::Bool(self.kind == Kind::Item),
+                        JValue::Int(self.kind as i32),
                         JValue::Object(&key),
                         JValue::Long(amount),
                         JValue::Int(policy as i32),

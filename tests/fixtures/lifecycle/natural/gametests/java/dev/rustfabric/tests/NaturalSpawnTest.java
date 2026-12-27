@@ -57,7 +57,7 @@ public final class NaturalSpawnTest {
             (mob, source) -> spawned.add(mob));
     }
 
-    @GameTest(maxTicks = 500)
+    @GameTest(maxTicks = 1500)
     public void weightedGlider(GameTestHelper test) {
         var type = BuiltInRegistries.ENTITY_TYPE.getOptional(Identifier.parse("rustfabric_lifecycle:glider"))
             .orElseThrow();

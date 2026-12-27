@@ -265,6 +265,18 @@ pub const CONTENT_INVENTORY_MOVE: bool = cfg!(rf_content_inventory_move);
 pub const CONTENT_FLUID_MOVE: bool = cfg!(rf_content_fluid_move);
 
 #[doc(hidden)]
+pub const CONTENT_RESOURCE_READ: bool = cfg!(rf_content_resource_read);
+#[doc(hidden)]
+pub const CONTENT_ITEM_STORE: bool = cfg!(rf_content_item_store);
+#[doc(hidden)]
+pub const CONTENT_RESOURCE_TANK: bool = cfg!(rf_content_resource_tank);
+#[doc(hidden)]
+pub const CONTENT_RESOURCE_INSERT: bool = cfg!(rf_content_resource_insert);
+#[doc(hidden)]
+pub const CONTENT_RESOURCE_EXTRACT: bool = cfg!(rf_content_resource_extract);
+#[doc(hidden)]
+pub const CONTENT_RESOURCE_MOVE: bool = cfg!(rf_content_resource_move);
+#[doc(hidden)]
 pub const CONTENT_FLUID_READ: bool = cfg!(rf_content_fluid_read);
 #[doc(hidden)]
 pub const CONTENT_FLUID_TANK: bool = cfg!(rf_content_fluid_tank);
@@ -332,6 +344,8 @@ macro_rules! if_content_attachments {
     ($($body:tt)*) => {};
 }
 
+#[doc(hidden)]
+pub const CONTENT_SERVER_DATA: bool = cfg!(rf_content_server_data);
 #[doc(hidden)]
 pub const CONTENT_RULES: bool = cfg!(rf_content_rules);
 #[doc(hidden)]

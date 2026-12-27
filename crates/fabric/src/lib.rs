@@ -249,8 +249,8 @@ pub mod networking {
 }
 pub mod item {
     pub use fabric_bindings::{
-        BlockTransforms, CreativeTabOutput, CreativeTabVisibility, EnchantingContext,
-        ItemComponentContext, ResourceSource, TooltipLines,
+        BlockTransformData, BlockTransforms, CreativeTabOutput, CreativeTabVisibility,
+        EnchantingContext, ItemComponentContext, ResourceSource, TooltipLines,
     };
 }
 pub mod entity {

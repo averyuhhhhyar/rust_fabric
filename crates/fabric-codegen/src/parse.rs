@@ -343,10 +343,8 @@ impl Inspection<'_> {
                     "Holder<LootTable>" => "LootTableHolder",
                     "Registry<Advancement>" => "AdvancementRegistry",
                     "Registry<LootTable>" => "LootTableRegistry",
-                    "List<ItemStack>" => "LootDrops",
-                    "List<Identifier>" => "ChannelList",
-                    "List<Component>" => "TooltipLines",
-                    "List<BlockTransformer.BlockTransformData>" => "BlockTransforms",
+                    list if descriptor == "Ljava/util/List;" => crate::lists::view(list)
+                        .with_context(|| format!("unbound callback list {list} on {path}"))?,
                     _ => bail!("unbound generic callback argument {ty} on {path}"),
                 })
             } else {

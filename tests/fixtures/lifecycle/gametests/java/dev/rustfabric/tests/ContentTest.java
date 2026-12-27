@@ -9,6 +9,11 @@ import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.fabricmc.fabric.api.transfer.v1.fluid.FluidStorage;
 import net.fabricmc.fabric.api.transfer.v1.fluid.FluidVariant;
 import net.fabricmc.fabric.api.transfer.v1.transaction.Transaction;
+import net.fabricmc.fabric.api.transfer.v1.item.ItemStorage;
+import net.fabricmc.fabric.api.transfer.v1.item.ItemVariant;
+import net.fabricmc.fabric.api.transfer.v1.storage.SlottedStorage;
+import net.fabricmc.fabric.api.transfer.v1.storage.Storage;
+import net.fabricmc.fabric.api.lookup.v1.block.BlockApiLookup;
 import net.minecraft.world.level.material.Fluids;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -38,6 +43,13 @@ public final class ContentTest {
     private static Item item(String path) {
         var id = Identifier.parse("rustfabric_lifecycle:" + path);
         return BuiltInRegistries.ITEM.getOptional(id).orElseThrow();
+    }
+
+    @SuppressWarnings("unchecked")
+    private static BlockApiLookup<Storage<Identifier>, Direction> chargeLookup() {
+        BlockApiLookup<?, Direction> api = BlockApiLookup.get(
+            Identifier.parse("rustfabric_lifecycle:rustfabric_resource/charge"), Storage.class, Direction.class);
+        return (BlockApiLookup<Storage<Identifier>, Direction>) api;
     }
 
     @GameTest
@@ -114,6 +126,26 @@ public final class ContentTest {
             && north.getItem(1).is(gem) && north.getItem(1).getCount() == 2
             && south.getItem(0).is(gem) && south.getItem(0).getCount() == 16,
             "A failed exact transfer, simulation and final one-item transfer preserve both inventories");
+        signal.set(30);
+        test.assertTrue(state.useWithoutItem(level, player, use) == InteractionResult.SUCCESS_SERVER,
+            "Transfer whole charge units through a sided resource channel");
+        var api = chargeLookup();
+        var charge = Identifier.parse("rustfabric_lifecycle:charge");
+        var source = api.find(level, at, Direction.NORTH);
+        var destination = api.find(level, at.east(), null);
+        test.assertTrue(source != null && destination != null && api.find(level, at, Direction.WEST) == null
+            && source.iterator().next().getAmount() == 70 && destination.iterator().next().getAmount() == 7,
+            "An independent Java mod sees sided resources and exact transfer amounts");
+        try (var outer = Transaction.openOuter()) {
+            test.assertTrue(source.insert(Identifier.parse("other:charge"), 1, outer) == 0,
+                "Unrelated resources cannot be inserted");
+            try (var inner = outer.openNested()) {
+                test.assertTrue(source.insert(charge, Long.MAX_VALUE, inner) == 50, "Insert is capacity limited");
+                inner.commit();
+            }
+            test.assertTrue(source.iterator().next().getAmount() == 120, "Nested insert visible in outer transaction");
+        }
+        test.assertTrue(source.iterator().next().getAmount() == 70, "Aborting outer rolls back nested insert");
         north.clearContent();
         south.clearContent();
         level.setBlockAndUpdate(at.north(), Blocks.AIR.defaultBlockState());
@@ -152,8 +184,19 @@ public final class ContentTest {
         test.assertTrue(reloaded != null && reloaded.saveWithFullMetadata(registries)
             .getCompound("RustFabricTank").orElseThrow().getLong("amount").orElseThrow() == 80999,
             "Outer rollback restores contents and saved tank survives reload");
+        var resource = reloaded.saveWithFullMetadata(registries).getCompound("RustFabricResource").orElseThrow();
+        test.assertTrue(resource.getLong("amount").orElseThrow() == 70
+            && charge.toString().equals(resource.getString("id").orElseThrow()), "Resource saved independently of fluid");
+        var legacy = saved.copy();
+        legacy.getCompound("RustFabricResource").orElseThrow().putString("id", "other:charge");
+        var old = BlockEntity.loadStatic(at, state, legacy, registries);
+        test.assertTrue(old != null && "other:charge".equals(old.saveWithFullMetadata(registries)
+            .getCompound("RustFabricResource").orElseThrow().getString("id").orElseThrow()),
+            "Loading a different channel cannot silently relabel units");
         test.setBlock(support.above(), Blocks.AIR);
         try (var tx = Transaction.openOuter()) {
+            test.assertTrue(source.extract(charge, 1, tx) == 0 && source.insert(charge, 1, tx) == 0
+                && api.find(level, at, null) == null, "A removed block cannot accept or yield resources");
             test.assertTrue(tank.extract(water, 1, tx) == 0, "Removed tanks cannot be drained");
         }
         test.assertTrue(power.find(level, at, null) == null, "No stale block after replacement");
@@ -169,6 +212,67 @@ public final class ContentTest {
         CreativeModeTabEvents.modifyOutputEvent(tab).invoker().modifyOutput(output);
         test.assertTrue(display.stream().filter(s -> s.is(item)).count() == 1
             && search.stream().anyMatch(s -> s.is(item)), "Block item appears in its creative tab");
+        test.succeed();
+    }
+
+    @GameTest
+    public void slottedItems(GameTestHelper test) {
+        var level = test.getLevel();
+        var registries = level.registryAccess();
+        var local = new BlockPos(1, 1, 1);
+        var pos = test.absolutePos(local);
+        var block = BuiltInRegistries.BLOCK.getOptional(Identifier.parse("rustfabric_lifecycle:beacon_brick")).orElseThrow();
+        var gem = item("gem");
+        var plain = ItemVariant.of(gem);
+        var namedStack = gem.getDefaultInstance();
+        namedStack.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME, net.minecraft.network.chat.Component.literal("stored"));
+        var named = ItemVariant.of(namedStack);
+        for (boolean commit : new boolean[]{false, true}) {
+            test.setBlock(local, block);
+            var storage = ItemStorage.SIDED.find(level, pos, Direction.DOWN);
+            test.assertTrue(storage instanceof SlottedStorage<?> && ItemStorage.SIDED.find(level, pos, null) == storage
+                && ItemStorage.SIDED.find(level, pos, Direction.UP) == null, "Only declared inventory faces");
+            var slots = (SlottedStorage<ItemVariant>) storage;
+            var first = slots.getSlot(0);
+            var second = slots.getSlot(1);
+            try (var tx = Transaction.openOuter()) {
+                test.assertTrue(slots.getSlotCount() == 2 && first.insert(named, 3, tx) == 3
+                    && storage.insert(plain, Long.MAX_VALUE, tx) == 5, "Slots respect variants and limits");
+                tx.commit();
+            }
+            try (var outer = Transaction.openOuter()) {
+                try (var inner = outer.openNested()) {
+                    test.assertTrue(storage.extract(plain, 4, inner) == 4, "Nested extraction");
+                    inner.commit();
+                }
+            }
+            test.assertTrue(first.getResource().equals(named) && first.getAmount() == 3
+                && second.getAmount() == 5, "Outer abort preserves the named slot and restores the plain one");
+            var state = level.getBlockState(pos);
+            var saved = level.getBlockEntity(pos).saveWithFullMetadata(registries);
+            var data = saved.getCompound("RustFabricItems").orElseThrow();
+            var restored = BlockEntity.loadStatic(pos, state, saved, registries);
+            test.assertTrue(restored != null && data.getList("Items").orElseThrow().size() == 2
+                && data.equals(restored.saveWithFullMetadata(registries).getCompound("RustFabricItems").orElseThrow()),
+                "Round-trip preserves both slots and their stack components");
+            try (var tx = Transaction.openOuter()) {
+                test.assertTrue(second.extract(plain, 2, tx) == 2, "Tentative extraction before removal");
+                test.setBlock(local, Blocks.AIR);
+                test.assertTrue(storage.insert(named, 1, tx) == 0 && first.extract(named, 1, tx) == 0,
+                    "Detached handles cannot access removed stacks");
+                if (commit) tx.commit();
+            }
+            var drops = level.getEntities(net.minecraft.world.entity.EntityTypes.ITEM, new net.minecraft.world.phys.AABB(pos),
+                entity -> entity.isAlive() && entity.getItem().is(gem));
+            int namedCount = 0;
+            int plainCount = 0;
+            for (var drop : drops) {
+                if (named.matches(drop.getItem())) namedCount += drop.getItem().getCount();
+                if (plain.matches(drop.getItem())) plainCount += drop.getItem().getCount();
+                drop.discard();
+            }
+            test.assertTrue(namedCount == 3 && plainCount == (commit ? 3 : 5), "Break spills only final ownership");
+        }
         test.succeed();
     }
 

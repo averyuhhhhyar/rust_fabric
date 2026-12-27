@@ -1,0 +1,33 @@
+    // @if content.server_data
+    /** Copy the effective pack stack once for this load, in vanilla priority order. */
+    private static byte[] serverData(Object owner, String path) {
+        var server = (net.minecraft.server.MinecraftServer) owner;
+        if (!server.isSameThread()) throw new IllegalStateException("Read server data on its owning thread");
+        try {
+            var manager = server.getResourceManager();
+            var layers = manager.getResourceStack(net.minecraft.resources.Identifier.parse(path));
+            if (layers.size() > 64) return new byte[] {2};
+            var bytes = new java.io.ByteArrayOutputStream();
+            var out = new java.io.DataOutputStream(bytes);
+            out.writeInt(0x52464431); // RFD1, big endian
+            for (var layer : layers) {
+                var name = layer.sourcePackId();
+                if (name.isEmpty() || name.length() > 1024) return new byte[] {2};
+                var pack = name.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                int room = (1 << 20) - bytes.size() - 6 - pack.length;
+                if (pack.length > 1024 || room < 0) return new byte[] {2};
+                try (var stream = layer.open()) {
+                    var payload = stream.readNBytes(room + 1);
+                    if (payload.length > room) return new byte[] {2};
+                    out.writeShort(pack.length);
+                    out.write(pack);
+                    out.writeInt(payload.length);
+                    out.write(payload);
+                }
+            }
+            return bytes.toByteArray();
+        } catch (java.io.IOException | RuntimeException failed) {
+            return new byte[] {1};
+        }
+    }
+    // @end

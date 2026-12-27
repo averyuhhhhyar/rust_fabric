@@ -4,6 +4,7 @@ mod emit;
 mod events;
 pub mod filters;
 mod index;
+mod lists;
 pub use index::{ApiEntry, ProjectedMember, lookup, projected_members};
 mod parse;
 pub mod statics;
@@ -61,22 +62,25 @@ struct Class {
 
 impl Class {
     // JDK and game-supplied library classes are outside the merged game JAR.
-    // Only validated SAM parameters can introduce these opaque, borrowed views.
+    // Only validated SAM parameters can introduce these borrowed views.
     fn callback_view(&self, name: &str, events: &[Event]) -> bool {
-        matches!(
-            (name, self.java.as_str()),
-            (
-                "ChannelList" | "TooltipLines" | "BlockTransforms" | "LootDrops",
-                "java.util.List"
-            ) | (
-                "ServerCommandDispatcher" | "ClientCommandDispatcher",
-                "com.mojang.brigadier.CommandDispatcher"
-            ) | ("Instant", "java.time.Instant")
-                | ("GameProfile", "com.mojang.authlib.GameProfile")
-        ) && self.module.is_none()
+        let known = if self.java == "java.util.List" {
+            lists::valid(name, self)
+        } else {
+            self.members.is_empty()
+                && self.writes.is_empty()
+                && matches!(
+                    (name, self.java.as_str()),
+                    (
+                        "ServerCommandDispatcher" | "ClientCommandDispatcher",
+                        "com.mojang.brigadier.CommandDispatcher"
+                    ) | ("Instant", "java.time.Instant")
+                        | ("GameProfile", "com.mojang.authlib.GameProfile")
+                )
+        };
+        known
+            && self.module.is_none()
             && !self.by_value
-            && self.members.is_empty()
-            && self.writes.is_empty()
             && self.rename.is_empty()
             && events
                 .iter()
@@ -549,7 +553,9 @@ pub fn generate_with_statics(
     for (name, class) in &api.classes {
         if class.callback_only {
             if class.callback_view(name, &report.events) {
-                report.generated.insert(name.clone(), Vec::new());
+                report
+                    .generated
+                    .insert(name.clone(), lists::members(&api, name)?);
             } else {
                 report
                     .unsupported

@@ -1,6 +1,8 @@
 package dev.rustfabric.tests;
 
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicReference;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -21,15 +23,31 @@ final class RecipeBookChecks {
         player.inventoryMenu.broadcastChanges();
     }
 
+    private static void expectReload(GameTestHelper test, int code) {
+        var signal = BuiltInRegistries.GAME_RULE.getOptional(id("reload_probe")).orElseThrow();
+        Object value = test.getLevel().getServer().getGameRules().get(signal);
+        test.assertTrue(Integer.valueOf(code).equals(value), "Rust data publication expected " + code + " got " + value);
+    }
+
+    private static void completed(GameTestHelper test, CompletableFuture<Void> reload, int code) {
+        test.assertTrue(reload.isDone(), "Waiting for data reload");
+        reload.join();
+        // Fabric enqueues the end event on the server after the vanilla future completes.
+        expectReload(test, code);
+    }
+
     static void reload(GameTestHelper test) {
         var level = test.getLevel();
         var server = level.getServer();
         var old = server.getAdvancements().get(id("collector"));
-        var reload = server.reloadResources(List.copyOf(server.getPackRepository().getSelectedIds()));
+        expectReload(test, 18);
+        var packs = List.copyOf(server.getPackRepository().getSelectedIds());
+        var lowerOnly = packs.stream().filter(id -> !id.equals("file/rf-priority")).toList();
+        var reload = server.reloadResources(packs);
+        var next = new AtomicReference<CompletableFuture<Void>>();
         test.startSequence()
-            .thenWaitUntil(() -> test.assertTrue(reload.isDone(), "Waiting for data reload"))
+            .thenWaitUntil(() -> completed(test, reload, 28))
             .thenExecute(() -> {
-                reload.join();
                 var manager = server.getAdvancements();
                 var collector = manager.get(id("collector"));
                 test.assertTrue(collector != null && collector != old
@@ -48,7 +66,12 @@ final class RecipeBookChecks {
                 var repair = level.recipeAccess().getRecipeFor(RecipeType.CRAFTING, input, level).orElseThrow();
                 test.assertTrue(repair.id().identifier().equals(id("recondition")),
                     "Component and tag ingredients survive data reload");
+                next.set(server.reloadResources(lowerOnly));
             })
+            .thenWaitUntil(() -> completed(test, next.get(), -28))
+            .thenExecute(() -> next.set(server.reloadResources(packs)))
+            .thenWaitUntil(() -> completed(test, next.get(), 38))
+            .thenExecute(() -> DropChecks.priority(test))
             .thenSucceed();
     }
 

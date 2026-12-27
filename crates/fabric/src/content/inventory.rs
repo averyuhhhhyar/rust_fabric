@@ -22,6 +22,38 @@ use super::{
 };
 use crate::{Result, minecraft::Direction, server::blocks::BlockPos};
 
+/// A fixed slotted inventory exposed through Fabric ItemStorage.SIDED.
+/// Individual item stack limits still apply, including stack-specific components.
+#[must_use]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ItemStore {
+    pub(super) slots: u8,
+    pub(super) limit: u8,
+    pub(super) mask: u8,
+}
+impl ItemStore {
+    /// One to 54 slots. A slot holds at most 99 items, subject to the item's own limit.
+    pub const fn new(slots: u8, limit: u8) -> Option<Self> {
+        if slots == 0 || slots > 54 || limit == 0 || limit > 99 {
+            return None;
+        }
+        Some(Self {
+            slots,
+            limit,
+            mask: 63,
+        })
+    }
+
+    /// Expose these faces plus unsided access. Use an empty slice for unsided access only.
+    pub fn sides(mut self, sides: &[Direction]) -> Option<Self> {
+        self.mask = 0;
+        for &side in sides {
+            self.mask |= 1 << super::lookup::side_index(Some(side)).ok()?;
+        }
+        Some(self)
+    }
+}
+
 /// One exposed view, in storage iteration order. Multiple views can share a
 /// backing inventory. A missing item identifies a blank view.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -51,11 +83,13 @@ impl InventoryPort {
             return fabric_bindings::omitted("__rustfabric_use_v2[content.inventory_read]__");
         }
         self.address()
-            .snapshot(level, |item, has_components, amount, capacity| ItemView {
-                item,
-                has_components,
-                amount,
-                capacity,
+            .snapshot(level, None, |item, has_components, amount, capacity| {
+                ItemView {
+                    item,
+                    has_components,
+                    amount,
+                    capacity,
+                }
             })
     }
 

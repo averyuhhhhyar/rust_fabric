@@ -1,0 +1,144 @@
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Iterator;
+import java.util.List;
+import net.fabricmc.fabric.api.transfer.v1.item.ItemVariant;
+import net.fabricmc.fabric.api.transfer.v1.item.base.SingleStackStorage;
+import net.fabricmc.fabric.api.transfer.v1.storage.SlottedStorage;
+import net.fabricmc.fabric.api.transfer.v1.storage.StorageUtil;
+import net.fabricmc.fabric.api.transfer.v1.storage.StorageView;
+import net.fabricmc.fabric.api.transfer.v1.storage.base.SingleSlotStorage;
+import net.fabricmc.fabric.api.transfer.v1.transaction.TransactionContext;
+import net.minecraft.core.NonNullList;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.ContainerHelper;
+import net.minecraft.world.Containers;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.storage.ValueInput;
+import net.minecraft.world.level.storage.ValueOutput;
+
+/** One fixed list of slots per block, with component-aware Fabric transactions. */
+final class ContentInventory implements SlottedStorage<ItemVariant> {
+    private final BlockEntity owner;
+    private final int limit;
+    private final List<Slot> slots;
+    private NonNullList<ItemStack> committed;
+    private boolean pending;
+    private boolean removed;
+
+    ContentInventory(BlockEntity owner, int count, int limit) {
+        this.owner = owner;
+        this.limit = limit;
+        slots = new ArrayList<>(count);
+        for (int i = 0; i < count; ++i) slots.add(new Slot(i));
+        committed = NonNullList.withSize(count, ItemStack.EMPTY);
+    }
+
+    void save(ValueOutput output) {
+        output.putInt("slots", committed.size());
+        ContainerHelper.saveAllItems(output, committed);
+    }
+
+    void load(ValueInput input) {
+        // Keep previously declared slots if a mod reduces its slot count.
+        // They stay hidden until restored or spilled by block removal.
+        int saved = Math.min(54, input.getIntOr("slots", 0));
+        committed = NonNullList.withSize(Math.max(saved, slots.size()), ItemStack.EMPTY);
+        ContainerHelper.loadAllItems(input, committed);
+    }
+
+    boolean live() {
+        return !removed && owner.getLevel() instanceof ServerLevel level && level.getServer().isSameThread()
+            && !owner.isRemoved() && level.getBlockEntity(owner.getBlockPos()) == owner;
+    }
+
+    void remove() {
+        if (removed) return;
+        removed = true;
+        if (!pending) spill();
+    }
+
+    private void spill() {
+        if (owner.getLevel() instanceof ServerLevel level) {
+            Containers.dropContents(level, owner.getBlockPos(), committed);
+            committed.clear();
+        }
+    }
+
+    private void changed(TransactionContext transaction) {
+        if (pending) return;
+        pending = true;
+        transaction.addOuterCloseCallback(result -> {
+            // Fabric has restored inner snapshots before this callback.
+            // A removal inside a transaction must spill its final contents
+            // once, never tentative inserts or an already extracted stack.
+            pending = false;
+            boolean changed = false;
+            for (Slot slot : slots) {
+                if (slot.current == null) continue;
+                if (result.wasCommitted() && slot.current != committed.get(slot.index)) {
+                    committed.set(slot.index, slot.current);
+                    changed = true;
+                }
+                slot.current = null;
+            }
+            if (removed) spill();
+            else if (changed && live()) owner.setChanged();
+        });
+    }
+
+    @Override public int getSlotCount() { return slots.size(); }
+    @Override public SingleSlotStorage<ItemVariant> getSlot(int index) { return slots.get(index); }
+    @Override public Iterator<StorageView<ItemVariant>> iterator() {
+        return Collections.<StorageView<ItemVariant>>unmodifiableList(slots).iterator();
+    }
+
+    @Override
+    public long insert(ItemVariant variant, long amount, TransactionContext transaction) {
+        return StorageUtil.insertStacking(slots, variant, amount, transaction);
+    }
+
+    @Override
+    public long extract(ItemVariant variant, long amount, TransactionContext transaction) {
+        long pulled = 0;
+        for (Slot slot : slots) {
+            pulled += slot.extract(variant, amount - pulled, transaction);
+            if (pulled == amount) break;
+        }
+        return pulled;
+    }
+
+    private final class Slot extends SingleStackStorage {
+        private final int index;
+        // SingleStackStorage copies before mutating, leaving committed intact.
+        private ItemStack current;
+
+        Slot(int index) { this.index = index; }
+
+        @Override protected ItemStack getStack() {
+            if (removed) return ItemStack.EMPTY;
+            return current != null ? current : committed.get(index);
+        }
+        @Override protected void setStack(ItemStack stack) { current = stack; }
+        @Override protected boolean canInsert(ItemVariant variant) { return live(); }
+        @Override protected boolean canExtract(ItemVariant variant) { return live(); }
+        @Override protected int getCapacity(ItemVariant variant) {
+            return Math.min(limit, super.getCapacity(variant));
+        }
+
+        @Override
+        public long insert(ItemVariant variant, long amount, TransactionContext transaction) {
+            long moved = super.insert(variant, amount, transaction);
+            if (moved != 0) changed(transaction);
+            return moved;
+        }
+
+        @Override
+        public long extract(ItemVariant variant, long amount, TransactionContext transaction) {
+            long moved = super.extract(variant, amount, transaction);
+            if (moved != 0) changed(transaction);
+            return moved;
+        }
+    }
+}
