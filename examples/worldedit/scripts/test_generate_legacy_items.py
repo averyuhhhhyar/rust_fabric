@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from generate_legacy_items import SOURCE, distinct, generate, rows
+from generate_legacy_items import SOURCE, aliases, distinct, generate, modern_block, rows
 
 
 class GenerationTests(unittest.TestCase):
@@ -32,6 +32,22 @@ class GenerationTests(unittest.TestCase):
         for value in ["[]", "[axis]", "[axis=]", "[axis=x,]", "[a=0]extra"]:
             with self.subTest(value=value), self.assertRaises(ValueError):
                 rows({"17:4": "minecraft:oak_log" + value}, blocks=True)
+
+    def test_reverse_bucket_and_tie_order(self):
+        water = "minecraft:water[level=0]"
+        self.assertEqual(aliases({"8:0": water, "9:0": water}), [144])
+        self.assertEqual(aliases({"9:0": water, "8:0": water}), [144])
+        self.assertEqual(aliases({"8:0": water, "8:4": water}), [132])
+        self.assertEqual(aliases({"8:4": water, "8:0": water}), [128])
+        with self.assertRaises(ValueError):
+            aliases({"8:0": water, "9:0": water, "8:4": water})
+
+    def test_state_upgrades(self):
+        self.assertEqual(modern_block("minecraft:cauldron[level=0]"), "minecraft:cauldron")
+        self.assertEqual(modern_block("minecraft:cauldron[level=1]"), "minecraft:water_cauldron[level=1]")
+        self.assertEqual(modern_block("minecraft:stone_slab[type=top]"), "minecraft:smooth_stone_slab[type=top]")
+        self.assertEqual(modern_block("minecraft:sign[rotation=8]"), "minecraft:oak_sign[rotation=8]")
+        self.assertEqual(modern_block("minecraft:cobblestone_wall[east=false,up=false]"), "minecraft:cobblestone_wall[east=none,up=false]")
 
     def test_source_digest(self):
         with tempfile.TemporaryDirectory() as directory:
