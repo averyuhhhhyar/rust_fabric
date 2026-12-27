@@ -4,6 +4,7 @@
 
 mod context;
 mod convolution;
+mod direction;
 mod eventbus;
 mod location;
 mod region_geometry;

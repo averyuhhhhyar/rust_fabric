@@ -81,6 +81,10 @@ public class Location {
         return new Location(extent, position, direction);
     }
 
+    public Direction getDirectionEnum() {
+        return Direction.findClosest(getDirection(), Direction.Flag.ALL);
+    }
+
     public Vector3 getDirection() {
         if (Float.isNaN(getYaw()) && Float.isNaN(getPitch())) return Vector3.ZERO;
         // Keep the JVM's exact trig primitives. The projection is shared with Rust locations.
