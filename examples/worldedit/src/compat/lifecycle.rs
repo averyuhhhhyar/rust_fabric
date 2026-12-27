@@ -66,7 +66,7 @@ pub(crate) fn reload(java: &mut Java) -> fabric::Result<()> {}
 
 #[fabric::java_method(
     class = "com.sk89q.worldedit.fabric.internal.FabricWorldEdit",
-    name = "disconnect",
+    name = "departure",
     descriptor = "(Lnet/minecraft/server/level/ServerPlayer;)Ljava/lang/String;"
 )]
 fn disconnect(java: &mut Java, player: &JObject<'_>) -> fabric::Result<String> {}
@@ -170,9 +170,9 @@ pub(crate) fn install() {
     ServerPlayerEvents::LEAVE.register_local(|player| {
         // The platform checks for a replacement both before and after posting
         // the idle event. No session borrow may cross those user callbacks.
-        let id = player.with_java(|java, raw| disconnect(java, raw.as_ref()))?;
-        if !id.is_empty() {
-            crate::local_session::disconnect(&id);
+        let departure = player.with_java(|java, raw| disconnect(java, raw.as_ref()))?;
+        if let Some((id, name)) = departure.split_once('\n') {
+            expiry::player_left(id, name);
         }
         Ok(())
     });

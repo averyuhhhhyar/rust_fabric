@@ -15,6 +15,8 @@ import com.sk89q.worldedit.regions.selector.CuboidRegionSelector;
 import com.sk89q.worldedit.regions.selector.RegionSelectorType;
 import com.sk89q.worldedit.world.block.BlockTypes;
 import dev.rustfabric.worldedit.CuiEvents;
+import dev.rustfabric.worldedit.HistoryWorld;
+import net.minecraft.server.permissions.PermissionSet;
 import dev.rustfabric.worldedit.SelectionOverlay;
 import io.netty.channel.embedded.EmbeddedChannel;
 import java.util.UUID;
@@ -69,6 +71,10 @@ final class HistoryRejoin {
                             test.assertTrue(!session.hasCUISupport() && !CuiEvents.send(player, "s|cuboid"),
                                 "Unnegotiated CUI session");
                             var command = player.createCommandSourceStack();
+                            test.assertTrue(HistoryWorld.actor(level, "RFRejoin", UUID.randomUUID().toString()).isEmpty(),
+                                    "Name collision with a cached actor was not rejected");
+                            test.assertTrue(HistoryWorld.actor(level, "another", profile.id().toString()).isEmpty(),
+                                    "Connected actor matched a stale offline name");
                             server.getCommands().performPrefixedCommand(command, "/we trace active");
                             test.assertTrue(session.isTracingActions(), "Trace command did not reach the API");
                             session.setTracingActions(false);
@@ -129,8 +135,23 @@ final class HistoryRejoin {
                 if (reconnect) {
                     test.assertTrue(!first.hasCUISupport() && first.getCUIVersion() == -1,
                             "Player leave did not discard the negotiated CUI protocol");
+                    var denied = server.createCommandSourceStack(level).withPermission(PermissionSet.NO_PERMISSIONS);
+                    var commands = server.getCommands();
+                    commands.performPrefixedCommand(denied, "//undo 1 RFRejoin");
+                    test.assertTrue(level.getBlockState(point).is(Blocks.DIRT), "Unauthorized cached undo");
+                    commands.performPrefixedCommand(admin, "//undo 1 rfrejoin");
+                    test.assertTrue(level.getBlockState(point).is(Blocks.DIRT), "Offline name was case folded");
+                    commands.performPrefixedCommand(admin, "//undo 1 RFRejoin");
+                    test.assertTrue(level.getBlockState(point).is(Blocks.STONE), "Missing cached moderator undo");
+                    commands.performPrefixedCommand(denied, "//redo 1 RFRejoin");
+                    test.assertTrue(level.getBlockState(point).is(Blocks.STONE), "Unauthorized cached redo");
+                    commands.performPrefixedCommand(admin, "//redo 1 RFRejoin");
+                    test.assertTrue(level.getBlockState(point).is(Blocks.DIRT), "Missing cached moderator redo");
+                    test.assertTrue(sessions.findByName("RFRejoin") == first && !first.hasCUISupport(),
+                            "Cached replay changed or reactivated the session");
+                } else {
                     server.getCommands().performPrefixedCommand(admin, "//undo 1 RFRejoin");
-                    test.assertTrue(level.getBlockState(point).is(Blocks.DIRT), "An offline player matched a live name");
+                    test.assertTrue(level.getBlockState(point).is(Blocks.DIRT), "Detached history was replayed");
                 }
             }
         } finally {
@@ -138,7 +159,7 @@ final class HistoryRejoin {
         }
         System.out.println("RF_EXPIRY connected, retained and detached actor gates OK");
         System.out.println("RF_IDLE disconnect, reconnect and stale leave OK");
-        System.out.println("RF_HISTORY_REJOIN offline rejection, named moderator replay and edit identity OK");
+        System.out.println("RF_HISTORY_REJOIN authorized cached undo, denial and edit identity OK");
     }
 
     private static void overlay(GameTestHelper test, Player actor, LocalSession session, ServerPlayer player,

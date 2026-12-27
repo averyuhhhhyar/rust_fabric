@@ -112,9 +112,21 @@ public final class LiveEdits {
         if (live != null) live.retain(mask);
     }
 
-    public static boolean command(CommandSourceStack source, String identity, long binding, int slot, boolean redo) {
-        var live = lookup(source.getLevel(), identity, binding);
-        if (live == null) return false;
+    // Only named, authorized history commands supply a cached name. Do not
+    // synthesize a Player, reopen a profile or reactivate an idle session.
+    private static LiveEdits cached(ServerLevel level, String name, String identity, long binding) {
+        var session = WorldEdit.getInstance().getSessionManager().findByName(name);
+        if (!(session instanceof Owner owner)) return null;
+        var live = owner.edits();
+        if (live == null || live.binding != binding || !live.identity.equals(identity)) return null;
+        return HistoryWorld.actor(level, name, identity).equals(identity) && owner.edits() == live ? live : null;
+    }
+
+    public static boolean command(CommandSourceStack source, String identity, long binding,
+                                  int slot, boolean redo, String cachedName) {
+        var live = cachedName.isEmpty() ? lookup(source.getLevel(), identity, binding)
+                : cached(source.getLevel(), cachedName, identity, binding);
+        if (live == null || slot < 0 || slot >= live.edits.length) return false;
         var edit = live.edits[slot];
         if (edit == null || !(edit.getWorld() instanceof CoreMcWorld world) || world.getWorld() != source.getLevel()) {
             return false;

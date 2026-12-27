@@ -17,7 +17,7 @@ public final class HistoryWorld {
 
     // CoreMcPlayer.SessionKeyImpl uses component text, which may differ
     // from the profile name. Do not guess between duplicate visible names.
-    public static String actor(ServerLevel level, String name) {
+    public static String actor(ServerLevel level, String name, String cached) {
         var server = level.getServer();
         if (!server.isSameThread() || !server.isRunning() || server.isStopped()
                 || server.getLevel(level.dimension()) != level) return "";
@@ -29,6 +29,12 @@ public final class HistoryWorld {
                 if (match != -1) return "";
                 match = i;
             }
+        }
+        // Name access may run mod code. Reject a changed connection list,
+        // a collision, or a reconnect under a different name.
+        if (!online.equals(players.getPlayers())) return "";
+        if (!cached.isEmpty()) {
+            return match == -1 && players.getPlayer(java.util.UUID.fromString(cached)) == null ? cached : "";
         }
         if (match == -1) return "";
         var player = online.get(match);

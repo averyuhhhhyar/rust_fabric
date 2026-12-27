@@ -22,7 +22,7 @@ pub(super) struct Ticket {
 
 #[fabric::java_method(
     class = "dev.rustfabric.worldedit.LiveEdits",
-    descriptor = "(Lnet/minecraft/commands/CommandSourceStack;Ljava/lang/String;JIZ)Z"
+    descriptor = "(Lnet/minecraft/commands/CommandSourceStack;Ljava/lang/String;JIZLjava/lang/String;)Z"
 )]
 fn command(
     java: &mut Java,
@@ -31,6 +31,7 @@ fn command(
     owner: i64,
     slot: i32,
     redo: bool,
+    cached: &str,
 ) -> fabric::Result<bool> {
 }
 
@@ -166,9 +167,17 @@ fn tag_array<'a>(java: &mut Java<'_, 'a>, data: &[u8]) -> fabric::Result<JObject
 }
 
 impl Ticket {
-    pub(super) fn replay(&self, source: &mut Context, redo: bool) -> Result<()> {
+    pub(super) fn replay(&self, source: &mut Context, redo: bool, cached: &str) -> Result<()> {
         if !source.with_source_java(|java, raw| {
-            command(java, raw, &self.identity, self.owner, self.slot, redo)
+            command(
+                java,
+                raw,
+                &self.identity,
+                self.owner,
+                self.slot,
+                redo,
+                cached,
+            )
         })? {
             return Err(unavailable());
         }

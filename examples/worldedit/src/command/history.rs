@@ -4,7 +4,7 @@
 use super::{Arguments, Call};
 use crate::{
     Error, Result,
-    local_session::{self, LocalSession},
+    local_session::{self, LocalSession, expiry::Lookup},
 };
 use fabric::{
     java::{JObject, Java},
@@ -14,9 +14,10 @@ use fabric::{
 #[fabric::java_method(
     class = "dev.rustfabric.worldedit.HistoryWorld",
     name = "actor",
-    descriptor = "(Lnet/minecraft/server/level/ServerLevel;Ljava/lang/String;)Ljava/lang/String;"
+    descriptor = "(Lnet/minecraft/server/level/ServerLevel;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;"
 )]
-fn actor(java: &mut Java, level: &JObject<'_>, name: &str) -> fabric::Result<String> {}
+fn actor(java: &mut Java, level: &JObject<'_>, name: &str, cached: &str) -> fabric::Result<String> {
+}
 
 pub(super) fn clear(call: &mut Call, args: &mut Arguments) -> Result<()> {
     args.finish()?;
@@ -24,15 +25,27 @@ pub(super) fn clear(call: &mut Call, args: &mut Arguments) -> Result<()> {
     call.info("History cleared.")
 }
 
-fn replay(source: &mut Context, session: &mut LocalSession, times: i32, redo: bool) -> Result<i32> {
+fn replay(
+    source: &mut Context,
+    session: &mut LocalSession,
+    times: i32,
+    redo: bool,
+    cached: Option<&Lookup<'_>>,
+) -> Result<i32> {
     let policy = super::performance::write_policy(session.reorder, session.effects);
     source.with_block_updates(policy, |source| {
         let mut done = 0;
         for _ in 0..times {
-            match session
-                .history
-                .step(source, redo, session.reorder, session.effects)
-            {
+            if cached.is_some_and(|owner| !owner.current()) {
+                return Ok(Err(Error::message("The history entry is unavailable.")));
+            }
+            match session.history.step(
+                source,
+                redo,
+                session.reorder,
+                session.effects,
+                cached.map_or("", Lookup::cached_name),
+            ) {
                 Ok(true) => done += 1,
                 Ok(false) => break,
                 Err(error) => return Ok(Err(error)),
@@ -55,14 +68,15 @@ fn named(call: &mut Call, times: i32, redo: bool, name: &str) -> Result<i32> {
         ));
     }
     let missing = || Error::message(format!("Unable to find session for {name}"));
+    let owner = Lookup::find(name).ok_or_else(missing)?;
     let identity = call
         .source
-        .with_level_java(|java, level| actor(java, level, name))?;
-    if identity.is_empty() {
+        .with_level_java(|java, level| actor(java, level, name, &owner.id))?;
+    if identity.is_empty() || !owner.current() {
         return Err(missing());
     }
     if call.source.player_id()?.as_deref() == Some(identity.as_str()) {
-        return replay(call.source, call.state, times, redo);
+        return replay(call.source, call.state, times, redo, None);
     }
     // The map borrow ends before Java can dispatch a nested command. Keep
     // the target exclusively borrowed until the last requested step finishes.
@@ -71,7 +85,7 @@ fn named(call: &mut Call, times: i32, redo: bool, name: &str) -> Result<i32> {
         .try_borrow_mut()
         .map_err(|_| Error::message("An operation is already in progress."))?;
     let state = target.current_mut().ok_or_else(missing)?;
-    replay(call.source, state, times, redo)
+    replay(call.source, state, times, redo, Some(&owner))
 }
 
 pub(super) fn undo_redo(call: &mut Call, args: &mut Arguments) -> Result<()> {
@@ -84,7 +98,7 @@ pub(super) fn undo_redo(call: &mut Call, args: &mut Arguments) -> Result<()> {
     args.finish()?;
     let done = match name {
         Some(player) => named(call, times, redo, player)?,
-        None => replay(call.source, call.state, times, redo)?,
+        None => replay(call.source, call.state, times, redo, None)?,
     };
     if done == 0 {
         return Err(Error::message(format!("Nothing left to {}.", call.literal)));

@@ -152,9 +152,10 @@ impl ChangeSet {
         redo: bool,
         mode: Reorder,
         effects: SideEffectSet,
+        cached: &str,
     ) -> Result<()> {
         if let Some(ticket) = &self.live {
-            return ticket.replay(source, redo);
+            return ticket.replay(source, redo, cached);
         }
         let mut post = PostEdit::default();
         let result = self.replay_changes(source, redo, mode, &mut post);
@@ -303,6 +304,7 @@ impl History {
         redo: bool,
         mode: Reorder,
         effects: SideEffectSet,
+        cached: &str,
     ) -> Result<bool> {
         self.step_with(redo, |change| {
             let dimension = Arc::clone(&change.dimension);
@@ -313,7 +315,7 @@ impl History {
                     let instance = world.with_level_java(identify)?;
                     Ok(change
                         .require_world(instance)
-                        .and_then(|()| change.replay(world, redo, mode, effects)))
+                        .and_then(|()| change.replay(world, redo, mode, effects, cached)))
                 })?
                 .ok_or_else(unavailable)?
         })

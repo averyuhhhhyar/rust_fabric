@@ -104,10 +104,25 @@ public final class FabricWorldEdit {
     }
 
     public static String disconnect(ServerPlayer player) {
+        return disconnect(player, false);
+    }
+
+    // Called once by the Rust leave handler. Capture the same detached name
+    // as the idle event, before callbacks can replace the visible player.
+    public static String departure(ServerPlayer player) {
+        return disconnect(player, true);
+    }
+
+    private static String disconnect(ServerPlayer player, boolean includeName) {
         var key = new CoreMcPlayer.SessionKeyImpl(player);
         boolean current = IdleScope.post(WorldEdit.getInstance().getEventBus(), new SessionIdleEvent(key),
             () -> Holder.INSTANCE.currentOrRemoved(player));
-        return current ? key.getUniqueId().toString() : "";
+        if (!current) return "";
+        String id = key.getUniqueId().toString();
+        if (!includeName) return id;
+        String name = key.getName();
+        if (name.length() > 1024 || !java.nio.charset.StandardCharsets.UTF_8.newEncoder().canEncode(name)) name = "";
+        return id + "\n" + name;
     }
 
     public static void reload() { Holder.INSTANCE.reload(); }
