@@ -169,7 +169,7 @@ pub(super) fn size(call: &mut Call, args: &mut Arguments) -> Result<()> {
         selection
     };
     let r = selection.bounds;
-    call.info(format!("Size: {}", r.size()))?;
+    call.info(format!("Size: {}", selection.reported_size()))?;
     let distance = r.pos2.distance(r.pos1);
     call.info(format!("Cuboid distance: {distance:?}"))?;
     call.info(format!("# of blocks: {}", selection.volume()))
@@ -254,43 +254,18 @@ fn adjustments(
     Ok(deltas)
 }
 
-fn resized(
-    mut region: CuboidRegion,
-    groups: Vec<[Point; 2]>,
-    contract: bool,
-    pos: Position,
-) -> (CuboidRegion, i64) {
-    let before = region.volume() as i64;
-    for changes in groups {
-        for delta in changes {
-            region.resize(delta, contract);
-        }
-        // CuboidRegion recalculates the height bounds once per direction,
-        // after both the forward and reverse adjustments.
-        region = region.bounded(pos);
-    }
-    let after = region.volume() as i64;
-    let diff = if contract {
-        before.wrapping_sub(after)
-    } else {
-        after.wrapping_sub(before)
-    };
-    (region, diff)
-}
-
 pub(super) fn adjust(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let vertical = call.literal == "/expand" && args.peek() == Some("vert");
     let deltas = adjustments(call.literal, args, call.pos, call.is_player)?;
+    call.require_world()?;
     if call.literal == "/shift" {
-        call.require_world()?;
         for [delta, _] in deltas {
             call.state.selector.shift(delta, call.pos)?;
         }
         return call.info("Region shifted.");
     }
     let contract = matches!(call.literal, "/inset" | "/contract");
-    let (region, diff) = resized(call.region()?, deltas, contract, call.pos);
-    call.state.selector.select(region);
+    let diff = call.state.selector.resize(&deltas, contract, call.pos)?;
     match call.literal {
         "/expand" if vertical => {
             call.info(format!("Region expanded {diff} blocks (top-to-bottom)."))
@@ -505,11 +480,15 @@ mod tests {
         let start = CuboidRegion::new(Point::UP * 317, Point::UP * 318);
         let mut args = Arguments::parse(["3", "up,down,u"], Default::default()).unwrap();
         let deltas = adjustments("/expand", &mut args, pos, false).unwrap();
-        let (changed, count) = resized(start, deltas, false, pos);
+        let mut selector = crate::regions::Selector::default();
+        selector.select(start);
+        let count = selector.resize(&deltas, false, pos).unwrap();
+        let changed = selector.region().unwrap();
         assert_eq!((changed.min().y, changed.max().y, count), (314, 319, 4));
         let mut args = Arguments::parse(["3", "up"], Default::default()).unwrap();
         let deltas = adjustments("/contract", &mut args, pos, false).unwrap();
-        let (_, count) = resized(CuboidRegion::new(Point::ZERO, Point::UP), deltas, true, pos);
+        selector.select(CuboidRegion::new(Point::ZERO, Point::UP));
+        let count = selector.resize(&deltas, true, pos).unwrap();
         assert_eq!(count, -1);
         let mut args = Arguments::parse(["2", "2", "west"], Default::default()).unwrap();
         assert!(

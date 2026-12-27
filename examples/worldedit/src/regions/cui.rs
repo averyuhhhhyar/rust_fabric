@@ -12,6 +12,7 @@ use std::collections::HashMap;
 pub(crate) struct Revision {
     mode: SelectionMode,
     setup_epoch: u32,
+    round_epoch: u32,
     primary: Option<Point>,
     secondary: Option<Point>,
     vertices: usize,
@@ -24,6 +25,7 @@ impl Selector {
         Revision {
             mode: self.mode,
             setup_epoch: self.setup_epoch,
+            round_epoch: self.round_epoch,
             primary: self.primary,
             secondary: self.secondary,
             vertices: self.polygon.as_ref().map_or(0, |p| p.len())

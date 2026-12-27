@@ -76,6 +76,57 @@ impl Round {
         shape
     }
 
+    /// EllipsoidRegion and CylinderRegion keep a hidden half block on each
+    /// radius. Our radii exclude it, so the contraction floor of 1.5 is 1.
+    pub(super) fn resize(&mut self, [a, b]: [Point; 2], contract: bool) -> crate::Result<()> {
+        let cylinder = self.kind == Kind::Cylinder;
+        let axis = |center: i32, radius: i32, first: i32, second: i32| {
+            let sum = i64::from(first) + i64::from(second);
+            if sum % 2 != 0 {
+                return Err(crate::Error::message(if cylinder {
+                    "Cylinders changes must be even for each horizontal dimension."
+                } else {
+                    "Ellipsoid changes must be even for each dimension."
+                }));
+            }
+            let width = (i64::from(first).abs() + i64::from(second).abs()) / 2;
+            let center = i64::from(center) + if contract { -sum / 2 } else { sum / 2 };
+            let radius = if contract {
+                (i64::from(radius) - width).max(1)
+            } else {
+                i64::from(radius) + width
+            };
+            // Never turn an oversized positive radius into a negative one.
+            if center - radius < i64::from(i32::MIN) || center + radius > i64::from(i32::MAX) {
+                return Err(crate::Error::message("Too many blocks in the operation."));
+            }
+            Ok((center as i32, radius as i32))
+        };
+        // Stage all axes so an odd adjustment rejects the whole direction.
+        let mut next = *self;
+        (next.center.x, next.radius.x) = axis(self.center.x, self.radius.x, a.x, b.x)?;
+        (next.center.z, next.radius.z) = axis(self.center.z, self.radius.z, a.z, b.z)?;
+        if cylinder {
+            for dy in [a.y, b.y] {
+                if contract {
+                    if dy > 0 {
+                        next.bottom = next.bottom.saturating_add(dy).min(next.top);
+                    } else {
+                        next.top = next.top.saturating_add(dy).max(next.bottom);
+                    }
+                } else if dy > 0 {
+                    next.top = next.top.saturating_add(dy);
+                } else {
+                    next.bottom = next.bottom.saturating_add(dy);
+                }
+            }
+        } else {
+            (next.center.y, next.radius.y) = axis(self.center.y, self.radius.y, a.y, b.y)?;
+        }
+        *self = next;
+        Ok(())
+    }
+
     pub fn shift(&mut self, delta: Point) {
         self.center = self.center + delta;
         self.bottom = self.bottom.saturating_add(delta.y);

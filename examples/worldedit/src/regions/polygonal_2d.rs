@@ -21,9 +21,46 @@ impl Polygon {
         let (a, b) = (bounds.min(), bounds.max());
         Self {
             points: Arc::new(vec![(a.x, a.z), (a.x, b.z), (b.x, b.z), (b.x, a.z)]),
-            bounds,
+            bounds: CuboidRegion::new(a, b),
         }
     }
+    pub(super) fn primary(&self) -> Point {
+        let (x, z) = self.points[0];
+        Point::new(x, self.bounds.min().y, z)
+    }
+
+    pub(super) fn clamp_height(&mut self, pos: fabric::server::commands::Position) {
+        self.bounds = CuboidRegion::new(self.bounds.min(), self.bounds.max()).bounded(pos);
+    }
+
+    pub(super) fn resize(
+        &mut self,
+        changes: [Point; 2],
+        contract: bool,
+        pos: fabric::server::commands::Position,
+    ) -> crate::Result<()> {
+        // The command stores symmetric outset/inset axes as a pair. WorldEdit
+        // emits both Y changes before X and Z. They remain applied even if
+        // the first horizontal change then fails, before recalculate().
+        for delta in changes {
+            let y = if (delta.y > 0) == contract {
+                &mut self.bounds.pos1.y
+            } else {
+                &mut self.bounds.pos2.y
+            };
+            *y = y.saturating_add(delta.y);
+        }
+        if changes.iter().any(|p| p.x != 0 || p.z != 0) {
+            return Err(crate::Error::message(if contract {
+                "Polygons can only be contracted vertically."
+            } else {
+                "Polygons can only be expanded vertically."
+            }));
+        }
+        self.clamp_height(pos);
+        Ok(())
+    }
+
     pub fn shift(&mut self, delta: Point) {
         for (x, z) in Arc::make_mut(&mut self.points) {
             *x = x.saturating_add(delta.x);
@@ -40,11 +77,21 @@ impl Polygon {
     pub fn bounds(&self) -> CuboidRegion {
         self.bounds
     }
-    pub fn volume(&self) -> u64 {
-        volume(&self.points, self.bounds.min().y, self.bounds.max().y).unwrap_or(u64::MAX)
+    pub fn volume(&self) -> i64 {
+        let bottom = self.bounds.pos1.y;
+        let top = self.bounds.pos2.y;
+        // Polygonal2DRegion may retain reversed Y edges if a horizontal
+        // adjustment failed after an inset. Such a region contains no cells.
+        if bottom > top {
+            let area = volume(&self.points, 0, 0).unwrap_or(u64::MAX) as i64;
+            return area.wrapping_mul(i64::from(top.wrapping_sub(bottom).wrapping_add(1)));
+        }
+        volume(&self.points, bottom, top).unwrap_or(u64::MAX) as i64
     }
     pub fn contains(&self, p: Point) -> bool {
-        self.bounds.contains(p) && contains(&self.points, p.x, p.z)
+        self.bounds.pos1.y <= self.bounds.pos2.y
+            && self.bounds.contains(p)
+            && contains(&self.points, p.x, p.z)
     }
     pub fn add(&mut self, p: Point, extend: bool) -> bool {
         let point = (p.x, p.z);

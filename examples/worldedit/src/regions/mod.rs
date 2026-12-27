@@ -59,12 +59,26 @@ impl Selection {
             |shape| shape.contains(point),
         )
     }
-    pub fn volume(&self) -> u64 {
+    /// The command reports signed geometry, distinct from the normalized
+    /// storage bounds used to check allocations and enumerate cells.
+    pub fn reported_size(&self) -> Point {
+        let mut size = self.bounds.size();
+        if self.polygon.is_some() {
+            size.y = self
+                .bounds
+                .pos2
+                .y
+                .wrapping_sub(self.bounds.pos1.y)
+                .wrapping_add(1);
+        }
+        size
+    }
+    pub fn volume(&self) -> i64 {
         if let Some(poly) = &self.polygon {
             return poly.volume();
         }
         self.round
-            .map_or_else(|| self.bounds.volume(), Round::volume)
+            .map_or_else(|| self.bounds.volume(), Round::volume) as i64
     }
 }
 impl From<CuboidRegion> for Selection {
@@ -135,6 +149,9 @@ pub(crate) struct Selector {
     // An explicit mode selection or clear is also a CUI setup request,
     // even when the resulting selector is geometrically identical.
     setup_epoch: u32,
+    // Symmetric changes can alter a radius while both points stay fixed.
+    // Round selectors describe the shape again without the setup packet.
+    round_epoch: u32,
     polygon: Option<Polygon>,
     hull: Option<Arc<Hull>>,
     round: Option<Round>,
@@ -214,14 +231,73 @@ impl Selector {
         self.secondary = Some(region.pos2);
     }
 
+    /// Resize the active selector in command order. Syntax is already
+    /// validated, but a later shape-specific error can follow a valid change.
+    pub fn resize(
+        &mut self,
+        groups: &[[Point; 2]],
+        contract: bool,
+        pos: fabric::server::commands::Position,
+    ) -> Result<i64> {
+        let original = self.selection()?;
+        let before = original.volume();
+        let after = if let Some(shape) = &mut self.round {
+            for &changes in groups {
+                shape.resize(changes, contract)?;
+            }
+            self.primary = Some(shape.primary());
+            self.round_epoch = self.round_epoch.wrapping_add(1);
+            shape.volume() as i64
+        } else if let Some(poly) = &mut self.polygon {
+            for &changes in groups {
+                poly.resize(changes, contract, pos)?;
+            }
+            self.primary = Some(poly.primary());
+            self.setup_epoch = self.setup_epoch.wrapping_add(1);
+            poly.volume()
+        } else if self.hull.is_some() {
+            return Err(Error::message(if contract {
+                "Cannot contract a convex polyhedral region."
+            } else {
+                "Cannot expand a convex polyhedral region."
+            }));
+        } else {
+            let mut region = original.bounds;
+            for changes in groups {
+                for &delta in changes {
+                    region.resize(delta, contract);
+                }
+                region = region.bounded(pos);
+            }
+            self.select(region);
+            self.setup_epoch = self.setup_epoch.wrapping_add(1);
+            region.volume() as i64
+        };
+        Ok(if contract {
+            before.wrapping_sub(after)
+        } else {
+            after.wrapping_sub(before)
+        })
+    }
+
     pub fn shift(&mut self, delta: Point, pos: fabric::server::commands::Position) -> Result<()> {
         let old = self.selection()?;
         if old.is_cuboid() {
             self.select(old.bounds.translate(delta).bounded(pos));
+            self.setup_epoch = self.setup_epoch.wrapping_add(1);
             return Ok(());
         }
         drop(old);
         self.shift_shape(delta);
+        if self.round.is_some() {
+            self.round_epoch = self.round_epoch.wrapping_add(1);
+        } else {
+            self.setup_epoch = self.setup_epoch.wrapping_add(1);
+        }
+        if let Some(poly) = &mut self.polygon {
+            poly.clamp_height(pos);
+            self.primary = Some(poly.primary());
+        }
         Ok(())
     }
 
@@ -425,6 +501,112 @@ impl Selector {
 
 #[cfg(test)]
 mod tests {
+    fn limits() -> fabric::server::commands::Position {
+        fabric::server::commands::Position {
+            x: 0.,
+            y: 0.,
+            z: 0.,
+            yaw: 0.,
+            pitch: 0.,
+            min_y: -8,
+            max_y: 11,
+        }
+    }
+
+    #[test]
+    fn round_adjustments_preserve_shape_and_refresh_same_center() {
+        let center = Point::new(2, 5, -1);
+        for mode in ["sphere", "ellipsoid", "cyl"] {
+            let mut selector = Selector::default();
+            selector.switch(SelectionMode::parse(mode).unwrap());
+            selector.set(false, center).unwrap();
+            selector.set(true, center + Point::EAST * 3).unwrap();
+            let old = selector.selection().unwrap();
+            let start = selector.revision();
+            let error = selector
+                .resize(&[[Point::EAST, Point::ZERO]], false, limits())
+                .unwrap_err();
+            let expected = if mode == "cyl" {
+                "Cylinders changes must be even for each horizontal dimension."
+            } else {
+                "Ellipsoid changes must be even for each dimension."
+            };
+            assert!(matches!(error, Error::User(message) if message == expected));
+            assert_eq!(start, selector.revision());
+            let delta = selector
+                .resize(&[[Point::EAST, -Point::EAST]], false, limits())
+                .unwrap();
+            let result = selector.selection().unwrap();
+            assert_eq!(delta, result.volume() - old.volume());
+            assert!(!old.contains(center + Point::EAST * 4));
+            assert!(result.contains(center + Point::EAST * 4));
+            assert!(selector.region().is_err());
+            assert_eq!(selector.primary, Some(center));
+            let events = selector.events(4, Some(start));
+            assert_eq!(events.len(), 2);
+            assert!(!events[0].starts_with("s|"));
+            selector
+                .resize(&[[Point::EAST * 2, Point::ZERO]], false, limits())
+                .unwrap();
+            assert_eq!(selector.primary, Some(center + Point::EAST));
+            selector
+                .resize(&[[Point::EAST * 10, -Point::EAST * 10]], true, limits())
+                .unwrap();
+            assert_eq!(selector.selection().unwrap().round.unwrap().radius().x, 1);
+        }
+    }
+
+    #[test]
+    fn polygon_caps_height_only_after_a_complete_operation() {
+        let mut selector = Selector::default();
+        selector.select(CuboidRegion::new(Point::new(2, 7, 2), Point::new(1, 5, 1)));
+        selector.switch(SelectionMode::parse("poly").unwrap());
+        let before = selector.revision();
+        let up = [Point::UP, Point::ZERO];
+        let east = [Point::EAST, Point::ZERO];
+        let error = selector.resize(&[up, east], false, limits()).unwrap_err();
+        assert!(
+            matches!(error,Error::User(message) if message=="Polygons can only be expanded vertically.")
+        );
+        assert_eq!(selector.revision(), before);
+        assert_eq!(selector.selection().unwrap().bounds.max().y, 8);
+        let all = Point::new(3, 3, 3);
+        let error = selector.resize(&[[all, -all]], true, limits()).unwrap_err();
+        assert!(
+            matches!(error,Error::User(message) if message=="Polygons can only be contracted vertically.")
+        );
+        let interrupted = selector.selection().unwrap();
+        assert_eq!(interrupted.reported_size(), Point::new(2, -2, 2));
+        assert_eq!(interrupted.volume(), -8);
+        assert!(!interrupted.contains(Point::new(1, 7, 2)));
+        selector.shift(Point::UP * 8, limits()).unwrap();
+        assert_eq!(selector.primary, Some(Point::new(1, 11, 1)));
+        assert_eq!(selector.selection().unwrap().volume(), 4);
+        let dy = Point::UP * 19;
+        selector.resize(&[[dy, -dy]], false, limits()).unwrap();
+        assert_eq!(selector.selection().unwrap().volume(), 80);
+        assert_eq!(selector.events(4, Some(before))[0], "s|polygon2d");
+    }
+
+    #[test]
+    fn unsupported_convex_changes_leave_the_selection_intact() {
+        let mut selector = Selector::default();
+        let change = [[Point::EAST, Point::ZERO]];
+        assert!(
+            matches!(selector.resize(&change,false,limits()),Err(Error::User(message)) if message=="Make a region selection first.")
+        );
+        selector.select(CuboidRegion::new(Point::ZERO, Point::new(3, 4, 5)));
+        selector.switch(SelectionMode::Convex);
+        let start = selector.revision();
+        for (contract, action) in [(false, "expand"), (true, "contract")] {
+            let error = selector.resize(&change, contract, limits()).unwrap_err();
+            assert!(
+                matches!(error,Error::User(message) if message==format!("Cannot {action} a convex polyhedral region."))
+            );
+            assert_eq!(start, selector.revision());
+        }
+    }
+
     #[test]
     fn flat_layers_keep_cylinder_footprints_and_box_spheres() {
         for mode in ["sphere", "cyl"] {
