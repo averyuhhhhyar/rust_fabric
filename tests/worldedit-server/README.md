@@ -85,6 +85,8 @@ for scope in alias guest flag; do
 done
 ```
 
+For a smaller run, pass `--scope core-edits` to `matrix.py`. This omits both scripting commands, regeneration, watchdog, chunk deletion, schematic deletion and sharing, and environment reports. The pinned subset has 178 handlers, 403 spellings and 128 switches. The original catalog stays intact. The coverage file records the omitted handlers and full counts, and the comparator checks the subset against that catalog. The default `--scope full` still generates all probes.
+
 For a separate English help catalog, run the observer with `RUST_FABRIC_WE_HELP_METADATA=1`. Its `catalog.json` contains `schema` set to `1` and a `commands` array. Each command includes its plain-text description and footer. Each argument or flag includes its description. Subcommand groups contain their own command entries. The observer renders the text with WorldEdit’s US English locale. Use the default command array above for matrix generation.
 
 ```bash

@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 from compare import probe_coverage
-from matrix import generate, handlers
+from matrix import generate, handlers, plan
 
 
 def command(name, *aliases, parts=()):
@@ -86,6 +86,63 @@ class Matrix(unittest.TestCase):
         self.assertEqual(
             share["input"], "/schematic share rf_missing.schem no_such_destination"
         )
+
+    def test_scoped_probes_preserve_catalog_and_exclude_aliases(self):
+        entries = [
+            command("/set", "/s", parts=[flag("a")]),
+            command("cs"),
+            command(".s"),
+            command("/regen", parts=[flag("b"), flag("c")]),
+            command("/watchdog"),
+            command("delchunks", parts=[flag("o")]),
+            command(
+                "schematic",
+                "schem",
+                parts=[subcommands(command("delete", "d"), command("share"))],
+            ),
+            command(
+                "worldedit",
+                "we",
+                parts=[subcommands(command("report", parts=[flag("p")]))],
+            ),
+        ]
+        source = json.dumps(entries).encode()
+        self.catalog.write_bytes(source)
+        self.assertEqual(plan(source), plan(source, scope="full"))
+        matrix = generate(self.catalog, self.folder, scope="core-edits")
+        self.assertEqual((self.folder / "catalog.json").read_bytes(), source)
+        self.assertEqual(matrix["full"], {"handlers": 9, "paths": 15, "flags": 5})
+        self.assertEqual((matrix["handlers"], matrix["paths"]), (1, 2))
+        self.assertEqual(len(matrix["omitted"]), 8)
+        expected, scripts = plan(json.dumps(entries[:1]).encode())
+        self.assertEqual(matrix["suites"], expected["suites"])
+        for suite, body in scripts.items():
+            self.assertEqual((self.folder / f"{suite}.txt").read_bytes(), body)
+        report = {"steps": 4, "mismatches": []}
+        script = self.folder / "flag.txt"
+        manifest = self.folder / "coverage.json"
+        evidence = probe_coverage(report, manifest, script)
+        self.assertEqual(evidence["scope"], "core-edits")
+        self.assertEqual(evidence["full"]["flags"], 5)
+        self.assertEqual(evidence["count"], 1)
+        for change in (
+            {"scope": "full"},
+            {"omitted": []},
+            {"full": {}},
+            {"scope": "other"},
+        ):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                manifest.write_text(json.dumps({**matrix, **change}))
+                probe_coverage(report, manifest, script)
+
+    def test_scoping_does_not_hide_duplicate_or_empty_catalogs(self):
+        with self.assertRaisesRegex(ValueError, "No commands remain"):
+            plan(json.dumps([command("cs")]).encode(), scope="core-edits")
+        with self.assertRaisesRegex(ValueError, "Duplicate"):
+            plan(
+                json.dumps([command("cs"), command("foo", "cs")]).encode(),
+                scope="core-edits",
+            )
 
     def test_unhandled_or_duplicate_spelling_fails_closed(self):
         for part in [{"required": True}, flag("j", argument="unhandled")]:

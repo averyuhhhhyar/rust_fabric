@@ -244,11 +244,26 @@ def probe(scope, handler, path, flag=""):
     return raw
 
 
-def plan(catalog):
+# Omit whole handlers, including their aliases, flags and setup commands.
+CORE_OMISSIONS = {
+    ".s",
+    "cs",
+    "/regen",
+    "/watchdog",
+    "delchunks",
+    "schematic delete",
+    "schematic share",
+    "worldedit report",
+}
+
+
+def plan(catalog, *, scope="full"):
     """Derive the exact scripts and expected probes from the original catalog bytes."""
     entries = json.loads(catalog)
     if not isinstance(entries, list):
-        raise TypeError("Expected a command array. Run --catalog without RUST_FABRIC_WE_HELP_METADATA")
+        raise TypeError(
+            "Expected a command array. Run --catalog without RUST_FABRIC_WE_HELP_METADATA"
+        )
     commands = list(handlers(entries))
     paths = [path for command in commands for path in command.paths]
     if len(set(paths)) != len(paths) or not paths:
@@ -260,20 +275,37 @@ def plan(catalog):
         "paths": len(paths),
         "suites": {},
     }
-    for scope in ("alias", "guest", "flag"):
+    if scope == "core-edits":
+        kept = [c for c in commands if c.key not in CORE_OMISSIONS]
+        if not kept:
+            raise ValueError("No commands remain in the requested scope")
+        result["scope"] = scope
+        result["omitted"] = sorted(c.key for c in commands if c.key in CORE_OMISSIONS)
+        result["full"] = {
+            "handlers": len(commands),
+            "paths": len(paths),
+            "flags": sum(len(c.flags) for c in commands),
+        }
+        commands = kept
+        result["handlers"] = len(commands)
+        result["paths"] = sum(len(c.paths) for c in commands)
+    elif scope != "full":
+        raise ValueError(f"Unknown matrix scope {scope!r}")
+
+    for suite in ("alias", "guest", "flag"):
         lines = []
         cases = []
         for handler in commands:
-            if scope == "flag" and not handler.flags:
+            if suite == "flag" and not handler.flags:
                 continue
-            lines.append(f"[{scope} {handler.key}]")
-            if scope != "guest":
+            lines.append(f"[{suite} {handler.key}]")
+            if suite != "guest":
                 lines.extend(setup(handler.key))
             variants = [(path, "") for path in handler.paths]
-            if scope == "flag":
+            if suite == "flag":
                 variants = [(handler.paths[0], flag) for flag in handler.flags]
             for path, flag in variants:
-                line = probe(scope, handler, path, flag)
+                line = probe(suite, handler, path, flag)
                 lines.append(line)
                 cases.append(
                     {
@@ -286,8 +318,8 @@ def plan(catalog):
                     }
                 )
         script = ("\n".join(lines) + "\n").encode()
-        scripts[scope] = script
-        result["suites"][scope] = {
+        scripts[suite] = script
+        result["suites"][suite] = {
             "script": hashlib.sha256(script).hexdigest(),
             "expected": len(cases),
             "cases": cases,
@@ -295,13 +327,13 @@ def plan(catalog):
     return result, scripts
 
 
-def generate(catalog, folder):
+def generate(catalog, folder, *, scope="full"):
     source = catalog.read_bytes()
-    result, scripts = plan(source)
+    result, scripts = plan(source, scope=scope)
     folder.mkdir(parents=True, exist_ok=False)
     (folder / "catalog.json").write_bytes(source)
-    for scope, script in scripts.items():
-        (folder / (scope + ".txt")).write_bytes(script)
+    for suite, script in scripts.items():
+        (folder / (suite + ".txt")).write_bytes(script)
     (folder / "coverage.json").write_text(json.dumps(result, indent=2) + "\n")
     return result
 
@@ -310,8 +342,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("catalog", type=Path)
     parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument(
+        "--scope",
+        choices=("full", "core-edits"),
+        default="full",
+        help="core-edits omits scripts, regeneration, watchdog, chunk deletion, schematic deletion and sharing, and environment reports",
+    )
     args = parser.parse_args()
-    result = generate(args.catalog, args.out)
+    result = generate(args.catalog, args.out, scope=args.scope)
+    if "omitted" in result:
+        print(f"Scope {result['scope']} omits {', '.join(result['omitted'])}")
     for key, suite in result["suites"].items():
         print(f"{key} {len(suite['cases'])} probes")
 
