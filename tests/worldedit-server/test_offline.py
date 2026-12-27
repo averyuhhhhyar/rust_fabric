@@ -1,13 +1,33 @@
 """Exercise offline and ordinary fixture commands without running a build."""
 
+import io
 import os
 import runpy
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from run import HERE, ROOT, tools
+from run import HERE, ROOT, main, tools
+
+
+class OfflineServer(unittest.TestCase):
+    @unittest.skipUnless(sys.platform == "linux", "Linux server cache")
+    def test_fresh_server_requires_cache_before_tool_lookup(self):
+        for host in ("gametest", "dedicated"):
+            argv = ["run.py", "--stock", "--host", host, "--offline", "--out", "unused"]
+            with (
+                self.subTest(host=host),
+                patch("sys.argv", argv),
+                patch("sys.stderr", new_callable=io.StringIO) as error,
+                patch("run.tools") as lookup,
+                self.assertRaises(SystemExit) as result,
+            ):
+                main()
+            self.assertEqual(result.exception.code, 2)
+            self.assertIn("--shared-server-cache", error.getvalue())
+            lookup.assert_not_called()
 
 
 class CargoEnvironment(unittest.TestCase):

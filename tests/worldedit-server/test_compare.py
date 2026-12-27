@@ -63,7 +63,8 @@ class Comparison(unittest.TestCase):
             cache = root / "shared cache"
             cache.mkdir(mode=0o700)
             self.assertEqual(shared_server_cache(cache, "dedicated"), cache)
-            for host in ("singleplayer", "multiplayer", "gametest"):
+            self.assertEqual(shared_server_cache(cache, "gametest"), cache)
+            for host in ("singleplayer", "multiplayer"):
                 with self.subTest(host=host), self.assertRaises(ValueError):
                     shared_server_cache(cache, host)
             game = root / "game"

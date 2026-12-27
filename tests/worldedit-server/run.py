@@ -140,8 +140,10 @@ def stage(args, folder):
 def shared_server_cache(directory, host):
     # TODO: Verify private directory ACLs on Windows and cache permissions and
     # installer behavior on macOS before exposing this Linux-only test path there.
-    if sys.platform != "linux" or host != "dedicated":
-        raise ValueError("--shared-server-cache requires --host dedicated on Linux")
+    if sys.platform != "linux" or host not in {"dedicated", "gametest"}:
+        raise ValueError(
+            "--shared-server-cache requires a Linux dedicated server or GameTest"
+        )
     if not directory.is_absolute() or directory.is_symlink() or not directory.is_dir():
         raise ValueError(
             "--shared-server-cache requires an absolute path ending in a real directory"
@@ -582,7 +584,7 @@ def main():
         "--shared-server-cache",
         type=Path,
         metavar="PATH",
-        help="Reuse verified server libraries in a private 0700 directory for Linux dedicated tests",
+        help="Reuse verified server libraries in a private 0700 directory for Linux server tests",
     )
     parser.add_argument("--offline", action="store_true")
     parser.add_argument(
@@ -595,6 +597,16 @@ def main():
         parser.error("--unicode-schematic requires --schematic")
     if args.catalog and (not args.stock or args.host != "gametest"):
         parser.error("--catalog requires --stock and the gametest host")
+    # The installer can download files in a fresh profile even with Gradle offline.
+    # TODO: Require the cache on Windows and macOS once equivalent installer
+    # and private directory checks are available. Only Linux has them today.
+    if (
+        sys.platform == "linux"
+        and args.offline
+        and args.host not in CLIENTS
+        and args.shared_server_cache is None
+    ):
+        parser.error("Use --shared-server-cache PATH for offline server tests")
     if args.commands is None:
         args.commands = HERE / (
             "connected.txt" if args.host in CLIENTS else "commands.txt"
