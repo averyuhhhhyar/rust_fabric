@@ -6,7 +6,8 @@ pub mod filters;
 mod index;
 mod lists;
 pub use index::{
-    ApiEntry, EVENT_ADAPTERS, EventAdapter, ProjectedMember, lookup, projected_members,
+    ApiEntry, EVENT_ADAPTERS, EventAdapter, ProjectedMember, RUST_OPERATIONS, RustOperation,
+    lookup, projected_members,
 };
 mod parse;
 /// Erased signature of Fabric's screen-scoped event accessors.

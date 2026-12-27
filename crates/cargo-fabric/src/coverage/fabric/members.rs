@@ -62,6 +62,8 @@ struct Member {
     bindings: BTreeSet<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     adapter: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    rust_operation: Option<&'static str>,
 }
 
 fn signature(attributes: &[AttributeInfo<'_>]) -> Option<String> {
@@ -106,6 +108,7 @@ impl Declarations {
                 bridge: false,
                 bindings: BTreeSet::new(),
                 adapter: None,
+                rust_operation: None,
             });
         let methods = info
             .methods
@@ -126,6 +129,7 @@ impl Declarations {
                 bridge: method.access_flags.contains(Method::BRIDGE),
                 bindings: BTreeSet::new(),
                 adapter: None,
+                rust_operation: None,
             });
         let mut members: Vec<_> = fields.chain(methods).collect();
         members.sort_unstable_by(|a, b| {
@@ -185,6 +189,57 @@ fn bind(
     Ok(())
 }
 
+// These typed facades can return an owned snapshot, defer registration or
+// compute a value entirely in Rust. Keep the direct-binding count unchanged.
+fn match_operation(
+    inventory: &mut Inventory,
+    operation: &fabric_codegen::RustOperation,
+) -> Result<()> {
+    let owner = operation.owner;
+    let name = operation.name;
+    let descriptor = operation.descriptor;
+    let declarations = inventory
+        .get_mut(operation.module)
+        .and_then(|owners| owners.get_mut(owner))
+        .with_context(|| {
+            format!(
+                "missing {owner} in {} for {}",
+                operation.module, operation.key
+            )
+        })?;
+    let mut matches = declarations
+        .members
+        .iter_mut()
+        .filter(|member| member.name == name && member.descriptor == descriptor);
+    let member = matches
+        .next()
+        .with_context(|| format!("missing {owner}.{name} {descriptor} for {}", operation.key))?;
+    ensure!(
+        matches.next().is_none(),
+        "duplicate declaration {owner}.{name} {descriptor}"
+    );
+    let kind = if descriptor.starts_with('(') {
+        MemberKind::Method
+    } else {
+        MemberKind::Field
+    };
+    ensure!(
+        member.is_static == operation.is_static && member.kind == kind,
+        "wrong receiver or member kind for {owner}.{name} {descriptor}"
+    );
+    ensure!(
+        !member.synthetic && !member.bridge,
+        "synthetic target for {}",
+        operation.key
+    );
+    ensure!(
+        member.rust_operation.is_none(),
+        "duplicate Rust operation for {owner}.{name} {descriptor}"
+    );
+    member.rust_operation = Some(operation.key);
+    Ok(())
+}
+
 fn inventory(tools: &Tools) -> Result<(String, Inventory)> {
     let (version, mut modules) = read_bundle(File::open(tools.fabric_bundle()?)?, Scope::Public)?;
     let events = fabric_codegen::events();
@@ -207,6 +262,9 @@ fn inventory(tools: &Tools) -> Result<(String, Inventory)> {
             }
             out.insert(owner, declarations);
         }
+    }
+    for operation in fabric_codegen::RUST_OPERATIONS {
+        match_operation(&mut inventory, operation)?;
     }
     let mut owners = BTreeMap::new();
     for classes in inventory.values_mut() {
@@ -327,7 +385,8 @@ pub(crate) fn report(tools: &Tools, json: bool) -> Result<()> {
         )?;
         writeln!(
             out,
-            "Use --json for exact signatures, binding keys and separate event adapter keys. Runtime behavior requires separate tests."
+            "Use --json for exact signatures, binding keys, event adapters and {} typed Rust operations. Runtime behavior requires separate tests.",
+            fabric_codegen::RUST_OPERATIONS.len()
         )?;
     }
     Ok(out.flush()?)
@@ -350,6 +409,7 @@ mod tests {
             bridge: false,
             bindings: BTreeSet::new(),
             adapter: None,
+            rust_operation: None,
         }
     }
 
@@ -363,6 +423,51 @@ mod tests {
             interfaces: Vec::new(),
             members,
         }
+    }
+
+    #[test]
+    fn typed_operations_require_the_module_receiver_and_real_declaration() -> Result<()> {
+        let operation = fabric_codegen::RustOperation {
+            module: "fabric-api-base",
+            owner: "Probe",
+            name: "place",
+            descriptor: "(I)V",
+            is_static: false,
+            key: "rust.place",
+            rust: "Probe::place",
+        };
+        let mut inventory = Inventory::new();
+        assert!(match_operation(&mut inventory, &operation).is_err());
+        inventory
+            .entry(operation.module.into())
+            .or_default()
+            .insert(
+                operation.owner.into(),
+                with_methods(vec![method("(J)V"), method("(I)V")]),
+            );
+        for wrong in [
+            fabric_codegen::RustOperation {
+                module: "wrong",
+                ..operation
+            },
+            fabric_codegen::RustOperation {
+                is_static: true,
+                ..operation
+            },
+            fabric_codegen::RustOperation {
+                descriptor: "(I)Z",
+                ..operation
+            },
+        ] {
+            assert!(match_operation(&mut inventory, &wrong).is_err());
+        }
+        match_operation(&mut inventory, &operation)?;
+        assert!(match_operation(&mut inventory, &operation).is_err());
+        let class = &inventory[operation.module][operation.owner];
+        assert!(class.members[0].rust_operation.is_none());
+        assert_eq!(class.members[1].rust_operation, Some("rust.place"));
+        assert_eq!(Totals::from_types([class].into_iter()).bound, 0);
+        Ok(())
     }
 
     #[test]
@@ -482,6 +587,14 @@ mod tests {
                 .iter()
                 .map(|event| event.owners().count())
                 .sum::<usize>()
+        );
+        let operations: BTreeSet<_> = members().filter_map(|m| m.rust_operation).collect();
+        assert_eq!(operations.len(), fabric_codegen::RUST_OPERATIONS.len());
+        assert!(
+            modules["fabric-mod-protocol-api-v1"]
+                .values()
+                .flat_map(|owner| &owner.members)
+                .all(|m| m.rust_operation.is_some())
         );
         let adapted: Vec<_> = members().filter(|m| m.adapter.is_some()).collect();
         assert_eq!(adapted.len(), 11);

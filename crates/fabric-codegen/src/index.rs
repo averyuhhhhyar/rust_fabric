@@ -8,8 +8,10 @@ use heck::{ToSnakeCase, ToUpperCamelCase};
 use serde::Serialize;
 
 mod factories;
+mod operations;
 mod tables;
 pub use factories::{EVENT_ADAPTERS, EventAdapter};
+pub use operations::{RUST_OPERATIONS, RustOperation};
 
 #[derive(Serialize)]
 pub struct ApiEntry {
@@ -238,6 +240,9 @@ pub fn lookup(query: &str) -> Result<Vec<ApiEntry>> {
     }
     for adapter in EVENT_ADAPTERS {
         add(adapter.entry());
+    }
+    for operation in RUST_OPERATIONS {
+        add(operation.entry());
     }
     for (kind, value, member) in tag_members(&catalog.conventions) {
         let ty = tags::rust_type(kind);
@@ -707,30 +712,6 @@ pub fn lookup(query: &str) -> Result<Vec<ApiEntry>> {
         (
             "content.block_use",
             "fabric::content::Block::on_use(BlockUse) -> Block",
-        ),
-        (
-            "protocol.register",
-            "fabric::networking::ModProtocol::register(self) -> Result<(), RegistrationError>",
-        ),
-        (
-            "protocol.order",
-            "fabric::networking::ModProtocol::display_before(first, second) -> Result<(), RegistrationError>",
-        ),
-        (
-            "protocol.version",
-            "fabric::networking::ProtocolPeer::remote_version(&self, &ProtocolId) -> Result<Option<String>>",
-        ),
-        (
-            "protocol.remote",
-            "fabric::networking::ProtocolPeer::remote_protocols(&self) -> Result<Vec<RemoteProtocol>>",
-        ),
-        (
-            "protocol.get",
-            "fabric::networking::ModProtocol::get(&mut Java, &ProtocolId) -> Result<Option<ModProtocol>>",
-        ),
-        (
-            "protocol.all",
-            "fabric::networking::ModProtocol::all(&mut Java) -> Result<Vec<ModProtocol>>",
         ),
         (
             "content.block_item",
