@@ -850,6 +850,38 @@ fn check_manifest(archive: &mut ZipArchive<fs::File>, expected: &[u8]) -> Result
     Ok(())
 }
 
+// Called after metadata() has validated the Cargo declaration and matched
+// fabric.mod.json. An author can own a generated name only for an absent trait.
+fn check_authored_entrypoints(
+    archive: &ZipArchive<fs::File>,
+    m: &Mod,
+    prefix: &str,
+    settings: &Value,
+) -> Result<()> {
+    let mut authored = BTreeSet::new();
+    if let Some(entries) = settings["java-entrypoints"].as_object() {
+        for class in entries.values().filter_map(Value::as_array).flatten() {
+            let name = class.as_str().context("invalid Java entrypoint")?;
+            let path = format!("{}.class", name.replace('.', "/"));
+            ensure!(
+                archive.index_for_name(&path).is_some(),
+                "missing Java entrypoint {name}"
+            );
+            authored.insert(path);
+        }
+    }
+    for (i, (_, suffix, _, _)) in INITIALIZERS.iter().enumerate() {
+        if m.flags & (1 << i) == 0 {
+            let path = format!("{prefix}/{}{suffix}.class", m.class);
+            ensure!(
+                archive.index_for_name(&path).is_none() || authored.contains(&path),
+                "unexpected Fabric initializer {path}"
+            );
+        }
+    }
+    Ok(())
+}
+
 // The verification JVM loads NativeBridge alone. Check the generated Fabric
 // entrypoints without loading game classes or running user initialization.
 fn check_initializers(archive: &mut ZipArchive<fs::File>, m: &Mod, prefix: &str) -> Result<()> {
@@ -857,15 +889,11 @@ fn check_initializers(archive: &mut ZipArchive<fs::File>, m: &Mod, prefix: &str)
 
     let mut bytes = Vec::new();
     for (i, (_, suffix, interface, callback)) in INITIALIZERS.iter().enumerate() {
-        let name = format!("{prefix}/{}{suffix}", m.class);
-        let path = format!("{name}.class");
         if m.flags & (1 << i) == 0 {
-            ensure!(
-                archive.index_for_name(&path).is_none(),
-                "unexpected Fabric initializer {name}"
-            );
             continue;
         }
+        let name = format!("{prefix}/{}{suffix}", m.class);
+        let path = format!("{name}.class");
         bytes.clear();
         archive
             .by_name(&path)
@@ -1014,6 +1042,7 @@ fn inspect(project: &Project, jar: &Path) -> Result<String> {
             "unexpected or missing helper {name}"
         );
     }
+    check_authored_entrypoints(&archive, &m, &prefix, &project.package.metadata["fabric"])?;
     check_initializers(&mut archive, &m, &prefix)?;
     Ok(m.namespace)
 }

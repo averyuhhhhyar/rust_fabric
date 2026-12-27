@@ -67,6 +67,41 @@ fn native_directories_cannot_hide_files_or_links() -> Result<()> {
     Ok(())
 }
 
+#[test]
+fn declared_java_entrypoints_can_use_inactive_initializer_names() -> Result<()> {
+    let mut m: Mod = serde_json::from_value(json!({
+        "package":"foo", "id":"foo", "class":"Foo", "namespace":"dev.example.foo",
+        "symbol":"rustfabric_dev_example_foo_initialize"
+    }))?;
+    m.flags = 2;
+    let prefix = "dev/example/foo";
+    let mut zip = ZipWriter::new(tempfile::tempfile()?);
+    for file in [
+        "dev/example/foo/FooMain.class",
+        "example/Outer$Adapter.class",
+    ] {
+        zip.start_file(file, SimpleFileOptions::default())?;
+    }
+    let archive = ZipArchive::new(zip.finish()?)?;
+    let mut settings = json!({"java-entrypoints": {
+        "main":["dev.example.foo.FooMain"],
+        "custom":["example.Outer$Adapter"]
+    }});
+    check_authored_entrypoints(&archive, &m, prefix, &settings)?;
+    settings["java-entrypoints"]["custom"] = json!(["example.Outer$Missing"]);
+    let err = check_authored_entrypoints(&archive, &m, prefix, &settings).unwrap_err();
+    assert!(
+        err.to_string()
+            .contains("missing Java entrypoint example.Outer$Missing")
+    );
+    let err = check_authored_entrypoints(&archive, &m, prefix, &Value::Null).unwrap_err();
+    assert!(
+        err.to_string()
+            .contains("unexpected Fabric initializer dev/example/foo/FooMain.class")
+    );
+    Ok(())
+}
+
 /// Rebuild a valid ZIP so a bad CRC cannot be mistaken for a successful
 /// metadata, platform or native digest check.
 fn change_entry(source: &Path, dest: &Path, entry: &str, replace: Option<&[u8]>) -> Result<()> {
