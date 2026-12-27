@@ -2,7 +2,7 @@
 
 Build Minecraft Fabric mods in Rust 2024. Cargo Fabric generates a Java entrypoint from the initializer traits you implement, selects the bindings your code uses and packages the native libraries into one JAR.
 
-**Development preview for Minecraft 26.4.1.** The `mc-26-4-1` feature uses official names. The [bindings](docs/testing.md) cover 200 static Fabric event fields and 628 members across 142 selected types. The [coverage guide](docs/fabric-coverage.md) lists missing APIs and the game tests for implemented features. APIs can change between commits.
+**Development preview for Minecraft 26.4.1.** The `mc-26-4-1` feature uses official names. The [bindings](docs/testing.md) cover 200 static Fabric event fields, 36 event-returning methods and 651 members across 145 selected types. The [coverage guide](docs/fabric-coverage.md) lists missing APIs and the game tests for implemented features. APIs can change between commits.
 
 ## Try an example
 
@@ -120,7 +120,9 @@ The callback receives borrowed, typed views and a Rust `InteractionHand` enum. T
 
 There is one Fabric listener per subscribed event per mod. The adapter makes one JNI dispatch for eligible listeners. [Generated tick filters](docs/event-builders.md) can skip that call entirely. Reading live Java objects from Rust can require additional calls. Java's Foreign Function and Memory API (Project Panama) handles the native initialization handshake. JNI carries the live event arguments. Primitive values cross directly and enums cross by ordinal.
 
-**Decision events** return a boolean, `InteractionResult` or `Option<InteractionResult>`. Both `register` and `register_local` run synchronously in registration order. The event's Fabric policy determines when listeners can stop. The offline catalog prints that policy.
+**Custom events** let Java mods subscribe to a decision your Rust mod owns. Declare a synchronous function with `#[fabric::custom_event(class = "dev.example.AllowJump", behavior = "stop_on_false")]` and a signature such as `fn allow(height: i32) -> bool`. The generated interface exposes `AllowJump.EVENT.register(...)` and `AllowJump.fire(height)`. Calling the Rust function directly checks only your own rule. See [publishing events](docs/custom-events.md) for phases, exception handling and calling the Fabric invoker from Rust.
+
+**Decision events** include boolean votes, `InteractionResult` and `Option<InteractionResult>`. Both `register` and `register_local` run synchronously in registration order. The event's Fabric policy determines when listeners can stop. The offline catalog prints that policy.
 
 **Screen events** use the factories in `ScreenEvents`, `ScreenKeyboardEvents` and `ScreenMouseEvents`. Register during client initialization. Fabric recreates the events on each screen initialization or resize. A newly selected factory starts with the next such initialization. If the factory already has a listener, a new listener joins its next invocation. One shared `BEFORE_INIT` adapter sets up the selected callbacks on the client thread. It enters Rust for `BEFORE_INIT` only when your mod subscribes to that event.
 

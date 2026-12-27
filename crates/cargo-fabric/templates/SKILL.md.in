@@ -44,6 +44,8 @@ Import client events from `fabric::client::event` and common or server events fr
 
 Run `cargo fabric coverage --events --json` to distinguish generated public event fields from gaps in the pinned Fabric API. Under a module and class, a numeric field ID (including zero) means the registration exists. A null value means it is missing from the generated catalog. Check for a specialized API before adding glue. Deprecated field aliases can share one callback ID. Avoid registering the same handler through both aliases. An event returned by a method can belong to a particular screen, registry or game rule. Check the key and lifetime before using a static event instead.
 
+In the event report, `methods` lists event factories by name and descriptor. The `generated_methods` map is present for methods with a catalog ID. For a screen register under `fabric::client::event` during client initialization. Screen listeners attach again when Minecraft initializes or resizes a screen. A new screen initialization alone does not mean the player opened a new screen. The seven `ModelLoadingPlugin` modifiers run during resource loading or baking. Use only the Rust inputs and return the incoming decision to preserve earlier results.
+
 For a new content mod, test item persistence after a save, mob goals and attributes on a dedicated server, and renderer tracking on the client after a reload and reconnect. Verify natural spawns with an eligible player and room under the mob cap. A summon bypasses the weighted draw and placement rules.
 
 Use `cargo fabric coverage --fabric --json` to check a specific public field, constructor or overloaded method. Find the declaring class, member name and JVM descriptor together. `bindings` lists direct event, view and translated static keys. An empty list can also mean a specialized adapter covers the operation. Check `cargo fabric api` and the mod's selected binding report before writing glue. Test inherited contracts, callback ordering and lifecycle behavior in Minecraft.
@@ -88,6 +90,10 @@ glider.register(
 The server factory provides initial data. Saved state overrides it on load. Keep renderer declarations in the common registration and let the packager isolate client classes. Pass a registered mob key to `Item::new().spawn_egg(glider)` when registering an egg.
 
 Use `Attribute::ranged` for custom attributes. Attach `.goals(GOALS)` with a static slice of `Goal` values. A `Goal::custom` check sees an owned snapshot. Its action returns a `GoalAction` for synchronous application on the server. Claim the controls the goal uses and test competing priorities, target loss and stop transitions. Exercise both allowed and excluded spawn sites independently of `/summon`. Verify give, use, save, reload, client tracking, models and resource reload on a real installation.
+
+Use `fabric::content::ItemComponent::<i32>::register("example:uses")` or its `bool` counterpart during common initialization. A component key can be retained. A stack view belongs to its event. Read with `key.get(&stack)?`. An absent value differs from zero or false. On the logical server call `key.set(player, slot, &stack, value)?` or `key.remove(player, slot, &stack)?` with the current nonempty stack from the same slot. Reacquire it after a replacement.
+
+For registry additions, register `RegistryEntryAddedCallback::event(Registries::ITEM)` during initialization, using `fabric::content::registry_sync`. A callback sees the namespaced key and the current raw ID. Use `RegistryIdRemapCallback::event(Registries::ITEM)` to rebuild numeric lookups on remap. Keep durable namespaced keys. Never store the live object or assume raw IDs survive a reconnect.
 
 ## Choose an event API
 
@@ -162,6 +168,24 @@ Validate requests and permissions on the server thread. Copy any bytes you need 
 ## Check the selected bindings
 
 Packaging discovers reachable Rust calls, including calls in other crates and macros. Forward the intended mod features with `--features` and `--no-default-features`. Inspect the `.bindings.json` report next to the JAR to see retained methods, events, helpers, reasons and generated source paths. Keep runtime tables lazy. For dynamic selection of generated bindings or a target-specific mismatch, use `--full-api` consistently on every target. Keep Java hooks and entrypoints identical across targets. Ordinary mods need no binding annotations or manual code generation.
+
+## Publish an event to Java mods
+
+Use a built-in Fabric event when one already describes the action. To let other mods veto an operation you own, put a synchronous function beside the initializer.
+
+```rust
+#[fabric::custom_event(class = "dev.example.AllowJump", behavior = "stop_on_false")]
+fn allow(height: i32) -> bool {
+    (1..=4).contains(&height)
+}
+
+#[fabric::java_method(class = "dev.example.AllowJump", name = "fire")]
+fn ask_listeners(java: &mut fabric::java::Java, height: i32) -> fabric::Result<bool> {}
+```
+
+A Java consumer compiles against the mod JAR and calls `AllowJump.EVENT.register(height -> height != 3)`. Invoke `ask_listeners(java, height)?` at the point where a veto still matters. Calling `allow(height)` directly skips other listeners. Use one unique public interface per declaration. Keep the signature stable.
+
+Void notifications default to `invoke_all`. For a non-void result choose an explicit policy. `stop_on_false` short-circuits, `all_true` visits every voter and `chain` passes the result into the one parameter of its type. For phases use `phases = "example:early,fabric:default,example:late"` and optionally `phase = "example:early"`. The listener runs on the caller's thread. Never retain a Java reference, reenter the same event unconditionally or wait on a worker that needs this thread. Use `abi = "panama"` only for primitive callbacks without a Java context.
 
 ## Cross the Java boundary
 

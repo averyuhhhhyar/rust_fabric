@@ -4,7 +4,7 @@ The initial target is Minecraft **26.4.1** with official names, Java 25, Fabric 
 
 ## Supported surface
 
-The [selection manifest](../versions/26.4.1.json) covers **200 static Fabric event fields in 74 families**. It selects 142 game, Fabric and callback types with 628 method and field bindings, counting inherited members and overloads. Run `cargo fabric --offline api` for the complete list or `cargo fabric api --json` for names, signatures, descriptors, event policies and module IDs.
+The [selection manifest](../versions/26.4.1.json) covers **200 static Fabric event fields in 74 families**. It selects 145 game, Fabric and callback types with 651 method and field bindings, counting inherited members and overloads. Run `cargo fabric --offline api` for the complete list or `cargo fabric api --json` for names, signatures, descriptors, event policies and module IDs.
 
 | Fabric module | Fields | Examples |
 | --- | ---: | --- |
@@ -29,18 +29,18 @@ The [selection manifest](../versions/26.4.1.json) covers **200 static Fabric eve
 | `fabric-permission-api-v1` | 2 | Permission decisions and offline context preparation |
 | `fabric-transfer-api-v1` | 1 | Contribute item fluid storage rules |
 
-Two deprecated level rendering fields refer to the same Fabric event objects as their replacements. Both `LevelRenderEvents` and `LevelExtractionEvents` expose `END_EXTRACTION` and `AFTER_BLOCK_OUTLINE_EXTRACTION`. Each pair shares a subscription and runs Rust listeners in registration order. The catalog has 198 distinct callbacks. For factories and instance events see the [public inventory](fabric-coverage.md#methods-returning-events).
+Two deprecated level rendering fields refer to the same Fabric event objects as their replacements. Both `LevelRenderEvents` and `LevelExtractionEvents` expose `END_EXTRACTION` and `AFTER_BLOCK_OUTLINE_EXTRACTION`. Each pair shares a subscription and runs Rust listeners in registration order. These fields account for 198 callback IDs. The catalog also binds 28 screen methods, seven model methods and a per-item fluid provider for 234 distinct callbacks. For factories and instance events see the [public inventory](fabric-coverage.md#methods-returning-events).
 
-The 107 notifications return `fabric::Result<()>`. The other 91 callbacks run synchronously on the invoking thread. They include 34 ordered callbacks and 57 decisions or contributions. Each event combines results in registration order. Async registration and parallel fan-out are unavailable for these 91 callbacks.
+The 107 notifications return `fabric::Result<()>`. The other 127 callbacks run synchronously on the invoking thread. They include 51 ordered callbacks and 76 decisions, transformations or contributions. Each combines results in registration order. Async registration and parallel fan-out are unavailable for these 127 callbacks.
 
 | Policy | Event count | Callback result inside `Result` | Continuation rule |
 | --- | ---: | --- | --- |
-| `StopOnFalse` | 19 | `bool` | Return on the first false |
+| `StopOnFalse` | 26 | `bool` | Return on the first false |
 | `StopOnTrue` | 3 | `bool` | Return on the first true |
 | `AllTrue` | 5 | `bool` | Run every callback and combine with logical AND |
 | `FirstNonPass` | 5 | `InteractionResult` | Continue while the result is `Pass` |
 | `FirstNonNull` | 4 | `Option<InteractionResult>` | Continue while the result is `None`. `Some(Pass)` terminates |
-| `Ordered` | 34 | `()` | Run every listener in order before Fabric uses the updated context |
+| `Ordered` | 51 | `()` | Run every listener in order before Fabric uses the updated context |
 | `FirstTriState` | 1 | `event::TriState` | Continue on `Default`. Both `True` and `False` terminate |
 | `FirstEventResult` | 3 | `event::EventResult` | Continue on `Pass`. Both `Allow` and `Deny` terminate |
 | `FirstSleepingProblem` | 1 | `Option<minecraft::BedSleepingProblem>` | Return the first built-in problem, or `None` to defer |
@@ -55,10 +55,14 @@ The 107 notifications return `fabric::Result<()>`. The other 91 callbacks run sy
 | `PermissionRequest` | 1 | `Option<PermissionValue>` | A defined value stops traversal, including false and zero. The node validates the value |
 | `PrepareOffline` | 1 | `Option<String>` | Each listener reads the original context. Apply contributed names in order |
 | `CombinedFluids` | 1 | `Option<ItemFluid>` | Collect every offered rule in order, preserving duplicates |
+| `Consume` | 4 | `bool` | Run all after-mouse listeners and preserve consumption by any earlier listener |
+| `ModelOcclusion` | 1 | `client::model::Occlusion` | Pass the latest choice to the next model listener |
+| `ModelGeometry` | 6 | `client::model::Geometry` | Pass each block or item model decision to the next modifier in that stage |
+| `ItemFluids` | 1 | `Option<ItemFluid>` | Collect rules registered for the selected item separately from the general provider |
 
 [Permission callbacks](../crates/fabric/src/events/permissions.rs) may run concurrently on different calling threads. Keep them nonblocking and use the copied subject and key. The [combined fluid provider](../crates/fabric/src/events/offers.rs) gets item facts and returns a rule declared at startup. Fabric keeps the original container for transactions. Each Rust view of an advancement or loot table belongs to its current callback and cannot outlive that frame.
 
-Rendering callbacks run synchronously on the Minecraft client thread. The exception is `BuiltInBlockModelsCallback::EVENT`, which runs during resource preparation. Its listeners may inspect Rust state, but live Java access returns `SecurityViolation`. Return `Some(client::Tooltip::Text(label))` from `ClientTooltipComponentCallback::EVENT` for visual-order text, or use `client_tooltip_with_java` to return a frame-bound custom component. Return `None` to defer.
+Ordinary frame callbacks run on the Minecraft client thread. The seven model modifiers can run during loading or baking and receive only Rust data. `BuiltInBlockModelsCallback::EVENT` runs during resource preparation. Its listeners may inspect Rust state, but live Java access returns `SecurityViolation`. Return `Some(client::Tooltip::Text(label))` from `ClientTooltipComponentCallback::EVENT` for visual-order text, or use `client_tooltip_with_java` to return a frame-bound custom component. Return `None` to defer.
 
 `ClientSendMessageEvents::MODIFY_CHAT` and `MODIFY_COMMAND` run after the corresponding `ALLOW_*` event accepts a message. Use `register(|text| Ok(Some(text.trim().to_owned())))` to replace Unicode text or return `Ok(None)` to preserve it. Commands omit the leading slash. If a Java string contains unpaired surrogates, Unicode callbacks skip that value. Use `register_utf16` for exact code units. The next Unicode callback runs once the text is well formed again. A veto triggers the matching cancellation event and skips modification.
 
@@ -190,6 +194,7 @@ Use the actual output path if Cargo redirects the target directory. `cargo fabri
 | Held item filters | `cargo test -p cargo-fabric checked_held_ -- --ignored --nocapture` and `cargo fabric test -p interactions-fixture --features held-game --server` | Shared entry reads, server actor publications and per-player invalidation, rejection before native delivery, command and action integration |
 | Interaction filters | `cargo fabric test -p interactions-fixture --client --server` | Both hands and logical sides, online subscription growth and the first non-pass decision in real Fabric |
 | HelloWorld | `cargo fabric test -p hello-world --client --server` | Three inventory entries including resize and reconnect, native dispatch counts, dedicated-server isolation |
+| [Published mod events](custom-events.md) | `cargo fabric test -p lifecycle-fixture --server` | Public JVM interfaces, a Java subscriber, Rust invocation, continuation, exception aggregation, phases and the single-listener Panama path |
 | Initializers and events | `cargo fabric test -p lifecycle-fixture --client --server` | All three entrypoints, shared rendering aliases, ordered and concurrent callbacks, async work, live reads, writes and owned snapshots |
 | Complete catalog registration | `cargo fabric test -p all-events-fixture --client --server` | Every adapter registers in the client JVM. The dedicated server loads only shared adapters. The log lists actual invocations |
 | Reuse cached tools | `cargo fabric --offline package -p hello-world --target linux-x86_64` | Linux release with warm tool, target and Cargo caches |
