@@ -1,4 +1,5 @@
 //! End-to-end fixture with separate initializer modules and reentrant listeners.
+mod content;
 mod expanded;
 mod interaction;
 mod sections;
@@ -24,6 +25,7 @@ impl ModInitializer for Lifecycle {
     fn on_initialize() {
         use fabric::event::{ServerLifecycleEvents, ServerTickEvents};
         println!("rf:common");
+        content::register().expect("lifecycle items");
         expanded::common();
         ServerLifecycleEvents::SERVER_STARTING
             .register_async(ready)
@@ -54,6 +56,7 @@ impl ModInitializer for Lifecycle {
             }
             assert!(fabric::minecraft::cached_blocks().is_none());
             let items = server.items()?;
+            content::check(items);
             assert!(fabric::minecraft::cached_blocks().is_none());
             assert_eq!(
                 items.key(items.id("minecraft:diamond").unwrap()),

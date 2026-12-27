@@ -2,8 +2,8 @@
   "schemaVersion": 1,
   "id": "rustfabric-events-test",
   "version": "1.0.0",
-  "environment": "client",
   "entrypoints": {
+    "fabric-gametest": ["dev.rustfabric.tests.ContentTest"],
     "fabric-client-gametest": ["dev.rustfabric.tests.FabricEventsTest"]
   }
 }

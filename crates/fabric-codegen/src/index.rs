@@ -202,6 +202,18 @@ pub fn lookup(query: &str) -> Result<Vec<ApiEntry>> {
     }
     for (key, rust) in [
         (
+            "content.items",
+            "fabric::content::ItemKey::register(impl FnOnce() -> Item) -> Result<ItemKey, RegistrationError>",
+        ),
+        (
+            "content.item_use",
+            "fabric::content::Item::on_use(Use) -> Item",
+        ),
+        (
+            "content.creative",
+            "fabric::content::Item::creative_tab(CreativeTab) -> Item",
+        ),
+        (
             "type.InteractionResult",
             "fabric::minecraft::InteractionResult  { Pass, Success, SuccessServer, Consume, Fail, TryWithEmptyHand }",
         ),
@@ -264,6 +276,9 @@ mod tests {
     use super::*;
     #[test]
     fn lookup_uses_rust_types_and_java_names() -> Result<()> {
+        assert_eq!(lookup("ItemKey::register")?[0].key, "content.items");
+        assert_eq!(lookup("Item::on_use")?[0].key, "content.item_use");
+        assert_eq!(lookup("Item::creative_tab")?[0].key, "content.creative");
         let entries = lookup("getItemInHand")?;
         assert!(
             entries

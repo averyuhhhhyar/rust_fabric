@@ -798,6 +798,48 @@
         "getRotation",
         "getPlayer"
       ]
+    },
+    "Mob": {
+      "java": "net.minecraft.world.entity.Mob",
+      "members": [
+        "isAggressive",
+        "isNoAi"
+      ]
+    },
+    "ConversionParams": {
+      "java": "net.minecraft.world.entity.ConversionParams"
+    },
+    "ClientHandshakePacketListenerImpl": {
+      "java": "net.minecraft.client.multiplayer.ClientHandshakePacketListenerImpl",
+      "members": [
+        "isAcceptingMessages"
+      ]
+    },
+    "ServerLoginPacketListenerImpl": {
+      "java": "net.minecraft.server.network.ServerLoginPacketListenerImpl",
+      "members": [
+        "isAcceptingMessages"
+      ]
+    },
+    "LoginPacketSender": {
+      "java": "net.fabricmc.fabric.api.networking.v1.LoginPacketSender",
+      "module": "fabric-networking-api-v1"
+    },
+    "LoginSynchronizer": {
+      "java": "net.fabricmc.fabric.api.networking.v1.ServerLoginNetworking$LoginSynchronizer",
+      "module": "fabric-networking-api-v1"
+    },
+    "ChannelList": {
+      "java": "java.util.List",
+      "callback_only": true
+    },
+    "GameProfile": {
+      "java": "com.mojang.authlib.GameProfile",
+      "callback_only": true
+    },
+    "Instant": {
+      "java": "java.time.Instant",
+      "callback_only": true
     }
   },
   "events": [
@@ -1148,6 +1190,108 @@
       "owner": "net.fabricmc.fabric.api.event.client.player.ClientPreAttackCallback",
       "names": [
         "EVENT"
+      ]
+    },
+    {
+      "module": "fabric-entity-events-v1",
+      "owner": "net.fabricmc.fabric.api.entity.event.v1.EntityElytraEvents",
+      "names": [
+        "ALLOW",
+        "CUSTOM"
+      ]
+    },
+    {
+      "module": "fabric-entity-events-v1",
+      "owner": "net.fabricmc.fabric.api.entity.event.v1.EntitySleepEvents",
+      "names": [
+        "SET_BED_OCCUPATION_STATE"
+      ]
+    },
+    {
+      "module": "fabric-entity-events-v1",
+      "owner": "net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents",
+      "names": [
+        "MOB_CONVERSION"
+      ]
+    },
+    {
+      "module": "fabric-entity-events-v1",
+      "owner": "net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents",
+      "names": [
+        "ALLOW_DEATH"
+      ]
+    },
+    {
+      "module": "fabric-lifecycle-events-v1",
+      "owner": "net.fabricmc.fabric.api.event.lifecycle.v1.ServerChunkEvents",
+      "names": [
+        "CHUNK_GENERATE"
+      ]
+    },
+    {
+      "module": "fabric-networking-api-v1",
+      "owner": "net.fabricmc.fabric.api.client.networking.v1.ClientConfigurationConnectionEvents",
+      "names": [
+        "READY"
+      ]
+    },
+    {
+      "module": "fabric-networking-api-v1",
+      "owner": "net.fabricmc.fabric.api.client.networking.v1.ClientLoginConnectionEvents",
+      "names": [
+        "INIT",
+        "QUERY_START",
+        "DISCONNECT"
+      ]
+    },
+    {
+      "module": "fabric-networking-api-v1",
+      "owner": "net.fabricmc.fabric.api.networking.v1.ServerLoginConnectionEvents",
+      "names": [
+        "INIT",
+        "QUERY_START",
+        "DISCONNECT"
+      ]
+    },
+    {
+      "module": "fabric-networking-api-v1",
+      "owner": "net.fabricmc.fabric.api.client.networking.v1.ServerboundConfigurationChannelEvents",
+      "names": [
+        "REGISTER",
+        "UNREGISTER"
+      ]
+    },
+    {
+      "module": "fabric-networking-api-v1",
+      "owner": "net.fabricmc.fabric.api.client.networking.v1.ServerboundPlayChannelEvents",
+      "names": [
+        "REGISTER",
+        "UNREGISTER"
+      ]
+    },
+    {
+      "module": "fabric-networking-api-v1",
+      "owner": "net.fabricmc.fabric.api.networking.v1.ClientboundConfigurationChannelEvents",
+      "names": [
+        "REGISTER",
+        "UNREGISTER"
+      ]
+    },
+    {
+      "module": "fabric-networking-api-v1",
+      "owner": "net.fabricmc.fabric.api.networking.v1.ClientboundPlayChannelEvents",
+      "names": [
+        "REGISTER",
+        "UNREGISTER"
+      ]
+    },
+    {
+      "module": "fabric-message-api-v1",
+      "owner": "net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents",
+      "names": [
+        "ALLOW_CHAT",
+        "CHAT",
+        "CHAT_CANCELED"
       ]
     }
   ]

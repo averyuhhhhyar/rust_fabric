@@ -1,5 +1,5 @@
 // Generated Rust signatures for the complete validated API.
-const SIGNATURES_API: u64 = 14092141117428006447u64;
+const SIGNATURES_API: u64 = 6465161939244742232u64;
 #[cfg(rf_facade)]
 mod signatures {
     #[cfg(not(rf_live = "type.Block"))]
@@ -12,12 +12,16 @@ mod signatures {
     opaque!(BlockPos);
     #[cfg(not(rf_live = "type.BlockState"))]
     opaque!(BlockState);
+    #[cfg(not(rf_live = "type.ChannelList"))]
+    opaque!(ChannelList);
     #[cfg(not(rf_live = "type.ChatTypeBound"))]
     opaque!(ChatTypeBound);
     #[cfg(not(rf_live = "type.ChunkPos"))]
     opaque!(ChunkPos);
     #[cfg(not(rf_live = "type.ClientConfigurationPacketListenerImpl"))]
     opaque!(ClientConfigurationPacketListenerImpl);
+    #[cfg(not(rf_live = "type.ClientHandshakePacketListenerImpl"))]
+    opaque!(ClientHandshakePacketListenerImpl);
     #[cfg(not(rf_live = "type.ClientLevel"))]
     opaque!(ClientLevel);
     #[cfg(not(rf_live = "type.ClientLevelData"))]
@@ -30,6 +34,8 @@ mod signatures {
     opaque!(CommandSourceStack);
     #[cfg(not(rf_live = "type.Component"))]
     opaque!(Component);
+    #[cfg(not(rf_live = "type.ConversionParams"))]
+    opaque!(ConversionParams);
     #[cfg(not(rf_live = "type.DamageSource"))]
     opaque!(DamageSource);
     #[cfg(not(rf_live = "type.EffectEventContext"))]
@@ -42,8 +48,12 @@ mod signatures {
     opaque!(EquipmentSlot);
     #[cfg(not(rf_live = "type.FoodData"))]
     opaque!(FoodData);
+    #[cfg(not(rf_live = "type.GameProfile"))]
+    opaque!(GameProfile);
     #[cfg(not(rf_live = "type.Gui"))]
     opaque!(Gui);
+    #[cfg(not(rf_live = "type.Instant"))]
+    opaque!(Instant);
     #[cfg(not(rf_live = "type.IntegratedServer"))]
     opaque!(IntegratedServer);
     #[cfg(not(rf_live = "type.Inventory"))]
@@ -62,10 +72,16 @@ mod signatures {
     opaque!(LivingEntity);
     #[cfg(not(rf_live = "type.LocalPlayer"))]
     opaque!(LocalPlayer);
+    #[cfg(not(rf_live = "type.LoginPacketSender"))]
+    opaque!(LoginPacketSender);
+    #[cfg(not(rf_live = "type.LoginSynchronizer"))]
+    opaque!(LoginSynchronizer);
     #[cfg(not(rf_live = "type.Minecraft"))]
     opaque!(Minecraft);
     #[cfg(not(rf_live = "type.MinecraftServer"))]
     opaque!(MinecraftServer);
+    #[cfg(not(rf_live = "type.Mob"))]
+    opaque!(Mob);
     #[cfg(not(rf_live = "type.MobEffectInstance"))]
     opaque!(MobEffectInstance);
     #[cfg(not(rf_live = "type.MutableComponent"))]
@@ -88,6 +104,8 @@ mod signatures {
     opaque!(ServerGamePacketListenerImpl);
     #[cfg(not(rf_live = "type.ServerLevel"))]
     opaque!(ServerLevel);
+    #[cfg(not(rf_live = "type.ServerLoginPacketListenerImpl"))]
+    opaque!(ServerLoginPacketListenerImpl);
     #[cfg(not(rf_live = "type.ServerPlayer"))]
     opaque!(ServerPlayer);
     #[cfg(not(rf_live = "type.UseOnContext"))]
@@ -374,6 +392,10 @@ impl ScreenType for BookViewScreen {
         omitted("__rustfabric_use_v2[screen.BookViewScreen]__")
     }
 }
+///java.util.List
+pub type ChannelList<'frame, 'local> = View<'frame, 'local, raw::ChannelList<'local>>;
+#[cfg(rf_facade)]
+impl<'frame, 'local> ChannelList<'frame, 'local> {}
 pub enum ChatScreen {}
 impl projected::Screen for ChatScreen {}
 impl EventScreen for ChatScreen {
@@ -476,6 +498,25 @@ impl<'frame, 'local> ClientConfigurationPacketListenerImpl<'frame, 'local> {
         let _ = ();
         omitted(
             "__rustfabric_use_v2[method.ClientConfigurationPacketListenerImpl.is_accepting_messages]__",
+        )
+    }
+}
+///net.minecraft.client.multiplayer.ClientHandshakePacketListenerImpl
+pub type ClientHandshakePacketListenerImpl<'frame, 'local> = View<
+    'frame,
+    'local,
+    raw::ClientHandshakePacketListenerImpl<'local>,
+>;
+#[cfg(rf_facade)]
+impl<'frame, 'local> ClientHandshakePacketListenerImpl<'frame, 'local> {
+    #[cfg(
+        not(rf_live = "method.ClientHandshakePacketListenerImpl.is_accepting_messages")
+    )]
+    #[inline]
+    pub fn is_accepting_messages(&self) -> Result<bool> {
+        let _ = ();
+        omitted(
+            "__rustfabric_use_v2[method.ClientHandshakePacketListenerImpl.is_accepting_messages]__",
         )
     }
 }
@@ -723,6 +764,14 @@ impl ScreenType for ContainerScreen {
         omitted("__rustfabric_use_v2[screen.ContainerScreen]__")
     }
 }
+///net.minecraft.world.entity.ConversionParams
+pub type ConversionParams<'frame, 'local> = View<
+    'frame,
+    'local,
+    raw::ConversionParams<'local>,
+>;
+#[cfg(rf_facade)]
+impl<'frame, 'local> ConversionParams<'frame, 'local> {}
 pub enum CraftingScreen {}
 impl projected::Screen for CraftingScreen {}
 impl EventScreen for CraftingScreen {
@@ -1360,6 +1409,10 @@ impl ScreenType for FurnaceScreen {
         omitted("__rustfabric_use_v2[screen.FurnaceScreen]__")
     }
 }
+///com.mojang.authlib.GameProfile
+pub type GameProfile<'frame, 'local> = View<'frame, 'local, raw::GameProfile<'local>>;
+#[cfg(rf_facade)]
+impl<'frame, 'local> GameProfile<'frame, 'local> {}
 ///net.minecraft.client.gui.Gui
 pub type Gui<'frame, 'local> = View<'frame, 'local, raw::Gui<'local>>;
 #[cfg(rf_facade)]
@@ -1404,6 +1457,10 @@ impl HitResultType {
         }
     }
 }
+///java.time.Instant
+pub type Instant<'frame, 'local> = View<'frame, 'local, raw::Instant<'local>>;
+#[cfg(rf_facade)]
+impl<'frame, 'local> Instant<'frame, 'local> {}
 ///net.minecraft.client.server.IntegratedServer
 pub type IntegratedServer<'frame, 'local> = View<
     'frame,
@@ -2525,6 +2582,22 @@ impl<'frame, 'local> LocalPlayer<'frame, 'local> {
         omitted("__rustfabric_use_v2[method.LocalPlayer.is_removed]__")
     }
 }
+///net.fabricmc.fabric.api.networking.v1.LoginPacketSender
+pub type LoginPacketSender<'frame, 'local> = View<
+    'frame,
+    'local,
+    raw::LoginPacketSender<'local>,
+>;
+#[cfg(rf_facade)]
+impl<'frame, 'local> LoginPacketSender<'frame, 'local> {}
+///net.fabricmc.fabric.api.networking.v1.ServerLoginNetworking$LoginSynchronizer
+pub type LoginSynchronizer<'frame, 'local> = View<
+    'frame,
+    'local,
+    raw::LoginSynchronizer<'local>,
+>;
+#[cfg(rf_facade)]
+impl<'frame, 'local> LoginSynchronizer<'frame, 'local> {}
 ///net.minecraft.client.Minecraft
 pub type Minecraft<'frame, 'local> = View<'frame, 'local, raw::Minecraft<'local>>;
 #[cfg(rf_facade)]
@@ -2707,6 +2780,23 @@ impl<'frame, 'local> MinecraftServer<'frame, 'local> {
     pub fn tick_times_nanos(&self) -> Result<Vec<i64>> {
         let _ = ();
         omitted("__rustfabric_use_v2[method.MinecraftServer.tick_times_nanos]__")
+    }
+}
+///net.minecraft.world.entity.Mob
+pub type Mob<'frame, 'local> = View<'frame, 'local, raw::Mob<'local>>;
+#[cfg(rf_facade)]
+impl<'frame, 'local> Mob<'frame, 'local> {
+    #[cfg(not(rf_live = "method.Mob.is_no_ai"))]
+    #[inline]
+    pub fn is_no_ai(&self) -> Result<bool> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.Mob.is_no_ai]__")
+    }
+    #[cfg(not(rf_live = "method.Mob.is_aggressive"))]
+    #[inline]
+    pub fn is_aggressive(&self) -> Result<bool> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.Mob.is_aggressive]__")
     }
 }
 ///net.minecraft.world.effect.MobEffectInstance
@@ -3557,6 +3647,23 @@ impl<'frame, 'local> ServerLevel<'frame, 'local> {
         omitted("__rustfabric_use_v2[method.ServerLevel.is_empty_block]__")
     }
 }
+///net.minecraft.server.network.ServerLoginPacketListenerImpl
+pub type ServerLoginPacketListenerImpl<'frame, 'local> = View<
+    'frame,
+    'local,
+    raw::ServerLoginPacketListenerImpl<'local>,
+>;
+#[cfg(rf_facade)]
+impl<'frame, 'local> ServerLoginPacketListenerImpl<'frame, 'local> {
+    #[cfg(not(rf_live = "method.ServerLoginPacketListenerImpl.is_accepting_messages"))]
+    #[inline]
+    pub fn is_accepting_messages(&self) -> Result<bool> {
+        let _ = ();
+        omitted(
+            "__rustfabric_use_v2[method.ServerLoginPacketListenerImpl.is_accepting_messages]__",
+        )
+    }
+}
 ///net.minecraft.server.level.ServerPlayer
 pub type ServerPlayer<'frame, 'local> = View<'frame, 'local, raw::ServerPlayer<'local>>;
 #[cfg(rf_facade)]
@@ -4096,24 +4203,29 @@ pub enum Stored<'frame, 'local> {
     BlockHitResult(BlockHitResult<'frame, 'local>),
     BlockPos(BlockPos<'frame, 'local>),
     BlockState(BlockState<'frame, 'local>),
+    ChannelList(ChannelList<'frame, 'local>),
     ChatTypeBound(ChatTypeBound<'frame, 'local>),
     ChunkPos(ChunkPos<'frame, 'local>),
     ClientConfigurationPacketListenerImpl(
         ClientConfigurationPacketListenerImpl<'frame, 'local>,
     ),
+    ClientHandshakePacketListenerImpl(ClientHandshakePacketListenerImpl<'frame, 'local>),
     ClientLevel(ClientLevel<'frame, 'local>),
     ClientLevelData(ClientLevelData<'frame, 'local>),
     ClientPacketListener(ClientPacketListener<'frame, 'local>),
     CloseableResourceManager(CloseableResourceManager<'frame, 'local>),
     CommandSourceStack(CommandSourceStack<'frame, 'local>),
     Component(Component<'frame, 'local>),
+    ConversionParams(ConversionParams<'frame, 'local>),
     DamageSource(DamageSource<'frame, 'local>),
     EffectEventContext(EffectEventContext<'frame, 'local>),
     Entity(Entity<'frame, 'local>),
     EntityHitResult(EntityHitResult<'frame, 'local>),
     EquipmentSlot(EquipmentSlot<'frame, 'local>),
     FoodData(FoodData<'frame, 'local>),
+    GameProfile(GameProfile<'frame, 'local>),
     Gui(Gui<'frame, 'local>),
+    Instant(Instant<'frame, 'local>),
     IntegratedServer(IntegratedServer<'frame, 'local>),
     Inventory(Inventory<'frame, 'local>),
     Item(Item<'frame, 'local>),
@@ -4123,8 +4235,11 @@ pub enum Stored<'frame, 'local> {
     LevelData(LevelData<'frame, 'local>),
     LivingEntity(LivingEntity<'frame, 'local>),
     LocalPlayer(LocalPlayer<'frame, 'local>),
+    LoginPacketSender(LoginPacketSender<'frame, 'local>),
+    LoginSynchronizer(LoginSynchronizer<'frame, 'local>),
     Minecraft(Minecraft<'frame, 'local>),
     MinecraftServer(MinecraftServer<'frame, 'local>),
+    Mob(Mob<'frame, 'local>),
     MobEffectInstance(MobEffectInstance<'frame, 'local>),
     MutableComponent(MutableComponent<'frame, 'local>),
     PacketSender(PacketSender<'frame, 'local>),
@@ -4138,6 +4253,7 @@ pub enum Stored<'frame, 'local> {
     ),
     ServerGamePacketListenerImpl(ServerGamePacketListenerImpl<'frame, 'local>),
     ServerLevel(ServerLevel<'frame, 'local>),
+    ServerLoginPacketListenerImpl(ServerLoginPacketListenerImpl<'frame, 'local>),
     ServerPlayer(ServerPlayer<'frame, 'local>),
     UseOnContext(UseOnContext<'frame, 'local>),
     Vec3(Vec3<'frame, 'local>),

@@ -4,26 +4,30 @@ The initial target is Minecraft **26.4.1** with official names, Java 25, Fabric 
 
 ## Supported surface
 
-The [selection manifest](../versions/26.4.1.json) covers **115 Fabric events in 39 families**. It selects 64 game and Fabric types with 527 method and field bindings, counting inherited members and overloads. Run `cargo fabric --offline api` for the complete list or `cargo fabric api --json` for names, signatures, descriptors, event policies and module IDs.
+The [selection manifest](../versions/26.4.1.json) covers **139 Fabric events in 46 families**. It selects 73 game, Fabric and callback types with 531 method and field bindings, counting inherited members and overloads. Run `cargo fabric --offline api` for the complete list or `cargo fabric api --json` for names, signatures, descriptors, event policies and module IDs.
 
 | Fabric module | Events | Examples |
 | --- | ---: | --- |
-| `fabric-lifecycle-events-v1` | 38 | Client, server and level ticks, loading, chunks, entities and block entities |
-| `fabric-message-api-v1` | 22 | Client send and receive, server chat, commands and game messages |
-| `fabric-entity-events-v1` | 21 | Sleep, damage, death, combat, players, status effects and level changes |
+| `fabric-lifecycle-events-v1` | 39 | Client, server and level ticks, loading, chunks, entities and block entities |
+| `fabric-message-api-v1` | 25 | Client send and receive, server chat, commands and game messages |
+| `fabric-entity-events-v1` | 26 | Flight, sleep, damage, death, combat, players, status effects and level changes |
 | `fabric-events-interaction-v0` | 17 | Attack, use, block breaking, hotbar scrolling and pre-attack |
-| `fabric-networking-api-v1` | 15 | Play and configuration connections, tracking and disconnects |
+| `fabric-networking-api-v1` | 30 | Login, play and configuration connections, channels, tracking and disconnects |
 | `fabric-screen-api-v1` | 2 | `ScreenEvents::BEFORE_INIT` and `AFTER_INIT` |
 
-The 88 notification events return `fabric::Result<()>`. The other 27 events run in registration order, with no parallel or async registration on a decision. The table describes how Rust combines listeners into the one answer returned to Fabric.
+The 107 notification events return `fabric::Result<()>`. The other 32 events run in registration order, with no parallel or async registration on a decision. The table describes how Rust combines listeners into the one answer returned to Fabric.
 
 | Policy | Event count | Callback result inside `Result` | Continuation rule |
 | --- | ---: | --- | --- |
-| `StopOnFalse` | 14 | `bool` | Return on the first false |
-| `StopOnTrue` | 1 | `bool` | Return on the first true |
-| `AllTrue` | 3 | `bool` | Run every callback and combine with logical AND |
+| `StopOnFalse` | 16 | `bool` | Return on the first false |
+| `StopOnTrue` | 3 | `bool` | Return on the first true |
+| `AllTrue` | 4 | `bool` | Run every callback and combine with logical AND |
 | `FirstNonPass` | 5 | `InteractionResult` | Continue while the result is `Pass` |
 | `FirstNonNull` | 4 | `Option<InteractionResult>` | Continue while the result is `None`. `Some(Pass)` terminates |
+
+For new mods, prefer `ClientConfigurationConnectionEvents::COMPLETE`, `ServerChunkEvents::CHUNK_LOAD` with its generated flag, and `ServerLivingEntityEvents::ALLOW_DEATH`. Fabric retains the older `READY`, `CHUNK_GENERATE` and player-specific `ALLOW_DEATH` callbacks for compatibility. Subscribe to the callback that has the timing and arguments you need. Login may run on the network thread. Its listeners must be thread-safe, and live game access requires the owner thread.
+
+Channel registration and unregistration callbacks provide a borrowed `networking::ChannelList` for the Fabric list of identifiers. Like login callbacks, channel listeners may run off the owner thread. Client chat callbacks expose the optional signed message and sender separately. The borrowed `networking::GameProfile` and `networking::Instant` arguments refer to the sender and timestamp. These three views have no projected methods. Use `with_java` only on the owner thread. Chat selection adds the game-provided Authlib to the compile classpath without bundling it.
 
 Live object views borrow the callback frame. The bindings cover players, inventories, item stacks, text components, entities, levels, chunks, block states, positions, screens, connection handlers and other callback data. Arrays and lists become `Vec`, nulls become `Option`, and strings cross as `String` or `&str`. The six copied enums are `Direction`, `EntitySpawnReason`, `FullChunkStatus`, `HitResultType`, `InteractionHand` and `Pose`. Overloads have distinct names such as `x()` and `x_with_double(...)`.
 
@@ -133,7 +137,7 @@ Use the actual output path if Cargo redirects the target directory. `cargo fabri
 | Held item filters | `cargo test -p cargo-fabric checked_held_ -- --ignored --nocapture` and `cargo fabric test -p interactions-fixture --features held-game --server` | Shared entry reads, server actor publications and per-player invalidation, rejection before native delivery, command and action integration |
 | Interaction filters | `cargo fabric test -p interactions-fixture --client --server` | Both hands and logical sides, online subscription growth and the first non-pass decision in real Fabric |
 | HelloWorld | `cargo fabric test -p hello-world --client --server` | Three inventory entries including resize and reconnect, native dispatch counts, dedicated-server isolation |
-| Initializers and events | `cargo fabric test -p lifecycle-fixture --client --server` | All three entrypoints, 36 selected events, ordered and concurrent callbacks, async work, live reads, writes and owned snapshots |
+| Initializers and events | `cargo fabric test -p lifecycle-fixture --client --server` | All three entrypoints, 41 selected events, ordered and concurrent callbacks, async work, live reads, writes and owned snapshots |
 | Complete catalog registration | `cargo fabric test -p all-events-fixture --client --server` | Every adapter registers in the client JVM. The dedicated server loads only shared adapters. The log lists actual invocations |
 | Reuse cached tools | `cargo fabric --offline package -p hello-world --target linux-x86_64` | Linux release with warm tool, target and Cargo caches |
 
@@ -177,9 +181,11 @@ The [interaction fixture](../tests/fixtures/interactions/src/lib.rs) registers s
 
 Use the [builder guide](event-builders.md) to check predicate, change and session semantics. The [inventory benchmark](../benchmarks/events/inventory/README.md) compares warmed listener overhead with the previous Rust example and a direct Java listener. Keep timed forks separate from the client GameTests.
 
+The [lifecycle item test](../tests/fixtures/lifecycle/gametests/java/dev/rustfabric/tests/ContentTest.java) exercises [Rust item factories](../tests/fixtures/lifecycle/src/content.rs) in the common initializer. It checks vanilla defaults, named registry entries, custom stack limits, rarity, durability, inventory splitting and saving and restoring a damaged stack with Minecraft's codec. The fixture also checks that registering items leaves the item ID table uninitialized and that late registration fails.
+
 The [lifecycle fixture](../tests/fixtures/lifecycle/src/lib.rs) checks physical-side isolation, registration on a later tick, player lists and names, overloaded methods, snapshot order, async thread identity, independent registry initialization, and cache invalidation after a server write. The [extended event checks](../tests/fixtures/lifecycle/src/expanded.rs) cover level and chunk ticks, entity loading, network joins, screen dimensions, nullable block entities and Unicode messages. [Interaction checks](../tests/fixtures/lifecycle/src/interaction.rs) use [Fabric invokers in the running game](../tests/fixtures/lifecycle/gametests/java/dev/rustfabric/tests/FabricEventsTest.java) to exercise return policies, enum arguments, nullable hit results and six object arguments in one call. The integrated server exercises the message-of-the-day write and restore. The dedicated test also accepts the nullable case.
 
-The [catalog fixture](../tests/fixtures/all-events/build.rs) generates neutral Rust listeners from the validated callback signatures. It registers 72 common and server events and another 43 on the physical client. The Java bridge checks the number installed against the distinct Rust subscriptions. Each listener logs `RUST_FABRIC_OBSERVED` on its first invocation. The GameTests check key lifecycle transitions and reject any client invocation on the dedicated server. Events that depend on other player actions can remain registered without firing.
+The [catalog fixture](../tests/fixtures/all-events/build.rs) generates neutral Rust listeners from the validated callback signatures. It registers 85 common and server events and another 54 on the physical client. The Java bridge checks the number installed against the distinct Rust subscriptions. Each listener logs `RUST_FABRIC_OBSERVED` on its first invocation. The GameTests check key lifecycle transitions and reject any client invocation on the dedicated server. Events that depend on other player actions can remain registered without firing.
 
 By default each GameTest profile lives under `target/fabric/loom/<package>/tests/<side>`. To isolate CI jobs, set `RUST_FABRIC_TEST_ROOT` for one command to an absolute directory owned by that job. GameTests then use `<root>/<package>/<side>`, with a separate side such as `client-vulkan` for a selected renderer. Use a fresh root for a clean world. The CLI leaves the profile in place for inspection. This setting has no effect on ordinary game runs, packaged JARs or Gradle project caches.
 

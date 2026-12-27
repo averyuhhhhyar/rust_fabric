@@ -119,6 +119,7 @@ fn expand(args: Tokens, item: ItemStruct) -> syn::Result<Tokens> {
     // Keep the escaping injective, including for foo-bar vs foo_bar.
     let namespace = format!("{group}.{}", id.replace('_', "_1").replace('-', "_0"));
     let client_api = format!("{namespace}.ClientApi");
+    let content_api = format!("{namespace}.ContentApi");
     let prefix = namespace.replace('_', "_1").replace('.', "_");
     let class = ty.to_string();
     if !class
@@ -181,7 +182,7 @@ fn expand(args: Tokens, item: ItemStruct) -> syn::Result<Tokens> {
             // SAFETY: matches the generated Panama (int) -> int descriptor.
             #[unsafe(export_name = #initialize)]
             pub extern "C" fn initialize(kind: i32) -> i32 {
-                rf::initialize(&ENTRIES, kind)
+                rf::initialize(&ENTRIES, kind, #id)
             }
 
             // SAFETY: the Java and Rust signatures both derive from the same
@@ -189,6 +190,24 @@ fn expand(args: Tokens, item: ItemStruct) -> syn::Result<Tokens> {
             rf::export_dispatch!(rf, #dispatch, #command, #play);
             // Compile these adapters only when the linked mod uses the
             // corresponding API. The regular export macro owns both ABIs.
+            rf::if_content_items! {
+                #[::fabric::java_export(class = #content_api, abi = "panama", name = "items")]
+                fn __rf_items(out: &mut [u8]) -> i32 {
+                    rf::content_items(out)
+                }
+            }
+            rf::if_content_item_use! {
+                #[::fabric::java_export(class = #content_api, name = "useItem")]
+                fn __rf_use_item<'a>(
+                    java: &mut ::fabric::java::Java<'_, 'a>,
+                    slot: i32,
+                    player: rf::JObject<'a>,
+                    level: rf::JObject<'a>,
+                    hand: i32,
+                ) -> ::fabric::Result<i32> {
+                    rf::use_item(java, slot, player, level, hand)
+                }
+            }
             rf::if_client_options! {
                 #[::fabric::java_export(class = #client_api, abi = "panama", name = "options")]
                 fn __rf_options(out: &mut [u8]) -> i32 {

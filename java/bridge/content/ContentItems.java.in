@@ -1,0 +1,137 @@
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
+// @if content.item_use
+import java.util.BitSet;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.Level;
+// @end
+// @if content.creative
+import java.util.ArrayList;
+import net.fabricmc.fabric.api.creativetab.v1.CreativeModeTabEvents;
+import net.minecraft.world.item.CreativeModeTab;
+// @end
+import net.minecraft.core.Registry;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.Rarity;
+
+/** Runs once on the common initializer thread, before any mod event adapters. */
+final class ContentItems {
+    static void install() {
+        byte[] bytes = new byte[65536];
+        int length = ContentApi.items(bytes);
+        if (length < 4 || length > bytes.length) throw invalid();
+        register(ByteBuffer.wrap(bytes, 0, length));
+    }
+
+    private static IllegalStateException invalid() {
+        return new IllegalStateException("Invalid @ID@ item definitions");
+    }
+
+    private static Identifier identifier(ByteBuffer data) {
+        if (data.remaining() < 2) throw invalid();
+        int length = Short.toUnsignedInt(data.getShort());
+        if (length == 0 || length > data.remaining()) throw invalid();
+        byte[] name = new byte[length];
+        data.get(name);
+        String key = new String(name, StandardCharsets.US_ASCII);
+        if (key.indexOf(':') <= 0) throw invalid();
+        var id = Identifier.parse(key);
+        if (id.getPath().isEmpty()) throw invalid();
+        return id;
+    }
+
+    // @if content.item_use
+    private static final class Active extends Item {
+        private final int slot;
+
+        private Active(Properties properties, int slot) {
+            super(properties);
+            this.slot = slot;
+        }
+
+        @Override
+        public InteractionResult use(Level level, Player player, InteractionHand hand) {
+            return NativeBridge.Interactions.result(ContentApi.useItem(slot, player, level, hand.ordinal()));
+        }
+    }
+    // @end
+
+    static void register(ByteBuffer data) {
+        // RFI1, then (u16 length, ASCII identifier, u8 count, i32 uses, u8 flags).
+        // Validate the whole batch before constructing intrusive registry holders.
+        if (data.getInt() != 0x52464931) throw invalid();
+        var entries = new LinkedHashMap<ResourceKey<Item>, Item.Properties>();
+        int allowed = 15;
+        // @if content.item_use
+        allowed |= 16;
+        var active = new BitSet();
+        // @end
+        // @if content.creative
+        allowed |= 32;
+        var tabs = new LinkedHashMap<ResourceKey<Item>, ResourceKey<CreativeModeTab>>();
+        // @end
+        while (data.hasRemaining()) {
+            var id = identifier(data);
+            if (!id.getNamespace().equals("@ID@") || data.remaining() < 6) throw invalid();
+            var key = ResourceKey.create(Registries.ITEM, id);
+            if (entries.containsKey(key) || BuiltInRegistries.ITEM.containsKey(key)) {
+                throw new IllegalStateException("Duplicate item " + id);
+            }
+            int count = Byte.toUnsignedInt(data.get());
+            int uses = data.getInt();
+            int flags = Byte.toUnsignedInt(data.get());
+            if (count > 99 || uses < 0 || (uses > 0 && count > 1) || (flags & ~allowed) != 0) throw invalid();
+            var properties = new Item.Properties().setId(key);
+            if (count != 0) properties.stacksTo(count);
+            if (uses != 0) properties.durability(uses);
+            if ((flags & 8) != 0) properties.fireResistant();
+            switch (flags & 7) {
+                case 0 -> { }
+                case 1 -> properties.rarity(Rarity.COMMON);
+                case 2 -> properties.rarity(Rarity.UNCOMMON);
+                case 3 -> properties.rarity(Rarity.RARE);
+                case 4 -> properties.rarity(Rarity.EPIC);
+                default -> throw invalid();
+            }
+            // @if content.item_use
+            if ((flags & 16) != 0) active.set(entries.size());
+            // @end
+            // @if content.creative
+            if ((flags & 32) != 0) tabs.put(key, ResourceKey.create(Registries.CREATIVE_MODE_TAB, identifier(data)));
+            // @end
+            entries.put(key, properties);
+        }
+        // @if content.item_use
+        int index = 0;
+        int slot = 0;
+        // @end
+        // @if content.creative
+        var groups = new LinkedHashMap<ResourceKey<CreativeModeTab>, ArrayList<Item>>();
+        // @end
+        for (var entry : entries.entrySet()) {
+            var properties = entry.getValue();
+            Item item =
+                // @if content.item_use
+                active.get(index++) ? new Active(properties, slot++) :
+                // @end
+                new Item(properties);
+            Registry.register(BuiltInRegistries.ITEM, entry.getKey(), item);
+            // @if content.creative
+            var tab = tabs.get(entry.getKey());
+            if (tab != null) groups.computeIfAbsent(tab, ignored -> new ArrayList<>()).add(item);
+            // @end
+        }
+        // @if content.creative
+        // One registration per tab. No item stacks until Fabric populates it.
+        groups.forEach((tab, items) -> CreativeModeTabEvents.modifyOutputEvent(tab)
+            .register(output -> items.forEach(output::accept)));
+        // @end
+    }
+}

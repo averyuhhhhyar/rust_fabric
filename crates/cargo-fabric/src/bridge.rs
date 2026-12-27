@@ -23,6 +23,7 @@ use zip::ZipArchive;
 
 mod client;
 mod commands;
+mod content;
 mod filter_validation;
 mod filters;
 mod hooks;
@@ -218,8 +219,13 @@ fn selected(template: &str, enabled: impl Fn(&str) -> bool) -> String {
 }
 
 fn adapters(plan: &Plan) -> String {
+    let interaction = if plan.includes("type.InteractionResult") {
+        include_str!("../../../java/bridge/Interaction.java.in")
+    } else {
+        ""
+    };
     if plan.events.is_empty() {
-        return String::new();
+        return interaction.to_owned();
     }
     let mut routes = Vec::new();
     let mut classes = Vec::new();
@@ -299,11 +305,6 @@ fn adapters(plan: &Plan) -> String {
             args.push(format!("{prefix}{i}"));
         }
     }
-    let interaction = if plan.includes("type.InteractionResult") {
-        include_str!("../../../java/bridge/Interaction.java.in")
-    } else {
-        ""
-    };
     let masks = if filters::uses_routes(plan) {
         selected(include_str!("../../../java/bridge/Routes.java.in"), |key| {
             assert_eq!(key, "held");
@@ -406,6 +407,9 @@ fn bridge(m: &Mod, libs: &[Library], plan: &Plan) -> Result<String> {
     } else {
         format!("Held.install();\n            {install}")
     };
+    if plan.includes("content.items") {
+        install.insert_str(0, "if (kind == 1) ContentItems.install();\n            ");
+    }
     if plan.includes("server.commands") {
         install.push_str("\n            if (commandDispatch(null, 0, \"\", \"\") != 0) ServerCommands.install();");
     }
@@ -455,6 +459,7 @@ fn prepare_java(
         &package.metadata["fabric"],
         sources,
         needs_netty(plan),
+        needs_authlib(plan),
         &nested,
     )?;
     let mut cp = if hooks::mixins(m) || sources {
@@ -514,9 +519,50 @@ fn prepare_java(
     }
     client::compile(m, plan, tmp, &mut javac)?;
     commands::compile(m, plan, tmp, &mut javac)?;
+    content::compile(m, plan, tmp, &mut javac)?;
     sections::compile(m, plan, tmp, &mut javac)?;
     hooks::compile(m, tmp, &mut javac, &cp)?;
     Ok((javac::Inputs::collect(tools, javac, tmp, &cp)?, provided))
+}
+
+// Javac resolves each listener's complete SAM descriptor, including
+// GameProfile even for lambdas whose sender argument is unused.
+fn needs_authlib(plan: &Plan) -> bool {
+    plan.adapter_events()
+        .any(|event| event.args.iter().any(|arg| arg.ty == "GameProfile"))
+}
+
+#[test]
+fn authlib_is_only_needed_for_profile_bearing_adapters() -> Result<()> {
+    use fabric_codegen::usage::{Mode, Selection};
+    for (mode, event, expected) in [
+        (
+            Mode::Selected,
+            "ClientReceiveMessageEvents.ALLOW_CHAT",
+            true,
+        ),
+        (
+            Mode::Selected,
+            "ClientReceiveMessageEvents.CHAT_CANCELED",
+            true,
+        ),
+        (Mode::Selected, "ClientReceiveMessageEvents.CHAT", true),
+        (
+            Mode::Selected,
+            "ClientReceiveMessageEvents.ALLOW_GAME",
+            false,
+        ),
+        (
+            Mode::Selected,
+            "ServerboundPlayChannelEvents.REGISTER",
+            false,
+        ),
+        (Mode::Full, "ClientReceiveMessageEvents.ALLOW_GAME", true),
+    ] {
+        let plan = Selection::new(mode, [format!("event.{event}")].into()).plan()?;
+        assert_eq!(needs_authlib(&plan), expected, "{mode:?} {event}");
+    }
+    Ok(())
 }
 
 // Play payloads and biome invalidations reference subclasses of ByteBuf.
@@ -1064,6 +1110,7 @@ fn inspect(project: &Project, jar: &Path) -> Result<String> {
         );
     }
     client::inspect(&mut archive, &m, &prefix, &plan)?;
+    content::inspect(&mut archive, &prefix, &plan)?;
     sections::inspect(&mut archive, &prefix, &plan)?;
     filter_validation::inspect(&mut archive, &prefix, &plan)?;
     nested::inspect(&project.package, &m.id, &mut archive)?;

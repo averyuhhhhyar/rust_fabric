@@ -20,6 +20,9 @@ fn main() {
         "screens items blocks inventory stack".to_owned()
     };
     for key in [
+        "content_items",
+        "content_item_use",
+        "content_creative",
         "client_options",
         "client_startup",
         "client_sections",

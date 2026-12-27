@@ -47,6 +47,7 @@
 
 #[cfg(feature = "async")]
 mod asynchronous;
+pub mod content;
 mod events;
 #[cfg(feature = "parallel")]
 pub mod parallel;
@@ -81,20 +82,21 @@ pub mod minecraft {
     pub use crate::events::InteractionResult;
     pub use fabric_bindings::{
         Block, BlockEntity, BlockId, BlockPos, BlockState, ChatTypeBound, ChunkPos,
-        CloseableResourceManager, CommandSourceStack, Component, DamageSource, Entity,
-        EntitySpawnReason, EquipmentSlot, FoodData, FullChunkStatus, Inventory, InventorySnapshot,
-        Item, ItemId, ItemStack, Level, LevelChunk, LevelData, LivingEntity, MinecraftServer,
-        MobEffectInstance, MutableComponent, Player, PlayerChatMessage, PlayerList, Pose, Registry,
-        RegistryAccess, ServerConfigurationPacketListenerImpl, ServerGamePacketListenerImpl,
-        ServerLevel, ServerPlayer, StackSnapshot, Vec3, cached_blocks, cached_items,
+        CloseableResourceManager, CommandSourceStack, Component, ConversionParams, DamageSource,
+        Entity, EntitySpawnReason, EquipmentSlot, FoodData, FullChunkStatus, Inventory,
+        InventorySnapshot, Item, ItemId, ItemStack, Level, LevelChunk, LevelData, LivingEntity,
+        MinecraftServer, Mob, MobEffectInstance, MutableComponent, Player, PlayerChatMessage,
+        PlayerList, Pose, Registry, RegistryAccess, ServerConfigurationPacketListenerImpl,
+        ServerGamePacketListenerImpl, ServerLevel, ServerLoginPacketListenerImpl, ServerPlayer,
+        StackSnapshot, Vec3, cached_blocks, cached_items,
     };
     pub use fabric_bindings::{
         BlockHitResult, Direction, EntityHitResult, HitResultType, InteractionHand, UseOnContext,
     };
     pub mod client {
         pub use fabric_bindings::{
-            ClientConfigurationPacketListenerImpl, ClientLevel, ClientLevelData,
-            ClientPacketListener, IntegratedServer, LocalPlayer, Minecraft,
+            ClientConfigurationPacketListenerImpl, ClientHandshakePacketListenerImpl, ClientLevel,
+            ClientLevelData, ClientPacketListener, IntegratedServer, LocalPlayer, Minecraft,
         };
         pub mod gui {
             pub use fabric_bindings::{
@@ -202,7 +204,9 @@ pub mod event {
     };
 }
 pub mod networking {
-    pub use fabric_bindings::PacketSender;
+    pub use fabric_bindings::{
+        ChannelList, GameProfile, Instant, LoginPacketSender, LoginSynchronizer, PacketSender,
+    };
 }
 pub mod entity {
     pub use fabric_bindings::EffectEventContext;
@@ -218,6 +222,8 @@ macro_rules! export_vulkan {
 #[doc(hidden)]
 pub mod __private {
     pub use crate::client::{sections as client_sections, ui as client_ui};
+    fabric_bindings::if_content_item_use! { pub use crate::content::use_item; }
+    pub use crate::content::{initialize, items as content_items};
     pub use crate::events::dispatch;
     pub use crate::events::eligibility::{counts, groups};
     #[cfg(not(feature = "vulkan"))]
@@ -226,12 +232,13 @@ pub mod __private {
     pub use crate::server::play::dispatch as dispatch_play;
     pub use fabric_bindings::{SELECTION, export_dispatch, omitted, retains_reflection};
     pub use fabric_bindings::{
-        if_client_options, if_client_sections, if_client_startup, if_vulkan,
+        if_client_options, if_client_sections, if_client_startup, if_content_item_use,
+        if_content_items, if_vulkan,
     };
     pub use fabric_runtime::jni;
     pub use fabric_runtime::{
         Entries, EnvUnowned, JClass, JObject, Missing, Probe, Segment, contain_unwind, flags,
-        initialize, subscriptions, with_segments,
+        subscriptions, with_segments,
     };
     #[cfg(feature = "vulkan")]
     pub use fabric_vulkan::export_vulkan;

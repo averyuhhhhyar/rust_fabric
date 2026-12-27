@@ -87,6 +87,7 @@ pub(super) fn method_name(class: &Class, m: &Member, members: &[Member]) -> Stri
 pub(super) fn class_for<'a>(api: &'a Projection, name: &str) -> Option<&'a String> {
     api.classes
         .iter()
+        .filter(|(_, c)| !c.callback_only)
         .find(|(ty, c)| {
             ty.as_str() == name
                 || c.java == name
@@ -211,6 +212,7 @@ pub(super) fn schema_fingerprint(catalog: &str, statics: &str) -> String {
     digest.update(b":tick-session-v3:optional-i64:client-slot32:play-generation31:join");
     digest.update(b":interaction-held-v2:actor-identity:command-level:slot-u16");
     digest.update(b":server-play-v2:bounded-bytes:session-i64:optional-owner");
+    digest.update(b":content-items-v1:RFI1:be-u16-ascii:u8-count:i32-uses:u8-rarity-fire8-use16-tab32:tab-u16-ascii");
     digest.update(b":network-delivery-v2:shared-local:off-owner-sign-bit");
     digest.update(b":server-events-v1:command-i32-revision32:play-revision32");
     for key in STACK_FIELDS {
@@ -243,7 +245,14 @@ pub fn client_registration(key: &str) -> bool {
 /// A full build skips the discovery pass. Keep optional registrations
 /// off until an actual linked call requests them in the first library.
 pub fn linked_registration(key: &str) -> bool {
-    matches!(key, "server.held_filters" | "server.play") || client_registration(key)
+    matches!(
+        key,
+        "content.items"
+            | "content.item_use"
+            | "content.creative"
+            | "server.held_filters"
+            | "server.play"
+    ) || client_registration(key)
 }
 
 impl Selection {
@@ -358,7 +367,7 @@ fn dependencies(api: &Projection, owner: &str, m: &Member) -> Vec<String> {
     let result = api
         .classes
         .iter()
-        .find(|(_, spec)| spec.matches_descriptor(desc))
+        .find(|(_, spec)| !spec.callback_only && spec.matches_descriptor(desc))
         .map(|(name, _)| name)
         .or_else(|| class_for(api, ty));
     if let Some(target) = result {
@@ -433,6 +442,20 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
     for helper in ["nearby_blocks", "options", "startup"] {
         graph.insert(format!("client.{helper}"), vec![]);
     }
+    graph.insert("content.items".into(), vec![]);
+    graph.insert("content.creative".into(), vec!["content.items".into()]);
+    graph.insert(
+        "content.item_use".into(),
+        [
+            "content.items",
+            "type.Player",
+            "type.Level",
+            "type.InteractionHand",
+            "type.InteractionResult",
+        ]
+        .map(String::from)
+        .to_vec(),
+    );
     graph.insert("section.read".into(), vec![]);
     graph.insert("section.light".into(), vec!["section.read".into()]);
     graph.insert("section.stream".into(), vec!["section.read".into()]);
@@ -624,6 +647,9 @@ pub fn prepare(dir: &Path, selection: &Selection) -> Result<PathBuf> {
     let json = serde_json::to_string(&plan.selection)?;
     let mut options = [
         ("subset", true),
+        ("content_item_use", plan.includes("content.item_use")),
+        ("content_creative", plan.includes("content.creative")),
+        ("content_items", plan.includes("content.items")),
         ("client_options", plan.includes("client.options")),
         ("client_startup", plan.includes("client.startup")),
         ("client_sections", plan.includes("client.sections")),
@@ -847,6 +873,33 @@ mod tests {
             assert!(!local.events[0].network_delivery());
             assert!(!crate::adapter(&local.events[0], local.layout).contains("isSameThread"));
         }
+        Ok(())
+    }
+
+    #[test]
+    fn defining_items_is_independent_of_reading_the_registry() -> Result<()> {
+        let key = "content.items";
+        let plan = select(&[key])?;
+        assert!(plan.includes(key));
+        assert!(!plan.includes("table.items"));
+        assert!(plan.events.is_empty() && plan.filters.is_empty());
+        assert!(!select(&["table.items"])?.includes(key));
+        assert!(
+            !Selection::new(Mode::Full, Default::default())
+                .plan()?
+                .includes(key)
+        );
+        let linked = Selection::new(Mode::Full, [key.to_owned()].into()).plan()?;
+        assert!(linked.includes(key));
+        assert!(!linked.includes("content.item_use") && !linked.includes("content.creative"));
+        let uses = select(&["content.item_use"])?;
+        for name in ["Player", "Level", "InteractionHand", "InteractionResult"] {
+            assert!(uses.includes(&format!("type.{name}")));
+        }
+        assert!(uses.includes(key) && uses.events.is_empty());
+        assert!(!uses.includes("content.creative") && !uses.includes("table.items"));
+        let tabs = select(&["content.creative"])?;
+        assert!(tabs.includes(key) && !tabs.includes("content.item_use") && tabs.events.is_empty());
         Ok(())
     }
 

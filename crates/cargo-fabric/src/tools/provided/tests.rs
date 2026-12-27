@@ -14,11 +14,32 @@ fn absent_selection_has_no_dependencies_or_downloads() -> Result<()> {
     let tmp = tempdir()?;
     let tools = Tools::in_directory(tmp.path(), true)?;
     for sources in [false, true] {
-        let supplied = tools.java_provided(&json!({}), sources, false, &[])?;
+        let supplied = tools.java_provided(&json!({}), sources, false, false, &[])?;
         assert!(supplied.paths.is_empty());
         assert!(supplied.classes.is_empty());
     }
     assert!(!tools.root.join("downloads").exists());
+    Ok(())
+}
+
+#[test]
+fn profile_adapters_reuse_explicit_game_supplied_authlib() -> Result<()> {
+    let tmp = tempdir()?;
+    let tools = Tools::in_directory(tmp.path(), true)?;
+    let mut implicit = tools.manifest.select_provided(&json!({}), false)?;
+    tools.manifest.add_authlib(&mut implicit)?;
+    let options = json!({"java-provided": ["authlib"]});
+    let mut explicit = tools.manifest.select_provided(&options, true)?;
+    tools.manifest.add_authlib(&mut explicit)?;
+    assert_eq!(implicit.len(), 1);
+    assert_eq!(explicit.len(), 1);
+    assert_eq!(implicit[0].1, explicit[0].1);
+    assert!(implicit[0].0.contains("/com/mojang/authlib/"));
+    assert!(
+        tools
+            .java_provided(&json!({}), false, false, true, &[])
+            .is_err()
+    );
     Ok(())
 }
 
@@ -31,7 +52,11 @@ fn play_only_uses_game_supplied_buffer_classes() -> Result<()> {
         assert!(pin.0.contains("/io/netty/netty-"));
         assert!(!tools.manifest.classpath.iter().any(|d| d.1 == pin.1));
     }
-    assert!(tools.java_provided(&json!({}), false, true, &[]).is_err());
+    assert!(
+        tools
+            .java_provided(&json!({}), false, true, false, &[])
+            .is_err()
+    );
     Ok(())
 }
 
@@ -49,10 +74,18 @@ fn selection_validation_precedes_network_and_cache_access() -> Result<()> {
         json!(["https://example.invalid/unpinned.jar"]),
     ] {
         let options = json!({"java-provided": entries});
-        assert!(tools.java_provided(&options, true, false, &[]).is_err());
+        assert!(
+            tools
+                .java_provided(&options, true, false, false, &[])
+                .is_err()
+        );
     }
     let options = json!({"java-provided": ["guava"]});
-    assert!(tools.java_provided(&options, false, false, &[]).is_err());
+    assert!(
+        tools
+            .java_provided(&options, false, false, false, &[])
+            .is_err()
+    );
     assert!(!tools.root.join("downloads").exists());
     Ok(())
 }
@@ -116,7 +149,7 @@ fn cache_integrity_and_shadowing_cover_direct_and_nested_classes() -> Result<()>
         )],
     );
     let options = json!({"java-provided":["sample"]});
-    let selected = tools.java_provided(&options, true, false, &[])?;
+    let selected = tools.java_provided(&options, true, false, false, &[])?;
     assert_eq!(selected.paths.as_slice(), std::slice::from_ref(&path));
     assert_eq!(tools.classpath_pin(&path), Some(sha.as_str()));
     for name in [
@@ -130,11 +163,15 @@ fn cache_integrity_and_shadowing_cover_direct_and_nested_classes() -> Result<()>
     fs::write(&nested, &payload)?;
     assert!(
         tools
-            .java_provided(&options, true, false, &[nested])
+            .java_provided(&options, true, false, false, &[nested])
             .is_err()
     );
     fs::write(&path, jar("sample/Altered")?)?;
-    assert!(tools.java_provided(&options, true, false, &[]).is_err());
+    assert!(
+        tools
+            .java_provided(&options, true, false, false, &[])
+            .is_err()
+    );
     Ok(())
 }
 

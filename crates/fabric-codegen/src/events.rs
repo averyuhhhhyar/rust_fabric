@@ -7,7 +7,10 @@ use anyhow::Result;
 use heck::ToUpperCamelCase;
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fmt::Write,
+};
 
 mod snapshot;
 
@@ -229,6 +232,13 @@ pub fn api(events: &[Event]) -> Result<String> {
                 "{}.{} from {}. Callback arguments are {parameters}. Policy is `{:?}`.",
                 event.owner, event.name, event.module, event.behavior
             );
+            if let Some(replacement) = event.replacement() {
+                write!(
+                    doc,
+                    " Deprecated by Fabric. Prefer `{replacement}` in new code."
+                )
+                .unwrap();
+            }
             if network {
                 doc.push_str(" Fabric can call this on Netty. Local listeners require `Send + Sync`. Live Java access returns an error off the game thread.");
             }
@@ -361,6 +371,19 @@ pub fn interaction_adapter(
 }
 
 impl Event {
+    // Keep the original fields and invocation semantics for compatibility.
+    // The newer callbacks have different signatures or firing conditions.
+    fn replacement(&self) -> Option<&'static str> {
+        match (self.family(), self.name.as_str()) {
+            ("ServerChunkEvents", "CHUNK_GENERATE") => Some("ServerChunkEvents::CHUNK_LOAD"),
+            ("ServerPlayerEvents", "ALLOW_DEATH") => Some("ServerLivingEntityEvents::ALLOW_DEATH"),
+            ("ClientConfigurationConnectionEvents", "READY") => {
+                Some("ClientConfigurationConnectionEvents::COMPLETE")
+            }
+            _ => None,
+        }
+    }
+
     fn held_cleanup(&self) -> Option<(u32, &'static str)> {
         Some(match (self.family(), self.name.as_str()) {
             ("ServerPlayConnectionEvents", "DISCONNECT") => (1, "retire(a1, a0);"),
@@ -510,6 +533,20 @@ fn render_adapter(event: &Event, layout: Layout, route: Route) -> String {
             params.join(", ")
         );
     }
+    if event.replacement().is_some() {
+        // Suppress only the lookup of this pinned, deprecated Fabric field.
+        return format!(
+            r#"case {} -> {{
+                    @SuppressWarnings("deprecation")
+                    var legacy = {}.{};
+                    legacy.register(({}) -> {body});
+                }}"#,
+            event.id,
+            event.owner,
+            event.name,
+            params.join(", ")
+        );
+    }
     format!(
         "case {} -> {}.{}.register(({}) -> {body});",
         event.id,
@@ -630,5 +667,97 @@ pub fn export(plan: &Plan) -> TokenStream {
                 #server
             };
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::usage::{Mode, Selection};
+
+    fn selected(event: &str) -> Result<Plan> {
+        Selection::new(Mode::Selected, BTreeSet::from([format!("event.{event}")])).plan()
+    }
+
+    #[test]
+    fn login_query_keeps_the_sender_and_owner_thread_check() -> Result<()> {
+        let plan = selected("ServerLoginConnectionEvents.QUERY_START")?;
+        assert_eq!(plan.events.len(), 1);
+        assert_eq!(plan.layout.objects, 4);
+        assert_eq!(plan.layout.scalars, 0);
+        assert!(plan.has_type("LoginPacketSender") && plan.has_type("LoginSynchronizer"));
+        assert!(!plan.has_type("PacketSender") && !plan.has_type("Minecraft"));
+        let source = adapter(&plan.events[0], plan.layout);
+        assert!(source.contains("a1.isSameThread()"));
+        assert!(source.contains("a0, a1, a2, a3"));
+        assert!(!source.contains("SuppressWarnings"));
+        Ok(())
+    }
+
+    #[test]
+    fn compatibility_callbacks_use_their_own_fabric_fields() -> Result<()> {
+        for (name, expected) in [
+            ("ServerPlayerEvents.ALLOW_DEATH", Behavior::StopOnFalse),
+            ("ServerChunkEvents.CHUNK_GENERATE", Behavior::Notify),
+            (
+                "ClientConfigurationConnectionEvents.READY",
+                Behavior::Notify,
+            ),
+        ] {
+            let plan = selected(name)?;
+            assert_eq!(plan.events.len(), 1);
+            let event = &plan.events[0];
+            assert_eq!(event.behavior, expected);
+            let source = adapter(event, plan.layout);
+            assert!(source.contains(&format!("{name};")));
+            assert!(source.contains("legacy.register("));
+            assert_eq!(source.contains("isSameThread()"), event.client);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn channel_views_are_not_ordinary_list_results() -> Result<()> {
+        let plan = selected("ServerboundPlayChannelEvents.REGISTER")?;
+        assert!(plan.has_type("ChannelList"));
+        assert!(!plan.has_type("Instant") && !plan.has_type("GameProfile"));
+        assert!(adapter(&plan.events[0], plan.layout).contains("a2.isSameThread()"));
+        let mut api = crate::projection();
+        assert!(crate::usage::class_for(&api, "java.util.List").is_none());
+        let view = api.classes.get_mut("ChannelList").unwrap();
+        assert!(view.callback_view("ChannelList", &plan.events));
+        assert!(!view.callback_view("ChannelList", &[]));
+        view.members.push("size".into());
+        assert!(!view.callback_view("ChannelList", &plan.events));
+        view.members.clear();
+        view.java = "unverified.List".into();
+        assert!(!view.callback_view("ChannelList", &plan.events));
+        Ok(())
+    }
+
+    #[test]
+    fn received_chat_preserves_optional_sender_and_signed_message() -> Result<()> {
+        for event in ["ALLOW_CHAT", "CHAT", "CHAT_CANCELED"] {
+            let plan = selected(&format!("ClientReceiveMessageEvents.{event}"))?;
+            assert_eq!(plan.layout.objects, 5);
+            assert_eq!(plan.layout.scalars, 0);
+            assert!(plan.has_type("Instant") && plan.has_type("GameProfile"));
+            assert!(!plan.has_type("ChannelList"));
+            let e = &plan.events[0];
+            assert!(!e.network_delivery() && e.client);
+            assert_eq!(
+                e.behavior,
+                if event == "ALLOW_CHAT" {
+                    Behavior::AllTrue
+                } else {
+                    Behavior::Notify
+                }
+            );
+            assert_eq!(
+                e.args.iter().map(|a| a.nullable).collect::<Vec<_>>(),
+                [false, true, true, false, false]
+            );
+        }
+        Ok(())
     }
 }

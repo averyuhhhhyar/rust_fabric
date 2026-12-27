@@ -1,4 +1,4 @@
-    private static final class Interactions {
+    static final class Interactions {
         static net.minecraft.world.InteractionResult result(int result) {
             return switch (result) {
                 case 0 -> null;

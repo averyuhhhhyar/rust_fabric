@@ -22,7 +22,7 @@ macro_rules! export_dispatch {
     };
 }
 const _: () = assert!(
-    SIGNATURES_API == 14092141117428006447u64,
+    SIGNATURES_API == 6465161939244742232u64,
     "Cargo Fabric and the mod use different binding catalogs"
 );
 pub mod raw {
@@ -102,6 +102,9 @@ pub mod raw {
         fields {}, methods {},
     }
     jni::bind_java_type! {
+        pub ChannelList => "java.util.List", type_map = {}, fields {}, methods {},
+    }
+    jni::bind_java_type! {
         pub ChatScreen => "net.minecraft.client.gui.screens.ChatScreen", type_map = {},
         fields {}, methods {},
     }
@@ -126,6 +129,12 @@ pub mod raw {
         "net.minecraft.client.multiplayer.ClientConfigurationPacketListenerImpl",
         type_map = {}, fields {}, methods { fn is_accepting_messages { name =
         "isAcceptingMessages", sig = () -> jboolean, }, },
+    }
+    jni::bind_java_type! {
+        pub ClientHandshakePacketListenerImpl =>
+        "net.minecraft.client.multiplayer.ClientHandshakePacketListenerImpl", type_map =
+        {}, fields {}, methods { fn is_accepting_messages { name = "isAcceptingMessages",
+        sig = () -> jboolean, }, },
     }
     jni::bind_java_type! {
         pub ClientLevel => "net.minecraft.client.multiplayer.ClientLevel", type_map = {
@@ -194,6 +203,10 @@ pub mod raw {
         pub ContainerScreen =>
         "net.minecraft.client.gui.screens.inventory.ContainerScreen", type_map = {},
         fields {}, methods {},
+    }
+    jni::bind_java_type! {
+        pub ConversionParams => "net.minecraft.world.entity.ConversionParams", type_map =
+        {}, fields {}, methods {},
     }
     jni::bind_java_type! {
         pub CraftingScreen =>
@@ -304,6 +317,10 @@ pub mod raw {
         type_map = {}, fields {}, methods {},
     }
     jni::bind_java_type! {
+        pub GameProfile => "com.mojang.authlib.GameProfile", type_map = {}, fields {},
+        methods {},
+    }
+    jni::bind_java_type! {
         pub Gui => "net.minecraft.client.gui.Gui", type_map = { Screen =>
         "net.minecraft.client.gui.screens.Screen", }, fields {}, methods { fn screen {
         name = "screen", sig = () -> Screen, }, },
@@ -311,6 +328,9 @@ pub mod raw {
     jni::bind_java_type! {
         pub HitResultType => "net.minecraft.world.phys.HitResult$Type", type_map = {},
         fields {}, methods { fn ordinal { name = "ordinal", sig = () -> jint, }, },
+    }
+    jni::bind_java_type! {
+        pub Instant => "java.time.Instant", type_map = {}, fields {}, methods {},
     }
     jni::bind_java_type! {
         pub IntegratedServer => "net.minecraft.client.server.IntegratedServer", type_map
@@ -530,6 +550,16 @@ pub mod raw {
         jfloat, }, fn is_removed { name = "isRemoved", sig = () -> jboolean, }, },
     }
     jni::bind_java_type! {
+        pub LoginPacketSender =>
+        "net.fabricmc.fabric.api.networking.v1.LoginPacketSender", type_map = {}, fields
+        {}, methods {},
+    }
+    jni::bind_java_type! {
+        pub LoginSynchronizer =>
+        "net.fabricmc.fabric.api.networking.v1.ServerLoginNetworking$LoginSynchronizer",
+        type_map = {}, fields {}, methods {},
+    }
+    jni::bind_java_type! {
         pub Minecraft => "net.minecraft.client.Minecraft", type_map = { ClientLevel =>
         "net.minecraft.client.multiplayer.ClientLevel", ClientPacketListener =>
         "net.minecraft.client.multiplayer.ClientPacketListener", Gui =>
@@ -568,6 +598,11 @@ pub mod raw {
         average_tick_time_nanos { name = "getAverageTickTimeNanos", sig = () -> jlong, },
         fn tick_times_nanos { name = "getTickTimesNanos", sig = () -> [jlong], non_null =
         true, }, },
+    }
+    jni::bind_java_type! {
+        pub Mob => "net.minecraft.world.entity.Mob", type_map = {}, fields {}, methods {
+        fn is_no_ai { name = "isNoAi", sig = () -> jboolean, }, fn is_aggressive { name =
+        "isAggressive", sig = () -> jboolean, }, },
     }
     jni::bind_java_type! {
         pub MobEffectInstance => "net.minecraft.world.effect.MobEffectInstance", type_map
@@ -758,6 +793,12 @@ pub mod raw {
         BlockPos) -> jboolean, }, },
     }
     jni::bind_java_type! {
+        pub ServerLoginPacketListenerImpl =>
+        "net.minecraft.server.network.ServerLoginPacketListenerImpl", type_map = {},
+        fields {}, methods { fn is_accepting_messages { name = "isAcceptingMessages", sig
+        = () -> jboolean, }, },
+    }
+    jni::bind_java_type! {
         pub ServerPlayer => "net.minecraft.server.level.ServerPlayer", type_map = {
         BlockPos => "net.minecraft.core.BlockPos", Component =>
         "net.minecraft.network.chat.Component", Entity =>
@@ -872,7 +913,10 @@ pub const ENABLED: &[i32] = &[
     73i32, 74i32, 75i32, 76i32, 77i32, 78i32, 79i32, 80i32, 81i32, 82i32, 83i32, 84i32,
     85i32, 86i32, 87i32, 88i32, 89i32, 90i32, 91i32, 92i32, 93i32, 94i32, 95i32, 96i32,
     97i32, 98i32, 99i32, 100i32, 101i32, 102i32, 103i32, 104i32, 105i32, 106i32, 107i32,
-    108i32, 109i32, 110i32, 111i32, 112i32, 113i32, 114i32,
+    108i32, 109i32, 110i32, 111i32, 112i32, 113i32, 114i32, 115i32, 116i32, 117i32,
+    118i32, 119i32, 120i32, 121i32, 122i32, 123i32, 124i32, 125i32, 126i32, 127i32,
+    128i32, 129i32, 130i32, 131i32, 132i32, 133i32, 134i32, 135i32, 136i32, 137i32,
+    138i32,
 ];
 pub const FILTERS: &[(i32, &str)] = &[];
 pub const PUBLICATION_WORDS: usize = 512usize;
@@ -1899,6 +1943,7 @@ impl ScreenType for BookViewScreen {
         screen.test::<raw::BookViewScreen>()
     }
 }
+impl<'frame, 'local> ChannelList<'frame, 'local> {}
 impl ScreenType for ChatScreen {
     fn matches(screen: &Screen<'_, '_>) -> Result<bool> {
         screen.test::<raw::ChatScreen>()
@@ -2154,6 +2199,32 @@ impl<'frame, 'local> ClientConfigurationPacketListenerImpl<'frame, 'local> {
                     vec![],
                     move |objects, id| {
                         let Stored::ClientConfigurationPacketListenerImpl(source) = &objects[id]
+                        else {
+                            return Err(jni::errors::Error::WrongObjectType);
+                        };
+                        let value = source.is_accepting_messages()?;
+                        Ok(value)
+                    },
+                );
+        }
+        let (frame, raw) = self.local()?;
+        let env = frame.env()?;
+        let value = raw.is_accepting_messages(&env)?;
+        Ok(value)
+    }
+}
+impl<'frame, 'local> ClientHandshakePacketListenerImpl<'frame, 'local> {
+    ///Java net.minecraft.client.multiplayer.ClientHandshakePacketListenerImpl.isAcceptingMessages ()Z
+    #[inline]
+    pub fn is_accepting_messages(&self) -> Result<bool> {
+        #[cfg(feature = "parallel")]
+        if let Backing::Shared(reader) = &self.inner {
+            return reader
+                .read(
+                    "ClientHandshakePacketListenerImpl.is_accepting_messages",
+                    vec![],
+                    move |objects, id| {
+                        let Stored::ClientHandshakePacketListenerImpl(source) = &objects[id]
                         else {
                             return Err(jni::errors::Error::WrongObjectType);
                         };
@@ -2984,6 +3055,7 @@ impl ScreenType for ContainerScreen {
         screen.test::<raw::ContainerScreen>()
     }
 }
+impl<'frame, 'local> ConversionParams<'frame, 'local> {}
 impl ScreenType for CraftingScreen {
     fn matches(screen: &Screen<'_, '_>) -> Result<bool> {
         screen.test::<raw::CraftingScreen>()
@@ -4531,6 +4603,7 @@ impl ScreenType for FurnaceScreen {
         screen.test::<raw::FurnaceScreen>()
     }
 }
+impl<'frame, 'local> GameProfile<'frame, 'local> {}
 impl<'frame, 'local> Gui<'frame, 'local> {
     ///Java net.minecraft.client.gui.Gui.screen ()Lnet/minecraft/client/gui/screens/Screen;
     #[inline]
@@ -4567,6 +4640,7 @@ impl<'frame, 'local> Gui<'frame, 'local> {
         Ok(Some(View::new(frame, value)))
     }
 }
+impl<'frame, 'local> Instant<'frame, 'local> {}
 impl<'frame, 'local> IntegratedServer<'frame, 'local> {
     ///Java net.minecraft.server.MinecraftServer.getServerVersion ()Ljava/lang/String;
     #[inline]
@@ -8724,6 +8798,8 @@ impl<'frame, 'local> LocalPlayer<'frame, 'local> {
         Ok(value)
     }
 }
+impl<'frame, 'local> LoginPacketSender<'frame, 'local> {}
+impl<'frame, 'local> LoginSynchronizer<'frame, 'local> {}
 impl<'frame, 'local> Minecraft<'frame, 'local> {
     ///Java net.minecraft.client.Minecraft.gui Lnet/minecraft/client/gui/Gui;
     #[inline]
@@ -9446,6 +9522,54 @@ impl<'frame, 'local> MinecraftServer<'frame, 'local> {
             array.get_region(&env, 0, &mut values)?;
             values
         })
+    }
+}
+impl<'frame, 'local> Mob<'frame, 'local> {
+    ///Java net.minecraft.world.entity.Mob.isNoAi ()Z
+    #[inline]
+    pub fn is_no_ai(&self) -> Result<bool> {
+        #[cfg(feature = "parallel")]
+        if let Backing::Shared(reader) = &self.inner {
+            return reader
+                .read(
+                    "Mob.is_no_ai",
+                    vec![],
+                    move |objects, id| {
+                        let Stored::Mob(source) = &objects[id] else {
+                            return Err(jni::errors::Error::WrongObjectType);
+                        };
+                        let value = source.is_no_ai()?;
+                        Ok(value)
+                    },
+                );
+        }
+        let (frame, raw) = self.local()?;
+        let env = frame.env()?;
+        let value = raw.is_no_ai(&env)?;
+        Ok(value)
+    }
+    ///Java net.minecraft.world.entity.Mob.isAggressive ()Z
+    #[inline]
+    pub fn is_aggressive(&self) -> Result<bool> {
+        #[cfg(feature = "parallel")]
+        if let Backing::Shared(reader) = &self.inner {
+            return reader
+                .read(
+                    "Mob.is_aggressive",
+                    vec![],
+                    move |objects, id| {
+                        let Stored::Mob(source) = &objects[id] else {
+                            return Err(jni::errors::Error::WrongObjectType);
+                        };
+                        let value = source.is_aggressive()?;
+                        Ok(value)
+                    },
+                );
+        }
+        let (frame, raw) = self.local()?;
+        let env = frame.env()?;
+        let value = raw.is_aggressive(&env)?;
+        Ok(value)
     }
 }
 impl<'frame, 'local> MobEffectInstance<'frame, 'local> {
@@ -12148,6 +12272,32 @@ impl<'frame, 'local> ServerLevel<'frame, 'local> {
         Ok(value)
     }
 }
+impl<'frame, 'local> ServerLoginPacketListenerImpl<'frame, 'local> {
+    ///Java net.minecraft.server.network.ServerLoginPacketListenerImpl.isAcceptingMessages ()Z
+    #[inline]
+    pub fn is_accepting_messages(&self) -> Result<bool> {
+        #[cfg(feature = "parallel")]
+        if let Backing::Shared(reader) = &self.inner {
+            return reader
+                .read(
+                    "ServerLoginPacketListenerImpl.is_accepting_messages",
+                    vec![],
+                    move |objects, id| {
+                        let Stored::ServerLoginPacketListenerImpl(source) = &objects[id]
+                        else {
+                            return Err(jni::errors::Error::WrongObjectType);
+                        };
+                        let value = source.is_accepting_messages()?;
+                        Ok(value)
+                    },
+                );
+        }
+        let (frame, raw) = self.local()?;
+        let env = frame.env()?;
+        let value = raw.is_accepting_messages(&env)?;
+        Ok(value)
+    }
+}
 impl<'frame, 'local> ServerPlayer<'frame, 'local> {
     ///Java net.minecraft.server.level.ServerPlayer.getIpAddress ()Ljava/lang/String;
     #[inline]
@@ -14202,7 +14352,11 @@ impl<'frame, 'local> Vec3<'frame, 'local> {
 }
 pub const NETWORK_EVENTS: bool = true;
 pub const fn network_delivery(id: i32) -> bool {
-    matches!(id, 88i32 | 89i32 | 91i32 | 94i32 | 97i32 | 98i32 | 99i32 | 102i32)
+    matches!(
+        id, 88i32 | 89i32 | 91i32 | 94i32 | 97i32 | 98i32 | 99i32 | 102i32 | 121i32 |
+        122i32 | 123i32 | 124i32 | 125i32 | 126i32 | 127i32 | 128i32 | 129i32 | 130i32 |
+        131i32 | 132i32 | 133i32 | 134i32 | 135i32
+    )
 }
 #[derive(Clone, Default)]
 #[doc(hidden)]
@@ -18096,6 +18250,1236 @@ impl<'frame, 'local> Arguments<'frame, 'local> {
                 };
                 (true, Policy::StopOnTrue)
             }
+            115i32 => {
+                let value = inputs.next().unwrap();
+                slots[0usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "EntityElytraEvents.ALLOW argument 0",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::LivingEntity>(value)?;
+                        Stored::LivingEntity(View::new(frame, raw))
+                    }
+                };
+                (false, Policy::StopOnFalse)
+            }
+            116i32 => {
+                let value = inputs.next().unwrap();
+                slots[0usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "EntityElytraEvents.CUSTOM argument 0",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::LivingEntity>(value)?;
+                        Stored::LivingEntity(View::new(frame, raw))
+                    }
+                };
+                (false, Policy::StopOnTrue)
+            }
+            117i32 => {
+                let value = inputs.next().unwrap();
+                slots[0usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "EntitySleepEvents.SET_BED_OCCUPATION_STATE argument 0",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::LivingEntity>(value)?;
+                        Stored::LivingEntity(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[1usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "EntitySleepEvents.SET_BED_OCCUPATION_STATE argument 1",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame.env_mut()?.cast_local::<raw::BlockPos>(value)?;
+                        Stored::BlockPos(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[2usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "EntitySleepEvents.SET_BED_OCCUPATION_STATE argument 2",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame.env_mut()?.cast_local::<raw::BlockState>(value)?;
+                        Stored::BlockState(View::new(frame, raw))
+                    }
+                };
+                (false, Policy::StopOnTrue)
+            }
+            118i32 => {
+                let value = inputs.next().unwrap();
+                slots[0usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ServerLivingEntityEvents.MOB_CONVERSION argument 0",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame.env_mut()?.cast_local::<raw::Mob>(value)?;
+                        Stored::Mob(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[1usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ServerLivingEntityEvents.MOB_CONVERSION argument 1",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame.env_mut()?.cast_local::<raw::Mob>(value)?;
+                        Stored::Mob(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[2usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ServerLivingEntityEvents.MOB_CONVERSION argument 2",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::ConversionParams>(value)?;
+                        Stored::ConversionParams(View::new(frame, raw))
+                    }
+                };
+                (false, Policy::Notify)
+            }
+            119i32 => {
+                let value = inputs.next().unwrap();
+                slots[0usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ServerPlayerEvents.ALLOW_DEATH argument 0",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::ServerPlayer>(value)?;
+                        Stored::ServerPlayer(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[1usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ServerPlayerEvents.ALLOW_DEATH argument 1",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::DamageSource>(value)?;
+                        Stored::DamageSource(View::new(frame, raw))
+                    }
+                };
+                (false, Policy::StopOnFalse)
+            }
+            120i32 => {
+                let value = inputs.next().unwrap();
+                slots[0usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ServerChunkEvents.CHUNK_GENERATE argument 0",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::ServerLevel>(value)?;
+                        Stored::ServerLevel(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[1usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ServerChunkEvents.CHUNK_GENERATE argument 1",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame.env_mut()?.cast_local::<raw::LevelChunk>(value)?;
+                        Stored::LevelChunk(View::new(frame, raw))
+                    }
+                };
+                (false, Policy::Notify)
+            }
+            121i32 => {
+                let value = inputs.next().unwrap();
+                slots[0usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ClientConfigurationConnectionEvents.READY argument 0",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<
+                                raw::ClientConfigurationPacketListenerImpl,
+                            >(value)?;
+                        Stored::ClientConfigurationPacketListenerImpl(
+                            View::new(frame, raw),
+                        )
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[1usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ClientConfigurationConnectionEvents.READY argument 1",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame.env_mut()?.cast_local::<raw::Minecraft>(value)?;
+                        Stored::Minecraft(View::new(frame, raw))
+                    }
+                };
+                (true, Policy::Notify)
+            }
+            122i32 => {
+                let value = inputs.next().unwrap();
+                slots[0usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ClientLoginConnectionEvents.INIT argument 0",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<
+                                raw::ClientHandshakePacketListenerImpl,
+                            >(value)?;
+                        Stored::ClientHandshakePacketListenerImpl(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[1usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ClientLoginConnectionEvents.INIT argument 1",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame.env_mut()?.cast_local::<raw::Minecraft>(value)?;
+                        Stored::Minecraft(View::new(frame, raw))
+                    }
+                };
+                (true, Policy::Notify)
+            }
+            123i32 => {
+                let value = inputs.next().unwrap();
+                slots[0usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ClientLoginConnectionEvents.QUERY_START argument 0",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<
+                                raw::ClientHandshakePacketListenerImpl,
+                            >(value)?;
+                        Stored::ClientHandshakePacketListenerImpl(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[1usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ClientLoginConnectionEvents.QUERY_START argument 1",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame.env_mut()?.cast_local::<raw::Minecraft>(value)?;
+                        Stored::Minecraft(View::new(frame, raw))
+                    }
+                };
+                (true, Policy::Notify)
+            }
+            124i32 => {
+                let value = inputs.next().unwrap();
+                slots[0usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ClientLoginConnectionEvents.DISCONNECT argument 0",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<
+                                raw::ClientHandshakePacketListenerImpl,
+                            >(value)?;
+                        Stored::ClientHandshakePacketListenerImpl(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[1usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ClientLoginConnectionEvents.DISCONNECT argument 1",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame.env_mut()?.cast_local::<raw::Minecraft>(value)?;
+                        Stored::Minecraft(View::new(frame, raw))
+                    }
+                };
+                (true, Policy::Notify)
+            }
+            125i32 => {
+                let value = inputs.next().unwrap();
+                slots[0usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ServerLoginConnectionEvents.INIT argument 0",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::ServerLoginPacketListenerImpl>(value)?;
+                        Stored::ServerLoginPacketListenerImpl(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[1usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ServerLoginConnectionEvents.INIT argument 1",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::MinecraftServer>(value)?;
+                        Stored::MinecraftServer(View::new(frame, raw))
+                    }
+                };
+                (false, Policy::Notify)
+            }
+            126i32 => {
+                let value = inputs.next().unwrap();
+                slots[0usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ServerLoginConnectionEvents.QUERY_START argument 0",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::ServerLoginPacketListenerImpl>(value)?;
+                        Stored::ServerLoginPacketListenerImpl(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[1usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ServerLoginConnectionEvents.QUERY_START argument 1",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::MinecraftServer>(value)?;
+                        Stored::MinecraftServer(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[2usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ServerLoginConnectionEvents.QUERY_START argument 2",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::LoginPacketSender>(value)?;
+                        Stored::LoginPacketSender(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[3usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ServerLoginConnectionEvents.QUERY_START argument 3",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::LoginSynchronizer>(value)?;
+                        Stored::LoginSynchronizer(View::new(frame, raw))
+                    }
+                };
+                (false, Policy::Notify)
+            }
+            127i32 => {
+                let value = inputs.next().unwrap();
+                slots[0usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ServerLoginConnectionEvents.DISCONNECT argument 0",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::ServerLoginPacketListenerImpl>(value)?;
+                        Stored::ServerLoginPacketListenerImpl(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[1usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ServerLoginConnectionEvents.DISCONNECT argument 1",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::MinecraftServer>(value)?;
+                        Stored::MinecraftServer(View::new(frame, raw))
+                    }
+                };
+                (false, Policy::Notify)
+            }
+            128i32 => {
+                let value = inputs.next().unwrap();
+                slots[0usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ServerboundConfigurationChannelEvents.REGISTER argument 0",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<
+                                raw::ClientConfigurationPacketListenerImpl,
+                            >(value)?;
+                        Stored::ClientConfigurationPacketListenerImpl(
+                            View::new(frame, raw),
+                        )
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[1usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ServerboundConfigurationChannelEvents.REGISTER argument 1",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::PacketSender>(value)?;
+                        Stored::PacketSender(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[2usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ServerboundConfigurationChannelEvents.REGISTER argument 2",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame.env_mut()?.cast_local::<raw::Minecraft>(value)?;
+                        Stored::Minecraft(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[3usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ServerboundConfigurationChannelEvents.REGISTER argument 3",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::ChannelList>(value)?;
+                        Stored::ChannelList(View::new(frame, raw))
+                    }
+                };
+                (true, Policy::Notify)
+            }
+            129i32 => {
+                let value = inputs.next().unwrap();
+                slots[0usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ServerboundConfigurationChannelEvents.UNREGISTER argument 0",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<
+                                raw::ClientConfigurationPacketListenerImpl,
+                            >(value)?;
+                        Stored::ClientConfigurationPacketListenerImpl(
+                            View::new(frame, raw),
+                        )
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[1usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ServerboundConfigurationChannelEvents.UNREGISTER argument 1",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::PacketSender>(value)?;
+                        Stored::PacketSender(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[2usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ServerboundConfigurationChannelEvents.UNREGISTER argument 2",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame.env_mut()?.cast_local::<raw::Minecraft>(value)?;
+                        Stored::Minecraft(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[3usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ServerboundConfigurationChannelEvents.UNREGISTER argument 3",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::ChannelList>(value)?;
+                        Stored::ChannelList(View::new(frame, raw))
+                    }
+                };
+                (true, Policy::Notify)
+            }
+            130i32 => {
+                let value = inputs.next().unwrap();
+                slots[0usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ServerboundPlayChannelEvents.REGISTER argument 0",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::ClientPacketListener>(value)?;
+                        Stored::ClientPacketListener(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[1usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ServerboundPlayChannelEvents.REGISTER argument 1",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::PacketSender>(value)?;
+                        Stored::PacketSender(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[2usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ServerboundPlayChannelEvents.REGISTER argument 2",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame.env_mut()?.cast_local::<raw::Minecraft>(value)?;
+                        Stored::Minecraft(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[3usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ServerboundPlayChannelEvents.REGISTER argument 3",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::ChannelList>(value)?;
+                        Stored::ChannelList(View::new(frame, raw))
+                    }
+                };
+                (true, Policy::Notify)
+            }
+            131i32 => {
+                let value = inputs.next().unwrap();
+                slots[0usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ServerboundPlayChannelEvents.UNREGISTER argument 0",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::ClientPacketListener>(value)?;
+                        Stored::ClientPacketListener(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[1usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ServerboundPlayChannelEvents.UNREGISTER argument 1",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::PacketSender>(value)?;
+                        Stored::PacketSender(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[2usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ServerboundPlayChannelEvents.UNREGISTER argument 2",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame.env_mut()?.cast_local::<raw::Minecraft>(value)?;
+                        Stored::Minecraft(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[3usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ServerboundPlayChannelEvents.UNREGISTER argument 3",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::ChannelList>(value)?;
+                        Stored::ChannelList(View::new(frame, raw))
+                    }
+                };
+                (true, Policy::Notify)
+            }
+            132i32 => {
+                let value = inputs.next().unwrap();
+                slots[0usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ClientboundConfigurationChannelEvents.REGISTER argument 0",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<
+                                raw::ServerConfigurationPacketListenerImpl,
+                            >(value)?;
+                        Stored::ServerConfigurationPacketListenerImpl(
+                            View::new(frame, raw),
+                        )
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[1usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ClientboundConfigurationChannelEvents.REGISTER argument 1",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::PacketSender>(value)?;
+                        Stored::PacketSender(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[2usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ClientboundConfigurationChannelEvents.REGISTER argument 2",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::MinecraftServer>(value)?;
+                        Stored::MinecraftServer(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[3usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ClientboundConfigurationChannelEvents.REGISTER argument 3",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::ChannelList>(value)?;
+                        Stored::ChannelList(View::new(frame, raw))
+                    }
+                };
+                (false, Policy::Notify)
+            }
+            133i32 => {
+                let value = inputs.next().unwrap();
+                slots[0usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ClientboundConfigurationChannelEvents.UNREGISTER argument 0",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<
+                                raw::ServerConfigurationPacketListenerImpl,
+                            >(value)?;
+                        Stored::ServerConfigurationPacketListenerImpl(
+                            View::new(frame, raw),
+                        )
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[1usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ClientboundConfigurationChannelEvents.UNREGISTER argument 1",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::PacketSender>(value)?;
+                        Stored::PacketSender(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[2usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ClientboundConfigurationChannelEvents.UNREGISTER argument 2",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::MinecraftServer>(value)?;
+                        Stored::MinecraftServer(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[3usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ClientboundConfigurationChannelEvents.UNREGISTER argument 3",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::ChannelList>(value)?;
+                        Stored::ChannelList(View::new(frame, raw))
+                    }
+                };
+                (false, Policy::Notify)
+            }
+            134i32 => {
+                let value = inputs.next().unwrap();
+                slots[0usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ClientboundPlayChannelEvents.REGISTER argument 0",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::ServerGamePacketListenerImpl>(value)?;
+                        Stored::ServerGamePacketListenerImpl(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[1usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ClientboundPlayChannelEvents.REGISTER argument 1",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::PacketSender>(value)?;
+                        Stored::PacketSender(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[2usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ClientboundPlayChannelEvents.REGISTER argument 2",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::MinecraftServer>(value)?;
+                        Stored::MinecraftServer(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[3usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ClientboundPlayChannelEvents.REGISTER argument 3",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::ChannelList>(value)?;
+                        Stored::ChannelList(View::new(frame, raw))
+                    }
+                };
+                (false, Policy::Notify)
+            }
+            135i32 => {
+                let value = inputs.next().unwrap();
+                slots[0usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ClientboundPlayChannelEvents.UNREGISTER argument 0",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::ServerGamePacketListenerImpl>(value)?;
+                        Stored::ServerGamePacketListenerImpl(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[1usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ClientboundPlayChannelEvents.UNREGISTER argument 1",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::PacketSender>(value)?;
+                        Stored::PacketSender(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[2usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ClientboundPlayChannelEvents.UNREGISTER argument 2",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::MinecraftServer>(value)?;
+                        Stored::MinecraftServer(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[3usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ClientboundPlayChannelEvents.UNREGISTER argument 3",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::ChannelList>(value)?;
+                        Stored::ChannelList(View::new(frame, raw))
+                    }
+                };
+                (false, Policy::Notify)
+            }
+            136i32 => {
+                let value = inputs.next().unwrap();
+                slots[0usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ClientReceiveMessageEvents.ALLOW_CHAT argument 0",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame.env_mut()?.cast_local::<raw::Component>(value)?;
+                        Stored::Component(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[1usize] = if value.is_null() {
+                    Stored::Empty
+                } else {
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::PlayerChatMessage>(value)?;
+                        Stored::PlayerChatMessage(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[2usize] = if value.is_null() {
+                    Stored::Empty
+                } else {
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::GameProfile>(value)?;
+                        Stored::GameProfile(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[3usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ClientReceiveMessageEvents.ALLOW_CHAT argument 3",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::ChatTypeBound>(value)?;
+                        Stored::ChatTypeBound(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[4usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ClientReceiveMessageEvents.ALLOW_CHAT argument 4",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame.env_mut()?.cast_local::<raw::Instant>(value)?;
+                        Stored::Instant(View::new(frame, raw))
+                    }
+                };
+                (true, Policy::AllTrue)
+            }
+            137i32 => {
+                let value = inputs.next().unwrap();
+                slots[0usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ClientReceiveMessageEvents.CHAT argument 0",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame.env_mut()?.cast_local::<raw::Component>(value)?;
+                        Stored::Component(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[1usize] = if value.is_null() {
+                    Stored::Empty
+                } else {
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::PlayerChatMessage>(value)?;
+                        Stored::PlayerChatMessage(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[2usize] = if value.is_null() {
+                    Stored::Empty
+                } else {
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::GameProfile>(value)?;
+                        Stored::GameProfile(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[3usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ClientReceiveMessageEvents.CHAT argument 3",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::ChatTypeBound>(value)?;
+                        Stored::ChatTypeBound(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[4usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ClientReceiveMessageEvents.CHAT argument 4",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame.env_mut()?.cast_local::<raw::Instant>(value)?;
+                        Stored::Instant(View::new(frame, raw))
+                    }
+                };
+                (true, Policy::Notify)
+            }
+            138i32 => {
+                let value = inputs.next().unwrap();
+                slots[0usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ClientReceiveMessageEvents.CHAT_CANCELED argument 0",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame.env_mut()?.cast_local::<raw::Component>(value)?;
+                        Stored::Component(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[1usize] = if value.is_null() {
+                    Stored::Empty
+                } else {
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::PlayerChatMessage>(value)?;
+                        Stored::PlayerChatMessage(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[2usize] = if value.is_null() {
+                    Stored::Empty
+                } else {
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::GameProfile>(value)?;
+                        Stored::GameProfile(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[3usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ClientReceiveMessageEvents.CHAT_CANCELED argument 3",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame
+                            .env_mut()?
+                            .cast_local::<raw::ChatTypeBound>(value)?;
+                        Stored::ChatTypeBound(View::new(frame, raw))
+                    }
+                };
+                let value = inputs.next().unwrap();
+                slots[4usize] = {
+                    if value.is_null() {
+                        return Err(
+                            jni::errors::Error::NullPtr(
+                                "ClientReceiveMessageEvents.CHAT_CANCELED argument 4",
+                            ),
+                        );
+                    }
+                    {
+                        let raw = frame.env_mut()?.cast_local::<raw::Instant>(value)?;
+                        Stored::Instant(View::new(frame, raw))
+                    }
+                };
+                (true, Policy::Notify)
+            }
             _ => return Err(jni::errors::Error::WrongObjectType),
         };
         Ok((
@@ -18129,6 +19513,9 @@ impl Stored<'_, '_> {
             Self::BlockState(_) => {
                 threaded::Root::Object(|proxy| Stored::BlockState(View::remote(proxy)))
             }
+            Self::ChannelList(_) => {
+                threaded::Root::Object(|proxy| Stored::ChannelList(View::remote(proxy)))
+            }
             Self::ChatTypeBound(_) => {
                 threaded::Root::Object(|proxy| Stored::ChatTypeBound(
                     View::remote(proxy),
@@ -18136,6 +19523,11 @@ impl Stored<'_, '_> {
             }
             Self::ClientConfigurationPacketListenerImpl(_) => {
                 threaded::Root::Object(|proxy| Stored::ClientConfigurationPacketListenerImpl(
+                    View::remote(proxy),
+                ))
+            }
+            Self::ClientHandshakePacketListenerImpl(_) => {
+                threaded::Root::Object(|proxy| Stored::ClientHandshakePacketListenerImpl(
                     View::remote(proxy),
                 ))
             }
@@ -18160,6 +19552,11 @@ impl Stored<'_, '_> {
             Self::Component(_) => {
                 threaded::Root::Object(|proxy| Stored::Component(View::remote(proxy)))
             }
+            Self::ConversionParams(_) => {
+                threaded::Root::Object(|proxy| Stored::ConversionParams(
+                    View::remote(proxy),
+                ))
+            }
             Self::DamageSource(_) => {
                 threaded::Root::Object(|proxy| Stored::DamageSource(View::remote(proxy)))
             }
@@ -18181,6 +19578,12 @@ impl Stored<'_, '_> {
                     View::remote(proxy),
                 ))
             }
+            Self::GameProfile(_) => {
+                threaded::Root::Object(|proxy| Stored::GameProfile(View::remote(proxy)))
+            }
+            Self::Instant(_) => {
+                threaded::Root::Object(|proxy| Stored::Instant(View::remote(proxy)))
+            }
             Self::Inventory(_) => {
                 threaded::Root::Object(|proxy| Stored::Inventory(View::remote(proxy)))
             }
@@ -18199,6 +19602,16 @@ impl Stored<'_, '_> {
             Self::LocalPlayer(_) => {
                 threaded::Root::Object(|proxy| Stored::LocalPlayer(View::remote(proxy)))
             }
+            Self::LoginPacketSender(_) => {
+                threaded::Root::Object(|proxy| Stored::LoginPacketSender(
+                    View::remote(proxy),
+                ))
+            }
+            Self::LoginSynchronizer(_) => {
+                threaded::Root::Object(|proxy| Stored::LoginSynchronizer(
+                    View::remote(proxy),
+                ))
+            }
             Self::Minecraft(_) => {
                 threaded::Root::Object(|proxy| Stored::Minecraft(View::remote(proxy)))
             }
@@ -18206,6 +19619,9 @@ impl Stored<'_, '_> {
                 threaded::Root::Object(|proxy| Stored::MinecraftServer(
                     View::remote(proxy),
                 ))
+            }
+            Self::Mob(_) => {
+                threaded::Root::Object(|proxy| Stored::Mob(View::remote(proxy)))
             }
             Self::MobEffectInstance(_) => {
                 threaded::Root::Object(|proxy| Stored::MobEffectInstance(
@@ -18243,6 +19659,11 @@ impl Stored<'_, '_> {
             }
             Self::ServerLevel(_) => {
                 threaded::Root::Object(|proxy| Stored::ServerLevel(View::remote(proxy)))
+            }
+            Self::ServerLoginPacketListenerImpl(_) => {
+                threaded::Root::Object(|proxy| Stored::ServerLoginPacketListenerImpl(
+                    View::remote(proxy),
+                ))
             }
             Self::ServerPlayer(_) => {
                 threaded::Root::Object(|proxy| Stored::ServerPlayer(View::remote(proxy)))

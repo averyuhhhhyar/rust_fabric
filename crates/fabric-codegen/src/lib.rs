@@ -36,6 +36,8 @@ struct Class {
     #[serde(default)]
     by_value: bool,
     #[serde(default)]
+    callback_only: bool,
+    #[serde(default)]
     members: Vec<String>,
     #[serde(default)]
     writes: Vec<String>,
@@ -44,6 +46,24 @@ struct Class {
 }
 
 impl Class {
+    // JDK and game-supplied library classes are outside the merged game JAR.
+    // Only validated SAM parameters can introduce these opaque, borrowed views.
+    fn callback_view(&self, name: &str, events: &[Event]) -> bool {
+        matches!(
+            (name, self.java.as_str()),
+            ("ChannelList", "java.util.List")
+                | ("Instant", "java.time.Instant")
+                | ("GameProfile", "com.mojang.authlib.GameProfile")
+        ) && self.module.is_none()
+            && !self.by_value
+            && self.members.is_empty()
+            && self.writes.is_empty()
+            && self.rename.is_empty()
+            && events
+                .iter()
+                .any(|e| e.args.iter().any(|arg| arg.ty == name))
+    }
+
     // Compare the binary name directly. A plan visits every candidate class
     // for each member, including primitives that cannot name a class.
     fn matches_descriptor(&self, descriptor: &str) -> bool {
@@ -113,8 +133,10 @@ impl Event {
     pub fn network_delivery(&self) -> bool {
         self.module == "fabric-networking-api-v1"
             && match (self.family(), self.name.as_str()) {
-                ("ClientConfigurationConnectionEvents", "INIT" | "START")
+                ("ClientLoginConnectionEvents" | "ServerLoginConnectionEvents", _)
+                | ("ClientConfigurationConnectionEvents", "INIT" | "START" | "READY")
                 | ("ServerConfigurationConnectionEvents", "BEFORE_CONFIGURE" | "CONFIGURE") => true,
+                (family, "REGISTER" | "UNREGISTER") => family.ends_with("ChannelEvents"),
                 (family, "DISCONNECT") => family.ends_with("ConnectionEvents"),
                 _ => false,
             }
@@ -354,6 +376,9 @@ pub fn generate_with_statics(
     let api = projection();
     let mut report = Report::default();
     for (name, class) in &api.classes {
+        if class.callback_only {
+            continue;
+        }
         let selected = class
             .members
             .iter()
@@ -390,6 +415,17 @@ pub fn generate_with_statics(
             .context("missing Fabric API module")?;
         if let Err(e) = event_family(&api, family, jar, &mut report.events) {
             report.unsupported.push(format!("{}: {e:#}", family.owner));
+        }
+    }
+    for (name, class) in &api.classes {
+        if class.callback_only {
+            if class.callback_view(name, &report.events) {
+                report.generated.insert(name.clone(), Vec::new());
+            } else {
+                report
+                    .unsupported
+                    .push(format!("invalid or unused callback view {name}"));
+            }
         }
     }
     write_if_changed(report_file, &serde_json::to_vec_pretty(&report)?)?;

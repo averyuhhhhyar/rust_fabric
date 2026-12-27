@@ -419,7 +419,7 @@ fn mapping(
             let (name, target) = projection
                 .classes
                 .iter()
-                .find(|(_, c)| c.matches_descriptor(desc))
+                .find(|(_, c)| !c.callback_only && c.matches_descriptor(desc))
                 .with_context(|| format!("unbound return type {desc}"))?;
             let ty = format_ident!("{name}");
             if owner != name {
@@ -526,7 +526,7 @@ fn routed_call(
     } else if let Some((name, _)) = projection
         .classes
         .iter()
-        .find(|(_, c)| !c.by_value && c.matches_descriptor(desc))
+        .find(|(_, c)| !c.by_value && !c.callback_only && c.matches_descriptor(desc))
     {
         let ty = format_ident!("{name}");
         let save = quote!({

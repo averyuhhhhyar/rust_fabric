@@ -192,6 +192,56 @@ pub mod client {
         object_arg!(args, 1usize, LocalPlayer), arg2 : [i32] => args.scalars[0usize] as
         i32
     );
+    event_api!(
+        ClientLoginConnectionEventsInit, notification, shared, [Send, Sync],
+        ClientLifecycleEvents::CLIENT_STOPPING, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::ClientHandshakePacketListenerImpl < 'frame, 'local >] =>
+        object_arg!(args, 0usize, ClientHandshakePacketListenerImpl), arg1 : [&
+        fabric_bindings::Minecraft < 'frame, 'local >] => object_arg!(args, 1usize,
+        Minecraft)
+    );
+    event_api!(
+        ServerboundConfigurationChannelEventsRegister, notification, shared, [Send,
+        Sync], ClientLifecycleEvents::CLIENT_STOPPING, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::ClientConfigurationPacketListenerImpl < 'frame, 'local >] =>
+        object_arg!(args, 0usize, ClientConfigurationPacketListenerImpl), arg1 : [&
+        fabric_bindings::PacketSender < 'frame, 'local >] => object_arg!(args, 1usize,
+        PacketSender), arg2 : [& fabric_bindings::Minecraft < 'frame, 'local >] =>
+        object_arg!(args, 2usize, Minecraft), arg3 : [& fabric_bindings::ChannelList <
+        'frame, 'local >] => object_arg!(args, 3usize, ChannelList)
+    );
+    event_api!(
+        ServerboundPlayChannelEventsRegister, notification, shared, [Send, Sync],
+        ClientLifecycleEvents::CLIENT_STOPPING, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::ClientPacketListener < 'frame, 'local >] => object_arg!(args,
+        0usize, ClientPacketListener), arg1 : [& fabric_bindings::PacketSender < 'frame,
+        'local >] => object_arg!(args, 1usize, PacketSender), arg2 : [&
+        fabric_bindings::Minecraft < 'frame, 'local >] => object_arg!(args, 2usize,
+        Minecraft), arg3 : [& fabric_bindings::ChannelList < 'frame, 'local >] =>
+        object_arg!(args, 3usize, ChannelList)
+    );
+    event_api!(
+        ClientReceiveMessageEventsAllowChat, [bool], client, [],
+        ClientLifecycleEvents::CLIENT_STOPPING, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::Component < 'frame, 'local >] => object_arg!(args, 0usize,
+        Component), arg1 : [Option < & fabric_bindings::PlayerChatMessage < 'frame,
+        'local >>] => optional_arg!(args, 1usize, PlayerChatMessage), arg2 : [Option < &
+        fabric_bindings::GameProfile < 'frame, 'local >>] => optional_arg!(args, 2usize,
+        GameProfile), arg3 : [& fabric_bindings::ChatTypeBound < 'frame, 'local >] =>
+        object_arg!(args, 3usize, ChatTypeBound), arg4 : [& fabric_bindings::Instant <
+        'frame, 'local >] => object_arg!(args, 4usize, Instant)
+    );
+    event_api!(
+        ClientReceiveMessageEventsChat, notification, client, [],
+        ClientLifecycleEvents::CLIENT_STOPPING, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::Component < 'frame, 'local >] => object_arg!(args, 0usize,
+        Component), arg1 : [Option < & fabric_bindings::PlayerChatMessage < 'frame,
+        'local >>] => optional_arg!(args, 1usize, PlayerChatMessage), arg2 : [Option < &
+        fabric_bindings::GameProfile < 'frame, 'local >>] => optional_arg!(args, 2usize,
+        GameProfile), arg3 : [& fabric_bindings::ChatTypeBound < 'frame, 'local >] =>
+        object_arg!(args, 3usize, ChatTypeBound), arg4 : [& fabric_bindings::Instant <
+        'frame, 'local >] => object_arg!(args, 4usize, Instant)
+    );
     pub struct ClientBlockEntityEvents;
     impl ClientBlockEntityEvents {
         ///net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientBlockEntityEvents.BLOCK_ENTITY_LOAD from fabric-lifecycle-events-v1. Callback arguments are `blockEntity`, `level`. Policy is `Notify`.
@@ -251,6 +301,13 @@ pub mod client {
             Key::new(
                 91i32,
                 "__rustfabric_use_v2[event.ClientConfigurationConnectionEvents.DISCONNECT]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.client.networking.v1.ClientConfigurationConnectionEvents.READY from fabric-networking-api-v1. Callback arguments are `listener`, `client`. Policy is `Notify`. Deprecated by Fabric. Prefer `ClientConfigurationConnectionEvents::COMPLETE` in new code. Fabric can call this on Netty. Local listeners require `Send + Sync`. Live Java access returns an error off the game thread.
+        pub const READY: ClientConfigurationConnectionEventsInit = ClientConfigurationConnectionEventsInit(
+            Key::new(
+                121i32,
+                "__rustfabric_use_v2[event.ClientConfigurationConnectionEvents.READY]__",
             ),
         );
     }
@@ -319,6 +376,30 @@ pub mod client {
             Key::new(
                 36i32,
                 "__rustfabric_use_v2[event.ClientLifecycleEvents.CLIENT_STOPPING]__",
+            ),
+        );
+    }
+    pub struct ClientLoginConnectionEvents;
+    impl ClientLoginConnectionEvents {
+        ///net.fabricmc.fabric.api.client.networking.v1.ClientLoginConnectionEvents.INIT from fabric-networking-api-v1. Callback arguments are `listener`, `client`. Policy is `Notify`. Fabric can call this on Netty. Local listeners require `Send + Sync`. Live Java access returns an error off the game thread.
+        pub const INIT: ClientLoginConnectionEventsInit = ClientLoginConnectionEventsInit(
+            Key::new(
+                122i32,
+                "__rustfabric_use_v2[event.ClientLoginConnectionEvents.INIT]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.client.networking.v1.ClientLoginConnectionEvents.QUERY_START from fabric-networking-api-v1. Callback arguments are `listener`, `client`. Policy is `Notify`. Fabric can call this on Netty. Local listeners require `Send + Sync`. Live Java access returns an error off the game thread.
+        pub const QUERY_START: ClientLoginConnectionEventsInit = ClientLoginConnectionEventsInit(
+            Key::new(
+                123i32,
+                "__rustfabric_use_v2[event.ClientLoginConnectionEvents.QUERY_START]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.client.networking.v1.ClientLoginConnectionEvents.DISCONNECT from fabric-networking-api-v1. Callback arguments are `listener`, `client`. Policy is `Notify`. Fabric can call this on Netty. Local listeners require `Send + Sync`. Live Java access returns an error off the game thread.
+        pub const DISCONNECT: ClientLoginConnectionEventsInit = ClientLoginConnectionEventsInit(
+            Key::new(
+                124i32,
+                "__rustfabric_use_v2[event.ClientLoginConnectionEvents.DISCONNECT]__",
             ),
         );
     }
@@ -438,6 +519,27 @@ pub mod client {
                 "__rustfabric_use_v2[event.ClientReceiveMessageEvents.CLEAR_TITLES]__",
             ),
         );
+        ///net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents.ALLOW_CHAT from fabric-message-api-v1. Callback arguments are `message`, `playerChatMessage`, `sender`, `boundChatType`, `timeStamp`. Policy is `AllTrue`.
+        pub const ALLOW_CHAT: ClientReceiveMessageEventsAllowChat = ClientReceiveMessageEventsAllowChat(
+            Key::new(
+                136i32,
+                "__rustfabric_use_v2[event.ClientReceiveMessageEvents.ALLOW_CHAT]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents.CHAT from fabric-message-api-v1. Callback arguments are `message`, `playerChatMessage`, `sender`, `boundChatType`, `timeStamp`. Policy is `Notify`.
+        pub const CHAT: ClientReceiveMessageEventsChat = ClientReceiveMessageEventsChat(
+            Key::new(
+                137i32,
+                "__rustfabric_use_v2[event.ClientReceiveMessageEvents.CHAT]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents.CHAT_CANCELED from fabric-message-api-v1. Callback arguments are `message`, `playerChatMessage`, `sender`, `boundChatType`, `timeStamp`. Policy is `Notify`.
+        pub const CHAT_CANCELED: ClientReceiveMessageEventsChat = ClientReceiveMessageEventsChat(
+            Key::new(
+                138i32,
+                "__rustfabric_use_v2[event.ClientReceiveMessageEvents.CHAT_CANCELED]__",
+            ),
+        );
     }
     pub struct ClientSendMessageEvents;
     impl ClientSendMessageEvents {
@@ -501,6 +603,40 @@ pub mod client {
         ///net.fabricmc.fabric.api.client.screen.v1.ScreenEvents.AFTER_INIT from fabric-screen-api-v1. Callback arguments are `client`, `screen`, `scaledWidth`, `scaledHeight`. Policy is `Notify`.
         pub const AFTER_INIT: ScreenEventsBeforeInit = ScreenEventsBeforeInit(
             Key::new(104i32, "__rustfabric_use_v2[event.ScreenEvents.AFTER_INIT]__"),
+        );
+    }
+    pub struct ServerboundConfigurationChannelEvents;
+    impl ServerboundConfigurationChannelEvents {
+        ///net.fabricmc.fabric.api.client.networking.v1.ServerboundConfigurationChannelEvents.REGISTER from fabric-networking-api-v1. Callback arguments are `listener`, `sender`, `client`, `channels`. Policy is `Notify`. Fabric can call this on Netty. Local listeners require `Send + Sync`. Live Java access returns an error off the game thread.
+        pub const REGISTER: ServerboundConfigurationChannelEventsRegister = ServerboundConfigurationChannelEventsRegister(
+            Key::new(
+                128i32,
+                "__rustfabric_use_v2[event.ServerboundConfigurationChannelEvents.REGISTER]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.client.networking.v1.ServerboundConfigurationChannelEvents.UNREGISTER from fabric-networking-api-v1. Callback arguments are `listener`, `sender`, `client`, `channels`. Policy is `Notify`. Fabric can call this on Netty. Local listeners require `Send + Sync`. Live Java access returns an error off the game thread.
+        pub const UNREGISTER: ServerboundConfigurationChannelEventsRegister = ServerboundConfigurationChannelEventsRegister(
+            Key::new(
+                129i32,
+                "__rustfabric_use_v2[event.ServerboundConfigurationChannelEvents.UNREGISTER]__",
+            ),
+        );
+    }
+    pub struct ServerboundPlayChannelEvents;
+    impl ServerboundPlayChannelEvents {
+        ///net.fabricmc.fabric.api.client.networking.v1.ServerboundPlayChannelEvents.REGISTER from fabric-networking-api-v1. Callback arguments are `listener`, `sender`, `client`, `channels`. Policy is `Notify`. Fabric can call this on Netty. Local listeners require `Send + Sync`. Live Java access returns an error off the game thread.
+        pub const REGISTER: ServerboundPlayChannelEventsRegister = ServerboundPlayChannelEventsRegister(
+            Key::new(
+                130i32,
+                "__rustfabric_use_v2[event.ServerboundPlayChannelEvents.REGISTER]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.client.networking.v1.ServerboundPlayChannelEvents.UNREGISTER from fabric-networking-api-v1. Callback arguments are `listener`, `sender`, `client`, `channels`. Policy is `Notify`. Fabric can call this on Netty. Local listeners require `Send + Sync`. Live Java access returns an error off the game thread.
+        pub const UNREGISTER: ServerboundPlayChannelEventsRegister = ServerboundPlayChannelEventsRegister(
+            Key::new(
+                131i32,
+                "__rustfabric_use_v2[event.ServerboundPlayChannelEvents.UNREGISTER]__",
+            ),
         );
     }
 }
@@ -1025,6 +1161,84 @@ pub mod server {
         arg4 : [& fabric_bindings::BlockHitResult < 'frame, 'local >] =>
         object_arg!(args, 4usize, BlockHitResult)
     );
+    event_api!(
+        EntityElytraEventsAllow, [bool], shared, [Send, Sync],
+        ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::LivingEntity < 'frame, 'local >] => object_arg!(args, 0usize,
+        LivingEntity)
+    );
+    event_api!(
+        EntityElytraEventsCustom, [bool], shared, [Send, Sync],
+        ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::LivingEntity < 'frame, 'local >] => object_arg!(args, 0usize,
+        LivingEntity), arg1 : [bool] => args.scalars[0usize] != 0
+    );
+    event_api!(
+        EntitySleepEventsSetBedOccupationState, [bool], shared, [Send, Sync],
+        ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::LivingEntity < 'frame, 'local >] => object_arg!(args, 0usize,
+        LivingEntity), arg1 : [& fabric_bindings::BlockPos < 'frame, 'local >] =>
+        object_arg!(args, 1usize, BlockPos), arg2 : [& fabric_bindings::BlockState <
+        'frame, 'local >] => object_arg!(args, 2usize, BlockState), arg3 : [bool] => args
+        .scalars[0usize] != 0
+    );
+    event_api!(
+        ServerLivingEntityEventsMobConversion, notification, shared, [Send, Sync],
+        ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::Mob < 'frame, 'local >] => object_arg!(args, 0usize, Mob), arg1
+        : [& fabric_bindings::Mob < 'frame, 'local >] => object_arg!(args, 1usize, Mob),
+        arg2 : [& fabric_bindings::ConversionParams < 'frame, 'local >] =>
+        object_arg!(args, 2usize, ConversionParams)
+    );
+    event_api!(
+        ServerPlayerEventsAllowDeath, [bool], shared, [Send, Sync],
+        ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::ServerPlayer < 'frame, 'local >] => object_arg!(args, 0usize,
+        ServerPlayer), arg1 : [& fabric_bindings::DamageSource < 'frame, 'local >] =>
+        object_arg!(args, 1usize, DamageSource), arg2 : [f32] => f32::from_bits(args
+        .scalars[0usize] as u32)
+    );
+    event_api!(
+        ServerLoginConnectionEventsInit, notification, shared, [Send, Sync],
+        ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::ServerLoginPacketListenerImpl < 'frame, 'local >] =>
+        object_arg!(args, 0usize, ServerLoginPacketListenerImpl), arg1 : [&
+        fabric_bindings::MinecraftServer < 'frame, 'local >] => object_arg!(args, 1usize,
+        MinecraftServer)
+    );
+    event_api!(
+        ServerLoginConnectionEventsQueryStart, notification, shared, [Send, Sync],
+        ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::ServerLoginPacketListenerImpl < 'frame, 'local >] =>
+        object_arg!(args, 0usize, ServerLoginPacketListenerImpl), arg1 : [&
+        fabric_bindings::MinecraftServer < 'frame, 'local >] => object_arg!(args, 1usize,
+        MinecraftServer), arg2 : [& fabric_bindings::LoginPacketSender < 'frame, 'local
+        >] => object_arg!(args, 2usize, LoginPacketSender), arg3 : [&
+        fabric_bindings::LoginSynchronizer < 'frame, 'local >] => object_arg!(args,
+        3usize, LoginSynchronizer)
+    );
+    event_api!(
+        ClientboundConfigurationChannelEventsRegister, notification, shared, [Send,
+        Sync], ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::ServerConfigurationPacketListenerImpl < 'frame, 'local >] =>
+        object_arg!(args, 0usize, ServerConfigurationPacketListenerImpl), arg1 : [&
+        fabric_bindings::PacketSender < 'frame, 'local >] => object_arg!(args, 1usize,
+        PacketSender), arg2 : [& fabric_bindings::MinecraftServer < 'frame, 'local >] =>
+        object_arg!(args, 2usize, MinecraftServer), arg3 : [&
+        fabric_bindings::ChannelList < 'frame, 'local >] => object_arg!(args, 3usize,
+        ChannelList)
+    );
+    event_api!(
+        ClientboundPlayChannelEventsRegister, notification, shared, [Send, Sync],
+        ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::ServerGamePacketListenerImpl < 'frame, 'local >] =>
+        object_arg!(args, 0usize, ServerGamePacketListenerImpl), arg1 : [&
+        fabric_bindings::PacketSender < 'frame, 'local >] => object_arg!(args, 1usize,
+        PacketSender), arg2 : [& fabric_bindings::MinecraftServer < 'frame, 'local >] =>
+        object_arg!(args, 2usize, MinecraftServer), arg3 : [&
+        fabric_bindings::ChannelList < 'frame, 'local >] => object_arg!(args, 3usize,
+        ChannelList)
+    );
     pub struct AttackBlockCallback;
     impl AttackBlockCallback {
         ///net.fabricmc.fabric.api.event.player.AttackBlockCallback.EVENT from fabric-events-interaction-v0. Callback arguments are `player`, `level`, `hand`, `pos`, `direction`. Policy is `FirstNonPass`.
@@ -1046,6 +1260,40 @@ pub mod server {
             Key::new(113i32, "__rustfabric_use_v2[event.BlockEvents.USE_WITHOUT_ITEM]__"),
         );
     }
+    pub struct ClientboundConfigurationChannelEvents;
+    impl ClientboundConfigurationChannelEvents {
+        ///net.fabricmc.fabric.api.networking.v1.ClientboundConfigurationChannelEvents.REGISTER from fabric-networking-api-v1. Callback arguments are `listener`, `sender`, `server`, `channels`. Policy is `Notify`. Fabric can call this on Netty. Local listeners require `Send + Sync`. Live Java access returns an error off the game thread.
+        pub const REGISTER: ClientboundConfigurationChannelEventsRegister = ClientboundConfigurationChannelEventsRegister(
+            Key::new(
+                132i32,
+                "__rustfabric_use_v2[event.ClientboundConfigurationChannelEvents.REGISTER]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.networking.v1.ClientboundConfigurationChannelEvents.UNREGISTER from fabric-networking-api-v1. Callback arguments are `listener`, `sender`, `server`, `channels`. Policy is `Notify`. Fabric can call this on Netty. Local listeners require `Send + Sync`. Live Java access returns an error off the game thread.
+        pub const UNREGISTER: ClientboundConfigurationChannelEventsRegister = ClientboundConfigurationChannelEventsRegister(
+            Key::new(
+                133i32,
+                "__rustfabric_use_v2[event.ClientboundConfigurationChannelEvents.UNREGISTER]__",
+            ),
+        );
+    }
+    pub struct ClientboundPlayChannelEvents;
+    impl ClientboundPlayChannelEvents {
+        ///net.fabricmc.fabric.api.networking.v1.ClientboundPlayChannelEvents.REGISTER from fabric-networking-api-v1. Callback arguments are `listener`, `sender`, `server`, `channels`. Policy is `Notify`. Fabric can call this on Netty. Local listeners require `Send + Sync`. Live Java access returns an error off the game thread.
+        pub const REGISTER: ClientboundPlayChannelEventsRegister = ClientboundPlayChannelEventsRegister(
+            Key::new(
+                134i32,
+                "__rustfabric_use_v2[event.ClientboundPlayChannelEvents.REGISTER]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.networking.v1.ClientboundPlayChannelEvents.UNREGISTER from fabric-networking-api-v1. Callback arguments are `listener`, `sender`, `server`, `channels`. Policy is `Notify`. Fabric can call this on Netty. Local listeners require `Send + Sync`. Live Java access returns an error off the game thread.
+        pub const UNREGISTER: ClientboundPlayChannelEventsRegister = ClientboundPlayChannelEventsRegister(
+            Key::new(
+                135i32,
+                "__rustfabric_use_v2[event.ClientboundPlayChannelEvents.UNREGISTER]__",
+            ),
+        );
+    }
     pub struct CommonLifecycleEvents;
     impl CommonLifecycleEvents {
         ///net.fabricmc.fabric.api.event.lifecycle.v1.CommonLifecycleEvents.TAGS_LOADED from fabric-lifecycle-events-v1. Callback arguments are `registries`, `client`. Policy is `Notify`.
@@ -1054,6 +1302,17 @@ pub mod server {
                 41i32,
                 "__rustfabric_use_v2[event.CommonLifecycleEvents.TAGS_LOADED]__",
             ),
+        );
+    }
+    pub struct EntityElytraEvents;
+    impl EntityElytraEvents {
+        ///net.fabricmc.fabric.api.entity.event.v1.EntityElytraEvents.ALLOW from fabric-entity-events-v1. Callback arguments are `entity`. Policy is `StopOnFalse`.
+        pub const ALLOW: EntityElytraEventsAllow = EntityElytraEventsAllow(
+            Key::new(115i32, "__rustfabric_use_v2[event.EntityElytraEvents.ALLOW]__"),
+        );
+        ///net.fabricmc.fabric.api.entity.event.v1.EntityElytraEvents.CUSTOM from fabric-entity-events-v1. Callback arguments are `entity`, `tickElytra`. Policy is `StopOnTrue`.
+        pub const CUSTOM: EntityElytraEventsCustom = EntityElytraEventsCustom(
+            Key::new(116i32, "__rustfabric_use_v2[event.EntityElytraEvents.CUSTOM]__"),
         );
     }
     pub struct EntitySleepEvents;
@@ -1084,6 +1343,13 @@ pub mod server {
             Key::new(
                 3i32,
                 "__rustfabric_use_v2[event.EntitySleepEvents.ALLOW_SETTING_SPAWN]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.entity.event.v1.EntitySleepEvents.SET_BED_OCCUPATION_STATE from fabric-entity-events-v1. Callback arguments are `entity`, `sleepingPos`, `bedState`, `occupied`. Policy is `StopOnTrue`.
+        pub const SET_BED_OCCUPATION_STATE: EntitySleepEventsSetBedOccupationState = EntitySleepEventsSetBedOccupationState(
+            Key::new(
+                117i32,
+                "__rustfabric_use_v2[event.EntitySleepEvents.SET_BED_OCCUPATION_STATE]__",
             ),
         );
     }
@@ -1168,6 +1434,13 @@ pub mod server {
             Key::new(
                 46i32,
                 "__rustfabric_use_v2[event.ServerChunkEvents.FULL_CHUNK_STATUS_CHANGE]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.event.lifecycle.v1.ServerChunkEvents.CHUNK_GENERATE from fabric-lifecycle-events-v1. Callback arguments are `level`, `chunk`. Policy is `Notify`. Deprecated by Fabric. Prefer `ServerChunkEvents::CHUNK_LOAD` in new code.
+        pub const CHUNK_GENERATE: ServerChunkEventsChunkUnload = ServerChunkEventsChunkUnload(
+            Key::new(
+                120i32,
+                "__rustfabric_use_v2[event.ServerChunkEvents.CHUNK_GENERATE]__",
             ),
         );
     }
@@ -1357,6 +1630,37 @@ pub mod server {
                 "__rustfabric_use_v2[event.ServerLivingEntityEvents.AFTER_DEATH]__",
             ),
         );
+        ///net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents.MOB_CONVERSION from fabric-entity-events-v1. Callback arguments are `previous`, `converted`, `conversionContext`. Policy is `Notify`.
+        pub const MOB_CONVERSION: ServerLivingEntityEventsMobConversion = ServerLivingEntityEventsMobConversion(
+            Key::new(
+                118i32,
+                "__rustfabric_use_v2[event.ServerLivingEntityEvents.MOB_CONVERSION]__",
+            ),
+        );
+    }
+    pub struct ServerLoginConnectionEvents;
+    impl ServerLoginConnectionEvents {
+        ///net.fabricmc.fabric.api.networking.v1.ServerLoginConnectionEvents.INIT from fabric-networking-api-v1. Callback arguments are `listener`, `server`. Policy is `Notify`. Fabric can call this on Netty. Local listeners require `Send + Sync`. Live Java access returns an error off the game thread.
+        pub const INIT: ServerLoginConnectionEventsInit = ServerLoginConnectionEventsInit(
+            Key::new(
+                125i32,
+                "__rustfabric_use_v2[event.ServerLoginConnectionEvents.INIT]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.networking.v1.ServerLoginConnectionEvents.QUERY_START from fabric-networking-api-v1. Callback arguments are `listener`, `server`, `sender`, `synchronizer`. Policy is `Notify`. Fabric can call this on Netty. Local listeners require `Send + Sync`. Live Java access returns an error off the game thread.
+        pub const QUERY_START: ServerLoginConnectionEventsQueryStart = ServerLoginConnectionEventsQueryStart(
+            Key::new(
+                126i32,
+                "__rustfabric_use_v2[event.ServerLoginConnectionEvents.QUERY_START]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.networking.v1.ServerLoginConnectionEvents.DISCONNECT from fabric-networking-api-v1. Callback arguments are `listener`, `server`. Policy is `Notify`. Fabric can call this on Netty. Local listeners require `Send + Sync`. Live Java access returns an error off the game thread.
+        pub const DISCONNECT: ServerLoginConnectionEventsInit = ServerLoginConnectionEventsInit(
+            Key::new(
+                127i32,
+                "__rustfabric_use_v2[event.ServerLoginConnectionEvents.DISCONNECT]__",
+            ),
+        );
     }
     pub struct ServerMessageEvents;
     impl ServerMessageEvents {
@@ -1492,6 +1796,13 @@ pub mod server {
         ///net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents.LEAVE from fabric-entity-events-v1. Callback arguments are `player`. Policy is `Notify`.
         pub const LEAVE: ServerPlayerEventsJoin = ServerPlayerEventsJoin(
             Key::new(14i32, "__rustfabric_use_v2[event.ServerPlayerEvents.LEAVE]__"),
+        );
+        ///net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents.ALLOW_DEATH from fabric-entity-events-v1. Callback arguments are `player`, `damageSource`, `damageAmount`. Policy is `StopOnFalse`. Deprecated by Fabric. Prefer `ServerLivingEntityEvents::ALLOW_DEATH` in new code.
+        pub const ALLOW_DEATH: ServerPlayerEventsAllowDeath = ServerPlayerEventsAllowDeath(
+            Key::new(
+                119i32,
+                "__rustfabric_use_v2[event.ServerPlayerEvents.ALLOW_DEATH]__",
+            ),
         );
     }
     pub struct ServerTickEvents;

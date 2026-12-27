@@ -1,9 +1,15 @@
 package dev.rustfabric.tests;
 
+import java.time.Instant;
+import java.util.List;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
 import net.fabricmc.fabric.api.client.message.v1.ClientSendMessageEvents;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.fabricmc.fabric.api.client.networking.v1.ServerboundPlayChannelEvents;
+import net.fabricmc.fabric.api.entity.event.v1.EntityElytraEvents;
+import net.fabricmc.fabric.api.entity.event.v1.EntitySleepEvents;
 import net.fabricmc.fabric.api.event.client.player.ClientHotbarScrollEvents;
 import net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents;
 import net.fabricmc.fabric.api.event.client.player.ClientPreAttackCallback;
@@ -14,8 +20,12 @@ import net.fabricmc.fabric.api.event.player.ItemEvents;
 import net.fabricmc.fabric.api.event.player.UseBlockCallback;
 import net.fabricmc.fabric.api.event.player.UseEntityCallback;
 import net.fabricmc.fabric.api.event.player.UseItemCallback;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.network.chat.ChatType;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.item.context.UseOnContext;
@@ -47,6 +57,30 @@ public final class FabricEventsTest implements FabricClientGameTest {
                 if (player == null || level == null) throw new AssertionError("No player or level");
                 ClientHotbarScrollEvents.AFTER.invoker().afterScroll(player.getInventory(), 3, 5, -0.5, 1.25);
 
+                var received = ClientReceiveMessageEvents.ALLOW_CHAT.invoker();
+                var bound = ChatType.bind(ChatType.CHAT, player);
+                if (received.allowReceiveChatMessage(Component.literal("anonymous projection"),
+                        null, null, bound, Instant.EPOCH)
+                        || !received.allowReceiveChatMessage(Component.literal("sender projection"),
+                        null, player.getGameProfile(), bound, Instant.EPOCH)) {
+                    throw new AssertionError("Wrong anonymous or unsigned chat decision");
+                }
+                ServerboundPlayChannelEvents.REGISTER.invoker().onChannelRegister(
+                        player.connection, ClientPlayNetworking.getSender(), client,
+                        List.of(Identifier.fromNamespaceAndPath("test", "projection")));
+
+                var custom = EntityElytraEvents.CUSTOM.invoker();
+                if (EntityElytraEvents.ALLOW.invoker().allowElytraFlight(player)
+                        || !custom.useCustomElytra(player, true) || custom.useCustomElytra(player, false)) {
+                    throw new AssertionError("Incorrect flight callback decision");
+                }
+                var sleep = EntitySleepEvents.SET_BED_OCCUPATION_STATE.invoker();
+                var bed = new BlockPos(0, 64, 0);
+                var air = Blocks.AIR.defaultBlockState();
+                if (sleep.setBedOccupationState(player, bed, air, false)
+                        || !sleep.setBedOccupationState(player, bed, air, true)) {
+                    throw new AssertionError("Incorrect bed callback decision");
+                }
                 // Exercise five object arguments, including a null block entity.
                 // Invoke the events directly so the test leaves the world unchanged.
                 var pos = player.blockPosition();

@@ -279,7 +279,8 @@ impl Inspection<'_> {
                 .byte_range()];
             let descriptor = desc.to_string();
             ensure!(
-                type_matches(&descriptor, ty),
+                type_matches(&descriptor, ty)
+                    && (descriptor != "Ljava/util/List;" || ty == "List<Identifier>"),
                 "argument {ty} disagrees with {descriptor} on {path}"
             );
             let name = &src[node

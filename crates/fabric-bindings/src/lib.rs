@@ -159,6 +159,41 @@ pub const SERVER_SNAPSHOT_POINTS_INTO: bool = cfg!(rf_server_snapshot_points_int
 pub const SERVER_APPLY_INTO: bool = cfg!(rf_server_apply_into) || FULL;
 
 #[doc(hidden)]
+pub const CONTENT_ITEMS: bool = cfg!(rf_content_items);
+
+#[cfg(rf_content_items)]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! if_content_items {
+    ($($body:tt)*) => { $($body)* };
+}
+#[cfg(not(rf_content_items))]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! if_content_items {
+    ($($body:tt)*) => {};
+}
+
+#[doc(hidden)]
+pub const CONTENT_ITEM_USE: bool = cfg!(rf_content_item_use);
+
+#[cfg(rf_content_item_use)]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! if_content_item_use {
+    ($($body:tt)*) => { $($body)* };
+}
+#[cfg(not(rf_content_item_use))]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! if_content_item_use {
+    ($($body:tt)*) => {};
+}
+
+#[doc(hidden)]
+pub const CONTENT_CREATIVE: bool = cfg!(rf_content_creative);
+
+#[doc(hidden)]
 pub const CLIENT_OPTIONS: bool = cfg!(rf_client_options) || !cfg!(rf_subset);
 
 #[cfg(rf_client_options)]

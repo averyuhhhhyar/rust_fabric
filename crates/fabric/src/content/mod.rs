@@ -1,0 +1,273 @@
+//! Register items from the common mod initializer.
+//!
+//! ```no_run
+//! use fabric::content::{Item, ItemKey, Rarity};
+//! use fabric::prelude::*;
+//!
+//! #[fabric::init(id = "amber")]
+//! pub struct Amber;
+//!
+//! impl ModInitializer for Amber {
+//!     fn on_initialize() {
+//!         let key = ItemKey::parse("amber:gem").expect("valid item identifier");
+//!         key.register(|| Item::new().stacks_to(16).rarity(Rarity::Rare))
+//!             .expect("register amber");
+//!     }
+//! }
+//! ```
+//!
+//! The JVM creates the items in registration order after a successful
+//! `on_initialize`, before installing the mod's listeners. Supply names and
+//! models separately as normal Minecraft resources. The returned keys are
+//! stable names. Resolve an [item ID](crate::minecraft::ItemId) from the
+//! server's registry later, after every mod has registered.
+
+mod phase;
+#[cfg(test)]
+mod tests;
+
+use crate::minecraft::{InteractionHand, InteractionResult, Level, Player};
+use std::fmt;
+
+/// Synchronous vanilla item use. Both live views expire with this call.
+/// Minecraft invokes this on both sides. Check `level.is_client_side()`
+/// before performing authoritative changes.
+pub type Use = for<'frame, 'local> fn(
+    &Player<'frame, 'local>,
+    &Level<'frame, 'local>,
+    InteractionHand,
+) -> crate::Result<InteractionResult>;
+
+/// A creative tab registry key. Modded tabs need not exist at item registration.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CreativeTab(&'static str);
+
+impl CreativeTab {
+    pub const INGREDIENTS: Self = Self("minecraft:ingredients");
+    pub const TOOLS_AND_UTILITIES: Self = Self("minecraft:tools_and_utilities");
+    pub const COMBAT: Self = Self("minecraft:combat");
+    pub const FOOD_AND_DRINKS: Self = Self("minecraft:food_and_drinks");
+
+    pub fn parse(name: &'static str) -> Result<Self, RegistrationError> {
+        ItemKey::parse(name).map(|id| Self(id.as_str()))
+    }
+}
+
+/// A validated, fully qualified identifier. This borrows only Rust text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct ItemKey<'a>(&'a str);
+
+impl<'a> ItemKey<'a> {
+    /// Parse `namespace:path`. Require nonempty path segments usable by assets.
+    pub fn parse(name: &'a str) -> Result<Self, RegistrationError> {
+        let valid = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit() || b"._-".contains(&b);
+        let Some((namespace, path)) = name.split_once(':') else {
+            return Err(RegistrationError::InvalidKey);
+        };
+        if namespace.is_empty()
+            || !namespace.bytes().all(valid)
+            || !path
+                .split('/')
+                .all(|part| !matches!(part, "" | "." | "..") && part.bytes().all(valid))
+        {
+            return Err(RegistrationError::InvalidKey);
+        }
+        Ok(Self(name))
+    }
+
+    pub const fn as_str(self) -> &'a str {
+        self.0
+    }
+
+    /// Reserve an item in the namespace declared by `#[fabric::init]`.
+    ///
+    /// Call only from `ModInitializer::on_initialize` on its calling thread.
+    /// The factory runs synchronously without a registry borrow. Use
+    /// `key.register(Item::new)` for vanilla defaults. The combined registration
+    /// descriptor is bounded to 64 KiB per mod. A collision with a live game
+    /// entry fails Fabric startup rather than replacing the existing item.
+    pub fn register(self, factory: impl FnOnce() -> Item) -> Result<Self, RegistrationError> {
+        if !fabric_bindings::CONTENT_ITEMS {
+            let _: crate::Result<()> =
+                fabric_bindings::omitted("__rustfabric_use_v2[content.items]__");
+            // Keep the uncalled factory reachable, including its optional
+            // callbacks, so discovery sees bindings used inside it.
+            std::hint::black_box(&factory as &dyn FnOnce() -> Item);
+            // Keep subsequent registrations visible to discovery under fat LTO.
+            return std::hint::black_box(Err(RegistrationError::OutsideInitializer));
+        }
+        phase::register(self, factory)?;
+        Ok(self)
+    }
+}
+
+/// The four vanilla rarity values.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum Rarity {
+    Common = 1,
+    Uncommon = 2,
+    Rare = 3,
+    Epic = 4,
+}
+
+/// A plain item's construction settings. Omitted fields keep the game's defaults.
+#[derive(Clone, Copy, Debug)]
+#[must_use]
+pub struct Item {
+    stack: Option<u8>,
+    durability: Option<i32>,
+    rarity: Option<Rarity>,
+    fire_resistant: bool,
+    use_item: Option<Use>,
+    tab: Option<CreativeTab>,
+}
+
+impl Default for Item {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Item {
+    pub const fn new() -> Self {
+        Self {
+            stack: None,
+            durability: None,
+            rarity: None,
+            fire_resistant: false,
+            use_item: None,
+            tab: None,
+        }
+    }
+
+    /// Set the maximum stack size (1–99). Damageable items must stack to one.
+    pub const fn stacks_to(mut self, count: u8) -> Self {
+        self.stack = Some(count);
+        self
+    }
+
+    /// Make this item damageable. Positive durability implies a stack size of one.
+    pub const fn durability(mut self, uses: i32) -> Self {
+        self.durability = Some(uses);
+        self
+    }
+
+    pub const fn rarity(mut self, rarity: Rarity) -> Self {
+        self.rarity = Some(rarity);
+        self
+    }
+
+    pub const fn fire_resistant(mut self) -> Self {
+        self.fire_resistant = true;
+        self
+    }
+
+    /// Override the item's right-click action. Applies only to this item.
+    pub fn on_use(mut self, handler: Use) -> Self {
+        if !fabric_bindings::CONTENT_ITEM_USE {
+            let _: crate::Result<()> =
+                fabric_bindings::omitted("__rustfabric_use_v2[content.item_use]__");
+            std::hint::black_box(handler);
+        }
+        self.use_item = Some(handler);
+        self
+    }
+
+    /// Append this item to one creative tab when Fabric populates its contents.
+    pub fn creative_tab(mut self, tab: CreativeTab) -> Self {
+        if !fabric_bindings::CONTENT_CREATIVE {
+            let _: crate::Result<()> =
+                fabric_bindings::omitted("__rustfabric_use_v2[content.creative]__");
+        }
+        self.tab = Some(tab);
+        self
+    }
+
+    fn validate(self) -> Result<(), RegistrationError> {
+        if let Some(count) = self.stack
+            && !(1..=99).contains(&count)
+        {
+            return Err(RegistrationError::InvalidStackSize);
+        }
+        if let Some(uses) = self.durability {
+            if uses <= 0 {
+                return Err(RegistrationError::InvalidDurability);
+            }
+            if self.stack.is_some_and(|count| count != 1) {
+                return Err(RegistrationError::StackableDamageable);
+            }
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RegistrationError {
+    InvalidKey,
+    OutsideInitializer,
+    ForeignNamespace,
+    Duplicate,
+    InvalidStackSize,
+    InvalidDurability,
+    StackableDamageable,
+    DescriptorFull,
+}
+
+impl fmt::Display for RegistrationError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        use RegistrationError::*;
+        f.write_str(match self {
+            InvalidKey => "expected a lowercase namespaced item identifier",
+            OutsideInitializer => "register items on the common initializer thread",
+            ForeignNamespace => "the item's namespace must match the mod ID",
+            Duplicate => "the item is already registered by this mod",
+            InvalidStackSize => "expected an item stack size from 1 to 99",
+            InvalidDurability => "expected positive item durability",
+            StackableDamageable => "a damageable item must have a stack size of one",
+            DescriptorFull => "item definitions exceed the 64 KiB limit",
+        })
+    }
+}
+
+impl std::error::Error for RegistrationError {}
+
+#[doc(hidden)]
+pub fn initialize(entries: &fabric_runtime::Entries, kind: i32, id: &'static str) -> i32 {
+    if kind != 1 || !fabric_bindings::CONTENT_ITEMS {
+        return fabric_runtime::initialize(entries, kind);
+    }
+    fabric_runtime::contain_unwind(|| {
+        phase::initialize(id, || fabric_runtime::initialize(entries, kind))
+    })
+    .unwrap_or(-2)
+}
+
+#[doc(hidden)]
+pub fn items(out: &mut [u8]) -> i32 {
+    phase::take(out)
+}
+
+fabric_bindings::if_content_item_use! {
+    #[doc(hidden)]
+    pub fn use_item<'local>(
+        java: &mut crate::java::Java<'_, 'local>,
+        slot: i32,
+        player: crate::java::JObject<'local>,
+        level: crate::java::JObject<'local>,
+        hand: i32,
+    ) -> crate::Result<i32> {
+        use fabric_bindings::{Context, raw};
+        let use_item = phase::handler(slot).ok_or(crate::FabricError::WrongObjectType)?;
+        if player.is_null() || level.is_null() {
+            return Err(crate::FabricError::NullPtr("item use"));
+        }
+        let player = java.env.cast_local::<raw::Player>(player)?;
+        let level = java.env.cast_local::<raw::Level>(level)?;
+        let bridge = java.env.new_local_ref(java.bridge)?;
+        let frame = Context::new(java.env, bridge, false);
+        let player = Player::new(&frame, player);
+        let level = Level::new(&frame, level);
+        Ok(use_item(&player, &level, InteractionHand::from_ordinal(hand))? as i32)
+    }
+}

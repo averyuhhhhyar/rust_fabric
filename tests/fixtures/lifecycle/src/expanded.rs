@@ -2,10 +2,12 @@
 use fabric::client::event::{
     ClientChunkEvents, ClientHotbarScrollEvents, ClientLevelEvents, ClientPlayConnectionEvents,
     ClientReceiveMessageEvents, ClientSendMessageEvents, ClientTickEvents, ScreenEvents,
+    ServerboundPlayChannelEvents,
 };
 use fabric::event::{
-    PlayerBlockBreakEvents, ServerChunkEvents, ServerEntityEvents, ServerLevelEvents,
-    ServerPlayConnectionEvents, ServerPlayerEvents, ServerTickEvents,
+    EntityElytraEvents, EntitySleepEvents, PlayerBlockBreakEvents, ServerChunkEvents,
+    ServerEntityEvents, ServerLevelEvents, ServerPlayConnectionEvents, ServerPlayerEvents,
+    ServerTickEvents,
 };
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -24,6 +26,12 @@ const ALLOW: u32 = 2048;
 const ALL_VOTES: u32 = 4096;
 const SCROLL: u32 = 8192;
 const BLOCK: u32 = 16384;
+const ELYTRA: u32 = 1 << 15;
+const CUSTOM_FLIGHT: u32 = 1 << 16;
+const BED: u32 = 1 << 17;
+const CHANNELS: u32 = 1 << 18;
+const ANONYMOUS: u32 = 1 << 19;
+const PROFILE: u32 = 1 << 20;
 static SEEN: AtomicU32 = AtomicU32::new(0);
 fn mark(flag: u32) {
     SEEN.fetch_or(flag, Ordering::Release);
@@ -51,11 +59,37 @@ pub fn check_client() {
             | ALLOW
             | ALL_VOTES
             | SCROLL
-            | BLOCK,
+            | BLOCK
+            | ELYTRA
+            | CUSTOM_FLIGHT
+            | BED
+            | CHANNELS
+            | ANONYMOUS
+            | PROFILE,
     );
 }
 
 pub fn common() {
+    // Both stopping policies must suppress later listeners inside Rust.
+    EntityElytraEvents::ALLOW.register(|entity| {
+        if entity.is_alive()? {
+            mark(ELYTRA);
+        }
+        Ok(false)
+    });
+    EntityElytraEvents::ALLOW.register(|_| panic!("flight veto was ignored"));
+    EntityElytraEvents::CUSTOM.register(|_, tick| Ok(tick));
+    EntityElytraEvents::CUSTOM.register(|_, tick| {
+        assert!(!tick);
+        mark(CUSTOM_FLIGHT);
+        Ok(false)
+    });
+    EntitySleepEvents::SET_BED_OCCUPATION_STATE.register(|entity, pos, state, occupied| {
+        if entity.is_alive()? && state.is_air()? && pos.y()? == 64 {
+            mark(BED);
+        }
+        Ok(occupied)
+    });
     ServerLevelEvents::LOAD.register(|server, level| {
         assert!(!level.is_client_side()?);
         assert_eq!(server.server_version()?, level.server()?.server_version()?);
@@ -160,6 +194,62 @@ pub fn client() {
             mark(ALL_VOTES);
         }
         Ok(true)
+    });
+    // Both nullable arguments are absent for anonymous chat. A profile
+    // without a signed message is another valid shape.
+    ClientReceiveMessageEvents::ALLOW_CHAT
+        .register(|message, _, _, _, _| Ok(message.string()? != "anonymous projection"));
+    ClientReceiveMessageEvents::ALLOW_CHAT.register_local(|message, signed, sender, _, time| {
+        match message.string()?.as_str() {
+            "anonymous projection" => {
+                assert!(signed.is_none() && sender.is_none());
+                assert!(time.with_java(|java, raw| {
+                    java.env.is_instance_of(
+                        raw,
+                        fabric::__private::jni::jni_str!(
+                            jni = ::fabric::__private::jni,
+                            "java/time/Instant"
+                        ),
+                    )
+                })?);
+                mark(ANONYMOUS);
+            }
+            "sender projection" => {
+                assert!(signed.is_none());
+                let profile = sender.expect("missing profile");
+                assert!(profile.with_java(|java, raw| {
+                    java.env.is_instance_of(
+                        raw,
+                        fabric::__private::jni::jni_str!(
+                            jni = ::fabric::__private::jni,
+                            "com/mojang/authlib/GameProfile"
+                        ),
+                    )
+                })?);
+                mark(PROFILE);
+            }
+            _ => {}
+        }
+        Ok(true)
+    });
+    ServerboundPlayChannelEvents::REGISTER.register_local(|_, _, _, channels| {
+        // Real channel updates can also arrive off-owner. The explicit
+        // invocation on the client thread must provide a live list.
+        if channels
+            .with_java(|java, raw| {
+                java.env.is_instance_of(
+                    raw,
+                    fabric::__private::jni::jni_str!(
+                        jni = ::fabric::__private::jni,
+                        "java/util/List"
+                    ),
+                )
+            })
+            .is_ok_and(|list| list)
+        {
+            mark(CHANNELS);
+        }
+        Ok(())
     });
     // Exercise two separate projected object slots on Rayon and a nullable
     // argument through a real Fabric callback.
