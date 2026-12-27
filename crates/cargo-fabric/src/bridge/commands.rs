@@ -287,6 +287,20 @@ mod tests {
     use fabric_codegen::usage::{Mode, Selection};
 
     #[test]
+    fn suggestions_check_the_server_before_live_player_access() -> Result<()> {
+        let plan = Selection::new(Mode::Selected, ["server.commands".to_owned()].into()).plan()?;
+        let java = context_source(&plan);
+        let (_, suggest) = java.split_once("SuggestionProviders.serverOnly(").unwrap();
+        let owner = suggest.find("!server.isSameThread()").unwrap();
+        let player = suggest.find("command.getSource().entity()").unwrap();
+        let stack = suggest.find("player.createCommandSourceStack()").unwrap();
+        let same = suggest.find("stack.getServer() != server").unwrap();
+        let dispatch = suggest.find("NativeBridge.commandDispatch(").unwrap();
+        assert!(owner < player && player < stack && stack < same && same < dispatch);
+        Ok(())
+    }
+
+    #[test]
     fn play_codec_and_receiver_are_selected_together() -> Result<()> {
         for key in ["server.play", "server.commands", "server.player_context"] {
             let plan = Selection::new(Mode::Selected, [key.to_owned()].into()).plan()?;

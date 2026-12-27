@@ -114,12 +114,14 @@ final class ServerCommands {
             };
             var arguments = Commands.argument("args", StringArgument.greedyString())
                 .executes(run)
-                .suggests(SuggestionProviders.serverOnly((_, command, builder) -> {
-                    if (!(command.getSource().entity() instanceof ServerPlayer player)) {
+                .suggests(SuggestionProviders.serverOnly((server, command, builder) -> {
+                    // Suggestions may run on a worker. Check the supplied owner
+                    // before accessing the player or constructing a live stack.
+                    if (!server.isSameThread() || !(command.getSource().entity() instanceof ServerPlayer player)) {
                         return Suggestions.empty();
                     }
                     var stack = player.createCommandSourceStack();
-                    if (!stack.getServer().isSameThread() || !permission.test(stack)) return Suggestions.empty();
+                    if (stack.getServer() != server || !permission.test(stack)) return Suggestions.empty();
                     var context = new ServerCommands(stack);
                     int offset = NativeBridge.commandDispatch(context, SUGGEST, name, builder.getRemaining());
                     String input = builder.getInput();
