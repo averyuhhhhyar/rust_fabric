@@ -498,6 +498,8 @@ public final class Check {
         retireFromNetwork(client, occupied);
         client.connection = occupied;
         tick(client);
+        totals(13, 0, 21, 0, 0, 0, 0, 3, 7);
+        reuseOwner();
         // Exercise exhaustion without billions of connections. This checked
         // JVM ends after this mode, so the counter cannot affect another test.
         var session = Class.forName("dev.rustfabric.samples.NativeBridge$Session");
@@ -511,7 +513,69 @@ public final class Check {
         } catch (ArithmeticException expected) {
             expect("generation after overflow", generation.getInt(null), Integer.MAX_VALUE);
         }
-        totals(13, 0, 21, 0, 0, 0, 0, 3, 7);
+        totals(18, 0, 51, 0, 0, 0, 0, 5, 9);
+    }
+
+    // Model a weak client disappearing without a close, without relying
+    // on the VM's choice of when to collect an unreachable owner.
+    private static void reuseOwner() throws ReflectiveOperationException, InterruptedException {
+        var abandoned = new Minecraft();
+        abandoned.player = new LocalPlayer(13);
+        tick(abandoned);
+        await(1, 34);
+        awaitCount(END_BUSY, 1);
+
+        var independent = new Minecraft();
+        independent.player = new LocalPlayer(19);
+        tick(independent);
+        independent.level = new ClientLevel();
+        tick(independent);
+        totals(14, 0, 34, 0, 0, 0, 0, 3, 7);
+        reads(independent.player, 0, 0, 0, 0);
+
+        var session = Class.forName("dev.rustfabric.samples.NativeBridge$Session");
+        var scope = session.getDeclaredMethod("scope", Object.class);
+        scope.setAccessible(true);
+        // Reusing a second, idle slot must not retire the active owner's
+        // permit. Leave both weak references clear for the next owner.
+        var idle = new Minecraft();
+        idle.player = new LocalPlayer(23);
+        tick(idle);
+        ((java.lang.ref.Reference<?>) scope.invoke(null, idle)).clear();
+        var other = new Minecraft();
+        other.player = new LocalPlayer(29);
+        tick(other);
+        totals(14, 0, 34, 0, 0, 0, 0, 3, 7);
+        reads(other.player, 0, 0, 0, 0);
+        ((java.lang.ref.Reference<?>) scope.invoke(null, abandoned)).clear();
+        ((java.lang.ref.Reference<?>) scope.invoke(null, other)).clear();
+        // A second weak owner may also disappear before its first tick.
+        ((java.lang.ref.Reference<?>) scope.invoke(null, new Minecraft())).clear();
+
+        var replacement = new Minecraft();
+        replacement.player = new LocalPlayer(17);
+        // The nested tick claims the reused owner first. The only slot
+        // is still busy so this is a retirement without a payload.
+        replacement.onConnection = () -> {
+            tick(replacement);
+            return null;
+        };
+        tick(replacement);
+        expect("one retirement on slot reuse", transitions.get(), 15);
+        await(6, 4);
+        awaitCount(END_BUSY, 0);
+        reads(replacement.player, 0, 0, 0, 0);
+        tick(replacement);
+        await(1, 51);
+        awaitCount(END_BUSY, 1);
+        retireFromNetwork(replacement, abandoned.connection);
+        for (int i = 0; i < 32; ++i) tick(replacement);
+        totals(17, 0, 51, 0, 0, 0, 0, 4, 8);
+        reads(replacement.player, 1, 0, 0, 0);
+        retireFromNetwork(replacement, replacement.connection);
+        await(6, 5);
+        awaitCount(END_BUSY, 0);
+        java.lang.ref.Reference.reachabilityFence(independent);
     }
 
     private static void scopes(Minecraft client) throws InterruptedException {
