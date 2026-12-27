@@ -9,6 +9,7 @@ use std::{collections::BTreeMap, fmt::Write};
 
 mod snapshot;
 
+const HEALTH: &str = "Float.floatToRawIntBits(player.getHealth())";
 const CLIENT: &str = "net.minecraft.client.Minecraft";
 const PLAYER: &str = "net.minecraft.client.player.LocalPlayer";
 const WORLD: &str = "net.minecraft.client.multiplayer.ClientLevel";
@@ -192,6 +193,7 @@ impl State {
                         ("selectedSlot", "player.getInventory().getSelectedSlot()")
                     }
                     Change::BlockPosition => ("blockPosition", "player.blockPosition().asLong()"),
+                    Change::Health => ("healthBits", HEALTH),
                     Change::ChunkPosition => ("chunkPosition", "player.chunkPosition().pack()"),
                 };
                 self.changes.insert(name, read);
@@ -335,6 +337,7 @@ fn switches(count: usize, methods: &mut String) -> String {
 
 #[derive(Default)]
 struct Invocation {
+    shared_health: bool,
     fields: String,
     context: String,
     scratch: String,
@@ -444,23 +447,35 @@ impl Invocation {
 
     /// Cache the value, never the decision. Listener baselines and delivery
     /// limits remain independent. A nested getter uses its own scratch frame.
-    fn changes(&mut self, state: &State) {
+    fn changes(&mut self, state: &State, groups: &[Filter]) {
         if state.changes.is_empty() {
             return;
         }
         self.scratch
             .push_str("                private int sampled;\n");
-        self.prepare
-            .push_str("                if (frame.size > 1) frame.sampled = 0;\n");
+        // A single listener can both compare and capture the same field.
+        self.shared_health = state.changes.contains_key("healthBits")
+            && groups.iter().any(|group| group.snapshot.health);
+        let guard = if self.shared_health {
+            ""
+        } else {
+            "if (frame.size > 1) "
+        };
+        writeln!(self.prepare, "                {guard}frame.sampled = 0;").unwrap();
         for (index, (name, read)) in state.changes.iter().enumerate() {
             let flag = 1 << index;
+            let cache = if self.shared_health && *name == "healthBits" {
+                "true"
+            } else {
+                "size > 1"
+            };
             writeln!(
                 self.scratch,
                 r"                private long {name};
                 private long {name}({PLAYER} player) {{
-                    if (size > 1 && (sampled & {flag}) != 0) return {name};
+                    if ({cache} && (sampled & {flag}) != 0) return {name};
                     long value = {read};
-                    if (size > 1) {{
+                    if ({cache}) {{
                         {name} = value;
                         sampled |= {flag};
                     }}
@@ -719,7 +734,7 @@ pub(super) fn tick(
     let mut invocation = Invocation::default();
     invocation.inputs(&state, groups, epoch);
     invocation.timers(&state, epoch);
-    invocation.changes(&state);
+    invocation.changes(&state, groups);
     invocation.tests(&mut state, groups, screen);
     let select = switches(groups.len(), &mut state.methods);
     let fire = fire(event, groups, layout, &mut invocation);
@@ -958,6 +973,22 @@ mod tests {
         assert!(!source.contains("player.blockPosition()"));
         let limited = source.split_once("if (delivered[slot] >= 2L)").unwrap().1;
         assert!(limited.contains("frame.selectedSlot(player)"));
+        Ok(())
+    }
+
+    #[test]
+    fn health_snapshots_reuse_the_first_change_sample_even_for_one_listener() -> Result<()> {
+        let plain = selected(&["filter.38.player.every_2.snapshot_8"])?;
+        assert!(!plain.contains("healthBits") && !plain.contains("frame.sampled"));
+        let change = selected(&["filter.38.player.health.snapshot_8"])?;
+        assert_eq!(change.matches("player.getHealth()").count(), 1);
+        assert_eq!(change.matches("frame.healthBits(player)").count(), 2);
+        assert!(
+            change
+                .lines()
+                .any(|line| line.trim() == "frame.sampled = 0;")
+        );
+        assert!(change.contains("fire(38, source, tail, first, health)"));
         Ok(())
     }
 

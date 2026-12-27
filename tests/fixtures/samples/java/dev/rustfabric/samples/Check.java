@@ -68,6 +68,68 @@ public final class Check {
         reads(client.player, 0, 2, 0, 0);
     }
 
+    private static long bits(float value) {
+        return Integer.toUnsignedLong(Float.floatToRawIntBits(value));
+    }
+
+    private static void vitals(Minecraft client) {
+        var player = client.player;
+        player.healthPoints = 0f;
+        tick(client);
+        tick(client);
+        totals(0, 0, 0, 0, 0);
+
+        // One listener both tests and consumes the original sample.
+        player.healthPoints = -0f;
+        player.onHealth = () -> player.healthPoints = 2f;
+        tick(client);
+        totals(1, 1, bits(-0f), 0, 0);
+        reads(player, 0, 0, 0, 3);
+        tick(client);
+        totals(2, 2, bits(2f), 0, 0);
+
+        float first = Float.intBitsToFloat(0x7fc00001);
+        float second = Float.intBitsToFloat(0x7fc00002);
+        player.healthPoints = first;
+        tick(client);
+        tick(client);
+        totals(3, 3, bits(first), 1, bits(first));
+        player.healthPoints = second;
+        tick(client);
+        totals(4, 4, bits(second), 2, bits(second));
+
+        // Nested selection finishes first. The suspended frame still
+        // delivers its own health and shares it with its later listener.
+        player.healthPoints = 4.5f;
+        player.onHealth = () -> {
+            player.healthPoints = 6f;
+            tick(client);
+            totals(5, 5, bits(6f), 2, bits(second));
+        };
+        tick(client);
+        totals(6, 6, bits(4.5f), 3, bits(4.5f));
+        tick(client);
+        totals(7, 7, bits(6f), 3, bits(4.5f));
+        reads(player, 0, 0, 0, 10);
+
+        client.level = new ClientLevel();
+        player.healthPoints = 12f;
+        tick(client);
+        client.player = new LocalPlayer(25);
+        tick(client);
+        client.player = null;
+        tick(client);
+        client.player = player;
+        player.healthPoints = 15f;
+        tick(client);
+        totals(7, 7, bits(6f), 3, bits(4.5f));
+        reads(player, 0, 0, 0, 12);
+        player.healthPoints = 20f;
+        tick(client);
+        totals(8, 8, bits(20f), 4, bits(20f));
+        reads(player, 0, 0, 0, 13);
+    }
+
     private static void mixed(Minecraft client) {
         var previous = client.player;
         tick(client);
@@ -661,6 +723,7 @@ public final class Check {
             case "count" -> inventory(client, false);
             case "identity" -> inventory(client, true);
             case "motion" -> motion(client);
+            case "vitals" -> vitals(client);
             case "mixed", "full" -> mixed(client);
             case "pending", "gated" -> pending(client);
             case "admission" -> admission(client);

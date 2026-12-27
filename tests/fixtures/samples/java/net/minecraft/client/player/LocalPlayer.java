@@ -10,7 +10,8 @@ public final class LocalPlayer extends dev.rustfabric.samples.Projected.LocalPla
     public final Inventory inventory = new Inventory();
     public boolean sneak, sprint, creative, ground;
     public int positions, velocities, health, inventories;
-    public Runnable onId, onVelocity, onInventory;
+    public Runnable onId, onVelocity, onInventory, onHealth;
+    public float healthPoints;
 
     public LocalPlayer(int id) {
         this.id = id;
@@ -19,6 +20,7 @@ public final class LocalPlayer extends dev.rustfabric.samples.Projected.LocalPla
 
     public void update(int value) {
         this.value = value;
+        healthPoints = value * 0.25f;
         inventory.stack.count = value;
     }
 
@@ -57,7 +59,11 @@ public final class LocalPlayer extends dev.rustfabric.samples.Projected.LocalPla
     public float getHealth() {
         checkThread();
         ++health;
-        return value * 0.25f;
+        float result = healthPoints;
+        var callback = onHealth;
+        onHealth = null;
+        if (callback != null) callback.run();
+        return result;
     }
 
     public Inventory getInventory() {

@@ -198,6 +198,7 @@ exclusive!(Change, "change", 64);
 exclusive!(Slot, "slot", 128);
 exclusive!(Position, "position", 128);
 exclusive!(Chunk, "chunk", 128);
+exclusive!(Health, "health", 128);
 
 pub(super) struct Registration<const ID: i32, P>(PhantomData<P>);
 impl<const ID: i32, P: Program> Registration<ID, P> {

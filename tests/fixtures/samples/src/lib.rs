@@ -40,7 +40,11 @@ impl ClientModInitializer for Samples {
         } else if cfg!(feature = "admission") {
             admission::install();
         } else if cfg!(feature = "mixed") {
-            mixed();
+            if std::env::var("RUST_FABRIC_TICKS").as_deref() == Ok("vitals") {
+                health_changes();
+            } else {
+                mixed();
+            }
         } else if cfg!(feature = "pending") {
             pending();
         } else if cfg!(feature = "motion") {
@@ -79,6 +83,30 @@ fn coordinates([x, y, z]: [f64; 3]) -> i64 {
     assert_eq!(y.to_bits(), (-0.0_f64).to_bits());
     assert_eq!(z, x + 0.25);
     x as i64
+}
+
+fn health_changes() {
+    let tick = ClientTickEvents::END_CLIENT_TICK.require_player();
+    let health = Player::health();
+    let attached = std::cell::Cell::new(false);
+    tick.changed(health)
+        .snapshot(health)
+        .register_local(move |value| {
+            add(0, 1);
+            TOTALS[1].store(i64::from(value.to_bits()), Ordering::Release);
+            // Begin the second listener's baseline on the next source tick.
+            if !attached.replace(true) {
+                tick.changed(health)
+                    .every::<2>()
+                    .snapshot(health)
+                    .register_local(|sample| {
+                        add(2, 1);
+                        TOTALS[3].store(i64::from(sample.to_bits()), Ordering::Release);
+                        Ok(())
+                    });
+            }
+            Ok(())
+        });
 }
 
 fn mixed() {

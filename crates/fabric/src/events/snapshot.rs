@@ -4,8 +4,8 @@ use super::{
     Key, Tick,
     client::ClientEvent,
     client_local,
-    filter::Player,
-    program::{Capture, Program, Registration, Step},
+    filter::{Observed, Player},
+    program::{Capture, Health, Program, Registration, Step},
 };
 use fabric_bindings::{EventSamples, InventorySnapshot};
 use fabric_runtime::jni::errors::Result;
@@ -71,13 +71,15 @@ field!(
     4,
     "Delta movement as [x, y, z]."
 );
-field!(
-    HealthField,
-    health,
-    f32,
-    8,
-    "Current health in health points."
-);
+
+impl sealed::Select for Observed<Health> {}
+impl Snapshot for Observed<Health> {
+    type Output = f32;
+    const FIELDS: u8 = 8;
+    fn read(values: &EventSamples) -> Result<f32> {
+        values.health()
+    }
+}
 
 macro_rules! tuple {
     ($($element:ident),+) => {
@@ -197,6 +199,22 @@ mod tests {
 
     fn key<const ID: i32, P: Program, S: Snapshot>(_: SnapshotTick<ID, P, S>) -> Key {
         SnapshotTick::<ID, P, S>::key::<false>()
+    }
+
+    #[test]
+    fn health_is_both_a_change_key_and_a_snapshot_field() {
+        fn select<S: Snapshot<Output = f32>>(field: S) -> Key {
+            key(ClientTickEvents::END_CLIENT_TICK
+                .require_player()
+                .snapshot(field))
+        }
+        let health = Player::health();
+        assert_eq!(std::mem::size_of_val(&health), 0);
+        let plain = select(health);
+        let event = ClientTickEvents::END_CLIENT_TICK.require_player();
+        let changes = key(event.changed(health).snapshot(health));
+        assert!(plain.label.contains("filter.38.player.snapshot_8"));
+        assert!(changes.label.contains("filter.38.player.health.snapshot_8"));
     }
 
     #[test]

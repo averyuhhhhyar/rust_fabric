@@ -84,6 +84,7 @@ pub enum Change {
     SelectedSlot,
     BlockPosition,
     ChunkPosition,
+    Health,
 }
 
 #[derive(Debug, Default, Serialize)]
@@ -295,6 +296,7 @@ fn parse(api: &Projection, event: &Event, key: &str, ops: &str) -> Result<Filter
             "world" if client && !filter.world => filter.world = true,
             "slot" if client => assign(&mut t.changed, Change::SelectedSlot, "changed")?,
             "position" if client => assign(&mut t.changed, Change::BlockPosition, "changed")?,
+            "health" if client => assign(&mut t.changed, Change::Health, "changed")?,
             "chunk" if client => assign(&mut t.changed, Change::ChunkPosition, "changed")?,
             "and" | "or" => {
                 let b = stack.pop().context("missing right predicate")?;
@@ -499,6 +501,21 @@ mod tests {
     }
 
     #[test]
+    fn observed_health_uses_a_scalar_only_for_an_owned_snapshot() -> Result<()> {
+        for (key, live, width) in [
+            ("filter.38.player.health", true, (3, 1)),
+            ("filter.38.player.health.snapshot_8", false, (2, 2)),
+        ] {
+            let plan = Selection::new(Mode::Selected, [key.to_owned()].into()).plan()?;
+            assert_eq!(plan.filters[&38][0].timing.changed, Some(Change::Health));
+            assert_eq!(plan.has_type("LocalPlayer"), live);
+            assert_eq!((plan.layout.objects, plan.layout.scalars), width);
+            assert!(!plan.includes("snapshot.Inventory"));
+        }
+        Ok(())
+    }
+
+    #[test]
     fn a_temporal_registration_works_on_every_tick_source() -> Result<()> {
         let api = crate::projection();
         let catalog = crate::catalog();
@@ -537,6 +554,10 @@ mod tests {
             "filter.38.not",
             "filter.38.player.player",
             "filter.38.position",
+            "filter.38.health",
+            "filter.38.player.health.slot",
+            "filter.38.player.health.health",
+            "filter.63.health",
             "filter.38.exit.enter",
             "filter.38.sneaking",
             "filter.38.sneaking.or.when",

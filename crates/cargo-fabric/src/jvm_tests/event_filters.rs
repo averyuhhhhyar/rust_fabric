@@ -99,13 +99,18 @@ fn checked_snapshot_filters() -> Result<()> {
         };
         ensure!((plan.layout.objects, plan.layout.scalars) == shape);
         let jar = bridge::package(&tools, &project, &[lib], &format!("-{mode}"))?;
+        let cases: &[&str] = if mode == "mixed" {
+            &["mixed", "vitals"]
+        } else {
+            &[mode]
+        };
         execute(
             &tools,
             &project,
             jar,
             "samples",
             "dev.rustfabric.samples.Check",
-            &[mode],
+            cases,
             Adapter::Instrumented,
         )?;
     }

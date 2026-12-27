@@ -119,7 +119,27 @@ dimension!(Overworld, Nether, TheEnd);
 /// current player. The first observation establishes the comparison baseline.
 #[must_use]
 pub struct Observed<T>(PhantomData<fn() -> T>);
+impl<T> Copy for Observed<T> {}
+impl<T> Clone for Observed<T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
 impl Player {
+    /// Observe or snapshot health in points. Changes compare the exact
+    /// floating-point bits, distinguishing signed zeros and NaN payloads.
+    ///
+    /// ```
+    /// use fabric::{client::event::ClientTickEvents, event::filter::Player};
+    /// ClientTickEvents::END_CLIENT_TICK.require_player()
+    ///     .changed(Player::health()).snapshot(Player::health())
+    ///     .register(|health| { println!("Health is now {health}"); Ok(()) });
+    /// ```
+    pub const fn health() -> Observed<program::Health> {
+        Observed(PhantomData)
+    }
+
     pub const fn selected_slot() -> Observed<program::Slot> {
         Observed(PhantomData)
     }

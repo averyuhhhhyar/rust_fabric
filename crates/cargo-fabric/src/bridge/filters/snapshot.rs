@@ -85,9 +85,17 @@ if ((frame.requested & {}) != 0) {{
             payload.vector(Snapshot::VELOCITY, "getDeltaMovement", ["vx", "vy", "vz"]);
         }
         if fields.health {
-            writeln!(payload.code,
-                "long health = (frame.requested & {}) == 0 ? 0L : Float.floatToRawIntBits(player.getHealth());",
-                Snapshot::HEALTH).unwrap();
+            let read = if inv.shared_health {
+                "frame.healthBits(player)"
+            } else {
+                super::HEALTH
+            };
+            writeln!(
+                payload.code,
+                "long health = (frame.requested & {}) == 0 ? 0L : {read};",
+                Snapshot::HEALTH
+            )
+            .unwrap();
             payload.scalars.push("health");
         }
         if fields.overflow() != 0 {
