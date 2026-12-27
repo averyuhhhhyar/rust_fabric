@@ -4,6 +4,8 @@
 //! Block inputs shared by patterns, masks and fuzzy random-state choices.
 //! A hand or primary position captures a value when the input is parsed.
 //! Never memoize those names as stable block IDs in the player's catalog.
+mod tag;
+
 use super::{BlockCatalog, Error, Result, block_spec, mask::resolve_properties, split_state};
 use crate::{
     math::BlockVector3 as Point,
@@ -69,6 +71,7 @@ type Snapshot = (StateId, Option<Arc<[u8]>>);
 pub(super) struct Reader {
     primary: Option<Point>,
     captured: Option<Snapshot>,
+    budget: tag::Budget,
     access: Access,
 }
 
@@ -85,6 +88,7 @@ impl Reader {
         Self {
             primary,
             captured: None,
+            budget: tag::Budget::new(),
             access,
         }
     }
@@ -115,13 +119,44 @@ impl Reader {
         input: &str,
         arg: Argument<'_>,
     ) -> Result<Parsed> {
-        let block = self.resolve(blocks, source, input, arg)?;
+        let (raw, suffix) = extra(block_spec(input));
+        let block = if let Some(name) = legacy(raw) {
+            Parsed {
+                state: blocks.state(source, name, arg.label())?,
+                tag: None,
+                fixed: None,
+            }
+        } else {
+            let sections = sections(raw, arg)?;
+            let mut block = self.resolve(blocks, source, input, arg, &sections)?;
+            if let Some(text) = sections.tag {
+                self.budget.apply(source, &mut block, text, input, arg)?;
+            }
+            block
+        };
         self.access.validate(arg, input, |query| {
             Ok(match query {
                 Query::AnyBlock => source.has_permission("worldedit:anyblock")?,
                 Query::Banned => source.with_java(|java| disallowed(java, block.state.raw()))?,
             })
         })?;
+        if let Some(extra) = suffix {
+            if block.tag.is_some() || raw.contains('{') {
+                return Err(arg.invalid(format!(
+                    "NBT data cannot be combined with '|' extra data, found '{extra}'"
+                )));
+            }
+            // Resolve aliases first, including legacy IDs for signs and heads.
+            // Do not silently discard unsupported legacy block entity data.
+            let (kind, _) = split_state(&blocks.info(source, block.state)?.name);
+            if kind.ends_with("_sign")
+                || kind.ends_with("_head")
+                || kind.ends_with("_skull")
+                || kind.ends_with("spawner")
+            {
+                return Err(arg.invalid("Legacy block entity data is unsupported."));
+            }
+        }
         Ok(block)
     }
 
@@ -131,37 +166,9 @@ impl Reader {
         source: &mut Context,
         input: &str,
         arg: Argument<'_>,
+        sections: &Sections<'_>,
     ) -> Result<Parsed> {
-        let trimmed = block_spec(input);
-        let raw = if trimmed.contains([';', '|']) {
-            let parts = split_outside_brackets(trimmed, |c| matches!(c, ';' | '|'));
-            let name = parts[0];
-            // Do not discard unimplemented legacy entity data.
-            let kind = name
-                .split(['[', '{'])
-                .next()
-                .unwrap_or_default()
-                .to_ascii_lowercase();
-            if parts[1..].iter().any(|s| !s.is_empty())
-                && (kind.ends_with("_sign")
-                    || kind.ends_with("_head")
-                    || kind.ends_with("_skull")
-                    || kind.ends_with("spawner"))
-            {
-                return Err(arg.invalid("Legacy block entity data is unsupported."));
-            }
-            name
-        } else {
-            trimmed
-        };
-        if let Some(name) = legacy(raw) {
-            return Ok(Parsed {
-                state: blocks.state(source, name, arg.label())?,
-                tag: None,
-                fixed: None,
-            });
-        }
-        let (ty, props) = sections(raw, arg)?;
+        let Sections { ty, props, .. } = *sections;
         let (base, tag, inherited) = match ty.to_ascii_lowercase().as_str() {
             "hand" | "offhand" => {
                 let (key, side) = if ty.eq_ignore_ascii_case("hand") {
@@ -294,43 +301,71 @@ fn legacy(input: &str) -> Option<&'static str> {
     })
 }
 
-fn sections<'a>(input: &'a str, arg: Argument<'_>) -> Result<(&'a str, Option<&'a str>)> {
-    let (ty, values) = if let Some(start) = input.find(['[', '{']) {
-        let index = input[..start].encode_utf16().count();
-        let bracket = input.as_bytes()[start] == b'[';
-        if start + 1 == input.len() {
-            let mark = if bracket { "bracket" } else { "brace" };
+#[derive(Debug, PartialEq)]
+struct Sections<'a> {
+    ty: &'a str,
+    props: Option<&'a str>,
+    tag: Option<&'a str>,
+}
+
+fn sections<'a>(input: &'a str, arg: Argument<'_>) -> Result<Sections<'a>> {
+    let mut cursor = input.find(['[', '{']).unwrap_or(input.len());
+    let ty = &input[..cursor];
+    let mut take = |opening: u8| -> Result<Option<&'a str>> {
+        if input.as_bytes().get(cursor) != Some(&opening) {
+            return Ok(None);
+        }
+        let index = input[..cursor].encode_utf16().count();
+        let state = opening == b'[';
+        if cursor + 1 == input.len() {
+            let mark = if state { "bracket" } else { "brace" };
             return Err(arg.invalid(format!("Invalid format. Hanging {mark} at '{index}'.")));
         }
         let end = find_matching_close_bracket(input, index)
             .and_then(|n| byte_index(input, n))
             .ok_or_else(|| {
-                arg.invalid(if bracket {
+                arg.invalid(if state {
                     "State is missing trailing ']'"
                 } else {
                     "NBT is missing trailing '}'"
                 })
             })?;
-        if !bracket || input[end + 1..].starts_with('{') {
-            return Err(arg.invalid("Inline block entity data is unsupported."));
-        }
-        let tail = &input[end + 1..];
-        if !tail.is_empty() {
-            let reason = if tail.starts_with('[') {
-                format!("Only one block state section is allowed, found '{tail}'")
-            } else {
-                format!("Unexpected text after block: '{tail}'")
-            };
-            return Err(arg.unknown(reason));
-        }
-        (&input[..start], Some(&input[start + 1..end]))
-    } else {
-        (input, None)
+        let body = if state {
+            &input[cursor + 1..end]
+        } else {
+            &input[cursor..=end]
+        };
+        cursor = end + 1;
+        Ok(Some(body))
     };
+    let props = take(b'[')?;
+    let tag = take(b'{')?;
+    let tail = &input[cursor..];
+    if !tail.is_empty() {
+        let reason = match tail.as_bytes()[0] {
+            b'[' if props.is_none() => {
+                format!("Block state must come before NBT data, found '{tail}'")
+            }
+            b'[' => format!("Only one block state section is allowed, found '{tail}'"),
+            b'{' => format!("Only one NBT section is allowed, found '{tail}'"),
+            _ => format!("Unexpected text after block: '{tail}'"),
+        };
+        return Err(arg.unknown(reason));
+    }
     if ty.is_empty() {
         return Err(arg.invalid(format!("Missing block type in '{input}'")));
     }
-    Ok((ty, values))
+    Ok(Sections { ty, props, tag })
+}
+
+/// Keep the first extra field for diagnostics, ignoring trailing blanks.
+fn extra(input: &str) -> (&str, Option<&str>) {
+    if !input.contains([';', '|']) {
+        return (input, None);
+    }
+    let parts = split_outside_brackets(input, |c| matches!(c, ';' | '|'));
+    let suffix = parts[1..].iter().any(|s| !s.is_empty()).then(|| parts[1]);
+    (parts[0], suffix)
 }
 
 fn fields(
@@ -425,10 +460,50 @@ mod tests {
     }
 
     #[test]
+    fn compound_bounds_keep_quoted_delimiters_and_defer_syntax_errors() {
+        let arg = Argument::Pattern("<pattern>");
+        let literal = r#"chest[facing=east]{a:"🙂;|}",b:[B;1b,2b]}"#;
+        assert_eq!(extra(literal), (literal, None));
+        assert_eq!(
+            sections(literal, arg).unwrap(),
+            Sections {
+                ty: "chest",
+                props: Some("facing=east"),
+                tag: Some(r#"{a:"🙂;|}",b:[B;1b,2b]}"#)
+            }
+        );
+        assert_eq!(extra("barrel{a:1}|;"), ("barrel{a:1}", None));
+        assert_eq!(extra("chest{a:1}|;foo"), ("chest{a:1}", Some("")));
+        assert_eq!(sections("bad{}", arg).unwrap().tag, Some("{}"));
+        for (value, error) in [
+            (
+                "chest[facing=east]{",
+                "Invalid format. Hanging brace at '18'.",
+            ),
+            ("chest{X:1", "NBT is missing trailing '}'"),
+            (
+                "stone{X:1}{Y:2}",
+                "Only one NBT section is allowed, found '{Y:2}'",
+            ),
+            (
+                "stone{X:1}[q=w]",
+                "Block state must come before NBT data, found '[q=w]'",
+            ),
+            ("stone{X:1}other", "Unexpected text after block: 'other'"),
+        ] {
+            assert_eq!(reason(sections(value, arg)), error, "{value}");
+        }
+    }
+
+    #[test]
     fn sections_count_utf16_units_and_keep_the_invalid_suffix() {
         assert_eq!(
             sections("oak_log[axis=z]", Argument::Pattern("test")).unwrap(),
-            ("oak_log", Some("axis=z"))
+            Sections {
+                ty: "oak_log",
+                props: Some("axis=z"),
+                tag: None
+            }
         );
         for (input, error) in [
             ("[", "Invalid format. Hanging bracket at '0'."),

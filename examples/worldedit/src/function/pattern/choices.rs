@@ -56,7 +56,7 @@ pub(super) fn choices(
             .collect();
         let (_, canonical) = split_state(&blocks.info(source, id)?.name);
         if fields.len() == canonical.split(',').filter(|s| !s.is_empty()).count() {
-            return Ok(Pattern::Block(id));
+            return Ok(Pattern::literal(parsed));
         }
         (String::new(), true, id.raw(), fields.join(","))
     };
