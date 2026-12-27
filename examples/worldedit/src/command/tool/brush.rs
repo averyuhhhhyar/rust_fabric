@@ -9,6 +9,7 @@ mod item;
 mod morph;
 mod operation;
 mod smooth;
+mod splatter;
 mod stamp;
 use super::{block_item_error, player};
 use crate::{
@@ -284,7 +285,7 @@ impl Brush {
 fn splatter_accepts(delta: Point, radius: f64, decay: i32, sample: f64) -> bool {
     let square = |n: i32| f64::from(n).powi(2);
     let distance = square(delta.x) + square(delta.y) + square(delta.z);
-    sample > distance / (radius * radius) * (f64::from(decay) / 10.) * 2.
+    splatter::accepts(distance, radius, f64::from(decay) / 10., sample)
 }
 
 /// EditSession evaluates the pattern before a destination mask rejects

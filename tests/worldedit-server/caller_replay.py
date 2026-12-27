@@ -47,6 +47,7 @@ OBSERVATIONS = {
     "PaginationChecks": 29,
     "ArgumentChecks": 23,
     "HelpChecks": 24,
+    "MaskChecks": 20,
     "ConfigurationChecks": 18,
     "AssetChecks": 16,
     "SchematicChecks": 12,
@@ -350,6 +351,20 @@ CHECKS = {
         "com.sk89q.worldedit.world.NullWorld",
         "com.sk89q.worldedit.world.RegenOptions",
         "com.sk89q.worldedit.world.RegenOptions$Builder",
+    ],
+    "MaskChecks": [
+        "com.sk89q.worldedit.function.mask.BiomeMask2D",
+        "com.sk89q.worldedit.function.mask.BlockStateMask",
+        "com.sk89q.worldedit.function.mask.BoundedHeightMask",
+        "com.sk89q.worldedit.function.mask.MaskIntersection",
+        "com.sk89q.worldedit.function.mask.MaskIntersection2D",
+        "com.sk89q.worldedit.function.mask.MaskUnion",
+        "com.sk89q.worldedit.function.mask.MaskUnion2D",
+        "com.sk89q.worldedit.function.mask.OffsetMask",
+        "com.sk89q.worldedit.function.mask.OffsetMask2D",
+        "com.sk89q.worldedit.function.mask.SplatterMask",
+        "com.sk89q.worldedit.function.mask.SplatterMask2D",
+        "com.sk89q.worldedit.session.request.RequestExtent",
     ],
     "ConfigurationChecks": [
         "com.sk89q.worldedit.LocalConfiguration",
@@ -700,6 +715,7 @@ def check_declarations(name, original, candidate):
 # Only API owners whose exercised implementation must delegate to Rust.
 # Ordinary record and JNBT view classes may be equivalent JVM bytecode.
 EXPORTS = {
+    "MaskChecks": ("Splatter", "SplatterMask"),
     "SchematicChecks": ("SchematicPaths", "SchematicsManager"),
     "AssetChecks": ("AssetColors", "ImageHeightmap"),
     "CommonRegistryChecks": ("PlatformSelection", "PlatformManager"),

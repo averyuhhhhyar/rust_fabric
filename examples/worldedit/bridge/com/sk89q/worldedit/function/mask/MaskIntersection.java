@@ -29,12 +29,17 @@ public class MaskIntersection extends AbstractMask {
 
     @Override
     public Mask2D toMask2D() {
-        var columns = new java.util.ArrayList<Mask2D>();
-        for (var mask : masks) {
+        return columns(masks, MaskIntersection2D::new);
+    }
+
+    static Mask2D columns(Collection<Mask> source,
+                          java.util.function.Function<Collection<Mask2D>, Mask2D> combine) {
+        var columns = new java.util.ArrayList<Mask2D>(source.size());
+        for (var mask : source) {
             var column = mask.toMask2D();
             if (column == null) return null;
             columns.add(column);
         }
-        return new MaskIntersection2D(columns);
+        return combine.apply(columns);
     }
 }

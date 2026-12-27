@@ -33,4 +33,6 @@ public class BlockStateMask extends AbstractExtentMask {
         }
         return true;
     }
+
+    @Override public Mask2D toMask2D() { return null; }
 }

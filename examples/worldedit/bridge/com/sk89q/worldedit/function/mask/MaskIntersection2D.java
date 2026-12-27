@@ -9,7 +9,7 @@ import java.util.Collection;
 import java.util.HashSet;
 import java.util.Set;
 
-public class MaskIntersection2D extends AbstractMask2D {
+public class MaskIntersection2D implements Mask2D {
     private final Set<Mask2D> masks = new HashSet<>();
 
     public MaskIntersection2D(Collection<Mask2D> values) { masks.addAll(values); }
