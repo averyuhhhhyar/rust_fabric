@@ -47,7 +47,7 @@ fi
 mkdir "$base/bin" "$base/install-target"
 unset CARGO_BUILD_TARGET CARGO_BUILD_TARGET_DIR CARGO_BUILD_BUILD_DIR CARGO_TARGET_DIR
 cargo install --locked --debug --path crates/cargo-fabric --root "$base" --target-dir "$base/install-target"
-for tool in cc gcc as ar ld ld.bfd git grep sed tee touch mkdir ln rm; do
+for tool in cc gcc as ar ld ld.bfd git grep sed tee touch mkdir ln rm cp; do
     ln -s "$(command -v "$tool")" "$base/bin/$tool"
 done
 unset JAVA_HOME JDK_HOME GRADLE_HOME RUST_FABRIC_JDK
@@ -115,6 +115,9 @@ cargo fabric "${network[@]}" test --jar target/fabric/cold-mod-0.1.0-dev.jar
     # target/ is unavailable. A file blocks accidental writes even as root.
     mkdir "$base/elsewhere"
     cd "$base/elsewhere"
+    # Keep the scaffold's rustflags so Cargo can reuse the test dependencies.
+    mkdir .cargo
+    cp "$base/cold-mod/.cargo/config.toml" .cargo/
     : > target
     cargo fabric --offline test --manifest-path "$base/cold-mod/Cargo.toml" \
         --jar "$base/cold-mod/$release_jar"
