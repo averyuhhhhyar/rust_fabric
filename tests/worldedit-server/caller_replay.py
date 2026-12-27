@@ -27,7 +27,7 @@ OBSERVATIONS = {
     "BundledChecks": 7,
     "LifecycleChecks": 4,
     "ProxyChecks": 9,
-    "ToolChecks": 14,
+    "ToolChecks": 22,
     "SelectorChecks": 5,
     "RoundChecks": 7,
     "ConvexChecks": 8,
@@ -119,6 +119,10 @@ CHECKS = {
     "ToolChecks": [
         "com.sk89q.worldedit." + name
         for name in (
+            "command.tool.AreaPickaxe",
+            "command.tool.FloodFillTool",
+            "command.tool.RecursivePickaxe",
+            "command.tool.StackTool",
             "command.tool.BlockReplacer",
             "command.tool.BlockTool",
             "command.tool.DistanceWand",
@@ -827,6 +831,8 @@ BRIDGE = "dev.rustfabric.examples.worldedit.NativeBridge"
 def check_native_owners(name, pair, stock, candidate):
     export, adapter = EXPORTS[name]
     required = {BRIDGE, f"dev.rustfabric.worldedit.{export}"}
+    if name == "ToolChecks":
+        required.add("dev.rustfabric.worldedit.MiningPlan")
     if name == "AssetChecks":
         required.add("dev.rustfabric.worldedit.FileNames")
         required.add("dev.rustfabric.worldedit.PlatformSelection")

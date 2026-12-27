@@ -167,6 +167,8 @@ class Replay(unittest.TestCase):
                         with zipfile.ZipFile(jar, "w") as archive:
                             archive.writestr(member, data)
                     required = [BRIDGE, "dev.rustfabric.worldedit." + export]
+                    if name == "ToolChecks":
+                        required.append("dev.rustfabric.worldedit.MiningPlan")
                     if name == "AssetChecks":
                         required.append("dev.rustfabric.worldedit.FileNames")
                         required.append("dev.rustfabric.worldedit.PlatformSelection")

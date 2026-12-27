@@ -7,7 +7,11 @@ import com.sk89q.worldedit.LocalSession;
 import com.sk89q.worldedit.WorldEdit;
 import com.sk89q.worldedit.blocks.BaseItemStack;
 import com.sk89q.worldedit.command.tool.BlockReplacer;
+import com.sk89q.worldedit.command.tool.AreaPickaxe;
 import com.sk89q.worldedit.command.tool.BlockTool;
+import com.sk89q.worldedit.command.tool.FloodFillTool;
+import com.sk89q.worldedit.command.tool.RecursivePickaxe;
+import com.sk89q.worldedit.command.tool.StackTool;
 import com.sk89q.worldedit.command.tool.DistanceWand;
 import com.sk89q.worldedit.command.tool.LongRangeBuildTool;
 import com.sk89q.worldedit.extent.inventory.BlockBag;
@@ -282,7 +286,18 @@ public final class ToolChecks {
         };
         var level = new NullWorld() {
             @Override public int getMaxY() { return 320; }
-            @Override public BlockState getBlock(BlockVector3 p) { return p.y() == 11 ? stone : air; }
+            @Override public BlockState getBlock(BlockVector3 p) {
+                if (p.y() == 18) return BlockType.REGISTRY.get("bedrock").getDefaultState();
+                return p.y() == 11 ? stone : air;
+            }
+            @Override public void simulateBlockMine(BlockVector3 point) { trace.add("mine " + point); }
+            @SuppressWarnings("deprecation")
+            @Override public boolean queueBlockBreakEffect(Platform server, BlockVector3 point,
+                    BlockType type, double priority) {
+                assert server == platform && type == stone.getBlockType();
+                trace.add("effect " + point + " " + priority);
+                return true;
+            }
             @Override public BaseBlock getFullBlock(BlockVector3 p) { return getBlock(p).toBaseBlock(); }
             @Override public <T extends BlockStateHolder<T>> boolean setBlock(BlockVector3 p, T b, SideEffectSet s) {
                 trace.add("set " + p + " " + b.getBlockType().id());
@@ -345,6 +360,62 @@ public final class ToolChecks {
             assert expected == failure && editor.getWorldOverride() == world;
         }
         record("tool-failure");
+
+        editor.setBlockChangeLimit(100);
+        var area = new AreaPickaxe(1);
+        var recursive = new RecursivePickaxe(-1.5);
+        var fill = new FloodFillTool(1, primary);
+        var bedrock = new Location(level, -5, 18, 3);
+        for (var tool : List.<BlockTool>of(area, recursive, fill)) {
+            assert tool.canUse(player);
+            assert tool.actPrimary(platform, config, player, editor, other, null) == (tool == fill);
+            assert tool.actPrimary(platform, config, player, editor, bedrock, null) == (tool == fill);
+        }
+        assert trace.equals(List.of("bedrock", "bedrock", "bedrock")) : trace;
+        record("mine-denied");
+
+        config.superPickaxeManyDrop = false;
+        assert area.actPrimary(platform, config, player, editor, hit, null);
+        assert trace.stream().filter(x -> x.startsWith("effect ")).count() == 9 : trace;
+        record("mine-area");
+
+        config.superPickaxeManyDrop = true;
+        assert recursive.actPrimary(platform, config, player, editor, hit, null);
+        assert trace.stream().filter(x -> x.startsWith("mine ")).count() == 9 : trace;
+        assert trace.contains("effect (3, 11, 1) 2.0") : trace;
+        record("mine-recursive");
+
+        assert fill.actPrimary(platform, config, player, editor, hit, null);
+        assert trace.stream().filter(x -> x.startsWith("sample ")).toList().equals(List.of(
+            "sample (2, 11, 0)", "sample (3, 11, 0)", "sample (1, 11, 0)",
+            "sample (2, 11, 1)", "sample (2, 11, -1)")) : trace;
+        record("mine-fill");
+
+        editor.setMask(p -> false);
+        assert fill.actPrimary(platform, config, player, editor, hit, null);
+        assert trace.stream().filter(x -> x.startsWith("sample ")).count() == 5 : trace;
+        assert trace.stream().noneMatch(x -> x.startsWith("set ")) : trace;
+        editor.setMask(null);
+        record("mine-mask");
+
+        editor.setBlockChangeLimit(2);
+        assert recursive.actPrimary(platform, config, player, editor, hit, null);
+        assert trace.contains("miss") && trace.contains("remember 2") : trace;
+        record("mine-limit");
+
+        editor.setBlockChangeLimit(100);
+        var stack = new StackTool(5, p -> p.y() < 14);
+        assert stack.canUse(player);
+        assert !stack.actPrimary(platform, config, player, editor, hit, null);
+        assert trace.isEmpty();
+        assert stack.actPrimary(platform, config, player, editor, hit, Direction.UP);
+        assert trace.contains("set (2, 13, 0) minecraft:stone") && trace.getLast().equals("flush") : trace;
+        record("mine-stack");
+
+        editor.setBlockChangeLimit(1);
+        assert stack.actPrimary(platform, config, player, editor, hit, Direction.UP);
+        assert !trace.contains("miss") && trace.contains("remember 1") && trace.getLast().equals("flush") : trace;
+        record("mine-stack-limit");
     }
 
     private static Player player() {
@@ -354,6 +425,7 @@ public final class ToolChecks {
                 case "getUniqueId" -> key.getUniqueId();
                 case "getName" -> key.getName();
                 case "getWorld" -> world;
+                case "canDestroyBedrock" -> { trace.add("bedrock"); yield false; }
                 case "getBlockTrace" -> {
                     assert args.length == 3 && args[2] == stop;
                     trace.add("trace " + args[0] + " " + args[1]);
@@ -595,6 +667,7 @@ public final class ToolChecks {
                 }
             });
             BlockType.REGISTRY.register("minecraft:stone", new BlockType("minecraft:stone"));
+            BlockType.REGISTRY.register("minecraft:bedrock", new BlockType("minecraft:bedrock"));
             api.getEventBus().post(new PlatformsRegisteredEvent());
             var pick = item("minecraft:iron_pickaxe");
             var wand = item(config.wandItem);
