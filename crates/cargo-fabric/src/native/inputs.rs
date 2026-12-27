@@ -100,20 +100,28 @@ impl<'a> Inputs<'a> {
 }
 
 fn fingerprint(manifest: &Path, lib: &Path, target: &Path) -> Result<Stamp> {
-    let root = manifest
-        .parent()
-        .context("missing package root")?
-        .canonicalize()?;
-    let dir = lib
-        .parent()
-        .context("missing library directory")?
-        .canonicalize()?;
+    let package = manifest.parent().context("missing package root")?;
+    let source = lib.parent().context("missing library directory")?;
+    let root = package.canonicalize()?;
+    let dir = source.canonicalize()?;
     let mut sources = Sources::default();
     sources.files.extend([manifest.to_owned(), lib.to_owned()]);
     // Only recurse into the library's source directory. A custom lib.rs can
     // live beside Cargo.toml or outside the package altogether.
     let target = output_path(target)?;
     if dir.starts_with(&root) && !dir.starts_with(&target) {
+        // Walking the resolved directory misses a link in src itself. A
+        // retarget and restore can leave every source file unchanged.
+        #[cfg(target_os = "linux")]
+        if source != dir {
+            for path in source.ancestors().take_while(|p| p.starts_with(package)) {
+                if path.symlink_metadata()?.is_symlink() {
+                    sources
+                        .links
+                        .insert((path.to_owned(), path.canonicalize()?));
+                }
+            }
+        }
         sources.collect(&root, &dir, &target)?;
     } else {
         sources.links.insert((lib.to_owned(), dir));
@@ -407,6 +415,32 @@ mod linked_tests {
         os::unix::fs::symlink,
         time::{Duration, UNIX_EPOCH},
     };
+
+    #[test]
+    fn reverted_source_directory_link_invalidates_the_build() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let root = temp.path();
+        let src = root.join("src");
+        let manifest = root.join("Cargo.toml");
+        fs::write(&manifest, "[package]")?;
+        for name in ["a", "b"] {
+            fs::create_dir(root.join(name))?;
+            fs::write(root.join(name).join("lib.rs"), format!("fn {name}() {{}}"))?;
+        }
+        let read = || fingerprint(&manifest, &src.join("lib.rs"), &root.join("target/fabric"));
+        symlink("a", &src)?;
+        let initial = read()?;
+        // Keep the old link allocated so this also works with a coarse clock.
+        fs::rename(&src, root.join("saved"))?;
+        symlink("b", &src)?;
+        assert_ne!(initial, read()?);
+        fs::remove_file(&src)?;
+        symlink("a", &src)?;
+        let restored = read()?;
+        assert_ne!(initial, restored);
+        assert_eq!(restored, read()?);
+        Ok(())
+    }
 
     #[test]
     fn linked_modules_detect_old_and_future_same_size_edits() -> Result<()> {

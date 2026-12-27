@@ -258,6 +258,15 @@ Edit just the text of HelloWorld’s `println!` and rebuild the same variant. Th
 
 The [standalone test](../scripts/test-consumer.sh) repeats the edit with a same-size, backdated Rust file. The CLI fingerprints the mod's manifest, library file and Rust sources under its in-package library directory. For a library next to `Cargo.toml`, it checks sibling Rust files and the `src` tree. The scanner follows directory links only within the package and skips Fabric outputs. An external directory link forces a fresh mod compilation without scanning unrelated files. On Linux the fingerprint also includes file identity and change time to detect an edit reverted during a build. Touching an otherwise identical file can refresh the mod once. The current `#[fabric::init]` reads this fingerprint as a Cargo input in the mod crate. Discovery and all native targets share one fingerprint. A changed fingerprint at the end stops publication. A lock protects each native output while Cargo builds it and the packager reads it.
 
+On Linux, run the following checks for edits during compilation and for stale mod unit tests.
+
+```sh
+cargo test --offline --locked -p cargo-fabric native::inputs::
+cargo test --offline --locked -p cargo-fabric coverage::tests::checked_test_freshness -- --ignored --exact --nocapture
+```
+
+The first command covers an in-package source directory link that switches targets and switches back. The second runs the Rust test path from `cargo fabric test` against a disposable offline crate. It backdates two different versions of a unit test to the same time, checks the result of each run and exercises explicit feature selection. For mods that compile `#[fabric::init]` in the test harness, discovery and execution use one mod fingerprint. Filesystems with coarse change times can miss a rapid in-place edit and restore that leaves the same inode and timestamps.
+
 Cargo still tracks dependencies, build scripts, files included from elsewhere and non-Rust assets. Use separate target directories if restoring those inputs with old timestamps or building against an older init macro. This check does not cover prebuilt libraries passed via `--from-dir`.
 
 The ABI check in `cargo fabric test` extracts its host library under a private temporary directory in `target/fabric`. It removes that directory once the verification JVM exits. The CLI inspects a private copy of the JAR, preserving its filename. The verifier and any requested client or server tests all load that same copy, even if a concurrent build replaces the original. The copy is removed when testing ends. Existing native caches stay untouched. Minecraft continues to cache loaded libraries across game launches.
