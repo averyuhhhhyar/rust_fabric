@@ -68,7 +68,10 @@ public class CoreMcPlayer extends AbstractPlayerActor {
         throw new UnsupportedOperationException("Cannot create a state from this object");
     }
 
-    public <T> T getFacet(Class<? extends T> type) { return null; }
+    public <T> T getFacet(Class<? extends T> type) {
+        // PlayerProxy forwards typed facets, preserving the original connection owner.
+        return type == CoreMcPlayer.class ? type.cast(this) : null;
+    }
 
     public BaseItemStack getItemInHand(HandSide hand) {
         var side = hand == HandSide.MAIN_HAND ? InteractionHand.MAIN_HAND : InteractionHand.OFF_HAND;

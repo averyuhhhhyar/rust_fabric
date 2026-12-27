@@ -24,7 +24,10 @@ import com.sk89q.worldedit.extension.platform.Capability;
 import com.sk89q.worldedit.extension.platform.Platform;
 import com.sk89q.worldedit.extension.platform.Preference;
 import com.sk89q.worldedit.internal.cui.CUIEvent;
+import com.sk89q.worldedit.internal.cui.SelectionShapeEvent;
+import com.sk89q.worldedit.internal.cui.ServerCUIHandler;
 import com.sk89q.worldedit.math.BlockVector3;
+import com.sk89q.worldedit.regions.selector.CuboidRegionSelector;
 import com.sk89q.worldedit.regions.selector.RegionSelectorType;
 import com.sk89q.worldedit.regions.selector.SphereRegionSelector;
 import com.sk89q.worldedit.session.SessionKey;
@@ -37,6 +40,8 @@ import com.sk89q.worldedit.util.eventbus.Subscribe;
 import com.sk89q.worldedit.util.io.ResourceLoader;
 import com.sk89q.worldedit.world.NullWorld;
 import com.sk89q.worldedit.world.World;
+import com.sk89q.worldedit.world.block.BaseBlock;
+import com.sk89q.worldedit.world.block.BlockType;
 import com.sk89q.worldedit.world.item.ItemType;
 import com.sk89q.worldedit.world.registry.BundledRegistries;
 import java.lang.reflect.Proxy;
@@ -167,6 +172,69 @@ public final class ToolChecks {
         return result;
     }
 
+    private static Location pose = new Location(world, -1.5, 10, 12, 0f, 0f);
+
+    private static void fake(BlockVector3 at, BaseBlock block) {
+        if (block == null) {
+            trace.add("clear " + at.x());
+            return;
+        }
+        var tag = block.getNbt().value();
+        assert tag.get("author").value().equals(key.getName());
+        assert tag.get("name").value().equals("worldedit:" + key.getName());
+        assert tag.get("id").value().equals("minecraft:structure_block");
+        assert tag.get("x").value().equals(at.x()) && tag.get("y").value().equals(at.y())
+            && tag.get("z").value().equals(at.z());
+        assert tag.get("posZ").value().equals(0);
+        assert tag.get("showboundingbox").value().equals((byte) 1);
+        trace.add("box " + at.x() + " " + at.y() + " " + tag.get("sizeX").value());
+    }
+
+    private static void overlay(Player player, LocalSession session) {
+        assert ServerCUIHandler.getMaxServerCuiSize() == 48;
+        var selector = new CuboidRegionSelector(world);
+        session.setRegionSelector(world, selector);
+        session.setCUISupport(false);
+        session.setUseServerCUI(true);
+        selector.selectPrimary(BlockVector3.at(-2, 254, 0), null);
+        session.describeCUI(player);
+        config.serverSideCUI = false;
+        session.dispatchCUISetup(player);
+        assert trace.isEmpty() : trace;
+        config.serverSideCUI = true;
+        session.dispatchCUISetup(player);
+        selector.selectSecondary(BlockVector3.at(45, 255, 1), null);
+        session.dispatchCUIEvent(player, new SelectionShapeEvent("cuboid"));
+        pose = new Location(world, 1.5, 10, 12, 0f, 0f);
+        session.updateServerCUI(player);
+        assert trace.equals(List.of("box -1 255 1", "box -1 255 48", "clear -1", "box 1 255 48")) : trace;
+        trace.clear();
+        selector.selectSecondary(BlockVector3.at(46, 255, 1), null);
+        session.dispatchCUISelection(player);
+        assert ServerCUIHandler.createStructureBlock(player) == null;
+        assert trace.equals(List.of("clear 1")) : trace;
+        trace.clear();
+        selector.selectSecondary(BlockVector3.at(2, 255, 1), null);
+        pose = new Location(world, 31, 10, 12, 0f, 0f);
+        assert ServerCUIHandler.createStructureBlock(player) == null;
+        pose = new Location(world, 30, 10, 12, 0f, 0f);
+        session.updateServerCUI(player);
+        session.setCUISupport(true);
+        session.updateServerCUI(player);
+        session.setCUISupport(false);
+        assert trace.equals(List.of("box 30 255 5", "clear 30")) : trace;
+        trace.clear();
+
+        World another = new NullWorld() {};
+        session.setRegionSelector(another, selector);
+        assert ServerCUIHandler.createStructureBlock(player) == null;
+        assert session.getSelectionWorld() == another && session.getRegionSelector(another) == selector;
+        assert selector.isDefined();
+        session.setRegionSelector(world, new SphereRegionSelector(world));
+        assert ServerCUIHandler.createStructureBlock(player) == null;
+        session.setUseServerCUI(false);
+    }
+
     private static Player player() {
         return (Player) Proxy.newProxyInstance(Player.class.getClassLoader(), new Class<?>[]{Player.class},
             (self, method, args) -> switch (method.getName()) {
@@ -174,6 +242,9 @@ public final class ToolChecks {
                 case "getUniqueId" -> key.getUniqueId();
                 case "getName" -> key.getName();
                 case "getWorld" -> world;
+                case "getLocation" -> pose;
+                case "isPlayer" -> true;
+                case "sendFakeBlock" -> { fake((BlockVector3) args[0], (BaseBlock) args[1]); yield null; }
                 case "getItemInHand" -> {
                     assert args[0] == HandSide.MAIN_HAND;
                     yield new BaseItemStack(held);
@@ -394,6 +465,7 @@ public final class ToolChecks {
         api.getPlatformManager().register(provider);
         api.getEventBus().register(listener);
         try {
+            BlockType.REGISTRY.register("minecraft:structure_block", new BlockType("minecraft:structure_block"));
             api.getEventBus().post(new PlatformsRegisteredEvent());
             var pick = item("minecraft:iron_pickaxe");
             var wand = item(config.wandItem);
@@ -404,6 +476,7 @@ public final class ToolChecks {
             inputs(base, session);
             tools(base, session, pick);
             selection(base, session, wand, nav);
+            overlay(base, session);
             idle(base, session);
             restore(base);
         } finally {

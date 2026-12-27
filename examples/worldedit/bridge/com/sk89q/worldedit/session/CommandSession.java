@@ -12,6 +12,8 @@ import com.sk89q.worldedit.command.tool.NavigationWand;
 import com.sk89q.worldedit.command.tool.SelectionWand;
 import com.sk89q.worldedit.command.tool.SinglePickaxe;
 import com.sk89q.worldedit.command.tool.Tool;
+import com.sk89q.worldedit.coremc.internal.CoreMcPlayer;
+import com.sk89q.worldedit.entity.Player;
 import com.sk89q.worldedit.extension.platform.Actor;
 import com.sk89q.worldedit.fabric.FabricAdapter;
 import com.sk89q.worldedit.fabric.internal.FabricWorldEdit;
@@ -526,10 +528,18 @@ final class CommandSession extends LocalSession implements ToolInput.Owner, Live
         return super.getCUIVersion();
     }
 
+    @Override public void updateServerCUI(Actor actor) {
+        var live = liveServer();
+        if (live == null || bindingId == 0 || !actor.isPlayer()) return;
+        var player = ((Player) actor).getFacet(CoreMcPlayer.class);
+        if (player != null && live.getPlayerList().getPlayer(id) == player.getPlayer()) {
+            super.updateServerCUI(actor);
+        }
+    }
+
     @Override public void dispatchCUISelection(Actor actor) {
         java.util.Objects.requireNonNull(actor);
-        if (!hasCUISupport()) return;
-        refresh();
+        if (hasCUISupport()) refresh();
         super.dispatchCUISelection(actor);
     }
 

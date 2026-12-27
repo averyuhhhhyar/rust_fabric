@@ -7,18 +7,23 @@ import com.mojang.authlib.GameProfile;
 import com.sk89q.worldedit.EditSession;
 import com.sk89q.worldedit.LocalSession;
 import com.sk89q.worldedit.WorldEdit;
+import com.sk89q.worldedit.entity.Player;
 import com.sk89q.worldedit.extension.platform.Capability;
 import com.sk89q.worldedit.fabric.FabricAdapter;
 import com.sk89q.worldedit.fabric.internal.FabricWorldEdit;
+import com.sk89q.worldedit.regions.selector.CuboidRegionSelector;
 import com.sk89q.worldedit.regions.selector.RegionSelectorType;
 import com.sk89q.worldedit.world.block.BlockTypes;
 import dev.rustfabric.worldedit.CuiEvents;
+import dev.rustfabric.worldedit.SelectionOverlay;
 import io.netty.channel.embedded.EmbeddedChannel;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.Connection;
 import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
+import net.minecraft.network.protocol.game.ClientboundBlockUpdatePacket;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.world.level.block.Blocks;
@@ -63,6 +68,7 @@ final class HistoryRejoin {
                                 .containsKey(Capability.WORLDEDIT_CUI);
                             test.assertTrue(!session.hasCUISupport() && !CuiEvents.send(player, "s|cuboid"),
                                 "Unnegotiated CUI session");
+                            overlay(test, actor, session, player, channel, point);
                             if (owned) {
                                 server.getCommands().performPrefixedCommand(player.createCommandSourceStack(), "/we cui");
                                 test.assertTrue(session.hasCUISupport() && session.getCUIVersion() == -1,
@@ -125,5 +131,42 @@ final class HistoryRejoin {
         System.out.println("RF_EXPIRY connected, retained and detached actor gates OK");
         System.out.println("RF_IDLE disconnect, reconnect and stale leave OK");
         System.out.println("RF_HISTORY_REJOIN offline rejection, named moderator replay and edit identity OK");
+    }
+
+    private static void overlay(GameTestHelper test, Player actor, LocalSession session, ServerPlayer player,
+                                EmbeddedChannel channel, BlockPos point) {
+        var level = test.getLevel();
+        var view = WorldEdit.getInstance().getPlatformManager().createProxyActor(actor);
+        var corner = FabricAdapter.get().adapt(point.below(3));
+        var selector = new CuboidRegionSelector(actor.getWorld(), corner, corner.add(1, 0, 0));
+        session.setRegionSelector(actor.getWorld(), selector);
+        // Place the synthetic camera so that the backing stone is precisely the marker anchor.
+        player.snapTo(point.getX(), point.getY(), point.getZ() + 12);
+        player.setYRot(0);
+        player.setXRot(0);
+        channel.runPendingTasks();
+        channel.flush();
+        int offset = channel.outboundMessages().size();
+        session.setUseServerCUI(true);
+        session.dispatchCUISelection(view);
+        test.assertTrue(level.getBlockState(point).is(Blocks.STONE), "Overlay wrote a real block");
+        // Clear through the same helper that serves Rust commands, then disable from the public API.
+        SelectionOverlay.update(level, player.getUUID().toString(), 0, 0, 0, 0, 0, 0);
+        session.setUseServerCUI(false);
+        session.updateServerCUI(view);
+        channel.runPendingTasks();
+        channel.flush();
+        var packets = channel.outboundMessages().stream().skip(offset)
+            .filter(value -> value instanceof ClientboundBlockUpdatePacket
+                || value instanceof ClientboundBlockEntityDataPacket).toList();
+        test.assertTrue(packets.size() == 3
+            && packets.get(0) instanceof ClientboundBlockUpdatePacket set && set.getPos().equals(point)
+            && set.getBlockState().is(Blocks.STRUCTURE_BLOCK)
+            && packets.get(1) instanceof ClientboundBlockEntityDataPacket data && data.getPos().equals(point)
+            && data.getTag().getIntOr("sizeX", -1) == 2
+            && packets.get(2) instanceof ClientboundBlockUpdatePacket clear && clear.getPos().equals(point)
+            && clear.getBlockState().is(Blocks.STONE), "Unexpected overlay packets " + packets);
+        test.assertTrue(session.getRegionSelector(actor.getWorld()) == selector, "Overlay changed selection");
+        System.out.println("RF_OVERLAY proxy packet pair and command cleanup OK");
     }
 }

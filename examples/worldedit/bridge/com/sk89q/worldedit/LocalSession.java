@@ -38,6 +38,7 @@ import com.sk89q.worldedit.world.item.ItemType;
 import com.sk89q.worldedit.world.snapshot.Snapshot;
 import com.sk89q.worldedit.world.snapshot.experimental.SnapshotInfo;
 import dev.rustfabric.worldedit.LiveEdits;
+import dev.rustfabric.worldedit.SelectionOverlay;
 import dev.rustfabric.worldedit.ToolInput;
 import java.time.ZoneId;
 import java.util.ArrayList;
@@ -59,6 +60,7 @@ public class LocalSession {
     private transient boolean cuiSupport;
     private transient int cuiVersion = -1;
     private transient int failedCuiAttempts;
+    private transient SelectionOverlay overlay;
     // JsonFileSessionStore persists just these properties. Keep member names
     // compatible with existing UUID session files, including nullable flags.
     private String lastScript;
@@ -456,6 +458,7 @@ public class LocalSession {
     }
 
     public void onIdle() {
+        overlay = null;
         cuiVersion = -1;
         cuiSupport = false;
         failedCuiAttempts = 0;
@@ -505,10 +508,17 @@ public class LocalSession {
         handleCUIInitializationMessage(fields[0], java.util.Arrays.asList(fields).subList(1, fields.length), actor);
     }
 
+    public void updateServerCUI(Actor actor) {
+        if (!actor.isPlayer() || !config.serverSideCUI) return;
+        if (overlay == null) overlay = new SelectionOverlay();
+        overlay.display((Player) actor, useServerCUI && !hasCUISupport());
+    }
+
     public void dispatchCUIEvent(Actor actor, CUIEvent event) {
         Objects.requireNonNull(actor);
         Objects.requireNonNull(event);
         if (hasCUISupport()) actor.dispatchCUIEvent(event);
+        else if (useServerCUI) updateServerCUI(actor);
     }
 
     public void dispatchCUISetup(Actor actor) { dispatchCUISelection(actor); }
@@ -517,7 +527,11 @@ public class LocalSession {
 
     private void describe(Actor actor, boolean announce) {
         Objects.requireNonNull(actor);
-        if (!hasCUISupport() || !(selector instanceof CUIRegion region)) return;
+        if (!hasCUISupport()) {
+            if (announce && useServerCUI) updateServerCUI(actor);
+            return;
+        }
+        if (!(selector instanceof CUIRegion region)) return;
         boolean legacy = region.getProtocolVersion() > cuiVersion;
         if (announce) {
             actor.dispatchCUIEvent(new SelectionShapeEvent(legacy ? region.getLegacyTypeID() : region.getTypeID()));
