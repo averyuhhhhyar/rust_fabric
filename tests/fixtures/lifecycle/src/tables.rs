@@ -4,6 +4,9 @@ use fabric::content::{
 };
 
 pub fn register() -> Result<(), RegistrationError> {
+    register_ring()?;
+    let gift = fabric::content::LootTableKey::parse("rustfabric_lifecycle:gifts/farmer")?;
+    fabric::content::VillagerProfessionKey::parse("minecraft:farmer")?.hero_gift(gift)?;
     let bright = block!(
         "rustfabric_lifecycle:bright",
         model = "minecraft:block/copper_block"
@@ -37,5 +40,36 @@ pub fn register() -> Result<(), RegistrationError> {
         .flammable(9, 40)?
         .land_path(Some(LandPath::Fire), Some(LandPath::FireInNeighbor))?;
     ItemKey::parse("rustfabric_lifecycle:plain")?.villager_compostable()?;
+    Ok(())
+}
+
+fn register_ring() -> Result<(), RegistrationError> {
+    use fabric::{content::GameEventKey, minecraft::InteractionResult, server::blocks::BlockPos};
+    const RING: &str = "rustfabric_lifecycle:ring";
+    let key = GameEventKey::parse(RING)?;
+    assert_eq!(
+        key.register(16, Some(16)),
+        Err(RegistrationError::InvalidGameEvent)
+    );
+    key.register(16, Some(9))?;
+    GameEventKey::parse("rustfabric_lifecycle:unheard")?.register(16, Some(5))?;
+    GameEventKey::parse("rustfabric_lifecycle:silent")?.register(5, None)?;
+    block!(
+        "rustfabric_lifecycle:chime",
+        model = "minecraft:block/amethyst_block"
+    )?
+    .register(Block::new().on_use(|_, level, pos| {
+        let at = BlockPos::new(pos.x()?, pos.y()?, pos.z()?);
+        let key = GameEventKey::parse(RING).unwrap();
+        if GameEventKey::parse("rustfabric_lifecycle:no_event")
+            .unwrap()
+            .emit(level, at)?
+            || key.emit(level, BlockPos::new(at.x, i32::MAX, at.z))?
+            || !key.emit(level, at)?
+        {
+            return Ok(InteractionResult::Fail);
+        }
+        Ok(InteractionResult::SuccessServer)
+    }))?;
     Ok(())
 }

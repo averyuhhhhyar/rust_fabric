@@ -1,3 +1,26 @@
+    // @if content.game_event.emit.v1
+    private static int emitGameEvent(Object world, String id, int x, int y, int z) {
+        return GameEventAccess.emit(world, id, x, y, z);
+    }
+
+    // Keep every Minecraft reference out of the loader's native smoke path.
+    private static final class GameEventAccess {
+        private static int emit(Object world, String id, int x, int y, int z) {
+            if (!(world instanceof net.minecraft.server.level.ServerLevel server)
+                    || !server.getServer().isSameThread()) return -1;
+            var pos = new net.minecraft.core.BlockPos(x, y, z);
+            if (!server.isInWorldBounds(pos) || !server.getChunkSource().hasChunk(x >> 4, z >> 4)) return 0;
+            var events = net.minecraft.core.registries.BuiltInRegistries.GAME_EVENT;
+            var name = net.minecraft.resources.Identifier.parse(id);
+            // This registry has a default entry. Never substitute it for a missing key.
+            if (!events.containsKey(name)) return 0;
+            var key = net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.GAME_EVENT, name);
+            net.minecraft.world.level.LevelAccessor level = server;
+            level.gameEvent(events.getOrThrow(key), pos, new net.minecraft.world.level.gameevent.GameEvent.Context(null, null));
+            return 1;
+        }
+    }
+    // @end
     // @if content.block_lookup
     private static long blockLookup(Object world, String key, int x, int y, int z, int face) {
         return LookupAccess.blockLookup(world, key, x, y, z, face);

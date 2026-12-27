@@ -1,5 +1,13 @@
 package dev.rustfabric.tests;
 
+import dev.rustfabric.tests.mixin.HeroGiftAccess;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.entity.npc.villager.VillagerProfession;
+import net.minecraft.world.level.storage.loot.BuiltInLootTables;
+import net.minecraft.world.level.storage.loot.LootParams;
+import net.minecraft.world.level.storage.loot.parameters.LootContextParamSets;
+import net.minecraft.world.level.storage.loot.parameters.LootContextParams;
 import dev.rustfabric.tests.mixin.FarmerCompostAccess;
 import net.fabricmc.fabric.api.registry.FlammableBlockRegistry;
 import net.fabricmc.fabric.api.registry.LandPathTypeRegistry;
@@ -68,6 +76,17 @@ final class ContentRegistryChecks {
             var hit = new BlockHitResult(Vec3.atCenterOf(pos), Direction.UP, pos, false);
             var stack = new ItemStack(Items.HONEYCOMB, 2);
             var player = test.makeMockServerPlayer(GameType.SURVIVAL);
+            var gifts = HeroGiftAccess.rustfabric$getGifts();
+            var gift = gifts.get(VillagerProfession.FARMER);
+            var expected = ResourceKey.create(Registries.LOOT_TABLE, Identifier.parse("rustfabric_lifecycle:gifts/farmer"));
+            check(expected.equals(gift) && BuiltInLootTables.CLERIC_GIFT.equals(gifts.get(VillagerProfession.CLERIC)),
+                "Farmer gift replaced without affecting the vanilla cleric");
+            var params = new LootParams.Builder(level)
+                .withParameter(LootContextParams.ORIGIN, Vec3.atCenterOf(pos))
+                .withParameter(LootContextParams.THIS_ENTITY, player)
+                .create(LootContextParamSets.GIFT);
+            var drops = level.getServer().reloadableRegistries().getLootTable(gift).getRandomItems(params);
+            check(drops.size() == 1 && drops.getFirst().is(Items.EMERALD), "Hero gift table resolved and rolled");
             player.setItemInHand(InteractionHand.MAIN_HAND, stack);
             var context = new UseOnContext(player, InteractionHand.MAIN_HAND, hit);
             check(Items.HONEYCOMB.useOn(context).consumesAction() && stack.getCount() == 1

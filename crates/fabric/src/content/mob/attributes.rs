@@ -3,6 +3,9 @@
 use super::{MobType, RegistrationError, write_key};
 use std::collections::BTreeSet;
 
+mod events;
+pub use events::AttributeTarget;
+
 /// Minecraft evaluates additions, then base multipliers, then total multipliers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
@@ -12,8 +15,9 @@ pub enum Operation {
     AddMultipliedTotal = 2,
 }
 
-/// An intrinsic modifier installed at construction. The game never serializes
-/// it as an acquired modifier, so loading cannot stack it a second time.
+/// A namespaced change to an attribute. Use [Attribute::modifiers] for
+/// a mob's intrinsic modifiers, or [Modifier::apply_transient] to apply an
+/// effect to an existing entity. Neither is saved as an acquired modifier.
 #[derive(Clone, Copy, Debug)]
 pub struct Modifier {
     id: &'static str,

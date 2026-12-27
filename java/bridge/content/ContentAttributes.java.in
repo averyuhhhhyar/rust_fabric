@@ -21,6 +21,17 @@ final class ContentAttributes {
 
     private final List<Entry> entries = new ArrayList<>();
 
+    // @if content.attributes.remove.v1
+    // Registration owns one immutable modifier per declaration. Instances
+    // receive that exact object, so no live entity or level has to be kept.
+    private static final java.util.Set<AttributeModifier> INTRINSIC =
+        java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+
+    static boolean intrinsic(AttributeModifier modifier) {
+        return INTRINSIC.contains(modifier);
+    }
+    // @end
+
     static ContentAttributes read(ByteBuffer data, Map<Identifier, Attribute> definitions) {
         var plan = new ContentAttributes();
         var names = new HashSet<Identifier>();
@@ -65,6 +76,9 @@ final class ContentAttributes {
     static void register(Map<Identifier, Attribute> definitions, Iterable<ContentAttributes> plans) {
         for (var plan : plans) {
             for (var entry : plan.entries) {
+                // @if content.attributes.remove.v1
+                INTRINSIC.addAll(entry.modifiers);
+                // @end
                 if (!definitions.containsKey(entry.key.identifier()) && !BuiltInRegistries.ATTRIBUTE.containsKey(entry.key)) {
                     throw new IllegalStateException("Unknown mob attribute " + entry.key.identifier());
                 }

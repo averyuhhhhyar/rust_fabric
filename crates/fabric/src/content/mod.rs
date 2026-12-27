@@ -148,12 +148,13 @@ pub mod attachment;
 pub mod creative;
 pub mod tables;
 pub use creative::{TabPlacement, TabVisibility};
+pub use tables::{GameEventKey, LootTableKey, VillagerProfessionKey};
 pub mod component;
 pub use component::{ComponentOwner, ComponentValue, ItemComponent};
 mod dimension;
 pub use dimension::DimensionKey;
 pub mod worldgen;
-pub use worldgen::{BiomePatch, PlacedFeatureKey};
+pub use worldgen::{BiomePatch, BiomeSelector, BiomeSpawns, PlacedFeatureKey};
 pub mod fluid;
 pub mod inventory;
 pub mod lookup;
@@ -422,11 +423,13 @@ pub enum RegistrationError {
     InvalidItemFluid,
     InvalidMenu,
     InvalidTabTitle,
+    InvalidGameEvent,
     InvalidTableRule,
     IncompatibleWeathering,
     InvalidTabItems,
     InvalidRuleRange { default: i32, min: i32, max: i32 },
     IncompatibleSwitch,
+    InvalidBiomeSpawn,
     InvalidBiomePatch,
     InvalidBlockSettings,
     IncompatibleSpawnEgg,
@@ -437,6 +440,7 @@ impl fmt::Display for RegistrationError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         use RegistrationError::*;
         f.write_str(match self {
+            InvalidBiomeSpawn => "use a creature probability in 0..=0.9999999 or finite nonnegative charge and energy budget",
             InvalidBiomePatch => "supply a nonempty biome change with a finite temperature and downfall in 0..=1",
             InvalidKey => "expected a lowercase namespaced identifier",
             OutsideInitializer => "register content on the common initializer thread",
@@ -452,6 +456,7 @@ impl fmt::Display for RegistrationError {
                 "expected distinct nonempty items and a positive fluid amount fitting a Java long"
             }
             InvalidTabTitle => "expected a nonempty creative title key without whitespace or control characters, up to 1024 UTF-8 bytes",
+            InvalidGameEvent => "expected a positive event radius and optional vibration frequency in 1..=15",
             InvalidTableRule => "expected a distinct, acyclic conversion or a path override",
             IncompatibleWeathering => "a weathering block cannot also have a switch, use callback or block entity",
             InvalidTabItems => "expected a nonempty list of distinct creative tab items",

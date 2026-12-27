@@ -146,3 +146,59 @@ rain still depends on local temperature. Other mods may apply later changes.
 
 The selector applies to every dimension using that biome. Changing the
 climate does not regenerate or rewrite existing terrain.
+
+## Select biomes by feature or structure
+
+Start with a biome group. The following change tints the grass only in
+plains where the plains village structure accepts that biome.
+
+```rust
+use fabric::content::{BiomePatch, BiomeSelector, EntryKey, RegistrationError, mob::Biomes};
+
+fn village_grass() -> Result<(), RegistrationError> {
+    let village = EntryKey::parse("minecraft:village_plains")?;
+    let plains = BiomeSelector::new(Biomes::Key("minecraft:plains"))
+        .valid_for_structure(village);
+    BiomePatch::new()
+        .grass_color([0x44, 0xab, 0x38])
+        .register("amber:village_grass", plains)
+}
+```
+
+Use `has_placement(PlacedFeatureKey::parse("minecraft:void_start_platform")?)`
+for an existing placed feature. Combining both filters requires both
+conditions. Repeating one filter replaces only that filter. Fabric checks
+the biome selection context when constructing its registry. The predicate
+does not load chunks, search for villages or depend on the results of
+another modification. Grass and foliage tints are biome overrides. The
+game still applies any local grass color modifier and biome blending.
+
+## Set a biome's local spawn cost
+
+Use a typed `MobKey` or an entity registry key. Here a rabbit contributes a
+charge of 0.25 to the spawn potential. Minecraft compares the local cost to
+the energy budget of 2.5 before spawning another rabbit.
+
+```rust
+use fabric::content::{BiomeSpawns, EntryKey, RegistrationError, mob::Biomes};
+
+fn rabbit_cost() -> Result<(), RegistrationError> {
+    let cost = BiomeSpawns::Charge {
+        entity: EntryKey::parse("minecraft:rabbit")?,
+        charge: 0.25,
+        energy_budget: 2.5,
+    };
+    cost.register("amber:rabbit_cost", Biomes::Key("minecraft:meadow"))
+}
+```
+
+Register each change once during common initialization under its own ID.
+Use `BiomeSpawns::ClearCharge(entity)` to remove a charge. Both operations
+leave spawn weights unchanged. An absent entity leaves the biome untouched.
+A custom mob key converts with `mob.into()`.
+
+`BiomeSpawns::CreatureProbability(0.1)` sets the probability of another
+creature group during chunk generation. Use Minecraft’s range of
+`0..=0.9999999`. High probabilities may request
+many groups per chunk. Spawn costs and budgets must be finite and
+nonnegative. These settings apply wherever a selected biome occurs.

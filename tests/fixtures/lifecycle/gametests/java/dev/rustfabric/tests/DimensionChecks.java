@@ -40,9 +40,29 @@ final class DimensionChecks {
             throw new AssertionError("Layer order, height, custom block or biome changed");
         }
         climate(level);
+        spawns(level, bottom);
         ores(level, bottom);
         surface(level, bottom, dial);
         return level;
+    }
+
+    private static void spawns(ServerLevel level, BlockPos bottom) {
+        var glider = BuiltInRegistries.ENTITY_TYPE.getOptional(
+                Identifier.parse("rustfabric_lifecycle:glider")).orElseThrow();
+        var fallback = BuiltInRegistries.ENTITY_TYPE.getOptional(BuiltInRegistries.ENTITY_TYPE.getDefaultKey()).orElseThrow();
+        var chance = net.minecraft.world.attribute.EnvironmentAttributes.CREATURE_WORLD_GEN_SPAWN_PROBABILITY;
+        var spawns = net.minecraft.world.attribute.EnvironmentAttributes.NATURAL_MOB_SPAWNS;
+        var local = level.environmentAttributes().getValue(spawns, bottom);
+        var cost = local.getMobSpawnCost(glider);
+        var plains = level.registryAccess().lookupOrThrow(Registries.BIOME).getOrThrow(Biomes.PLAINS)
+                .value().getAttributes();
+        var other = plains.applyModifier(spawns, net.minecraft.world.level.biome.MobSpawnSettings.EMPTY);
+        if (level.environmentAttributes().getValue(chance, bottom) != 0.0625F
+                || plains.applyModifier(chance, 0.1F) != 0.1F || other.getMobSpawnCost(glider) != null
+                || cost == null || cost.charge() != 0.25 || cost.energyBudget() != 2.5
+                || local.getMobSpawnCost(fallback) != null) {
+            throw new AssertionError("Spawn settings changed, leaked or resolved an absent key to the default type");
+        }
     }
 
     private static void ores(ServerLevel level, BlockPos bottom) {
@@ -111,6 +131,13 @@ final class DimensionChecks {
         var biomes = level.registryAccess().lookupOrThrow(Registries.BIOME);
         var selected = biomes.getOrThrow(Biomes.THE_VOID).value();
         var other = biomes.getOrThrow(Biomes.PLAINS).value();
+        var quarry = selected.getSpecialEffects();
+        var plains = other.getSpecialEffects();
+        if ((quarry.foliageColorOverride().orElseThrow() & 0xffffff) != 0x2863be
+                || (plains.grassColorOverride().orElseThrow() & 0xffffff) != 0x44ab38
+                || quarry.grassColorOverride().isPresent() || plains.foliageColorOverride().isPresent()) {
+            throw new AssertionError("Biome feature and structure selector mismatch");
+        }
         if (!selected.hasPrecipitation() || selected.getBaseTemperature() != 1.375F
                 || (selected.getWaterColor() & 0xffffff) != 0x256891) {
             throw new AssertionError("Biome update absent after load or synchronization");

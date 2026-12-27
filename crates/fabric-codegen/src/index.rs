@@ -683,8 +683,20 @@ pub fn lookup(query: &str) -> Result<Vec<ApiEntry>> {
             "fabric::content::BlockKey::register_item(impl FnOnce() -> Item) -> Result<ItemKey, RegistrationError>",
         ),
         (
+            "content.has_placement",
+            "fabric::content::BiomeSelector::has_placement(PlacedFeatureKey) -> BiomeSelector",
+        ),
+        (
+            "content.valid_structure",
+            "fabric::content::BiomeSelector::valid_for_structure(EntryKey<tags::registry::Structure>) -> BiomeSelector",
+        ),
+        (
+            "content.biome_spawns",
+            "fabric::content::BiomeSpawns::register(id, impl Into<BiomeSelector>) -> Result<(), RegistrationError>",
+        ),
+        (
             "content.climate",
-            "fabric::content::BiomePatch::register(id, mob::Biomes) -> Result<(), RegistrationError>",
+            "fabric::content::BiomePatch::register(id, impl Into<BiomeSelector>) -> Result<(), RegistrationError>",
         ),
         (
             "content.data",
@@ -692,7 +704,7 @@ pub fn lookup(query: &str) -> Result<Vec<ApiEntry>> {
         ),
         (
             "content.vegetation",
-            "fabric::content::PlacedFeatureKey::vegetation(mob::Biomes) -> Result<(), RegistrationError>",
+            "fabric::content::PlacedFeatureKey::vegetation(impl Into<BiomeSelector>) -> Result<(), RegistrationError>",
         ),
         (
             "content.data",
@@ -700,7 +712,7 @@ pub fn lookup(query: &str) -> Result<Vec<ApiEntry>> {
         ),
         (
             "content.biome_ores",
-            "fabric::content::PlacedFeatureKey::underground_ore(mob::Biomes) -> Result<(), RegistrationError>",
+            "fabric::content::PlacedFeatureKey::underground_ore(impl Into<BiomeSelector>) -> Result<(), RegistrationError>",
         ),
         (
             "content.data",
@@ -945,6 +957,18 @@ mod tests {
         assert_eq!(
             lookup("DimensionKey::with_level")?[0].key,
             "server.with_level"
+        );
+        assert_eq!(
+            lookup("BiomeSelector::has_placement")?[0].key,
+            "content.has_placement"
+        );
+        assert_eq!(
+            lookup("BiomeSelector::valid_for_structure")?[0].key,
+            "content.valid_structure"
+        );
+        assert_eq!(
+            lookup("BiomeSpawns::register")?[0].key,
+            "content.biome_spawns"
         );
         assert_eq!(lookup("BiomePatch::register")?[0].key, "content.climate");
         assert_eq!(lookup("surface_scatter!")?[0].key, "content.data");

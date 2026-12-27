@@ -44,6 +44,26 @@ your data pack.
 - `land_path` sets the path type of the block and the effect on neighboring
   paths. Use `None` in one position for vanilla behavior there.
 
+## Hero of the Village gifts
+
+To replace a profession's gift, use the profession's existing ID and a loot
+table in your own namespace.
+
+```rust
+use fabric::content::{LootTableKey, RegistrationError, VillagerProfessionKey};
+
+fn register_gift() -> Result<(), RegistrationError> {
+    let seeds = LootTableKey::parse("amber:gifts/seeds")?;
+    VillagerProfessionKey::parse("minecraft:farmer")?.hero_gift(seeds)?;
+    Ok(())
+}
+```
+
+Supply `resources/data/amber/loot_table/gifts/seeds.json` with loot context
+`minecraft:gift`. The active data pack supplies the contents, including after
+a reload. Register once per profession in each mod. Fabric keeps the last
+registration if multiple mods target the same profession.
+
 ## Creative tabs
 
 Use an existing tab key to add one item with `Item::creative_tab`, or create
@@ -74,3 +94,33 @@ to append to that list. The game resolves item stacks again on every rebuild.
 
 Use `cargo fabric --offline api BlockKey::oxidizes_to` or
 `cargo fabric --offline api CreativeTab::modify` for exact signatures.
+
+## Custom game events
+
+`GameEventKey` names an in-world signal. Register it from common initialization,
+then emit it from a synchronous callback with a live server level.
+
+```rust
+use fabric::content::{GameEventKey, RegistrationError};
+
+fn ring() -> Result<GameEventKey<'static>, RegistrationError> {
+    GameEventKey::parse("amber:ring")?.register(16, Some(9))
+}
+```
+
+The first argument sets the notification radius in blocks (1–255). Supply
+`None` to skip the frequency mapping or `Some(1)` through `Some(15)` for a
+comparator signal. To opt into sculk sensor detection, append the ID in
+`resources/data/minecraft/tags/game_event/vibrations.json`.
+
+```json
+{"replace": false, "values": ["amber:ring"]}
+```
+
+From the callback, `key.emit(level, position)?` uses a
+`fabric::server::blocks::BlockPos` and emits without a source entity.
+A successful dispatch does not guarantee detection. Tags, distance,
+occlusion and sensor cooldown still apply. An unregistered key or an origin
+outside the world or its loaded chunks returns `false`. The bridge rejects
+client and off-thread calls. Emitting an existing vanilla or modded event
+requires only its parsed key.

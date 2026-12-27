@@ -504,7 +504,7 @@ fn bridge(m: &Mod, libs: &[Library], plan: &Plan) -> Result<String> {
         include_str!("../../../java/bridge/content/LookupMethods.java.in"),
         |key| plan.includes(key),
     );
-    let components = if plan.includes("content.components") {
+    let mut components = if plan.includes("content.components") {
         install.insert_str(
             0,
             "if (kind == 1) ContentComponents.install();\n            ",
@@ -518,6 +518,12 @@ fn bridge(m: &Mod, libs: &[Library], plan: &Plan) -> Result<String> {
     };
     if plan.includes("content.biome_features") {
         install.insert_str(0, "if (kind == 1) ContentFeatures.install();\n            ");
+    }
+    if plan.includes("content.attribute_instances") || plan.includes("content.attributes.base.v1") {
+        components.push_str(&selected(
+            include_str!("../../../java/bridge/content/AttributeMethods.java.in"),
+            |key| plan.includes(key),
+        ));
     }
     let attachments = if plan.includes("content.attachments") {
         install.insert_str(
@@ -1105,6 +1111,11 @@ fn check_native_resources(
             "(Ljava/lang/Object;IIIIILjava/lang/String;JIIIIII)J",
         ),
         (
+            "emitGameEvent",
+            plan.includes("content.game_event.emit.v1"),
+            "(Ljava/lang/Object;Ljava/lang/String;III)I",
+        ),
+        (
             "blockLookup",
             plan.includes("content.block_lookup"),
             "(Ljava/lang/Object;Ljava/lang/String;IIII)J",
@@ -1118,6 +1129,16 @@ fn check_native_resources(
             "componentRead",
             plan.includes("content.component_read"),
             "(Ljava/lang/Object;I)J",
+        ),
+        (
+            "attributeBase",
+            plan.includes("content.attributes.base.v1"),
+            "(Ljava/lang/Object;Ljava/lang/String;Ljava/lang/String;D)Z",
+        ),
+        (
+            "attributeModifier",
+            plan.includes("content.attribute_instances"),
+            "(Ljava/lang/Object;Ljava/lang/String;Ljava/lang/String;DIZ)Z",
         ),
         (
             "componentDefault",

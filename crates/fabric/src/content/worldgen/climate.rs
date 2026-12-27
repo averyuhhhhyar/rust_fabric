@@ -1,7 +1,7 @@
 //! Declarative Fabric biome changes. The selector is evaluated when biome
 //! registries are built. No world handle or worker callback crosses the ABI.
 
-use super::{Biomes, ItemKey, RegistrationError};
+use super::{BiomeSelector, ItemKey, RegistrationError};
 
 /// Replace selected climate fields while preserving other settings. Changes
 /// apply everywhere a biome occurs, including other dimensions.
@@ -25,6 +25,8 @@ pub struct BiomePatch {
     temperature: Option<f32>,
     downfall: Option<f32>,
     water: Option<[u8; 3]>,
+    grass: Option<[u8; 3]>,
+    foliage: Option<[u8; 3]>,
 }
 
 impl BiomePatch {
@@ -34,6 +36,8 @@ impl BiomePatch {
             temperature: None,
             downfall: None,
             water: None,
+            grass: None,
+            foliage: None,
         }
     }
 
@@ -60,9 +64,25 @@ impl BiomePatch {
         self
     }
 
+    /// Override the base RGB tint before the local grass modifier and blending.
+    pub const fn grass_color(mut self, rgb: [u8; 3]) -> Self {
+        self.grass = Some(rgb);
+        self
+    }
+
+    /// Override the standard foliage tint. Dry foliage has a separate tint.
+    pub const fn foliage_color(mut self, rgb: [u8; 3]) -> Self {
+        self.foliage = Some(rgb);
+        self
+    }
+
     /// Install at Fabric's replacement phase from common initialization.
     /// Use an ID unique among the mod's biome changes and placed features.
-    pub fn register(self, id: &str, selector: Biomes) -> Result<(), RegistrationError> {
+    pub fn register<'s>(
+        self,
+        id: &str,
+        selector: impl Into<BiomeSelector<'s>>,
+    ) -> Result<(), RegistrationError> {
         if !fabric_bindings::CONTENT_CLIMATE {
             let _: crate::Result<()> =
                 fabric_bindings::omitted("__rustfabric_use_v2[content.climate]__");
@@ -82,7 +102,9 @@ impl BiomePatch {
             .map_or(0, |rain| 1 | (u8::from(rain) << 1))
             | (u8::from(self.temperature.is_some()) << 2)
             | (u8::from(self.downfall.is_some()) << 3)
-            | (u8::from(self.water.is_some()) << 4);
+            | (u8::from(self.water.is_some()) << 4)
+            | (u8::from(self.grass.is_some()) << 5)
+            | (u8::from(self.foliage.is_some()) << 6);
         if flags == 0 {
             return Err(RegistrationError::InvalidBiomePatch);
         }
@@ -93,7 +115,7 @@ impl BiomePatch {
         if let Some(v) = self.downfall {
             out.extend(v.to_be_bytes());
         }
-        if let Some(rgb) = self.water {
+        for rgb in [self.water, self.grass, self.foliage].into_iter().flatten() {
             out.extend(rgb);
         }
         Ok(())
@@ -121,10 +143,28 @@ mod tests {
     }
 
     #[test]
+    fn rgb_values_use_field_order() {
+        let mut out = Vec::new();
+        BiomePatch::new()
+            .foliage_color([7, 8, 9])
+            .water_color([1, 2, 3])
+            .grass_color([4, 5, 6])
+            .encode(&mut out)
+            .unwrap();
+        assert_eq!(out, [112, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    }
+
+    #[test]
     fn invalid_updates_do_not_consume_registration_slots() {
         let a = ItemKey::parse("a:rain").unwrap();
         let patch = BiomePatch::new();
-        let stage = |p| super::super::append(a, Biomes::End, super::super::Change::Climate(p));
+        let stage = |p| {
+            super::super::append(
+                a,
+                super::super::Biomes::End,
+                super::super::Change::Climate(p),
+            )
+        };
         assert_eq!(
             super::super::initialize("a", || {
                 for bad in [
@@ -150,7 +190,7 @@ mod tests {
         let n = super::super::take(&mut bytes);
         assert_eq!(
             &bytes[..n as usize],
-            b"RFO3\0\x06a:rain\x12\x08\x3f\x80\x00\x00"
+            b"RFO5\0\x06a:rain\x12\x08\x3f\x80\x00\x00"
         );
         assert_eq!(
             stage(patch.precipitation(true)),

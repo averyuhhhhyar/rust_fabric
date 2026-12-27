@@ -25,7 +25,7 @@ use std::{cell::RefCell, collections::BTreeSet, fmt, sync::OnceLock};
 
 mod attributes;
 mod goals;
-pub use attributes::{Attribute, Modifier, Operation};
+pub use attributes::{Attribute, AttributeTarget, Modifier, Operation};
 #[doc(hidden)]
 pub use goals::dispatch;
 pub use goals::{Controls, Goal, GoalAction, GoalCheck, GoalContext, GoalEvent};

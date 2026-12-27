@@ -201,6 +201,12 @@ pub const CONTENT_MOB_SPAWN: bool = cfg!(rf_content_mob_spawn);
 #[doc(hidden)]
 pub const CONTENT_MOBS: bool = cfg!(rf_content_mobs);
 #[doc(hidden)]
+pub const CONTENT_ATTRIBUTE_BASE: bool = cfg!(rf_content_attribute_base);
+#[doc(hidden)]
+pub const CONTENT_ATTRIBUTE_ADD: bool = cfg!(rf_content_attribute_add);
+#[doc(hidden)]
+pub const CONTENT_ATTRIBUTE_REMOVE: bool = cfg!(rf_content_attribute_remove);
+#[doc(hidden)]
 pub const CONTENT_MOB_ATTRIBUTES: bool = cfg!(rf_content_mob_attributes);
 #[doc(hidden)]
 pub const CONTENT_MOB_PREDICATE: bool = cfg!(rf_content_mob_predicate);
@@ -381,6 +387,12 @@ macro_rules! if_content_components {
 
 #[doc(hidden)]
 pub const CONTENT_BIOME_ORES: bool = cfg!(rf_content_biome_ores);
+#[doc(hidden)]
+pub const CONTENT_HAS_PLACEMENT: bool = cfg!(rf_content_has_placement);
+#[doc(hidden)]
+pub const CONTENT_VALID_STRUCTURE: bool = cfg!(rf_content_valid_structure);
+#[doc(hidden)]
+pub const CONTENT_BIOME_SPAWNS: bool = cfg!(rf_content_biome_spawns);
 #[doc(hidden)]
 pub const CONTENT_CLIMATE: bool = cfg!(rf_content_climate);
 #[doc(hidden)]
@@ -678,6 +690,12 @@ pub const CONTENT_CREATIVE: bool = cfg!(rf_content_creative);
 pub const CONTENT_REGISTRY_TABLES: bool = cfg!(rf_content_registry_tables);
 #[doc(hidden)]
 pub const CONTENT_WEATHERING: bool = cfg!(rf_content_weathering);
+#[doc(hidden)]
+pub const CONTENT_HERO_GIFT: bool = cfg!(rf_content_hero_gift);
+#[doc(hidden)]
+pub const CONTENT_GAME_EVENT: bool = cfg!(rf_content_game_event);
+#[doc(hidden)]
+pub const CONTENT_GAME_EVENT_EMIT: bool = cfg!(rf_content_game_event_emit);
 #[doc(hidden)]
 pub const CONTENT_FIRE_ODDS: bool = cfg!(rf_content_fire_odds);
 #[doc(hidden)]

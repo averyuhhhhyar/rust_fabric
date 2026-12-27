@@ -75,6 +75,33 @@ final class ContentTables {
                     changes.add(() -> VillagerInteractionRegistries.registerCompostable(item));
                 }
                 // @end
+                // @if content.hero_gift
+                case 7 -> {
+                    var profession = identifier(data);
+                    if (!BuiltInRegistries.VILLAGER_PROFESSION.containsKey(profession)) {
+                        throw new IllegalArgumentException("Unknown villager profession " + profession);
+                    }
+                    var target = net.minecraft.resources.ResourceKey.create(
+                        net.minecraft.core.registries.Registries.VILLAGER_PROFESSION, profession);
+                    var table = net.minecraft.resources.ResourceKey.create(
+                        net.minecraft.core.registries.Registries.LOOT_TABLE, id);
+                    changes.add(() -> net.fabricmc.fabric.api.registry.VillagerInteractionRegistries.registerGiftLootTable(
+                        target, table));
+                }
+                // @end
+                // @if content.game_event
+                case 6 -> {
+                    int radius = u8(data);
+                    int frequency = u8(data);
+                    if (radius == 0 || frequency > 15 || BuiltInRegistries.GAME_EVENT.containsKey(id)) throw invalid();
+                    var key = net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.GAME_EVENT, id);
+                    changes.add(() -> {
+                        net.minecraft.core.Registry.register(BuiltInRegistries.GAME_EVENT, key,
+                            new net.minecraft.world.level.gameevent.GameEvent(radius));
+                        if (frequency != 0) net.fabricmc.fabric.api.registry.VibrationFrequencyRegistry.register(key, frequency);
+                    });
+                }
+                // @end
                 default -> throw invalid();
             }
         }
@@ -118,6 +145,12 @@ final class ContentTables {
     // @end
 
     private static Identifier key(ByteBuffer data) {
+        var id = identifier(data);
+        if (!id.getNamespace().equals("@ID@")) throw invalid();
+        return id;
+    }
+
+    private static Identifier identifier(ByteBuffer data) {
         if (data.remaining() < 2) throw invalid();
         int size = Short.toUnsignedInt(data.getShort());
         if (size == 0 || size > data.remaining()) throw invalid();
@@ -125,7 +158,7 @@ final class ContentTables {
         data.get(bytes);
         String text = new String(bytes, StandardCharsets.US_ASCII);
         var id = Identifier.parse(text);
-        if (!id.getNamespace().equals("@ID@") || id.getPath().isEmpty() || !id.toString().equals(text)) throw invalid();
+        if (id.getNamespace().isEmpty() || id.getPath().isEmpty() || !id.toString().equals(text)) throw invalid();
         return id;
     }
 

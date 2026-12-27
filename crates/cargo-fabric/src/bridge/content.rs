@@ -210,12 +210,27 @@ pub(super) fn compile(m: &Mod, plan: &Plan, tmp: &Path, javac: &mut Command) -> 
             javac,
         )?;
     }
+    if plan.includes("content.attribute_instances") || plan.includes("content.attributes.base.v1") {
+        hooks::source(
+            tmp,
+            &format!("{}.AttributeEvents", m.namespace),
+            &super::selected(
+                include_str!("../../../../java/bridge/content/AttributeEvents.java.in"),
+                |key| plan.includes(key),
+            )
+            .replace("@ID@", &m.id),
+            javac,
+        )?;
+    }
     if plan.includes("content.mob_attributes") {
         hooks::source(
             tmp,
             &format!("{}.ContentAttributes", m.namespace),
-            &include_str!("../../../../java/bridge/content/ContentAttributes.java.in")
-                .replace("@ID@", &m.id),
+            &super::selected(
+                include_str!("../../../../java/bridge/content/ContentAttributes.java.in"),
+                |key| plan.includes(key),
+            )
+            .replace("@ID@", &m.id),
             javac,
         )?;
     }
@@ -378,6 +393,10 @@ pub(super) fn inspect(archive: &mut ZipArchive<File>, prefix: &str, plan: &Plan)
             plan.includes("content.resource_tank"),
         ),
         (
+            "NativeBridge$GameEventAccess",
+            plan.includes("content.game_event.emit.v1"),
+        ),
+        (
             "NativeBridge$LookupAccess",
             plan.includes("content.lookup_read"),
         ),
@@ -397,6 +416,11 @@ pub(super) fn inspect(archive: &mut ZipArchive<File>, prefix: &str, plan: &Plan)
         (
             "ContentMenus$Opening",
             plan.includes("content.menus.open.v1"),
+        ),
+        (
+            "AttributeEvents",
+            plan.includes("content.attribute_instances")
+                || plan.includes("content.attributes.base.v1"),
         ),
         ("ContentAttributes", plan.includes("content.mob_attributes")),
         (
@@ -515,6 +539,18 @@ mod tests {
             (Mode::Selected, vec!["content.mob_animation"], false),
             (Mode::Selected, vec!["content.mob_layers"], false),
             (Mode::Selected, vec!["content.mobs"], false),
+            (Mode::Selected, vec!["content.attributes.base.v1"], false),
+            (
+                Mode::Selected,
+                vec!["content.attributes.transient.v1"],
+                false,
+            ),
+            (Mode::Selected, vec!["content.attributes.remove.v1"], false),
+            (
+                Mode::Selected,
+                vec!["content.attributes.remove.v1", "content.mob_attributes"],
+                false,
+            ),
             (Mode::Selected, vec!["content.mob_attributes"], false),
             (Mode::Selected, vec!["content.mob_goals"], false),
             (
@@ -549,6 +585,18 @@ mod tests {
             (Mode::Selected, vec!["content.fluid_tank"], false),
             (Mode::Selected, vec!["content.fluids.insert.v1"], false),
             (Mode::Selected, vec!["content.fluids.extract.v1"], false),
+            (Mode::Selected, vec!["content.game_event.emit.v1"], false),
+            (Mode::Selected, vec!["content.hero_gift"], false),
+            (Mode::Selected, vec!["content.game_event"], false),
+            (
+                Mode::Selected,
+                vec![
+                    "content.game_event.emit.v1",
+                    "content.game_event",
+                    "content.block_lookup",
+                ],
+                false,
+            ),
             (Mode::Selected, vec!["content.block_lookup"], false),
             (Mode::Selected, vec!["content.entity_lookup"], false),
             (Mode::Selected, vec!["content.block_provider"], false),
@@ -557,6 +605,17 @@ mod tests {
             (Mode::Selected, vec!["content.component_read"], false),
             (Mode::Selected, vec!["content.components.default.v1"], false),
             (Mode::Selected, vec!["content.components.set.v1"], false),
+            (
+                Mode::Selected,
+                vec!["content.climate", "content.has_placement"],
+                false,
+            ),
+            (
+                Mode::Selected,
+                vec!["content.vegetation", "content.valid_structure"],
+                false,
+            ),
+            (Mode::Selected, vec!["content.biome_spawns"], false),
             (Mode::Selected, vec!["content.climate"], false),
             (
                 Mode::Selected,
@@ -728,6 +787,9 @@ mod tests {
                 plan.includes("content.entity_lookup")
             );
             for (call, feature) in [
+                ("class GameEventAccess", "content.game_event.emit.v1"),
+                ("emitGameEvent(", "content.game_event.emit.v1"),
+                ("level.gameEvent(", "content.game_event.emit.v1"),
                 ("class LookupAccess", "content.lookup_read"),
                 ("class StorageAccess", "content.storage_access"),
                 ("storageHand(", "content.storage_hand"),
@@ -774,10 +836,26 @@ mod tests {
             assert_eq!(native.contains("ContentFeatures.install()"), features);
             if features {
                 let java = std::fs::read_to_string(feature_source)?;
+                assert_eq!(
+                    java.contains("context.hasPlacedFeature("),
+                    plan.includes("content.has_placement")
+                );
+                assert_eq!(
+                    java.contains("context.validForStructure("),
+                    plan.includes("content.valid_structure")
+                );
                 assert!(!java.contains("net.minecraft.client.") && !java.contains("@ID@"));
                 assert_eq!(
                     java.contains("BiomeModifications.addFeature("),
                     plan.includes("content.placements")
+                );
+                assert_eq!(
+                    java.contains("context.getMobSpawnSettings()"),
+                    plan.includes("content.biome_spawns")
+                );
+                assert_eq!(
+                    java.contains("BuiltInRegistries.ENTITY_TYPE.getOptional("),
+                    plan.includes("content.biome_spawns")
                 );
                 assert_eq!(
                     java.contains("context.getWeather()"),
@@ -824,11 +902,19 @@ mod tests {
             if tables.exists() {
                 let src = std::fs::read_to_string(tables)?;
                 for (key, call) in [
+                    (
+                        "content.hero_gift",
+                        "VillagerInteractionRegistries.registerGiftLootTable",
+                    ),
+                    ("content.game_event", "VibrationFrequencyRegistry.register"),
                     ("content.fire_odds", "FlammableBlockRegistry"),
                     ("content.land_path", "LandPathTypeRegistry"),
                     ("content.oxidation", "registerNextStage"),
                     ("content.waxing", "registerWaxable"),
-                    ("content.farmer_compost", "VillagerInteractionRegistries"),
+                    (
+                        "content.farmer_compost",
+                        "VillagerInteractionRegistries.registerCompostable",
+                    ),
                 ] {
                     assert_eq!(src.contains(call), plan.includes(key));
                 }
@@ -988,6 +1074,26 @@ mod tests {
                 );
             }
             assert_eq!(pkg.join("ContentSpawn.java").exists(), spawn);
+            let base = plan.includes("content.attributes.base.v1");
+            let live = plan.includes("content.attribute_instances");
+            assert_eq!(pkg.join("AttributeEvents.java").exists(), base || live);
+            if base || live {
+                let source = std::fs::read_to_string(pkg.join("AttributeEvents.java"))?;
+                assert_eq!(source.contains("context.modify("), base);
+                assert_eq!(
+                    source.contains("instance.addTransientModifier("),
+                    plan.includes("content.attributes.transient.v1")
+                );
+                assert_eq!(
+                    source.contains("instance.removeModifier("),
+                    plan.includes("content.attributes.remove.v1")
+                );
+                assert_eq!(
+                    source.contains("ContentAttributes.intrinsic"),
+                    plan.includes("content.attributes.remove.v1")
+                        && plan.includes("content.mob_attributes")
+                );
+            }
             let attributes = plan.includes("content.mob_attributes");
             let goals = plan.includes("content.mob_goals");
             assert_eq!(pkg.join("ContentAttributes.java").exists(), attributes);
@@ -1044,6 +1150,7 @@ mod tests {
                     + usize::from(switch)
                     + usize::from(plan.includes("content.block_entity"))
                     + usize::from(mobs)
+                    + usize::from(base || live)
                     + usize::from(attributes)
                     + usize::from(goals)
                     + usize::from(spawn)

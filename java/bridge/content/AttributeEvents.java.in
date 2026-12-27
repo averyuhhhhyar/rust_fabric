@@ -1,0 +1,80 @@
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
+// @if content.attributes.base.v1
+import net.fabricmc.fabric.api.object.builder.v1.entity.FabricDefaultAttributeRegistry;
+// @end
+// @if content.attribute_instances
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.ai.attributes.AttributeModifier;
+// @end
+
+/** Fabric owns the defaults builder. Minecraft owns all live instances. */
+final class AttributeEvents {
+    private AttributeEvents() {}
+
+    // @if content.attributes.base.v1
+    static boolean base(Object input, String target, String name, double base) {
+        if (!(input instanceof FabricDefaultAttributeRegistry.ModifyContext context)
+                || !Double.isFinite(base)) return false;
+        var id = Identifier.parse(target);
+        var entity = BuiltInRegistries.ENTITY_TYPE.getOptional(id).orElse(null);
+        if (entity == null || !id.equals(BuiltInRegistries.ENTITY_TYPE.getKey(entity))) return false;
+        var key = ResourceKey.create(Registries.ATTRIBUTE, Identifier.parse(name));
+        if (!BuiltInRegistries.ATTRIBUTE.containsKey(key)) return false;
+        var attribute = BuiltInRegistries.ATTRIBUTE.getOrThrow(key);
+        // Entities without a supplier are never visited. Finding an entity
+        // type in the registry alone does not mean Fabric can update it.
+        boolean[] applied = {false};
+        context.modify(type -> type == entity, (type, builder) -> {
+            builder.add(attribute, base);
+            applied[0] = true;
+        });
+        return applied[0];
+    }
+    // @end
+
+    // @if content.attribute_instances
+    static boolean modify(Object input, String name, String effect, double amount, int kind, boolean add) {
+        if (!(input instanceof LivingEntity actor) || !(actor.level() instanceof ServerLevel level)
+                || !level.getServer().isSameThread() || !actor.isAlive() || actor.isRemoved()
+                || level.getEntity(actor.getId()) != actor || !Double.isFinite(amount)) return false;
+        if (actor instanceof ServerPlayer player && (player.connection == null
+                || player.connection.player != player || !player.connection.isAcceptingMessages()
+                || level.getServer().getPlayerList().getPlayer(player.getUUID()) != player)) return false;
+
+        var id = Identifier.parse(effect);
+        if (!id.getNamespace().equals("@ID@")) return false;
+        var key = ResourceKey.create(Registries.ATTRIBUTE, Identifier.parse(name));
+        if (!BuiltInRegistries.ATTRIBUTE.containsKey(key)) return false;
+        var instance = actor.getAttribute(BuiltInRegistries.ATTRIBUTE.getOrThrow(key));
+        if (instance == null) return false;
+        var operation = switch (kind) {
+            case 0 -> AttributeModifier.Operation.ADD_VALUE;
+            case 1 -> AttributeModifier.Operation.ADD_MULTIPLIED_BASE;
+            case 2 -> AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL;
+            default -> throw new IllegalArgumentException("Invalid attribute operation");
+        };
+        var modifier = new AttributeModifier(id, amount, operation);
+        var existing = instance.getModifier(id);
+        // @if content.attributes.transient.v1
+        if (add && existing == null) {
+            instance.addTransientModifier(modifier);
+            return true;
+        }
+        // @end
+        // @if content.attributes.remove.v1
+        if (!add && modifier.equals(existing) && !instance.getPermanentModifiers().contains(existing)) {
+            // @if content.mob_attributes
+            if (ContentAttributes.intrinsic(existing)) return false;
+            // @end
+            return instance.removeModifier(id);
+        }
+        // @end
+        return false;
+    }
+    // @end
+}

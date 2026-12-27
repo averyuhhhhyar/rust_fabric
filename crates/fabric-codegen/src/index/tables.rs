@@ -4,6 +4,16 @@ use super::ApiEntry;
 pub(super) fn append(mut add: impl FnMut(ApiEntry)) {
     for (key, rust, java) in [
         (
+            "content.hero_gift",
+            "VillagerProfessionKey::hero_gift(LootTableKey) -> Result<VillagerProfessionKey, RegistrationError>",
+            "VillagerInteractionRegistries.registerGiftLootTable",
+        ),
+        (
+            "content.game_event",
+            "GameEventKey::register(u8, Option<u8>) -> Result<GameEventKey, RegistrationError>",
+            "VibrationFrequencyRegistry.register",
+        ),
+        (
             "content.fire_odds",
             "BlockKey::flammable(u8, u8) -> Result<BlockKey, RegistrationError>",
             "FlammableBlockRegistry.add",
@@ -37,6 +47,13 @@ pub(super) fn append(mut add: impl FnMut(ApiEntry)) {
             behavior: None,
         });
     }
+    add(ApiEntry{
+        key:"content.game_event.emit.v1".into(),
+        rust:"fabric::content::GameEventKey::emit(&impl lookup::LookupLevel, BlockPos) -> Result<bool> [write]".into(),
+        java:"net.minecraft.world.level.LevelAccessor.gameEvent".into(),
+        module:"minecraft".into(),
+        behavior:None,
+    });
     add(ApiEntry {
         key: "content.weathering".into(),
         rust: "fabric::content::Block::weathering(tables::CopperAge) -> Block".into(),
@@ -80,6 +97,21 @@ mod tests {
     #[test]
     fn typed_content_entries_have_both_lookup_directions() {
         for (name, key, java) in [
+            (
+                "VillagerProfessionKey::hero_gift",
+                "content.hero_gift",
+                "VillagerInteractionRegistries.registerGiftLootTable",
+            ),
+            (
+                "GameEventKey::register",
+                "content.game_event",
+                "VibrationFrequencyRegistry.register",
+            ),
+            (
+                "GameEventKey::emit",
+                "content.game_event.emit.v1",
+                "LevelAccessor.gameEvent",
+            ),
             (
                 "BlockKey::flammable",
                 "content.fire_odds",

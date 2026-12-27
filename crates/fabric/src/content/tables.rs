@@ -1,5 +1,6 @@
 //! Write Fabric content registries during common initialization. Entries refer
-//! to keys in this mod's namespace. Resolution takes place after registering
+//! to keys in this mod's namespace except for explicit target professions.
+//! Resolution takes place after registering
 //! the mod's blocks and items, before gameplay or the first registry snapshot.
 //!
 //! ```no_run
@@ -68,7 +69,8 @@ pub enum LandPath {
 #[derive(Default)]
 struct Rules {
     owner: &'static str,
-    links: [Links; 6],
+    gifts: BTreeSet<Box<str>>,
+    links: [Links; 7],
 }
 
 #[derive(Default)]
@@ -104,6 +106,7 @@ const PATH: u8 = 2;
 const NEXT: u8 = 3;
 const WAX: u8 = 4;
 const FARMER: u8 = 5;
+const GAME_EVENT: u8 = 6;
 
 fn record(
     key: &str,
@@ -180,6 +183,160 @@ macro_rules! select {
     };
 }
 
+/// A data pack loot table. Resolution belongs to the active server's loot
+/// registries, so a data pack can replace its contents on reload.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct LootTableKey<'a>(ItemKey<'a>);
+
+impl<'a> LootTableKey<'a> {
+    pub fn parse(id: &'a str) -> Result<Self, RegistrationError> {
+        ItemKey::parse(id).map(Self)
+    }
+    pub const fn as_str(self) -> &'a str {
+        self.0.as_str()
+    }
+}
+
+/// An existing vanilla or modded profession, identified independently of
+/// the loot table registry.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct VillagerProfessionKey<'a>(ItemKey<'a>);
+
+impl<'a> VillagerProfessionKey<'a> {
+    pub fn parse(id: &'a str) -> Result<Self, RegistrationError> {
+        ItemKey::parse(id).map(Self)
+    }
+    pub const fn as_str(self) -> &'a str {
+        self.0.as_str()
+    }
+
+    /// Replace the gift for players with Hero of the Village. The profession
+    /// must already exist when this mod's registrations are installed. The
+    /// loot table must be in the mod namespace. As with Fabric, a later mod
+    /// registering a different table for this profession wins.
+    ///
+    /// ```no_run
+    /// use fabric::content::{LootTableKey,RegistrationError,VillagerProfessionKey};
+    /// fn register()->Result<(),RegistrationError>{
+    ///     VillagerProfessionKey::parse("minecraft:farmer")?
+    ///         .hero_gift(LootTableKey::parse("amber:gifts/seeds")?)?;
+    ///     Ok(())
+    /// }
+    /// ```
+    pub fn hero_gift(self, table: LootTableKey<'_>) -> Result<Self, RegistrationError> {
+        select!(CONTENT_HERO_GIFT, "hero_gift");
+        self.declare(table)
+    }
+
+    fn declare(self, table: LootTableKey<'_>) -> Result<Self, RegistrationError> {
+        const GIFT: u8 = 7;
+        RULES.with_borrow_mut(|rules| {
+            let rules = rules
+                .as_mut()
+                .ok_or(RegistrationError::OutsideInitializer)?;
+            let id = table.as_str();
+            if !id.split_once(':').is_some_and(|(ns, _)| ns == rules.owner) {
+                return Err(RegistrationError::ForeignNamespace);
+            }
+            let profession = self.as_str();
+            if rules.gifts.contains(profession) {
+                return Err(RegistrationError::Duplicate);
+            }
+            let n =
+                u16::try_from(profession.len()).map_err(|_| RegistrationError::DescriptorFull)?;
+            let mut buf = n.to_be_bytes().to_vec();
+            buf.extend_from_slice(profession.as_bytes());
+            BATCH.with(|b| b.append_action(id, GIFT, &buf))?;
+            rules.gifts.insert(profession.into());
+            Ok(self)
+        })
+    }
+}
+
+/// A game event ID, distinct from a Fabric callback. Register from common
+/// initialization. Emission also supports registered vanilla and modded IDs.
+///
+/// ```no_run
+/// use fabric::content::{GameEventKey, RegistrationError};
+///
+/// fn register() -> Result<(), RegistrationError> {
+///     GameEventKey::parse("amber:ring")?.register(16, Some(9))?;
+///     Ok(())
+/// }
+/// ```
+///
+/// Include the event ID in the `minecraft:vibrations` game event tag for
+/// sculk sensors. A frequency maps to comparator strength, not detection range.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct GameEventKey<'a>(ItemKey<'a>);
+
+impl<'a> GameEventKey<'a> {
+    pub fn parse(id: &'a str) -> Result<Self, RegistrationError> {
+        ItemKey::parse(id).map(Self)
+    }
+
+    pub const fn as_str(self) -> &'a str {
+        self.0.as_str()
+    }
+
+    /// Register the event with a nonzero notification radius in blocks.
+    /// `None` skips frequency registration. Frequencies range from 1 to 15.
+    pub fn register(self, radius: u8, frequency: Option<u8>) -> Result<Self, RegistrationError> {
+        select!(CONTENT_GAME_EVENT, "game_event");
+        self.declare(radius, frequency)
+    }
+
+    fn declare(self, radius: u8, frequency: Option<u8>) -> Result<Self, RegistrationError> {
+        if radius == 0 || frequency.is_some_and(|f| !(1..=15).contains(&f)) {
+            return Err(RegistrationError::InvalidGameEvent);
+        }
+        record(
+            self.as_str(),
+            GAME_EVENT,
+            &[radius, frequency.unwrap_or(0)],
+            None,
+        )?;
+        Ok(self)
+    }
+
+    /// Emit without a source entity or affected block state on the server
+    /// thread. Returns false for an unknown event, an out-of-bounds position
+    /// or an unloaded origin. True confirms dispatch, not receipt by a listener.
+    pub fn emit(
+        self,
+        level: &impl super::lookup::LookupLevel,
+        at: crate::server::blocks::BlockPos,
+    ) -> crate::Result<bool> {
+        use jni::{JValue, errors::Error, jni_sig, jni_str, objects::Auto};
+        if !fabric_bindings::CONTENT_GAME_EVENT_EMIT {
+            return fabric_bindings::omitted("__rustfabric_use_v2[content.game_event.emit.v1]__");
+        }
+        level.access_level(|java, world| {
+            let key = Auto::new(java.env.new_string(self.as_str())?);
+            let status = java
+                .env
+                .call_static_method(
+                    java.bridge,
+                    jni_str!("emitGameEvent"),
+                    jni_sig!("(Ljava/lang/Object;Ljava/lang/String;III)I"),
+                    &[
+                        JValue::Object(world),
+                        JValue::Object(&key),
+                        JValue::Int(at.x),
+                        JValue::Int(at.y),
+                        JValue::Int(at.z),
+                    ],
+                )?
+                .i()?;
+            match status {
+                1 => Ok(true),
+                0 => Ok(false),
+                _ => Err(Error::WrongObjectType),
+            }
+        })
+    }
+}
+
 impl BlockKey<'_> {
     /// Vanilla fire spread and consumption odds, in that order. Neither is a percentage.
     pub fn flammable(self, ignite_odds: u8, burn_odds: u8) -> Result<Self, RegistrationError> {
@@ -238,6 +395,74 @@ impl ItemKey<'_> {
 mod tests {
     use super::*;
     use RegistrationError::*;
+
+    #[test]
+    fn gifts_are_unique_per_target_not_per_table() {
+        let table = LootTableKey::parse("rf:reward").unwrap();
+        let villager = VillagerProfessionKey::parse("other:goldsmith").unwrap();
+        assert_eq!(villager.declare(table), Err(OutsideInitializer));
+        assert_eq!(
+            initialize("rf", || {
+                assert_eq!(
+                    villager.declare(LootTableKey::parse("other:x").unwrap()),
+                    Err(ForeignNamespace)
+                );
+                villager.declare(table).unwrap();
+                assert_eq!(
+                    villager.declare(LootTableKey::parse("rf:extra").unwrap()),
+                    Err(Duplicate)
+                );
+                VillagerProfessionKey::parse("minecraft:farmer")
+                    .unwrap()
+                    .declare(table)
+                    .unwrap();
+                0
+            }),
+            0
+        );
+        let mut out = [0; 80];
+        let n = take(&mut out);
+        assert_eq!(&out[..n as usize],b"RFC2\0\x09rf:reward\x07\0\x0fother:goldsmith\0\x09rf:reward\x07\0\x10minecraft:farmer");
+    }
+
+    #[test]
+    fn game_event_frequency_and_ownership_precede_batch_writes() {
+        let key = GameEventKey::parse("rf:a").unwrap();
+        assert_eq!(key.declare(1, None), Err(OutsideInitializer));
+        assert_eq!(
+            initialize("rf", || {
+                for (radius, frequency) in
+                    [(0, None), (10, Some(0)), (12, Some(16)), (1, Some(255))]
+                {
+                    assert_eq!(key.declare(radius, frequency), Err(InvalidGameEvent));
+                }
+                assert_eq!(
+                    GameEventKey::parse("minecraft:step")
+                        .unwrap()
+                        .declare(16, Some(9)),
+                    Err(ForeignNamespace)
+                );
+                assert_eq!(key.declare(1, Some(15)), Ok(key));
+                assert_eq!(key.declare(16, None), Err(Duplicate));
+                GameEventKey::parse("rf:b")
+                    .unwrap()
+                    .declare(255, Some(1))
+                    .unwrap();
+                GameEventKey::parse("rf:c")
+                    .unwrap()
+                    .declare(16, None)
+                    .unwrap();
+                0
+            }),
+            0
+        );
+        let mut out = [0; 64];
+        let size = take(&mut out);
+        assert_eq!(
+            &out[..size as usize],
+            b"RFC2\0\x04rf:a\x06\x01\x0f\0\x04rf:b\x06\xff\x01\0\x04rf:c\x06\x10\0"
+        );
+    }
 
     #[test]
     fn one_way_chains_and_ownership_are_checked_before_serializing() {

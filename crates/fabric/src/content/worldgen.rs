@@ -18,7 +18,11 @@
 //! ```
 
 mod climate;
+mod selector;
+mod spawns;
 pub use climate::BiomePatch;
+pub use selector::BiomeSelector;
+pub use spawns::BiomeSpawns;
 
 use super::{ItemKey, RegistrationError, batch::Batch, mob::Biomes};
 
@@ -41,7 +45,10 @@ impl<'a> PlacedFeatureKey<'a> {
     /// Append a placed feature to the underground ores decoration step.
     /// A biome can occur in multiple dimensions. Each feature accepts one
     /// selector per mod. Use a biome tag for a custom group of biomes.
-    pub fn underground_ore(self, biomes: Biomes) -> Result<(), RegistrationError> {
+    pub fn underground_ore<'s>(
+        self,
+        biomes: impl Into<BiomeSelector<'s>>,
+    ) -> Result<(), RegistrationError> {
         if !fabric_bindings::CONTENT_BIOME_ORES {
             let _: crate::Result<()> =
                 fabric_bindings::omitted("__rustfabric_use_v2[content.biome_ores]__");
@@ -52,7 +59,10 @@ impl<'a> PlacedFeatureKey<'a> {
 
     /// Place this feature in the vegetation decoration step. Use a biome
     /// tag for a custom group. All dimensions with that biome are affected.
-    pub fn vegetation(self, biomes: Biomes) -> Result<(), RegistrationError> {
+    pub fn vegetation<'s>(
+        self,
+        biomes: impl Into<BiomeSelector<'s>>,
+    ) -> Result<(), RegistrationError> {
         if !fabric_bindings::CONTENT_VEGETATION {
             let _: crate::Result<()> =
                 fabric_bindings::omitted("__rustfabric_use_v2[content.vegetation]__");
@@ -63,10 +73,11 @@ impl<'a> PlacedFeatureKey<'a> {
 }
 
 // The low three bits of a rule select a biome group, key or tag.
-enum Change {
+enum Change<'a> {
     Ore,
     Vegetation,
     Climate(BiomePatch),
+    Spawns(BiomeSpawns<'a>),
 }
 
 thread_local! {
@@ -74,33 +85,26 @@ thread_local! {
 }
 
 pub(super) fn initialize(owner: &'static str, run: impl FnOnce() -> i32) -> i32 {
-    Batch::initialize(&BATCH, owner, b"RFO3", run)
+    Batch::initialize(&BATCH, owner, b"RFO5", run)
 }
 
-fn append(key: ItemKey<'_>, biomes: Biomes, change: Change) -> Result<(), RegistrationError> {
+fn append<'s>(
+    key: ItemKey<'_>,
+    biomes: impl Into<BiomeSelector<'s>>,
+    change: Change<'_>,
+) -> Result<(), RegistrationError> {
     let mut tail = Vec::new();
-    let kind = match biomes {
-        Biomes::Overworld => 0,
-        Biomes::Nether => 1,
-        Biomes::End => 2,
-        Biomes::Key(name) | Biomes::Tag(name) => {
-            let id = ItemKey::parse(name)?.as_str();
-            let size = u16::try_from(id.len()).map_err(|_| RegistrationError::DescriptorFull)?;
-            tail.extend(size.to_be_bytes());
-            tail.extend_from_slice(id.as_bytes());
-            if matches!(biomes, Biomes::Key(_)) {
-                3
-            } else {
-                4
-            }
-        }
-    };
+    let kind = biomes.into().encode(&mut tail)?;
     let operation = match change {
         Change::Ore => 0,
         Change::Vegetation => 8,
         Change::Climate(update) => {
             update.encode(&mut tail)?;
             16
+        }
+        Change::Spawns(update) => {
+            update.encode(&mut tail)?;
+            24
         }
     };
     BATCH
@@ -148,7 +152,7 @@ mod tests {
         let n = take(&mut out);
         assert_eq!(
             &out[..n as usize],
-            b"RFO3\0\x03a:q\x04\0\x03a:t\0\x03a:r\x0b\0\x03c:f"
+            b"RFO5\0\x03a:q\x04\0\x03a:t\0\x03a:r\x0b\0\x03c:f"
         );
         assert_eq!(take(&mut out), -1);
     }

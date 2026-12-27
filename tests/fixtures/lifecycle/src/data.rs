@@ -81,6 +81,59 @@ pub fn pack() {
         rain.register(rain_id, target),
         Err(fabric::content::RegistrationError::Duplicate)
     );
+    let platform =
+        fabric::content::PlacedFeatureKey::parse("minecraft:void_start_platform").unwrap();
+    let village = fabric::content::EntryKey::parse("minecraft:village_plains").unwrap();
+    let grass = fabric::content::BiomePatch::new().grass_color([0x44, 0xab, 0x38]);
+    let plains = fabric::content::mob::Biomes::Key("minecraft:plains");
+    let village_plains = fabric::content::BiomeSelector::new(plains).valid_for_structure(village);
+    grass
+        .register("rustfabric_lifecycle:grass", village_plains)
+        .unwrap();
+    let void = fabric::content::BiomeSelector::new(target).has_placement(platform);
+    fabric::content::BiomePatch::new()
+        .foliage_color([0x28, 0x63, 0xbe])
+        .register("rustfabric_lifecycle:foliage", void)
+        .unwrap();
+    use fabric::content::{BiomeSpawns, EntryKey, mob::MobKey};
+    let spawn_id = "rustfabric_lifecycle:generation";
+    assert_eq!(
+        BiomeSpawns::CreatureProbability(1.0).register(spawn_id, void),
+        Err(fabric::content::RegistrationError::InvalidBiomeSpawn)
+    );
+    BiomeSpawns::CreatureProbability(0.0625)
+        .register(spawn_id, void)
+        .unwrap();
+    let glider = MobKey::parse("rustfabric_lifecycle:glider").unwrap();
+    BiomeSpawns::Charge {
+        entity: glider.into(),
+        charge: 0.25,
+        energy_budget: 2.5,
+    }
+    .register("rustfabric_lifecycle:cost", void)
+    .unwrap();
+    BiomeSpawns::Charge {
+        entity: EntryKey::parse("rustfabric_lifecycle:missing_mob").unwrap(),
+        charge: 2.0,
+        energy_budget: 1.0,
+    }
+    .register("rustfabric_lifecycle:absent_mob", void)
+    .unwrap();
+    BiomeSpawns::ClearCharge(glider.into())
+        .register("rustfabric_lifecycle:no_cost", plains)
+        .unwrap();
+    let both = void.valid_for_structure(village);
+    fabric::content::BiomePatch::new()
+        .grass_color([0x12, 0x34, 0xef])
+        .register("rustfabric_lifecycle:not_village", both)
+        .unwrap();
+    fabric::content::BiomePatch::new()
+        .foliage_color([0x12, 0x34, 0xef])
+        .register(
+            "rustfabric_lifecycle:not_void",
+            village_plains.has_placement(platform),
+        )
+        .unwrap();
     let quarry = fabric::content::flat_dimension!(
         "rustfabric_lifecycle:quarry",
         biome = "minecraft:the_void",

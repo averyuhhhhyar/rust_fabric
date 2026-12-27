@@ -268,12 +268,18 @@ pub(super) fn schema_fingerprint(catalog: &str, statics: &str) -> String {
     digest.update(
         b":lookups-v1:RFL1:kind8:u16-api:u16-target:slot-id-xyz-face-i32:present32+value32",
     );
+    digest.update(
+        b":attribute-events-v1:context-type-name-base64:actor-name-effect-amount64-kind32-add",
+    );
     digest.update(b":component-default-v1:context-id-slot-present32-value32");
     digest.update(b":components-v1:RFP1:u16-key:bool1:slot32-stack-identity:present32+value32");
-    digest.update(b":biome-features-v3:RFO3:id16:biome-kind3-vegetation8-climate16:optional-key16:climateflags8:rain1+value2-temp4f32-downfall8f32-rgb16x3");
+    digest.update(b":biome-spawns:0=probability-f32:1=type16-charge-f64-budget-f64:2=type16");
+    digest.update(b":biome-features-v5:RFO5:id16:biome-kind3-vegetation8-climate16-spawns24-placed32-structure64:optional-key16+placed16+structure16:flags8:rain1+value2-temp4f32-downfall8f32-rgb16+32+64");
     digest.update(
         b":attachments-v2:RFA1:u16-key:flags-bool1-persistent2-copy4-watch8:slot32:present32+value32:observe-slot32-uuid128-before64-after64",
     );
+    digest.update(b":hero-gift-v1:RFC2:table16-op7-profession16");
+    digest.update(b":game-event-v1:RFC2:6-radius8-frequency8:emit-id-xyz32-status32");
     digest.update(
         b":registry-tables-v1:RFC2:key16:fire8x2-path8x2-next16-wax16-farmer:RFB1-light128-age8",
     );
@@ -371,6 +377,9 @@ pub fn linked_registration(key: &str) -> bool {
             | "content.creative"
             | "content.registry_tables"
             | "content.weathering"
+            | "content.hero_gift"
+            | "content.game_event"
+            | "content.game_event.emit.v1"
             | "content.fire_odds"
             | "content.land_path"
             | "content.oxidation"
@@ -433,6 +442,9 @@ pub fn linked_registration(key: &str) -> bool {
             | "content.components.builder.v1"
             | "content.components.dirty.v1"
             | "content.components.set.v1"
+            | "content.has_placement"
+            | "content.valid_structure"
+            | "content.biome_spawns"
             | "content.climate"
             | "content.placements"
             | "content.biome_features"
@@ -481,6 +493,11 @@ pub fn linked_registration(key: &str) -> bool {
             | "content.block_use"
             | "content.block_item"
             | "content.mobs"
+            | "content.attributes.base.v1"
+            | "content.attributes.builder.v1"
+            | "content.attribute_instances"
+            | "content.attributes.transient.v1"
+            | "content.attributes.remove.v1"
             | "content.mob_attributes"
             | "content.mob_goals"
             | "content.mob_predicate"
@@ -833,10 +850,14 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
         "content.components.dirty.v1",
         "content.components.default.v1",
         "content.components.builder.v1",
+        "content.attributes.base.v1",
+        "content.attributes.builder.v1",
+        "content.attributes.transient.v1",
+        "content.attributes.remove.v1",
     ] {
         ensure!(
             api.private_writes.contains_key(method),
-            "missing component write {method}"
+            "missing content write {method}"
         );
     }
     graph.insert("content.components".into(), vec![]);
@@ -866,8 +887,14 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
             "type.Player".into(),
         ],
     );
+    graph.insert("content.has_placement".into(), vec![]);
+    graph.insert("content.valid_structure".into(), vec![]);
     graph.insert("content.biome_features".into(), vec![]);
-    for key in ["content.climate", "content.placements"] {
+    for key in [
+        "content.biome_spawns",
+        "content.climate",
+        "content.placements",
+    ] {
         graph.insert(key.into(), vec!["content.biome_features".into()]);
     }
     for key in ["content.biome_ores", "content.vegetation"] {
@@ -983,6 +1010,21 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
     graph.insert("content.data".into(), vec![]);
     graph.insert("content.items".into(), vec![]);
     graph.insert("content.mobs".into(), vec![]);
+    graph.insert("content.attributes.builder.v1".into(), vec![]);
+    graph.insert(
+        "content.attributes.base.v1".into(),
+        vec![
+            "content.attributes.builder.v1".into(),
+            "type.DefaultAttributeContext".into(),
+        ],
+    );
+    graph.insert("content.attribute_instances".into(), vec![]);
+    for key in [
+        "content.attributes.transient.v1",
+        "content.attributes.remove.v1",
+    ] {
+        graph.insert(key.into(), vec!["content.attribute_instances".into()]);
+    }
     graph.insert("content.mob_attributes".into(), vec!["content.mobs".into()]);
     graph.insert("content.mob_goals".into(), vec!["content.mobs".into()]);
     graph.insert(
@@ -1000,8 +1042,16 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
     );
     graph.insert("content.creative".into(), vec!["content.items".into()]);
     graph.insert("content.weathering".into(), vec!["content.blocks".into()]);
+    ensure!(
+        api.private_writes
+            .contains_key("content.game_event.emit.v1"),
+        "missing game event write"
+    );
+    graph.insert("content.game_event.emit.v1".into(), vec![]);
     graph.insert("content.registry_tables".into(), vec![]);
     for key in [
+        "content.hero_gift",
+        "content.game_event",
         "content.fire_odds",
         "content.land_path",
         "content.oxidation",
@@ -1259,6 +1309,12 @@ pub fn prepare(dir: &Path, selection: &Selection) -> Result<PathBuf> {
             plan.includes("content.registry_tables"),
         ),
         ("content_weathering", plan.includes("content.weathering")),
+        ("content_hero_gift", plan.includes("content.hero_gift")),
+        ("content_game_event", plan.includes("content.game_event")),
+        (
+            "content_game_event_emit",
+            plan.includes("content.game_event.emit.v1"),
+        ),
         ("content_fire_odds", plan.includes("content.fire_odds")),
         ("content_land_path", plan.includes("content.land_path")),
         ("content_oxidation", plan.includes("content.oxidation")),
@@ -1375,6 +1431,18 @@ pub fn prepare(dir: &Path, selection: &Selection) -> Result<PathBuf> {
             "content_biome_features",
             plan.includes("content.biome_features"),
         ),
+        (
+            "content_has_placement",
+            plan.includes("content.has_placement"),
+        ),
+        (
+            "content_valid_structure",
+            plan.includes("content.valid_structure"),
+        ),
+        (
+            "content_biome_spawns",
+            plan.includes("content.biome_spawns"),
+        ),
         ("content_climate", plan.includes("content.climate")),
         ("content_vegetation", plan.includes("content.vegetation")),
         ("content_biome_ores", plan.includes("content.biome_ores")),
@@ -1469,6 +1537,18 @@ pub fn prepare(dir: &Path, selection: &Selection) -> Result<PathBuf> {
         ("content_data", plan.includes("content.data")),
         ("content_items", plan.includes("content.items")),
         ("content_mobs", plan.includes("content.mobs")),
+        (
+            "content_attribute_base",
+            plan.includes("content.attributes.base.v1"),
+        ),
+        (
+            "content_attribute_add",
+            plan.includes("content.attributes.transient.v1"),
+        ),
+        (
+            "content_attribute_remove",
+            plan.includes("content.attributes.remove.v1"),
+        ),
         (
             "content_mob_attributes",
             plan.includes("content.mob_attributes"),
@@ -1884,6 +1964,42 @@ mod tests {
     }
 
     #[test]
+    fn live_attributes_are_independent_of_mob_registration() -> Result<()> {
+        let modify = "event.FabricDefaultAttributeRegistry.MODIFY";
+        let base = "content.attributes.base.v1";
+        let builder = "content.attributes.builder.v1";
+        let live = "content.attribute_instances";
+        let add = "content.attributes.transient.v1";
+        let remove = "content.attributes.remove.v1";
+        for key in [
+            modify,
+            "content.mob_attributes",
+            "content.mobs",
+            "type.LivingEntity",
+        ] {
+            let disabled = select(&[key])?;
+            assert!(
+                !disabled.includes(base) && !disabled.includes(builder) && !disabled.includes(live)
+            );
+        }
+        let defaults = select(&[modify, base])?;
+        assert_eq!(defaults.events.len(), 1);
+        assert!(defaults.includes(builder) && defaults.has_type("DefaultAttributeContext"));
+        assert!(!defaults.includes(live) && !defaults.includes("content.mobs"));
+        for key in [add, remove] {
+            let one = select(&[key])?;
+            assert!(one.events.is_empty() && one.includes(live));
+            assert_ne!(one.includes(add), one.includes(remove));
+            assert!(
+                !one.includes(base)
+                    && !one.includes("content.mobs")
+                    && !one.includes("content.attachments")
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
     fn component_defaults_select_only_the_builder_and_live_context() -> Result<()> {
         let defaults = "content.components.default.v1";
         let builder = "content.components.builder.v1";
@@ -1970,9 +2086,26 @@ mod tests {
     }
 
     #[test]
+    fn game_event_emission_needs_no_registrations_or_snapshots() -> Result<()> {
+        let write = "content.game_event.emit.v1";
+        let emit = select(&[write])?;
+        assert!(emit.includes(write));
+        assert!(!emit.includes("content.registry_tables") && !emit.includes("content.game_event"));
+        assert!(!emit.includes("content.blocks") && !emit.includes("content.lookups"));
+        assert!(emit.events.is_empty() && !emit.snapshots());
+        let register = select(&["content.game_event"])?;
+        assert!(register.includes("content.registry_tables") && !register.includes(write));
+        let combined = select(&[write, "content.game_event"])?;
+        assert!(combined.includes(write) && combined.includes("content.registry_tables"));
+        Ok(())
+    }
+
+    #[test]
     fn registry_tables_select_only_the_requested_operations() -> Result<()> {
         let features = [
             "content.fire_odds",
+            "content.hero_gift",
+            "content.game_event",
             "content.land_path",
             "content.oxidation",
             "content.waxing",
@@ -2283,6 +2416,49 @@ mod tests {
                     .includes(key)
             );
         }
+        Ok(())
+    }
+
+    #[test]
+    fn selector_constraints_do_not_register_biome_changes_by_themselves() -> Result<()> {
+        let placement = "content.has_placement";
+        let structure = "content.valid_structure";
+        for (filter, other) in [(placement, structure), (structure, placement)] {
+            assert!(!select(&[filter])?.includes("content.biome_features"));
+            let plan = select(&["content.climate", filter])?;
+            assert!(
+                plan.includes(filter)
+                    && !plan.includes(other)
+                    && !plan.includes("content.placements")
+            );
+            assert!(!select(&["content.biome_ores"])?.includes(filter));
+            assert!(
+                !Selection::new(Mode::Full, Default::default())
+                    .plan()?
+                    .includes(filter)
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn spawn_settings_only_share_the_biome_batch() -> Result<()> {
+        let key = "content.biome_spawns";
+        let plan = select(&[key])?;
+        assert!(plan.includes("content.biome_features") && plan.includes(key));
+        for other in [
+            "content.climate",
+            "content.vegetation",
+            "content.biome_ores",
+            "content.mobs",
+        ] {
+            assert!(!plan.includes(other) && !select(&[other])?.includes(key));
+        }
+        assert!(
+            !Selection::new(Mode::Full, Default::default())
+                .plan()?
+                .includes(key)
+        );
         Ok(())
     }
 

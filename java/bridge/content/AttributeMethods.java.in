@@ -1,0 +1,10 @@
+    // @if content.attributes.base.v1
+    private static boolean attributeBase(Object context, String target, String attribute, double value) {
+        return AttributeEvents.base(context, target, attribute, value);
+    }
+    // @end
+    // @if content.attribute_instances
+    private static boolean attributeModifier(Object actor, String attribute, String effect, double amount, int kind, boolean add) {
+        return AttributeEvents.modify(actor, attribute, effect, amount, kind, add);
+    }
+    // @end
