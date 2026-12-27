@@ -1,0 +1,88 @@
+// SPDX-FileCopyrightText: sk89q, WorldEdit team and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package dev.rustfabric.worldedit.tests;
+
+import com.mojang.authlib.GameProfile;
+import com.sk89q.worldedit.EditSession;
+import com.sk89q.worldedit.LocalSession;
+import com.sk89q.worldedit.WorldEdit;
+import com.sk89q.worldedit.fabric.FabricAdapter;
+import com.sk89q.worldedit.world.block.BlockTypes;
+import io.netty.channel.embedded.EmbeddedChannel;
+import java.util.UUID;
+import net.minecraft.core.BlockPos;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.Connection;
+import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.network.CommonListenerCookie;
+import net.minecraft.world.level.block.Blocks;
+
+/** Keep the actor key through a short disconnect without keeping the old connection. */
+final class HistoryRejoin {
+    private HistoryRejoin() {}
+
+    static void run(GameTestHelper test, ServerPlayer moderator) throws Exception {
+        var api = WorldEdit.getInstance();
+        var sessions = api.getSessionManager();
+        var adapter = FabricAdapter.get();
+        var level = test.getLevel();
+        var server = level.getServer();
+        var players = server.getPlayerList();
+        var profile = new GameProfile(UUID.randomUUID(), "RFRejoin");
+        var point = test.absolutePos(new BlockPos(2, 2, 2));
+        var before = level.getBlockState(point);
+        var admin = moderator.createCommandSourceStack();
+        LocalSession first = null;
+        EditSession original = null;
+        try {
+            level.setBlockAndUpdate(point, Blocks.STONE.defaultBlockState());
+            for (int attempt = 0; attempt < 2; attempt++) {
+                var cookie = CommonListenerCookie.createInitial(profile, false);
+                var player = new ServerPlayer(server, level, profile, cookie.clientInformation());
+                var wire = new Connection(PacketFlow.SERVERBOUND);
+                var channel = new EmbeddedChannel(wire);
+                boolean reconnect = false;
+                try {
+                    players.placeNewPlayer(wire, player, cookie);
+                    var actor = adapter.fromNativePlayer(player);
+                    try {
+                        var session = sessions.get(actor);
+                        if (attempt == 0) {
+                            first = session;
+                            try (var edit = api.newEditSession(adapter.fromNativeWorld(level))) {
+                                edit.setBlock(adapter.adapt(point), BlockTypes.DIRT.getDefaultState());
+                                session.remember(edit);
+                                original = edit;
+                            }
+                            test.assertTrue(level.getBlockState(point).is(Blocks.DIRT), "Missing edit before disconnect");
+                            reconnect = true;
+                        } else {
+                            test.assertTrue(session == first, "The reconnect grace period lost the session");
+                            server.getCommands().performPrefixedCommand(admin, "//undo 1 RFRejoin");
+                            test.assertTrue(level.getBlockState(point).is(Blocks.STONE), "Moderator undo after rejoin");
+                            test.assertTrue(session.redo(null, actor) == original
+                                    && level.getBlockState(point).is(Blocks.DIRT), "The rejoined owner lost edit identity");
+                        }
+                    } finally {
+                        if (!reconnect) sessions.remove(actor);
+                    }
+                } finally {
+                    try {
+                        if (players.getPlayer(player.getUUID()) == player) players.remove(player);
+                    } finally {
+                        channel.finishAndReleaseAll();
+                    }
+                }
+                if (reconnect) {
+                    server.getCommands().performPrefixedCommand(admin, "//undo 1 RFRejoin");
+                    test.assertTrue(level.getBlockState(point).is(Blocks.DIRT), "An offline player matched a live name");
+                }
+            }
+        } finally {
+            level.setBlockAndUpdate(point, before);
+        }
+        System.out.println("RF_HISTORY_REJOIN offline rejection, named moderator replay and edit identity OK");
+    }
+}

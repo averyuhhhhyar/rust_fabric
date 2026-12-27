@@ -30,12 +30,14 @@ import com.sk89q.worldedit.session.PlacementType;
 import com.sk89q.worldedit.session.request.Request;
 import com.sk89q.worldedit.util.Countable;
 import com.sk89q.worldedit.util.SideEffectSet;
+import com.sk89q.worldedit.util.eventbus.EventBus;
 import com.sk89q.worldedit.util.formatting.text.TranslatableComponent;
 import com.sk89q.worldedit.world.World;
 import com.sk89q.worldedit.world.block.BlockState;
 import com.sk89q.worldedit.world.item.ItemType;
 import com.sk89q.worldedit.world.snapshot.Snapshot;
 import com.sk89q.worldedit.world.snapshot.experimental.SnapshotInfo;
+import dev.rustfabric.worldedit.LiveEdits;
 import dev.rustfabric.worldedit.ToolInput;
 import java.time.ZoneId;
 import java.util.ArrayList;
@@ -153,21 +155,40 @@ public class LocalSession {
         session.setTickingWatchdog(tickingWatchdog);
     }
 
+    private LiveEdits liveEdits() {
+        return this instanceof LiveEdits.Owner owner ? owner.edits() : null;
+    }
+
     public void clearHistory() {
+        var live = liveEdits();
+        if (live != null) live.clear(false);
         history.clear();
         cursor = 0;
     }
 
     public void remember(EditSession edit) {
         if (Objects.requireNonNull(edit).size() == 0) return;
+        var live = liveEdits();
+        if (live != null) {
+            live.remember(edit, this::replay);
+            return;
+        }
         while (cursor < history.size()) history.removeLast();
         history.add(edit);
         while (history.size() > MAX_HISTORY_SIZE) history.removeFirst();
         cursor = history.size();
     }
 
+    private static EditSession archived(World world) {
+        // This stores past changes. Only the actual replay target is a new
+        // operation and posts construction events to registered listeners.
+        return new EditSession(new EventBus(), world, -1, null, null);
+    }
+
     public EditSession undo(BlockBag bag, Actor actor) {
         Objects.requireNonNull(actor);
+        var live = liveEdits();
+        if (live != null) return live.step(bag, actor, false, this::replay, LocalSession::archived);
         if (cursor == 0) return null;
         // An undo claims its slot before invoking callbacks, a redo only after a successful close.
         var edit = history.get(--cursor);
@@ -177,6 +198,8 @@ public class LocalSession {
 
     public EditSession redo(BlockBag bag, Actor actor) {
         Objects.requireNonNull(actor);
+        var live = liveEdits();
+        if (live != null) return live.step(bag, actor, true, this::replay, LocalSession::archived);
         if (cursor >= history.size()) return null;
         var edit = history.get(cursor);
         replay(edit, bag, actor, false);

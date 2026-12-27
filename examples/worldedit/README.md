@@ -91,6 +91,10 @@ Java callers can pass a legacy `ChunkStore` or an experimental `Snapshot` to the
 
 `//undo` and `//redo` replay each edit in the world where it was made. A missing or replaced level stops replay. The cursor stays at the failed edit. Changes made before an interruption can persist. An explicit player name requires the corresponding additional permission, `worldedit:history.undo.other` or `worldedit:history.redo.other`, even for your own name. Named replay supports active players with unique, exact names. Cached offline names and names that changed during a session may behave differently from upstream.
 
+A live player's `LocalSession.remember(edit)` and command edits share one undo order. A JVM brush keeps its original `EditSession`, including custom changes. Direct `LocalSession.undo` and `redo` calls can also return a native edit as an `EditSession` for up to 65,536 plain block writes. Use the commands for larger native entries and entries with block-entity data, biomes or entities. Direct access rejects those entries without moving the cursor.
+
+In the server GameTest, [BrushHistoryLive](gametests/java/dev/rustfabric/worldedit/tests/BrushHistoryLive.java) interleaves a bound brush with `//set`, checks moderator permissions and verifies that a new edit discards the redo branch. [HistoryRejoin](gametests/java/dev/rustfabric/worldedit/tests/HistoryRejoin.java) reconnects a player within the session grace period and checks named undo. Server shutdown clears this history.
+
 ## Selection size and coordinate limits
 
 You can inspect a selection larger than the edit budget. Dense edits and irregular `//set`, `//replace`, `//walls` and `//faces` check the bounding box before walking it. The box may contain up to 16,777,216 cells. A thin or hollow shape can still exceed that limit. The block count shown for a cylinder or ellipsoid uses the Java decimal formula and signed 64-bit result. That display value can wrap for enormous radii. It never determines the storage allocation.

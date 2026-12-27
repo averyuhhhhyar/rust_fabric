@@ -4,6 +4,7 @@
 //! densely and block-entity payloads sparsely. Both undo and redo replay the
 //! original write order, reversing it for undo to handle overlapping moves.
 mod biomes;
+mod live;
 use crate::{
     Result,
     edit_session::{
@@ -52,6 +53,7 @@ type Tags = BTreeMap<usize, Arc<[u8]>>;
 pub(crate) struct ChangeSet {
     dimension: Arc<str>,
     instance: i64,
+    live: Option<live::Ticket>,
     blocks: Vec<BlockChange>,
     biomes: Vec<BiomeChanges>,
     pub(crate) occupants: Vec<crate::extent::entities::Changes>,
@@ -148,6 +150,9 @@ impl ChangeSet {
         mode: Reorder,
         effects: SideEffectSet,
     ) -> Result<()> {
+        if let Some(ticket) = &self.live {
+            return ticket.replay(source, redo);
+        }
         let mut post = PostEdit::default();
         let result = self.replay_changes(source, redo, mode, &mut post);
         result.and(post.commit(source, effects))

@@ -1,0 +1,191 @@
+// SPDX-FileCopyrightText: sk89q, WorldEdit team and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package dev.rustfabric.worldedit;
+
+import com.sk89q.worldedit.EditSession;
+import com.sk89q.worldedit.LocalSession;
+import com.sk89q.worldedit.WorldEdit;
+import com.sk89q.worldedit.coremc.internal.CoreMcWorld;
+import com.sk89q.worldedit.entity.Player;
+import com.sk89q.worldedit.extension.platform.Actor;
+import com.sk89q.worldedit.extent.inventory.BlockBag;
+import com.sk89q.worldedit.fabric.FabricAdapter;
+import com.sk89q.worldedit.history.change.BlockChange;
+import com.sk89q.worldedit.internal.block.BlockStateIdAccess;
+import com.sk89q.worldedit.math.BlockVector3;
+import com.sk89q.worldedit.world.World;
+import java.util.Arrays;
+import java.util.UUID;
+import java.util.function.Function;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+
+/** JVM-side identity and invocation only. Rust owns ordering, retention and the cursor. */
+public final class LiveEdits {
+    public interface Owner {
+        LiveEdits edits();
+        ServerPlayer historyPlayer();
+    }
+
+    @FunctionalInterface
+    public interface Replay {
+        void apply(EditSession edit, BlockBag bag, Actor actor, boolean undo);
+    }
+
+    private final Owner session;
+    private final String identity;
+    private final long binding;
+    private final EditSession[] edits = new EditSession[16];
+    private Replay replay;
+
+    public LiveEdits(Owner session, String identity, long binding) {
+        this.session = session;
+        this.identity = identity;
+        this.binding = binding;
+    }
+
+    private void retain(int mask) {
+        for (int i = 0; i < edits.length; i++) {
+            if ((mask & (1 << i)) == 0) edits[i] = null;
+        }
+    }
+
+    private void checkOwner() {
+        if (session.edits() != this) throw new IllegalStateException("Detached history");
+    }
+
+    public void clear(boolean retire) {
+        if (!retire) checkOwner();
+        if (!HistoryBindings.clear(identity, binding, retire) && !retire) {
+            throw new IllegalStateException("History is already in use");
+        }
+        Arrays.fill(edits, null);
+        replay = null;
+    }
+
+    public void remember(EditSession edit, Replay callback) {
+        checkOwner();
+        if (LocalSession.MAX_HISTORY_SIZE == 0) {
+            clear(false);
+            return;
+        }
+        if (!(edit.getWorld() instanceof CoreMcWorld world)) {
+            throw new IllegalArgumentException("A command history entry requires a live server world");
+        }
+        var level = world.getWorld();
+        int row = HistoryBindings.remember(session.historyPlayer(), binding,
+                level.dimension().identifier().toString(), HistoryWorld.identify(level), LocalSession.MAX_HISTORY_SIZE);
+        if (row < 0) throw new IllegalStateException("Cannot publish edit to the live session");
+        // The low word identifies all retained occurrences, including duplicates
+        // of the same Java edit. The high word assigns the new occurrence.
+        retain(row);
+        edits[row >>> 16] = edit;
+        replay = callback;
+    }
+
+    private static LiveEdits lookup(ServerLevel level, String identity, long binding) {
+        var player = level.getServer().getPlayerList().getPlayer(UUID.fromString(identity));
+        if (player == null || player.hasDisconnected()) return null;
+        var actor = FabricAdapter.get().fromNativePlayer(player);
+        var session = WorldEdit.getInstance().getSessionManager().getIfPresent(actor);
+        if (!(session instanceof Owner owner)) return null;
+        var live = owner.edits();
+        return live != null && live.binding == binding ? live : null;
+    }
+
+    public static void retain(ServerLevel level, String identity, long binding, int mask) {
+        var live = lookup(level, identity, binding);
+        if (live != null) live.retain(mask);
+    }
+
+    public static boolean command(CommandSourceStack source, String identity, long binding, int slot, boolean redo) {
+        var live = lookup(source.getLevel(), identity, binding);
+        if (live == null) return false;
+        var edit = live.edits[slot];
+        if (edit == null || !(edit.getWorld() instanceof CoreMcWorld world) || world.getWorld() != source.getLevel()) {
+            return false;
+        }
+        var actor = FabricAdapter.get().adaptCommandSource(source);
+        var bag = actor instanceof Player player ? ((LocalSession) live.session).getBlockBag(player) : null;
+        live.replay.apply(edit, bag, actor, !redo);
+        WorldEdit.getInstance().flushBlockBag(actor, edit);
+        return true;
+    }
+
+    // The direct API must return the exact remembered object. Keep the
+    // caller's bag, actor and any thrown exception in this synchronous frame.
+    private static final class Attempt {
+        final LiveEdits live;
+        final BlockBag bag;
+        final Actor actor;
+        final boolean redo;
+        final Function<World, EditSession> factory;
+        EditSession edit;
+        RuntimeException failure;
+
+        Attempt(LiveEdits live, BlockBag bag, Actor actor, boolean redo, Function<World, EditSession> factory) {
+            this.factory = factory;
+            this.live = live;
+            this.bag = bag;
+            this.actor = actor;
+            this.redo = redo;
+        }
+    }
+
+    public static boolean materialize(Object raw, String dimension, long instance, int slot, int[] rows) {
+        var request = (Attempt) raw;
+        var live = request.live;
+        var server = live.session.historyPlayer().level().getServer();
+        var level = server.getLevel(ResourceKey.create(Registries.DIMENSION, Identifier.parse(dimension)));
+        if (level == null || HistoryWorld.identify(level) != instance) return false;
+        var edit = request.factory.apply(FabricAdapter.get().fromNativeWorld(level));
+        try (edit) {
+            var changes = edit.getChangeSet();
+            for (int i = 0; i < rows.length; i += 5) {
+                var before = BlockStateIdAccess.getBlockStateById(rows[i + 3]);
+                var after = BlockStateIdAccess.getBlockStateById(rows[i + 4]);
+                if (before == null || after == null) return false;
+                var point = BlockVector3.at(rows[i], rows[i + 1], rows[i + 2]);
+                changes.add(new BlockChange(point, before, after));
+            }
+        }
+        if (live.session.edits() != live) return false;
+        live.edits[slot] = edit;
+        return true;
+    }
+
+    public static boolean invoke(Object raw, int slot, long instance) {
+        var request = (Attempt) raw;
+        var live = request.live;
+        var edit = live.edits[slot];
+        if (edit == null || !(edit.getWorld() instanceof CoreMcWorld world)
+                || HistoryWorld.identify(world.getWorld()) != instance) return false;
+        request.edit = edit;
+        try {
+            live.replay.apply(edit, request.bag, request.actor, !request.redo);
+            return true;
+        } catch (RuntimeException failure) {
+            // Undo claims the entry before invoking user changes. A failed
+            // redo remains available for another attempt.
+            request.failure = failure;
+            return !request.redo;
+        }
+    }
+
+    public EditSession step(BlockBag bag, Actor actor, boolean redo, Replay callback,
+                            Function<World, EditSession> factory) {
+        checkOwner();
+        replay = callback;
+        var request = new Attempt(this, bag, actor, redo, factory);
+        int status = HistoryBindings.step(request, identity, binding, redo);
+        if (request.failure != null) throw request.failure;
+        if (status == -2) throw new UnsupportedOperationException("Use the history command for a native edit");
+        if (status < 0) throw new IllegalStateException("The history entry is unavailable");
+        return request.edit;
+    }
+}

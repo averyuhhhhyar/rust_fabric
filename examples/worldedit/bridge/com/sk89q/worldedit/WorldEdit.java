@@ -107,6 +107,21 @@ public final class WorldEdit {
         return newEditSessionBuilder().locatableActor(actor).build();
     }
 
+    public void flushBlockBag(Actor actor, EditSession edit) {
+        var bag = edit.getBlockBag();
+        if (bag != null) bag.flushChanges();
+        var missing = edit.popMissingBlocks();
+        if (missing.isEmpty()) return;
+        var message = com.sk89q.worldedit.util.formatting.text.TextComponent.builder().append("Missing these blocks: ");
+        var rows = missing.entrySet().iterator();
+        while (rows.hasNext()) {
+            var entry = rows.next();
+            message.append(entry.getKey().getRichName()).append(" [Amt: ").append(entry.getValue().toString()).append("]");
+            if (rows.hasNext()) message.append(", ");
+        }
+        actor.printError(message.build());
+    }
+
     public boolean handleArmSwing(Player player) { return input(player, InputType.PRIMARY); }
     public boolean handleRightClick(Player player) { return input(player, InputType.SECONDARY); }
 

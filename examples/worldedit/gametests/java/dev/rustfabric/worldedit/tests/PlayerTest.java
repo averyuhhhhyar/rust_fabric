@@ -118,6 +118,8 @@ public final class PlayerTest {
                 dev.rustfabric.worldedit.EntityInsertTest.run(test, actor.getWorld());
                 sessionSelection(test, actor, player);
                 polygonSelection(test, actor, player);
+                BrushHistoryLive.run(test, actor, player);
+                HistoryRejoin.run(test, player);
             } finally {
                 sessions.remove(actor);
             }

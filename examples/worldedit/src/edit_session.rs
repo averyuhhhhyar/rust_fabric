@@ -110,8 +110,11 @@ impl<'a, 'env, 'local> EditSession<'a, 'env, 'local> {
         let result = result.and(session.post.commit(session.source, session.state.effects));
         let affected = session.history.affected;
         // A failed later tile must not discard the history of earlier writes.
-        session.state.history.remember(session.history);
-        result.map(|()| affected)
+        let recorded = session
+            .state
+            .history
+            .record(session.source, session.history);
+        result.and(recorded).map(|()| affected)
     }
 
     pub(crate) fn occupants(

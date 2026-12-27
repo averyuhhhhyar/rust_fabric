@@ -20,7 +20,7 @@ fn actor(java: &mut Java, level: &JObject<'_>, name: &str) -> fabric::Result<Str
 
 pub(super) fn clear(call: &mut Call, args: &mut Arguments) -> Result<()> {
     args.finish()?;
-    call.state.history = Default::default();
+    call.state.history.clear(call.source)?;
     call.info("History cleared.")
 }
 

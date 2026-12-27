@@ -17,6 +17,7 @@ import com.sk89q.worldedit.regions.Region;
 import com.sk89q.worldedit.regions.RegionSelector;
 import com.sk89q.worldedit.world.World;
 import com.sk89q.worldedit.world.item.ItemType;
+import dev.rustfabric.worldedit.LiveEdits;
 import dev.rustfabric.worldedit.PlayerSelection;
 import dev.rustfabric.worldedit.ToolBindings;
 import dev.rustfabric.worldedit.ToolInput;
@@ -29,13 +30,15 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerPlayer;
 
 /** A live player's JVM selection view. Command state stays on the owner thread. */
-final class CommandSession extends LocalSession implements ToolInput.Owner {
+final class CommandSession extends LocalSession implements ToolInput.Owner, LiveEdits.Owner {
     private static final AtomicLong NEXT = new AtomicLong();
     private final String uid;
     private volatile long bindingId;
     private boolean customBindings;
+    private volatile LiveEdits history;
     private final WeakReference<MinecraftServer> server;
     private final long owner = Thread.currentThread().threadId();
     private final UUID id;
@@ -55,9 +58,26 @@ final class CommandSession extends LocalSession implements ToolInput.Owner {
 
     // Initial defaults are already configured by the command path. Publish
     // only changes made after this session wins the insertion race.
-    void attach() { bindingId = NEXT.incrementAndGet(); }
+    void attach() {
+        bindingId = NEXT.incrementAndGet();
+        history = new LiveEdits(this, uid, bindingId);
+    }
+
+    @Override public LiveEdits edits() {
+        return liveServer() == null ? null : history;
+    }
+
+    @Override public ServerPlayer historyPlayer() {
+        var live = liveServer();
+        var player = live == null ? null : live.getPlayerList().getPlayer(id);
+        if (player == null || player.hasDisconnected()) throw new IllegalStateException("No live player for history");
+        return player;
+    }
 
     void detach() {
+        var edits = history;
+        history = null;
+        if (edits != null && Thread.currentThread().threadId() == owner) edits.clear(true);
         long previous = bindingId;
         bindingId = 0;
         server.clear();
