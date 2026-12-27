@@ -2403,6 +2403,106 @@ public final class EditSessionChecks {
         trace.clear();
     }
 
+    @SuppressWarnings({"deprecation", "removal"})
+    private static void quirks() throws Exception {
+        var container = new BlockType("test:inventory") {
+            @Override public Map<String, ? extends Property<?>> getPropertyMap() { return Map.of(); }
+            @Override public BlockMaterial getMaterial() {
+                return new PassthroughBlockMaterial(super.getMaterial()) {
+                    @Override public boolean hasContainer() { return true; }
+                };
+            }
+        }.getDefaultState();
+        var ice = BlockTypes.ICE.getDefaultState();
+        var replacement = state("replacement");
+        var effects = SideEffectSet.none();
+        var biome = new BiomeType("test:replacement");
+        var failure = new Failure();
+        class Target extends NullWorld {
+            BlockState current = container;
+            boolean fail;
+            @Override public BlockState getBlock(BlockVector3 p) {
+                assert p == A;
+                trace.add("read:" + current.getBlockType().id());
+                return current;
+            }
+            @Override public boolean clearContainerBlockContents(BlockVector3 p) {
+                assert p == A;
+                trace.add("clear");
+                return false;
+            }
+            @Override public <T extends BlockStateHolder<T>> boolean setBlock(BlockVector3 p, T value, SideEffectSet flags)
+                    throws WorldEditException {
+                assert p == A && value == BlockTypes.AIR.getDefaultState();
+                trace.add("air");
+                if (fail) throw failure;
+                return false;
+            }
+            @Override public Set<SideEffect> applySideEffects(BlockVector3 p, BlockState previous, SideEffectSet flags) {
+                assert p == A && previous == current && flags == effects;
+                trace.add("apply");
+                return Set.of();
+            }
+        }
+        var world = new Target();
+        var delegate = new AbstractDelegateExtent(world) {
+            @Override public <T extends BlockStateHolder<T>> boolean setBlock(BlockVector3 p, T block) {
+                assert p == A && block == replacement;
+                trace.add("delegate");
+                return false;
+            }
+            @Override public boolean setBiome(BlockVector3 p, BiomeType next) {
+                assert p == B && next == biome;
+                trace.add("biome");
+                return false;
+            }
+        };
+        var blocks = new com.sk89q.worldedit.extent.world.BlockQuirkExtent(delegate, world);
+        assert !blocks.setBlock(A, replacement);
+        assert trace.equals(List.of("read:test:inventory", "clear", "delegate")) : trace;
+        System.out.println("RF_RESULT container " + trace);
+        trace.clear();
+        world.current = ice;
+        assert !blocks.setBlock(A, replacement);
+        assert trace.equals(List.of("read:minecraft:ice", "air", "delegate")) : trace;
+        System.out.println("RF_RESULT ice " + trace);
+        trace.clear();
+        world.fail = true;
+        try {
+            blocks.setBlock(A, replacement);
+            throw new AssertionError();
+        } catch (Failure caught) {
+            assert caught == failure && trace.equals(List.of("read:minecraft:ice", "air"));
+            System.out.println("RF_RESULT ice-failure " + trace);
+        }
+        trace.clear();
+        world.current = replacement;
+        assert !blocks.setBlock(A, replacement);
+        assert !new com.sk89q.worldedit.extent.world.BiomeQuirkExtent(delegate).setBiome(B, biome);
+        assert trace.equals(List.of("read:test:replacement", "delegate", "biome")) : trace;
+        System.out.println("RF_RESULT plain " + trace);
+        trace.clear();
+        var apply = new com.sk89q.worldedit.function.block.ApplySideEffect(world, effects);
+        assert apply.apply(A);
+        world.current = container;
+        assert apply.apply(A);
+        assert trace.equals(List.of("read:test:replacement", "apply", "read:test:inventory", "apply")) : trace;
+        System.out.println("RF_RESULT effects " + trace);
+        trace.clear();
+
+        for (WorldEditException error : List.of(new com.sk89q.worldedit.MissingWorldException(),
+                new com.sk89q.worldedit.world.WorldUnloadedException())) {
+            var key = ((com.sk89q.worldedit.util.formatting.text.TranslatableComponent) error.getRichMessage()).key();
+            System.out.println("RF_RESULT world-error " + key + " " + error.getMessage());
+        }
+        var denied = new com.sk89q.worldedit.DisallowedItemException("test:denied");
+        var unknown = new com.sk89q.worldedit.UnknownItemException("test:missing");
+        var invalid = new com.sk89q.worldedit.InvalidItemException("test:invalid", "bad value");
+        assert denied.getMessage() == null && unknown.getMessage() == null;
+        System.out.println("RF_RESULT legacy-item " + denied.getID() + " " + unknown.getID() + " "
+                + invalid.getID() + " " + invalid.getMessage());
+    }
+
     public static void main(String[] args) throws Exception {
         // Initialize this native dependency outside EventBus, which wraps and reports failures.
         assert SideEffectSet.defaults().doesApplyAny();
@@ -2427,12 +2527,12 @@ public final class EditSessionChecks {
                 case "equals" -> self == params[0];
                 default -> throw new AssertionError(method);
             });
-        if (args.length == 0 || args[0].equals("formula") || args[0].equals("weather") || args[0].equals("gravity") || args[0].equals("flow") || args[0].equals("garden") || args[0].equals("terrain") || args[0].equals("layers") || args[0].equals("reorder")
+        if (args.length == 0 || args[0].equals("formula") || args[0].equals("quirks") || args[0].equals("weather") || args[0].equals("gravity") || args[0].equals("flow") || args[0].equals("garden") || args[0].equals("terrain") || args[0].equals("layers") || args[0].equals("reorder")
                 || args[0].equals("generation") || args[0].equals("forest") || args[0].equals("masked-forest")) {
             BlockType.REGISTRY.register("minecraft:air", new BlockType("minecraft:air"));
         }
-        if (args.length == 0 || args[0].equals("formula") || args[0].equals("weather") || args[0].equals("garden") || args[0].equals("reorder") || args[0].equals("layers") || args[0].equals("generation")) {
-            if (args.length == 0 || args[0].equals("weather")) weatherBlocks();
+        if (args.length == 0 || args[0].equals("formula") || args[0].equals("quirks") || args[0].equals("weather") || args[0].equals("garden") || args[0].equals("reorder") || args[0].equals("layers") || args[0].equals("generation")) {
+            if (args.length == 0 || args[0].equals("quirks") || args[0].equals("weather")) weatherBlocks();
             var persistent = new BooleanProperty("persistent", List.of(false, true));
             BlockType.REGISTRY.register("minecraft:oak_leaves", new BlockType("minecraft:oak_leaves") {
                 @Override public Map<String, ? extends Property<?>> getPropertyMap() {
@@ -2450,6 +2550,10 @@ public final class EditSessionChecks {
         api.getEventBus().register(listener);
         try {
             api.getEventBus().post(new PlatformsRegisteredEvent());
+            if (args.length == 0 || args[0].equals("quirks")) {
+                trace.clear();
+                quirks();
+            }
             if (args.length == 0 || args[0].equals("gravity")) {
                 trace.clear();
                 gravity(api);
