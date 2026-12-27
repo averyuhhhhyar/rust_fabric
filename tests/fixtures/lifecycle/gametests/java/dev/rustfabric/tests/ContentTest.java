@@ -360,8 +360,34 @@ public final class ContentTest {
 
     @GameTest
     public void customDimension(GameTestHelper test) {
-        var level = DimensionChecks.checked(test.getLevel().getServer());
-        test.assertTrue(level != test.getLevel(), "Generated quarry is a separate world");
+        // GameTestServer bakes FLAT_ALL_DIMENSIONS without datapack dimensions.
+        // Check its active pack with the game codec. The integrated server
+        // generates actual chunks in this level and exercises save and reopen.
+        var level = test.getLevel();
+        var resources = level.getServer().getResourceManager();
+        var path = Identifier.parse("rustfabric_lifecycle:dimension/quarry.json");
+        var absent = Identifier.parse("rustfabric_lifecycle:dimension/unreachable_level.json");
+        test.assertTrue(resources.getResource(absent).isEmpty(), "Unexpected dimension");
+        try (var input = resources.openAsReader(path)) {
+            var ops = level.registryAccess().createSerializationContext(com.mojang.serialization.JsonOps.INSTANCE);
+            var stem = net.minecraft.world.level.dimension.LevelStem.CODEC
+                    .parse(ops, com.google.gson.JsonParser.parseReader(input)).getOrThrow();
+            if (!(stem.generator() instanceof net.minecraft.world.level.levelgen.FlatLevelSource flat)) {
+                throw new AssertionError("Expected a flat quarry");
+            }
+            var layers = flat.settings().getLayersInfo();
+            var dial = BuiltInRegistries.BLOCK.getOptional(Identifier.parse("rustfabric_lifecycle:dial")).orElseThrow();
+            var expected = new Block[]{Blocks.BEDROCK, Blocks.STONE, Blocks.DEEPSLATE, Blocks.STONE, dial};
+            test.assertTrue(flat.settings().getBiome().is(net.minecraft.world.level.biome.Biomes.THE_VOID)
+                    && layers.size() == expected.length, "Incorrect quarry biome or layers");
+            for (int i = 0; i < expected.length; i++) {
+                var layer = layers.get(i);
+                test.assertTrue(layer.getBlockState().is(expected[i]) && layer.getHeight() == (i == 2 ? 12 : 1),
+                        "Incorrect quarry layer " + i);
+            }
+        } catch (java.io.IOException error) {
+            throw new AssertionError("Cannot read quarry dimension", error);
+        }
         test.succeed();
     }
 
