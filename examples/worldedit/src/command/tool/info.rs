@@ -22,12 +22,6 @@ use fabric::{
 )]
 fn sample(java: &mut Java, level: &JObject<'_>, x: i32, y: i32, z: i32) -> fabric::Result<i32> {}
 
-#[fabric::java_method(class = "java.lang.Float", name = "toString")]
-fn float(java: &mut Java, value: f32) -> fabric::Result<String> {}
-
-#[fabric::java_method(class = "java.lang.Double", name = "toString")]
-fn double(java: &mut Java, value: f64) -> fabric::Result<String> {}
-
 #[fabric::java_method(class = "dev.rustfabric.worldedit.QueryLight", name = "description")]
 fn description(java: &mut Java, state: i32) -> fabric::Result<String> {}
 
@@ -50,12 +44,9 @@ pub(super) fn query(call: &mut Call, at: Point) -> Result<bool> {
     })?
     .map(|(id, data)| format!(" ({id}:{data}) "));
     if let Some(tag) = batch.entities.get(0) {
-        use crate::extent::schematic::snbt::{Decimal, append};
+        use crate::extent::schematic::snbt::append;
         append(&mut name, tag, |number| {
-            call.source.with_java(|java| match number {
-                Decimal::Float(v) => float(java, v),
-                Decimal::Double(v) => double(java, v),
-            })
+            call.source.with_java(|java| number.format(java))
         })?;
     }
     let levels = call

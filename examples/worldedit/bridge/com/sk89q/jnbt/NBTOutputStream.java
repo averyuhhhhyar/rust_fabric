@@ -18,10 +18,7 @@ public final class NBTOutputStream implements Closeable {
     }
 
     public void writeNamedTag(String name, Tag<?, ?> tag) throws IOException {
-        var root = NativeNbt.toMinecraft(((CompoundTag) tag).toLinTag());
-        os.writeByte(root.getId());
-        os.writeUTF(name);
-        root.write(os);
+        NativeNbt.writeRoot(os, name, ((CompoundTag) tag).toLinTag());
     }
 
     @Override

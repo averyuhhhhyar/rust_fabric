@@ -7,6 +7,7 @@ import com.sk89q.jnbt.CompoundTag;
 import com.sk89q.worldedit.blocks.TileEntityBlock;
 import com.sk89q.worldedit.registry.state.Property;
 import com.sk89q.worldedit.util.concurrency.LazyReference;
+import dev.rustfabric.worldedit.NativeNbt;
 import java.util.Map;
 import java.util.Objects;
 import org.enginehub.linbus.tree.LinCompoundTag;
@@ -92,7 +93,7 @@ public class BaseBlock implements BlockStateHolder<BaseBlock>, TileEntityBlock {
 
     @Override
     public String getAsString() {
-        return state.getAsString() + (data == null ? "" : data.getValue().toString());
+        return state.getAsString() + (data == null ? "" : NativeNbt.display(data.getValue()));
     }
 
     @Override

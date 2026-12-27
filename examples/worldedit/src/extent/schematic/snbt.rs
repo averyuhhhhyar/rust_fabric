@@ -1,9 +1,10 @@
 // SPDX-FileCopyrightText: sk89q, WorldEdit team and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! WorldEdit uses LinStringIO when displaying a BaseBlock. Traverse the
-//! original stream so the order of keys survives in both chat and copy text.
+//! Display blocks and items in WorldEdit's compact syntax. Traverse the
+//! ordered stream so the order of keys survives in both chat and copy text.
 use super::nbt;
 use crate::{Error, Result};
+use fabric::java::{JByteArray, JObject, Java};
 use fastnbt::stream::{Parser, Value};
 use std::fmt::{self, Write};
 
@@ -48,6 +49,40 @@ fn array(out: &mut String, kind: char, values: &[impl fmt::Display]) {
 pub(crate) enum Decimal {
     Float(f32),
     Double(f64),
+}
+
+#[fabric::java_method(class = "java.lang.Float", name = "toString")]
+fn float(java: &mut Java, value: f32) -> fabric::Result<String> {}
+
+#[fabric::java_method(class = "java.lang.Double", name = "toString")]
+fn double(java: &mut Java, value: f64) -> fabric::Result<String> {}
+
+impl Decimal {
+    pub(crate) fn format(self, java: &mut Java) -> fabric::Result<String> {
+        match self {
+            Self::Float(v) => float(java, v),
+            Self::Double(v) => double(java, v),
+        }
+    }
+}
+
+/// Share the command formatter with the JVM block and item views. Validate the
+/// size before copying a caller-provided array, then check the complete stream.
+#[fabric::java_export(class = "dev.rustfabric.worldedit.NbtText")]
+fn display<'a>(java: &mut Java<'_, 'a>, input: JObject<'a>) -> fabric::Result<String> {
+    let array = java.env.cast_local::<JByteArray>(input)?;
+    if array.len(java.env)? > nbt::BYTES {
+        return Err(fabric::FabricError::ParseFailed(
+            "oversized NBT root".into(),
+        ));
+    }
+    let data = java.env.convert_byte_array(&array)?;
+    let mut output = String::new();
+    append(&mut output, &data, |number| number.format(java)).map_err(|failure| match failure {
+        Error::Game(error) => error,
+        _ => fabric::FabricError::ParseFailed("invalid NBT root".into()),
+    })?;
+    Ok(output)
 }
 
 fn decimal(

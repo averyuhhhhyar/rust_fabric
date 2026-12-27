@@ -7,6 +7,7 @@ import com.sk89q.jnbt.CompoundTag;
 import com.sk89q.worldedit.util.concurrency.LazyReference;
 import com.sk89q.worldedit.world.NbtValued;
 import com.sk89q.worldedit.world.item.ItemType;
+import dev.rustfabric.worldedit.NativeNbt;
 import java.util.Objects;
 import org.enginehub.linbus.tree.LinCompoundTag;
 
@@ -37,7 +38,7 @@ public class BaseItem implements NbtValued {
 
     @Override
     public String toString() {
-        String suffix = nbtData == null ? "" : nbtData.getValue().toString();
+        String suffix = nbtData == null ? "" : NativeNbt.display(nbtData.getValue());
         return getType().id() + suffix;
     }
 }

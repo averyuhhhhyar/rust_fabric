@@ -2,8 +2,12 @@
 package dev.rustfabric.worldedit;
 
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import java.io.ByteArrayOutputStream;
 import java.io.DataInput;
+import java.io.DataOutput;
+import java.io.DataOutputStream;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -50,6 +54,44 @@ public final class NativeNbt {
             throw new IOException("Invalid NBT compound", failure);
         }
         return new LinRootEntry(name, fromMinecraft(root));
+    }
+
+    public static void writeRoot(DataOutput output, String name, LinCompoundTag root) throws IOException {
+        output.writeByte(Tag.TAG_COMPOUND);
+        output.writeUTF(name);
+        writeValue(output, root, 0);
+    }
+
+    // The game uses a HashMap for compounds. Keep WorldEdit's insertion order
+    // and typed empty lists while delegating scalar and array payloads to it.
+    private static void writeValue(DataOutput output, LinTag<?> value, int depth) throws IOException {
+        if (depth > Tag.MAX_DEPTH) throw new IOException("NBT nesting limit exceeded");
+        if (value instanceof LinCompoundTag compound) {
+            for (var entry : compound.value().entrySet()) {
+                var child = entry.getValue();
+                output.writeByte(child.handle.getId());
+                output.writeUTF(entry.getKey());
+                writeValue(output, child, depth + 1);
+            }
+            output.writeByte(Tag.TAG_END);
+        } else if (value instanceof LinListTag<?> list) {
+            output.writeByte(list.elementType().id().id());
+            output.writeInt(list.value().size());
+            for (var child : list.value()) writeValue(output, child, depth + 1);
+        } else {
+            value.handle.write(output);
+        }
+    }
+
+    /** Only an explicit WorldEdit text request crosses the bridge, once per root. */
+    public static String display(LinCompoundTag root) {
+        var bytes = new ByteArrayOutputStream();
+        try {
+            writeRoot(new DataOutputStream(bytes), "", root);
+        } catch (IOException failure) {
+            throw new UncheckedIOException(failure);
+        }
+        return NbtText.display(bytes.toByteArray());
     }
 
     public static LinCompoundTag parse(String text) throws IOException {
