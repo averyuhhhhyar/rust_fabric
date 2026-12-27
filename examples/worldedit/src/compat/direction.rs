@@ -24,6 +24,12 @@ fn table(vectors: &mut [f64], blocks: &mut [i32]) -> bool {
     true
 }
 
+/// A single scalar crossing per explicit actor heading query.
+#[fabric::java_export(class = "dev.rustfabric.worldedit.DirectionValues")]
+fn facing(yaw: f32, pitch: f32, offset: i32) -> i32 {
+    Direction::facing(yaw, pitch, offset as f32).map_or(-1, |d| d as i32)
+}
+
 /// JVM Flag fields are writable. Instances capture their categories at
 /// enum initialization, but the vertical projection uses the live flag.
 #[fabric::java_export(class = "dev.rustfabric.worldedit.DirectionValues")]

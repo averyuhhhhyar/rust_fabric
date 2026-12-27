@@ -122,6 +122,32 @@ impl Direction {
         }
     }
 
+    /// WorldEdit uses half-open compass sectors and assigns the edge to the
+    /// clockwise sector. The JVM adds the offset and takes the remainder in
+    /// float precision before widening to normalize a negative angle.
+    pub fn facing(yaw: f32, pitch: f32, offset: f32) -> Option<Self> {
+        use Direction::*;
+        if pitch > 67.5 {
+            return Some(Down);
+        }
+        if pitch < -67.5 {
+            return Some(Up);
+        }
+        let mut angle = f64::from((yaw + offset) % 360.);
+        if angle < 0. {
+            angle += 360.;
+        }
+        // Non-finite yaw and a tiny negative remainder rounded up to 360
+        // do not match any of the JVM's sectors.
+        if !(0.0..360.0).contains(&angle) {
+            return None;
+        }
+        const COMPASS: [Direction; 9] = [
+            South, SouthWest, West, NorthWest, North, NorthEast, East, SouthEast, South,
+        ];
+        Some(COMPASS[((angle + 22.5) / 45.) as usize])
+    }
+
     pub fn closest(
         mut vector: [f64; 3],
         vertical: bool,
@@ -150,6 +176,30 @@ impl Direction {
 #[cfg(test)]
 mod tests {
     use super::Direction::{self, *};
+    #[test]
+    fn player_compass_preserves_sector_edges_and_vertical_pitch() {
+        let sectors = [
+            South, SouthWest, West, NorthWest, North, NorthEast, East, SouthEast, South,
+        ];
+        for (i, pair) in sectors.windows(2).enumerate() {
+            let edge = i as f32 * 45. + 22.5;
+            assert_eq!(Direction::facing(edge.next_down(), 67.5, 0.), Some(pair[0]));
+            assert_eq!(Direction::facing(edge, -67.5, 0.), Some(pair[1]));
+            assert_eq!(Direction::facing(edge.next_up(), 0., 0.), Some(pair[1]));
+            assert_eq!(Direction::facing(edge - 360., 0., 0.), Some(pair[1]));
+        }
+        assert_eq!(Direction::facing(0., 67.5_f32.next_up(), 180.), Some(Down));
+        assert_eq!(
+            Direction::facing(0., (-67.5_f32).next_down(), 180.),
+            Some(Up)
+        );
+        assert_eq!(Direction::facing(-90., 0., -90.), Some(North));
+        assert_eq!(Direction::facing(f32::NAN, 90., 0.), Some(Down));
+        assert_eq!(Direction::facing(f32::NAN, 0., 0.), None);
+        assert_eq!(Direction::facing(f32::INFINITY, 0., 0.), None);
+        assert_eq!(Direction::facing(-f32::MIN_POSITIVE, 0., 0.), None);
+    }
+
     #[test]
     fn ties_choose_later_values_and_zero_vectors_have_no_heading() {
         let cardinal = |direction| matches!(direction, North | East | South | West);

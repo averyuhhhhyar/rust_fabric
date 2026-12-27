@@ -47,24 +47,14 @@ fn named(word: &str) -> Option<Direction> {
 }
 
 fn relative(pos: Position, offset: f32) -> Direction {
-    use Direction::*;
-    if pos.pitch.abs() > 67.5 {
-        return if (pos.pitch > 0.) == (offset == 180.) {
-            Up
-        } else {
-            Down
-        };
-    }
-    // The source adds the offset and takes the remainder as floats.
-    // Widen before normalizing negative angles so boundary ties stay exact.
-    let mut yaw = f64::from((pos.yaw + offset) % 360.);
-    if yaw < 0. {
-        yaw += 360.;
-    }
-    const COMPASS: [Direction; 9] = [
-        South, SouthWest, West, NorthWest, North, NorthEast, East, SouthEast, South,
-    ];
-    COMPASS[((yaw + 22.5) / 45.) as usize]
+    // Only command "back" flips the vertical aim. The player API's offset
+    // changes yaw alone. Keep the command fallback for an undefined heading.
+    let pitch = if offset == 180. {
+        -pos.pitch
+    } else {
+        pos.pitch
+    };
+    Direction::facing(pos.yaw, pitch, offset).unwrap_or(Direction::South)
 }
 
 pub(in crate::command) fn relative_offset(word: &str) -> Option<f32> {
