@@ -88,6 +88,26 @@
         private volatile long token;
         private Session next;
 
+        // A saturated listener can reject every tick of a new connection
+        // before JOIN. Publish that replacement once, even with an empty
+        // mask, so Rust can release the previous connection's permits.
+        // Only the client thread changes this state. A network disconnect
+        // clears token and publishes retirement independently.
+        private static final int IDLE = 0, REPLACING = 1, ACTIVE = 2;
+        private int publication;
+
+        private boolean pending() {
+            return publication == REPLACING && token != 0L;
+        }
+
+        private long publish(long mask) {
+            long current = token;
+            if (current != 0L && publication != ACTIVE) {
+                publication = mask == 0L ? IDLE : ACTIVE;
+            }
+            return current;
+        }
+
         private Session(Object handler, long identity) {
             this.handler = new java.lang.ref.WeakReference<>(handler);
             this.identity = identity;
@@ -146,10 +166,17 @@
         private static Session resolve(Slot slot, Object handler, boolean join) {
             if (slot.stopped) return NONE;
             var found = slot.find(handler);
-            if (found != null) return found;
+            if (found != null) {
+                if (join && found.publication == REPLACING) found.publication = IDLE;
+                return found;
+            }
             generation = Math.incrementExact(generation);
             long identity = ((long) generation << 32) | slot.index;
             var session = new Session(handler, identity);
+            if (!join && slot.latest != null && slot.latest.token != 0L
+                    && slot.latest.publication != IDLE) {
+                session.publication = REPLACING;
+            }
             if (slot.sessions != null) slot.sessions.token = 0L;
             session.next = slot.sessions;
             slot.sessions = session;

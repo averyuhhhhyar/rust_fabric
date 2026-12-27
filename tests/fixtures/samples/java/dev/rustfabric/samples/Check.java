@@ -247,18 +247,37 @@ public final class Check {
         totals(6, 0, 7, 7, 7);
         reads(player, 6, 0, 0, 0);
 
-        disconnect(client);
+        // No JOIN or DISCONNECT. All 1,025 slots reject the first new
+        // tick. Its empty mask must still retire the full ordered queue
+        // and both other workers, without sampling another inventory.
+        client.connection = new ClientPacketListener();
+        player.sprint = false;
+        start.onStartTick(client);
         await(6, 3);
         awaitCount(START_BUSY + 31, 0);
         awaitCount(END_BUSY, 0);
-        client.connection = new ClientPacketListener();
-        player.sprint = false;
+        totals(7, 0, 7, 7, 7, 0, 0, 3);
+        reads(player, 6, 0, 0, 0);
         player.update(11);
         start.onStartTick(client);
         await(1, 18);
         totals(8, 0, 18, 7, 7, 0, 0, 3);
-        CLIENT_STOPPING.handler().onClientStopping(client);
+
+        // Explicit disconnect must also drop a queued input. No later
+        // client tick may be required to clear the busy word.
+        start.onStartTick(client);
+        awaitCount(START_BUSY + 31, Integer.MIN_VALUE);
+        disconnect(client);
         await(6, 4);
+        awaitCount(START_BUSY + 31, 0);
+        totals(10, 0, 18, 7, 7, 0, 0, 4);
+        client.connection = new ClientPacketListener();
+        start.onStartTick(client);
+        await(1, 29);
+        CLIENT_STOPPING.handler().onClientStopping(client);
+        await(6, 5);
+        totals(12, 0, 29, 7, 7, 0, 0, 5);
+        reads(player, 9, 0, 0, 0);
     }
 
     private static void disconnect(Minecraft client) {
@@ -437,36 +456,43 @@ public final class Check {
         await(1, 7);
         client.connection = new ClientPacketListener();
         tick(client);
-        retireFromNetwork(client, previous);
+        // The only slot was busy. No JOIN or old DISCONNECT may be
+        // needed to release it, and the rejected tick must not sample.
         await(6, 1);
         awaitCount(END_BUSY, 0);
+        totals(5, 0, 7, 0, 0, 0, 0, 1);
+        reads(player, 2, 0, 0, 0);
+        retireFromNetwork(client, previous);
         tick(client);
         await(1, 14);
         retireFromNetwork(client, previous);
         awaitCount(END_BUSY, 1);
-        totals(7, 0, 14, 0, 0, 0, 0, 1);
+        totals(8, 0, 14, 0, 0, 0, 0, 1);
 
         // This close has no following tick and no live client player.
         client.player = null;
         retireFromNetwork(client, client.connection);
         await(6, 2);
         awaitCount(END_BUSY, 0);
-        totals(8, 0, 14, 0, 0, 0, 0, 2);
+        totals(9, 0, 14, 0, 0, 0, 0, 2);
 
-        // No eligible tick in the replacement session. The first native
-        // observation of its token is negative. It still retires the old
-        // pending worker, even if that handler disconnects much later.
+        // A nested lookup sees the replacement first. Both frames must
+        // reject the old handler, even after capacity has returned.
         client.player = player;
         var occupied = new ClientPacketListener();
         client.connection = occupied;
         tick(client);
         await(1, 21);
         client.connection = new ClientPacketListener();
-        for (int i = 0; i < 8; i++) tick(client);
-        totals(9, 0, 21, 0, 0, 0, 0, 2);
-        retireFromNetwork(client, client.connection);
+        client.onConnection = () -> {
+            tick(client);
+            return occupied;
+        };
+        tick(client);
         await(6, 3);
         awaitCount(END_BUSY, 0);
+        totals(11, 0, 21, 0, 0, 0, 0, 3);
+        retireFromNetwork(client, client.connection);
         tick(client);
         retireFromNetwork(client, occupied);
         client.connection = occupied;
@@ -484,7 +510,7 @@ public final class Check {
         } catch (ArithmeticException expected) {
             expect("generation after overflow", generation.getInt(null), Integer.MAX_VALUE);
         }
-        totals(11, 0, 21, 0, 0, 0, 0, 3, 7);
+        totals(13, 0, 21, 0, 0, 0, 0, 3, 7);
     }
 
     private static void scopes(Minecraft client) throws InterruptedException {

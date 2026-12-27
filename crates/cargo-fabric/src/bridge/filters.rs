@@ -518,7 +518,7 @@ fn fire(event: &Event, groups: &[Filter], layout: Layout, invocation: &mut Invoc
     let name = if groups.iter().any(|filter| filter.scoped) {
         // Read the token after the last getter. A disconnect nested inside
         // a Java getter invalidates only the suspended session object.
-        args.push("session.token");
+        args.push("session.publish(any)");
         "fireSession"
     } else {
         "fire"
@@ -568,6 +568,11 @@ pub(super) fn tick(
             .replace("@SOURCE@", source)
             .replace("@FIRE@", &fire);
     }
+    let pending = if groups.iter().any(|filter| filter.scoped) {
+        " && !session.pending()"
+    } else {
+        ""
+    };
     let mut state = State::default();
     for (index, filter) in groups.iter().enumerate() {
         state.group(index + 1, filter, admission);
@@ -611,6 +616,7 @@ pub(super) fn tick(
         .replace("@GROW@", invocation.grow.trim_end())
         .replace("@PREPARE@", invocation.prepare.trim_end())
         .replace("@FIRE@", &fire)
+        .replace("@PENDING@", pending)
         .replace("@SELECT@", &select)
         .replace("@METHODS@", &state.methods)
         .replace("@ARGS@", &format!("{comma}{args}"))
@@ -681,7 +687,9 @@ mod tests {
             .unwrap();
         assert!(mark < lookup && lookup < capture && capture < read);
         assert_eq!(scoped.matches("source.getConnection()").count(), 1);
-        assert!(read < scoped.find("first, session.token)").unwrap());
+        assert!(read < scoped.find("first, session.publish(any))").unwrap());
+        assert!(scoped.contains("if (any == 0L && !session.pending()) return;"));
+        assert!(ordinary.contains("if (any == 0L) return;"));
         Ok(())
     }
 
