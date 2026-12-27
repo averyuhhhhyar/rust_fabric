@@ -31,6 +31,7 @@ OBSERVATIONS = {
     "BlockTransformChecks": 44,
     "DelegateChecks": 1,
     "StyleChecks": 16,
+    "PaginationChecks": 29,
     "BlockMapChecks": 10,
     "ConvolutionChecks": 65,
     "ItemNbtChecks": 5,
@@ -122,6 +123,17 @@ CHECKS = {
     + [
         "com.sk89q.worldedit.function.operation." + name
         for name in ("Operation", "OperationQueue", "RunContext")
+    ],
+    "PaginationChecks": [
+        "com.sk89q.worldedit.util.formatting.component." + name
+        for name in (
+            "PaginationBox",
+            "MessageBox",
+            "InvalidComponentException",
+            "CodeFormat",
+            "ErrorFormat",
+            "SubtleFormat",
+        )
     ],
     "StyleChecks": [
         "com.sk89q.worldedit.util.formatting.text.serializer." + name
@@ -369,6 +381,7 @@ EXPORTS = {
     "EntityCopyChecks": ("EntityValues", "ExtentEntityCopy"),
     "AffineChecks": ("AffineValues", "AffineTransform"),
     "BlockTransformChecks": ("AffineValues", "BlockTransformExtent"),
+    "PaginationChecks": ("ChatLayout", "MessageBox"),
     "StyleChecks": ("StyleFormat", "StyleSerializer"),
     "BlockMapChecks": ("BlockMapIndex", "BlockMap"),
     "ConvolutionChecks": ("Convolution", "Kernel"),
