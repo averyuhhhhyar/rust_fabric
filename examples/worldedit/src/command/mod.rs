@@ -15,6 +15,7 @@ mod feature;
 mod feedback;
 mod formula;
 mod generation;
+mod help;
 mod history;
 mod layers;
 mod liquid;

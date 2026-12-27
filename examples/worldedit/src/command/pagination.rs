@@ -101,7 +101,16 @@ impl Page {
     // page propagate to the command error handler. The ordinary listing
     // commands use Actor.printInfo and prepend their own error message.
     pub fn snapshots(page: i32, rows: usize) -> Result<Self> {
-        let mut page = Layout::STANDARD
+        Self::help(page, rows, true)
+    }
+
+    pub fn help(page: i32, rows: usize, player: bool) -> Result<Self> {
+        let layout = if player {
+            Layout::STANDARD
+        } else {
+            Layout::distribution(false)
+        };
+        let mut page = layout
             .window(page, rows)
             .ok_or_else(|| crate::Error::message("Invalid page number"))?;
         page.plain = true;

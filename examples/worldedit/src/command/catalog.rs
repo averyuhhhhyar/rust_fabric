@@ -268,12 +268,24 @@ const SCHEMATIC: &[Spec] = &[
 ];
 
 const WORLD_EDIT: &[Spec] = &[
+    command!(
+        ["help"],
+        "help",
+        "[-s] [-p <page>] [command...]",
+        super::help::show
+    ),
     command!(["version", "ver"], "", "", super::platform::version),
     command!(["trace"], "", "[hookMode]", super::trace::toggle),
     command!(["reload"], "reload", "", super::platform::reload),
     command!(["tz"], "", "<timezone>", super::snapshot::timezone),
 ];
 pub(super) const COMMANDS: &[Spec] = &[
+    command!(
+        ["/help"],
+        "help",
+        "[-s] [-p <page>] [command...]",
+        super::help::show
+    ),
     group!(
         ["brush", "br", "/brush", "/br"],
         "",
@@ -325,7 +337,7 @@ pub(super) const COMMANDS: &[Spec] = &[
     group!(
         ["worldedit", "we"],
         "",
-        "<version|trace|reload|tz>",
+        "<help|version|trace|reload|tz>",
         WORLD_EDIT
     ),
     group!(

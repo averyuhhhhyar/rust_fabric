@@ -25,7 +25,7 @@ pub(super) fn rich(text: &str, color: u32) -> RichSpan<'_> {
     RichSpan::new(text).color(color)
 }
 
-fn usage_parts<'a>(mut text: &'a str, spans: &mut Vec<Span<'a>>) {
+pub(super) fn usage_parts<'a>(mut text: &'a str, spans: &mut Vec<Span<'a>>) {
     let mut depth = 0usize;
     while !text.is_empty() {
         let len = text
