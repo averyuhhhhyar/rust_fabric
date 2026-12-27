@@ -228,7 +228,7 @@ The [standalone test](../scripts/test-consumer.sh) repeats the edit with a same-
 
 Cargo still tracks dependencies, build scripts, files included from elsewhere and non-Rust assets. Use separate target directories if restoring those inputs with old timestamps or building against an older init macro. This check does not cover prebuilt libraries passed via `--from-dir`.
 
-The ABI check in `cargo fabric test` extracts its host library under a private temporary directory in `target/fabric`. It removes that directory once the verification JVM exits. Existing native caches stay untouched. Minecraft continues to cache loaded libraries across game launches.
+The ABI check in `cargo fabric test` extracts its host library under a private temporary directory in `target/fabric`. It removes that directory once the verification JVM exits. The CLI inspects a private copy of the JAR, preserving its filename. The verifier and any requested client or server tests all load that same copy, even if a concurrent build replaces the original. The copy is removed when testing ends. Existing native caches stay untouched. Minecraft continues to cache loaded libraries across game launches.
 
 Run `cargo test -p cargo-fabric checked_host_distribution -- --ignored --nocapture` for the host or `cargo test -p cargo-fabric checked_distribution -- --ignored --nocapture` for a four-platform JAR. This checks the compressed bytes of every member after changing one library, compares against a clean build, loads the host binary and tests missing, malformed and mismatched checksums with a populated extraction cache.
 

@@ -280,14 +280,15 @@ fn main() -> Result<()> {
                     bridge::package(&tools, &project, &[lib], "-dev")?
                 }
             };
-            bridge::verify(&tools, &project, &jar)?;
+            let verified = bridge::verify(&tools, &project, &jar)?;
+            let jar = verified.path();
             if client {
-                loom::launch(&tools, &project, &jar, "client", true, renderer.as_deref())?;
+                loom::launch(&tools, &project, jar, "client", true, renderer.as_deref())?;
             }
             if server {
-                loom::launch(&tools, &project, &jar, "server", true, None)?;
+                loom::launch(&tools, &project, jar, "server", true, None)?;
             }
-            Ok(())
+            verified.close()
         }
         Action::Build(args) => args.execute(&Tools::new(cli.offline)?),
         Action::Native {

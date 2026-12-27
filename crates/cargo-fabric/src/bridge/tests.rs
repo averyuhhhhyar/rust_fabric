@@ -4,6 +4,33 @@ use std::io::Write;
 use zip::{ZipWriter, write::SimpleFileOptions};
 
 #[test]
+fn snapshots_preserve_names_and_isolate_replacements() -> Result<()> {
+    let external = tempfile::tempdir()?;
+    let target = tempfile::tempdir()?;
+    let jar = external.path().join("mod v1-dev.jar");
+    fs::write(&jar, b"first")?;
+    let (one, first) = snapshot_jar(target.path(), &jar)?;
+    assert_eq!(first.file_name(), jar.file_name());
+    assert_eq!(first.parent(), Some(one.path()));
+    fs::write(&jar, b"other")?;
+    let (two, second) = snapshot_jar(target.path(), &jar)?;
+    fs::remove_file(&jar)?;
+    fs::write(&jar, b"third")?;
+    assert_eq!(fs::read(&first)?, b"first");
+    assert_eq!(fs::read(&second)?, b"other");
+    assert!(!external.path().join(".locks").try_exists()?);
+    one.close()?;
+    assert!(!first.try_exists()?);
+    assert!(second.is_file());
+    two.close()?;
+    assert!(!second.try_exists()?);
+    assert_eq!(fs::read(&jar)?, b"third");
+    assert!(snapshot_jar(target.path(), external.path()).is_err());
+    assert_eq!(fs::read_dir(target.path())?.count(), 0);
+    Ok(())
+}
+
+#[test]
 fn reject_case_variant_manifest_resource() -> Result<()> {
     let root = tempfile::tempdir()?;
     let dir = root.path().join("meta-inf");
@@ -243,7 +270,14 @@ fn check_distribution(platforms: &[&str], suffix: &str) -> Result<()> {
     let changed = [natives::checksum_path(linux), natives::library_path(linux)];
     linux.bytes.extend_from_slice(b"native-only revision");
     package(&tools, &project, &libs, suffix)?;
-    verify(&tools, &project, &jar)?;
+    let verified = verify(&tools, &project, &jar)?;
+    assert_eq!(
+        crate::tools::file_hash(verified.path())?,
+        crate::tools::file_hash(&jar)?
+    );
+    let snapshot = verified.path().to_path_buf();
+    verified.close()?;
+    assert!(!snapshot.try_exists()?);
     assert!(!project.target.join("natives").try_exists()?);
     let next: Value = serde_json::from_slice(&fs::read(jar.with_extension("bindings.json"))?)?;
     assert_eq!(report["javac_sha256"], next["javac_sha256"]);

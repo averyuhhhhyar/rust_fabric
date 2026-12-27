@@ -961,11 +961,54 @@ fn inspect(project: &Project, jar: &Path) -> Result<String> {
     Ok(m.namespace)
 }
 
+/// An inspected JAR owned until the last requested game process exits.
+pub struct VerifiedJar {
+    directory: tempfile::TempDir,
+    path: PathBuf,
+}
+
+impl VerifiedJar {
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    pub fn close(self) -> Result<()> {
+        self.directory.close().context("removing verified JAR")
+    }
+}
+
+// A publisher can replace a JAR between inspection and JVM startup. Copy
+// from one open handle before inspection, including for external read-only
+// archives. Do not hard-link a mutable input or hold locks across user code.
+fn snapshot_jar(root: &Path, jar: &Path) -> Result<(tempfile::TempDir, PathBuf)> {
+    ensure!(jar.metadata()?.is_file(), "expected a regular JAR");
+    let source = fs::File::open(jar)?;
+    let size = source.metadata()?.len();
+    let mut builder = tempfile::Builder::new();
+    builder.prefix("verify-");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        builder.permissions(fs::Permissions::from_mode(0o700));
+    }
+    let directory = builder.tempdir_in(root)?;
+    let path = directory
+        .path()
+        .join(jar.file_name().context("missing JAR name")?);
+    let mut output = fs::File::create_new(&path)?;
+    let copied = std::io::copy(&mut source.take(size.saturating_add(1)), &mut output)?;
+    ensure!(copied == size, "JAR size changed during snapshot");
+    Ok((directory, path))
+}
+
 /// In a separate JVM, prove that the host's native binary and the Java ABI agree.
-pub fn verify(tools: &Tools, project: &Project, jar: &Path) -> Result<()> {
-    verify_in_scratch(tools, project, jar)?
+pub fn verify(tools: &Tools, project: &Project, jar: &Path) -> Result<VerifiedJar> {
+    fs::create_dir_all(&project.target)?;
+    let (directory, path) = snapshot_jar(&project.target, jar)?;
+    verify_in_scratch(tools, project, &path)?
         .close()
-        .context("removing verification scratch")
+        .context("removing verification scratch")?;
+    Ok(VerifiedJar { directory, path })
 }
 
 // Keep extraction beside the disposable verifier until its JVM exits. A
@@ -973,7 +1016,6 @@ pub fn verify(tools: &Tools, project: &Project, jar: &Path) -> Result<()> {
 // still uses its normal persistent cache when the mod runs in Minecraft.
 fn verify_in_scratch(tools: &Tools, project: &Project, jar: &Path) -> Result<tempfile::TempDir> {
     let namespace = inspect(project, jar)?;
-    fs::create_dir_all(&project.target)?;
     let temp = tempdir_in(&project.target)?;
     let verify = temp.path().join("Verify.java");
     fs::write(&verify, include_str!("../templates/Verify.java"))?;
@@ -985,7 +1027,7 @@ fn verify_in_scratch(tools: &Tools, project: &Project, jar: &Path) -> Result<tem
             temp.path().join("natives").display()
         ))
         .arg("-cp")
-        .arg(jar)
+        .arg(env::join_paths([jar])?)
         .arg(verify)
         .arg(format!("{namespace}.NativeBridge")))?;
     Ok(temp)
