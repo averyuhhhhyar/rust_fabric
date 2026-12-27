@@ -11,6 +11,7 @@ use fastnbt::{IntArray, Value};
 use std::{collections::HashMap, f64::consts::TAU, sync::Arc};
 
 type Compound = HashMap<String, Value>;
+const FACES: [&str; 6] = ["down", "up", "north", "south", "west", "east"];
 
 pub(super) struct Placement {
     pub tag: Arc<[u8]>,
@@ -82,7 +83,7 @@ fn turn_frame(nbt: &mut Compound, painting: bool, transform: Transform) {
     let faces: &[&str] = if painting {
         &["south", "west", "north", "east"]
     } else {
-        &["down", "up", "north", "south", "west", "east"]
+        &FACES
     };
     let Some(&old) = faces.get(index as usize) else {
         return;
@@ -115,20 +116,75 @@ fn base(face: &str) -> [f64; 3] {
     }
 }
 fn turn_item(transform: Transform, old: &str, new: &str, rotation: i8, count: i32) -> i8 {
+    let target = transform.vector(rotation_vector(old, rotation, count));
+    rotation_steps(new, target, count)
+}
+
+fn rotation_vector(old: &str, rotation: i8, count: i32) -> [f64; 3] {
     let step = TAU / f64::from(count);
     let (s, c) = (-f64::from(rotation) * step).sin_cos();
     let start = base(old);
     let normal = cross(direction(old).unwrap(), start);
-    let target = transform.vector(std::array::from_fn(|i| start[i] * c + normal[i] * s));
+    crate::util::direction::normalize(std::array::from_fn(|i| start[i] * c + normal[i] * s))
+}
+
+fn rotation_steps(new: &str, target: [f64; 3], count: i32) -> i8 {
+    let step = TAU / f64::from(count);
     let up = base(new);
     let angle = dot(direction(new).unwrap(), cross(up, target)).atan2(dot(up, target));
     let shift = if new == "down" { count / 2 } else { 0 };
     (((-angle / step + 0.5).floor() as i32 + shift).rem_euclid(count)) as i8
 }
 
+// ExtentEntityCopy accepts arbitrary JVM transforms, including non-affine
+// transforms. Apply the caller's actual callback between these two steps.
+// The command path calls the same math directly without a JVM transition.
+#[fabric::java_export(class = "dev.rustfabric.worldedit.EntityValues", abi = "panama")]
+fn axis(face: i32, rotation: i32, map: bool, output: &mut [f64]) -> bool {
+    let (Some(&old), Ok(rotation), [x, y, z]) =
+        (FACES.get(face as usize), i8::try_from(rotation), output)
+    else {
+        return false;
+    };
+    [*x, *y, *z] = rotation_vector(old, rotation, if map { 4 } else { 8 });
+    true
+}
+
+#[fabric::java_export(class = "dev.rustfabric.worldedit.EntityValues")]
+fn steps(face: i32, map: bool, x: f64, y: f64, z: f64) -> i32 {
+    let Some(&new) = FACES.get(face as usize) else {
+        return -1;
+    };
+    i32::from(rotation_steps(new, [x, y, z], if map { 4 } else { 8 }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn virtual_transforms_share_the_command_frame_math() {
+        let transform = Transform::default().rotate(37., 12., 13.);
+        for (i, old) in FACES.iter().enumerate() {
+            let new = rotate_direction(transform, old, false);
+            let j = FACES.iter().position(|face| *face == new).unwrap() as i32;
+            for count in [4, 8] {
+                for rotation in 0..count {
+                    let mut v = [0.; 3];
+                    assert!(axis(i as i32, rotation, count == 4, &mut v));
+                    let [x, y, z] = transform.vector(v);
+                    assert_eq!(
+                        steps(j, count == 4, x, y, z),
+                        i32::from(turn_item(transform, old, new, rotation as i8, count))
+                    );
+                }
+            }
+        }
+        assert!(!axis(-1, 1, false, &mut [0.; 3]));
+        assert!(!axis(0, 128, false, &mut [0.; 3]));
+        assert!(!axis(0, 0, false, &mut [0.; 2]));
+        assert_eq!(steps(6, false, 1., 2., 3.), -1);
+    }
+
     #[test]
     fn rotated_frames_turn_about_their_anchor_and_leash_uuids_do_not_move() {
         let mut tags = Compound::from([
