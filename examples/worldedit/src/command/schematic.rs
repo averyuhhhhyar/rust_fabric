@@ -7,6 +7,7 @@ use super::{
     arguments::integer,
     clipboard,
     feedback::{self, rich},
+    pagination::Page,
 };
 use crate::{Error, Result, extent::schematic::storage::Folder};
 use fabric::server::{chat::Click, commands::Context};
@@ -123,14 +124,14 @@ pub(super) fn delete(call: &mut Call, args: &mut Arguments) -> Result<()> {
 
 pub(super) fn list(call: &mut Call, args: &mut Arguments) -> Result<()> {
     args.finish()?;
-    let page = integer(args.option('p').unwrap_or("1"), "<page>")?;
+    let page = integer(args.option('p').unwrap_or("1"), "[-p <page>]")?;
     let (old, new) = (args.flag('d'), args.flag('n'));
     if old && new {
         return Err(Error::message("Cannot sort by oldest and newest."));
     }
     let mut files = Folder::open(call.source)?.list()?;
     if files.is_empty() {
-        return Err(Error::message("No schematics found."));
+        return call.info("No schematics found.");
     }
     if old || new {
         files.sort_by_key(|f| f.modified);
@@ -140,31 +141,47 @@ pub(super) fn list(call: &mut Call, args: &mut Arguments) -> Result<()> {
     } else {
         files.sort_by(|a, b| a.name.cmp(&b.name));
     }
-    const PER_PAGE: usize = 8;
-    let pages = files.len().div_ceil(PER_PAGE);
-    if page < 1 || page as usize > pages {
-        return Err(Error::message("An error occurred: Invalid page number"));
-    }
-    let mut lines = String::from("------------ Available schematics ------------");
-    for file in files
+    let Some(window) = Page::schematics(call, page, files.len())? else {
+        return Ok(());
+    };
+    let entries = &files[window.range()];
+    let commands = entries
         .iter()
-        .skip((page as usize - 1) * PER_PAGE)
-        .take(PER_PAGE)
-    {
-        lines.push_str("\n[L] ");
-        lines.push_str(&file.name);
-    }
-    if pages > 1 {
-        lines.push('\n');
-        if page > 1 {
-            lines.push_str("<<< ");
-        }
-        lines.push_str(&format!("Page {page} of {pages}"));
-        if (page as usize) < pages {
-            lines.push_str(" >>>");
-        }
-    }
-    call.info(lines)
+        .map(|file| {
+            format!(
+                "/schem load {}",
+                crate::internal::command::escape(&file.name)
+            )
+        })
+        .collect::<Vec<_>>();
+    let rows = entries.iter().zip(&commands).map(|(file, command)| {
+        let format = match file.name.rsplit_once('.').map(|(_, suffix)| suffix) {
+            Some("schematic") => "MCEDIT_SCHEMATIC",
+            // The upstream extension set contains all three Sponge revisions.
+            Some("schem") => "SPONGE_V3_SCHEMATIC",
+            _ => "Unknown",
+        };
+        [
+            rich("[L]", feedback::GOLD)
+                .click(Click::Run(command))
+                .hover("Click to load", None),
+            rich(" ", feedback::PURPLE),
+            rich(&file.name, 0x00aa00).hover(format, None),
+        ]
+    });
+    let flag = if old {
+        " -d"
+    } else if new {
+        " -n"
+    } else {
+        ""
+    };
+    window.reply(
+        call,
+        "Available schematics",
+        &format!("//schem list -p %page%{flag}"),
+        rows,
+    )
 }
 
 pub(super) fn share(call: &mut Call, args: &mut Arguments) -> Result<()> {

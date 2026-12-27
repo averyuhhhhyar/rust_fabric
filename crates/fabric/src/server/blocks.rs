@@ -7,7 +7,9 @@ use super::commands::{Context, invalid};
 mod entities;
 mod properties;
 use crate::Result;
-pub use entities::{BlockBatch, BlockEntities, MAX_ENTITY_BYTES};
+pub use entities::{
+    BlockBatch, BlockDrops, BlockEntities, DestroyStop, DestroyedBlocks, MAX_ENTITY_BYTES,
+};
 use fabric_bindings::{BlockId, Registry};
 use jni::{
     JValue, jni_sig, jni_str,

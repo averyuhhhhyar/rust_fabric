@@ -252,6 +252,9 @@ fn exercise_chat(source: &mut Context<'_, '_>) -> Result<()> {
             .strikethrough()
             .bold()
             .hover("end", Some(0x55ff55)),
+        RichSpan::new(" key")
+            .hover_translatable("block.minecraft.stone")
+            .click(Click::Copy("minecraft:stone")),
         RichSpan::translatable("biome.minecraft.desert")
             .color(0xff55ff)
             .hover("minecraft:desert", None),
@@ -393,6 +396,20 @@ fn exercise_updates(source: &mut Context<'_, '_>, mode: &str) -> Result<()> {
             edits.push(pos, air);
             assert_eq!(source.apply(&edits)?, [power.raw()]);
         }
+        "destroy" | "suppress" => {
+            use fabric::server::blocks::BlockDrops;
+            let drops = if mode == "destroy" {
+                BlockDrops::Spawn
+            } else {
+                BlockDrops::Suppress
+            };
+            let old = source.snapshot(region)?[0];
+            let rows =
+                source.destroy_blocks(&[[pos.x, pos.y, pos.z], [pos.x, pos.y, pos.z]], drops)?;
+            assert_eq!(rows.stopped, None);
+            assert_eq!(rows.states, [old, -1]);
+            assert!(rows.entities.is_empty());
+        }
         _ => panic!("unknown test case {mode}"),
     }
     Ok(())
@@ -412,6 +429,33 @@ fn exercise_entities(source: &mut Context<'_, '_>) -> Result<()> {
     let snapshot = source.snapshot_with_entities(volume)?;
     let chest = StateId::from_raw(snapshot.states[0]).unwrap();
     assert_eq!(snapshot.entities.len(), 1);
+    // A sparse read with intervening invalid and untagged positions must
+    // preserve original order, including repeated chest payloads.
+    let xyz = |p: BlockPos| [p.x, p.y, p.z];
+    let points = [xyz(b), xyz(a), [0, i32::MAX, 0], xyz(b), xyz(a)];
+    let empty = source.snapshot_points_with_entities(&[])?;
+    assert!(empty.states.is_empty() && empty.entities.is_empty());
+    assert_eq!(empty.next_row, None);
+    let ordered = source.snapshot_points_with_entities(&points[1..])?;
+    assert_eq!(
+        ordered.states,
+        [chest.raw(), -1, snapshot.states[1], chest.raw()]
+    );
+    assert_eq!(ordered.next_row, None);
+    assert_eq!(ordered.entities.len(), 2);
+    assert_eq!(ordered.entities.get(0), snapshot.entities.get(0));
+    assert_eq!(ordered.entities.get(3), snapshot.entities.get(0));
+    let plain = source.snapshot_points_with_entities(&points[..1])?;
+    assert_eq!(plain.states, [snapshot.states[1]]);
+    assert!(plain.entities.is_empty());
+    let too_many = vec![xyz(a); fabric::server::blocks::MAX_BATCH + 1];
+    assert!(source.snapshot_points_with_entities(&too_many).is_err());
+    assert_eq!(
+        source
+            .snapshot_points_with_entities(&points[1..2])?
+            .entities,
+        snapshot.entities
+    );
     let stone = source.block_state("stone")?.unwrap();
     let mut edits = Edits::default();
     edits.push(a, stone);
@@ -487,6 +531,31 @@ fn exercise_entities(source: &mut Context<'_, '_>) -> Result<()> {
     assert!(sparse.states[..255].iter().all(|&state| state == -1));
     assert_eq!(sparse.states[255], chest.raw());
     assert_eq!(sparse.entities, incoming);
+    assert_eq!(source.snapshot_with_entities(volume)?.entities, entities);
+
+    use fabric::server::blocks::{BlockDrops, DestroyStop};
+    let quiet = BlockDrops::Suppress;
+    assert!(source.destroy_blocks(&too_many, quiet).is_err());
+    assert!(source.destroy_blocks(&[], quiet)?.states.is_empty());
+    let stopped = source.destroy_blocks_with_budget(&[xyz(a)], quiet, 0)?;
+    assert_eq!(stopped.stopped, Some(DestroyStop::EntityLimit));
+    assert!(stopped.states.is_empty());
+    let points = [[0, i32::MAX, 0], xyz(a), xyz(a), xyz(b)];
+    let prefix =
+        source.destroy_blocks_with_budget(&points, quiet, snapshot.entities.encoded_len())?;
+    assert_eq!(prefix.stopped, Some(DestroyStop::EntityLimit));
+    assert_eq!(prefix.states, [-1, chest.raw(), -1]);
+    assert_eq!(prefix.entities.len(), 1);
+    assert_eq!(prefix.entities.get(1), snapshot.entities.get(0));
+    let rest = source.destroy_blocks(&points[prefix.states.len()..], quiet)?;
+    assert_eq!(rest.stopped, None);
+    assert_eq!(rest.states, [chest.raw()]);
+    assert_eq!(rest.entities, snapshot.entities);
+    edits.clear();
+    edits.push(a, chest);
+    edits.push(b, chest);
+    let restored = source.apply_with_entities(&edits, &entities)?;
+    assert_eq!(restored.next_row, None);
     assert_eq!(source.snapshot_with_entities(volume)?.entities, entities);
     Ok(())
 }

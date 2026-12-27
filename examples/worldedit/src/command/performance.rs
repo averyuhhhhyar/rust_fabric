@@ -16,7 +16,7 @@ use fabric::server::{
 
 // CoreMcPlatform only advertises these five effects. The converter accepts
 // all enum names, even those omitted by completion and the all-effects switch.
-const SUPPORTED: [SideEffect; 5] = [
+pub(super) const SUPPORTED: [SideEffect; 5] = [
     SideEffect::EntityAi,
     SideEffect::Lighting,
     SideEffect::Neighbors,
@@ -100,12 +100,12 @@ fn state(input: &str) -> Result<State> {
     ))
 }
 
-fn boolean(input: &str) -> Result<bool> {
+pub(super) fn boolean(input: &str, arg: &'static str) -> Result<bool> {
     match input.to_ascii_lowercase().as_str() {
         "off" | "false" | "f" | "n" | "no" => Ok(false),
         "on" | "true" | "t" | "y" | "yes" => Ok(true),
         _ => Err(Error::invalid(
-            "[fastMode]",
+            arg,
             format!("Not a boolean value: {input}"),
             Expected::Choices(&STATES),
         )),
@@ -148,9 +148,28 @@ fn deprecate(call: &mut Call, arg: Option<&str>) -> Result<()> {
     Ok(())
 }
 
+pub(super) fn reorder(call: &mut Call, args: &mut Arguments) -> Result<()> {
+    let requested = args
+        .next()
+        .map(crate::edit_session::reorder::Reorder::parse)
+        .transpose()?;
+    args.finish()?;
+    let message = if let Some(mode) = requested {
+        call.state.reorder = mode;
+        "The reorder mode is now "
+    } else {
+        "The reorder mode is "
+    };
+    call.source.reply_styled(&[
+        span(message, PURPLE),
+        span(call.state.reorder.name(), PURPLE),
+    ])?;
+    Ok(())
+}
+
 pub(super) fn fast(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let input = args.next();
-    let requested = input.map(boolean).transpose()?;
+    let requested = input.map(|word| boolean(word, "[fastMode]")).transpose()?;
     args.finish()?;
     deprecate(call, input)?;
     // LocalSession.hasFastMode checks *all* flags, including the two
@@ -266,10 +285,10 @@ mod tests {
     #[test]
     fn fast_accepts_boolean_aliases_but_perf_only_accepts_states() {
         for value in ["off", "f", "false", "n", "NO"] {
-            assert!(!boolean(value).unwrap());
+            assert!(!boolean(value, "[fastMode]").unwrap());
         }
         for value in ["on", "Y", "yes", "true", "t"] {
-            assert!(boolean(value).unwrap());
+            assert!(boolean(value, "[fastMode]").unwrap());
         }
         assert!(state("true").is_err());
         assert!(state("delayed").is_err());

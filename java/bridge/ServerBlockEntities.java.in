@@ -57,6 +57,97 @@
         return data;
     }
 
+    // @if server.destroy_blocks
+    private int[] destroyBlocks(long points, int length, boolean drops, int budget)
+            throws java.io.IOException {
+        if (length < 0 || length > 3 * (1 << 20) || length % 3 != 0
+                || budget < 0 || budget > MAX_ENTITY_BYTES) {
+            throw new IllegalArgumentException("Invalid block destruction batch");
+        }
+        int count = length / 3;
+        var world = level();
+        if (!world.getServer().isSameThread()) {
+            throw new IllegalStateException("Block destruction requires the server thread");
+        }
+        var captured = new CapturedEntities();
+        // Trailer: completed rows, stop reason, encoded byte count.
+        int[] states = new int[count + 3];
+        states[count] = count;
+        try (var scope = new TransferScope()) {
+            var input = scope.inputInts(points, length);
+            for (int row = 0; row < count; ++row) {
+                var pos = new net.minecraft.core.BlockPos(
+                    input.getAtIndex(ValueLayout.JAVA_INT, row * 3L),
+                    input.getAtIndex(ValueLayout.JAVA_INT, row * 3L + 1),
+                    input.getAtIndex(ValueLayout.JAVA_INT, row * 3L + 2));
+                states[row] = -1;
+                if (!world.isInWorldBounds(pos)) continue;
+                var state = world.getBlockState(pos);
+                if (state.isAir()) continue;
+                var tag = state.hasBlockEntity() ? captureEntity(world, pos) : null;
+                var data = tag == null ? null : captured.prepare(tag, budget);
+                if (tag != null && data == null) {
+                    states[count] = row;
+                    states[count + 1] = 1;
+                    break;
+                }
+                if (!world.destroyBlock(pos, drops)) {
+                    states[count] = row;
+                    states[count + 1] = 2;
+                    break;
+                }
+                states[row] = net.minecraft.world.level.block.Block.getId(state);
+                if (data != null) captured.add(row, data);
+            }
+        }
+        return finishEntities(states, captured);
+    }
+    // @end
+
+    // @if read_entities
+    private static int captureState(net.minecraft.server.level.ServerLevel world,
+            net.minecraft.core.BlockPos pos, CapturedEntities captured, int row)
+            throws java.io.IOException {
+        if (!world.isInWorldBounds(pos)) return -1;
+        var state = world.getBlockState(pos);
+        int id = net.minecraft.world.level.block.Block.getId(state);
+        if (state.hasBlockEntity()) {
+            var tag = captureEntity(world, pos);
+            if (tag != null) {
+                var data = captured.prepare(tag, MAX_ENTITY_BYTES);
+                if (data == null) throw new java.io.IOException("Block-entity snapshot is too large");
+                captured.add(row, data);
+            }
+        }
+        return id;
+    }
+
+    // @end
+
+    // @if server.snapshot_points_with_entities
+    private int[] snapshotPointsWithEntities(long points, int length) throws java.io.IOException {
+        if (length < 0 || length > 3 * (1 << 20) || length % 3 != 0) {
+            throw new IllegalArgumentException("Expected XYZ triples");
+        }
+        int count = length / 3;
+        var world = level();
+        var pos = new net.minecraft.core.BlockPos.MutableBlockPos();
+        var captured = new CapturedEntities();
+        int[] states = new int[count + 1];
+        try (var scope = new TransferScope()) {
+            var input = scope.inputInts(points, length);
+            for (int row = 0; row < count; ++row) {
+                pos.set(input.getAtIndex(ValueLayout.JAVA_INT, row * 3L),
+                    input.getAtIndex(ValueLayout.JAVA_INT, row * 3L + 1),
+                    input.getAtIndex(ValueLayout.JAVA_INT, row * 3L + 2));
+                states[row] = captureState(world, pos, captured, row);
+            }
+        }
+        return finishEntities(states, captured);
+    }
+    // @end
+
+    // @if server.block_entities
     private int[] snapshotWithEntities(int x0, int y0, int z0, int x1, int y1, int z1)
             throws java.io.IOException {
         var world = level();
@@ -72,20 +163,7 @@
             for (int z = 0; z < depth; ++z) {
                 for (int x = 0; x < width; ++x, ++row) {
                     pos.set(x0 + x, y0 + y, z0 + z);
-                    if (!world.isInWorldBounds(pos)) {
-                        states[row] = -1;
-                        continue;
-                    }
-                    var state = world.getBlockState(pos);
-                    states[row] = net.minecraft.world.level.block.Block.getId(state);
-                    if (state.hasBlockEntity()) {
-                        var tag = captureEntity(world, pos);
-                        if (tag != null) {
-                            var data = captured.prepare(tag, MAX_ENTITY_BYTES);
-                            if (data == null) throw new java.io.IOException("Block-entity snapshot is too large");
-                            captured.add(row, data);
-                        }
-                    }
+                    states[row] = captureState(world, pos, captured, row);
                 }
             }
         }
@@ -201,3 +279,4 @@
         }
         return finishEntities(previous, captured);
     }
+    // @end

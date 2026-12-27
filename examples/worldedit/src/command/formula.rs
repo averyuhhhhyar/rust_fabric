@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Expression-backed shapes. Compile once, then reuse the program's variable
 //! slots for the entire visit, including out-of-region hull samples.
+mod deform;
 mod space;
+pub(super) use deform::{Deformation, deform};
 
 use super::{
     Arguments, Call, biomes, calculate,
@@ -94,20 +96,42 @@ struct Formula {
     mappings: Mappings,
 }
 
+enum Input {
+    Block(StateId),
+    Biome,
+    Deform,
+}
+
 impl Formula {
-    fn evaluate(
-        &mut self,
-        source: &mut Context,
-        current: Point,
-        material: Option<StateId>,
-    ) -> Result<bool> {
+    fn compile(
+        call: &mut Call,
+        input: &str,
+        coordinates: Coordinates,
+        names: &[&str],
+    ) -> Result<Self> {
+        let program =
+            Expression::compile(input, names).map_err(|err| Error::message(err.message))?;
+        Ok(Self {
+            program,
+            coordinates,
+            timeout: calculate::timeout(call)?,
+            timed_out: 0,
+            mappings: Mappings::default(),
+        })
+    }
+
+    fn evaluate(&mut self, source: &mut Context, current: Point, input: Input) -> Result<bool> {
         let [x, y, z] = self.coordinates.input(current);
-        let (id, data) = match material {
-            Some(state) => self.mappings.legacy(source, state)?,
-            None => UNMAPPED,
+        let (id, data) = match input {
+            Input::Block(state) => self.mappings.legacy(source, state)?,
+            _ => UNMAPPED,
         };
         let inputs = [x, y, z, f64::from(id), f64::from(data)];
-        let width = if material.is_some() { 5 } else { 3 };
+        let width = if matches!(input, Input::Block(_)) {
+            5
+        } else {
+            3
+        };
         let env = Queries {
             coordinates: self.coordinates,
             current,
@@ -131,11 +155,12 @@ impl Formula {
             // The Java implementation rejects values <= 0, including -0.
             // NaN compares false there and must still select the point.
             Ok(value) => Ok(value > 0. || value.is_nan()),
+            Err(error) if matches!(input, Input::Deform) => Err(Error::message(error.message)),
             Err(error) if error.kind == ErrorKind::Timeout => {
                 self.timed_out += 1;
                 Ok(false)
             }
-            Err(_) if material.is_none() => Ok(false),
+            Err(_) if matches!(input, Input::Biome) => Ok(false),
             Err(error) => Err(Error::message(error.message)),
         }
     }
@@ -147,7 +172,7 @@ impl Formula {
         default: StateId,
     ) -> Result<Option<StateId>> {
         let (source, _) = session.registry();
-        if !self.evaluate(source, point, Some(default))? {
+        if !self.evaluate(source, point, Input::Block(default))? {
             return Ok(None);
         }
         let before = self.mappings.legacy(source, default)?;
@@ -179,6 +204,15 @@ fn material<T: Copy>(
     }
 }
 
+fn expression(args: &mut Arguments) -> Result<String> {
+    let mut input = args.required("<expression...>")?.to_owned();
+    while let Some(word) = args.next() {
+        input.push(' ');
+        input.push_str(word);
+    }
+    Ok(input)
+}
+
 enum Target {
     Blocks(Pattern),
     Biomes(Biome),
@@ -191,11 +225,7 @@ pub(super) fn generate(call: &mut Call, args: &mut Arguments) -> Result<()> {
         let keys = call.source.biomes()?;
         Target::Biomes(biomes::resolve(&keys, args.required("<target>")?)?.clone())
     };
-    let mut input = args.required("<expression...>")?.to_owned();
-    while let Some(word) = args.next() {
-        input.push(' ');
-        input.push_str(word);
-    }
+    let input = expression(args)?;
     let selection = call.selection()?;
     let bounds = selection.bounds;
     bounds.checked_len()?;
@@ -211,14 +241,7 @@ pub(super) fn generate(call: &mut Call, args: &mut Arguments) -> Result<()> {
     } else {
         &["x", "y", "z", "type", "data"]
     };
-    let program = Expression::compile(&input, names).map_err(|err| Error::message(err.message))?;
-    let mut formula = Formula {
-        program,
-        coordinates,
-        timeout: calculate::timeout(call)?,
-        timed_out: 0,
-        mappings: Mappings::default(),
-    };
+    let mut formula = Formula::compile(call, &input, coordinates, names)?;
     let points = bounds.points().filter(|&p| selection.contains(p));
     let hollow = args.flag('h');
     let (affected, suffix) = match target {
@@ -230,7 +253,7 @@ pub(super) fn generate(call: &mut Call, args: &mut Arguments) -> Result<()> {
                 for point in points {
                     let inside = material(&mut shell, point, |p| {
                         let (source, _) = session.registry();
-                        Ok(formula.evaluate(source, p, None)?.then_some(()))
+                        Ok(formula.evaluate(source, p, Input::Biome)?.then_some(()))
                     })?;
                     if inside.is_some() {
                         // ArbitraryBiomeShape counts attempted writes even if
@@ -255,13 +278,24 @@ pub(super) fn generate(call: &mut Call, args: &mut Arguments) -> Result<()> {
         }
         Target::Blocks(mut pattern) => {
             let mut shell = hollow.then(|| Shell::new(bounds)).transpose()?;
+            // Hollow expressions can evaluate a neighbor before visiting it.
+            // Cache only attached block entities, leaving the dense shell compact.
+            let mut tags = HashMap::new();
             let position = navigation::free_position(call, Point::floor(call.pos))?;
             let changed = call.edit(|session| {
                 for point in points {
                     if let Some(state) = material(&mut shell, point, |p| {
-                        formula.block(session, p, pattern.next())
+                        let sample = pattern.sample(p);
+                        let state = formula.block(session, p, sample.state)?;
+                        if let Some(tag) = sample.tag
+                            && state == Some(sample.state)
+                            && bounds.index(p).is_some()
+                        {
+                            tags.insert(p, std::sync::Arc::clone(tag));
+                        }
+                        Ok(state)
                     })? {
-                        session.set(point, state)?;
+                        session.set_full(point, state, None, tags.remove(&point).as_ref())?;
                     }
                 }
                 Ok(())

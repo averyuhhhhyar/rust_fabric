@@ -38,6 +38,7 @@ fn generate(
 pub(super) enum Kind {
     Tree,
     Feature,
+    Structure,
 }
 
 impl Kind {
@@ -45,6 +46,15 @@ impl Kind {
         match self {
             Self::Tree => "tree",
             Self::Feature => "feature",
+            Self::Structure => "structure",
+        }
+    }
+
+    pub(super) fn command(literal: &str) -> Option<Self> {
+        match literal {
+            "/feature" => Some(Self::Feature),
+            "/structure" => Some(Self::Structure),
+            _ => None,
         }
     }
 
@@ -98,6 +108,16 @@ fn decode(row: &str) -> Result<Change> {
 }
 
 pub(super) fn place(kind: Kind, edit: &mut EditSession, point: Point, key: &str) -> Result<bool> {
+    place_masked(kind, edit, point, key, None)
+}
+
+pub(super) fn place_masked(
+    kind: Kind,
+    edit: &mut EditSession,
+    point: Point,
+    key: &str,
+    mut mask: Option<&mut crate::function::Mask>,
+) -> Result<bool> {
     // Later placements need to see previous trees, including partial
     // writes from a failed attempt and only the states that passed masks.
     edit.flush()?;
@@ -117,19 +137,31 @@ pub(super) fn place(kind: Kind, edit: &mut EditSession, point: Point, key: &str)
     };
     let writes = lines.map(decode).collect::<Result<Vec<_>>>()?;
     for change in writes {
-        edit.set_full(change.at, change.block, None, change.tag.as_ref())?;
+        edit.queue_masked(
+            change.at,
+            change.block,
+            None,
+            change.tag.as_ref(),
+            mask.as_deref_mut(),
+        )?;
     }
     Ok(success)
 }
 
 pub(super) fn run(call: &mut Call, args: &mut Arguments) -> Result<()> {
-    let raw = args.required("<feature>")?;
-    let keys = Kind::Feature.keys(call.source)?;
+    let kind = Kind::command(call.literal).expect("registered generation command");
+    let (argument, description, success_message) = match kind {
+        Kind::Feature => ("<feature>", "configured feature type", "Feature created."),
+        Kind::Structure => ("<feature>", "structure type", "Structure created."),
+        Kind::Tree => unreachable!("tree placement is handled by forest"),
+    };
+    let raw = args.required(argument)?;
+    let keys = kind.keys(call.source)?;
     let key = lookup(&keys, &raw.to_lowercase()).ok_or_else(|| {
         Error::bad_value(
-            "<feature>",
-            format!("Not a valid configured feature type: {raw}"),
-            "any configured feature type",
+            argument,
+            format!("Not a valid {description}: {raw}"),
+            &format!("any {description}"),
         )
     })?;
     args.finish()?;
@@ -137,15 +169,16 @@ pub(super) fn run(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let point = call.origin()?;
     let mut success = false;
     call.edit(|edit| {
-        success = place(Kind::Feature, edit, point, key)?;
+        success = place(kind, edit, point, key)?;
         Ok(())
     })?;
     if success {
-        call.info("Feature created.")
+        call.info(success_message)
     } else {
-        Err(Error::message(
-            "Failed to generate feature. Is it a valid spot for it?",
-        ))
+        Err(Error::message(format!(
+            "Failed to generate {}. Is it a valid spot for it?",
+            kind.key()
+        )))
     }
 }
 

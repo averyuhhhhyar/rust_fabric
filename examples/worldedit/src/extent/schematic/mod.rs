@@ -3,6 +3,7 @@
 //! Clipboard serialization is independent of the live block registry. Resolve
 //! each palette entry once on the server thread before or after file I/O.
 pub(crate) mod nbt;
+pub(crate) mod snbt;
 mod sponge;
 pub(crate) mod storage;
 

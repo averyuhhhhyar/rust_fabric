@@ -74,7 +74,7 @@ impl Mask {
                         .map_err(|error| match error {
                             // BlocksMaskParser lets MaskFactory report an unmatched component.
                             Error::Invalid { .. } => {
-                                Error::bad_value(arg, format!("No match for '{part}'."), "any mask")
+                                Error::bad_value(arg, format!("No match for '{spec}'."), "any mask")
                             }
                             error => error,
                         })?;

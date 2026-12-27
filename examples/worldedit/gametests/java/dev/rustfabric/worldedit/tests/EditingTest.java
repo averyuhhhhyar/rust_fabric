@@ -101,11 +101,171 @@ public final class EditingTest {
         checkChest(test, center);
         run.accept("//schem delete " + schematic + ".schem");
         run.accept("/clearclipboard");
+        deformation(test, run, center);
         treePlacement(test, run, center.above(20));
         sideEffects(test, run, center.above(20));
+        weather(test, run, center.above(20));
+        changeLimit(test, run, center.above(20));
+        limitedLine(test, run, center.above(20));
+        buriedTreasure(test, run, center);
         run.accept("//world");
         System.out.println("worldedit:command-history-ok");
         test.succeed();
+    }
+
+    private static void buriedTreasure(GameTestHelper test, Consumer<String> run, BlockPos origin)
+            throws Exception {
+        var level = test.getLevel();
+        var chunk = net.minecraft.world.level.ChunkPos.containing(origin);
+        var chest = new BlockPos(chunk.getBlockX(9), level.getMaxY() - 10, chunk.getBlockZ(9));
+        var support = chest.below();
+        var original = level.getBlockState(support);
+        level.setBlockAndUpdate(support, Blocks.STONE.defaultBlockState());
+        var before = new java.util.HashMap<BlockPos, net.minecraft.world.level.block.state.BlockState>();
+        for (var p : BlockPos.betweenClosed(chest.offset(-1, -1, -1), chest.offset(1, 1, 1))) {
+            before.put(p.immutable(), level.getBlockState(p));
+        }
+        Runnable unchanged = () -> before.forEach((pos, state) ->
+            test.assertTrue(level.getBlockState(pos) == state, "unexpected change at " + pos));
+        try {
+            var api = Class.forName("dev.rustfabric.worldedit.FeaturePlacement");
+            var generate = api.getMethod("generate", net.minecraft.server.level.ServerLevel.class,
+                String.class, String.class, int.class, int.class, int.class);
+            var plan = (String) generate.invoke(null, level, "structure", "minecraft:buried_treasure",
+                chest.getX(), chest.getY(), chest.getZ());
+            test.assertTrue(plan.startsWith("1\n") && plan.lines().count() > 1, "treasure plan " + plan);
+            unchanged.run();
+            run.accept("//pos1 " + chest.getX() + "," + chest.getY() + "," + chest.getZ());
+            run.accept("//structure buried_treasure");
+            check(test, chest, Blocks.CHEST);
+            var entity = (net.minecraft.world.level.block.entity.ChestBlockEntity) level.getBlockEntity(chest);
+            test.assertTrue(entity.getLootTable() != null, "missing buried treasure loot table");
+            run.accept("//undo");
+            unchanged.run();
+        } finally {
+            before.forEach((pos, state) -> level.setBlockAndUpdate(pos, state));
+            level.setBlockAndUpdate(support, original);
+        }
+    }
+
+    private static void limitedLine(GameTestHelper test, Consumer<String> run, BlockPos first) {
+        // A slope of (1, 2, 1) gives every other coordinate the same low
+        // ten hash bits. Exercise the JDK's tree bins and its second set
+        // traversal at thickness zero, without relying on a fixed origin.
+        record Point(int x, int y, int z) {
+            BlockPos pos() {
+                return new BlockPos(x, y, z);
+            }
+        }
+        var level = test.getLevel();
+        var saved = new java.util.LinkedHashMap<BlockPos, net.minecraft.world.level.block.state.BlockState>();
+        var path = new java.util.HashSet<Point>();
+        var last = first.offset(14, 28, 14);
+        try {
+            for (int y = 0; y <= 28; y++) {
+                var p = first.offset((y + 1) / 2, y, (y + 1) / 2);
+                saved.put(p, level.getBlockState(p));
+                level.setBlockAndUpdate(p, Blocks.AIR.defaultBlockState());
+                path.add(new Point(p.getX(), p.getY(), p.getZ()));
+            }
+            var filled = new java.util.HashSet<Point>();
+            for (var point : path) {
+                filled.add(point);
+            }
+            var expected = filled.iterator();
+            var a = expected.next().pos();
+            var b = expected.next().pos();
+            run.accept("//pos1 " + first.getX() + "," + first.getY() + "," + first.getZ());
+            run.accept("//pos2 " + last.getX() + "," + last.getY() + "," + last.getZ());
+            run.accept("//limit 2");
+            for (int repeat = 0; repeat < 2; repeat++) {
+                run.accept("//line stone");
+                for (var p : saved.keySet()) {
+                    check(test, p, p.equals(a) || p.equals(b) ? Blocks.STONE : Blocks.AIR);
+                }
+                run.accept("//undo");
+                saved.keySet().forEach(p -> check(test, p, Blocks.AIR));
+            }
+        } finally {
+            run.accept("//limit");
+            saved.forEach(level::setBlockAndUpdate);
+        }
+    }
+
+    private static void changeLimit(GameTestHelper test, Consumer<String> run, BlockPos first) {
+        var level = test.getLevel();
+        var second = first.east();
+        var oldFirst = level.getBlockState(first);
+        var oldSecond = level.getBlockState(second);
+        try {
+            level.setBlockAndUpdate(first, Blocks.AIR.defaultBlockState());
+            level.setBlockAndUpdate(second, Blocks.AIR.defaultBlockState());
+            run.accept("//pos1 " + first.getX() + "," + first.getY() + "," + first.getZ());
+            run.accept("//pos2 " + second.getX() + "," + second.getY() + "," + second.getZ());
+            run.accept("//limit 1");
+            run.accept("//set stone");
+            check(test, first, Blocks.STONE);
+            check(test, second, Blocks.AIR);
+            run.accept("//undo");
+            check(test, first, Blocks.AIR);
+            run.accept("//limit 0");
+            run.accept("//set stone");
+            check(test, first, Blocks.AIR);
+            run.accept("//limit");
+            run.accept("//set stone");
+            check(test, first, Blocks.STONE);
+            check(test, second, Blocks.STONE);
+            run.accept("//undo");
+            check(test, first, Blocks.AIR);
+            check(test, second, Blocks.AIR);
+        } finally {
+            level.setBlockAndUpdate(first, oldFirst);
+            level.setBlockAndUpdate(second, oldSecond);
+        }
+    }
+
+    private static void weather(GameTestHelper test, Consumer<String> run, BlockPos origin) {
+        var level = test.getLevel();
+        var before = new java.util.HashMap<BlockPos, net.minecraft.world.level.block.state.BlockState>();
+        for (var p : BlockPos.betweenClosed(origin.offset(-1, 0, -1), origin.offset(1, 2, 1))) {
+            before.put(p.immutable(), level.getBlockState(p));
+        }
+        try {
+            before.keySet().forEach(p -> level.setBlockAndUpdate(p, Blocks.AIR.defaultBlockState()));
+            level.setBlockAndUpdate(origin, Blocks.DIRT.defaultBlockState());
+            level.setBlockAndUpdate(origin.east(), Blocks.COARSE_DIRT.defaultBlockState());
+            level.setBlockAndUpdate(origin.west(), Blocks.WATER.defaultBlockState());
+            run.accept("//pos1 " + origin.getX() + "," + origin.getY() + "," + origin.getZ());
+            run.accept("//green 1 1");
+            check(test, origin, Blocks.GRASS_BLOCK);
+            check(test, origin.east(), Blocks.COARSE_DIRT);
+            run.accept("/green -f 1 1");
+            check(test, origin.east(), Blocks.GRASS_BLOCK);
+            run.accept("//undo 2");
+            check(test, origin, Blocks.DIRT);
+            check(test, origin.east(), Blocks.COARSE_DIRT);
+
+            run.accept("//snow 1 1");
+            check(test, origin.above(), Blocks.SNOW);
+            check(test, origin.east().above(), Blocks.SNOW);
+            check(test, origin.west(), Blocks.ICE);
+            run.accept("/snow -s 1 1");
+            var layers = net.minecraft.world.level.block.SnowLayerBlock.LAYERS;
+            test.assertTrue(level.getBlockState(origin.above()).getValue(layers) == 2,
+                "snow did not accumulate");
+            run.accept("/thaw 1 1");
+            check(test, origin.above(), Blocks.AIR);
+            check(test, origin.west(), Blocks.WATER);
+            run.accept("//undo");
+            check(test, origin.west(), Blocks.ICE);
+            test.assertTrue(level.getBlockState(origin.above()).getValue(layers) == 2,
+                "undo did not restore the snow layer count");
+            run.accept("//undo 2");
+            check(test, origin.above(), Blocks.AIR);
+            check(test, origin.west(), Blocks.WATER);
+        } finally {
+            before.forEach((p, state) -> level.setBlockAndUpdate(p, state));
+        }
     }
 
     private static void sideEffects(GameTestHelper test, Consumer<String> run, BlockPos power) {
@@ -144,6 +304,45 @@ public final class EditingTest {
             run.accept("//perf on");
             run.accept("//perf validation off");
             run.accept("//perf entity_ai off");
+        }
+    }
+
+    private static void deformation(GameTestHelper test, Consumer<String> run, BlockPos first) {
+        var level = test.getLevel();
+        var second = first.east();
+        var original = level.getBlockState(second);
+        try {
+            level.setBlockAndUpdate(second, Blocks.STONE.defaultBlockState());
+            checkChest(test, first);
+            run.accept("//pos1 " + first.getX() + "," + first.getY() + "," + first.getZ());
+            run.accept("//pos2 " + second.getX() + "," + second.getY() + "," + second.getZ());
+            run.accept("//copy");
+            // Phase is absolute. Select the opposite column regardless of spawn.
+            int offset = Math.floorMod(first.getX() + 1, 2);
+            run.accept("//set #copy@[" + offset + ",0,0]");
+            check(test, first, Blocks.STONE);
+            checkChest(test, second);
+            run.accept("//undo");
+            checkChest(test, first);
+            check(test, second, Blocks.STONE);
+            run.accept("//deform x=-x");
+            check(test, first, Blocks.STONE);
+            checkChest(test, second);
+            run.accept("//undo");
+            checkChest(test, first);
+            check(test, second, Blocks.STONE);
+            run.accept("//set glass");
+            run.accept("//deform -l x=-x");
+            check(test, first, Blocks.STONE);
+            checkChest(test, second);
+            run.accept("//undo");
+            check(test, first, Blocks.GLASS);
+            check(test, second, Blocks.GLASS);
+            run.accept("//undo");
+            checkChest(test, first);
+            run.accept("/clearclipboard");
+        } finally {
+            level.setBlockAndUpdate(second, original);
         }
     }
 

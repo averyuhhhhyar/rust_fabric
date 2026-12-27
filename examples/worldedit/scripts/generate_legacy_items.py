@@ -45,6 +45,58 @@ def rows(items, *, blocks=False):
     return sorted(packed.items())
 
 
+def modern_block(value):
+    """Pinned 1.13.2 state upgrades used by LegacyMapper on the Fabric platform.
+
+    Leave properties that did not exist on the input at the registry default.
+    The old stone slab has the same name as a different slab in the live game.
+    """
+    name, bracket, properties = value.partition("[")
+    if name == "minecraft:cauldron":
+        if properties == "level=0]":
+            return name
+        name = "minecraft:water_cauldron"
+    elif name == "minecraft:redstone_wire":
+        properties = properties.replace("=none", "=side")
+    elif name in {"minecraft:cobblestone_wall", "minecraft:mossy_cobblestone_wall"}:
+        for side in ("north", "south", "east", "west"):
+            properties = properties.replace(f"{side}=false", f"{side}=none")
+    name = {
+        "minecraft:sign": "minecraft:oak_sign",
+        "minecraft:wall_sign": "minecraft:oak_wall_sign",
+        "minecraft:stone_slab": "minecraft:smooth_stone_slab",
+        "minecraft:grass": "minecraft:short_grass",
+        "minecraft:grass_path": "minecraft:dirt_path",
+    }.get(name, name)
+    return name + bracket + properties
+
+
+def aliases(blocks):
+    """Project the first reverse lookup in LegacyMapper's HashMultimap.
+
+    Each state in this release has at most two IDs. Guava stores the IDs
+    in a four-bucket HashSet. First bucket wins, then JSON insertion order.
+    """
+    def bucket(identifier):
+        code = 0
+        for char in identifier:
+            code = (31 * code + ord(char)) & 0xFFFFFFFF
+        return (code ^ (code >> 16)) & 3
+
+    names = {}
+    for identifier, state in blocks.items():
+        names.setdefault(modern_block(state), []).append(identifier)
+    result = []
+    for identifiers in names.values():
+        if len(identifiers) > 2:
+            raise ValueError("recheck LegacyMapper reverse iteration for the new release")
+        if len(identifiers) == 2:
+            _, alias = sorted(identifiers, key=bucket)
+            number, data = map(int, alias.split(":"))
+            result.append(number << 4 | data)
+    return sorted(result)
+
+
 def record(index, key):
     line = f'    ({index}, "{key}"),'
     if len(line) <= 67:
@@ -58,6 +110,19 @@ def generate(source: Path, table="items") -> str:
         raise ValueError(f"expected {SOURCE} at EngineHub/WorldEdit commit {SOURCE_COMMIT}")
     data = json.loads(raw, object_pairs_hook=distinct)
     entries = rows(data[table], blocks=table == "blocks")
+    other = ""
+    if table == "blocks":
+        entries = [(index, modern_block(key)) for index, key in entries]
+        other = "\n// Forward-only aliases. Use the preferred ID in reverse lookups.\n"
+        other += "pub(super) const ALIASES: &[u16] = &[\n"
+        line = "   "
+        for index in aliases(data[table]):
+            token = f" {index},"
+            if len(line + token) > 100:
+                other += line + "\n"
+                line = "   "
+            line += token
+        other += line + "\n];\n"
     records = "".join(record(index, key) for index, key in entries)
     return f"""// SPDX-FileCopyrightText: sk89q, WorldEdit team and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
@@ -65,7 +130,7 @@ def generate(source: Path, table="items") -> str:
 // legacy.json SHA-256 {SHA256}
 pub(super) const {table.upper()}: &[(u16, &str)] = &[
 {records}];
-"""
+{other}"""
 
 
 def main():

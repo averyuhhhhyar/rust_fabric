@@ -2,6 +2,8 @@
 
 This is an independent, work-in-progress Fabric example for Minecraft 26.4.1. It translates [EngineHub WorldEdit 7.4.7-beta-01](https://github.com/EngineHub/WorldEdit/tree/1139169747ba8c7ff164a0e1d4dd6556788eef63) into Rust. The reference is the upstream Java source at commit `1139169747ba8c7ff164a0e1d4dd6556788eef63`. The example is licensed under [GPL-3.0-or-later](resources/LICENSE.txt). See [NOTICE.txt](resources/NOTICE.txt) for attribution and changes. Those terms apply to this example independently of the surrounding framework.
 
+The version command identifies this port as `Fabric-Rust` and displays the upstream compatibility target separately. The build number comes from Cargo. This intentional difference also applies to the platform identifier in hover text. Capability rows list the providers available in this build.
+
 ## Build and test
 
 Run from the repository root.
@@ -20,7 +22,7 @@ Try `//pos1`, move a few blocks, then run `//pos2`, `//size`, `//set stone`, `//
 ## How the port works
 
 - [The command catalog](src/command/catalog.rs) lists the current Brigadier literals, aliases, permission nodes, usage declarations and Rust handlers. As in WorldEdit, a literal with a leading slash becomes a double-slash command in game.
-- [LocalSession](src/local_session.rs) owns per-player, per-dimension state on the server thread. Nested commands cannot mutably borrow an active session. A server shutdown clears all sessions.
+- [LocalSession](src/local_session.rs) keeps tool bindings and the last script name with the actor across worlds. Each dimension has its own clipboard and edit history. Nested commands cannot mutably borrow an active session. A server shutdown clears all sessions.
 - [EditSession](src/edit_session.rs) batches ordered writes through the framework. [History](src/history.rs) stores block states and sparse block-entity NBT. When the transfer buffer fills, the completed prefix is recorded before resuming. Minecraft can still interrupt an edit after a partial write.
 - [ClipboardCommands](src/command/clipboard.rs) takes an owned snapshot before cut, move and other overlapping operations. A [clipboard](src/extent/clipboard.rs) keeps transformations separate from source blocks until paste. Block orientation is resolved once per unique state.
 - [SchematicCommands](src/command/schematic.rs) saves Sponge v3 schematics and reads v1–v3 block data and v2–v3 biome palettes. Try `//copy`, `//schem save house`, `/clearclipboard`, `//schem load house.schem` and `//paste -o`. Use `-f` to replace a file. The working directory is the game process's `config/worldedit/schematics`. The reader checks NBT size and nesting, the palette, every cell index and every block-entity coordinate before replacing a clipboard.
@@ -41,6 +43,14 @@ Schematic I/O runs synchronously. MCEdit conversion, Mojang data upgrades, onlin
 
 The [snapshot reader](src/world/snapshot/experimental/fs/mod.rs) reads directories and ZIP archives within a configured root. It accepts one nested world ZIP up to 256 MiB and up to 64 MiB of decompressed NBT per chunk. The outer archive stays on disk. Reading several chunks from a compressed region file may inflate the same prefix repeatedly.
 
+## Tool and command limits
+
+- `//drawsel` draws cuboid selections up to 48 blocks per side using temporary structure block packets. Only the player who selected the region receives these packets. A dimension change or a distant or unloaded anchor can suppress the outline.
+- `/brush heightmap` reads trusted files under `config/worldedit/assets`. The JDK image readers support PNG, JPEG, BMP, GIF, WBMP and TIFF. Each file is limited to 1 MiB, with at most 1,024 pixels per side and 262,144 pixels in total. The brush radius cannot exceed 32 even if the configured maximum is larger. Up to four heightmaps can be bound per actor and 32 across the process.
+- `/schem list` displays the default `SPONGE_V3_SCHEMATIC` label for `.schem` files. Two upstream launches used different format labels for the same file. The tooltip identifies the chosen default. Inspect the file itself to check its version.
+- `/worldedit report` writes `config/worldedit/report.txt` and replaces a previous local report. It excludes JVM arguments, player identifiers and configured paths. The `-p` option does not upload reports.
+- `/cs` and `/.s` check permissions and look up CraftScript names. This build does not execute scripts. `/delchunks` does not queue or delete chunks. `//watchdog` reports that the platform has no hook and leaves tick scheduling unchanged.
+
 ## Generation and update controls
 
 Use `//timeout 10` to set the session expression timeout in milliseconds. Run `//timeout` to restore the configured default. The expression evaluator checks time while executing a program. A large region can take longer than a single evaluation.
@@ -50,6 +60,24 @@ Use `//forest oak 5` to plant trees on the selected surface. Use `//feature oak`
 `//perf` shows the five controls supported by the Fabric platform. For example, `//perf neighbors off` can leave redstone lamps unpowered. Use `//perf neighbors on` to restore notifications for subsequent edits. Undo and redo use the current settings. Minecraft still performs its own light checks when opacity or emission changes. The lighting control governs WorldEdit's additional check. Even with entity path updates disabled, ticking chunks still send changes to players. The hidden network and point-of-interest settings do not suppress these mandatory operations in this port.
 
 `//fast` is deprecated upstream. In this WorldEdit version it leaves internal effects enabled, so repeating `//fast` can report enabled again. Use the named controls to change individual settings.
+
+Use `//structure buried_treasure` to plan a structure in the chunk containing the placement position. Minecraft chooses the height. Structure placement shares the generation restrictions above and caps each bounding box at 256 chunks. Pieces that need chunk storage, entity spawning or live post-processing cannot be placed. The structure manager and its index are temporary. Only captured block states and block-entity tags reach the world and history.
+
+Use `/we reload` to reread the supported settings in `worldedit.properties`. Existing tools, clipboards and undo history remain available. Use `/we trace active` to report a representative block write rejected by a global or brush mask. Above 65,536 attempts the diagnostic reports the first rejection to limit memory use. Other extent diagnostics, including entity and biome actions, are still missing.
+
+## Command help
+
+Players with the help permission can use `//help set`, `/worldedit help` and `//help -s brush`. Lists show the available handlers permitted for that actor. Page numbers and group usage can differ from the upstream mod while commands remain unported. Descriptions are in English and refer to the upstream behavior. Some options described by the source still have limitations in this port.
+
+The example includes a generated projection of the WorldEdit command descriptions and defaults. Ordinary builds use the checked-in projection. To verify it, run the [stock catalog observer](../../tests/worldedit-server/README.md) from the repository root with the pinned Fabric WorldEdit release, then check the canonical documentation digest.
+
+```sh
+out=target/worldedit-help
+RUST_FABRIC_WE_HELP_METADATA=1 python3 -B tests/worldedit-server/run.py --stock --catalog --out "$out"
+python3 -B examples/worldedit/scripts/generate_help.py "$out/catalog.json" --check
+```
+
+The observer requires an unused output directory. Omit `--check` to regenerate the Rust table. The generator rejects catalogs from a different schema or with different descriptions.
 
 ## Historical item numbers
 

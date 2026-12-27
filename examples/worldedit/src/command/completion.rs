@@ -65,10 +65,46 @@ pub(super) fn complete(
     };
     while let Handler::Group(children) = spec.handler {
         let Some((child, rest)) = preceding.split_first() else {
+            if spec.literals[0] == "brush" {
+                // Piston lists canonical names only. An exact spelling,
+                // including an alias, progresses to the first argument and
+                // inserts a space without replacing what the player typed.
+                if let Some(brush) = children
+                    .iter()
+                    .find(|s| s.literals.contains(&last.text.as_ref()))
+                {
+                    if !brush.permitted(source)? {
+                        return Ok(empty());
+                    }
+                    let mut words = choices(source, brush, &[], "")?;
+                    for word in &mut words {
+                        word.insert(0, ' ');
+                    }
+                    return Ok(Suggestions::replace(input.len(), words));
+                }
+                let prefix = last.text.to_ascii_lowercase();
+                let mut words = Vec::new();
+                for brush in children {
+                    let name = brush.literals[0];
+                    if name.starts_with(&prefix) && brush.permitted(source)? {
+                        words.push(name.to_owned());
+                    }
+                }
+                return Ok(ranged(input, last, words));
+            }
+            if spec.literals[0] == "worldedit" && last.text == "ver" {
+                return Ok(empty());
+            }
             let mut names = Vec::new();
             for command in children {
                 if command.permitted(source)? {
-                    names.extend(starting_with(command.literals, last.text.as_ref()));
+                    let literals =
+                        if matches!(spec.literals[0], "tool" | "superpickaxe" | "worldedit") {
+                            &command.literals[..1]
+                        } else {
+                            command.literals
+                        };
+                    names.extend(starting_with(literals, last.text.as_ref()));
                 }
             }
             return Ok(ranged(input, last, names));
@@ -153,21 +189,111 @@ fn starting_with(words: &[&str], prefix: &str) -> Vec<String> {
         .collect()
 }
 
+/// Piston resolves a supplied source mask against the clipboard before
+/// suggesting another flag. Plain switches need no clipboard.
+fn clipboard_mask(source: &mut Context, mask: &str) -> fabric::Result<bool> {
+    use crate::{
+        Error,
+        function::{BlockCatalog, Mask},
+        local_session,
+    };
+    let identity = source.player_id()?.unwrap_or_default();
+    let dimension = match local_session::world(&identity) {
+        Some(key) => key.to_string(),
+        None => source.dimension()?,
+    };
+    if !local_session::has_clipboard(identity, dimension) {
+        return Ok(false);
+    }
+    match Mask::parse(&mut BlockCatalog::default(), source, mask, "<sourceMask>") {
+        Ok(_) => Ok(true),
+        Err(Error::Game(error)) => Err(error),
+        Err(_) => Ok(false),
+    }
+}
+
+// An unknown switch is consumed as a positional argument by Piston.
+// It invalidates suggestions even after a valid shape and brush radius.
+fn shape_position<'a>(spec: &Spec, prior: impl Iterator<Item = &'a str>) -> Option<usize> {
+    let mut n = 0;
+    for word in prior {
+        if word
+            .strip_prefix('-')
+            .is_some_and(|s| s.starts_with(|c: char| c.is_ascii_alphabetic()))
+        {
+            if !matches!(
+                FlagWord::parse(word, |c| spec.flags.kind(c)),
+                Ok(FlagWord::Group { option: None, .. })
+            ) {
+                return None;
+            }
+        } else {
+            n += 1;
+        }
+    }
+    Some(n)
+}
+
 fn choices(
     source: &mut Context,
     spec: &Spec,
     preceding: &[ExtractedArg],
     last: &str,
 ) -> fabric::Result<Vec<String>> {
-    if spec.literals[0] == "/feature" && preceding.is_empty() {
-        let keys = super::feature::Kind::Feature.keys(source)?;
+    if spec.usage.contains("<shape>") {
+        let Some(position) = shape_position(spec, preceding.iter().map(|word| word.text.as_ref()))
+        else {
+            return Ok(Vec::new());
+        };
+        if last.starts_with('-') {
+            return Ok(spec
+                .flags
+                .suggest(preceding.iter().map(|word| word.text.as_ref()), last));
+        }
+        if position == 0 {
+            return Ok(starting_with(
+                super::tool::brush::SHAPES,
+                &last.to_ascii_lowercase(),
+            ));
+        }
+        if matches!(spec.literals[0], "snow" | "deform" | "raise" | "lower") {
+            return Ok(Vec::new());
+        }
+        if spec.literals[0] == "biome" {
+            return biome_choices(source, false, &[], last);
+        }
+        if matches!(spec.literals[0], "forest" | "feature")
+            || preceding.iter().any(|arg| arg.text == "forest")
+        {
+            let keys = if spec.literals[0] == "feature" {
+                super::feature::Kind::Feature.keys(source)?
+            } else {
+                super::layers::forest::tree_keys(source)?
+            };
+            let lower = last.to_lowercase();
+            if super::feature::lookup(&keys, &lower).is_some() {
+                return Ok(Vec::new());
+            }
+            return Ok(blocks::namespaced(keys.lines(), &lower));
+        }
+        if matches!(spec.literals[0], "paint" | "apply")
+            && !preceding.iter().any(|arg| arg.text == "set")
+        {
+            return Ok(starting_with(&["set", "forest"], last));
+        }
+        return blocks::pattern(source, last);
+    }
+    if preceding.is_empty()
+        && let Some(kind) = super::feature::Kind::command(spec.literals[0])
+    {
+        let keys = kind.keys(source)?;
         let lower = last.to_lowercase();
         if super::feature::lookup(&keys, &lower).is_some() {
             return Ok(Vec::new());
         }
         return Ok(blocks::namespaced(keys.lines(), &lower));
     }
-    if (spec.literals[0] == "/forest" && preceding.is_empty())
+    if (matches!(spec.literals[0], "/forest" | "tree") && preceding.is_empty())
         || (spec.literals[0] == "forestgen" && preceding.len() == 1)
     {
         let keys = super::layers::forest::tree_keys(source)?;
@@ -182,6 +308,13 @@ fn choices(
     }
     let prefix = last.to_lowercase();
     if last.starts_with('-') {
+        if spec.literals[0] == "clipboard" {
+            for [flag, value] in preceding.array_windows() {
+                if mask_flag(spec, &flag.text) && !clipboard_mask(source, &value.text)? {
+                    return Ok(Vec::new());
+                }
+            }
+        }
         return Ok(spec
             .flags
             .suggest(preceding.iter().map(|word| word.text.as_ref()), last));
@@ -209,7 +342,15 @@ fn choices(
         "load" | "delete" if spec.usage.contains("<schematic>") => {
             schematic::suggest(source, &prefix)
         }
-        "/fast" if preceding.is_empty() => starting_with(&super::performance::STATES, &prefix),
+        "/drawsel" | "/fast" | "/" if preceding.is_empty() => {
+            starting_with(&super::performance::STATES, &prefix)
+        }
+        "trace" | "/watchdog" if preceding.is_empty() => {
+            starting_with(super::trace::MODES, &prefix)
+        }
+        "/reorder" if preceding.is_empty() => {
+            starting_with(crate::edit_session::reorder::Reorder::NAMES, &prefix)
+        }
         "/perf" => {
             let mut words = preceding.iter().filter(|word| word.text != "-h");
             match (words.next(), words.next()) {
@@ -240,9 +381,14 @@ fn choices(
             ],
             &prefix,
         ),
+        "lrbuild" if preceding.len() < 2 => blocks::pattern(source, last)?,
         _ if spec.usage.contains("pattern") || spec.usage.contains("<to>") => {
             blocks::pattern(source, last)?
         }
+        "remove" if preceding.is_empty() => starting_with(super::entities::TYPES, &prefix),
+        "/registry" if preceding.is_empty() => starting_with(super::registry::NAMES, &prefix),
+        "/update" if preceding.is_empty() => super::update::suggest(last),
+        "/trim" if preceding.is_empty() => mask_choices(source, last)?,
         _ if spec.usage.contains("mask") => blocks::suggest(source, last)?,
         _ => Vec::new(),
     })
@@ -291,6 +437,32 @@ fn biome_mask(keys: &[Biome], input: &str) -> Vec<String> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn supported_switches_depend_on_the_selected_brush() {
+        let Handler::Group(children) = lookup("brush").unwrap().handler else {
+            panic!()
+        };
+        for (name, valid, invalid) in [
+            ("snow", "-s", "-c"),
+            ("biome", "-c", "-s"),
+            ("deform", "-ro", "-s"),
+        ] {
+            let spec = children
+                .iter()
+                .find(|s| s.literals.contains(&name))
+                .unwrap();
+            assert_eq!(shape_position(spec, [valid].into_iter()), Some(0));
+            assert_eq!(
+                shape_position(spec, ["sphere", "2", valid].into_iter()),
+                Some(2)
+            );
+            assert_eq!(shape_position(spec, [invalid].into_iter()), None);
+            assert_eq!(
+                shape_position(spec, ["sphere", "2", invalid].into_iter()),
+                None
+            );
+        }
+    }
     #[test]
     fn mask_completion_requires_a_final_valued_flag() {
         let copy = lookup("/copy").unwrap();

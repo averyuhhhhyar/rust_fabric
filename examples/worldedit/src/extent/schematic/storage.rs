@@ -34,7 +34,7 @@ fn problem(err: io::Error) -> Error {
 // WorldEdit's SAFE_FILENAME_REGEX allows ASCII letters, digits and a
 // specific punctuation set before the extension. Path confinement and
 // regular-file checks are independent and also apply to completion.
-fn allowed_characters(name: &str) -> bool {
+pub(crate) fn allowed_characters(name: &str) -> bool {
     name.bytes()
         .all(|b| b.is_ascii_alphanumeric() || b"_- ./'$@~!%^*()[]+{},?".contains(&b))
 }

@@ -28,4 +28,9 @@ The numeric item and block compatibility tables are derived from EngineHub World
 worldedit-core/src/main/resources/com/sk89q/worldedit/world/registry/legacy.json
 at the source commit above. They retain the same copyright and GPL terms.
 The tables project historical item and block numbers, resource keys and block properties.
+Generated block entries include state upgrades and reverse aliases for the pinned release.
 Source SHA-256 9c890c76ecf7b5a4e5f8ecf2826dea12299bba48c9b15e9cf8c41097856a0e0e.
+
+The command documentation in src/command/help/entries.rs is derived from
+WorldEdit's descriptions, argument notes and defaults at the same commit
+under the same copyright and GPL terms. Regenerate it with scripts/generate_help.py.

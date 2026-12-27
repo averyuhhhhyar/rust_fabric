@@ -106,6 +106,111 @@ pub struct BlockBatch {
     pub next_row: Option<usize>,
 }
 
+/// Pass this policy directly to Minecraft's destroyBlock. Suppression refers
+/// to ordinary loot, not arbitrary effects from modded block callbacks.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BlockDrops {
+    Spawn,
+    Suppress,
+}
+
+/// Why the next input position was not consumed.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DestroyStop {
+    /// The old block entity did not fit. Retry the unprocessed suffix with
+    /// a fresh budget. No progress at the maximum means a tag is too large.
+    EntityLimit,
+    /// Minecraft refused the non-air block. Do not retry automatically.
+    Refused,
+}
+
+/// Completed rows in input order. Nonnegative entries are previous state
+/// IDs of destroyed blocks. Air and out-of-world positions occupy -1 rows.
+#[derive(Debug, Default)]
+#[must_use = "check stopped and retain the completed prefix for undo"]
+pub struct DestroyedBlocks {
+    pub states: Vec<i32>,
+    /// Previous tags indexed by the corresponding input row.
+    pub entities: BlockEntities,
+    /// If stopped, states.len() is the first unprocessed input index.
+    pub stopped: Option<DestroyStop>,
+}
+
+fn destruction_status(
+    done: i32,
+    reason: i32,
+    count: usize,
+) -> Result<(usize, Option<DestroyStop>)> {
+    let done = usize::try_from(done).map_err(|_| invalid())?;
+    let stopped = match reason {
+        0 if done == count => None,
+        1 if done < count => Some(DestroyStop::EntityLimit),
+        2 if done < count => Some(DestroyStop::Refused),
+        _ => return Err(invalid()),
+    };
+    Ok((done, stopped))
+}
+
+impl Context<'_, '_> {
+    /// Destroy blocks in order in this command's level on the server thread.
+    /// Uses Minecraft's ordinary destroyBlock, including its fluid replacement,
+    /// neighbor updates, light propagation and events. A write can change a
+    /// later input position. Duplicate positions are read anew. Block update
+    /// overrides for setBlock are not applied. An exception from Java can
+    /// leave partial changes and propagates without a returned batch.
+    pub fn destroy_blocks(
+        &mut self,
+        points: &[[i32; 3]],
+        drops: BlockDrops,
+    ) -> Result<DestroyedBlocks> {
+        self.destroy_blocks_with_budget(points, drops, MAX_ENTITY_BYTES)
+    }
+
+    /// Like [Self::destroy_blocks], with a smaller cap on encoded prior tags.
+    /// At most [MAX_BATCH] points and [MAX_ENTITY_BYTES] tag bytes per call.
+    pub fn destroy_blocks_with_budget(
+        &mut self,
+        points: &[[i32; 3]],
+        drops: BlockDrops,
+        budget: usize,
+    ) -> Result<DestroyedBlocks> {
+        if !fabric_bindings::SERVER_DESTROY_BLOCKS {
+            return fabric_bindings::omitted("__rustfabric_use_v2[server.destroy_blocks]__");
+        }
+        if points.len() > MAX_BATCH || budget > MAX_ENTITY_BYTES {
+            return Err(invalid());
+        }
+        if points.is_empty() {
+            return Ok(DestroyedBlocks::default());
+        }
+        let [address, length] = crate::server::transfers::input(points.as_flattened())?;
+        let obj = self
+            .env
+            .call_method(
+                self.raw,
+                jni_str!("destroyBlocks"),
+                jni_sig!("(JIZI)[I"),
+                &[
+                    address,
+                    length,
+                    JValue::Bool(drops == BlockDrops::Spawn),
+                    JValue::Int(budget as i32),
+                ],
+            )?
+            .l()?;
+        let mut states = self.read_ids(obj, points.len() + 3)?;
+        let [done, reason, size] = *states.last_chunk().ok_or_else(invalid)?;
+        let (done, stopped) = destruction_status(done, reason, points.len())?;
+        states.truncate(done);
+        let entities = self.take_entities(usize::try_from(size).map_err(|_| invalid())?, done)?;
+        Ok(DestroyedBlocks {
+            states,
+            entities,
+            stopped,
+        })
+    }
+}
+
 fn retain() -> Result<()> {
     if fabric_bindings::SERVER_ENTITIES {
         Ok(())
@@ -134,27 +239,62 @@ impl<'local> Context<'_, 'local> {
                 states.truncate(done);
             }
         }
-        let entities = if size == 0 {
-            BlockEntities::default()
-        } else {
-            if size > MAX_ENTITY_BYTES {
-                return Err(invalid());
-            }
-            let obj = self
-                .env
-                .call_method(self.raw, jni_str!("takeEntities"), jni_sig!("()[B"), &[])?
-                .l()?;
-            let array = Auto::new(self.env.cast_local::<JByteArray>(obj)?);
-            if array.len(self.env)? != size {
-                return Err(invalid());
-            }
-            BlockEntities::decode(&self.env.convert_byte_array(&*array)?, states.len())?
-        };
+        let entities = self.take_entities(size, states.len())?;
         Ok(BlockBatch {
             states,
             entities,
             next_row,
         })
+    }
+
+    fn take_entities(&mut self, size: usize, rows: usize) -> Result<BlockEntities> {
+        if size == 0 {
+            return Ok(BlockEntities::default());
+        }
+
+        if size > MAX_ENTITY_BYTES {
+            return Err(invalid());
+        }
+        let obj = self
+            .env
+            .call_method(self.raw, jni_str!("takeEntities"), jni_sig!("()[B"), &[])?
+            .l()?;
+        let array = Auto::new(self.env.cast_local::<JByteArray>(obj)?);
+        if array.len(self.env)? != size {
+            return Err(invalid());
+        }
+        BlockEntities::decode(&self.env.convert_byte_array(&*array)?, rows)
+    }
+
+    /// Read sparse XYZ points and block-entity tags in the supplied order.
+    /// Repeated points occupy independent rows. Out-of-world points return
+    /// -1 without a tag. Inputs are borrowed only for this synchronous call.
+    ///
+    /// At most [`MAX_BATCH`] points and [`MAX_ENTITY_BYTES`] encoded tag bytes
+    /// fit in one snapshot. If either limit is exceeded, no prefix is returned.
+    pub fn snapshot_points_with_entities(&mut self, points: &[[i32; 3]]) -> Result<BlockBatch> {
+        if !fabric_bindings::SERVER_SNAPSHOT_POINTS_WITH_ENTITIES {
+            return fabric_bindings::omitted(
+                "__rustfabric_use_v2[server.snapshot_points_with_entities]__",
+            );
+        }
+        if points.len() > MAX_BATCH {
+            return Err(invalid());
+        }
+        if points.is_empty() {
+            return Ok(BlockBatch::default());
+        }
+        let args = crate::server::transfers::input(points.as_flattened())?;
+        let obj = self
+            .env
+            .call_method(
+                self.raw,
+                jni_str!("snapshotPointsWithEntities"),
+                jni_sig!("(JI)[I"),
+                &args,
+            )?
+            .l()?;
+        self.entity_batch(obj, points.len(), None)
     }
 
     /// Read state IDs and any matching block entities in X/Z/Y order. Plain
@@ -237,6 +377,21 @@ impl<'local> Context<'_, 'local> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn destruction_status_identifies_the_first_unconsumed_row() {
+        assert!(matches!(destruction_status(2, 0, 2), Ok((2, None))));
+        assert!(matches!(
+            destruction_status(0, 1, 2),
+            Ok((0, Some(DestroyStop::EntityLimit)))
+        ));
+        assert!(matches!(
+            destruction_status(1, 2, 2),
+            Ok((1, Some(DestroyStop::Refused)))
+        ));
+        for (done, reason) in [(-1, 0), (0, 0), (3, 0), (2, 1), (2, 2), (1, 3)] {
+            assert!(destruction_status(done, reason, 2).is_err());
+        }
+    }
     use super::*;
 
     fn sample() -> Arc<[u8]> {

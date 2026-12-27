@@ -37,9 +37,125 @@ macro_rules! group {
 
 const BRUSHES: &[Spec] = &[
     command!(
+        ["butcher", "kill"],
+        "brush.butcher",
+        "[-abfgnprtw] [radius]",
+        tool::brush::equip
+    ),
+    command!(
+        ["heightmap"],
+        "brush.heightmap",
+        "[-efr] <imageName> [radius] [intensity]",
+        tool::brush::equip
+    ),
+    command!(
+        ["morph"],
+        "brush.morph",
+        "[brushSize] [minErodeFaces] [numErodeIterations] [minDilateFaces] [numDilateIterations]",
+        tool::brush::equip
+    ),
+    command!(["erode"], "brush.morph", "[brushSize]", tool::brush::equip),
+    command!(["dilate"], "brush.morph", "[brushSize]", tool::brush::equip),
+    command!(
+        ["raise"],
+        "brush.raise",
+        "<shape> [radius]",
+        tool::brush::equip
+    ),
+    command!(
+        ["lower"],
+        "brush.lower",
+        "<shape> [radius]",
+        tool::brush::equip
+    ),
+    command!(
+        ["deform"],
+        "brush.deform",
+        "[-or] <shape> [radius] [expression]",
+        tool::brush::equip
+    ),
+    command!(
+        ["forest"],
+        "brush.forest",
+        "<shape> [radius] [density] <type>",
+        tool::brush::equip
+    ),
+    command!(
+        ["feature"],
+        "brush.feature",
+        "<shape> [radius] [density] <type>",
+        tool::brush::equip
+    ),
+    command!(
+        ["smooth"],
+        "brush.smooth",
+        "[radius] [iterations] [mask]",
+        tool::brush::equip
+    ),
+    command!(
+        ["snowsmooth"],
+        "brush.snowsmooth",
+        "[radius] [iterations] [-l <snowBlockCount>] [-m <mask>]",
+        tool::brush::equip
+    ),
+    command!(
+        ["snow"],
+        "brush.snow",
+        "[-s] <shape> [radius]",
+        tool::brush::equip
+    ),
+    command!(
+        ["splatter", "splat"],
+        "brush.splatter",
+        "<pattern> [radius] [decay]",
+        tool::brush::equip
+    ),
+    command!(
+        ["clipboard", "copy"],
+        "brush.clipboard",
+        "[-abeov] [-m <sourceMask>]",
+        tool::brush::equip
+    ),
+    command!(
+        ["biome"],
+        "brush.biome",
+        "[-c] <shape> [radius] <biomeType>",
+        tool::brush::equip
+    ),
+    command!(
+        ["set"],
+        "brush.set",
+        "<shape> [radius] <pattern>",
+        tool::brush::equip
+    ),
+    command!(
+        ["apply"],
+        "brush.apply",
+        "<shape> [radius] set <pattern>",
+        tool::brush::equip
+    ),
+    command!(
+        ["paint"],
+        "brush.paint",
+        "<shape> [radius] [density] set <pattern>",
+        tool::brush::equip
+    ),
+    command!(
         ["cylinder", "cyl", "c"],
         "brush.cylinder",
         "[-h] <pattern> [radius] [height]",
+        tool::brush::equip
+    ),
+    command!(
+        ["extinguish", "ex"],
+        "brush.ex",
+        "[radius]",
+        tool::brush::equip
+    ),
+    command!(
+        ["gravity", "grav"],
+        "brush.gravity",
+        "[radius] [-h <height>]",
         tool::brush::equip
     ),
     command!(["none", "unbind"], "", "", tool::brush::unbind),
@@ -50,7 +166,42 @@ const BRUSHES: &[Spec] = &[
         tool::brush::equip
     ),
 ];
+const PICKAXES: &[Spec] = &[
+    command!(["single"], "superpickaxe", "", tool::pickaxe::select),
+    command!(
+        ["area"],
+        "superpickaxe.area",
+        "<range>",
+        tool::pickaxe::select
+    ),
+    command!(
+        ["recursive", "recur"],
+        "superpickaxe.recursive",
+        "<range>",
+        tool::pickaxe::select
+    ),
+];
+
 const TOOLS: &[Spec] = &[
+    command!(["info"], "tool.info", "", tool::bind),
+    command!(["tree"], "tool.tree", "[type]", tool::bind),
+    command!(["deltree"], "tool.deltree", "", tool::bind),
+    command!(
+        ["lrbuild"],
+        "tool.lrbuild",
+        "<primary> <secondary>",
+        tool::bind
+    ),
+    command!(["cycler"], "tool.data-cycler", "", tool::bind),
+    command!(["farwand"], "tool.farwand", "", tool::bind),
+    command!(["repl"], "tool.replacer", "<pattern>", tool::bind),
+    command!(["stacker"], "tool.stack", "[range] [mask]", tool::bind),
+    command!(
+        ["floodfill", "flood"],
+        "tool.flood-fill",
+        "<pattern> <range>",
+        tool::bind
+    ),
     command!(["none", "unbind"], "", "", tool::bind),
     command!(["selwand"], "setwand", "", tool::bind),
     command!(["navwand"], "setwand", "", tool::bind),
@@ -128,17 +279,54 @@ const SCHEMATIC: &[Spec] = &[
     ),
 ];
 
-const WORLD_EDIT: &[Spec] = &[command!(
-    ["tz"],
-    "",
-    "<timezone>",
-    super::snapshot::timezone
-)];
+const WORLD_EDIT: &[Spec] = &[
+    command!(
+        ["help"],
+        "help",
+        "[-s] [-p <page>] [command...]",
+        super::help::show
+    ),
+    command!(["version", "ver"], "", "", super::platform::version),
+    command!(["trace"], "", "[hookMode]", super::trace::toggle),
+    command!(["reload"], "reload", "", super::platform::reload),
+    command!(["tz"], "", "<timezone>", super::snapshot::timezone),
+    command!(["report"], "report", "[-p]", super::report::run),
+];
 pub(super) const COMMANDS: &[Spec] = &[
+    command!(
+        ["delchunks"],
+        "delchunks",
+        "[-o <beforeTime>]",
+        super::chunks::deletion
+    ),
+    command!(
+        ["/watchdog"],
+        "watchdog",
+        "[hookMode]",
+        super::trace::watchdog
+    ),
+    command!(
+        ["cs"],
+        "scripting.execute",
+        "<filename> [args...]",
+        super::scripting::lookup
+    ),
+    command!(
+        [".s"],
+        "scripting.execute",
+        "[args...]",
+        super::scripting::lookup
+    ),
+    command!(
+        ["/help"],
+        "help",
+        "[-s] [-p <page>] [command...]",
+        super::help::show
+    ),
     group!(
         ["brush", "br", "/brush", "/br"],
         "",
-        "<cylinder|none|sphere>",
+        "<apply|biome|butcher|clipboard|cylinder|deform|dilate|erode|extinguish|feature|forest|gravity|heightmap|lower|morph|none|paint|raise|set|smooth|snow|snowsmooth|sphere|splatter>",
         BRUSHES
     ),
     command!(
@@ -183,11 +371,16 @@ pub(super) const COMMANDS: &[Spec] = &[
         "[snapshot]",
         super::snapshot::restore
     ),
-    group!(["worldedit", "we"], "", "<tz>", WORLD_EDIT),
+    group!(
+        ["worldedit", "we"],
+        "",
+        "<help|version|trace|reload|tz|report>",
+        WORLD_EDIT
+    ),
     group!(
         ["snapshot", "snap"],
         "snapshots.list" | "snapshots.restore",
-        "<after|before|list|sel|use>",
+        "<before|use|sel|after|list>",
         SNAPSHOTS
     ),
     command!(
@@ -227,6 +420,37 @@ pub(super) const COMMANDS: &[Spec] = &[
         "[limit]",
         super::calculate::set_timeout
     ),
+    command!(
+        ["/", ","],
+        "superpickaxe",
+        "[superPickaxe]",
+        tool::pickaxe::toggle
+    ),
+    group!(
+        ["superpickaxe", "pickaxe", "sp"],
+        "",
+        "<single|area|recursive>",
+        PICKAXES
+    ),
+    command!(["chunkinfo"], "chunkinfo", "", super::chunks::info),
+    command!(
+        ["listchunks"],
+        "listchunks",
+        "[-p <page>]",
+        super::chunks::list
+    ),
+    command!(
+        ["/reorder"],
+        "reorder",
+        "[reorderMode]",
+        super::performance::reorder
+    ),
+    command!(
+        ["/drawsel"],
+        "drawsel",
+        "[drawSelection]",
+        super::draw::toggle
+    ),
     command!(["/fast"], "fast", "[fastMode]", super::performance::fast),
     command!(
         ["/perf"],
@@ -234,8 +458,38 @@ pub(super) const COMMANDS: &[Spec] = &[
         "[-h] [sideEffect] [newState]",
         super::performance::perf
     ),
+    command!(["/limit"], "limit", "[limit]", super::limit),
     command!(["/world"], "world", "[world]", super::world::select),
-    group!(["tool"], "", "<selwand|navwand|none>", TOOLS),
+    group!(
+        ["tool"],
+        "",
+        "<floodfill|none|info|navwand|farwand|selwand|cycler|repl|stacker|tree|lrbuild|deltree>",
+        TOOLS
+    ),
+    command!(
+        ["flood"],
+        "tool.flood-fill",
+        "<pattern> <range>",
+        tool::bind
+    ),
+    command!(
+        ["floodfill"],
+        "tool.flood-fill",
+        "<pattern> <range>",
+        tool::bind
+    ),
+    command!(["repl"], "tool.replacer", "<pattern>", tool::bind),
+    command!(["farwand"], "tool.farwand", "", tool::bind),
+    command!(["cycler"], "tool.data-cycler", "", tool::bind),
+    command!(
+        ["lrbuild", "/lrbuild"],
+        "tool.lrbuild",
+        "<primary> <secondary>",
+        tool::bind
+    ),
+    command!(["tree"], "tool.tree", "[type]", tool::bind),
+    command!(["deltree"], "tool.deltree", "", tool::bind),
+    command!(["info"], "tool.info", "", tool::bind),
     command!(["none"], "", "", tool::bind),
     command!(["selwand", "/selwand"], "setwand", "", tool::bind),
     command!(["navwand", "/navwand"], "setwand", "", tool::bind),
@@ -410,6 +664,19 @@ pub(super) const COMMANDS: &[Spec] = &[
         "[-hv] <amount>",
         selection::adjust
     ),
+    command!(
+        ["/registry"],
+        "registry",
+        "<registry> [-p <page>] [queryBits...]",
+        super::registry::search
+    ),
+    command!(
+        ["/update"],
+        "update",
+        "[sideEffectSet]",
+        super::update::update
+    ),
+    command!(["/trim"], "selection.trim", "[mask]", selection::trim),
     command!(["/count"], "analysis.count", "<mask>", selection::count),
     command!(
         ["/distr"],
@@ -485,6 +752,12 @@ pub(super) const COMMANDS: &[Spec] = &[
         super::layers::pumpkins::run
     ),
     command!(
+        ["/structure"],
+        "generation.structure",
+        "<feature>",
+        super::feature::run
+    ),
+    command!(
         ["/feature"],
         "generation.feature",
         "<feature>",
@@ -523,10 +796,22 @@ pub(super) const COMMANDS: &[Spec] = &[
         region::center
     ),
     command!(
+        ["/deform"],
+        "region.deform",
+        "[-clor] <expression...>",
+        super::formula::deform
+    ),
+    command!(
         ["/hollow"],
         "region.hollow",
         "[thickness] [pattern]",
         region::hollow
+    ),
+    command!(
+        ["/curve"],
+        "region.curve",
+        "[-h] <pattern> [thickness]",
+        region::line
     ),
     command!(
         ["/line"],
@@ -575,6 +860,36 @@ pub(super) const COMMANDS: &[Spec] = &[
         "generation.pyramid",
         "<pattern> <size>",
         generation::pyramid
+    ),
+    command!(
+        ["snow", "/snow"],
+        "snow",
+        "[-s] [size] [height]",
+        super::weather::snow::run
+    ),
+    command!(
+        ["green", "/green"],
+        "green",
+        "[-f] [size] [height]",
+        super::weather::run
+    ),
+    command!(
+        ["thaw", "/thaw"],
+        "thaw",
+        "[size] [height]",
+        super::weather::run
+    ),
+    command!(
+        ["butcher"],
+        "butcher",
+        "[-abfgnprtw] [radius]",
+        super::entities::run
+    ),
+    command!(
+        ["remove", "rem", "rement"],
+        "remove",
+        "<remover> <radius>",
+        super::entities::run
     ),
     command!(
         ["removeabove", "/removeabove"],

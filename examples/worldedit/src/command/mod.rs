@@ -6,14 +6,18 @@ mod arguments;
 mod biomes;
 mod calculate;
 mod catalog;
+mod chunks;
 mod clipboard;
 mod completion;
 pub mod context;
 pub(crate) mod distribution;
+mod draw;
+mod entities;
 mod feature;
 mod feedback;
 mod formula;
 mod generation;
+mod help;
 mod history;
 mod layers;
 mod liquid;
@@ -21,16 +25,23 @@ mod navigation;
 mod nearby;
 mod pagination;
 mod performance;
+mod platform;
 mod region;
+mod registry;
 mod registry_order;
+mod report;
 mod schematic;
+mod scripting;
 mod search;
 mod selection;
 mod smooth;
 mod snapshot;
 mod target_block;
 pub(crate) mod tool;
+pub(crate) mod trace;
+mod update;
 mod utility;
+mod weather;
 mod world;
 
 use crate::{
@@ -121,6 +132,32 @@ fn execute(source: &mut Context, literal: &str, input: &str) -> fabric::Result<i
     execute_in(source, literal, input, player, false)
 }
 
+fn limit(call: &mut Call, args: &mut Arguments) -> Result<()> {
+    let config = crate::settings::load(call.source)?;
+    let value = args
+        .next()
+        .map(|raw| arguments::integer(raw, "[limit]").map(|n| n.max(-1)))
+        .transpose()?;
+    args.finish()?;
+    let limit = value.unwrap_or(config.default_change_limit);
+    let max = config.max_change_limit;
+    let (prefix, value, color) = if max >= 0
+        && limit > max
+        && !call.source.has_permission("worldedit:limit.unrestricted")?
+    {
+        ("Your maximum allowable limit is ", max, feedback::RED)
+    } else {
+        call.state.change_limit = value;
+        ("Block change limit set to ", limit, feedback::PURPLE)
+    };
+    call.source.reply_styled(&[
+        feedback::span(prefix, color),
+        feedback::span(&value.to_string(), color),
+        feedback::span(".", color),
+    ])?;
+    Ok(())
+}
+
 const NEED_WORLD: &str = "You need to provide a world (Try //world)";
 
 fn execute_in(
@@ -195,33 +232,53 @@ fn execute_in(
             return Ok(0);
         }
         command.to_mut().push(' ');
-        command.to_mut().push_str(child);
+        // Piston keeps the invoked root but prints canonical child names.
+        command.to_mut().push_str(next.literals[0]);
         spec = next;
     };
-    let session = local_session::for_actor(player.clone().unwrap_or_default(), source.dimension()?);
-    let Ok(mut state) = session.try_borrow_mut() else {
+    let dimension = source.dimension()?;
+    let session = local_session::for_actor(player.clone().unwrap_or_default());
+    let Ok(mut actor) = session.try_borrow_mut() else {
         source.reply("An operation is already in progress.", feedback::RED)?;
         return Ok(0);
     };
+    let (state, wands) = actor.in_world(dimension);
     // SessionManager forces a non-locatable actor back to position 1
     // on every command, including /toggleplace.
     if player.is_none() {
         state.set_place_at_pos1(true);
     }
+    let preview = draw::preview(state);
     let pos = source.position()?;
     let mut call = Call {
         source,
-        state: &mut state,
+        state,
+        wands,
         pos,
         is_player: player.is_some(),
         has_world: player.is_some() || overridden,
         literal: spec.literals[0],
         child_command: command.contains(' '),
     };
-    let result =
-        Arguments::parse(tokens, spec.flags).and_then(|mut args| run(&mut call, &mut args));
+    let mut usage = spec.usage;
+    let parsed = match call.literal {
+        "/registry" | "cs" => Arguments::parse_variable(tokens, spec.flags, 2),
+        ".s" => Arguments::parse_variable(tokens, spec.flags, 1),
+        _ => Arguments::parse(tokens, spec.flags),
+    };
+    let result = parsed.and_then(|mut args| {
+        let result = run(&mut call, &mut args);
+        usage = args.usage.unwrap_or(usage);
+        result
+    });
+    // EditSession closes before the outer error handler. Successful
+    // commands have already emitted their affected count here.
+    if spec.literals[0] != "/drawsel" {
+        draw::changed(source, state, preview)?;
+    }
+    state.trace.finish(source)?;
     if let Err(error) = result {
-        feedback::send_error(source, &command, spec.usage, error)?;
+        feedback::send_error(source, &command, usage, error)?;
     }
     // WorldEdit's CoreMcCommandWrapper does not propagate command-specific counts.
     Ok(0)
@@ -231,6 +288,7 @@ fn execute_in(
 struct Call<'a, 'env, 'local> {
     source: &'a mut Context<'env, 'local>,
     state: &'a mut LocalSession,
+    wands: &'a mut tool::Wands,
     pos: Position,
     is_player: bool,
     has_world: bool,
@@ -266,11 +324,16 @@ impl Call<'_, '_, '_> {
         self.state.selector.region()
     }
     fn pattern(&mut self, args: &mut Arguments) -> Result<Pattern> {
+        self.parse_pattern(args.required("<pattern>")?, "<pattern>")
+    }
+
+    fn parse_pattern(&mut self, input: &str, arg: &str) -> Result<Pattern> {
         Pattern::parse(
             &mut self.state.blocks,
             self.source,
-            args.required("<pattern>")?,
-            "<pattern>",
+            self.state.clipboard.as_ref(),
+            input,
+            arg,
         )
     }
     fn block(&mut self, input: &str) -> Result<StateId> {

@@ -16,7 +16,8 @@ use std::{cell::RefCell, collections::HashMap, rc::Rc};
 #[derive(Default)]
 pub struct LocalSession {
     pub(crate) selector: Selector,
-    pub(crate) wands: Wands,
+    pub(crate) last_script: Option<String>,
+    pub(crate) draw_selection: bool,
     pub(crate) last_interaction: Option<(i64, bool)>,
     pub(crate) clipboard: Option<ClipboardHolder>,
     pub(crate) history: History,
@@ -25,12 +26,58 @@ pub struct LocalSession {
     pub(crate) mask: Option<Mask>,
     pub(crate) snapshot: Option<String>,
     pub(crate) timezone: String,
+    pub(crate) change_limit: Option<i32>,
     pub(crate) timeout: Option<i32>,
+    pub(crate) trace: crate::command::trace::Trace,
+    pub(crate) reorder: crate::edit_session::reorder::Reorder,
     pub(crate) effects: crate::util::side_effect_set::SideEffectSet,
     placement: Placement,
 }
 
-type Sessions = HashMap<(String, String), Rc<RefCell<LocalSession>>>;
+/// Tools follow the actor across worlds. History and click coalescing
+/// belong to the level where the operation takes place.
+#[derive(Default)]
+pub(crate) struct Actor {
+    worlds: HashMap<String, LocalSession>,
+    wands: Wands,
+    current: Option<String>,
+    saved_selector: Option<(String, Selector)>,
+}
+
+impl Actor {
+    pub(crate) fn in_world(&mut self, dimension: String) -> (&mut LocalSession, &mut Wands) {
+        if self.current.as_ref() == Some(&dimension) {
+            return (self.worlds.entry(dimension).or_default(), &mut self.wands);
+        }
+        // LocalSession.getRegionSelector changes selection worlds only
+        // when the user starts choosing a region there. An unrelated
+        // command in another world must not discard the last selection.
+        let mut selector = Selector::default();
+        let mut last_script = None;
+        let mut drawing = false;
+        if let Some(last) = self.current.replace(dimension.clone())
+            && let Some(previous) = self.worlds.get_mut(&last)
+        {
+            last_script = previous.last_script.take();
+            drawing = std::mem::take(&mut previous.draw_selection);
+            let old = std::mem::take(&mut previous.selector);
+            selector = old.unassigned();
+            if old.assigned {
+                self.saved_selector = Some((last, old));
+            }
+        }
+        if let Some((_, saved)) = self.saved_selector.take_if(|(id, _)| id == &dimension) {
+            selector = saved;
+        }
+        let state = self.worlds.entry(dimension).or_default();
+        state.selector = selector;
+        state.last_script = last_script;
+        state.draw_selection = drawing;
+        (state, &mut self.wands)
+    }
+}
+
+type Sessions = HashMap<String, Rc<RefCell<Actor>>>;
 
 thread_local! {
     // A new integrated server can reuse a Java thread. SERVER_STOPPED
@@ -60,27 +107,53 @@ pub(crate) fn world(identity: &str) -> Option<Rc<str>> {
     OVERRIDES.with_borrow(|overrides| overrides.get(identity).cloned())
 }
 
+/// Suggestions may inspect a clipboard without opening a session or
+/// holding its borrow across a registry lookup.
+pub(crate) fn has_clipboard(identity: String, dimension: String) -> bool {
+    SESSIONS.with_borrow(|sessions| {
+        let Some(actor) = sessions.get(&identity) else {
+            return false;
+        };
+        actor.try_borrow().is_ok_and(|actor| {
+            actor
+                .worlds
+                .get(&dimension)
+                .is_some_and(|s| s.clipboard.is_some())
+        })
+    })
+}
+
 /// Release the map borrow before touching Java. A same-player recursive
 /// command fails try_borrow_mut without deadlocking or aliasing an edit.
-pub(crate) fn for_actor(identity: String, dimension: String) -> Rc<RefCell<LocalSession>> {
-    SESSIONS
-        .with_borrow_mut(|sessions| Rc::clone(sessions.entry((identity, dimension)).or_default()))
+pub(crate) fn for_actor(identity: String) -> Rc<RefCell<Actor>> {
+    SESSIONS.with_borrow_mut(|sessions| Rc::clone(sessions.entry(identity).or_default()))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn at_pos1(id: &str, world: &str) -> bool {
+        for_actor(id.into())
+            .borrow_mut()
+            .in_world(world.into())
+            .0
+            .is_place_at_pos1()
+    }
+
     #[test]
     fn nested_commands_and_server_restart_are_isolated() {
-        let actor = || for_actor("a".into(), "world".into());
-        let a = actor();
-        let mut live = a.borrow_mut();
-        live.set_place_at_pos1(true);
-        assert!(actor().try_borrow_mut().is_err());
-        let guest = for_actor("guest".into(), "world".into());
-        assert!(!guest.borrow().is_place_at_pos1());
+        let actor = for_actor("a".into());
+        let mut live = actor.borrow_mut();
+        live.in_world("world".into()).0.set_place_at_pos1(true);
+        assert!(for_actor("a".into()).try_borrow_mut().is_err());
+        assert!(!at_pos1("guest", "world"));
+        assert!(!has_clipboard("a".into(), "world".into()));
+        drop(live);
+        assert!(!at_pos1("a", "nether"));
+        assert!(at_pos1("a", "world"));
         clear();
-        assert!(!actor().borrow().is_place_at_pos1());
+        assert!(!at_pos1("a", "world"));
     }
 
     #[test]
@@ -98,18 +171,30 @@ mod tests {
     }
 
     #[test]
+    fn only_starting_a_new_selection_discards_the_previous_world() {
+        let mut actor = Actor::default();
+        let p = crate::math::BlockVector3::ZERO;
+        actor.in_world("a".into()).0.selector.set(false, p).unwrap();
+        assert!(actor.in_world("b".into()).0.selector.primary.is_none());
+        assert_eq!(actor.in_world("a".into()).0.selector.primary, Some(p));
+        actor.in_world("b".into()).0.selector.set(true, p).unwrap();
+        assert!(actor.in_world("a".into()).0.selector.primary.is_none());
+        assert_eq!(actor.in_world("b".into()).0.selector.secondary, Some(p));
+        actor.in_world("a".into()).0.selector.clear();
+        assert!(actor.in_world("b".into()).0.selector.secondary.is_none());
+    }
+
+    #[test]
     fn sessions_are_local_to_server_threads() {
-        let actor = for_actor("a".into(), "world".into());
-        actor.borrow_mut().set_place_at_pos1(true);
-        std::thread::spawn(|| {
-            assert!(
-                !for_actor("a".into(), "world".into())
-                    .borrow()
-                    .is_place_at_pos1()
-            );
-        })
-        .join()
-        .unwrap();
-        assert!(actor.borrow().is_place_at_pos1());
+        let actor = for_actor("a".into());
+        actor
+            .borrow_mut()
+            .in_world("world".into())
+            .0
+            .set_place_at_pos1(true);
+        std::thread::spawn(|| assert!(!at_pos1("a", "world")))
+            .join()
+            .unwrap();
+        assert!(at_pos1("a", "world"));
     }
 }

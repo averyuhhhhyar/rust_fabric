@@ -29,6 +29,9 @@ pub fn legacy_from_block<E>(
     static BY_NAME: LazyLock<Candidates> = LazyLock::new(|| {
         let mut by_name = Candidates::new();
         for &(packed, state) in legacy_blocks::BLOCKS {
+            if legacy_blocks::ALIASES.binary_search(&packed).is_ok() {
+                continue;
+            }
             let name = state.split_once('[').map_or(state, |(name, _)| name);
             by_name.entry(name).or_default().push((packed, state));
         }
@@ -38,8 +41,8 @@ pub fn legacy_from_block<E>(
     if let Some(states) = BY_NAME.get(name) {
         for &(packed, state) in states {
             if matches(state)? {
-                // Multiple legacy keys may refer to the same state. Avoid
-                // guessing until their upstream iteration order is known.
+                // Known duplicate mappings were removed above. Do not guess
+                // if an additional pair resolves to the same live state.
                 if resolved.is_some() {
                     return Ok(None);
                 }
@@ -95,7 +98,17 @@ mod tests {
                 name == "minecraft:water[level=0]"
             ))
             .unwrap(),
+            Some((8, 0))
+        );
+        assert_eq!(
+            legacy_from_block::<()>("minecraft:water", |_| Ok(true)).unwrap(),
             None
+        );
+        assert_eq!(legacy_blocks::ALIASES.len(), 74);
+        assert_eq!(legacy_block(63, 8), Some("minecraft:oak_sign[rotation=8]"));
+        assert_eq!(
+            legacy_block(68, 2),
+            Some("minecraft:oak_wall_sign[facing=north]")
         );
         assert_eq!(legacy_block(-1, 0), None);
         assert_eq!(legacy_block(0, 16), None);

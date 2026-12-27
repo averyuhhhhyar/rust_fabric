@@ -20,6 +20,11 @@ use crate::{
 use fabric::server::chat::Click;
 use time::Timestamp;
 
+pub(super) fn validate_before(call: &mut Call, raw: &str) -> Result<()> {
+    time::parse(call.source, &call.state.timezone, raw, "[-o <beforeTime>]")?;
+    Ok(())
+}
+
 const UNCONFIGURED: &str = "Snapshot/backup restore is not configured.";
 const UNAVAILABLE: &str = "That snapshot does not exist or is not available.";
 
@@ -92,9 +97,7 @@ pub(super) fn list(call: &mut Call, args: &mut Arguments) -> Result<()> {
     if entries.is_empty() {
         return Err(repo.none());
     }
-    let Some(page) = Page::select(call, number, entries.len())? else {
-        return Ok(());
-    };
+    let page = Page::snapshots(number, entries.len())?;
     let selected = page
         .range()
         .map(|index| {
@@ -184,7 +187,7 @@ pub(super) fn select(call: &mut Call, args: &mut Arguments) -> Result<()> {
 pub(super) fn by_date(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let raw = args.required("<date>")?;
     args.finish()?;
-    let (limit, display) = time::parse(call.source, &call.state.timezone, raw)?;
+    let (limit, display) = time::parse(call.source, &call.state.timezone, raw, "<date>")?;
     let repo = Repository::open(call)?;
     let mut entries = repo.all(call)?.into_iter();
     // Strict comparison. The after case traverses the list oldest first.

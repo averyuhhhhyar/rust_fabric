@@ -46,27 +46,33 @@ impl Layout {
             start,
             end: rows.min(start.saturating_add(self.per_page)),
             links: self.links,
+            plain: false,
         })
     }
 }
 
-fn border(len: usize) -> Option<&'static str> {
+pub(super) fn border(len: usize) -> Option<&'static str> {
     let side = WIDTH.saturating_sub(len) / 2;
     (side != 0).then(|| &BORDER[..side - 1])
 }
 
-fn side(out: &mut Vec<RichSpan<'_>>, border: Option<&'static str>, left: bool) {
+fn side(
+    out: &mut Vec<RichSpan<'_>>,
+    border: Option<&'static str>,
+    left: bool,
+    space: RichSpan<'static>,
+) {
     let Some(border) = border else {
         return;
     };
     if !left {
-        out.push(rich(" ", PURPLE));
+        out.push(space);
     }
     if !border.is_empty() {
         out.push(rich(border, YELLOW).strikethrough());
     }
     if left {
-        out.push(rich(" ", PURPLE));
+        out.push(space);
     }
 }
 
@@ -82,12 +88,55 @@ pub(super) struct Page {
     start: usize,
     end: usize,
     links: bool,
+    plain: bool,
 }
 
 impl Page {
     /// Choose a window before building any hover text or other per-row data.
     pub fn select(call: &mut Call, page: i32, rows: usize) -> Result<Option<Self>> {
         Self::with_layout(call, page, rows, Layout::STANDARD)
+    }
+
+    // SnapshotCommands calls Actor.print directly and lets an invalid
+    // page propagate to the command error handler. The ordinary listing
+    // commands use Actor.printInfo and prepend their own error message.
+    pub fn snapshots(page: i32, rows: usize) -> Result<Self> {
+        Self::help(page, rows, true)
+    }
+
+    pub fn help(page: i32, rows: usize, player: bool) -> Result<Self> {
+        let layout = if player {
+            Layout::STANDARD
+        } else {
+            Layout::distribution(false)
+        };
+        let mut page = layout
+            .window(page, rows)
+            .ok_or_else(|| crate::Error::message("Invalid page number"))?;
+        page.plain = true;
+        Ok(page)
+    }
+
+    fn text<'a>(&self, text: &'a str) -> RichSpan<'a> {
+        if self.plain {
+            RichSpan::new(text)
+        } else {
+            rich(text, PURPLE)
+        }
+    }
+
+    // SchematicCommands passes a null page command to console users,
+    // but does not increase the number of entries per page.
+    pub fn schematics(call: &mut Call, page: i32, rows: usize) -> Result<Option<Self>> {
+        Self::with_layout(
+            call,
+            page,
+            rows,
+            Layout {
+                links: call.is_player,
+                ..Layout::STANDARD
+            },
+        )
     }
 
     pub fn distribution(call: &mut Call, page: i32, rows: usize) -> Result<Option<Self>> {
@@ -134,11 +183,12 @@ impl Page {
         let previous = command.replace("%page%", &index.to_string());
         let next = command.replace("%page%", &(index + 2).to_string());
         let mut out = Vec::new();
-        side(&mut out, title_border, true);
-        out.push(rich(title, PURPLE));
-        side(&mut out, title_border, false);
+        let space = self.text(" ");
+        side(&mut out, title_border, true, space);
+        out.push(self.text(title));
+        side(&mut out, title_border, false, space);
         for row in rows {
-            out.push(rich("\n", PURPLE));
+            out.push(self.text("\n"));
             for part in row {
                 out.push(part);
             }
@@ -152,8 +202,8 @@ impl Page {
                 + 4 * usize::from(has_prev)
                 + 4 * usize::from(has_next);
             let footer_border = border(length);
-            out.push(rich("\n", PURPLE));
-            side(&mut out, footer_border, true);
+            out.push(self.text("\n"));
+            side(&mut out, footer_border, true, space);
             if has_prev {
                 out.push(link("<<< ", &previous));
             }
@@ -166,7 +216,7 @@ impl Page {
             if has_next {
                 out.push(link(" >>>", &next));
             }
-            side(&mut out, footer_border, false);
+            side(&mut out, footer_border, false, space);
         }
         call.source.reply_rich(&out)?;
         Ok(())
@@ -201,6 +251,23 @@ mod tests {
         for invalid in [i32::MIN, 0, 10] {
             assert!(Layout::STANDARD.window(invalid, 65).is_none());
         }
+    }
+
+    #[test]
+    fn snapshot_titles_and_separators_inherit_without_changing_links() {
+        let page = Page::snapshots(2, 9).unwrap();
+        assert_eq!(page.range(), 8..9);
+        assert!(page.links);
+        assert_eq!(page.text("title"), RichSpan::new("title"));
+        assert_eq!(page.text("\n"), RichSpan::new("\n"));
+        assert_eq!(
+            Layout::STANDARD.window(1, 9).unwrap().text("title"),
+            rich("title", PURPLE)
+        );
+        assert!(
+            matches!(Page::snapshots(0,9),Err(crate::Error::User(text)) if text=="Invalid page number")
+        );
+        assert!(Page::snapshots(3, 9).is_err());
     }
 
     #[test]

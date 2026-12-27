@@ -104,10 +104,12 @@ impl LocalSession {
     }
 
     pub fn select_primary(&mut self, point: Point) -> bool {
+        self.selector.assigned = true;
         self.selector.primary.replace(point) != Some(point)
     }
 
     pub fn select_secondary(&mut self, point: Point) -> bool {
+        self.selector.assigned = true;
         self.selector.secondary.replace(point) != Some(point)
     }
 

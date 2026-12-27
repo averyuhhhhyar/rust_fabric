@@ -14,10 +14,18 @@ pub(super) fn compile(m: &Mod, plan: &Plan, tmp: &Path, javac: &mut Command) -> 
             },
         );
         let blocks = block_methods(plan);
-        let entities = if plan.includes("server.block_entities") {
+        let read_entities = plan.includes("server.block_entities")
+            || plan.includes("server.snapshot_points_with_entities");
+        let entities = if read_entities || plan.includes("server.destroy_blocks") {
             selected(
                 include_str!("../../../../java/bridge/ServerBlockEntities.java.in"),
-                |key| plan.includes(key),
+                |key| {
+                    if key == "read_entities" {
+                        read_entities
+                    } else {
+                        plan.includes(key)
+                    }
+                },
             )
         } else {
             String::new()
@@ -77,6 +85,8 @@ fn block_methods(plan: &Plan) -> String {
             "server.block_updates" => plan.includes(key),
             "input" => {
                 plan.includes("server.snapshot_points_into")
+                    || plan.includes("server.destroy_blocks")
+                    || plan.includes("server.snapshot_points_with_entities")
                     || plan.includes("server.apply_into")
                     || plan.includes("server.apply_biomes")
                     || plan.includes("server.transfer_bytes")
@@ -234,7 +244,23 @@ pub(super) fn check(class: Option<&[u8]>, prefix: &str, plan: &Plan) -> Result<(
         ),
         ("snapshotWithEntities", "(IIIIII)[I", entities),
         ("applyWithEntities", "([I[BI)[I", entities),
-        ("takeEntities", "()[B", entities),
+        (
+            "snapshotPointsWithEntities",
+            "(JI)[I",
+            plan.includes("server.snapshot_points_with_entities"),
+        ),
+        (
+            "destroyBlocks",
+            "(JIZI)[I",
+            plan.includes("server.destroy_blocks"),
+        ),
+        (
+            "takeEntities",
+            "()[B",
+            entities
+                || plan.includes("server.snapshot_points_with_entities")
+                || plan.includes("server.destroy_blocks"),
+        ),
     ] {
         let mut matching = adapter.methods.iter().filter(|m| *m.name == *name);
         let method = matching.next();
@@ -312,6 +338,8 @@ mod tests {
             "server.apply",
             "server.apply_into",
             "server.block_entities",
+            "server.destroy_blocks",
+            "server.snapshot_points_with_entities",
             "server.snapshot",
             "server.with_level",
         ] {
@@ -404,6 +432,8 @@ mod tests {
             "server.snapshot_into",
             "server.apply_into",
             "server.snapshot_points_into",
+            "server.snapshot_points_with_entities",
+            "server.destroy_blocks",
             "server.transfer_bytes",
             "server.biomes",
             "server.snapshot_biomes",

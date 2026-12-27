@@ -151,6 +151,11 @@ pub const SERVER_BLOCK_UPDATES: bool = cfg!(rf_server_block_updates) || FULL;
 #[doc(hidden)]
 pub const SERVER_ENTITIES: bool = cfg!(rf_server_entities) || FULL;
 #[doc(hidden)]
+pub const SERVER_DESTROY_BLOCKS: bool = cfg!(rf_server_destroy_blocks) || FULL;
+#[doc(hidden)]
+pub const SERVER_SNAPSHOT_POINTS_WITH_ENTITIES: bool =
+    cfg!(rf_server_snapshot_points_with_entities) || FULL;
+#[doc(hidden)]
 pub const SERVER_SNAPSHOT: bool = cfg!(rf_server_snapshot) || FULL;
 #[doc(hidden)]
 pub const SERVER_APPLY: bool = cfg!(rf_server_apply) || FULL;

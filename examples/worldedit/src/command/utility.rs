@@ -31,7 +31,7 @@ pub(super) fn fill(call: &mut Call, args: &mut Arguments) -> Result<()> {
     }
     let count = call.edit(|edit| {
         flood(region, origin, radius, recursive, &mut air, |p, index| {
-            edit.set_known(p, pattern.next(), Some(states[index]))
+            edit.set_pattern(p, &mut pattern, Some(states[index]))
         })
     })?;
     call.info(format!("{count} blocks have been filled."))

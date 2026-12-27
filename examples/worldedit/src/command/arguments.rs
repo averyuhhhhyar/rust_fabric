@@ -11,6 +11,7 @@ use fabric::server::brigadier::{FlagKind, FlagWord};
 #[derive(Default)]
 pub(super) struct Arguments<'a> {
     words: VecDeque<&'a str>,
+    pub usage: Option<&'static str>,
     flags: u32,
     options: Vec<(char, &'a str)>,
 }
@@ -121,6 +122,16 @@ impl<'a> Arguments<'a> {
     }
 
     pub fn parse(input: impl IntoIterator<Item = &'a str>, rules: FlagRules) -> Result<Self> {
+        Self::parse_variable(input, rules, usize::MAX)
+    }
+
+    /// Once the first word of a variable argument has been accepted,
+    /// Piston passes the entire remainder to the converter, including flags.
+    pub fn parse_variable(
+        input: impl IntoIterator<Item = &'a str>,
+        rules: FlagRules,
+        variable: usize,
+    ) -> Result<Self> {
         let mut args = Self::default();
         let mut input = input.into_iter();
         while let Some(word) = input.next() {
@@ -141,7 +152,13 @@ impl<'a> Arguments<'a> {
                     args.words.extend(input);
                     break;
                 }
-                FlagWord::Positional => args.words.push_back(word),
+                FlagWord::Positional => {
+                    args.words.push_back(word);
+                    if args.words.len() == variable {
+                        args.words.extend(input);
+                        break;
+                    }
+                }
                 FlagWord::Group { switches, option } => {
                     args.record(switches.chars().chain(option))?;
                     if let Some(name) = option {
@@ -168,12 +185,27 @@ impl<'a> Arguments<'a> {
     pub fn next(&mut self) -> Option<&'a str> {
         self.words.pop_front()
     }
+    pub fn remaining(&self) -> usize {
+        self.words.len()
+    }
+
     pub fn peek(&self) -> Option<&'a str> {
         self.words.front().copied()
     }
     pub fn required(&mut self, arg: &'static str) -> Result<&'a str> {
         self.next().ok_or(Error::Missing(arg))
     }
+    /// Piston leaves a value that fails an optional converter for
+    /// the next parameter. The final converter reports the error.
+    pub fn optional_integer(&mut self, default: i32) -> i32 {
+        if let Some(value) = self.peek().and_then(crate::util::numbers::integer) {
+            self.next();
+            value
+        } else {
+            default
+        }
+    }
+
     pub fn integer(&mut self, arg: &'static str, default: i32) -> Result<i32> {
         self.next().map_or(Ok(default), |s| integer(s, arg))
     }

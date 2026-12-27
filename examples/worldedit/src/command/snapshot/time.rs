@@ -41,10 +41,11 @@ pub(super) fn parse(
     source: &mut Context,
     timezone: &str,
     raw: &str,
+    label: &str,
 ) -> Result<(Timestamp, String)> {
     let Some(query) = super::query::parse(raw) else {
         return Err(Error::bad_value(
-            "<date>",
+            label,
             format!("Not a date: {raw}"),
             "any date",
         ));
@@ -52,7 +53,7 @@ pub(super) fn parse(
     let result = source.with_java(|java| boundary(java, timezone, &query))?;
     if result.is_empty() {
         return Err(Error::bad_value(
-            "<date>",
+            label,
             format!("Not a date: {raw}"),
             "any date",
         ));

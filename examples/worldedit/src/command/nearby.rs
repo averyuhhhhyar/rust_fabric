@@ -12,7 +12,7 @@ use crate::{
     Error, Result, function::Pattern, math::BlockVector3 as Point, regions::CuboidRegion, settings,
 };
 
-fn height(input: Option<&str>, default: i32) -> Result<i32> {
+pub(super) fn height(input: Option<&str>, default: i32) -> Result<i32> {
     match input {
         None | Some("default-vertical-height") => Ok(default),
         Some(value) => crate::util::numbers::integer(value)
@@ -45,17 +45,7 @@ pub(super) fn remove_vertical(call: &mut Call, args: &mut Arguments) -> Result<(
     config.check_radius(f64::from(size))?;
     let origin = call.origin()?;
     let Some(region) = column(origin, size, height, call.literal == "removeabove") else {
-        // Preserve the stock two-line error without fabricating a Java trace.
-        const DIAGNOSTIC: &str = "java.lang.IllegalArgumentException: height >= 1";
-        eprintln!("WorldEdit /{}: {DIAGNOSTIC} (given {height})", call.literal);
-        call.source.reply(
-            "Please report this error: [See console]",
-            super::feedback::RED,
-        )?;
-        call.source.reply_rich(&[
-            fabric::server::chat::RichSpan::new(DIAGNOSTIC).hover(DIAGNOSTIC, None)
-        ])?;
-        return Ok(());
+        return super::feedback::illegal_argument(call.source, "height >= 1");
     };
     let region = region.bounded(call.pos);
     let mut air = Pattern::Block(call.block("minecraft:air")?);

@@ -15,21 +15,29 @@ import java.util.LinkedHashMap;
 import java.util.Optional;
 import java.util.function.Predicate;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.SectionPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.NbtIo;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.RandomSource;
+import net.minecraft.util.datafix.DataFixers;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.StructureManager;
 import net.minecraft.world.level.WorldGenLevel;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.EntityBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.levelgen.WorldOptions;
+import net.minecraft.world.level.levelgen.densityfunction.SamplerContext;
 import net.minecraft.world.level.levelgen.feature.CoralTreeFeature;
 import net.minecraft.world.level.levelgen.feature.FallenTreeFeature;
 import net.minecraft.world.level.levelgen.feature.TreeFeature;
 import net.minecraft.world.level.levelgen.placement.PlacedFeature;
+import net.minecraft.world.level.levelgen.structure.BoundingBox;
+import net.minecraft.world.level.levelgen.structure.StructureCheck;
 
 /**
  * Collect Minecraft's tree and feature writes without bypassing Rust masks and
@@ -53,9 +61,12 @@ public final class FeaturePlacement implements InvocationHandler {
     }
 
     public static String keys(ServerLevel level, String kind) {
-        if (kind.equals("feature")) {
+        if (kind.equals("feature") || kind.equals("structure")) {
+            var ids = kind.equals("feature")
+                ? level.registryAccess().lookupOrThrow(Registries.FEATURE).keySet()
+                : level.registryAccess().lookupOrThrow(Registries.STRUCTURE).keySet();
             var keys = new StringBuilder();
-            for (var key : level.registryAccess().lookupOrThrow(Registries.FEATURE).keySet()) {
+            for (var key : ids) {
                 keys.append(key).append('\n');
             }
             return keys.toString();
@@ -77,6 +88,7 @@ public final class FeaturePlacement implements InvocationHandler {
         var id = Identifier.parse(key);
         var generator = level.getChunkSource().getGenerator();
         try {
+            if (kind.equals("structure")) return capture.encode(capture.structure(view, id, origin));
             if (kind.equals("feature")) {
                 var feature = level.registryAccess().lookupOrThrow(Registries.FEATURE).getValue(id);
                 return capture.encode(feature != null && feature.place(view, generator, capture.random, origin));
@@ -94,6 +106,47 @@ public final class FeaturePlacement implements InvocationHandler {
             // Some decorators require live access. Discard the isolated plan.
             return "unsupported\n";
         }
+    }
+
+    private boolean structure(WorldGenLevel view, Identifier id, BlockPos origin) {
+        var registry = level.registryAccess().lookupOrThrow(Registries.STRUCTURE);
+        var structure = registry.getValue(id);
+        if (structure == null) return false;
+        var chunks = level.getChunkSource();
+        var generator = chunks.getGenerator();
+        var state = chunks.randomState();
+        var sampler = state.createClimateSampler(SamplerContext.builder().enableCaches().build());
+        var templates = level.getStructureTemplateManager();
+        long seed = level.getSeed();
+        var start = structure.generate(registry.wrapAsHolder(structure), level.dimension(),
+            level.registryAccess(), generator, generator.getBiomeSource(), sampler, state,
+            templates, seed, ChunkPos.containing(origin), view, biome -> true);
+        if (start == null) return false;
+
+        var area = start.getBoundingBox();
+        var min = new ChunkPos(SectionPos.blockToSectionCoord(area.minX()),
+            SectionPos.blockToSectionCoord(area.minZ()));
+        var max = new ChunkPos(SectionPos.blockToSectionCoord(area.maxX()),
+            SectionPos.blockToSectionCoord(area.maxZ()));
+        long width = 1L + max.x() - min.x();
+        long depth = 1L + max.z() - min.z();
+        if (width <= 0 || depth <= 0 || width * depth > 256) {
+            throw new UnsupportedOperationException("oversized structure");
+        }
+
+        // Give post-processing its own structure index and no storage scanner.
+        // Neither the live StructureManager nor the level may escape into a piece.
+        var index = new StructureCheck((pos, visitor) -> {
+            throw new UnsupportedOperationException("chunk storage scan");
+        }, level.registryAccess(), templates, level.dimension(), generator, state,
+            view, generator.getBiomeSource(), seed, DataFixers.getDataFixer());
+        var manager = new StructureManager(view, new WorldOptions(seed, true, false), index);
+        ChunkPos.rangeClosed(min, max).forEach(chunk -> {
+            var box = new BoundingBox(chunk.getMinBlockX(), view.getMinY(), chunk.getMinBlockZ(),
+                chunk.getMaxBlockX(), view.getMaxY(), chunk.getMaxBlockZ());
+            start.placeInChunk(view, manager, generator, random, box, chunk);
+        });
+        return true;
     }
 
     private BlockState read(BlockPos pos) {

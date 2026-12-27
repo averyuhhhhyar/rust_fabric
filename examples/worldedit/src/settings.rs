@@ -17,10 +17,19 @@ pub(crate) struct Settings {
     pub navigation_distance: u32,
     pub vertical_height: i32,
     pub max_radius: i32,
+    pub butcher_default_radius: i32,
+    pub butcher_max_radius: i32,
     pub max_brush_radius: i32,
+    pub max_super_pickaxe_size: i32,
+    pub pickaxe_drop: bool,
+    pub pickaxe_many_drop: bool,
+    pub script_dir: String,
     pub snapshot_dir: String,
     pub experimental_snapshots: bool,
+    pub server_cui: bool,
     pub navigation_glass: bool,
+    pub default_change_limit: i32,
+    pub max_change_limit: i32,
     pub calculation_timeout: i32,
     pub max_calculation_timeout: i32,
 }
@@ -28,7 +37,10 @@ pub(crate) struct Settings {
 const NAVIGATION_DISTANCE: u32 = 50;
 const VERTICAL_HEIGHT: i32 = 256;
 const MAX_RADIUS: i32 = -1;
-const MAX_BRUSH_RADIUS: i32 = 10;
+// PropertiesConfiguration defaults to LocalConfiguration's value when
+// worldedit.properties has no entry, including a fresh Fabric installation.
+const MAX_BRUSH_RADIUS: i32 = 6;
+const MAX_SUPER_PICKAXE_SIZE: i32 = 5;
 const CALCULATION_TIMEOUT: i32 = 100;
 const MAX_CALCULATION_TIMEOUT: i32 = 300;
 
@@ -40,10 +52,19 @@ impl Default for Settings {
             navigation_distance: NAVIGATION_DISTANCE,
             vertical_height: VERTICAL_HEIGHT,
             max_radius: MAX_RADIUS,
+            butcher_default_radius: -1,
+            butcher_max_radius: -1,
             max_brush_radius: MAX_BRUSH_RADIUS,
+            max_super_pickaxe_size: MAX_SUPER_PICKAXE_SIZE,
+            pickaxe_drop: true,
+            pickaxe_many_drop: true,
+            script_dir: "craftscripts".into(),
             snapshot_dir: String::new(),
             experimental_snapshots: true,
+            server_cui: true,
             navigation_glass: true,
+            default_change_limit: -1,
+            max_change_limit: -1,
             calculation_timeout: CALCULATION_TIMEOUT,
             max_calculation_timeout: MAX_CALCULATION_TIMEOUT,
         }
@@ -159,17 +180,37 @@ impl Settings {
         let key = unescape(key);
         let value = unescape(value);
         match key.as_str() {
+            "craftscript-dir" => self.script_dir = value,
             "snapshots-dir" => self.snapshot_dir = value,
             "snapshots-experimental" => {
                 self.experimental_snapshots = value.eq_ignore_ascii_case("true") || value == "1"
             }
             "wand-item" => self.selection = item_id(&value),
             "nav-wand-item" => self.navigation = item_id(&value),
+            "server-side-cui" => {
+                self.server_cui = value.eq_ignore_ascii_case("true") || value == "1"
+            }
             "nav-use-glass" => {
                 self.navigation_glass = value.eq_ignore_ascii_case("true") || value == "1"
             }
             // PropertiesConfiguration.getInt reads only the last entry.
             // An invalid duplicate falls back to the original setting.
+            "super-pickaxe-drop-items" => {
+                self.pickaxe_drop = value.eq_ignore_ascii_case("true") || value == "1"
+            }
+            "super-pickaxe-many-drop-items" => {
+                self.pickaxe_many_drop = value.eq_ignore_ascii_case("true") || value == "1"
+            }
+            "max-super-pickaxe-size" => {
+                self.max_super_pickaxe_size =
+                    crate::util::numbers::integer(&value).unwrap_or(MAX_SUPER_PICKAXE_SIZE)
+            }
+            "butcher-max-radius" => {
+                self.butcher_max_radius = crate::util::numbers::integer(&value).unwrap_or(-1)
+            }
+            "butcher-default-radius" => {
+                self.butcher_default_radius = crate::util::numbers::integer(&value).unwrap_or(-1)
+            }
             "max-brush-radius" => {
                 self.max_brush_radius =
                     crate::util::numbers::integer(&value).unwrap_or(MAX_BRUSH_RADIUS)
@@ -185,6 +226,12 @@ impl Settings {
                 self.navigation_distance = crate::util::numbers::integer(&value)
                     .map(|n| n.max(0) as u32)
                     .unwrap_or(NAVIGATION_DISTANCE)
+            }
+            "default-max-changed-blocks" => {
+                self.default_change_limit = crate::util::numbers::integer(&value).unwrap_or(-1);
+            }
+            "max-changed-blocks" => {
+                self.max_change_limit = crate::util::numbers::integer(&value).unwrap_or(-1);
             }
             "max-calculation-timeout" => {
                 self.max_calculation_timeout =
@@ -242,6 +289,18 @@ fn unescape(input: &str) -> String {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn fabric_block_change_limits_are_independent() {
+        let config =
+            super::Settings::read(&b"default-max-changed-blocks=41\nmax-changed-blocks=98\n"[..])
+                .unwrap();
+        assert_eq!(config.default_change_limit, 41);
+        assert_eq!(config.max_change_limit, 98);
+        let config = super::Settings::read(&b"default-max-changed-blocks=x\n"[..]).unwrap();
+        assert_eq!(config.default_change_limit, -1);
+        assert_eq!(config.max_change_limit, -1);
+    }
+
+    #[test]
     fn backups_default_off_and_read_only_admin_configured_directory() {
         let options = super::Settings::default();
         assert!(options.snapshot_dir.is_empty() && options.experimental_snapshots);
@@ -250,6 +309,15 @@ mod tests {
                 .unwrap();
         assert_eq!(options.snapshot_dir, "game backups");
         assert!(!options.experimental_snapshots);
+    }
+
+    #[test]
+    fn brush_radius_uses_local_configuration_unless_explicitly_overridden() {
+        let radius = |input: &str| Settings::read(input.as_bytes()).unwrap().max_brush_radius;
+        assert_eq!(radius(""), 6);
+        assert_eq!(radius("max-brush-radius=10"), 10);
+        assert_eq!(radius("max-brush-radius=-1"), -1);
+        assert_eq!(radius("max-brush-radius=10\nmax-brush-radius=abc"), 6);
     }
 
     #[test]
@@ -282,6 +350,13 @@ mod tests {
         assert_eq!(config.navigation, "minecraft:");
         assert!(!config.navigation_glass);
         assert_eq!(config.vertical_height, 256);
+        assert_eq!(config.max_super_pickaxe_size, 5);
+        assert_eq!(
+            Settings::read(&b"max-super-pickaxe-size=3\n"[..])
+                .unwrap()
+                .max_super_pickaxe_size,
+            3
+        );
         assert_eq!(config.navigation_distance, 50);
         assert_eq!(config.calculation_timeout, 100);
         assert_eq!(config.max_calculation_timeout, 300);

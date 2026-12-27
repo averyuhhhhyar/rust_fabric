@@ -3,6 +3,14 @@
 //! Wand commands in SelectionCommands and ToolCommands. Players can change
 //! the item bound to a wand. A request for another wand reuses that item.
 pub(super) mod brush;
+mod cycle;
+mod flood;
+mod info;
+mod lrbuild;
+pub(super) mod pickaxe;
+mod repl;
+mod stack;
+mod trees;
 use super::{
     Arguments, Call,
     feedback::{AQUA, GOLD, GRAY, PURPLE, rich},
@@ -10,7 +18,7 @@ use super::{
 use crate::settings::{self, Settings};
 use crate::{Error, Result, math::BlockVector3 as Point};
 use fabric::{
-    minecraft::{BlockPos, InteractionResult, Player},
+    minecraft::{BlockPos, Direction, InteractionResult, Player},
     server::{
         chat::Click,
         commands::{self, Context},
@@ -49,11 +57,132 @@ impl Wand {
     }
 }
 
+#[derive(Debug, Default)]
+struct Trace {
+    range: Option<u32>,
+    mask: Option<crate::function::Mask>,
+}
+
+impl Trace {
+    fn target(&mut self, call: &mut Call) -> Result<Point> {
+        use super::target_block::{self, Target};
+        target_block::trace_to(
+            call,
+            Target::Existing,
+            self.range.unwrap_or(500),
+            self.mask.as_mut(),
+            self.range.is_some(),
+        )?
+        .ok_or_else(|| Error::message("No block in sight!"))
+    }
+}
+
+#[derive(Debug)]
+enum Tool {
+    Info,
+    Plant(String),
+    RemoveTree,
+    Build(Trace, Box<lrbuild::Build>),
+    Cycle(Option<String>),
+    Distance(Trace),
+    Replace(repl::Replacer),
+    Stack(i32, crate::function::Mask),
+    Flood(crate::function::Pattern, i32),
+}
+impl Tool {
+    fn permission(&self) -> &'static str {
+        match self {
+            Self::Distance(_) => "worldedit:selection.pos",
+            Self::Replace(_) => "worldedit:tool.replacer",
+            Self::Cycle(_) => "worldedit:tool.data-cycler",
+            Self::Build(..) => "worldedit:tool.lrbuild",
+            Self::Plant(_) => "worldedit:tool.tree",
+            Self::Info => "worldedit:tool.info",
+            Self::RemoveTree => "worldedit:tool.deltree",
+            Self::Stack(..) => "worldedit:tool.stack",
+            Self::Flood(..) => "worldedit:tool.flood-fill",
+        }
+    }
+    fn caption(&self) -> &'static str {
+        match self {
+            Self::Distance(_) => "Far wand tool",
+            Self::Replace(_) => "Block replacer tool",
+            Self::Cycle(_) => "Block data cycler tool",
+            Self::Build(..) => "Long-range building tool",
+            Self::Plant(_) => "Tree tool",
+            Self::Info => "Info tool",
+            Self::RemoveTree => "Floating tree remover tool",
+            Self::Stack(..) => "Stack tool",
+            Self::Flood(..) => "Block flood fill tool",
+        }
+    }
+    fn act(
+        &mut self,
+        call: &mut Call,
+        point: Option<Point>,
+        right: bool,
+        hit: Option<Direction>,
+    ) -> Result<bool> {
+        match self {
+            Self::Distance(trace) => {
+                let target = trace.target(call)?;
+                if let Ok(message) = call.state.selector.set(right, target) {
+                    call.source.reply(&message, PURPLE)?;
+                }
+                Ok(true)
+            }
+            Self::Cycle(property) => {
+                let Some(at) = point else { return Ok(false) };
+                cycle::cycle(call, at, right, property)
+            }
+            Self::Build(trace, build) => {
+                let at = trace.target(call)?;
+                build.act(call, at, right)
+            }
+            Self::Plant(key) => {
+                let (true, Some(at)) = (right, point) else {
+                    return Ok(false);
+                };
+                trees::plant(call, at, key)
+            }
+            Self::Info => {
+                let (true, Some(at)) = (right, point) else {
+                    return Ok(false);
+                };
+                info::query(call, at)
+            }
+            Self::RemoveTree => {
+                let (true, Some(at)) = (right, point) else {
+                    return Ok(false);
+                };
+                trees::remove(call, at)
+            }
+            Self::Replace(replacer) => {
+                let Some(at) = point else { return Ok(false) };
+                replacer.act(call, at, right)
+            }
+            Self::Stack(range, mask) => {
+                let Some(hit) = hit else { return Ok(false) };
+                let Some(point) = point else { return Ok(false) };
+                stack::apply(call, point, hit, *range, mask)
+            }
+            Self::Flood(pattern, radius) => {
+                let (true, Some(point)) = (right, point) else {
+                    return Ok(false);
+                };
+                flood::apply(call, point, *radius, pattern).map(|()| true)
+            }
+        }
+    }
+}
+
 /// LocalSession remembers the preferred item of each wand independently.
 /// Only one tool handles an item at a time. The most recent bind wins.
 #[derive(Debug, Default)]
 pub(crate) struct Wands {
+    pickaxe: pickaxe::Pickaxe,
     active: HashMap<String, Wand>,
+    tools: HashMap<String, Rc<std::cell::RefCell<Tool>>>,
     brushes: HashMap<String, Rc<std::cell::RefCell<brush::Brush>>>,
     selection: Option<String>,
     navigation: Option<String>,
@@ -62,8 +191,12 @@ pub(crate) struct Wands {
 
 impl Wands {
     fn prepare(&mut self, source: &mut Context) -> fabric::Result<()> {
-        if self.config.is_none() {
-            let settings = settings::load(source)?;
+        let settings = settings::load(source)?;
+        if self.config.is_some() {
+            // Existing tool assignments survive /we reload. Refresh only
+            // the settings used by live actions and future bindings.
+            self.config = Some(settings);
+        } else {
             let items = source.items()?;
             let blocks = source.blocks()?;
             self.defaults(settings, |key| {
@@ -103,14 +236,18 @@ impl Wands {
         };
         if let Some(previous) = slot.replace(item.clone()) {
             self.active.remove(&previous);
+            self.tools.remove(&previous);
             self.brushes.remove(&previous);
         }
         self.brushes.remove(&item);
+        self.tools.remove(&item);
         self.active.insert(item, wand);
     }
 
     fn unbind(&mut self, item: &str) -> bool {
-        let active = self.active.remove(item).is_some() || self.brushes.remove(item).is_some();
+        let active = self.active.remove(item).is_some()
+            || self.brushes.remove(item).is_some()
+            || self.tools.remove(item).is_some();
         if self.selection.as_deref() == Some(item) {
             self.selection = None;
         } else if self.navigation.as_deref() == Some(item) {
@@ -143,7 +280,7 @@ pub(super) fn wand(call: &mut Call, args: &mut Arguments) -> Result<()> {
             "You are not permitted to do that. Are you in the right mode?",
         ));
     }
-    let wands = &mut call.state.wands;
+    let wands = &mut *call.wands;
     wands.prepare(call.source)?;
     let item = wands
         .binding(wand)
@@ -188,10 +325,60 @@ pub(super) fn toggle(call: &mut Call, args: &mut Arguments) -> Result<()> {
     Ok(())
 }
 
+fn check_range(call: &mut Call, radius: f64) -> Result<bool> {
+    let max = settings::load(call.source)?.max_super_pickaxe_size;
+    if radius <= f64::from(max) {
+        return Ok(true);
+    }
+    use super::feedback::{RED, span};
+    call.source.reply_styled(&[
+        span("Maximum range is ", RED),
+        span(&max.to_string(), RED),
+        span(".", RED),
+    ])?;
+    Ok(false)
+}
+
 /// ToolCommands delegates all standalone forms through a deprecated wrapper.
 /// The global aliases retain their replacement links even on an invalid item.
 pub(super) fn bind(call: &mut Call, args: &mut Arguments) -> Result<()> {
     player(call)?;
+    let tool = match call.literal {
+        "info" => Some(Tool::Info),
+        "tree" => Some(Tool::Plant(trees::tree(
+            call,
+            args.next().unwrap_or("tree"),
+        )?)),
+        "deltree" => Some(Tool::RemoveTree),
+        "lrbuild" => {
+            let primary = args.required("<primary>")?;
+            let secondary = args.required("<secondary>")?;
+            let build = lrbuild::Build {
+                primary: call.parse_pattern(primary, "<primary>")?,
+                secondary: call.parse_pattern(secondary, "<secondary>")?,
+            };
+            Some(Tool::Build(Trace::default(), Box::new(build)))
+        }
+        "cycler" => Some(Tool::Cycle(None)),
+        "farwand" => Some(Tool::Distance(Trace::default())),
+        "repl" => Some(Tool::Replace(repl::Replacer::Pattern(call.pattern(args)?))),
+        "stacker" => {
+            // Piston leaves an unconvertible optional argument for the
+            // next converter. A lone block name specifies the stack mask.
+            let range = args.optional_integer(10);
+            let mask = call.mask(args.next().unwrap_or("!#existing"), "[mask]")?;
+            Some(Tool::Stack(range, mask))
+        }
+        "floodfill" | "flood" => {
+            let pattern = args.required("<pattern>")?;
+            let range = args.required("<range>")?;
+            let pattern = call.parse_pattern(pattern, "<pattern>")?;
+            let radius = super::arguments::integer(range, "<range>")?;
+            Some(Tool::Flood(pattern, radius))
+        }
+        _ => None,
+    };
+    args.finish()?;
     if !call.child_command {
         let suggested = format!("/tool {}", call.literal);
         call.source.reply_rich(&[
@@ -206,14 +393,18 @@ pub(super) fn bind(call: &mut Call, args: &mut Arguments) -> Result<()> {
             rich(" instead.", GOLD),
         ])?;
     }
-    args.finish()?;
+    if let Some(Tool::Flood(_, radius)) = &tool
+        && !check_range(call, f64::from(*radius))?
+    {
+        return Ok(());
+    }
     let item = call
         .source
         .held_item(Hand::Main)?
         .unwrap_or_else(|| "minecraft:air".into());
-    call.state.wands.prepare(call.source)?;
+    call.wands.prepare(call.source)?;
     if call.literal == "none" {
-        let removed = call.state.wands.unbind(&item);
+        let removed = call.wands.unbind(&item);
         return call.info(if removed {
             "Tool unbound from your current item."
         } else {
@@ -227,18 +418,45 @@ pub(super) fn bind(call: &mut Call, args: &mut Arguments) -> Result<()> {
     if call.source.blocks()?.id(&item).is_some() {
         return Err(block_item_error(&name));
     }
-    let (wand, caption) = if call.literal == "navwand" {
-        (Wand::Navigation, "Navigation")
+    let mut describe = None;
+    let caption = if let Some(tool) = tool {
+        let tools = &mut *call.wands;
+        tools.active.remove(&item);
+        tools.brushes.remove(&item);
+        let caption = tool.caption();
+        let binding = Rc::new(std::cell::RefCell::new(tool));
+        describe = Some(Rc::clone(&binding));
+        tools.tools.insert(item, binding);
+        caption
     } else {
-        (Wand::Selection, "Selection")
+        let wand = if call.literal == "navwand" {
+            Wand::Navigation
+        } else {
+            Wand::Selection
+        };
+        call.wands.bind(item, wand);
+        if wand == Wand::Navigation {
+            "Navigation wand"
+        } else {
+            "Selection wand"
+        }
     };
-    call.state.wands.bind(item, wand);
-    call.info(format!("{caption} wand bound to {name}."))?;
+    call.source.reply_rich(&[
+        rich(&format!("{caption} bound to "), PURPLE),
+        rich(&name, PURPLE),
+        rich(".", PURPLE),
+    ])?;
     call.source.reply_rich(&[
         rich("Run ", GRAY),
         rich("/tool unbind", AQUA).click(Click::Suggest("/tool unbind")),
         rich(" while holding the item to unbind it.", GRAY),
     ])?;
+    if let Some(binding) = describe
+        && let Ok(tool) = binding.try_borrow()
+        && let Tool::Build(_, build) = &*tool
+    {
+        build.describe(call)?;
+    }
     Ok(())
 }
 
@@ -247,22 +465,33 @@ pub(super) fn install() {
     AttackBlockCallback::EVENT
         .server_side()
         .main_hand()
-        .register_local(|player, _, _, pos, _| click(player, Some(point(pos)?), false));
+        .register_local(|player, _, _, pos, _| click(player, Some(point(pos)?), false, None));
     UseBlockCallback::EVENT
         .server_side()
         .main_hand()
-        .register_local(|player, _, _, hit| click(player, Some(point(&hit.block_pos()?)?), true));
+        .register_local(|player, _, _, hit| {
+            // with_player borrows this event's Java environment. Resolve
+            // both live views before handing off to the command callback.
+            let at = point(&hit.block_pos()?)?;
+            let face = hit.direction()?;
+            click(player, Some(at), true, Some(face))
+        });
     UseItemCallback::EVENT
         .server_side()
         .main_hand()
-        .register_local(|player, _, _| click(player, None, true));
+        .register_local(|player, _, _| click(player, None, true, None));
 }
 
 fn point(block: &BlockPos) -> fabric::Result<Point> {
     Ok(Point::new(block.x()?, block.y()?, block.z()?))
 }
 
-fn click(player: &Player, point: Option<Point>, right: bool) -> fabric::Result<InteractionResult> {
+fn click(
+    player: &Player,
+    point: Option<Point>,
+    right: bool,
+    hit: Option<Direction>,
+) -> fabric::Result<InteractionResult> {
     let consumed = commands::with_player(player, |source| {
         let Some(item) = source.held_item(Hand::Main)? else {
             return Ok(false);
@@ -270,14 +499,45 @@ fn click(player: &Player, point: Option<Point>, right: bool) -> fabric::Result<I
         let Some(player) = source.player_id()? else {
             return Ok(false);
         };
-        let session = crate::local_session::for_actor(player, source.dimension()?);
-        let Ok(mut state) = session.try_borrow_mut() else {
+        let dimension = source.dimension()?;
+        let session = crate::local_session::for_actor(player);
+        let Ok(mut actor) = session.try_borrow_mut() else {
             return Ok(false);
         };
-        state.wands.prepare(source)?;
-        let wand = state.wands.active.get(&item).copied();
-        let brush = state.wands.brushes.get(&item).cloned();
-        if wand.is_none() && (!right || brush.is_none()) {
+        let (state, wands) = actor.in_world(dimension);
+        wands.prepare(source)?;
+        if !right
+            && let Some(at) = point
+            && let Some(mode) = wands.pickaxe.held(&item)
+            && source.has_permission(mode.permission())?
+        {
+            let pos = source.position()?;
+            let now = source.game_time()?;
+            let mut call = Call {
+                source,
+                state,
+                wands,
+                pos,
+                is_player: true,
+                has_world: true,
+                literal: "superpickaxe",
+                child_command: true,
+            };
+            let handled = match mode.act(&mut call, at) {
+                Ok(value) => value,
+                Err(error) => {
+                    super::feedback::send_error(call.source, "superpickaxe", "", error)?;
+                    true
+                }
+            };
+            state.trace.finish(source)?;
+            state.last_interaction = Some((now, handled));
+            return Ok(handled);
+        }
+        let wand = wands.active.get(&item).copied();
+        let tool = wands.tools.get(&item).cloned();
+        let brush = wands.brushes.get(&item).cloned();
+        if wand.is_none() && tool.is_none() && (!right || brush.is_none()) {
             return Ok(false);
         }
         let now = source.game_time()?;
@@ -289,8 +549,35 @@ fn click(player: &Player, point: Option<Point>, right: bool) -> fabric::Result<I
         {
             return Ok(previous);
         }
-        let handled = match wand {
-            None => {
+        let preview = super::draw::preview(state);
+        let handled = match (wand, tool) {
+            (None, Some(tool)) => {
+                let Ok(mut tool) = tool.try_borrow_mut() else {
+                    return Ok(false);
+                };
+                if !source.has_permission(tool.permission())? {
+                    return Ok(false);
+                }
+                let pos = source.position()?;
+                let mut call = Call {
+                    source,
+                    state,
+                    wands,
+                    pos,
+                    is_player: true,
+                    has_world: true,
+                    literal: "tool",
+                    child_command: true,
+                };
+                match tool.act(&mut call, point, right, hit) {
+                    Ok(handled) => handled,
+                    Err(error) => {
+                        super::feedback::send_error(call.source, "tool", "", error)?;
+                        true
+                    }
+                }
+            }
+            (None, None) => {
                 let Some(brush) = brush else { return Ok(false) };
                 let Ok(mut brush) = brush.try_borrow_mut() else {
                     return Ok(false);
@@ -298,7 +585,8 @@ fn click(player: &Player, point: Option<Point>, right: bool) -> fabric::Result<I
                 let pos = source.position()?;
                 let mut call = Call {
                     source,
-                    state: &mut state,
+                    state,
+                    wands,
                     pos,
                     is_player: true,
                     has_world: true,
@@ -313,7 +601,7 @@ fn click(player: &Player, point: Option<Point>, right: bool) -> fabric::Result<I
                     }
                 }
             }
-            Some(wand @ Wand::Selection) => {
+            (Some(wand @ Wand::Selection), _) => {
                 if let Some(point) = point
                     && wand.can_use(source)?
                 {
@@ -325,20 +613,21 @@ fn click(player: &Player, point: Option<Point>, right: bool) -> fabric::Result<I
                     false
                 }
             }
-            Some(Wand::Navigation) => {
+            (Some(Wand::Navigation), _) => {
                 let permission = if right {
                     "worldedit:navigation.thru.tool"
                 } else {
                     "worldedit:navigation.jumpto.tool"
                 };
-                let distance = state.wands.config().navigation_distance;
+                let distance = wands.config().navigation_distance;
                 if distance == 0 || !source.has_permission(permission)? {
                     return Ok(false);
                 }
                 let pos = source.position()?;
                 let mut call = Call {
                     source,
-                    state: &mut state,
+                    state,
+                    wands,
                     pos,
                     is_player: true,
                     has_world: true,
@@ -356,6 +645,8 @@ fn click(player: &Player, point: Option<Point>, right: bool) -> fabric::Result<I
                 true
             }
         };
+        super::draw::changed(source, state, preview)?;
+        state.trace.finish(source)?;
         state.last_interaction = Some((now, handled));
         Ok(handled)
     })?;
@@ -391,6 +682,40 @@ mod tests {
         assert_eq!(wands.binding(Wand::Navigation), Some("minecraft:stick"));
         assert!(wands.unbind("minecraft:stick"));
         assert!(!wands.unbind("minecraft:stick"));
+    }
+
+    #[test]
+    fn tools_follow_one_actor_across_worlds_but_not_server_restarts() {
+        use crate::local_session::{clear, for_actor};
+        clear();
+        let actor = for_actor("a".into());
+        let mut current = actor.borrow_mut();
+        let (world, tools) = current.in_world("nether".into());
+        world.last_interaction = Some((24, true));
+        tools.bind("minecraft:feather".into(), Wand::Selection);
+        let (world, tools) = current.in_world("overworld".into());
+        assert_eq!(world.last_interaction, None);
+        assert_eq!(tools.binding(Wand::Selection), Some("minecraft:feather"));
+        assert!(tools.unbind("minecraft:feather"));
+        let (world, tools) = current.in_world("nether".into());
+        assert_eq!(world.last_interaction, Some((24, true)));
+        assert!(tools.binding(Wand::Selection).is_none());
+        tools.bind("minecraft:stick".into(), Wand::Navigation);
+        drop(current);
+        let navigation = |id: &str| {
+            let actor = for_actor(id.into());
+            let mut current = actor.borrow_mut();
+            current
+                .in_world("overworld".into())
+                .1
+                .binding(Wand::Navigation)
+                .map(str::to_owned)
+        };
+        assert_eq!(navigation("a").as_deref(), Some("minecraft:stick"));
+        assert!(navigation("b").is_none());
+        clear();
+        assert!(navigation("a").is_none());
+        clear();
     }
 
     #[test]

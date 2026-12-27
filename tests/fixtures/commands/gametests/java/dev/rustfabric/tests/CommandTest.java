@@ -21,6 +21,49 @@ import net.minecraft.world.level.block.Blocks;
 
 public final class CommandTest {
     @GameTest
+    public void destroyBlocks(GameTestHelper test) throws Exception {
+        var level = test.getLevel();
+        var server = level.getServer();
+        var pos = test.absolutePos(new BlockPos(1, 2, 1));
+        var lamp = pos.east();
+        var source = server.createCommandSourceStack(level).withPosition(Vec3.atCenterOf(pos));
+        var chunk = level.getChunkAt(pos);
+        var holder = level.getChunkSource().chunkMap.getUpdatingChunkIfPresent(chunk.getPos().pack());
+        if (holder == null) throw new AssertionError("missing test chunk holder");
+        var entity = net.minecraft.world.entity.item.ItemEntity.class;
+        var box = new net.minecraft.world.phys.AABB(pos).inflate(0.5);
+        for (String step : new String[] {"suppress", "destroy"}) {
+            level.setBlockAndUpdate(pos, Blocks.DIRT.defaultBlockState());
+            var parsed = server.getCommands().parseBox().parse("/rf_bulk updates " + step, ParseContext.of(source))
+                .unpack().getTopContext().copyFor(source);
+            holder.broadcastChanges(chunk);
+            chunk.tryMarkSaved();
+            try {
+                test.assertTrue(parsed.getCommand().run(parsed) == 1, "destroy failed " + step);
+                test.assertTrue(level.getBlockState(pos).isAir(), "dirt still present");
+                test.assertTrue(chunk.isUnsaved(), "destroy did not dirty chunk");
+                test.assertTrue(holder.hasChangesToBroadcast(), "destroy did not request client sync");
+            } finally {
+                chunk.markUnsaved();
+            }
+            var items = level.getEntitiesOfClass(entity, box, e -> e.getItem().is(Items.DIRT));
+            test.assertTrue(items.size() == (step.equals("destroy") ? 1 : 0), "bad drops " + step);
+        }
+        level.setBlockAndUpdate(lamp, Blocks.REDSTONE_LAMP.defaultBlockState());
+        level.setBlockAndUpdate(pos, Blocks.REDSTONE_BLOCK.defaultBlockState());
+        var lit = net.minecraft.world.level.block.state.properties.BlockStateProperties.LIT;
+        test.assertTrue(level.getBlockState(lamp).getValue(lit), "lamp did not turn on");
+        var off = server.getCommands().parseBox().parse("/rf_bulk updates suppress", ParseContext.of(source))
+            .unpack().getTopContext().copyFor(source);
+        test.assertTrue(off.getCommand().run(off) == 1, "power removal failed");
+        test.succeedWhen(() -> {
+            test.assertTrue(!level.getBlockState(lamp).getValue(lit), "lamp still powered");
+            test.assertTrue(level.getBrightness(net.minecraft.world.level.LightLayer.BLOCK, lamp) < 15,
+                "light did not fall after power removal");
+        });
+    }
+
+    @GameTest
     public void blockUpdates(GameTestHelper test) throws Exception {
         var level = test.getLevel();
         var server = level.getServer();
@@ -120,13 +163,21 @@ public final class CommandTest {
         var spans = messages.getFirst().getSiblings();
         var name = spans.getLast();
         var style = name.getStyle();
-        if (spans.size() != 5 || !spans.getFirst().getString().equals("🪓")
+        if (spans.size() != 6 || !spans.getFirst().getString().equals("🪓")
                 || !(name.getContents() instanceof TranslatableContents c)
                 || !c.getKey().equals("biome.minecraft.desert")
                 || !(style.getHoverEvent() instanceof HoverEvent.ShowText tip)
                 || !tip.value().getString().equals("minecraft:desert")
                 || style.getColor() == null || style.getColor().getValue() != 0xff55ff) {
             throw new AssertionError("translated feedback did not preserve keys, color and hover");
+        }
+        var key = spans.get(4).getStyle();
+        if (!(key.getHoverEvent() instanceof HoverEvent.ShowText translated)
+                || !(translated.value().getContents() instanceof TranslatableContents translation)
+                || !translation.getKey().equals("block.minecraft.stone")
+                || !(key.getClickEvent() instanceof net.minecraft.network.chat.ClickEvent.CopyToClipboard copy)
+                || !copy.value().equals("minecraft:stone")) {
+            throw new AssertionError("expected localized tooltip with independent copy action");
         }
         var empty = spans.get(1).getStyle().getHoverEvent();
         if (!(empty instanceof HoverEvent.ShowText blank) || !blank.value().getString().isEmpty()) {
@@ -172,6 +223,10 @@ public final class CommandTest {
         reply.setAccessible(true);
         for (int[] runs : new int[][] {
                 {1, 2, 2, -1, 1},
+                {1, 2, 2, -1, -1, 512},
+                {1, 2, 2, -1, -1, 384},
+                {1, -1, 2, -1, -1, 256},
+                {1, 2, 2, -1, 0, 256},
                 {1, 2, 2, -1, -1, 128},
                 {1, 2, 2, -1, Integer.MAX_VALUE, 128},
                 {1, 2, 2, -1, 1, 128},

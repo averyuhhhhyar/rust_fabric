@@ -2,7 +2,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Selection edits from RegionCommands, including boundary traversal and
 //! EditSession's flood-based hollowing algorithm.
-use super::{Arguments, Call, arguments::double};
+pub(super) mod order;
+mod spline;
+use super::{
+    Arguments, Call,
+    arguments::double,
+    feedback::{PURPLE, span},
+};
 use crate::{
     Result, edit_session,
     function::{Mask, Pattern},
@@ -28,12 +34,12 @@ pub(super) fn replacement(call: &mut Call, args: &mut Arguments) -> Result<(Mask
     let mask = match call.mask(from, "[from]") {
         Ok(mask) => mask,
         Err(crate::Error::Invalid { .. }) => {
-            Pattern::parse(&mut call.state.blocks, call.source, first, "<to>")?;
+            call.parse_pattern(first, "<to>")?;
             return Err(crate::Error::usage("Too many arguments."));
         }
         Err(error) => return Err(error),
     };
-    let pattern = Pattern::parse(&mut call.state.blocks, call.source, to, "<to>")?;
+    let pattern = call.parse_pattern(to, "<to>")?;
     args.finish()?;
     Ok((mask, pattern))
 }
@@ -79,7 +85,7 @@ pub(super) fn center(call: &mut Call, args: &mut Arguments) -> Result<()> {
 pub(super) fn hollow(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let thickness = args.integer("[thickness]", 0)?.max(1);
     let mut pattern = if let Some(raw) = args.next() {
-        Pattern::parse(&mut call.state.blocks, call.source, raw, "[pattern]")?
+        call.parse_pattern(raw, "[pattern]")?
     } else {
         Pattern::Block(call.block("air")?)
     };
@@ -119,7 +125,7 @@ pub(super) fn hollow(call: &mut Call, args: &mut Arguments) -> Result<()> {
             if protected[i] {
                 continue;
             }
-            edit.set_known(p, pattern.next(), Some(states[i]))?;
+            edit.set_pattern(p, &mut pattern, Some(states[i]))?;
         }
         Ok(())
     })?;
@@ -226,47 +232,125 @@ pub(super) fn line(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let mut pattern = call.pattern(args)?;
     let thickness = args
         .next()
-        .map_or(Ok(0.), |s| double(s, "[thickness]", "any double"))?
-        .max(0.);
+        .map_or(Ok(0.), |s| double(s, "[thickness]", "any double"))?;
     args.finish()?;
-    let r = call.region()?;
+    let selection = call.selection()?;
+    let curve = call.literal == "/curve";
+    let r = selection.bounds;
+    let vertices = if let Some(vertices) = selection.hull_vertices() {
+        vertices
+    } else if curve {
+        return Err(crate::Error::message(
+            "//curve only works with convex polyhedral selections",
+        ));
+    } else if selection.is_cuboid() {
+        vec![r.pos1, r.pos2]
+    } else {
+        return Err(crate::Error::message(
+            "//line only works with cuboid selections or convex polyhedral selections",
+        ));
+    };
+    if thickness < 0. {
+        return Err(crate::Error::message("Thickness must be >= 0"));
+    }
+    call.check_radius(thickness)?;
     let reach = thickness.ceil() as i32;
     let delta = Point::new(reach, reach, reach);
-    CuboidRegion::new(r.min() - delta, r.max() + delta).checked_len()?;
-    let points = draw_line(r.pos1, r.pos2, thickness);
+    // A collinear vertex can be present in the selector backlog without
+    // expanding the hull bounds. Check the path itself before rasterizing.
+    check_path(&vertices, r, delta)?;
+    let mut path = if curve {
+        spline::sample(&vertices)?
+    } else {
+        draw_line(&vertices)
+    };
+    if curve {
+        // Cubic interpolation can overshoot the control polygon.
+        check_path(&path, r, delta)?;
+    }
+    order::visit(call.source, &mut path)?;
+    let mut points = balloon(path, thickness);
+    order::visit(call.source, &mut points)?;
+    if args.flag('h') {
+        hollow_path(&mut points);
+        order::visit(call.source, &mut points)?;
+    }
     let count = call.edit(|edit| {
-        for &point in &points {
-            if args.flag('h') && point.neighbors().iter().all(|p| points.contains(p)) {
-                continue;
-            }
-            edit.set(point, pattern.next())?;
+        for point in points {
+            edit.set_pattern(point, &mut pattern, None)?;
         }
         Ok(())
     })?;
-    call.info(format!("{count} blocks have been changed."))
+    call.source.reply_styled(&[
+        span(&count.to_string(), PURPLE),
+        span(" blocks have been changed.", PURPLE),
+    ])?;
+    Ok(())
 }
 
-fn draw_line(start: Point, end: Point, radius: f64) -> HashSet<Point> {
-    let d = end - start;
-    let steps = d.x.abs().max(d.y.abs()).max(d.z.abs());
-    let width = radius.ceil() as i32;
-    let bound = Point::new(width, width, width);
-    let offsets: Vec<_> = CuboidRegion::new(-bound, bound)
-        .points()
-        .filter(|p| p.squared_length() <= radius * radius)
-        .collect();
-    let mut points = HashSet::new();
-    for i in 0..=steps {
-        // Java Math.round rounds negative half-integers toward +infinity.
-        let axis = |origin, delta| {
-            let value =
-                f64::from(origin) + f64::from(i) * f64::from(delta) / f64::from(steps.max(1));
-            (value + 0.5).floor() as i32
-        };
-        let p = Point::new(axis(start.x, d.x), axis(start.y, d.y), axis(start.z, d.z));
-        points.extend(offsets.iter().map(|delta| p + *delta));
+fn check_path<'a>(
+    points: impl IntoIterator<Item = &'a Point>,
+    bounds: CuboidRegion,
+    delta: Point,
+) -> Result<()> {
+    let (min, max) = points
+        .into_iter()
+        .fold((bounds.min(), bounds.max()), |(lo, hi), &p| {
+            (lo.min(p), hi.max(p))
+        });
+    CuboidRegion::new(min - delta, max + delta).checked_len()?;
+    Ok(())
+}
+
+fn hollow_path(points: &mut Vec<Point>) {
+    let filled: HashSet<_> = points.iter().copied().collect();
+    points.retain(|p| p.neighbors().iter().any(|q| !filled.contains(q)));
+}
+
+fn balloon(path: Vec<Point>, radius: f64) -> Vec<Point> {
+    if radius < 1. {
+        return path;
     }
-    points
+    // getBallooned visits X outermost and Z innermost. Preserve this
+    // encounter order for coordinates that share a bucket.
+    let width = radius.ceil() as i32;
+    let mut offsets = Vec::new();
+    for x in -width..=width {
+        for y in -width..=width {
+            for z in -width..=width {
+                let delta = Point::new(x, y, z);
+                if delta.squared_length() <= radius * radius {
+                    offsets.push(delta);
+                }
+            }
+        }
+    }
+    let mut points = order::Path::default();
+    for p in path {
+        for &delta in &offsets {
+            points.insert(p + delta);
+        }
+    }
+    points.points
+}
+
+fn draw_line(vertices: &[Point]) -> Vec<Point> {
+    let mut points = order::Path::default();
+    for &[start, end] in vertices.array_windows() {
+        let d = end - start;
+        let steps = d.x.abs().max(d.y.abs()).max(d.z.abs());
+        for i in 0..=steps {
+            // Java Math.round rounds negative half-integers toward +infinity.
+            let axis = |origin, delta| {
+                let value =
+                    f64::from(origin) + f64::from(i) * f64::from(delta) / f64::from(steps.max(1));
+                (value + 0.5).floor() as i32
+            };
+            let p = Point::new(axis(start.x, d.x), axis(start.y, d.y), axis(start.z, d.z));
+            points.insert(p);
+        }
+    }
+    points.points
 }
 
 #[cfg(test)]
@@ -371,8 +455,108 @@ mod tests {
     }
 
     #[test]
+    fn filled_and_hollow_paths_match_three_and_four_point_selections() {
+        let vertices = [
+            Point::new(31, 159, 30),
+            Point::new(34, 159, 30),
+            Point::new(31, 159, 33),
+            Point::new(32, 162, 31),
+        ];
+        for (count, line, curve) in [
+            (3, [7, 35, 28, 72, 59], [9, 42, 33, 80, 66]),
+            (4, [10, 49, 39, 100, 75], [16, 68, 49, 119, 86]),
+        ] {
+            let v = &vertices[..count];
+            for (path, expected) in [(draw_line(v), line), (spline::sample(v).unwrap(), curve)] {
+                let mut sizes = vec![path.len()];
+                for radius in [1., 1.5] {
+                    let mut filled = balloon(path.clone(), radius);
+                    sizes.push(filled.len());
+                    hollow_path(&mut filled);
+                    sizes.push(filled.len());
+                }
+                assert_eq!(sizes, expected);
+            }
+        }
+    }
+
+    #[test]
+    fn polyline_keeps_vertex_order_and_unions_its_segment_endpoints() {
+        let vertices = [Point::ZERO, Point::EAST, Point::EAST + Point::UP, Point::UP];
+        let path = draw_line(&vertices);
+        assert_eq!(path, vertices);
+        assert_eq!(balloon(path, 1.).len(), 20);
+    }
+
+    #[test]
+    fn old_and_new_buckets_both_affect_the_first_two_writes() {
+        let path = draw_line(&[Point::new(31, 159, 30), Point::new(34, 162, 33)]);
+        for (radius, shell, first, second) in [
+            (0., false, (33, 161, 32), (34, 162, 33)),
+            (1., false, (33, 161, 32), (34, 163, 33)),
+            (1., true, (34, 163, 33), (32, 159, 31)),
+        ] {
+            let mut ordered = path.clone();
+            assert!(order::order(&mut ordered));
+            let mut filled = balloon(ordered, radius);
+            assert!(order::order(&mut filled));
+            if shell {
+                hollow_path(&mut filled);
+                assert!(order::order(&mut filled));
+            }
+            assert_eq!(
+                filled[..2],
+                [first, second].map(|(x, y, z)| Point::new(x, y, z))
+            );
+        }
+    }
+
+    #[test]
+    fn complete_curve_visits_match_record_set_traversal_across_resizes() {
+        // Full list hashes from the managed JDK with BlockVector3 and
+        // KochanekBartelsInterpolation, for filled and then hollow paths.
+        fn digest(positions: &[Point]) -> u32 {
+            positions.iter().fold(1u32, |hash, p| {
+                let record = (961 * i64::from(p.x) + 31 * i64::from(p.y) + i64::from(p.z)) as u32;
+                hash.wrapping_mul(31).wrapping_add(record)
+            })
+        }
+        for (base, expected) in [
+            (
+                Point::new(31, 159, 30),
+                [
+                    (0x4ae7273d, 0x4ae7273d),
+                    (0x178ac750, 0xcbb289fb),
+                    (0x15763aeb, 0xa3fac665),
+                ],
+            ),
+            (
+                Point::new(-16_750_809, 155, 28_322_196),
+                [
+                    (0x49b6dfe7, 0x49b6dfe7),
+                    (0xe564838c, 0x1d18d9fd),
+                    (0xfe74bd07, 0x7284c94b),
+                ],
+            ),
+        ] {
+            let vertices = [(0, 0, 0), (3, 0, 0), (0, 0, 3), (1, 3, 1)]
+                .map(|(x, y, z)| base + Point::new(x, y, z));
+            let mut path = spline::sample(&vertices).unwrap();
+            assert!(order::order(&mut path));
+            for (radius, (filled, shell)) in [0., 1., 1.5].into_iter().zip(expected) {
+                let mut points = balloon(path.clone(), radius);
+                assert!(order::order(&mut points));
+                assert_eq!(digest(&points), filled);
+                hollow_path(&mut points);
+                assert!(order::order(&mut points));
+                assert_eq!(digest(&points), shell);
+            }
+        }
+    }
+
+    #[test]
     fn negative_midpoints_round_like_java() {
-        let p = draw_line(Point::new(-2, 0, 0), Point::new(-1, 0, 2), 0.);
+        let p = draw_line(&[Point::new(-2, 0, 0), Point::new(-1, 0, 2)]);
         assert!(p.contains(&Point::new(-1, 0, 1)));
         assert_eq!(p.len(), 3);
     }
