@@ -2,6 +2,7 @@
 
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
@@ -98,6 +99,34 @@ class Replay(unittest.TestCase):
         self.assertEqual(cases[0]["seconds"], 1.25)
         self.assertEqual(discovery[0]["name"], "load")
         self.assertEqual(missing, ["com.sk89q.worldedit.WorldEdit"])
+
+    def test_candidate_classes_cannot_be_shadowed_by_test_outputs(self):
+        owners = [
+            "org.rustfabric.generated.H000000000000000000000000",
+            "org.enginehub.linbus.tree.LinCompoundTag",
+            "dev.rustfabric.worldedit.adventure.text.Component",
+            "com.sk89q.worldedit.EditSession",
+        ]
+        with zipfile.ZipFile(self.jar, "w") as jar:
+            for owner in owners:
+                jar.writestr(owner.replace(".", "/") + ".class", b"class")
+
+        def load(name, path):
+            self.log.write_text(f"[info][class,load] {name} source: {path.as_uri()}")
+            return origins(self.folder, self.jar, [self.tests], candidate=True)
+
+        self.assertEqual(load("com.sk89q.Test", self.tests), [])
+        for owner in owners:
+            load(owner, self.jar)
+            for path in (self.tests, self.folder / "stock.jar"):
+                with (
+                    self.subTest(owner=owner, path=path),
+                    self.assertRaisesRegex(ValueError, "unexpected"),
+                ):
+                    load(owner, path)
+        for name in ("net.kyori.text.Component", "net.kyori.adventure.key.Key"):
+            with self.assertRaisesRegex(ValueError, "Unrelocated"):
+                load(name, self.tests)
 
     def test_other_test_directories_cannot_hide_implementation_classes(self):
         logs = [

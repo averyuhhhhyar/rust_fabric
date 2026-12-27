@@ -366,7 +366,7 @@ def run(
             timeout=60,
         )
     text = log.read_text()
-    loaded = origins(output, jar, [classes])
+    loaded = origins(output, jar, [classes], candidate=checksum != REFERENCE)
     lines = [line for line in text.splitlines() if line.startswith("RF_RESULT ")]
     if blocked:
         check_blocked(name, process.returncode, text, marker)

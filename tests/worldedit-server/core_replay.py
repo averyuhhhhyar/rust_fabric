@@ -228,7 +228,7 @@ def execute(args):
         raise ValueError("Test inputs changed during replay")
     reports = list(map(json.loads, (output / "suites.jsonl").read_text().splitlines()))
     summary = summarize(expected, reports)
-    classes = origins(output, artifact, [launcher, tests])
+    classes = origins(output, artifact, [launcher, tests], candidate=bool(args.jar))
     if not classes:
         summary["issues"].append("No implementation classes observed")
     summary.update(

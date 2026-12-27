@@ -40,7 +40,9 @@ def replay(folder, expected, pristine, tests, *, stock, build=None, game=None):
     reports = list(map(json.loads, (folder / "suites.jsonl").read_text().splitlines()))
     observed = summarize(expected, reports)
     launcher = folder / "launcher"
-    observed["classes"] = origins(folder, jar, [launcher, tests])
+    observed["classes"] = origins(
+        folder, jar, [launcher, tests], candidate=not stock and build is None
+    )
     if not observed["classes"]:
         observed["issues"].append("No implementation classes observed")
     recorded = json.loads((folder / "tests.json").read_text())

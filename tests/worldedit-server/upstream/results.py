@@ -4,6 +4,7 @@ import hashlib
 import json
 import re
 import xml.etree.ElementTree as ET
+import zipfile
 from collections import Counter, defaultdict
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
@@ -91,9 +92,21 @@ def results(folder):
     return cases, discovery, sorted({s.replace("/", ".") for s in missing})
 
 
-def origins(folder, artifact, test_classes):
+def origins(folder, artifact, test_classes, *, candidate=False):
     """Reject a classpath that could let stock code mask a missing Rust implementation."""
     allowed = {path.resolve() for path in test_classes}
+    product = artifact.resolve() if artifact else None
+    owned = set()
+    if candidate:
+        if product is None:
+            raise ValueError("Missing candidate JAR")
+        with zipfile.ZipFile(product) as jar:
+            owned = {
+                n[:-6].replace("/", ".") for n in jar.namelist() if n.endswith(".class")
+            }
+    # Keep the historical class inventory comparable with the Java controls.
+    # Additional generated and compatibility owners still need provenance checks.
+
     loaded = set()
     for log in folder.glob("classes-*.log"):
         with log.open() as stream:
@@ -102,14 +115,30 @@ def origins(folder, artifact, test_classes):
                 if marker not in line or " source: file:" not in line:
                     continue
                 name, _, uri = line.split(marker, 1)[1].strip().partition(" source: ")
-                if not name.startswith(("com.sk89q.", "dev.rustfabric.")):
+                reported = name.startswith(("com.sk89q.", "dev.rustfabric."))
+                if candidate and name.startswith(
+                    ("net.kyori.text.", "net.kyori.adventure.")
+                ):
+                    raise ValueError(f"Unrelocated text dependency {name}")
+                protected = candidate and (
+                    name in owned
+                    or name.startswith(
+                        (
+                            "org.rustfabric.generated.",
+                            "org.enginehub.linbus.",
+                            "dev.rustfabric.worldedit.adventure.",
+                        )
+                    )
+                )
+                if not reported and not protected:
                     continue
                 location = Path(unquote(urlsplit(uri).path)).resolve()
-                if location in allowed:
+                if location in allowed and not protected:
                     continue
-                if artifact is not None and location != artifact.resolve():
+                if product is not None and location != product:
                     raise ValueError(f"{name} loaded from unexpected {location.name}")
-                loaded.add(name)
+                if reported:
+                    loaded.add(name)
     return sorted(loaded)
 
 
