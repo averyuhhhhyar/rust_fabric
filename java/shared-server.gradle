@@ -1,0 +1,171 @@
+// A disposable test profile owns its launch manifest. Loom still starts the
+// stock installer and Loader, using an independently verified set of inputs.
+import java.nio.channels.FileChannel
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.attribute.PosixFilePermissions
+import java.security.DigestInputStream
+import java.security.MessageDigest
+import java.time.LocalDateTime
+import java.util.jar.JarEntry
+import java.util.jar.JarOutputStream
+import java.util.jar.Manifest
+import java.util.zip.ZipFile
+
+import static java.nio.file.LinkOption.NOFOLLOW_LINKS
+import static java.nio.file.StandardCopyOption.ATOMIC_MOVE
+import static java.nio.file.StandardOpenOption.CREATE
+import static java.nio.file.StandardOpenOption.WRITE
+
+class ServerFiles {
+    static void verify(Path path, String expected) {
+        if (!Files.isRegularFile(path, NOFOLLOW_LINKS)) {
+            throw new GradleException("Expected a regular server input at $path")
+        }
+        def digest = MessageDigest.getInstance('SHA-256')
+        new DigestInputStream(Files.newInputStream(path, NOFOLLOW_LINKS), digest).withCloseable {
+            it.transferTo(OutputStream.nullOutputStream())
+        }
+        if (HexFormat.of().formatHex(digest.digest()) != expected) {
+            throw new GradleException("Invalid SHA-256 for server input $path")
+        }
+    }
+
+    static void requirePrivate(Path directory) {
+        def owner = ProcessHandle.current().info().user().orElse(null)
+        if (!Files.isDirectory(directory, NOFOLLOW_LINKS) ||
+                Files.getOwner(directory, NOFOLLOW_LINKS).name != owner ||
+                Files.getPosixFilePermissions(directory, NOFOLLOW_LINKS) != PosixFilePermissions.fromString('rwx------')) {
+            throw new GradleException("Expected a private server cache directory (mode 0700) at $directory")
+        }
+    }
+
+    static Path folder(Path root, String relative) {
+        def result = root
+        for (String part : relative.split('/')) {
+            if (!part || part == '.' || part == '..') throw new GradleException("Invalid directory $relative")
+            result = result.resolve(part)
+            if (Files.notExists(result, NOFOLLOW_LINKS)) {
+                def mode = PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString('rwx------'))
+                try {
+                    Files.createDirectory(result, mode)
+                } catch (java.nio.file.FileAlreadyExistsException ignored) {
+                    // A second process may have created the cache at the same time.
+                }
+            }
+            if (!Files.isDirectory(result, NOFOLLOW_LINKS)) throw new GradleException("Invalid directory $result")
+        }
+        result
+    }
+
+    static void install(Path path, String digest, Closure write) {
+        if (Files.exists(path, NOFOLLOW_LINKS)) {
+            verify(path, digest)
+            return
+        }
+        def stage = Files.createTempFile(path.parent, '.stage-', '.jar')
+        try {
+            write(stage)
+            verify(stage, digest)
+            Files.move(stage, path, ATOMIC_MOVE)
+        } finally {
+            Files.deleteIfExists(stage)
+        }
+    }
+
+    // The official server bundler accepts a separate repository root. Populate
+    // its pinned paths before launching, so concurrent servers never unpack over
+    // one another. Validate every member even when its timestamp is unchanged.
+    static void populate(Path server, Path repo) {
+        requirePrivate(repo)
+        FileChannel.open(repo.resolve('prepare.lock'), CREATE, WRITE, NOFOLLOW_LINKS).withCloseable { channel ->
+            channel.lock().withCloseable {
+                new ZipFile(server.toFile()).withCloseable { zip ->
+                    for (String group : ['versions', 'libraries']) {
+                        def list = zip.getInputStream(zip.getEntry("META-INF/${group}.list"))
+                        list.eachLine('UTF-8') { line ->
+                            def (digest, ignored, relative) = line.split('\t')
+                            Path member = Path.of(relative)
+                            if (member.absolute || member.parent == null || member.startsWith('..') ||
+                                    member != member.normalize() || !relative.endsWith('.jar')) {
+                                throw new GradleException("Invalid $group member $relative")
+                            }
+                            def file = folder(repo, "$group/" + member.parent).resolve(member.fileName)
+                            install(file, digest) { stage ->
+                                zip.getInputStream(zip.getEntry("META-INF/$group/$relative")).withCloseable { input ->
+                                    Files.newOutputStream(stage).withCloseable { output -> input.transferTo(output) }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Match Fabric Installer's two-entry launch JAR without copying the
+    // dependency closure into each fresh world. Escape spaces and Unicode.
+    static void bootstrap(Path game, Map pins, List<Path> jars) {
+        def manifest = new Manifest()
+        manifest.mainAttributes.putValue('Manifest-Version', '1.0')
+        manifest.mainAttributes.putValue('Main-Class', 'net.fabricmc.loader.impl.launch.server.FabricServerLauncher')
+        manifest.mainAttributes.putValue('Class-Path', jars.collect { it.toUri().toASCIIString() }.join(' '))
+        def bytes = new ByteArrayOutputStream()
+        new JarOutputStream(bytes).withCloseable { jar ->
+            for (String name : ['META-INF/MANIFEST.MF', 'fabric-server-launch.properties']) {
+                def entry = new JarEntry(name)
+                entry.timeLocal = LocalDateTime.of(2000, 1, 1, 0, 0)
+                jar.putNextEntry(entry)
+                if (name.startsWith('META-INF')) manifest.write(jar)
+                else jar.write("launch.mainClass=${pins.entry}\n".getBytes('UTF-8'))
+                jar.closeEntry()
+            }
+        }
+        def file = folder(game, '.fabric/server').resolve("fabric-loader-server-${pins.loader}-minecraft-${pins.minecraft}.jar")
+        byte[] data = bytes.toByteArray()
+        def digest = HexFormat.of().formatHex(MessageDigest.getInstance('SHA-256').digest(data))
+        install(file, digest) { stage -> Files.write(stage, data) }
+    }
+}
+
+def versions = gradle.versions
+def pins = new groovy.json.JsonSlurper().parse(file('../versions/26.4.1-server.json'))
+if (pins.minecraft != versions.minecraft || pins.loader != versions.loader ||
+        !(pins.server ==~ /[0-9a-f]{64}/)) {
+    throw new GradleException('Server pins do not match the selected game and loader')
+}
+def home = new File(providers.gradleProperty('rustFabricSharedServer').get())
+if (!home.absolute || !home.directory || System.getProperty('os.name') != 'Linux') {
+    throw new GradleException('Server test cache requires an absolute Linux cache directory')
+}
+ServerFiles.requirePrivate(home.toPath())
+def root = home.toPath().toRealPath()
+def game = file(providers.gradleProperty('gameDir').get()).toPath().toRealPath()
+if (game.startsWith(root) || root.startsWith(game)) {
+    throw new GradleException('The shared server cache and test profile must be separate directories')
+}
+def leaf = 'server-v1-' + pins.server
+def repository = root.resolve(leaf)
+def server = loom.minecraftProvider.minecraftServerJar.toPath()
+def libraries = pins.libraries.collect { coordinate, digest ->
+    def library = configurations.detachedConfiguration(dependencies.create(coordinate))
+    library.transitive = false
+    [library, digest]
+}
+def prepare = tasks.register('prepareServerCache') {
+    doLast {
+        ServerFiles.verify(server, pins.server)
+        def classpath = libraries.collect { library, digest ->
+            Path path = library.singleFile.toPath()
+            ServerFiles.verify(path, digest)
+            path
+        }
+        ServerFiles.populate(server, ServerFiles.folder(root, leaf))
+        ServerFiles.bootstrap(game, pins, classpath)
+    }
+}
+tasks.named('fabricServer') {
+    dependsOn prepare
+    jvmArgs.addAll(["-Dfabric.installer.server.gameJar=$server".toString(),
+                    "-DbundlerRepoDir=$repository".toString()])
+}
